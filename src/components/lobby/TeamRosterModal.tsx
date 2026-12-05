@@ -1,0 +1,313 @@
+import { AnimatePresence, motion } from 'framer-motion';
+import { Award, MapPin, Shield, Sparkles, X } from 'lucide-react';
+import {
+  AGENTS_BY_ID,
+  MAPS_BY_ID,
+  MAP_IDS,
+  REGIONS_BY_ID,
+  getTeamAverageMapMastery,
+  getTeamAverageRating,
+} from '../../data';
+import type { Player, PlayerRole, Team } from '../../types';
+import { TeamBadge } from './TeamBadge';
+
+interface TeamRosterModalProps {
+  team: Team | null;
+  onClose: () => void;
+  onSelectTeam?: (teamId: string) => void;
+  isUserTeam?: boolean;
+}
+
+const ROLE_STYLES: Record<PlayerRole, { label: string; colorClass: string }> = {
+  Duelist: {
+    label: '决斗 DUELIST',
+    colorClass: 'border-rose-500/40 bg-rose-500/15 text-rose-300',
+  },
+  Initiator: {
+    label: '先锋 INITIATOR',
+    colorClass: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300',
+  },
+  Controller: {
+    label: '控场 CONTROLLER',
+    colorClass: 'border-indigo-500/40 bg-indigo-500/15 text-indigo-300',
+  },
+  Sentinel: {
+    label: '哨位 SENTINEL',
+    colorClass: 'border-amber-500/40 bg-amber-500/15 text-amber-300',
+  },
+  Flex: {
+    label: '自由人 FLEX',
+    colorClass: 'border-cyan-500/40 bg-cyan-500/15 text-cyan-300',
+  },
+};
+
+function StatBar({ label, value }: { label: string; value: number }) {
+  const barColor =
+    value >= 90
+      ? 'bg-[#00E5CC]'
+      : value >= 84
+        ? 'bg-[#38BDF8]'
+        : 'bg-slate-400';
+
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center justify-between text-[11px]">
+        <span className="text-slate-400">{label}</span>
+        <span className="font-mono font-semibold text-slate-100 tabular-nums">{value}</span>
+      </div>
+      <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+        <div
+          className={`h-full rounded-full transition-all ${barColor}`}
+          style={{ width: `${value}%` }}
+        />
+      </div>
+    </div>
+  );
+}
+
+function PlayerCard({ player }: { player: Player }) {
+  const roleMeta = ROLE_STYLES[player.role];
+
+  return (
+    <div className="flex flex-col justify-between rounded-lg border border-white/10 bg-[#121923] p-4 transition-colors hover:border-white/25">
+      <div>
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <h4 className="text-lg font-black tracking-wide text-white">
+                {player.handle}
+              </h4>
+              <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-300">
+                {player.nationality}
+              </span>
+            </div>
+            <p className="text-xs text-slate-400">{player.name}</p>
+          </div>
+          <div className="flex flex-col items-end">
+            <div className="flex h-10 w-10 items-center justify-center rounded border border-[#FF4655]/50 bg-[#FF4655]/15 font-mono text-base font-black text-white tabular-nums">
+              {player.rating}
+            </div>
+            <span className="mt-1 text-[10px] tracking-wider text-slate-500 uppercase">
+              OVR
+            </span>
+          </div>
+        </div>
+
+        <div className="mt-2.5">
+          <span
+            className={`inline-block rounded border px-2 py-0.5 text-[10px] font-bold tracking-wider uppercase ${roleMeta.colorClass}`}
+          >
+            {roleMeta.label}
+          </span>
+        </div>
+
+        <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2.5">
+          <StatBar label="枪法 Aim" value={player.aim} />
+          <StatBar label="意识 Sense" value={player.gameSense} />
+          <StatBar label="残局 Clutch" value={player.clutch} />
+          <StatBar label="道具 Utility" value={player.utility} />
+          <div className="col-span-2">
+            <StatBar label="抗压 Composure" value={player.composure} />
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-4 border-t border-white/10 pt-3">
+        <div className="mb-1.5 flex items-center gap-1 text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+          <Sparkles className="h-3 w-3 text-[#00E5CC]" />
+          <span>擅长特工池 Agent Pool</span>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {player.agentPool.map((agentId) => {
+            const agent = AGENTS_BY_ID[agentId];
+            return (
+              <span
+                key={agentId}
+                className="inline-flex items-center gap-1.5 rounded border border-white/10 bg-black/30 px-2 py-0.5 text-[11px] text-slate-200"
+              >
+                <span
+                  className="h-2 w-2 rounded-full"
+                  style={{ backgroundColor: agent?.color ?? '#94A3B8' }}
+                />
+                <span>{agent?.nameZh ?? agentId}</span>
+                <span className="text-[10px] text-slate-500">{agent?.name}</span>
+              </span>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function TeamRosterModal({
+  team,
+  onClose,
+  onSelectTeam,
+  isUserTeam,
+}: TeamRosterModalProps) {
+  return (
+    <AnimatePresence>
+      {team && (
+        <motion.div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          onClick={onClose}
+        >
+          <motion.div
+            className="max-h-[90vh] w-full max-w-6xl overflow-y-auto rounded-xl border border-white/15 bg-[#0D1219] shadow-2xl"
+            initial={{ opacity: 0, scale: 0.96, y: 12 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.96, y: 12 }}
+            transition={{ duration: 0.2 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header */}
+            <div
+              className="relative flex flex-wrap items-center justify-between gap-4 border-b border-white/10 px-6 py-5"
+              style={{
+                background: `linear-gradient(90deg, ${team.primaryColor}24 0%, #0D1219 55%)`,
+              }}
+            >
+              <div className="flex items-center gap-4">
+                <TeamBadge team={team} size="lg" />
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className="rounded px-2 py-0.5 text-[11px] font-bold tracking-wider uppercase"
+                      style={{
+                        backgroundColor: `${REGIONS_BY_ID[team.region].themeColor}22`,
+                        color: REGIONS_BY_ID[team.region].themeColor,
+                      }}
+                    >
+                      {REGIONS_BY_ID[team.region].nameZh}
+                    </span>
+                    {isUserTeam && (
+                      <span className="rounded bg-[#FF4655] px-2 py-0.5 text-[11px] font-bold text-white">
+                        当前执教战队
+                      </span>
+                    )}
+                  </div>
+                  <h2 className="mt-1 text-2xl font-black tracking-tight text-white">
+                    {team.name}{' '}
+                    <span className="font-mono text-base font-semibold text-slate-400">
+                      [{team.shortName}]
+                    </span>
+                  </h2>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-4">
+                <div className="flex gap-4 text-right">
+                  <div>
+                    <div className="text-[11px] text-slate-400">阵容均评</div>
+                    <div className="font-mono text-xl font-black text-[#00E5CC] tabular-nums">
+                      {getTeamAverageRating(team)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] text-slate-400">图池均熟</div>
+                    <div className="font-mono text-xl font-black text-amber-400 tabular-nums">
+                      {getTeamAverageMapMastery(team)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] text-slate-400">初始预算</div>
+                    <div className="font-mono text-xl font-black text-slate-100 tabular-nums">
+                      ${(team.budget / 1000).toFixed(0)}K
+                    </div>
+                  </div>
+                </div>
+
+                {onSelectTeam && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSelectTeam(team.id);
+                      onClose();
+                    }}
+                    className="rounded-lg bg-[#FF4655] px-4 py-2 text-sm font-bold text-white transition hover:bg-[#ff5c69]"
+                  >
+                    选择执教该队
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="rounded-lg border border-white/15 bg-white/5 p-2 text-slate-300 transition hover:bg-white/10 hover:text-white"
+                  aria-label="关闭阵容详情"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-6 p-6">
+              {/* Map Pool */}
+              <section className="rounded-lg border border-white/10 bg-[#121923] p-4">
+                <div className="mb-3 flex items-center gap-2 text-xs font-bold tracking-wider text-slate-300 uppercase">
+                  <MapPin className="h-4 w-4 text-[#FF4655]" />
+                  <span>2026 赛池四图熟练度 Map Mastery</span>
+                </div>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  {MAP_IDS.map((mapId) => {
+                    const mapMeta = MAPS_BY_ID[mapId];
+                    const score = team.mapMastery[mapId];
+                    return (
+                      <div
+                        key={mapId}
+                        className="rounded border border-white/10 bg-black/25 p-3"
+                      >
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <div className="text-sm font-bold text-white">
+                              {mapMeta.nameZh}
+                            </div>
+                            <div className="text-[11px] text-slate-500 uppercase">
+                              {mapMeta.name}
+                            </div>
+                          </div>
+                          <span className="font-mono text-lg font-black text-[#00E5CC] tabular-nums">
+                            {score}
+                          </span>
+                        </div>
+                        <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-white/10">
+                          <div
+                            className="h-full rounded-full bg-gradient-to-r from-[#FF4655] to-[#00E5CC]"
+                            style={{ width: `${score}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+
+              {/* 5-Man Roster */}
+              <section>
+                <div className="mb-3 flex items-center justify-between">
+                  <div className="flex items-center gap-2 text-xs font-bold tracking-wider text-slate-300 uppercase">
+                    <Shield className="h-4 w-4 text-[#00E5CC]" />
+                    <span>首发五人名单 Starting Roster ({team.roster.length}/5)</span>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-xs text-slate-400">
+                    <Award className="h-3.5 w-3.5 text-amber-400" />
+                    <span>数值范围 0-99 · 综合评分为五维加权派生</span>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+                  {team.roster.map((player) => (
+                    <PlayerCard key={player.id} player={player} />
+                  ))}
+                </div>
+              </section>
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}

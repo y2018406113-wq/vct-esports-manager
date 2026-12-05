@@ -1,0 +1,228 @@
+export type RegionId = 'CN' | 'Pacific' | 'Americas' | 'EMEA';
+
+export interface RegionConfig {
+  id: RegionId;
+  nameZh: string;
+  nameEn: string;
+  shortName: string;
+  themeColor: string;
+  accentColor: string;
+  internationalSlots: number;
+  description: string;
+}
+
+export type AgentRole = 'Duelist' | 'Initiator' | 'Controller' | 'Sentinel';
+export type PlayerRole = AgentRole | 'Flex';
+
+export type UtilityType =
+  | 'smoke'
+  | 'flash'
+  | 'recon'
+  | 'molly'
+  | 'mobility'
+  | 'suppress'
+  | 'lockdown'
+  | 'trap'
+  | 'wall'
+  | 'heal'
+  | 'shield'
+  | 'projectile';
+
+export type AbilitySlot = 'C' | 'Q' | 'E' | 'X';
+
+export interface AgentAbility {
+  slot: AbilitySlot;
+  id: string;
+  name: string;
+  nameZh: string;
+  utilityType: UtilityType;
+  durationSec: number;
+  rangeMeters: number;
+  radiusMeters: number;
+  charges: number;
+  ultPoints?: number;
+  cost: number;
+  castTimeSec: number;
+  description: string;
+}
+
+export type CounterRuleType =
+  | 'suppress'
+  | 'destroy'
+  | 'block_los'
+  | 'displace'
+  | 'reveal'
+  | 'anti_entry';
+
+export interface AgentCounterRule {
+  id: string;
+  sourceAbilitySlot: AbilitySlot;
+  counterType: CounterRuleType;
+  targetRoles?: AgentRole[];
+  targetAgentIds?: string[];
+  targetUtilityTypes?: UtilityType[];
+  description: string;
+}
+
+export interface Agent {
+  id: string;
+  name: string;
+  nameZh: string;
+  role: AgentRole;
+  color: string;
+  iconPath: string;
+  abilities: AgentAbility[];
+  counters: AgentCounterRule[];
+}
+
+export type WeaponCategory =
+  | 'Sidearm'
+  | 'SMG'
+  | 'Rifle'
+  | 'Sniper'
+  | 'Shotgun'
+  | 'Heavy';
+
+export type BuyTier = 'Eco' | 'Half' | 'Force' | 'Full';
+export type WallPenetration = 'Low' | 'Medium' | 'High';
+
+export interface DamageFalloffBand {
+  minMeters: number;
+  maxMeters: number;
+  head: number;
+  body: number;
+  leg: number;
+}
+
+export interface Weapon {
+  id: string;
+  name: string;
+  nameZh: string;
+  category: WeaponCategory;
+  cost: number;
+  killReward: number;
+  buyTier: BuyTier;
+  damageFalloff: DamageFalloffBand[];
+  headshotMultiplier: number;
+  baseHeadshotTendency: number;
+  effectiveRangeMeters: number;
+  fireRate: number;
+  magazineSize: number;
+  wallPenetration: WallPenetration;
+  svgPath: string;
+}
+
+export type MapId = 'ascent' | 'bind' | 'haven' | 'lotus';
+export type SiteId = 'A' | 'B' | 'C';
+
+export interface Point2D {
+  x: number;
+  y: number;
+}
+
+export interface CollisionPolygon {
+  id: string;
+  label: string;
+  kind: 'wall' | 'box' | 'high_wall';
+  blocksVision: boolean;
+  blocksBullets: boolean;
+  points: Point2D[];
+}
+
+export type NavNodeZone =
+  | 'A'
+  | 'B'
+  | 'C'
+  | 'Mid'
+  | 'AttackerSpawn'
+  | 'DefenderSpawn';
+
+export interface NavNode {
+  id: string;
+  callout: string;
+  calloutZh: string;
+  zone: NavNodeZone;
+  position: Point2D;
+  neighbors: string[];
+}
+
+export interface SiteZone {
+  site: SiteId;
+  center: Point2D;
+  plantPolygon: Point2D[];
+  boundsPolygon: Point2D[];
+  defaultPostPlantPositions: Point2D[];
+}
+
+export interface SmokeSpot {
+  id: string;
+  name: string;
+  nameZh: string;
+  side: 'Attack' | 'Defense';
+  targetSite: SiteId | 'Mid';
+  position: Point2D;
+  radius: number;
+  priority: number;
+}
+
+export interface RetakeNode {
+  id: string;
+  targetSite: SiteId;
+  callout: string;
+  calloutZh: string;
+  stagingPosition: Point2D;
+  entryPosition: Point2D;
+  waitSyncSec: number;
+}
+
+export interface TacticalMapData {
+  id: MapId;
+  name: string;
+  nameZh: string;
+  coordinateSpace: 1000;
+  sites: SiteId[];
+  attackWinBias: number;
+  defenseWinBias: number;
+  defaultAttackStyle: string;
+  defaultDefenseStyle: string;
+  assetPath: string;
+  attackerSpawn: Point2D;
+  defenderSpawn: Point2D;
+  collisionPolygons: CollisionPolygon[];
+  navNodes: NavNode[];
+  siteZones: SiteZone[];
+  smokeSpots: SmokeSpot[];
+  retakeNodes: RetakeNode[];
+}
+
+export interface PlayerAttributes {
+  aim: number;
+  gameSense: number;
+  clutch: number;
+  utility: number;
+  composure: number;
+}
+
+export interface Player extends PlayerAttributes {
+  id: string;
+  handle: string;
+  name: string;
+  teamId: string;
+  nationality: string;
+  role: PlayerRole;
+  rating: number;
+  agentPool: string[];
+  marketValue?: number;
+}
+
+export interface Team {
+  id: string;
+  name: string;
+  shortName: string;
+  region: RegionId;
+  primaryColor: string;
+  secondaryColor: string;
+  budget: number;
+  roster: Player[];
+  mapMastery: Record<MapId, number>;
+}
