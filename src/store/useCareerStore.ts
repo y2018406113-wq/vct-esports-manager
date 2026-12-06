@@ -5,6 +5,7 @@ import type {
   CareerSaveSnapshot,
   ChampionshipRecord,
   ClubFinanceState,
+  HeatmapKillPoint,
   MapScoreRecord,
   MatchHeatmapRecord,
   Player,
@@ -70,6 +71,7 @@ export interface CareerActions {
   recordManualMatchResult: (
     matchId: string,
     mapResults: MapScoreRecord[],
+    heatmapPoints?: HeatmapKillPoint[],
   ) => ScheduleMatch | null;
   simulateNextRegularMatch: (rng?: RandomFn) => ScheduleMatch | null;
   simulateNextUserRegularMatch: (rng?: RandomFn) => ScheduleMatch | null;
@@ -585,7 +587,7 @@ export const useCareerStore = create<CareerStore>((set, get) => {
       return updatedMatch;
     },
 
-    recordManualMatchResult: (matchId, mapResults) => {
+    recordManualMatchResult: (matchId, mapResults, heatmapPoints) => {
       const state = get();
       const target =
         state.regularSchedule.find((m) => m.id === matchId) ??
@@ -625,7 +627,22 @@ export const useCareerStore = create<CareerStore>((set, get) => {
         mapResults,
       });
 
-      set(nextState);
+      const nextHeatmaps =
+        heatmapPoints && heatmapPoints.length > 0
+          ? {
+              ...state.matchHeatmaps,
+              [matchId]: {
+                matchId,
+                recordedAt: new Date().toISOString(),
+                points: heatmapPoints,
+              },
+            }
+          : state.matchHeatmaps;
+
+      set({
+        ...nextState,
+        matchHeatmaps: nextHeatmaps,
+      });
       triggerAutoSave();
       return updatedMatch;
     },

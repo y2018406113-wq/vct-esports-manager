@@ -1,0 +1,575 @@
+import { WEAPONS_BY_ID } from '../data';
+import type {
+  ActiveUtilityInstance,
+  DroppedWeapon,
+  KillFeedEvent,
+  LivePlayerState,
+  Player,
+  Point2D,
+  TacticalMapData,
+  TeamSide,
+} from '../types';
+import {
+  HIGH_VALUE_WEAPONS,
+  KILL_CREDIT_REWARD,
+  WEAPON_TIER_ORDER,
+  clampCredits,
+} from './EconomyManager';
+import { checkLineOfSight, distance } from './Navigation';
+
+export const MAP_UNITS_TO_METERS = 0.085;
+export const REFRAG_WINDOW_SEC = 2.2;
+export const WEAPON_PICKUP_RANGE = 28;
+
+export interface ShotVisualEvent {
+  id: string;
+  from: Point2D;
+  to: Point2D;
+  weaponId: string;
+  shooterSide: TeamSide;
+  shooterId: string;
+  headshot: boolean;
+  damage: number;
+  hit: boolean;
+}
+
+export interface CombatKillRecord {
+  event: KillFeedEvent;
+  damageDealt: number;
+  killerPosition: Point2D;
+  victimPosition: Point2D;
+  droppedWeapon?: DroppedWeapon;
+}
+
+export interface RecentDeathRecord {
+  victimId: string;
+  victimSide: TeamSide;
+  killerId: string;
+  killerSide: TeamSide;
+  position: Point2D;
+  timeSec: number;
+}
+
+export interface CombatStepContext {
+  map: TacticalMapData;
+  players: LivePlayerState[];
+  rosterById: Record<string, Player>;
+  activeUtilities: ActiveUtilityInstance[];
+  droppedWeapons: DroppedWeapon[];
+  roundNumber: number;
+  roundTimeSec: number;
+  firstBloodTaken: boolean;
+  isPlayerMoving: (playerId: string) => boolean;
+  isPlayerPlantingOrDefusing: (playerId: string) => boolean;
+  rng?: () => number;
+  clutchPlayerId?: string | null;
+  timeoutBuffTeamA?: string | null;
+  timeoutBuffTeamB?: string | null;
+}
+
+export interface CombatModifiersResult {
+  hitChance: number;
+  headshotChance: number;
+  holdingAngleBonus: boolean;
+  refragBonus: boolean;
+  throughSmoke: boolean;
+  whileFlashed: boolean;
+}
+
+function normalizeAngle(rad: number): number {
+  let a = rad;
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+}
+
+export function getDamageForDistance(
+  weaponId: string,
+  distanceUnits: number,
+  region: 'head' | 'body' | 'leg',
+): number {
+  const weapon = WEAPONS_BY_ID[weaponId] ?? WEAPONS_BY_ID.vandal;
+  if (!weapon) return 40;
+
+  const meters = distanceUnits * MAP_UNITS_TO_METERS;
+  const band =
+    weapon.damageFalloff.find(
+      (b) => meters >= b.minMeters && meters <= b.maxMeters,
+    ) ?? weapon.damageFalloff[weapon.damageFalloff.length - 1];
+
+  return band ? band[region] : 40;
+}
+
+export function computeShotModifiers(params: {
+  shooter: LivePlayerState;
+  target: LivePlayerState;
+  shooterProfile?: Player;
+  distanceUnits: number;
+  los: 'clear' | 'smoke' | 'wall';
+  shooterMoving: boolean;
+  targetMoving: boolean;
+  isRefragOpportunity: boolean;
+  isClutchPlayer: boolean;
+  composureBuff?: boolean;
+}): CombatModifiersResult {
+  const {
+    shooter,
+    target,
+    shooterProfile,
+    distanceUnits,
+    los,
+    shooterMoving,
+    targetMoving,
+    isRefragOpportunity,
+    isClutchPlayer,
+    composureBuff = false,
+  } = params;
+
+  const weapon = WEAPONS_BY_ID[shooter.weaponId] ?? WEAPONS_BY_ID.vandal;
+  const aim = shooterProfile?.aim ?? 82;
+  const composure = shooterProfile?.composure ?? 80;
+  const clutchStat = shooterProfile?.clutch ?? 80;
+
+  const meters = distanceUnits * MAP_UNITS_TO_METERS;
+  const effectiveRange = weapon?.effectiveRangeMeters ?? 45;
+  const rangeFactor =
+    meters <= effectiveRange
+      ? 1.0
+      : Math.max(0.45, 1.0 - (meters - effectiveRange) / 60);
+
+  // Base hit probability from aim & weapon type
+  let hitChance = (0.34 + (aim - 65) * 0.0085) * rangeFactor;
+  if (weapon?.category === 'Sniper') {
+    hitChance = shooterMoving ? 0.14 : (0.58 + (aim - 70) * 0.009) * rangeFactor;
+  } else if (weapon?.category === 'SMG' && meters > 24) {
+    hitChance *= 0.72;
+  }
+
+  // Movement inaccuracy (run-and-gun penalty except SMGs/pistols at close range)
+  if (shooterMoving && weapon?.category !== 'SMG' && meters > 12) {
+    hitChance *= 0.62;
+  }
+
+  let headshotChance =
+    (weapon?.baseHeadshotTendency ?? 0.3) * (0.78 + (aim - 70) * 0.009);
+
+  // Holding Angle Advantage: stationary shooter watching a swinging/moving target
+  const holdingAngleBonus = !shooterMoving && targetMoving;
+  if (holdingAngleBonus) {
+    hitChance *= 1.22;
+    headshotChance *= 1.16;
+  }
+
+  // Refrag / Trade Bonus: teammate died within 2.2s
+  if (isRefragOpportunity) {
+    hitChance *= 1.32;
+    headshotChance *= 1.18;
+  }
+
+  // Clutch & composure stability
+  if (isClutchPlayer) {
+    const clutchMult = 1 + Math.max(0, (clutchStat - 75) * 0.005);
+    hitChance *= clutchMult;
+    headshotChance *= 1 + Math.max(0, (composure - 75) * 0.004);
+  }
+  if (composureBuff) {
+    hitChance *= 1.08;
+    headshotChance *= 1.08;
+  }
+
+  const throughSmoke = los === 'smoke';
+  if (throughSmoke) {
+    const revealedBoost = (target.revealedTimer ?? 0) > 0 ? 0.52 : 0.22;
+    hitChance *= revealedBoost;
+    headshotChance *= 0.65;
+  }
+
+  const whileFlashed = (shooter.blindTimer ?? 0) > 0;
+  if (whileFlashed) {
+    hitChance *= 0.14;
+    headshotChance *= 0.25;
+  }
+
+  return {
+    hitChance: Math.max(0.02, Math.min(0.92, hitChance)),
+    headshotChance: Math.max(0.04, Math.min(0.75, headshotChance)),
+    holdingAngleBonus,
+    refragBonus: isRefragOpportunity,
+    throughSmoke,
+    whileFlashed,
+  };
+}
+
+export function shouldDropWeapon(weaponId: string): boolean {
+  if (HIGH_VALUE_WEAPONS.has(weaponId)) return true;
+  return (WEAPON_TIER_ORDER[weaponId] ?? 0) >= 4;
+}
+
+export function getWeaponDisplayShort(weaponId: string): string {
+  const map: Record<string, string> = {
+    operator: 'OP',
+    vandal: 'VAN',
+    phantom: 'PHN',
+    guardian: 'GRD',
+    bulldog: 'BLD',
+    odin: 'ODN',
+    spectre: 'SPC',
+    marshal: 'MRS',
+    judge: 'JDG',
+    sheriff: 'SHR',
+    stinger: 'STG',
+    ghost: 'GHS',
+    classic: 'CLS',
+  };
+  return map[weaponId] ?? weaponId.slice(0, 3).toUpperCase();
+}
+
+export class CombatResolver {
+  private fireCooldownSec: Map<string, number> = new Map();
+  private reactionDelaySec: Map<string, number> = new Map();
+  private recentDeaths: RecentDeathRecord[] = [];
+  private recentGunfireTime: Map<string, number> = new Map();
+  private uidCounter = 0;
+
+  public resetRound(): void {
+    this.fireCooldownSec.clear();
+    this.reactionDelaySec.clear();
+    this.recentDeaths = [];
+    this.recentGunfireTime.clear();
+  }
+
+  private nextId(prefix: string): string {
+    this.uidCounter += 1;
+    return `${prefix}-${this.uidCounter}`;
+  }
+
+  public isRefragTarget(
+    shooterSide: TeamSide,
+    targetId: string,
+    roundTimeSec: number,
+  ): boolean {
+    return this.recentDeaths.some(
+      (d) =>
+        d.victimSide === shooterSide &&
+        d.killerId === targetId &&
+        roundTimeSec - d.timeSec <= REFRAG_WINDOW_SEC,
+    );
+  }
+
+  public recordExternalDeath(record: RecentDeathRecord): void {
+    this.recentDeaths.push(record);
+  }
+
+  public processWeaponPickups(
+    players: LivePlayerState[],
+    droppedWeapons: DroppedWeapon[],
+    isBusy: (playerId: string) => boolean,
+  ): Array<{ playerId: string; pickedWeaponId: string }> {
+    const pickups: Array<{ playerId: string; pickedWeaponId: string }> = [];
+
+    for (const p of players) {
+      if (!p.alive || isBusy(p.playerId) || (p.blindTimer ?? 0) > 0) continue;
+
+      const currentTier = WEAPON_TIER_ORDER[p.weaponId] ?? 0;
+      let bestIdx = -1;
+      let bestTier = currentTier;
+
+      for (let i = 0; i < droppedWeapons.length; i++) {
+        const drop = droppedWeapons[i]!;
+        const dropTier = WEAPON_TIER_ORDER[drop.weaponId] ?? 0;
+        if (dropTier <= bestTier) continue;
+        if (distance(p.position, drop.position) <= WEAPON_PICKUP_RANGE) {
+          bestTier = dropTier;
+          bestIdx = i;
+        }
+      }
+
+      if (bestIdx !== -1) {
+        const picked = droppedWeapons[bestIdx]!;
+        const oldWeapon = p.weaponId;
+        p.weaponId = picked.weaponId;
+        droppedWeapons.splice(bestIdx, 1);
+
+        if (shouldDropWeapon(oldWeapon)) {
+          droppedWeapons.push({
+            id: this.nextId('drop'),
+            weaponId: oldWeapon,
+            position: { ...p.position },
+            droppedAtRound: picked.droppedAtRound,
+          });
+        }
+        pickups.push({ playerId: p.playerId, pickedWeaponId: picked.weaponId });
+      }
+    }
+
+    return pickups;
+  }
+
+  public step(
+    dt: number,
+    ctx: CombatStepContext,
+    onKnownEnemy?: (
+      observingSide: TeamSide,
+      enemyId: string,
+      pos: Point2D,
+    ) => void,
+  ): {
+    shots: ShotVisualEvent[];
+    kills: CombatKillRecord[];
+  } {
+    const rng = ctx.rng ?? Math.random;
+    const shots: ShotVisualEvent[] = [];
+    const kills: CombatKillRecord[] = [];
+
+    // Prune expired death trade windows
+    this.recentDeaths = this.recentDeaths.filter(
+      (d) => ctx.roundTimeSec - d.timeSec <= REFRAG_WINDOW_SEC + 1.0,
+    );
+
+    // Tick fire cooldowns
+    for (const [id, cd] of this.fireCooldownSec.entries()) {
+      const next = cd - dt;
+      if (next <= 0) this.fireCooldownSec.delete(id);
+      else this.fireCooldownSec.set(id, next);
+    }
+
+    const alivePlayers = ctx.players.filter((p) => p.alive);
+    let firstBloodAwarded = ctx.firstBloodTaken;
+
+    for (const shooter of alivePlayers) {
+      if (!shooter.alive) continue; // Could have died earlier in this tick
+      if (ctx.isPlayerPlantingOrDefusing(shooter.playerId)) continue;
+
+      const enemies = alivePlayers.filter(
+        (e) => e.alive && e.teamSide !== shooter.teamSide,
+      );
+      if (enemies.length === 0) continue;
+
+      // Find best visible / actionable enemy
+      let bestTarget: LivePlayerState | null = null;
+      let bestLos: 'clear' | 'smoke' = 'clear';
+      let bestScore = -Infinity;
+
+      for (const enemy of enemies) {
+        const dist = distance(shooter.position, enemy.position);
+        const angleToEnemy = Math.atan2(
+          enemy.position.y - shooter.position.y,
+          enemy.position.x - shooter.position.x,
+        );
+        const angleDiff = Math.abs(normalizeAngle(angleToEnemy - shooter.facingRad));
+        const isRevealed = (enemy.revealedTimer ?? 0) > 0;
+        const recentlyShot =
+          ctx.roundTimeSec - (this.recentGunfireTime.get(enemy.playerId) ?? -99) < 1.2;
+        const isRefrag = this.isRefragTarget(
+          shooter.teamSide,
+          enemy.playerId,
+          ctx.roundTimeSec,
+        );
+
+        // FOV awareness FIRST before expensive polygon raycast: ~145° cone unless close (< 85 units), revealed, or refrag alert
+        if (angleDiff > Math.PI * 0.48 && dist > 85 && !isRevealed && !isRefrag) {
+          continue;
+        }
+
+        const los = checkLineOfSight(
+          ctx.map,
+          shooter.position,
+          enemy.position,
+          ctx.activeUtilities,
+        );
+        if (los === 'wall') continue;
+
+        // Smoke blocks awareness unless revealed, firing, or very close (< 75 units)
+        if (los === 'smoke' && !isRevealed && !recentlyShot && !isRefrag && dist > 75) {
+          continue;
+        }
+
+        onKnownEnemy?.(shooter.teamSide, enemy.playerId, enemy.position);
+
+        let score = 1000 - dist;
+        if (los === 'clear') score += 350;
+        if (isRefrag) score += 260;
+        if (isRevealed) score += 120;
+        if (angleDiff < 0.35) score += 80;
+
+        if (score > bestScore) {
+          bestScore = score;
+          bestTarget = enemy;
+          bestLos = los;
+        }
+      }
+
+      if (!bestTarget) {
+        this.reactionDelaySec.delete(shooter.playerId);
+        continue;
+      }
+
+      // Smoothly snap aim toward engaged enemy
+      const aimAngle = Math.atan2(
+        bestTarget.position.y - shooter.position.y,
+        bestTarget.position.x - shooter.position.x,
+      );
+      const shooterMoving = ctx.isPlayerMoving(shooter.playerId);
+      const targetMoving = ctx.isPlayerMoving(bestTarget.playerId);
+      const isRefragOpp = this.isRefragTarget(
+        shooter.teamSide,
+        bestTarget.playerId,
+        ctx.roundTimeSec,
+      );
+
+      // First-sight reaction gate (angle holders & refrag traders react faster!)
+      if (!this.reactionDelaySec.has(shooter.playerId)) {
+        const profile = ctx.rosterById[shooter.playerId];
+        const aimNorm = ((profile?.aim ?? 80) - 65) / 35;
+        let react = 0.24 - aimNorm * 0.1;
+        if (!shooterMoving && targetMoving) react *= 0.55; // Holding angle advantage
+        if (isRefragOpp) react *= 0.6; // Refrag quick-swing
+        if ((shooter.blindTimer ?? 0) > 0) react += 0.25;
+        this.reactionDelaySec.set(shooter.playerId, Math.max(0.05, react));
+      }
+
+      const reactLeft = (this.reactionDelaySec.get(shooter.playerId) ?? 0) - dt;
+      this.reactionDelaySec.set(shooter.playerId, reactLeft);
+
+      // Rotate facing toward target
+      shooter.facingRad = aimAngle;
+      if (reactLeft > 0) continue;
+
+      if ((this.fireCooldownSec.get(shooter.playerId) ?? 0) > 0) continue;
+
+      // Weapon fire rate burst pacing (valorant burst cadence ~0.18s-0.35s for rifles, 1.3s for op)
+      const weapon = WEAPONS_BY_ID[shooter.weaponId] ?? WEAPONS_BY_ID.vandal;
+      const fireInterval =
+        weapon?.category === 'Sniper'
+          ? 1 / Math.max(0.5, weapon.fireRate)
+          : Math.max(0.16, Math.min(0.32, 2.2 / Math.max(4, weapon?.fireRate ?? 10)));
+      this.fireCooldownSec.set(shooter.playerId, fireInterval);
+      this.recentGunfireTime.set(shooter.playerId, ctx.roundTimeSec);
+
+      const distUnits = distance(shooter.position, bestTarget.position);
+      const shooterProfile = ctx.rosterById[shooter.playerId];
+      const buffActive =
+        shooter.teamSide === 'A'
+          ? ctx.timeoutBuffTeamA === 'CLUTCH_COMPOSURE'
+          : ctx.timeoutBuffTeamB === 'CLUTCH_COMPOSURE';
+
+      const mods = computeShotModifiers({
+        shooter,
+        target: bestTarget,
+        shooterProfile,
+        distanceUnits: distUnits,
+        los: bestLos,
+        shooterMoving,
+        targetMoving,
+        isRefragOpportunity: isRefragOpp,
+        isClutchPlayer: ctx.clutchPlayerId === shooter.playerId,
+        composureBuff: buffActive,
+      });
+
+      const didHit = rng() <= mods.hitChance;
+      let isHeadshot = false;
+      let rawDamage = 0;
+
+      if (didHit) {
+        isHeadshot = rng() <= mods.headshotChance;
+        const bodyOrLeg = rng() < 0.84 ? 'body' : 'leg';
+        const hitRegion = isHeadshot ? 'head' : bodyOrLeg;
+        rawDamage = getDamageForDistance(shooter.weaponId, distUnits, hitRegion);
+
+        const absorbed = Math.min(
+          bestTarget.armor,
+          Math.round(rawDamage * 0.66),
+        );
+        bestTarget.armor = Math.max(0, bestTarget.armor - absorbed);
+        const hpDamage = Math.max(1, rawDamage - absorbed);
+        const appliedDmg = Math.min(bestTarget.hp, hpDamage);
+        bestTarget.hp = Math.max(0, bestTarget.hp - hpDamage);
+        shooter.damageDealt = (shooter.damageDealt ?? 0) + appliedDmg + absorbed;
+      }
+
+      shots.push({
+        id: this.nextId('shot'),
+        from: { ...shooter.position },
+        to: { ...bestTarget.position },
+        weaponId: shooter.weaponId,
+        shooterSide: shooter.teamSide,
+        shooterId: shooter.playerId,
+        headshot: isHeadshot,
+        damage: rawDamage,
+        hit: didHit,
+      });
+
+      if (didHit && bestTarget.hp <= 0) {
+        bestTarget.alive = false;
+        bestTarget.hp = 0;
+        bestTarget.deaths += 1;
+        shooter.kills += 1;
+        shooter.credits = clampCredits(shooter.credits + KILL_CREDIT_REWARD);
+        shooter.ultPoints = Math.min(shooter.maxUltPoints, shooter.ultPoints + 1);
+        bestTarget.ultPoints = Math.min(
+          bestTarget.maxUltPoints,
+          bestTarget.ultPoints + 1,
+        );
+
+        const isFirstBlood = !firstBloodAwarded;
+        if (isFirstBlood) {
+          firstBloodAwarded = true;
+          shooter.firstKills = (shooter.firstKills ?? 0) + 1;
+        }
+
+        // Record for Refrag window detection
+        this.recentDeaths.push({
+          victimId: bestTarget.playerId,
+          victimSide: bestTarget.teamSide,
+          killerId: shooter.playerId,
+          killerSide: shooter.teamSide,
+          position: { ...bestTarget.position },
+          timeSec: ctx.roundTimeSec,
+        });
+
+        let droppedWeapon: DroppedWeapon | undefined;
+        if (shouldDropWeapon(bestTarget.weaponId)) {
+          droppedWeapon = {
+            id: this.nextId('drop'),
+            weaponId: bestTarget.weaponId,
+            position: { ...bestTarget.position },
+            droppedAtRound: ctx.roundNumber,
+          };
+          ctx.droppedWeapons.push(droppedWeapon);
+        }
+
+        const killEvent: KillFeedEvent = {
+          id: this.nextId('kill'),
+          roundNumber: ctx.roundNumber,
+          timestampSec: Number(ctx.roundTimeSec.toFixed(1)),
+          killerId: shooter.playerId,
+          killerHandle: shooter.handle,
+          killerSide: shooter.teamSide,
+          victimId: bestTarget.playerId,
+          victimHandle: bestTarget.handle,
+          victimSide: bestTarget.teamSide,
+          weaponId: shooter.weaponId,
+          headshot: isHeadshot,
+          throughSmoke: mods.throughSmoke,
+          killerAgentId: shooter.agentId,
+          victimAgentId: bestTarget.agentId,
+          isFirstBlood,
+          isRefrag: mods.refragBonus,
+          whileFlashed: mods.whileFlashed,
+          killPosition: { ...shooter.position },
+          victimPosition: { ...bestTarget.position },
+        };
+
+        kills.push({
+          event: killEvent,
+          damageDealt: rawDamage,
+          killerPosition: { ...shooter.position },
+          victimPosition: { ...bestTarget.position },
+          droppedWeapon,
+        });
+      }
+    }
+
+    return { shots, kills };
+  }
+}

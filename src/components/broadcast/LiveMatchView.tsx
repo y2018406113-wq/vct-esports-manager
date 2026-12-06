@@ -1,0 +1,885 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  ChevronDown,
+  ChevronUp,
+  FastForward,
+  MessageSquare,
+  Pause,
+  Play,
+  Radio,
+  Route,
+  SkipForward,
+  Sparkles,
+  Swords,
+  Timer,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
+import { TEAMS_2026, TEAMS_BY_ID } from '../../data';
+import {
+  MatchSimulator,
+  sharedAudioEngine,
+  type SimulationSnapshot,
+} from '../../engine';
+import { useCareerStore, useMatchStore } from '../../store';
+import type {
+  HeatmapKillPoint,
+  MapScoreRecord,
+  Point2D,
+  ScheduleMatch,
+  SimSpeed,
+  Team,
+  TimeoutBuffType,
+} from '../../types';
+import { TacticalMap } from '../canvas/TacticalMap';
+import { TeamBadge } from '../lobby/TeamBadge';
+import { BroadcastHeader } from './BroadcastHeader';
+import { KillFeedOverlay } from './KillFeedOverlay';
+import { PostMatchSummaryModal } from './PostMatchSummaryModal';
+import { PovFocusCard } from './PovFocusCard';
+import { ClutchOverlay, RoundBannerOverlay } from './RoundAndClutchOverlays';
+import { TeamRosterSidebar } from './TeamRosterSidebar';
+
+export interface LiveMatchViewProps {
+  scheduleMatch?: ScheduleMatch | null;
+  onFinishCareerMatch?: (
+    matchId: string,
+    mapResults: MapScoreRecord[],
+    heatmapPoints: HeatmapKillPoint[],
+  ) => void;
+  onExitToCareer?: () => void;
+}
+
+const TIMEOUT_BUFFS: Array<{ id: TimeoutBuffType; label: string; desc: string }> = [
+  { id: 'UTILITY_SYNC', label: '道具同步提速', desc: '爆弹闪光提前 0.25s 协同' },
+  { id: 'CLUTCH_COMPOSURE', label: '残局稳态呼吸', desc: '全员对枪命中与爆头率 +8%' },
+  { id: 'PISTOL_EXECUTE_BOOST', label: '强攻突破协议', desc: '提速突破与信息响应强化' },
+  { id: 'ANTI_ECO_PROTOCOL', label: '反 ECO 纪律架枪', desc: '防前压控图稳妥转点' },
+];
+
+const SIM_SPEEDS: SimSpeed[] = [0.5, 1, 2, 4];
+
+export function LiveMatchView({
+  scheduleMatch = null,
+  onFinishCareerMatch,
+  onExitToCareer,
+}: LiveMatchViewProps) {
+  const careerTeams = useCareerStore((s) => s.teams);
+  const userTeamId = useCareerStore((s) => s.userTeamId);
+  const allTeams = Object.keys(careerTeams).length > 0 ? careerTeams : TEAMS_BY_ID;
+
+  const initMatchSession = useMatchStore((s) => s.initMatchSession);
+  const applyTickSnapshot = useMatchStore((s) => s.applyTickSnapshot);
+  const setStorePaused = useMatchStore((s) => s.togglePause);
+  const setStoreSimSpeed = useMatchStore((s) => s.setSimSpeed);
+
+  // Exhibition match picker defaults (used if no scheduleMatch is passed)
+  const defaultTeamA =
+    (userTeamId && allTeams[userTeamId]?.id) ||
+    allTeams.xlg?.id ||
+    TEAMS_2026[0]!.id;
+  const defaultTeamB =
+    defaultTeamA === 'edg'
+      ? allTeams.xlg?.id || TEAMS_2026[1]!.id
+      : allTeams.edg?.id || TEAMS_2026[1]!.id;
+
+  const [exhibitionTeamAId, setExhibitionTeamAId] = useState<string>(defaultTeamA);
+  const [exhibitionTeamBId, setExhibitionTeamBId] = useState<string>(defaultTeamB);
+  const [exhibitionBestOf, setExhibitionBestOf] = useState<3 | 5>(3);
+
+  const [activeMatchConfig, setActiveMatchConfig] = useState<{
+    matchId: string;
+    teamA: Team;
+    teamB: Team;
+    bestOf: 3 | 5;
+    isCareerMatch: boolean;
+  } | null>(() => {
+    if (scheduleMatch && scheduleMatch.teamAId && scheduleMatch.teamBId) {
+      const tA = allTeams[scheduleMatch.teamAId];
+      const tB = allTeams[scheduleMatch.teamBId];
+      if (tA && tB) {
+        return {
+          matchId: scheduleMatch.id,
+          teamA: tA,
+          teamB: tB,
+          bestOf: scheduleMatch.bestOf,
+          isCareerMatch: true,
+        };
+      }
+    }
+    return null;
+  });
+
+  // Sync if user selects a different scheduleMatch from SeasonHub
+  useEffect(() => {
+    if (scheduleMatch && scheduleMatch.teamAId && scheduleMatch.teamBId) {
+      const tA = allTeams[scheduleMatch.teamAId];
+      const tB = allTeams[scheduleMatch.teamBId];
+      if (tA && tB) {
+        setActiveMatchConfig({
+          matchId: scheduleMatch.id,
+          teamA: tA,
+          teamB: tB,
+          bestOf: scheduleMatch.bestOf,
+          isCareerMatch: true,
+        });
+      }
+    }
+  }, [scheduleMatch, allTeams]);
+
+  const simRef = useRef<MatchSimulator | null>(null);
+  const [snapshot, setSnapshot] = useState<SimulationSnapshot | null>(null);
+  const [simSpeed, setSimSpeed] = useState<SimSpeed>(1);
+  const [paused, setPaused] = useState(false);
+  const [showTelestrator, setShowTelestrator] = useState(true);
+  const [muted, setMuted] = useState<boolean>(sharedAudioEngine.isMuted());
+  const [volume, setVolume] = useState<number>(sharedAudioEngine.getVolume());
+  const [commentaryExpanded, setCommentaryExpanded] = useState(false);
+  const [showTimeoutMenu, setShowTimeoutMenu] = useState(false);
+  const [tacticalMarkers, setTacticalMarkers] = useState<
+    Array<{
+      id: string;
+      targetPlayerId: string | 'TEAM';
+      position: Point2D;
+      label: string;
+      createdAtMs: number;
+    }>
+  >([]);
+
+  const handleUnlockAudio = useCallback(() => {
+    sharedAudioEngine.unlock();
+  }, []);
+
+  // Initialize MatchSimulator whenever activeMatchConfig changes
+  const startSimulator = useCallback(
+    (cfg: NonNullable<typeof activeMatchConfig>) => {
+      const sim = new MatchSimulator({
+        matchId: cfg.matchId,
+        teamA: cfg.teamA,
+        teamB: cfg.teamB,
+        bestOf: cfg.bestOf,
+        buyPhaseDurationSec: 1.8,
+        roundEndDurationSec: 2.8,
+      });
+      simRef.current = sim;
+      const snap = sim.getSnapshot();
+      setSnapshot(snap);
+      setPaused(false);
+      setSimSpeed(1);
+      setTacticalMarkers([]);
+
+      initMatchSession({
+        matchId: cfg.matchId,
+        teamAId: cfg.teamA.id,
+        teamBId: cfg.teamB.id,
+        bestOf: cfg.bestOf,
+        mapOrder: snap.bo3.mapOrder,
+        initialPlayers: snap.players,
+      });
+      applyTickSnapshot({
+        phase: snap.phase,
+        bo3: snap.bo3,
+        round: snap.round,
+        players: snap.playersById,
+        activeUtilities: snap.activeUtilities,
+        droppedWeapons: snap.droppedWeapons,
+        commentaryFeed: snap.commentaryFeed,
+        povPlayerId: snap.povPlayerId,
+      });
+    },
+    [applyTickSnapshot, initMatchSession],
+  );
+
+  useEffect(() => {
+    if (!activeMatchConfig) {
+      simRef.current = null;
+      setSnapshot(null);
+      return;
+    }
+    startSimulator(activeMatchConfig);
+  }, [activeMatchConfig, startSimulator]);
+
+  // 60fps Fixed-Timestep Simulation + Audio Cue Dispatch Loop
+  useEffect(() => {
+    if (!activeMatchConfig) return;
+
+    let rafId = 0;
+    let lastPerf = performance.now();
+    let lastStoreSyncPerf = 0;
+    let prevRoundNumber = 1;
+    let prevMapIndex = 0;
+
+    const frame = (nowPerf: number) => {
+      const realDt = Math.min(0.05, Math.max(0, (nowPerf - lastPerf) / 1000));
+      lastPerf = nowPerf;
+
+      const sim = simRef.current;
+      if (sim) {
+        sim.step(realDt);
+        const snap = sim.getSnapshot();
+        setSnapshot(snap);
+
+        // Play discrete audio cues
+        const cues = sim.consumeAudioCues();
+        for (const cue of cues) {
+          switch (cue.type) {
+            case 'SHOT':
+              sharedAudioEngine.playShot(cue.weaponId);
+              break;
+            case 'HEADSHOT':
+              sharedAudioEngine.playHeadshot();
+              break;
+            case 'SPIKE_PLANTED':
+              sharedAudioEngine.playSpikePlant();
+              break;
+            case 'FAKE_DEFUSE':
+              sharedAudioEngine.playFakeDefuseTap();
+              break;
+            case 'CLUTCH_START':
+              sharedAudioEngine.playClutchHeartbeat();
+              break;
+            case 'CROWD_CHEER':
+              sharedAudioEngine.playCrowdCheer(cue.intensity);
+              break;
+            case 'ROUND_WIN':
+              sharedAudioEngine.playRoundWin(cue.positive);
+              break;
+          }
+        }
+
+        // Ambient spike beep + clutch heartbeat
+        sharedAudioEngine.tickAmbient(realDt, {
+          active:
+            !snap.paused &&
+            (snap.phase === 'LIVE_ROUND' || snap.phase === 'POST_PLANT'),
+          spikePlanted: snap.round.spikePlanted,
+          spikeTimerSec: snap.round.spikeTimerSec,
+          clutchActive: Boolean(snap.round.clutchState?.active),
+        });
+
+        // Sync Zustand store cleanly (~6Hz or on round/map transition)
+        const roundChanged = snap.round.roundNumber !== prevRoundNumber;
+        const mapChanged = snap.bo3.currentMapIndex !== prevMapIndex;
+        if (
+          nowPerf - lastStoreSyncPerf >= 160 ||
+          roundChanged ||
+          mapChanged ||
+          snap.phase === 'MATCH_END'
+        ) {
+          lastStoreSyncPerf = nowPerf;
+          prevRoundNumber = snap.round.roundNumber;
+          prevMapIndex = snap.bo3.currentMapIndex;
+          applyTickSnapshot({
+            phase: snap.phase,
+            bo3: snap.bo3,
+            round: snap.round,
+            players: snap.playersById,
+            activeUtilities: snap.activeUtilities,
+            droppedWeapons: snap.droppedWeapons,
+            commentaryFeed: snap.commentaryFeed,
+            povPlayerId: snap.povPlayerId,
+          });
+        }
+      }
+
+      rafId = requestAnimationFrame(frame);
+    };
+
+    rafId = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(rafId);
+  }, [activeMatchConfig, applyTickSnapshot]);
+
+  // Controls handlers
+  const handleTogglePause = () => {
+    handleUnlockAudio();
+    const sim = simRef.current;
+    if (!sim) return;
+    const next = !paused;
+    sim.setPaused(next);
+    setPaused(next);
+    setStorePaused(next);
+    setSnapshot(sim.getSnapshot());
+  };
+
+  const handleSpeedChange = (speed: SimSpeed) => {
+    handleUnlockAudio();
+    const sim = simRef.current;
+    if (!sim) return;
+    sim.setSimSpeed(speed);
+    setSimSpeed(speed);
+    setStoreSimSpeed(speed);
+    setSnapshot(sim.getSnapshot());
+  };
+
+  const handleToggleMute = () => {
+    handleUnlockAudio();
+    const next = !muted;
+    sharedAudioEngine.setMuted(next);
+    setMuted(next);
+  };
+
+  const handleVolumeChange = (val: number) => {
+    handleUnlockAudio();
+    sharedAudioEngine.setVolume(val);
+    setVolume(val);
+    if (val > 0 && muted) {
+      sharedAudioEngine.setMuted(false);
+      setMuted(false);
+    }
+  };
+
+  const handleSelectPov = (playerId: string) => {
+    handleUnlockAudio();
+    const sim = simRef.current;
+    if (!sim) return;
+    sim.setPovPlayer(playerId, true);
+    setSnapshot(sim.getSnapshot());
+  };
+
+  const handleResetAutoDirector = () => {
+    handleUnlockAudio();
+    const sim = simRef.current;
+    if (!sim) return;
+    sim.setPovPlayer(sim.getSnapshot().povPlayerId, false);
+    // Clear manual override by calling setPovPlayer with non-manual flag
+    setSnapshot(sim.getSnapshot());
+  };
+
+  const handleFastForwardRound = () => {
+    handleUnlockAudio();
+    const sim = simRef.current;
+    if (!sim) return;
+    sim.fastForwardRound();
+    sim.consumeAudioCues();
+    setSnapshot(sim.getSnapshot());
+  };
+
+  const handleFastForwardMap = () => {
+    handleUnlockAudio();
+    const sim = simRef.current;
+    if (!sim) return;
+    sim.fastForwardMap();
+    sim.consumeAudioCues();
+    setSnapshot(sim.getSnapshot());
+  };
+
+  const handleApplyTimeoutBuff = (buff: TimeoutBuffType) => {
+    handleUnlockAudio();
+    const sim = simRef.current;
+    if (!sim) return;
+    const side =
+      userTeamId === activeMatchConfig?.teamB.id ? 'B' : 'A';
+    sim.applyTimeoutBuff(side, buff);
+    setShowTimeoutMenu(false);
+    setSnapshot(sim.getSnapshot());
+  };
+
+  const handleMapClick = (point: Point2D) => {
+    handleUnlockAudio();
+    const marker = {
+      id: `live-mk-${Date.now()}`,
+      targetPlayerId: 'TEAM' as const,
+      position: point,
+      label: '战术打标',
+      createdAtMs: Date.now(),
+    };
+    setTacticalMarkers((prev) => [...prev.slice(-5), marker]);
+    simRef.current?.addTacticalMarker(marker);
+  };
+
+  const handleLaunchExhibition = () => {
+    handleUnlockAudio();
+    const tA = allTeams[exhibitionTeamAId] ?? TEAMS_2026[0]!;
+    const tB =
+      allTeams[exhibitionTeamBId] ??
+      TEAMS_2026.find((t) => t.id !== tA.id) ??
+      TEAMS_2026[1]!;
+    setActiveMatchConfig({
+      matchId: `exhibition-${tA.id}-${tB.id}-${Date.now()}`,
+      teamA: tA,
+      teamB: tB,
+      bestOf: exhibitionBestOf,
+      isCareerMatch: false,
+    });
+  };
+
+  const handleConfirmMatchEnd = () => {
+    const sim = simRef.current;
+    if (!sim || !activeMatchConfig) return;
+    if (activeMatchConfig.isCareerMatch && onFinishCareerMatch) {
+      const snap = sim.getSnapshot();
+      onFinishCareerMatch(
+        activeMatchConfig.matchId,
+        sim.getSeriesMapResults(),
+        snap.heatmapPoints,
+      );
+      return;
+    }
+    setActiveMatchConfig(null);
+  };
+
+  const teamOptions = useMemo(
+    () => Object.values(allTeams).sort((a, b) => a.name.localeCompare(b.name)),
+    [allTeams],
+  );
+
+  // ===========================================================================
+  // Standalone Exhibition Match Picker (when opened directly without scheduleMatch)
+  // ===========================================================================
+  if (!activeMatchConfig || !snapshot) {
+    const previewA = allTeams[exhibitionTeamAId] ?? TEAMS_2026[0]!;
+    const previewB = allTeams[exhibitionTeamBId] ?? TEAMS_2026[1]!;
+
+    return (
+      <div className="broadcast-grid-bg min-h-[calc(100vh-52px)] px-4 py-8 sm:px-8">
+        <div className="mx-auto max-w-4xl space-y-6">
+          <div className="rounded-2xl border border-white/15 bg-[#10161F] p-6 shadow-2xl">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
+              <div>
+                <div className="flex items-center gap-2 font-mono text-[11px] font-black tracking-widest text-[#FF4655] uppercase">
+                  <Radio className="h-3.5 w-3.5 animate-pulse" />
+                  <span>VCT 2026 LIVE BROADCAST STUDIO</span>
+                </div>
+                <h1 className="mt-1 text-2xl font-black text-white">
+                  VCT 官方演播室 · 自由焦点战直播间
+                </h1>
+                <p className="mt-1 text-xs text-slate-400">
+                  无需等待赛程推进，任选 48 支 VCT 2026 现役战队立即开启 60fps 真实战术 AI 对决！
+                </p>
+              </div>
+              {onExitToCareer && (
+                <button
+                  type="button"
+                  onClick={onExitToCareer}
+                  className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-bold text-slate-300 hover:bg-white/10"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  <span>返回赛事中心</span>
+                </button>
+              )}
+            </div>
+
+            {/* Matchup Configurator */}
+            <div className="mt-6 grid grid-cols-1 items-center gap-5 md:grid-cols-11">
+              <div className="space-y-2 rounded-xl border border-[#FF4655]/35 bg-black/30 p-4 md:col-span-5">
+                <label className="block font-mono text-[10px] font-bold text-[#FF7A85] uppercase">
+                  TEAM A (上半场先攻)
+                </label>
+                <div className="flex items-center gap-3">
+                  <TeamBadge team={previewA} size="md" />
+                  <select
+                    value={exhibitionTeamAId}
+                    onChange={(e) => setExhibitionTeamAId(e.target.value)}
+                    className="w-full rounded-lg border border-white/15 bg-[#121A24] px-3 py-2 text-sm font-bold text-white"
+                  >
+                    {teamOptions.map((t) => (
+                      <option key={`sel-a-${t.id}`} value={t.id}>
+                        [{t.region}] {t.shortName} · {t.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex flex-col items-center justify-center gap-2 md:col-span-1">
+                <Swords className="h-6 w-6 text-amber-400" />
+                <span className="font-mono text-xs font-black text-slate-400">VS</span>
+              </div>
+
+              <div className="space-y-2 rounded-xl border border-[#00E5CC]/35 bg-black/30 p-4 md:col-span-5">
+                <label className="block font-mono text-[10px] font-bold text-[#00E5CC] uppercase">
+                  TEAM B (上半场先守)
+                </label>
+                <div className="flex items-center gap-3">
+                  <TeamBadge team={previewB} size="md" />
+                  <select
+                    value={exhibitionTeamBId}
+                    onChange={(e) => setExhibitionTeamBId(e.target.value)}
+                    className="w-full rounded-lg border border-white/15 bg-[#121A24] px-3 py-2 text-sm font-bold text-white"
+                  >
+                    {teamOptions.map((t) => (
+                      <option
+                        key={`sel-b-${t.id}`}
+                        value={t.id}
+                        disabled={t.id === exhibitionTeamAId}
+                      >
+                        [{t.region}] {t.shortName} · {t.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            {/* Best Of + Launch */}
+            <div className="mt-6 flex flex-wrap items-center justify-between gap-4 border-t border-white/10 pt-5">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-bold text-slate-400">赛制：</span>
+                {([3, 5] as const).map((bo) => (
+                  <button
+                    key={bo}
+                    type="button"
+                    onClick={() => setExhibitionBestOf(bo)}
+                    className={`rounded-lg px-3.5 py-1.5 font-mono text-xs font-black transition ${
+                      exhibitionBestOf === bo
+                        ? 'bg-[#FF4655] text-white'
+                        : 'border border-white/10 bg-black/30 text-slate-300 hover:bg-white/10'
+                    }`}
+                  >
+                    BO{bo}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={handleLaunchExhibition}
+                data-testid="launch-live-match-btn"
+                className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#FF4655] to-[#00E5CC] px-6 py-3 text-sm font-black text-white shadow-lg transition hover:brightness-110"
+              >
+                <Radio className="h-4 w-4" />
+                <span>立即开赛进入直播间</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ===========================================================================
+  // Active VCT Official Broadcast Screen
+  // ===========================================================================
+  const teamAPlayers = snapshot.players.filter((p) => p.teamSide === 'A');
+  const teamBPlayers = snapshot.players.filter((p) => p.teamSide === 'B');
+  const povPlayer =
+    (snapshot.povPlayerId && snapshot.playersById[snapshot.povPlayerId]) ||
+    snapshot.players[0] ||
+    null;
+  const povTeam =
+    povPlayer?.teamSide === 'A' ? snapshot.teamA : snapshot.teamB;
+  const latestComment = snapshot.commentaryFeed[0];
+
+  return (
+    <div
+      className="broadcast-grid-bg min-h-[calc(100vh-52px)] px-3 py-3 sm:px-5"
+      onMouseDown={handleUnlockAudio}
+    >
+      {/* 1vN Clutch Screen Edge Glow & Banner */}
+      <ClutchOverlay clutchState={snapshot.round.clutchState} />
+
+      <div className="mx-auto max-w-[1440px] space-y-3">
+        {/* Top Official VCT Broadcast Header */}
+        <BroadcastHeader
+          teamA={snapshot.teamA}
+          teamB={snapshot.teamB}
+          map={snapshot.map}
+          bo3={snapshot.bo3}
+          round={snapshot.round}
+          teamARounds={snapshot.teamARounds}
+          teamBRounds={snapshot.teamBRounds}
+        />
+
+        {/* Main 3-Column Broadcast Arena: Left 5v5 | Center Tactical Map | Right 5v5 */}
+        <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-12">
+          {/* Left Team A 5v5 Sidebar */}
+          <div className="order-2 lg:order-1 lg:col-span-3">
+            <TeamRosterSidebar
+              team={snapshot.teamA}
+              side="A"
+              players={teamAPlayers}
+              attackingSide={snapshot.round.attackingSide}
+              povPlayerId={snapshot.povPlayerId}
+              onSelectPov={handleSelectPov}
+            />
+          </div>
+
+          {/* Center PixiJS 2D Tactical Broadcast Feed + Overlays */}
+          <div className="order-1 lg:order-2 lg:col-span-6">
+            <div className="relative">
+              <TacticalMap
+                map={snapshot.map}
+                players={snapshot.players}
+                activeUtilities={snapshot.activeUtilities}
+                droppedWeapons={snapshot.droppedWeapons}
+                tacticalMarkers={tacticalMarkers}
+                tracers={snapshot.tracers}
+                damagePopups={snapshot.damagePopups}
+                povPlayerId={snapshot.povPlayerId}
+                attackingSide={snapshot.round.attackingSide}
+                teamAColor="#FF4655"
+                teamBColor="#00E5CC"
+                spikePlanted={snapshot.round.spikePlanted}
+                spikePosition={snapshot.round.spikePosition}
+                defuseProgress={snapshot.round.defuseProgress ?? 0}
+                isFakeDefuse={snapshot.round.isFakeDefuse ?? false}
+                showTelestrator={showTelestrator}
+                telestratorRoutes={snapshot.telestratorRoutes}
+                onMapClick={handleMapClick}
+                onPlayerClick={handleSelectPov}
+              />
+
+              {/* Top-Right Animated Kill Feed Overlay */}
+              <div className="pointer-events-none absolute top-3 right-3 z-20 max-w-[65%]">
+                <KillFeedOverlay
+                  killFeed={snapshot.killFeed}
+                  attackingSide={snapshot.round.attackingSide}
+                />
+              </div>
+
+              {/* Bottom-Left POV Player Focus Card */}
+              <div className="pointer-events-none absolute bottom-3 left-3 z-20 w-72 max-w-[85%] sm:w-80">
+                <PovFocusCard
+                  player={povPlayer}
+                  team={povTeam}
+                  attackingSide={snapshot.round.attackingSide}
+                  manualOverride={snapshot.manualPovOverride}
+                  onResetAutoDirector={handleResetAutoDirector}
+                />
+              </div>
+
+              {/* Round End Settlement Banner */}
+              <RoundBannerOverlay banner={snapshot.lastRoundBanner} />
+            </div>
+          </div>
+
+          {/* Right Team B 5v5 Sidebar */}
+          <div className="order-3 lg:col-span-3">
+            <TeamRosterSidebar
+              team={snapshot.teamB}
+              side="B"
+              players={teamBPlayers}
+              attackingSide={snapshot.round.attackingSide}
+              povPlayerId={snapshot.povPlayerId}
+              onSelectPov={handleSelectPov}
+            />
+          </div>
+        </div>
+
+        {/* Bottom VCT Live Commentary Ticker & Broadcast Director Controls */}
+        <div className="rounded-xl border border-white/15 bg-[#0F151F] p-3 shadow-xl">
+          {/* Commentary Ticker Row */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-2.5">
+            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+              <span className="inline-flex shrink-0 items-center gap-1.5 rounded bg-[#FF4655]/20 px-2 py-1 font-mono text-[10px] font-black text-[#FF7A85]">
+                <MessageSquare className="h-3 w-3" />
+                <span>LIVE 解说</span>
+              </span>
+              <p
+                className={`truncate text-xs font-semibold sm:text-sm ${
+                  latestComment?.importance === 'highlight'
+                    ? 'text-amber-200'
+                    : 'text-slate-200'
+                }`}
+                data-testid="live-commentary-ticker"
+              >
+                {latestComment?.text ?? '比赛准备就绪，等待导播信号…'}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setCommentaryExpanded((v) => !v)}
+              className="flex shrink-0 items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] font-semibold text-slate-300 hover:bg-white/10"
+            >
+              <span>解说记录 ({snapshot.commentaryFeed.length})</span>
+              {commentaryExpanded ? (
+                <ChevronDown className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronUp className="h-3.5 w-3.5" />
+              )}
+            </button>
+          </div>
+
+          {commentaryExpanded && (
+            <div className="my-2.5 max-h-40 space-y-1 overflow-y-auto rounded-lg border border-white/10 bg-black/35 p-2.5 text-xs">
+              {snapshot.commentaryFeed.map((item) => (
+                <div
+                  key={item.id}
+                  className={`flex items-start gap-2 ${
+                    item.importance === 'highlight'
+                      ? 'font-bold text-amber-200'
+                      : 'text-slate-300'
+                  }`}
+                >
+                  <span className="shrink-0 font-mono text-[10px] text-slate-500">
+                    [R{item.roundNumber} · {item.timestampSec.toFixed(0)}s]
+                  </span>
+                  <span>{item.text}</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Broadcast Controls Toolbar */}
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              {onExitToCareer && (
+                <button
+                  type="button"
+                  onClick={onExitToCareer}
+                  className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-white/10"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  <span>返回</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={handleTogglePause}
+                className={`flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-black transition ${
+                  paused
+                    ? 'bg-emerald-500 text-[#080C12]'
+                    : 'border border-amber-400/40 bg-amber-400/15 text-amber-300 hover:bg-amber-400/25'
+                }`}
+              >
+                {paused ? (
+                  <>
+                    <Play className="h-3.5 w-3.5 fill-current" />
+                    <span>继续比赛</span>
+                  </>
+                ) : (
+                  <>
+                    <Pause className="h-3.5 w-3.5" />
+                    <span>暂停</span>
+                  </>
+                )}
+              </button>
+
+              {/* Speed Controls */}
+              <div className="flex items-center gap-1 rounded-lg border border-white/10 bg-black/35 p-1">
+                {SIM_SPEEDS.map((spd) => (
+                  <button
+                    key={`spd-${spd}`}
+                    type="button"
+                    onClick={() => handleSpeedChange(spd)}
+                    className={`rounded px-2 py-1 font-mono text-[11px] font-black transition ${
+                      simSpeed === spd
+                        ? 'bg-[#00E5CC] text-[#080C12]'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {spd}x
+                  </button>
+                ))}
+              </div>
+
+              {/* Telestrator Toggle */}
+              <button
+                type="button"
+                onClick={() => setShowTelestrator((v) => !v)}
+                className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+                  showTelestrator
+                    ? 'border-amber-400/50 bg-amber-400/15 text-amber-300'
+                    : 'border-white/10 bg-white/5 text-slate-400'
+                }`}
+              >
+                <Route className="h-3.5 w-3.5" />
+                <span>战术线路 {showTelestrator ? 'ON' : 'OFF'}</span>
+              </button>
+
+              {/* Tactical Timeout Buff Selector */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setShowTimeoutMenu((v) => !v)}
+                  className="flex items-center gap-1.5 rounded-lg border border-purple-400/40 bg-purple-500/15 px-3 py-1.5 text-xs font-bold text-purple-200 hover:bg-purple-500/25"
+                >
+                  <Timer className="h-3.5 w-3.5" />
+                  <span>战术暂停增益</span>
+                </button>
+                {showTimeoutMenu && (
+                  <div className="absolute bottom-full left-0 z-40 mb-2 w-64 space-y-1.5 rounded-xl border border-white/15 bg-[#0D131D] p-2.5 shadow-2xl">
+                    <div className="flex items-center gap-1.5 px-1 text-[10px] font-bold text-purple-300 uppercase">
+                      <Sparkles className="h-3 w-3" />
+                      <span>选择即刻生效的教练暂停指令</span>
+                    </div>
+                    {TIMEOUT_BUFFS.map((b) => (
+                      <button
+                        key={b.id}
+                        type="button"
+                        onClick={() => handleApplyTimeoutBuff(b.id)}
+                        className="w-full rounded-lg border border-white/10 bg-black/35 px-2.5 py-2 text-left hover:border-purple-400/50 hover:bg-purple-500/10"
+                      >
+                        <div className="text-xs font-bold text-white">{b.label}</div>
+                        <div className="text-[10px] text-slate-400">{b.desc}</div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Right: Audio & Fast-Forward Controls */}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-2 rounded-lg border border-white/10 bg-black/35 px-2.5 py-1">
+                <button
+                  type="button"
+                  onClick={handleToggleMute}
+                  className="text-slate-300 hover:text-white"
+                  title={muted ? '开启直播音效' : '静音'}
+                >
+                  {muted ? (
+                    <VolumeX className="h-4 w-4 text-rose-400" />
+                  ) : (
+                    <Volume2 className="h-4 w-4 text-[#00E5CC]" />
+                  )}
+                </button>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={muted ? 0 : volume}
+                  onChange={(e) => handleVolumeChange(Number(e.target.value))}
+                  className="w-16 accent-[#00E5CC]"
+                  aria-label="音效音量"
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={handleFastForwardRound}
+                data-testid="skip-round-btn"
+                className="flex items-center gap-1.5 rounded-lg border border-[#00E5CC]/40 bg-[#00E5CC]/15 px-3 py-1.5 text-xs font-bold text-[#00E5CC] hover:bg-[#00E5CC]/25"
+              >
+                <SkipForward className="h-3.5 w-3.5" />
+                <span>跳完本回合</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleFastForwardMap}
+                data-testid="skip-map-btn"
+                className="flex items-center gap-1.5 rounded-lg bg-[#FF4655] px-3.5 py-1.5 text-xs font-black text-white shadow shadow-[#FF4655]/25 hover:bg-[#ff5c69]"
+              >
+                <FastForward className="h-3.5 w-3.5" />
+                <span>跳完本图</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Post-Match MVP & Scoreboard Modal */}
+      {snapshot.phase === 'MATCH_END' && (
+        <PostMatchSummaryModal
+          teamA={snapshot.teamA}
+          teamB={snapshot.teamB}
+          bo3={snapshot.bo3}
+          mapScoreRecords={snapshot.mapScoreRecords}
+          seriesTotals={snapshot.seriesTotals}
+          isCareerMatch={activeMatchConfig.isCareerMatch}
+          onConfirmAndReturn={handleConfirmMatchEnd}
+          onRematch={
+            activeMatchConfig.isCareerMatch
+              ? undefined
+              : () => startSimulator(activeMatchConfig)
+          }
+        />
+      )}
+    </div>
+  );
+}

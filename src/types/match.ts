@@ -11,7 +11,74 @@ export type MatchPhase =
 
 export type TeamSide = 'A' | 'B';
 export type TacticalStance = 'ATTACK' | 'DEFEND';
-export type MicroCommandType = 'AUTO' | 'LURK' | 'AGGRESSIVE_PEEK' | 'HOLD_ANGLE' | 'FALL_BACK';
+export type MicroCommandType =
+  | 'AUTO'
+  | 'LURK'
+  | 'AGGRESSIVE_PEEK'
+  | 'HOLD_ANGLE'
+  | 'FALL_BACK';
+
+export type SimSpeed = 0.5 | 1 | 2 | 4;
+
+export type TacticalPhase =
+  | 'BUY'
+  | 'DEFAULT'
+  | 'EXECUTE'
+  | 'POST_PLANT'
+  | 'RETAKE'
+  | 'CLUTCH'
+  | 'SAVE';
+
+export type BuyStrategy =
+  | 'PISTOL'
+  | 'ECO'
+  | 'HALF_BUY'
+  | 'FORCE_BUY'
+  | 'FULL_BUY'
+  | 'BONUS'
+  | 'OVERTIME';
+
+export interface TeamEconomyState {
+  side: TeamSide;
+  totalCredits: number;
+  avgCredits: number;
+  equipmentValue: number;
+  buyStrategy: BuyStrategy;
+  buyTier: BuyTier;
+  lossStreak: number;
+}
+
+export interface DroppedWeapon {
+  id: string;
+  weaponId: string;
+  position: Point2D;
+  droppedAtRound: number;
+}
+
+export interface ClutchState {
+  active: boolean;
+  playerId: string;
+  playerHandle: string;
+  teamSide: TeamSide;
+  enemyCount: number;
+  vsLabel: string;
+}
+
+export type RoundMedalBadge =
+  | 'FLAWLESS'
+  | 'CLUTCH'
+  | 'THRIFTY'
+  | 'ACE'
+  | 'TEAM_ACE';
+
+export interface CommentaryEntry {
+  id: string;
+  timestampSec: number;
+  roundNumber: number;
+  text: string;
+  category: 'TACTIC' | 'UTILITY' | 'KILL' | 'CLUTCH' | 'SPIKE' | 'ROUND';
+  importance: 'normal' | 'highlight';
+}
 
 export interface Bo3MapScore {
   mapId: MapId;
@@ -36,6 +103,9 @@ export interface RoundHistoryEntry {
   reason: 'ELIMINATION' | 'SPIKE_DETONATED' | 'SPIKE_DEFUSED' | 'TIME_EXPIRED';
   teamABuyTier: BuyTier;
   teamBBuyTier: BuyTier;
+  attackingSide?: TeamSide;
+  badge?: RoundMedalBadge;
+  clutchPlayerHandle?: string;
 }
 
 export interface LiveRoundState {
@@ -49,7 +119,32 @@ export interface LiveRoundState {
   spikeTimerSec: number;
   winProbabilityTeamA: number;
   roundHistory: RoundHistoryEntry[];
+  tacticalPhase?: TacticalPhase;
+  targetSite?: SiteId | null;
+  plantingProgress?: number;
+  plantingPlayerId?: string | null;
+  defuseProgress?: number;
+  defusingPlayerId?: string | null;
+  isFakeDefuse?: boolean;
+  spikeHalfDefused?: boolean;
+  teamAEconomy?: TeamEconomyState;
+  teamBEconomy?: TeamEconomyState;
+  clutchState?: ClutchState | null;
 }
+
+export type PlayerAIState =
+  | 'DEFAULT'
+  | 'EXECUTE'
+  | 'ENTRY'
+  | 'TRADE'
+  | 'PLANTING'
+  | 'POST_PLANT'
+  | 'RETAKE_STAGING'
+  | 'RETAKE_EXEC'
+  | 'FAKE_DEFUSE'
+  | 'DEFUSING'
+  | 'SAVE'
+  | 'CLUTCH';
 
 export interface LivePlayerState {
   playerId: string;
@@ -70,6 +165,18 @@ export interface LivePlayerState {
   position: Point2D;
   facingRad: number;
   microCommand: MicroCommandType;
+  maxArmor?: number;
+  sidearmId?: string;
+  utilityCharges?: Record<string, number>;
+  blindTimer?: number;
+  revealedTimer?: number;
+  silencedTimer?: number;
+  intentLabel?: string;
+  aiState?: PlayerAIState;
+  damageDealt?: number;
+  firstKills?: number;
+  clutchesWon?: number;
+  holdingAngle?: boolean;
 }
 
 export interface ActiveUtilityInstance {
@@ -83,6 +190,9 @@ export interface ActiveUtilityInstance {
   radius: number;
   remainingSec: number;
   totalSec: number;
+  ownerSide?: TeamSide;
+  windupSec?: number;
+  label?: string;
 }
 
 export interface KillFeedEvent {
@@ -98,6 +208,13 @@ export interface KillFeedEvent {
   weaponId: string;
   headshot: boolean;
   throughSmoke: boolean;
+  killerAgentId?: string;
+  victimAgentId?: string;
+  isFirstBlood?: boolean;
+  isRefrag?: boolean;
+  whileFlashed?: boolean;
+  killPosition?: Point2D;
+  victimPosition?: Point2D;
 }
 
 export type TimeoutBuffType =
@@ -121,3 +238,12 @@ export interface TacticalMarker {
   label: string;
   createdAtMs: number;
 }
+
+export interface TelestratorRoute {
+  id: string;
+  label?: string;
+  kind: 'push' | 'smoke_arc' | 'split' | 'retake';
+  color?: string;
+  points: Point2D[];
+}
+

@@ -2,6 +2,8 @@ import { create } from 'zustand';
 import type {
   ActiveUtilityInstance,
   Bo3ProgressState,
+  CommentaryEntry,
+  DroppedWeapon,
   KillFeedEvent,
   LivePlayerState,
   LiveRoundState,
@@ -9,6 +11,7 @@ import type {
   MatchPhase,
   MicroCommandType,
   Point2D,
+  SimSpeed,
   TacticalMarker,
   TacticalTimeoutState,
   TeamSide,
@@ -20,14 +23,16 @@ export interface MatchState {
   teamAId: string | null;
   teamBId: string | null;
   phase: MatchPhase;
-  simSpeed: 1 | 2 | 4;
+  simSpeed: SimSpeed;
   paused: boolean;
   povPlayerId: string | null;
   bo3: Bo3ProgressState;
   round: LiveRoundState;
   players: Record<string, LivePlayerState>;
   activeUtilities: ActiveUtilityInstance[];
+  droppedWeapons: DroppedWeapon[];
   killFeed: KillFeedEvent[];
+  commentaryFeed: CommentaryEntry[];
   timeout: TacticalTimeoutState;
   tacticalMarkers: TacticalMarker[];
 }
@@ -43,10 +48,13 @@ export interface InitMatchSessionPayload {
 
 export interface MatchTickSnapshot {
   phase?: MatchPhase;
+  bo3?: Partial<Bo3ProgressState>;
   round?: Partial<LiveRoundState>;
   players?: Record<string, LivePlayerState>;
   activeUtilities?: ActiveUtilityInstance[];
+  droppedWeapons?: DroppedWeapon[];
   newKills?: KillFeedEvent[];
+  commentaryFeed?: CommentaryEntry[];
   povPlayerId?: string | null;
 }
 
@@ -54,9 +62,10 @@ export interface MatchActions {
   initMatchSession: (payload: InitMatchSessionPayload) => void;
   setMatchPhase: (phase: MatchPhase) => void;
   setPovPlayer: (playerId: string | null) => void;
-  setSimSpeed: (speed: 1 | 2 | 4) => void;
+  setSimSpeed: (speed: SimSpeed) => void;
   togglePause: (paused?: boolean) => void;
   triggerTacticalTimeout: (side: TeamSide, buff: TimeoutBuffType) => boolean;
+  resumeFromTimeout: () => void;
   setPlayerMicroCommand: (playerId: string, command: MicroCommandType) => void;
   addTacticalMarker: (
     targetPlayerId: string | 'TEAM',
@@ -91,17 +100,22 @@ function createInitialMatchState(): MatchState {
       roundNumber: 1,
       half: 1,
       attackingSide: 'A',
-      phaseTimeRemainingSec: 30,
+      phaseTimeRemainingSec: 100,
       spikePlanted: false,
       spikeSite: null,
       spikePosition: null,
       spikeTimerSec: 45,
       winProbabilityTeamA: 0.5,
       roundHistory: [],
+      tacticalPhase: 'BUY',
+      targetSite: null,
+      clutchState: null,
     },
     players: {},
     activeUtilities: [],
+    droppedWeapons: [],
     killFeed: [],
+    commentaryFeed: [],
     timeout: {
       teamATimeoutsLeft: 2,
       teamBTimeoutsLeft: 2,
@@ -183,6 +197,17 @@ export const useMatchStore = create<MatchStore>((set, get) => ({
     return true;
   },
 
+  resumeFromTimeout: () =>
+    set((state) => ({
+      phase: state.round.spikePlanted ? 'POST_PLANT' : 'LIVE_ROUND',
+      paused: false,
+      timeout: {
+        ...state.timeout,
+        activeTimeoutTeam: null,
+        remainingPauseSec: 0,
+      },
+    })),
+
   setPlayerMicroCommand: (playerId, command) =>
     set((state) => {
       const target = state.players[playerId];
@@ -217,12 +242,15 @@ export const useMatchStore = create<MatchStore>((set, get) => ({
       phase: snapshot.phase ?? state.phase,
       povPlayerId:
         snapshot.povPlayerId !== undefined ? snapshot.povPlayerId : state.povPlayerId,
+      bo3: snapshot.bo3 ? { ...state.bo3, ...snapshot.bo3 } : state.bo3,
       round: snapshot.round ? { ...state.round, ...snapshot.round } : state.round,
       players: snapshot.players ?? state.players,
       activeUtilities: snapshot.activeUtilities ?? state.activeUtilities,
+      droppedWeapons: snapshot.droppedWeapons ?? state.droppedWeapons,
+      commentaryFeed: snapshot.commentaryFeed ?? state.commentaryFeed,
       killFeed:
         snapshot.newKills && snapshot.newKills.length > 0
-          ? [...snapshot.newKills, ...state.killFeed].slice(0, 12)
+          ? [...snapshot.newKills, ...state.killFeed].slice(0, 14)
           : state.killFeed,
     })),
 

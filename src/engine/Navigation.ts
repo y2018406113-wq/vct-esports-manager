@@ -363,6 +363,33 @@ export function getNavEdges(map: TacticalMapData): NavEdge[] {
   return edges;
 }
 
+const adjacencyCache = new WeakMap<
+  TacticalMapData,
+  Map<number, { nodeMap: Map<string, NavNode>; adj: Map<string, Array<{ id: string; cost: number }>> }>
+>();
+
+function getCachedAdjacency(
+  map: TacticalMapData,
+  margin: number,
+): { nodeMap: Map<string, NavNode>; adj: Map<string, Array<{ id: string; cost: number }>> } {
+  let byMargin = adjacencyCache.get(map);
+  if (!byMargin) {
+    byMargin = new Map();
+    adjacencyCache.set(map, byMargin);
+  }
+  let cached = byMargin.get(margin);
+  if (!cached) {
+    cached = buildAdjacency(map, margin);
+    byMargin.set(margin, cached);
+  }
+  // Clone adjacency arrays because findPath mutates adj for __START__/__GOAL__
+  const clonedAdj = new Map<string, Array<{ id: string; cost: number }>>();
+  for (const [k, list] of cached.adj.entries()) {
+    clonedAdj.set(k, list.map((edge) => ({ ...edge })));
+  }
+  return { nodeMap: cached.nodeMap, adj: clonedAdj };
+}
+
 function buildAdjacency(
   map: TacticalMapData,
   margin: number,
@@ -463,7 +490,7 @@ export function findPath(
     return [{ ...startPt }, { ...goalPt }];
   }
 
-  const { nodeMap, adj } = buildAdjacency(map, margin);
+  const { nodeMap, adj } = getCachedAdjacency(map, margin);
   const START_ID = '__START__';
   const GOAL_ID = '__GOAL__';
 

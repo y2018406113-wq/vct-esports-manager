@@ -1,0 +1,662 @@
+import { describe, expect, it } from 'vitest';
+import { MAPS_BY_ID, TEAMS_BY_ID } from '../data';
+import type { LivePlayerState, Point2D } from '../types';
+import {
+  CombatResolver,
+  FIXED_DT,
+  MatchSimulator,
+  TacticalAI,
+  UtilitySystem,
+  calculatePostRoundCredits,
+  checkLineOfSight,
+  computeShotModifiers,
+  determineTeamBuyStrategy,
+  executeTeamBuyPhase,
+  getLossStreakBonus,
+  getRoundStartCredits,
+  isPointWalkable,
+  runHeadlessMap,
+} from './index';
+
+function createSeededRng(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function makeLivePlayer(
+  overrides: Partial<LivePlayerState> & { playerId: string; agentId: string },
+): LivePlayerState {
+  return {
+    handle: overrides.playerId,
+    teamSide: 'A',
+    hp: 100,
+    armor: 50,
+    credits: 4500,
+    alive: true,
+    kills: 0,
+    deaths: 0,
+    assists: 0,
+    weaponId: 'vandal',
+    hasSpike: false,
+    ultPoints: 0,
+    maxUltPoints: 8,
+    position: { x: 500, y: 725 },
+    facingRad: -Math.PI / 2,
+    microCommand: 'AUTO',
+    utilityCharges: { C: 1, Q: 2, E: 1 },
+    ...overrides,
+  };
+}
+
+describe('Phase 3 EconomyManager (Valorant Authentic Rules)', () => {
+  it('enforces pistol 800, overtime 5000, win +3000, loss streaks 1900/2400/2900, plant +300, kill +200, save +1000, cap 9000', () => {
+    expect(getRoundStartCredits(1, 3500)).toBe(800);
+    expect(getRoundStartCredits(13, 8200)).toBe(800);
+    expect(getRoundStartCredits(25, 1200)).toBe(5000);
+    expect(getRoundStartCredits(28, 7000)).toBe(5000);
+    expect(getRoundStartCredits(5, 9500)).toBe(9000);
+
+    expect(getLossStreakBonus(1)).toBe(1900);
+    expect(getLossStreakBonus(2)).toBe(2400);
+    expect(getLossStreakBonus(3)).toBe(2900);
+    expect(getLossStreakBonus(5)).toBe(2900);
+
+    // Win + Plant + 2 Kills
+    expect(
+      calculatePostRoundCredits({
+        currentCredits: 1000,
+        wonRound: true,
+        survived: true,
+        lossStreakAfterRound: 0,
+        spikePlanted: true,
+        isAttacking: true,
+        killsInRound: 2,
+      }),
+    ).toBe(1000 + 3000 + 300 + 400);
+
+    // Loss streak 1, 2, 3 (died)
+    expect(
+      calculatePostRoundCredits({
+        currentCredits: 200,
+        wonRound: false,
+        survived: false,
+        lossStreakAfterRound: 1,
+        spikePlanted: false,
+        isAttacking: false,
+      }),
+    ).toBe(2100);
+    expect(
+      calculatePostRoundCredits({
+        currentCredits: 200,
+        wonRound: false,
+        survived: false,
+        lossStreakAfterRound: 2,
+        spikePlanted: false,
+        isAttacking: false,
+      }),
+    ).toBe(2600);
+    expect(
+      calculatePostRoundCredits({
+        currentCredits: 200,
+        wonRound: false,
+        survived: false,
+        lossStreakAfterRound: 3,
+        spikePlanted: false,
+        isAttacking: false,
+      }),
+    ).toBe(3100);
+
+    // Loser survived (saved weapon): flat +1000 instead of loss streak bonus, still gets +300 plant if attacker
+    expect(
+      calculatePostRoundCredits({
+        currentCredits: 500,
+        wonRound: false,
+        survived: true,
+        lossStreakAfterRound: 3,
+        spikePlanted: true,
+        isAttacking: true,
+      }),
+    ).toBe(500 + 1000 + 300);
+
+    // Cap at 9000
+    expect(
+      calculatePostRoundCredits({
+        currentCredits: 8000,
+        wonRound: true,
+        survived: true,
+        lossStreakAfterRound: 0,
+        spikePlanted: true,
+        isAttacking: true,
+      }),
+    ).toBe(9000);
+  });
+
+  it('retains surviving player weapon/armor and runs role-appropriate Full Buy / Eco / Pistol', () => {
+    const xlg = TEAMS_BY_ID.xlg!;
+    const rosterById = Object.fromEntries(xlg.roster.map((p) => [p.id, p]));
+
+    const pistolPlayers = xlg.roster.map((p) =>
+      makeLivePlayer({
+        playerId: p.id,
+        handle: p.handle,
+        agentId: p.agentPool[0]!,
+        credits: 5000,
+        weaponId: 'vandal',
+        armor: 50,
+      }),
+    );
+
+    // Round 1 resets to 800 credits & pistol buy
+    const r1 = executeTeamBuyPhase({
+      players: pistolPlayers,
+      rosterById,
+      side: 'A',
+      roundNumber: 1,
+      ownScore: 0,
+      oppScore: 0,
+      lossStreak: 0,
+      wonPreviousRound: false,
+    });
+    expect(r1.economy.buyStrategy).toBe('PISTOL');
+    expect(r1.players.every((p) => p.credits <= 800)).toBe(true);
+
+    // Round 4 Full Buy with a survivor keeping Vandal & 32 armor
+    const richPlayers = xlg.roster.map((p, idx) =>
+      makeLivePlayer({
+        playerId: p.id,
+        handle: p.handle,
+        agentId: idx === 0 ? 'jett' : p.agentPool[0]!,
+        credits: idx === 0 ? 6400 : 4800,
+        alive: idx === 1, // 2nd player survived previous round with Phantom + 32 armor
+        weaponId: idx === 1 ? 'phantom' : 'classic',
+        armor: idx === 1 ? 32 : 0,
+      }),
+    );
+
+    expect(
+      determineTeamBuyStrategy({
+        players: richPlayers,
+        roundNumber: 4,
+        ownScore: 1,
+        oppScore: 2,
+        lossStreak: 1,
+        wonPreviousRound: false,
+      }),
+    ).toBe('FULL_BUY');
+
+    const r4 = executeTeamBuyPhase({
+      players: richPlayers,
+      rosterById,
+      side: 'A',
+      roundNumber: 4,
+      ownScore: 1,
+      oppScore: 2,
+      lossStreak: 1,
+      wonPreviousRound: false,
+    });
+    expect(r4.economy.buyStrategy).toBe('FULL_BUY');
+    // Jett with 6400 credits buys Operator
+    expect(r4.players[0]!.weaponId).toBe('operator');
+    // Survivor kept Phantom without re-paying 2900
+    expect(r4.players[1]!.weaponId).toBe('phantom');
+    expect(r4.players[1]!.credits).toBeGreaterThan(2500);
+  });
+});
+
+describe('Phase 3 UtilitySystem & KAY/O Suppression Counter', () => {
+  it('blocks LOS with smoke spheres, blinds facing targets with flash, and suppresses/cancels Killjoy Lockdown via KAY/O knife', () => {
+    const ascent = MAPS_BY_ID.ascent;
+    const util = new UtilitySystem();
+
+    const omen = makeLivePlayer({
+      playerId: 'atk-omen',
+      teamSide: 'A',
+      agentId: 'omen',
+      position: { x: 500, y: 740 },
+    });
+    const kayo = makeLivePlayer({
+      playerId: 'atk-kayo',
+      teamSide: 'A',
+      agentId: 'kayo',
+      position: { x: 640, y: 400 },
+    });
+    const kj = makeLivePlayer({
+      playerId: 'def-kj',
+      teamSide: 'B',
+      agentId: 'killjoy',
+      position: { x: 750, y: 360 },
+      ultPoints: 9,
+      maxUltPoints: 9,
+      facingRad: Math.PI, // facing west toward A Tree / Mid
+    });
+
+    const players = [omen, kayo, kj];
+
+    // 1. Omen throws smoke between (440, 890) and (560, 890)
+    expect(
+      util.queueAbilityCast({
+        caster: omen,
+        slot: 'E',
+        targetPos: { x: 500, y: 890 },
+        overrideRadius: 42,
+        delaySec: 0.1,
+      }),
+    ).toBe(true);
+
+    // 2. Killjoy casts Lockdown
+    expect(
+      util.queueAbilityCast({
+        caster: kj,
+        slot: 'X',
+        targetPos: { x: 750, y: 360 },
+        delaySec: 0.1,
+      }),
+    ).toBe(true);
+
+    for (let i = 0; i < 15; i++) {
+      util.tick(FIXED_DT, ascent, players);
+    }
+
+    expect(
+      checkLineOfSight(ascent, { x: 440, y: 890 }, { x: 560, y: 890 }, util.activeUtilities),
+    ).toBe('smoke');
+    expect(util.activeUtilities.some((u) => u.utilityType === 'lockdown')).toBe(true);
+
+    // 3. KAY/O throws ZERO/point knife near Killjoy -> cancels Lockdown & silences Killjoy
+    expect(
+      util.queueAbilityCast({
+        caster: kayo,
+        slot: 'E',
+        targetPos: { x: 740, y: 360 },
+        delaySec: 0.1,
+      }),
+    ).toBe(true);
+
+    let cancelTriggered = false;
+    for (let i = 0; i < 15; i++) {
+      const notes = util.tick(FIXED_DT, ascent, players);
+      if (notes.some((n) => n.kind === 'LOCKDOWN_CANCELLED')) {
+        cancelTriggered = true;
+      }
+    }
+
+    expect(cancelTriggered).toBe(true);
+    expect(util.activeUtilities.some((u) => u.utilityType === 'lockdown')).toBe(false);
+    expect(kj.silencedTimer).toBeGreaterThan(5);
+    expect(util.canCastAbility(kj, 'Q')).toBe(false);
+
+    // 4. Flashbang blinds unoccluded facing enemy
+    expect(
+      util.queueAbilityCast({
+        caster: kayo,
+        slot: 'Q',
+        targetPos: { x: 690, y: 360 },
+        delaySec: 0.1,
+      }),
+    ).toBe(true);
+    for (let i = 0; i < 15; i++) {
+      util.tick(FIXED_DT, ascent, players);
+    }
+    expect(kj.blindTimer).toBeGreaterThan(1.0);
+  });
+});
+
+describe('Phase 3 CombatResolver (Refrag, Smoke/Flash Penalties, Holding Angle, Weapon Pickup)', () => {
+  it('enforces smoke/flash/refrag/holding-angle modifiers and drops/picks up high-value weapons', () => {
+    const ascent = MAPS_BY_ID.ascent;
+    const xlg = TEAMS_BY_ID.xlg!;
+    const rosterById = Object.fromEntries(xlg.roster.map((p) => [p.id, p]));
+
+    const shooter = makeLivePlayer({
+      playerId: xlg.roster[0]!.id,
+      handle: 'ZmjjKK',
+      teamSide: 'A',
+      agentId: 'jett',
+      weaponId: 'vandal',
+      position: { x: 460, y: 890 },
+      facingRad: 0,
+    });
+    const target = makeLivePlayer({
+      playerId: 'def-1',
+      teamSide: 'B',
+      agentId: 'omen',
+      weaponId: 'phantom',
+      position: { x: 540, y: 890 },
+      facingRad: Math.PI,
+    });
+
+    const clearHold = computeShotModifiers({
+      shooter,
+      target,
+      shooterProfile: rosterById[shooter.playerId],
+      distanceUnits: 120,
+      los: 'clear',
+      shooterMoving: false,
+      targetMoving: true,
+      isRefragOpportunity: false,
+      isClutchPlayer: false,
+    });
+    const movingVsStatic = computeShotModifiers({
+      shooter,
+      target,
+      shooterProfile: rosterById[shooter.playerId],
+      distanceUnits: 120,
+      los: 'clear',
+      shooterMoving: true,
+      targetMoving: false,
+      isRefragOpportunity: false,
+      isClutchPlayer: false,
+    });
+    const throughSmoke = computeShotModifiers({
+      shooter,
+      target,
+      shooterProfile: rosterById[shooter.playerId],
+      distanceUnits: 120,
+      los: 'smoke',
+      shooterMoving: false,
+      targetMoving: false,
+      isRefragOpportunity: false,
+      isClutchPlayer: false,
+    });
+    const flashed = computeShotModifiers({
+      shooter: { ...shooter, blindTimer: 1.5 },
+      target,
+      shooterProfile: rosterById[shooter.playerId],
+      distanceUnits: 120,
+      los: 'clear',
+      shooterMoving: false,
+      targetMoving: false,
+      isRefragOpportunity: false,
+      isClutchPlayer: false,
+    });
+    const refragBoost = computeShotModifiers({
+      shooter,
+      target,
+      shooterProfile: rosterById[shooter.playerId],
+      distanceUnits: 120,
+      los: 'clear',
+      shooterMoving: true,
+      targetMoving: false,
+      isRefragOpportunity: true,
+      isClutchPlayer: false,
+    });
+
+    expect(clearHold.holdingAngleBonus).toBe(true);
+    expect(clearHold.hitChance).toBeGreaterThan(movingVsStatic.hitChance);
+    expect(throughSmoke.throughSmoke).toBe(true);
+    expect(throughSmoke.hitChance).toBeLessThan(clearHold.hitChance * 0.4);
+    expect(flashed.whileFlashed).toBe(true);
+    expect(flashed.hitChance).toBeLessThan(clearHold.hitChance * 0.3);
+    expect(refragBoost.refragBonus).toBe(true);
+    expect(refragBoost.hitChance).toBeGreaterThan(movingVsStatic.hitChance);
+
+    // Test Refrag kill & Weapon drop + auto-pickup
+    const combat = new CombatResolver();
+    const droppedWeapons: Array<{
+      id: string;
+      weaponId: string;
+      position: Point2D;
+      droppedAtRound: number;
+    }> = [];
+
+    // Ally died 0.8s ago to target
+    combat.recordExternalDeath({
+      victimId: 'ally-entry',
+      victimSide: 'A',
+      killerId: target.playerId,
+      killerSide: 'B',
+      position: { x: 470, y: 890 },
+      timeSec: 10.0,
+    });
+    target.hp = 15;
+    target.armor = 0;
+
+    // Deterministic RNG ensuring hit
+    const res = combat.step(0.5, {
+      map: ascent,
+      players: [shooter, target],
+      rosterById,
+      activeUtilities: [],
+      droppedWeapons,
+      roundNumber: 4,
+      roundTimeSec: 10.8,
+      firstBloodTaken: false,
+      isPlayerMoving: () => false,
+      isPlayerPlantingOrDefusing: () => false,
+      rng: () => 0.01,
+    });
+
+    expect(res.kills).toHaveLength(1);
+    expect(res.kills[0]!.event.isRefrag).toBe(true);
+    expect(res.kills[0]!.event.isFirstBlood).toBe(true);
+    expect(droppedWeapons).toHaveLength(1);
+    expect(droppedWeapons[0]!.weaponId).toBe('phantom');
+
+    // Eco ally with classic passes near dropped Phantom -> auto-upgrades!
+    const ecoAlly = makeLivePlayer({
+      playerId: 'eco-ally',
+      teamSide: 'A',
+      agentId: 'sova',
+      weaponId: 'classic',
+      position: { x: 535, y: 890 },
+    });
+    const pickups = combat.processWeaponPickups(
+      [shooter, ecoAlly],
+      droppedWeapons,
+      () => false,
+    );
+    expect(pickups).toHaveLength(1);
+    expect(ecoAlly.weaponId).toBe('phantom');
+    expect(droppedWeapons).toHaveLength(0);
+  });
+
+  it('never fires through walls', () => {
+    const ascent = MAPS_BY_ID.ascent;
+    const combat = new CombatResolver();
+    const pA = makeLivePlayer({
+      playerId: 'pA',
+      teamSide: 'A',
+      agentId: 'jett',
+      position: { x: 445, y: 530 },
+      facingRad: 0,
+    });
+    const pB = makeLivePlayer({
+      playerId: 'pB',
+      teamSide: 'B',
+      agentId: 'omen',
+      position: { x: 555, y: 530 }, // Mid Courtyard Box sits between 445 and 555 at y=530
+      facingRad: Math.PI,
+    });
+
+    const out = combat.step(1.0, {
+      map: ascent,
+      players: [pA, pB],
+      rosterById: {},
+      activeUtilities: [],
+      droppedWeapons: [],
+      roundNumber: 1,
+      roundTimeSec: 15,
+      firstBloodTaken: false,
+      isPlayerMoving: () => false,
+      isPlayerPlantingOrDefusing: () => false,
+      rng: () => 0.01,
+    });
+
+    expect(out.shots).toHaveLength(0);
+    expect(out.kills).toHaveLength(0);
+  });
+});
+
+describe('Phase 3 TacticalAI Fake Defuse & Full Headless Map Simulation', () => {
+  it('executes Fake Defuse (tap -> bait -> stick defuse) in 1v1 post-plant clutch', () => {
+    const ascent = MAPS_BY_ID.ascent;
+    const ai = new TacticalAI();
+    const util = new UtilitySystem();
+    const siteA = ascent.siteZones[0]!;
+
+    const atk = makeLivePlayer({
+      playerId: 'atk-1',
+      handle: 'Smoggy',
+      teamSide: 'A',
+      agentId: 'omen',
+      position: { x: 495, y: 265 }, // Mid Pizza (walkable and wall-occluded from plantPoint 750,365)
+    });
+    const def = makeLivePlayer({
+      playerId: 'def-1',
+      handle: 'ZmjjKK',
+      teamSide: 'B',
+      agentId: 'jett',
+      position: { x: siteA.plantPoint.x, y: siteA.plantPoint.y },
+    });
+
+    ai.initRound({
+      map: ascent,
+      players: [atk, def],
+      rosterById: {},
+      attackingSide: 'A',
+      roundNumber: 6,
+      rng: createSeededRng(42),
+    });
+
+    let sawFakeDefuse = false;
+    let sawBaitingAngle = false;
+    let sawRealDefuseDone = false;
+
+    // Simulate post-plant for 14s: tap -> baiting angle -> attacker swings & gets traded -> real defuse sticks
+    for (let i = 0; i < 14 * 60; i++) {
+      const out = ai.step({
+        dt: FIXED_DT,
+        map: ascent,
+        players: [atk, def],
+        attackingSide: 'A',
+        roundTimeSec: 40 + i * FIXED_DT,
+        phaseTimeRemainingSec: 40,
+        spikePlanted: true,
+        spikeSite: 'A',
+        spikePosition: siteA.plantPoint,
+        spikeTimerSec: 28 - i * FIXED_DT,
+        utilities: util,
+        tacticalMarkers: [],
+      });
+      if (out.fakeDefuseTriggered) {
+        sawFakeDefuse = true;
+      }
+      if (ai.getPlan().fakeDefuseState.phase === 'BAITING_ANGLE') {
+        sawBaitingAngle = true;
+        // Attacker swung into defender's bait angle and got eliminated
+        if (
+          atk.alive &&
+          checkLineOfSight(ascent, def.position, atk.position) === 'clear'
+        ) {
+          atk.alive = false;
+          atk.hp = 0;
+        }
+      }
+      if (out.spikeDefusedNow) {
+        sawRealDefuseDone = true;
+        break;
+      }
+    }
+
+    expect(sawFakeDefuse).toBe(true);
+    expect(sawBaitingAngle).toBe(true);
+    expect(sawRealDefuseDone).toBe(true);
+  });
+
+  it('completes a full headless Valorant map (13+ rounds, halftime swap, zero NaN, zero wall clipping, complete telemetry)', () => {
+    const xlg = TEAMS_BY_ID.xlg!;
+    const edg = TEAMS_BY_ID.edg!;
+
+    const sim = new MatchSimulator({
+      matchId: 'test-full-map',
+      teamA: xlg,
+      teamB: edg,
+      bestOf: 3,
+      mapOrder: ['ascent', 'bind', 'lotus'],
+      buyPhaseDurationSec: 0,
+      roundEndDurationSec: 0,
+      rng: createSeededRng(20260405),
+    });
+
+    let ticks = 0;
+    let sawHalftimeAtkSwap = false;
+    let maxWallViolations = 0;
+    let sawNan = false;
+
+    while (ticks < 400000 && sim.getSnapshot().bo3.currentMapIndex === 0 && sim.getSnapshot().phase !== 'MATCH_END') {
+      sim.stepFixedTick(FIXED_DT);
+      ticks += 1;
+
+      if (ticks % 30 === 0) {
+        const snap = sim.getSnapshot();
+        if (snap.round.roundNumber === 13 && snap.round.attackingSide === 'B') {
+          sawHalftimeAtkSwap = true;
+        }
+        if (
+          Number.isNaN(snap.round.winProbabilityTeamA) ||
+          Number.isNaN(snap.round.phaseTimeRemainingSec) ||
+          Number.isNaN(snap.round.spikeTimerSec)
+        ) {
+          sawNan = true;
+        }
+        for (const p of snap.players) {
+          if (
+            Number.isNaN(p.position.x) ||
+            Number.isNaN(p.position.y) ||
+            Number.isNaN(p.hp) ||
+            Number.isNaN(p.credits)
+          ) {
+            sawNan = true;
+          }
+          if (p.alive && !isPointWalkable(snap.map, p.position, 0)) {
+            maxWallViolations += 1;
+          }
+        }
+      }
+    }
+
+    const afterMap = sim.getSnapshot();
+    expect(sawNan).toBe(false);
+    expect(maxWallViolations).toBe(0);
+    expect(afterMap.mapScoreRecords).toHaveLength(1);
+
+    const mapRec = afterMap.mapScoreRecords[0]!;
+    const maxScore = Math.max(mapRec.teamAScore, mapRec.teamBScore);
+    const minScore = Math.min(mapRec.teamAScore, mapRec.teamBScore);
+    expect(maxScore).toBeGreaterThanOrEqual(13);
+    if (maxScore === 13) {
+      expect(minScore).toBeLessThanOrEqual(11);
+    } else {
+      expect(maxScore - minScore).toBe(2);
+    }
+    if (mapRec.teamAScore + mapRec.teamBScore >= 13) {
+      expect(sawHalftimeAtkSwap).toBe(true);
+    }
+
+    expect(afterMap.heatmapPoints.length).toBeGreaterThan(20);
+    expect(afterMap.commentaryFeed.length).toBeGreaterThan(5);
+    expect(afterMap.seriesTotals.length).toBe(10);
+    expect(afterMap.seriesTotals.some((s) => s.kills > 0)).toBe(true);
+  }, 15000);
+
+  it.each([
+    { mapId: 'bind' as const, seed: 1000 },
+    { mapId: 'haven' as const, seed: 1001 },
+    { mapId: 'lotus' as const, seed: 1002 },
+  ])('runs runHeadlessMap cleanly on $mapId without NaN or deadlocks', ({ mapId, seed }) => {
+    const xlg = TEAMS_BY_ID.xlg!;
+    const edg = TEAMS_BY_ID.edg!;
+
+    const snap = runHeadlessMap(xlg, edg, mapId, createSeededRng(seed));
+    expect(snap.mapScoreRecords).toHaveLength(1);
+    const rec = snap.mapScoreRecords[0]!;
+    expect(rec.mapId).toBe(mapId);
+    expect(Math.max(rec.teamAScore, rec.teamBScore)).toBeGreaterThanOrEqual(13);
+    expect(snap.heatmapPoints.length).toBeGreaterThan(10);
+  }, 15000);
+});

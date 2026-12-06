@@ -1,0 +1,543 @@
+import { AGENTS_BY_ID, WEAPONS_BY_ID } from '../data';
+import type {
+  BuyStrategy,
+  BuyTier,
+  LivePlayerState,
+  Player,
+  TeamEconomyState,
+  TeamSide,
+} from '../types';
+
+export const MAX_CREDITS = 9000;
+export const PISTOL_ROUND_CREDITS = 800;
+export const OVERTIME_ROUND_CREDITS = 5000;
+export const WIN_ROUND_BONUS = 3000;
+export const SPIKE_PLANT_BONUS = 300;
+export const KILL_CREDIT_REWARD = 200;
+export const LOSER_SAVE_BONUS = 1000;
+export const LOSS_STREAK_BONUSES = [1900, 2400, 2900] as const;
+
+export const LIGHT_ARMOR_COST = 400;
+export const HEAVY_ARMOR_COST = 1000;
+
+export const WEAPON_TIER_ORDER: Record<string, number> = {
+  classic: 0,
+  ghost: 1,
+  stinger: 2,
+  marshal: 3,
+  sheriff: 3,
+  spectre: 4,
+  judge: 4,
+  bulldog: 5,
+  guardian: 6,
+  odin: 7,
+  phantom: 8,
+  vandal: 8,
+  operator: 9,
+};
+
+export const HIGH_VALUE_WEAPONS = new Set<string>([
+  'vandal',
+  'phantom',
+  'operator',
+  'odin',
+  'guardian',
+  'bulldog',
+]);
+
+export function clampCredits(value: number): number {
+  return Math.max(0, Math.min(MAX_CREDITS, Math.round(value)));
+}
+
+export function getLossStreakBonus(consecutiveLosses: number): number {
+  if (consecutiveLosses <= 0) return LOSS_STREAK_BONUSES[0];
+  const idx = Math.min(LOSS_STREAK_BONUSES.length - 1, consecutiveLosses - 1);
+  return LOSS_STREAK_BONUSES[idx] ?? 2900;
+}
+
+export function getRoundStartCredits(
+  roundNumber: number,
+  carriedCredits: number,
+): number {
+  if (roundNumber === 1 || roundNumber === 13) {
+    return PISTOL_ROUND_CREDITS;
+  }
+  if (roundNumber >= 25) {
+    return OVERTIME_ROUND_CREDITS;
+  }
+  return clampCredits(carriedCredits);
+}
+
+export interface PostRoundCreditParams {
+  currentCredits: number;
+  wonRound: boolean;
+  survived: boolean;
+  lossStreakAfterRound: number;
+  spikePlanted: boolean;
+  isAttacking: boolean;
+  killsInRound?: number;
+}
+
+/**
+ * Pure Valorant economy calculation for end-of-round credit updates.
+ * - Win: +3000
+ * - Loss (died): +1900 / +2400 / +2900 based on loss streak
+ * - Loss (survived / saved): +1000 flat
+ * - Spike planted: +300 to all attackers regardless of round outcome
+ * - Kill reward: +200 per kill (if not already awarded mid-round)
+ * - Capped at 9000
+ */
+export function calculatePostRoundCredits(params: PostRoundCreditParams): number {
+  const {
+    currentCredits,
+    wonRound,
+    survived,
+    lossStreakAfterRound,
+    spikePlanted,
+    isAttacking,
+    killsInRound = 0,
+  } = params;
+
+  let delta = killsInRound * KILL_CREDIT_REWARD;
+
+  if (wonRound) {
+    delta += WIN_ROUND_BONUS;
+  } else if (survived) {
+    delta += LOSER_SAVE_BONUS;
+  } else {
+    delta += getLossStreakBonus(lossStreakAfterRound);
+  }
+
+  if (spikePlanted && isAttacking) {
+    delta += SPIKE_PLANT_BONUS;
+  }
+
+  return clampCredits(currentCredits + delta);
+}
+
+export function mapBuyStrategyToBuyTier(strategy: BuyStrategy): BuyTier {
+  switch (strategy) {
+    case 'PISTOL':
+    case 'ECO':
+      return 'Eco';
+    case 'HALF_BUY':
+    case 'BONUS':
+      return 'Half';
+    case 'FORCE_BUY':
+      return 'Force';
+    case 'FULL_BUY':
+    case 'OVERTIME':
+      return 'Full';
+  }
+}
+
+export function getWeaponCost(weaponId: string): number {
+  return WEAPONS_BY_ID[weaponId]?.cost ?? 0;
+}
+
+export function getPlayerLoadoutValue(player: LivePlayerState): number {
+  const weaponCost = getWeaponCost(player.weaponId);
+  const armorCost =
+    player.armor >= 35 ? HEAVY_ARMOR_COST : player.armor > 0 ? LIGHT_ARMOR_COST : 0;
+
+  let utilityValue = 0;
+  const agent = AGENTS_BY_ID[player.agentId];
+  if (agent && player.utilityCharges) {
+    for (const ability of agent.abilities) {
+      const charges = player.utilityCharges[ability.slot] ?? 0;
+      utilityValue += charges * ability.cost;
+    }
+  }
+
+  return weaponCost + armorCost + utilityValue;
+}
+
+export interface DetermineBuyStrategyParams {
+  players: LivePlayerState[];
+  roundNumber: number;
+  ownScore: number;
+  oppScore: number;
+  lossStreak: number;
+  wonPreviousRound: boolean;
+}
+
+export function determineTeamBuyStrategy(
+  params: DetermineBuyStrategyParams,
+): BuyStrategy {
+  const { players, roundNumber, ownScore, oppScore, lossStreak, wonPreviousRound } = params;
+  if (roundNumber === 1 || roundNumber === 13) {
+    return 'PISTOL';
+  }
+  if (roundNumber >= 25) {
+    return 'OVERTIME';
+  }
+
+  const count = Math.max(1, players.length);
+  const avgCredits =
+    players.reduce((sum, p) => sum + p.credits, 0) / count;
+  const carriedRifles = players.filter(
+    (p) => (WEAPON_TIER_ORDER[p.weaponId] ?? 0) >= 5,
+  ).length;
+  const carriedMidTier = players.filter(
+    (p) => (WEAPON_TIER_ORDER[p.weaponId] ?? 0) >= 4,
+  ).length;
+
+  // Post-pistol Round 2 / Round 14 anti-eco vs save
+  if (roundNumber === 2 || roundNumber === 14) {
+    if (wonPreviousRound) {
+      return 'FORCE_BUY';
+    }
+    return avgCredits >= 2600 ? 'FORCE_BUY' : 'ECO';
+  }
+
+  // Round 3 / Round 15 Bonus if team kept SMGs/half weapons from Round 2 win
+  if (
+    (roundNumber === 3 || roundNumber === 15) &&
+    wonPreviousRound &&
+    carriedMidTier >= 3 &&
+    avgCredits < 4300
+  ) {
+    return 'BONUS';
+  }
+
+  // Match point desperation buy
+  if (oppScore >= 12 || (ownScore <= 11 && oppScore === 11)) {
+    return avgCredits >= 3700 || carriedRifles >= 3 ? 'FULL_BUY' : 'FORCE_BUY';
+  }
+
+  // Standard full buy check (avg credits >= 3900 or retained rifles reduce cost)
+  const effectivePower =
+    players.reduce(
+      (sum, p) => sum + p.credits + getWeaponCost(p.weaponId) * 0.85,
+      0,
+    ) / count;
+
+  if (avgCredits >= 3900 || (effectivePower >= 4100 && avgCredits >= 2600)) {
+    return 'FULL_BUY';
+  }
+
+  if (avgCredits >= 2950) {
+    return lossStreak >= 2 ? 'HALF_BUY' : 'FORCE_BUY';
+  }
+
+  if (avgCredits >= 2100) {
+    return 'HALF_BUY';
+  }
+
+  return 'ECO';
+}
+
+function selectPrimaryRifleForPlayer(
+  player: LivePlayerState,
+  profile: Player | undefined,
+  canUseOperator: boolean,
+): string {
+  const agent = AGENTS_BY_ID[player.agentId];
+  const role = agent?.role ?? 'Flex';
+
+  // Primary AWPer (Jett / Chamber / high-aim Duelist) buys Operator if rich
+  if (
+    canUseOperator &&
+    (player.agentId === 'jett' ||
+      player.agentId === 'chamber' ||
+      (role === 'Duelist' && (profile?.aim ?? 82) >= 90)) &&
+    player.credits >= 5700
+  ) {
+    return 'operator';
+  }
+
+  // Controllers and smoke-spam Sentinels favor Phantom; aggressive duelists/initiators favor Vandal
+  if (
+    role === 'Controller' ||
+    player.agentId === 'cypher' ||
+    player.agentId === 'viper' ||
+    player.agentId === 'omen'
+  ) {
+    return 'phantom';
+  }
+
+  return 'vandal';
+}
+
+function getBuyFloorForNextRound(
+  roundNumber: number,
+  strategy: BuyStrategy,
+  lossStreak: number,
+): number {
+  if (roundNumber === 12 || roundNumber >= 24) return 0;
+  if (strategy === 'ECO') {
+    const guaranteedNext = getLossStreakBonus(lossStreak + 1);
+    return Math.max(0, 3900 - guaranteedNext);
+  }
+  if (strategy === 'HALF_BUY' || strategy === 'BONUS') {
+    const guaranteedNext = getLossStreakBonus(lossStreak + 1);
+    return Math.max(0, 3900 - guaranteedNext);
+  }
+  return 0;
+}
+
+export function initializeAbilityCharges(agentId: string): Record<string, number> {
+  const agent = AGENTS_BY_ID[agentId];
+  const charges: Record<string, number> = { C: 0, Q: 0, E: 1 };
+  if (!agent) return charges;
+
+  for (const ab of agent.abilities) {
+    if (ab.slot === 'X') continue;
+    // Signature ability (E) starts with 1 free charge (or Astra starts with 1 free star)
+    charges[ab.slot] = ab.cost === 0 ? ab.charges : 0;
+  }
+  return charges;
+}
+
+export interface ExecuteBuyPhaseParams {
+  players: LivePlayerState[];
+  rosterById: Record<string, Player>;
+  side: TeamSide;
+  roundNumber: number;
+  ownScore: number;
+  oppScore: number;
+  lossStreak: number;
+  wonPreviousRound: boolean;
+  antiEcoBoost?: boolean;
+}
+
+export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
+  players: LivePlayerState[];
+  economy: TeamEconomyState;
+} {
+  const {
+    players,
+    rosterById,
+    side,
+    roundNumber,
+    ownScore,
+    oppScore,
+    lossStreak,
+    wonPreviousRound,
+    antiEcoBoost = false,
+  } = params;
+
+  const isFreshResetRound =
+    roundNumber === 1 || roundNumber === 13 || roundNumber >= 25;
+
+  // Normalize start-of-round retention / resets
+  const prepared = players.map((p) => {
+    const startCredits = getRoundStartCredits(roundNumber, p.credits);
+    const keepGear = !isFreshResetRound && p.alive;
+    const retainedWeapon = keepGear ? p.weaponId : 'classic';
+    const retainedArmor = keepGear ? p.armor : 0;
+    const baseCharges = initializeAbilityCharges(p.agentId);
+
+    return {
+      ...p,
+      alive: true,
+      hp: 100,
+      credits: startCredits,
+      weaponId: retainedWeapon,
+      armor: retainedArmor,
+      maxArmor: retainedArmor > 25 ? 50 : retainedArmor > 0 ? 25 : 0,
+      utilityCharges: baseCharges,
+      blindTimer: 0,
+      revealedTimer: 0,
+      silencedTimer: 0,
+      holdingAngle: false,
+    };
+  });
+
+  const strategy = determineTeamBuyStrategy({
+    players: prepared,
+    roundNumber,
+    ownScore,
+    oppScore,
+    lossStreak,
+    wonPreviousRound,
+  });
+  const buyTier = mapBuyStrategyToBuyTier(strategy);
+  const reserveFloor = getBuyFloorForNextRound(roundNumber, strategy, lossStreak);
+
+  let operatorBought = prepared.some((p) => p.weaponId === 'operator');
+
+  const boughtPlayers = prepared.map((p) => {
+    const profile = rosterById[p.playerId];
+    let credits = p.credits;
+    let weaponId = p.weaponId;
+    let armor = p.armor;
+    const charges = { ...(p.utilityCharges ?? { C: 0, Q: 0, E: 1 }) };
+    const agent = AGENTS_BY_ID[p.agentId];
+
+    const canSpend = (cost: number, ignoreReserve = false): boolean => {
+      if (cost <= 0) return true;
+      const floor = ignoreReserve ? 0 : reserveFloor;
+      return credits - cost >= floor;
+    };
+
+    const spend = (cost: number) => {
+      credits = Math.max(0, credits - cost);
+    };
+
+    if (strategy === 'PISTOL') {
+      const role = agent?.role ?? 'Flex';
+      if (role === 'Duelist' && (profile?.aim ?? 80) >= 88 && credits >= 800) {
+        // Star duelist goes Ghost + utility or Sheriff
+        if (p.agentId === 'chamber' || (profile?.aim ?? 80) >= 94) {
+          weaponId = 'ghost';
+          spend(500);
+        } else {
+          armor = 25;
+          spend(LIGHT_ARMOR_COST);
+        }
+      } else if (role === 'Duelist' && credits >= 500) {
+        weaponId = 'ghost';
+        spend(500);
+      } else if (credits >= LIGHT_ARMOR_COST) {
+        armor = 25;
+        spend(LIGHT_ARMOR_COST);
+      }
+    } else if (strategy === 'FULL_BUY' || strategy === 'OVERTIME') {
+      // Buy armor first or primary weapon first
+      const currentTier = WEAPON_TIER_ORDER[weaponId] ?? 0;
+      const targetWeapon = selectPrimaryRifleForPlayer(
+        { ...p, credits },
+        profile,
+        !operatorBought,
+      );
+      const targetCost = getWeaponCost(targetWeapon);
+
+      if (currentTier < 8) {
+        if (targetWeapon === 'operator' && credits >= targetCost + HEAVY_ARMOR_COST) {
+          weaponId = 'operator';
+          spend(targetCost);
+          operatorBought = true;
+        } else if (credits >= 2900) {
+          const rifle = targetWeapon === 'operator' ? 'vandal' : targetWeapon;
+          weaponId = rifle;
+          spend(getWeaponCost(rifle));
+        } else if (credits >= 2250 && currentTier < 6) {
+          weaponId = 'guardian';
+          spend(2250);
+        } else if (credits >= 2050 && currentTier < 5) {
+          weaponId = 'bulldog';
+          spend(2050);
+        } else if (credits >= 1600 && currentTier < 4) {
+          weaponId = 'spectre';
+          spend(1600);
+        }
+      }
+
+      // Armor purchase / replenish
+      if (armor < 45 && credits >= HEAVY_ARMOR_COST) {
+        armor = 50;
+        spend(HEAVY_ARMOR_COST);
+      } else if (armor < 25 && credits >= LIGHT_ARMOR_COST) {
+        armor = 25;
+        spend(LIGHT_ARMOR_COST);
+      }
+    } else if (strategy === 'FORCE_BUY') {
+      const currentTier = WEAPON_TIER_ORDER[weaponId] ?? 0;
+      if (currentTier < 4) {
+        if (credits >= 2900 + LIGHT_ARMOR_COST && !antiEcoBoost) {
+          weaponId = selectPrimaryRifleForPlayer({ ...p, credits }, profile, false);
+          if (weaponId === 'operator') weaponId = 'vandal';
+          spend(getWeaponCost(weaponId));
+        } else if (credits >= 2050 + LIGHT_ARMOR_COST) {
+          weaponId = 'bulldog';
+          spend(2050);
+        } else if (credits >= 1600) {
+          weaponId = 'spectre';
+          spend(1600);
+        } else if (credits >= 1100) {
+          weaponId = 'stinger';
+          spend(1100);
+        } else if (credits >= 800) {
+          weaponId = 'sheriff';
+          spend(800);
+        }
+      }
+      if (armor < 45 && credits >= HEAVY_ARMOR_COST) {
+        armor = 50;
+        spend(HEAVY_ARMOR_COST);
+      } else if (armor < 25 && credits >= LIGHT_ARMOR_COST) {
+        armor = 25;
+        spend(LIGHT_ARMOR_COST);
+      }
+    } else if (strategy === 'BONUS' || strategy === 'HALF_BUY') {
+      const currentTier = WEAPON_TIER_ORDER[weaponId] ?? 0;
+      if (currentTier < 3) {
+        if (canSpend(2050 + LIGHT_ARMOR_COST)) {
+          weaponId = 'bulldog';
+          spend(2050);
+        } else if (canSpend(1600)) {
+          weaponId = 'spectre';
+          spend(1600);
+        } else if (canSpend(800)) {
+          weaponId = 'sheriff';
+          spend(800);
+        } else if (canSpend(500)) {
+          weaponId = 'ghost';
+          spend(500);
+        }
+      }
+      if (armor < 25 && canSpend(LIGHT_ARMOR_COST)) {
+        armor = 25;
+        spend(LIGHT_ARMOR_COST);
+      }
+    } else {
+      // ECO: stay above reserveFloor for next round Full Buy
+      const currentTier = WEAPON_TIER_ORDER[weaponId] ?? 0;
+      if (currentTier < 1) {
+        if (canSpend(800)) {
+          weaponId = 'sheriff';
+          spend(800);
+        } else if (canSpend(500)) {
+          weaponId = 'ghost';
+          spend(500);
+        }
+      }
+      if (armor === 0 && canSpend(LIGHT_ARMOR_COST)) {
+        armor = 25;
+        spend(LIGHT_ARMOR_COST);
+      }
+    }
+
+    // Buy essential utility charges (Q, C, E) within remaining safe credits
+    if (agent) {
+      const slotOrder: Array<'E' | 'Q' | 'C'> = ['E', 'Q', 'C'];
+      for (const slot of slotOrder) {
+        const ab = agent.abilities.find((a) => a.slot === slot);
+        if (!ab) continue;
+        while ((charges[slot] ?? 0) < ab.charges && ab.cost > 0 && canSpend(ab.cost)) {
+          charges[slot] = (charges[slot] ?? 0) + 1;
+          spend(ab.cost);
+        }
+      }
+    }
+
+    return {
+      ...p,
+      credits: clampCredits(credits),
+      weaponId,
+      armor,
+      maxArmor: armor > 25 ? 50 : armor > 0 ? 25 : 0,
+      utilityCharges: charges,
+    };
+  });
+
+  const totalCredits = boughtPlayers.reduce((sum, p) => sum + p.credits, 0);
+  const equipmentValue = boughtPlayers.reduce(
+    (sum, p) => sum + getPlayerLoadoutValue(p),
+    0,
+  );
+
+  return {
+    players: boughtPlayers,
+    economy: {
+      side,
+      totalCredits,
+      avgCredits: Math.round(totalCredits / Math.max(1, boughtPlayers.length)),
+      equipmentValue,
+      buyStrategy: strategy,
+      buyTier,
+      lossStreak,
+    },
+  };
+}

@@ -1,0 +1,1451 @@
+import { AGENTS, AGENTS_BY_ID, MAPS_BY_ID, MAP_IDS, WEAPONS_BY_ID } from '../data';
+import type {
+  ActiveUtilityInstance,
+  Bo3ProgressState,
+  ClutchState,
+  CommentaryEntry,
+  DroppedWeapon,
+  HeatmapKillPoint,
+  KillFeedEvent,
+  LivePlayerState,
+  LiveRoundState,
+  MapId,
+  MapScoreRecord,
+  MatchPhase,
+  MicroCommandType,
+  Player,
+  Point2D,
+  RoundHistoryEntry,
+  RoundMedalBadge,
+  SimSpeed,
+  SiteId,
+  TacticalMapData,
+  TacticalMarker,
+  Team,
+  TeamEconomyState,
+  TeamSide,
+  TelestratorRoute,
+  TimeoutBuffType,
+} from '../types';
+import type {
+  DamagePopupEvent,
+  WeaponTracerEvent,
+} from '../components/canvas/TacticalMap';
+import { CombatResolver, shouldDropWeapon } from './CombatResolver';
+import {
+  KILL_CREDIT_REWARD,
+  calculatePostRoundCredits,
+  clampCredits,
+  executeTeamBuyPhase,
+  getPlayerLoadoutValue,
+} from './EconomyManager';
+import { TacticalAI } from './TacticalAI';
+import { UtilitySystem } from './UtilitySystem';
+
+export const FIXED_DT = 1 / 60;
+export const REGULATION_WIN_ROUNDS = 13;
+export const HALF_ROUNDS = 12;
+export const ROUND_TIME_SEC = 100;
+export const SPIKE_DURATION_SEC = 45;
+
+export interface MatchSimulatorOptions {
+  matchId: string;
+  teamA: Team;
+  teamB: Team;
+  bestOf: 3 | 5;
+  mapOrder?: MapId[];
+  buyPhaseDurationSec?: number;
+  roundEndDurationSec?: number;
+  rng?: () => number;
+}
+
+export type SimAudioCue =
+  | { type: 'SHOT'; weaponId: string }
+  | { type: 'HEADSHOT' }
+  | { type: 'SPIKE_PLANTED' }
+  | { type: 'FAKE_DEFUSE' }
+  | { type: 'CLUTCH_START' }
+  | { type: 'CROWD_CHEER'; intensity: 'normal' | 'huge' }
+  | { type: 'ROUND_WIN'; positive: boolean };
+
+export interface SeriesPlayerTotals {
+  playerId: string;
+  handle: string;
+  teamSide: TeamSide;
+  agentId: string;
+  kills: number;
+  deaths: number;
+  assists: number;
+  damageDealt: number;
+  firstKills: number;
+  clutchesWon: number;
+  roundsPlayed: number;
+}
+
+export interface SimulationSnapshot {
+  matchId: string;
+  teamA: Team;
+  teamB: Team;
+  map: TacticalMapData;
+  phase: MatchPhase;
+  simSpeed: SimSpeed;
+  paused: boolean;
+  povPlayerId: string | null;
+  manualPovOverride: boolean;
+  bo3: Bo3ProgressState;
+  round: LiveRoundState;
+  teamARounds: number;
+  teamBRounds: number;
+  players: LivePlayerState[];
+  playersById: Record<string, LivePlayerState>;
+  activeUtilities: ActiveUtilityInstance[];
+  droppedWeapons: DroppedWeapon[];
+  killFeed: KillFeedEvent[];
+  commentaryFeed: CommentaryEntry[];
+  tracers: WeaponTracerEvent[];
+  damagePopups: DamagePopupEvent[];
+  telestratorRoutes: TelestratorRoute[];
+  lastRoundBanner: {
+    roundNumber: number;
+    winnerSide: TeamSide;
+    winnerShortName: string;
+    reason: RoundHistoryEntry['reason'];
+    badge?: RoundMedalBadge;
+    clutchPlayerHandle?: string;
+  } | null;
+  seriesTotals: SeriesPlayerTotals[];
+  mapScoreRecords: MapScoreRecord[];
+  heatmapPoints: HeatmapKillPoint[];
+}
+
+export function selectTeamAgents(team: Team): Record<string, string> {
+  const usedAgents = new Set<string>();
+  const neededRoles = ['Duelist', 'Controller', 'Initiator', 'Sentinel'] as const;
+  const result: Record<string, string> = {};
+
+  const pickForPlayer = (player: Player, preferredRole?: string): string => {
+    // 1. Try player's own agentPool matching preferredRole
+    for (const candidate of player.agentPool) {
+      if (usedAgents.has(candidate)) continue;
+      const ag = AGENTS_BY_ID[candidate];
+      if (!ag) continue;
+      if (!preferredRole || ag.role === preferredRole) {
+        usedAgents.add(candidate);
+        return candidate;
+      }
+    }
+    // 2. Try any unused from player's pool
+    for (const candidate of player.agentPool) {
+      if (!usedAgents.has(candidate) && AGENTS_BY_ID[candidate]) {
+        usedAgents.add(candidate);
+        return candidate;
+      }
+    }
+    // 3. Fallback to any agent matching preferredRole or any unused agent
+    const fallback =
+      AGENTS.find(
+        (a) => !usedAgents.has(a.id) && (!preferredRole || a.role === preferredRole),
+      ) ?? AGENTS.find((a) => !usedAgents.has(a.id)) ?? AGENTS[0]!;
+    usedAgents.add(fallback.id);
+    return fallback.id;
+  };
+
+  // First assign core roles to matching specialists
+  const unassigned = [...team.roster];
+  for (const role of neededRoles) {
+    const idx = unassigned.findIndex((p) => p.role === role);
+    if (idx !== -1) {
+      const player = unassigned.splice(idx, 1)[0]!;
+      result[player.id] = pickForPlayer(player, role);
+    }
+  }
+  for (const player of unassigned) {
+    result[player.id] = pickForPlayer(player);
+  }
+
+  return result;
+}
+
+export function pickSeriesMaps(
+  teamA: Team,
+  teamB: Team,
+  bestOf: 3 | 5,
+): MapId[] {
+  const sorted = [...MAP_IDS].sort((a, b) => {
+    const scoreA = (teamA.mapMastery[a] ?? 75) + (teamB.mapMastery[a] ?? 75);
+    const scoreB = (teamA.mapMastery[b] ?? 75) + (teamB.mapMastery[b] ?? 75);
+    return scoreB - scoreA;
+  });
+
+  if (bestOf === 3) {
+    return sorted.slice(0, 3);
+  }
+  // BO5 uses all 4 maps + decider
+  return [sorted[0]!, sorted[1]!, sorted[2]!, sorted[3]!, sorted[0]!];
+}
+
+export class MatchSimulator {
+  public readonly matchId: string;
+  public readonly teamA: Team;
+  public readonly teamB: Team;
+  private readonly rng: () => number;
+  private readonly buyPhaseDurationSec: number;
+  private readonly roundEndDurationSec: number;
+  private readonly rosterById: Record<string, Player> = {};
+
+  private readonly utilitySystem = new UtilitySystem();
+  private readonly combatResolver = new CombatResolver();
+  private readonly tacticalAI = new TacticalAI();
+
+  private phase: MatchPhase = 'BUY_PHASE';
+  private simSpeed: SimSpeed = 1;
+  private paused = false;
+  private accumulatorSec = 0;
+
+  private bo3: Bo3ProgressState;
+  private currentMap: TacticalMapData;
+  private roundNumber = 1;
+  private teamARounds = 0;
+  private teamBRounds = 0;
+  private initialAttackingSide: TeamSide = 'A';
+  private attackingSide: TeamSide = 'A';
+  private phaseTimerSec = 0;
+  private roundElapsedSec = 0;
+  private phaseTimeRemainingSec = ROUND_TIME_SEC;
+
+  private spikePlanted = false;
+  private spikeSite: SiteId | null = null;
+  private spikePosition: Point2D | null = null;
+  private spikeTimerSec = SPIKE_DURATION_SEC;
+
+  private lossStreakA = 0;
+  private lossStreakB = 0;
+  private lastRoundWinner: TeamSide | null = null;
+  private roundHistory: RoundHistoryEntry[] = [];
+  private teamAEconomy!: TeamEconomyState;
+  private teamBEconomy!: TeamEconomyState;
+
+  private players: LivePlayerState[] = [];
+  private droppedWeapons: DroppedWeapon[] = [];
+  private killFeed: KillFeedEvent[] = [];
+  private commentaryFeed: CommentaryEntry[] = [];
+  private tracers: WeaponTracerEvent[] = [];
+  private damagePopups: DamagePopupEvent[] = [];
+  private heatmapPoints: HeatmapKillPoint[] = [];
+  private mapScoreRecords: MapScoreRecord[] = [];
+  private tacticalMarkers: TacticalMarker[] = [];
+
+  private priorMapsTotalsById: Map<string, SeriesPlayerTotals> = new Map();
+  private killsInCurrentRoundByPlayer: Map<string, number> = new Map();
+  private firstBloodTakenInRound = false;
+  private activeClutch: ClutchState | null = null;
+  private clutchWasActiveInRound = false;
+  private winProbTeamA = 0.5;
+  private povPlayerId: string | null = null;
+  private manualPovUntilSec = 0;
+  private totalClockSec = 0;
+  private lastRoundBanner: SimulationSnapshot['lastRoundBanner'] = null;
+  private pendingAudioCues: SimAudioCue[] = [];
+  private uidCounter = 0;
+  private cachedTelestratorKey = '';
+  private cachedTelestratorRoutes: TelestratorRoute[] = [];
+
+  private timeoutBuffTeamA: TimeoutBuffType | null = null;
+  private timeoutBuffTeamB: TimeoutBuffType | null = null;
+
+  constructor(options: MatchSimulatorOptions) {
+    this.matchId = options.matchId;
+    this.teamA = options.teamA;
+    this.teamB = options.teamB;
+    this.rng = options.rng ?? Math.random;
+    this.buyPhaseDurationSec = options.buyPhaseDurationSec ?? 2.2;
+    this.roundEndDurationSec = options.roundEndDurationSec ?? 3.0;
+
+    for (const p of [...options.teamA.roster, ...options.teamB.roster]) {
+      this.rosterById[p.id] = p;
+    }
+
+    const mapOrder =
+      options.mapOrder && options.mapOrder.length > 0
+        ? options.mapOrder
+        : pickSeriesMaps(options.teamA, options.teamB, options.bestOf);
+
+    this.bo3 = {
+      seriesId: options.matchId,
+      bestOf: options.bestOf,
+      currentMapIndex: 0,
+      mapOrder,
+      teamAMapsWon: 0,
+      teamBMapsWon: 0,
+      mapScores: mapOrder.map((mapId) => ({
+        mapId,
+        teamARounds: 0,
+        teamBRounds: 0,
+        winnerSide: null,
+      })),
+    };
+
+    this.currentMap = MAPS_BY_ID[mapOrder[0]!] ?? MAPS_BY_ID.ascent;
+    this.initMapPlayers();
+    this.setupRound(1);
+  }
+
+  private nextId(prefix: string): string {
+    this.uidCounter += 1;
+    return `${prefix}-${this.uidCounter}`;
+  }
+
+  private addCommentary(
+    text: string,
+    category: CommentaryEntry['category'],
+    importance: CommentaryEntry['importance'] = 'normal',
+  ): void {
+    this.commentaryFeed = [
+      {
+        id: this.nextId('comm'),
+        timestampSec: Number(this.roundElapsedSec.toFixed(1)),
+        roundNumber: this.roundNumber,
+        text,
+        category,
+        importance,
+      },
+      ...this.commentaryFeed,
+    ].slice(0, 40);
+  }
+
+  private initMapPlayers(): void {
+    const agentsA = selectTeamAgents(this.teamA);
+    const agentsB = selectTeamAgents(this.teamB);
+
+    const buildTeamPlayers = (
+      team: Team,
+      side: TeamSide,
+      agentMap: Record<string, string>,
+    ): LivePlayerState[] =>
+      team.roster.map((p, idx) => {
+        const agentId = agentMap[p.id] ?? 'jett';
+        const ultPts =
+          AGENTS_BY_ID[agentId]?.abilities.find((a) => a.slot === 'X')
+            ?.ultPoints ?? 8;
+
+        if (!this.priorMapsTotalsById.has(p.id)) {
+          this.priorMapsTotalsById.set(p.id, {
+            playerId: p.id,
+            handle: p.handle,
+            teamSide: side,
+            agentId,
+            kills: 0,
+            deaths: 0,
+            assists: 0,
+            damageDealt: 0,
+            firstKills: 0,
+            clutchesWon: 0,
+            roundsPlayed: 0,
+          });
+        }
+
+        const spawn =
+          side === this.initialAttackingSide
+            ? this.currentMap.spawnZones.attack.defaultPositions[idx] ??
+              this.currentMap.attackerSpawn
+            : this.currentMap.spawnZones.defense.defaultPositions[idx] ??
+              this.currentMap.defenderSpawn;
+
+        return {
+          playerId: p.id,
+          handle: p.handle,
+          teamSide: side,
+          agentId,
+          hp: 100,
+          armor: 0,
+          credits: 800,
+          alive: true,
+          kills: 0,
+          deaths: 0,
+          assists: 0,
+          weaponId: 'classic',
+          hasSpike: false,
+          ultPoints: 0,
+          maxUltPoints: ultPts,
+          position: { ...spawn },
+          facingRad: side === this.initialAttackingSide ? -Math.PI / 2 : Math.PI / 2,
+          microCommand: 'AUTO',
+          damageDealt: 0,
+          firstKills: 0,
+          clutchesWon: 0,
+        };
+      });
+
+    this.players = [
+      ...buildTeamPlayers(this.teamA, 'A', agentsA),
+      ...buildTeamPlayers(this.teamB, 'B', agentsB),
+    ];
+    this.povPlayerId = this.players[0]?.playerId ?? null;
+  }
+
+  private computeAttackingSideForRound(roundNumber: number): TeamSide {
+    const opposite: TeamSide = this.initialAttackingSide === 'A' ? 'B' : 'A';
+    if (roundNumber <= HALF_ROUNDS) {
+      return this.initialAttackingSide;
+    }
+    if (roundNumber <= HALF_ROUNDS * 2) {
+      return opposite;
+    }
+    // Overtime: alternate every round (R25 = initialAtk, R26 = opp, ...)
+    return (roundNumber - 25) % 2 === 0 ? this.initialAttackingSide : opposite;
+  }
+
+  private setupRound(roundNumber: number): void {
+    this.roundNumber = roundNumber;
+    this.attackingSide = this.computeAttackingSideForRound(roundNumber);
+    this.roundElapsedSec = 0;
+    this.phaseTimeRemainingSec = ROUND_TIME_SEC;
+    this.spikePlanted = false;
+    this.spikeSite = null;
+    this.spikePosition = null;
+    this.spikeTimerSec = SPIKE_DURATION_SEC;
+    this.droppedWeapons = [];
+    this.firstBloodTakenInRound = false;
+    this.activeClutch = null;
+    this.clutchWasActiveInRound = false;
+    this.killsInCurrentRoundByPlayer.clear();
+    this.utilitySystem.resetRound();
+    this.combatResolver.resetRound();
+
+    // Halftime & OT loss-streak resets
+    if (roundNumber === 1 || roundNumber === 13 || roundNumber >= 25) {
+      this.lossStreakA = 0;
+      this.lossStreakB = 0;
+      if (roundNumber === 13) {
+        this.lastRoundWinner = null;
+      }
+    }
+
+    // Run Economy & Buy Phase
+    const teamAPlayers = this.players.filter((p) => p.teamSide === 'A');
+    const teamBPlayers = this.players.filter((p) => p.teamSide === 'B');
+
+    const buyA = executeTeamBuyPhase({
+      players: teamAPlayers,
+      rosterById: this.rosterById,
+      side: 'A',
+      roundNumber,
+      ownScore: this.teamARounds,
+      oppScore: this.teamBRounds,
+      lossStreak: this.lossStreakA,
+      wonPreviousRound: this.lastRoundWinner === 'A',
+      antiEcoBoost: this.timeoutBuffTeamA === 'ANTI_ECO_PROTOCOL',
+    });
+    const buyB = executeTeamBuyPhase({
+      players: teamBPlayers,
+      rosterById: this.rosterById,
+      side: 'B',
+      roundNumber,
+      ownScore: this.teamBRounds,
+      oppScore: this.teamARounds,
+      lossStreak: this.lossStreakB,
+      wonPreviousRound: this.lastRoundWinner === 'B',
+      antiEcoBoost: this.timeoutBuffTeamB === 'ANTI_ECO_PROTOCOL',
+    });
+
+    this.teamAEconomy = buyA.economy;
+    this.teamBEconomy = buyB.economy;
+
+    const merged = [...buyA.players, ...buyB.players];
+    let atkIdx = 0;
+    let defIdx = 0;
+    for (const p of merged) {
+      const isAtk = p.teamSide === this.attackingSide;
+      const spawnPos = isAtk
+        ? this.currentMap.spawnZones.attack.defaultPositions[atkIdx++] ??
+          this.currentMap.attackerSpawn
+        : this.currentMap.spawnZones.defense.defaultPositions[defIdx++] ??
+          this.currentMap.defenderSpawn;
+      p.position = { ...spawnPos };
+      p.facingRad = isAtk ? -Math.PI / 2 : Math.PI / 2;
+      p.intentLabel = isAtk ? '备战期配装准备进攻' : '备战期配装准备布防';
+      const st = this.priorMapsTotalsById.get(p.playerId);
+      if (st) st.roundsPlayed += 1;
+    }
+    this.players = merged;
+
+    this.tacticalAI.initRound({
+      map: this.currentMap,
+      players: this.players,
+      rosterById: this.rosterById,
+      attackingSide: this.attackingSide,
+      roundNumber,
+      rng: this.rng,
+    });
+
+    const atkTeam = this.attackingSide === 'A' ? this.teamA : this.teamB;
+    const plan = this.tacticalAI.getPlan();
+    const roundLabel =
+      roundNumber === 1
+        ? '上半场手枪局'
+        : roundNumber === 13
+          ? '攻防互换下半场手枪局'
+          : roundNumber >= 25
+            ? `加时赛第 ${roundNumber - 24} 局`
+            : `第 ${roundNumber} 回合`;
+    this.addCommentary(
+      `[${roundLabel}] ${atkTeam.shortName} 进攻 ${this.currentMap.nameZh}，战术意向指向 ${plan.targetSite} 区。`,
+      'TACTIC',
+      roundNumber === 1 || roundNumber === 13 || roundNumber >= 25 ? 'highlight' : 'normal',
+    );
+
+    if (this.buyPhaseDurationSec > 0) {
+      this.phase = 'BUY_PHASE';
+      this.phaseTimerSec = this.buyPhaseDurationSec;
+    } else {
+      this.phase = 'LIVE_ROUND';
+      this.phaseTimerSec = 0;
+    }
+  }
+
+  public setSimSpeed(speed: SimSpeed): void {
+    this.simSpeed = speed;
+  }
+
+  public setPaused(paused: boolean): void {
+    this.paused = paused;
+  }
+
+  public setPovPlayer(playerId: string | null, isManual = true): void {
+    this.povPlayerId = playerId;
+    if (isManual) {
+      this.manualPovUntilSec = this.totalClockSec + 7.5;
+    } else {
+      this.manualPovUntilSec = 0;
+    }
+  }
+
+  public setPlayerMicroCommand(playerId: string, command: MicroCommandType): void {
+    const p = this.players.find((pl) => pl.playerId === playerId);
+    if (p) {
+      p.microCommand = command;
+    }
+  }
+
+  public addTacticalMarker(marker: TacticalMarker): void {
+    this.tacticalMarkers = [...this.tacticalMarkers.slice(-7), marker];
+  }
+
+  public applyTimeoutBuff(side: TeamSide, buff: TimeoutBuffType): void {
+    if (side === 'A') {
+      this.timeoutBuffTeamA = buff;
+    } else {
+      this.timeoutBuffTeamB = buff;
+    }
+    const team = side === 'A' ? this.teamA : this.teamB;
+    this.addCommentary(
+      `${team.shortName} 请求战术暂停并部署指令：${buff}！`,
+      'TACTIC',
+      'highlight',
+    );
+  }
+
+  public consumeAudioCues(): SimAudioCue[] {
+    if (this.pendingAudioCues.length === 0) return [];
+    const copy = [...this.pendingAudioCues];
+    this.pendingAudioCues = [];
+    return copy;
+  }
+
+  private isMatchEnded(): boolean {
+    return this.phase === 'MATCH_END';
+  }
+
+  public step(realDeltaSec: number): void {
+    if (this.paused || this.isMatchEnded()) return;
+    const clampedDelta = Math.min(0.1, Math.max(0, realDeltaSec));
+    this.accumulatorSec += clampedDelta * this.simSpeed;
+
+    let ticks = 0;
+    const maxTicksPerStep = 24;
+    while (this.accumulatorSec >= FIXED_DT && ticks < maxTicksPerStep) {
+      this.stepFixedTick(FIXED_DT);
+      this.accumulatorSec -= FIXED_DT;
+      ticks += 1;
+      if (this.isMatchEnded()) {
+        this.accumulatorSec = 0;
+        break;
+      }
+    }
+  }
+
+  public fastForwardRound(): void {
+    if (this.isMatchEnded()) return;
+    const startMapIdx = this.bo3.currentMapIndex;
+    const startRound = this.roundNumber;
+    let guard = 0;
+
+    while (
+      guard < 25000 &&
+      !this.isMatchEnded() &&
+      this.bo3.currentMapIndex === startMapIdx &&
+      (this.roundNumber === startRound || this.phase === 'ROUND_END')
+    ) {
+      this.stepFixedTick(FIXED_DT);
+      guard += 1;
+      if (this.roundNumber > startRound && this.phase !== 'ROUND_END') {
+        break;
+      }
+    }
+  }
+
+  public fastForwardMap(): void {
+    if (this.isMatchEnded()) return;
+    const startMapIdx = this.bo3.currentMapIndex;
+    let guard = 0;
+
+    while (
+      guard < 500000 &&
+      !this.isMatchEnded() &&
+      this.bo3.currentMapIndex === startMapIdx
+    ) {
+      this.stepFixedTick(FIXED_DT);
+      guard += 1;
+    }
+  }
+
+  public fastForwardMatch(): void {
+    let guard = 0;
+    while (guard < 2500000 && !this.isMatchEnded()) {
+      this.stepFixedTick(FIXED_DT);
+      guard += 1;
+    }
+  }
+
+  private handleUtilityKills(): void {
+    for (const p of this.players) {
+      if (!p.alive || p.hp > 0) continue;
+
+      p.alive = false;
+      p.hp = 0;
+      p.deaths += 1;
+
+      const src = this.utilitySystem.lastUtilityDamageByVictim.get(p.playerId);
+      const killer =
+        (src && this.players.find((k) => k.playerId === src.ownerPlayerId)) ??
+        this.players.find((k) => k.teamSide !== p.teamSide && k.alive) ??
+        this.players.find((k) => k.teamSide !== p.teamSide);
+
+      if (killer) {
+        killer.kills += 1;
+        killer.credits = clampCredits(killer.credits + KILL_CREDIT_REWARD);
+        killer.ultPoints = Math.min(killer.maxUltPoints, killer.ultPoints + 1);
+        this.killsInCurrentRoundByPlayer.set(
+          killer.playerId,
+          (this.killsInCurrentRoundByPlayer.get(killer.playerId) ?? 0) + 1,
+        );
+        const isFirstBlood = !this.firstBloodTakenInRound;
+        if (isFirstBlood) {
+          this.firstBloodTakenInRound = true;
+          killer.firstKills = (killer.firstKills ?? 0) + 1;
+        }
+        this.combatResolver.recordExternalDeath({
+          victimId: p.playerId,
+          victimSide: p.teamSide,
+          killerId: killer.playerId,
+          killerSide: killer.teamSide,
+          position: { ...p.position },
+          timeSec: this.roundElapsedSec,
+        });
+
+        const killEvent: KillFeedEvent = {
+          id: this.nextId('ukill'),
+          roundNumber: this.roundNumber,
+          timestampSec: Number(this.roundElapsedSec.toFixed(1)),
+          killerId: killer.playerId,
+          killerHandle: killer.handle,
+          killerSide: killer.teamSide,
+          victimId: p.playerId,
+          victimHandle: p.handle,
+          victimSide: p.teamSide,
+          weaponId: src?.utilityId ?? killer.weaponId,
+          headshot: false,
+          throughSmoke: false,
+          killerAgentId: killer.agentId,
+          victimAgentId: p.agentId,
+          isFirstBlood,
+          killPosition: { ...killer.position },
+          victimPosition: { ...p.position },
+        };
+        this.killFeed = [killEvent, ...this.killFeed].slice(0, 14);
+        this.heatmapPoints.push({
+          mapId: this.currentMap.id,
+          roundNumber: this.roundNumber,
+          killerId: killer.playerId,
+          victimId: p.playerId,
+          killerPosition: { ...killer.position },
+          victimPosition: { ...p.position },
+          weaponId: killEvent.weaponId,
+          headshot: false,
+        });
+      }
+
+      if (shouldDropWeapon(p.weaponId)) {
+        this.droppedWeapons.push({
+          id: this.nextId('drop'),
+          weaponId: p.weaponId,
+          position: { ...p.position },
+          droppedAtRound: this.roundNumber,
+        });
+      }
+    }
+  }
+
+  private updateClutchAndPov(): void {
+    const aliveA = this.players.filter((p) => p.teamSide === 'A' && p.alive);
+    const aliveB = this.players.filter((p) => p.teamSide === 'B' && p.alive);
+
+    let nextClutch: ClutchState | null = null;
+    if (aliveA.length === 1 && aliveB.length >= 1) {
+      const lone = aliveA[0]!;
+      nextClutch = {
+        active: true,
+        playerId: lone.playerId,
+        playerHandle: lone.handle,
+        teamSide: 'A',
+        enemyCount: aliveB.length,
+        vsLabel: `1v${aliveB.length}`,
+      };
+    } else if (aliveB.length === 1 && aliveA.length >= 1) {
+      const lone = aliveB[0]!;
+      nextClutch = {
+        active: true,
+        playerId: lone.playerId,
+        playerHandle: lone.handle,
+        teamSide: 'B',
+        enemyCount: aliveA.length,
+        vsLabel: `1v${aliveA.length}`,
+      };
+    }
+
+    if (nextClutch && (!this.activeClutch || this.activeClutch.playerId !== nextClutch.playerId)) {
+      this.clutchWasActiveInRound = true;
+      this.pendingAudioCues.push({ type: 'CLUTCH_START' });
+      this.addCommentary(
+        `${nextClutch.vsLabel} 残局时刻！全队希望落在了 ${nextClutch.playerHandle} 身上！`,
+        'CLUTCH',
+        'highlight',
+      );
+      // Auto-lock Director POV onto the Clutch hero!
+      this.povPlayerId = nextClutch.playerId;
+      this.manualPovUntilSec = 0;
+    }
+    this.activeClutch = nextClutch;
+
+    // Auto-Director POV selection when not manually overridden
+    if (this.totalClockSec >= this.manualPovUntilSec) {
+      if (this.activeClutch) {
+        this.povPlayerId = this.activeClutch.playerId;
+      } else {
+        const currentPov = this.players.find((p) => p.playerId === this.povPlayerId);
+        if (!currentPov || !currentPov.alive) {
+          const bestAlive = [...this.players]
+            .filter((p) => p.alive)
+            .sort((a, b) => {
+              const scoreA =
+                (a.aiState === 'ENTRY' || a.aiState === 'DEFUSING' || a.aiState === 'PLANTING' ? 50 : 0) +
+                (a.hasSpike ? 20 : 0) +
+                a.kills * 8 +
+                (this.rosterById[a.playerId]?.aim ?? 80) * 0.2;
+              const scoreB =
+                (b.aiState === 'ENTRY' || b.aiState === 'DEFUSING' || b.aiState === 'PLANTING' ? 50 : 0) +
+                (b.hasSpike ? 20 : 0) +
+                b.kills * 8 +
+                (this.rosterById[b.playerId]?.aim ?? 80) * 0.2;
+              return scoreB - scoreA;
+            })[0];
+          if (bestAlive) {
+            this.povPlayerId = bestAlive.playerId;
+          }
+        }
+      }
+    }
+  }
+
+  private updateWinProbability(): void {
+    const aliveA = this.players.filter((p) => p.teamSide === 'A' && p.alive);
+    const aliveB = this.players.filter((p) => p.teamSide === 'B' && p.alive);
+
+    const powerOf = (list: LivePlayerState[]) =>
+      list.reduce((sum, p) => {
+        const hpFactor = (p.hp + p.armor * 0.65) / 132;
+        const gunScore = Math.min(1.4, 0.45 + getPlayerLoadoutValue(p) / 4200);
+        return sum + hpFactor * gunScore * 16;
+      }, 0);
+
+    let scoreA = powerOf(aliveA);
+    let scoreB = powerOf(aliveB);
+
+    if (this.spikePlanted) {
+      const urgency = this.spikeTimerSec < 12 ? 26 : 14;
+      if (this.attackingSide === 'A') scoreA += urgency;
+      else scoreB += urgency;
+    }
+
+    const diff = scoreA - scoreB;
+    const rawProbA = 1 / (1 + Math.exp(-diff * 0.085));
+    const clamped = Math.max(0.03, Math.min(0.97, rawProbA));
+    this.winProbTeamA = this.winProbTeamA * 0.88 + clamped * 0.12;
+  }
+
+  public stepFixedTick(dt = FIXED_DT): void {
+    if (this.phase === 'MATCH_END') return;
+    this.totalClockSec += dt;
+
+    // Prune visual tracers & popups
+    const nowMs = Date.now();
+    if (this.tracers.length > 0) {
+      this.tracers = this.tracers.filter((t) => nowMs - t.createdAtMs < 400);
+    }
+    if (this.damagePopups.length > 0) {
+      this.damagePopups = this.damagePopups.filter(
+        (d) => nowMs - d.createdAtMs < 1500,
+      );
+    }
+
+    if (this.phase === 'BUY_PHASE') {
+      this.phaseTimerSec -= dt;
+      if (this.phaseTimerSec <= 0) {
+        this.phase = 'LIVE_ROUND';
+      }
+      return;
+    }
+
+    if (this.phase === 'ROUND_END') {
+      this.phaseTimerSec -= dt;
+      if (this.phaseTimerSec <= 0) {
+        this.advanceAfterRoundEnd();
+      }
+      return;
+    }
+
+    // Active round tick (LIVE_ROUND or POST_PLANT)
+    this.roundElapsedSec += dt;
+
+    if (this.spikePlanted) {
+      this.spikeTimerSec = Math.max(0, this.spikeTimerSec - dt);
+      if (this.spikeTimerSec <= 0) {
+        this.finishRound(this.attackingSide, 'SPIKE_DETONATED');
+        return;
+      }
+    } else {
+      this.phaseTimeRemainingSec = Math.max(0, this.phaseTimeRemainingSec - dt);
+      if (this.phaseTimeRemainingSec <= 0) {
+        const defendingSide: TeamSide = this.attackingSide === 'A' ? 'B' : 'A';
+        this.finishRound(defendingSide, 'TIME_EXPIRED');
+        return;
+      }
+    }
+
+    // 1. Utility System Tick
+    const utilEvents = this.utilitySystem.tick(
+      dt,
+      this.currentMap,
+      this.players,
+      (obsSide, enemyId, pos) => {
+        this.tacticalAI.recordKnownEnemy(
+          obsSide,
+          enemyId,
+          pos,
+          this.roundElapsedSec,
+        );
+      },
+    );
+    for (const ue of utilEvents) {
+      if (ue.kind === 'LOCKDOWN_CANCELLED') {
+        this.addCommentary(
+          `反制名场面！${ue.label}！`,
+          'UTILITY',
+          'highlight',
+        );
+      } else if (ue.kind === 'SUPPRESS_HIT' && ue.affectedCount > 0) {
+        this.addCommentary(
+          `KAY/O 沉默脉冲命中 ${ue.affectedCount} 名敌方特工！`,
+          'UTILITY',
+          'highlight',
+        );
+      }
+    }
+    this.handleUtilityKills();
+
+    // 2. Tactical AI Movement, Utility Decisions, Plant/Defuse/Fake-Defuse
+    const aiOut = this.tacticalAI.step({
+      dt,
+      map: this.currentMap,
+      players: this.players,
+      attackingSide: this.attackingSide,
+      roundTimeSec: this.roundElapsedSec,
+      phaseTimeRemainingSec: this.phaseTimeRemainingSec,
+      spikePlanted: this.spikePlanted,
+      spikeSite: this.spikeSite,
+      spikePosition: this.spikePosition,
+      spikeTimerSec: this.spikeTimerSec,
+      utilities: this.utilitySystem,
+      tacticalMarkers: this.tacticalMarkers,
+      utilitySyncBuffTeam:
+        this.timeoutBuffTeamA === 'UTILITY_SYNC'
+          ? 'A'
+          : this.timeoutBuffTeamB === 'UTILITY_SYNC'
+            ? 'B'
+            : null,
+    });
+
+    for (const msg of aiOut.commentaryMessages) {
+      this.addCommentary(msg.text, msg.category, msg.importance);
+    }
+
+    if (aiOut.fakeDefuseTriggered) {
+      this.pendingAudioCues.push({ type: 'FAKE_DEFUSE' });
+    }
+
+    if (aiOut.spikePlantedNow && !this.spikePlanted) {
+      this.spikePlanted = true;
+      this.spikeSite = aiOut.spikePlantedNow.site;
+      this.spikePosition = { ...aiOut.spikePlantedNow.position };
+      this.spikeTimerSec = SPIKE_DURATION_SEC;
+      this.phase = 'POST_PLANT';
+      this.pendingAudioCues.push({ type: 'SPIKE_PLANTED' });
+      this.addCommentary(
+        `爆能器已在 ${this.spikeSite} 包点成功部署！45 秒倒计时启动！`,
+        'SPIKE',
+        'highlight',
+      );
+    }
+
+    if (aiOut.spikeDefusedNow) {
+      const defendingSide: TeamSide = this.attackingSide === 'A' ? 'B' : 'A';
+      this.addCommentary(
+        `惊心动魄！拆包完成，爆能器成功解除！`,
+        'SPIKE',
+        'highlight',
+      );
+      this.finishRound(defendingSide, 'SPIKE_DEFUSED');
+      return;
+    }
+
+    // 3. Dropped Weapon Auto-Pickup
+    const pickups = this.combatResolver.processWeaponPickups(
+      this.players,
+      this.droppedWeapons,
+      (pid) => this.tacticalAI.isPlayerBusyWithSpike(pid),
+    );
+    for (const pk of pickups) {
+      const player = this.players.find((p) => p.playerId === pk.playerId);
+      const wName = WEAPONS_BY_ID[pk.pickedWeaponId]?.nameZh ?? pk.pickedWeaponId;
+      if (player) {
+        this.addCommentary(
+          `${player.handle} 顺手捡起地面掉落的 ${wName} 完成换枪！`,
+          'TACTIC',
+          'normal',
+        );
+      }
+    }
+
+    // 4. Combat Resolution (strict Wall LOS, Holding Angle, Refrag, Smoke/Flash penalties)
+    const combatOut = this.combatResolver.step(
+      dt,
+      {
+        map: this.currentMap,
+        players: this.players,
+        rosterById: this.rosterById,
+        activeUtilities: this.utilitySystem.activeUtilities,
+        droppedWeapons: this.droppedWeapons,
+        roundNumber: this.roundNumber,
+        roundTimeSec: this.roundElapsedSec,
+        firstBloodTaken: this.firstBloodTakenInRound,
+        isPlayerMoving: (pid) => this.tacticalAI.isPlayerMoving(pid),
+        isPlayerPlantingOrDefusing: (pid) =>
+          this.tacticalAI.isPlayerBusyWithSpike(pid),
+        rng: this.rng,
+        clutchPlayerId: this.activeClutch?.playerId ?? null,
+        timeoutBuffTeamA: this.timeoutBuffTeamA,
+        timeoutBuffTeamB: this.timeoutBuffTeamB,
+      },
+      (obsSide, enemyId, pos) => {
+        this.tacticalAI.recordKnownEnemy(
+          obsSide,
+          enemyId,
+          pos,
+          this.roundElapsedSec,
+        );
+      },
+    );
+
+    for (const shot of combatOut.shots) {
+      this.pendingAudioCues.push({ type: 'SHOT', weaponId: shot.weaponId });
+      if (shot.hit && shot.headshot) {
+        this.pendingAudioCues.push({ type: 'HEADSHOT' });
+      }
+      this.tracers.push({
+        id: shot.id,
+        from: shot.from,
+        to: shot.to,
+        color: shot.shooterSide === this.attackingSide ? '#FF4655' : '#00E5CC',
+        headshot: shot.headshot,
+        createdAtMs: nowMs,
+        durationMs: 220,
+      });
+      if (shot.hit && shot.damage > 0) {
+        this.damagePopups.push({
+          id: `pop-${shot.id}`,
+          position: shot.to,
+          amount: shot.damage,
+          headshot: shot.headshot,
+          createdAtMs: nowMs,
+          durationMs: 1100,
+        });
+      }
+    }
+
+    for (const kill of combatOut.kills) {
+      const ev = kill.event;
+      if (ev.isFirstBlood) {
+        this.firstBloodTakenInRound = true;
+      }
+      this.killFeed = [ev, ...this.killFeed].slice(0, 14);
+      this.heatmapPoints.push({
+        mapId: this.currentMap.id,
+        roundNumber: this.roundNumber,
+        killerId: ev.killerId,
+        victimId: ev.victimId,
+        killerPosition: ev.killPosition ?? kill.killerPosition,
+        victimPosition: ev.victimPosition ?? kill.victimPosition,
+        weaponId: ev.weaponId,
+        headshot: ev.headshot,
+      });
+
+      const rKills =
+        (this.killsInCurrentRoundByPlayer.get(ev.killerId) ?? 0) + 1;
+      this.killsInCurrentRoundByPlayer.set(ev.killerId, rKills);
+
+      const weaponName = WEAPONS_BY_ID[ev.weaponId]?.name ?? ev.weaponId;
+      const tags: string[] = [];
+      if (ev.headshot) tags.push('爆头');
+      if (ev.throughSmoke) tags.push('穿烟');
+      if (ev.whileFlashed) tags.push('盲杀');
+      if (ev.isRefrag) tags.push('瞬间补枪 Refrag');
+      else if (ev.isFirstBlood) tags.push('首杀');
+
+      const tagStr = tags.length > 0 ? ` (${tags.join('·')})` : '';
+      this.addCommentary(
+        `${ev.killerHandle} 使用 ${weaponName} 击杀 ${ev.victimHandle}${tagStr}`,
+        'KILL',
+        ev.isFirstBlood || ev.isRefrag || ev.throughSmoke || rKills >= 3
+          ? 'highlight'
+          : 'normal',
+      );
+
+      if (rKills === 3) {
+        this.pendingAudioCues.push({ type: 'CROWD_CHEER', intensity: 'normal' });
+      } else if (rKills >= 4) {
+        this.pendingAudioCues.push({ type: 'CROWD_CHEER', intensity: 'huge' });
+        if (rKills === 5) {
+          this.addCommentary(
+            `ACE！！${ev.killerHandle} 单回合完成五杀灭队！！`,
+            'KILL',
+            'highlight',
+          );
+        }
+      }
+    }
+
+    // 5. Check Elimination Round End
+    const aliveA = this.players.filter((p) => p.teamSide === 'A' && p.alive);
+    const aliveB = this.players.filter((p) => p.teamSide === 'B' && p.alive);
+
+    if (aliveA.length === 0 || aliveB.length === 0) {
+      if (this.spikePlanted) {
+        // If defenders all died while spike planted -> attackers win immediately
+        if (aliveB.length === 0 && this.attackingSide === 'A') {
+          this.finishRound('A', 'ELIMINATION');
+          return;
+        }
+        if (aliveA.length === 0 && this.attackingSide === 'B') {
+          this.finishRound('B', 'ELIMINATION');
+          return;
+        }
+        // If attackers all died while spike planted, defenders still must defuse unless zero alive
+        if (
+          (this.attackingSide === 'A' && aliveA.length === 0 && aliveB.length === 0) ||
+          (this.attackingSide === 'B' && aliveB.length === 0 && aliveA.length === 0)
+        ) {
+          this.finishRound(this.attackingSide, 'SPIKE_DETONATED');
+          return;
+        }
+      } else {
+        const winnerSide: TeamSide = aliveA.length > 0 ? 'A' : 'B';
+        this.finishRound(winnerSide, 'ELIMINATION');
+        return;
+      }
+    }
+
+    this.updateClutchAndPov();
+    this.updateWinProbability();
+  }
+
+  private finishRound(
+    winnerSide: TeamSide,
+    reason: RoundHistoryEntry['reason'],
+  ): void {
+    if (winnerSide === 'A') {
+      this.teamARounds += 1;
+      this.lossStreakA = 0;
+      this.lossStreakB = Math.min(3, this.lossStreakB + 1);
+    } else {
+      this.teamBRounds += 1;
+      this.lossStreakB = 0;
+      this.lossStreakA = Math.min(3, this.lossStreakA + 1);
+    }
+    this.lastRoundWinner = winnerSide;
+
+    // Award post-round credits to every player (kills were already rewarded mid-round)
+    for (const p of this.players) {
+      const won = p.teamSide === winnerSide;
+      const lossStreakAfter = p.teamSide === 'A' ? this.lossStreakA : this.lossStreakB;
+      p.credits = calculatePostRoundCredits({
+        currentCredits: p.credits,
+        wonRound: won,
+        survived: p.alive,
+        lossStreakAfterRound: lossStreakAfter,
+        spikePlanted: this.spikePlanted,
+        isAttacking: p.teamSide === this.attackingSide,
+        killsInRound: 0,
+      });
+    }
+
+    // Determine round badge (ACE / CLUTCH / FLAWLESS / THRIFTY)
+    const winnerPlayers = this.players.filter((p) => p.teamSide === winnerSide);
+    const loserBuy =
+      winnerSide === 'A' ? this.teamBEconomy.buyTier : this.teamAEconomy.buyTier;
+    const winnerBuy =
+      winnerSide === 'A' ? this.teamAEconomy.buyTier : this.teamBEconomy.buyTier;
+
+    let badge: RoundMedalBadge | undefined;
+    let clutchHandle: string | undefined;
+
+    const acePlayer = winnerPlayers.find(
+      (p) => (this.killsInCurrentRoundByPlayer.get(p.playerId) ?? 0) >= 5,
+    );
+    if (acePlayer) {
+      badge = 'ACE';
+    } else if (
+      this.clutchWasActiveInRound &&
+      this.activeClutch &&
+      this.activeClutch.teamSide === winnerSide
+    ) {
+      badge = 'CLUTCH';
+      clutchHandle = this.activeClutch.playerHandle;
+      const clutchWinner = winnerPlayers.find(
+        (p) => p.playerId === this.activeClutch?.playerId,
+      );
+      if (clutchWinner) {
+        clutchWinner.clutchesWon = (clutchWinner.clutchesWon ?? 0) + 1;
+      }
+      this.pendingAudioCues.push({ type: 'CROWD_CHEER', intensity: 'huge' });
+    } else if (winnerPlayers.every((p) => p.alive)) {
+      badge = 'FLAWLESS';
+    } else if (
+      (winnerBuy === 'Eco' || winnerBuy === 'Half') &&
+      loserBuy === 'Full'
+    ) {
+      badge = 'THRIFTY';
+      this.pendingAudioCues.push({ type: 'CROWD_CHEER', intensity: 'normal' });
+    }
+
+    // Compute round-level totals safely (priorMapsTotalsById is rolled forward when map ends)
+    const entry: RoundHistoryEntry = {
+      roundNumber: this.roundNumber,
+      winnerSide,
+      reason,
+      teamABuyTier: this.teamAEconomy.buyTier,
+      teamBBuyTier: this.teamBEconomy.buyTier,
+      attackingSide: this.attackingSide,
+      badge,
+      clutchPlayerHandle: clutchHandle,
+    };
+    this.roundHistory = [...this.roundHistory, entry];
+
+    const winnerTeam = winnerSide === 'A' ? this.teamA : this.teamB;
+    this.lastRoundBanner = {
+      roundNumber: this.roundNumber,
+      winnerSide,
+      winnerShortName: winnerTeam.shortName,
+      reason,
+      badge,
+      clutchPlayerHandle: clutchHandle,
+    };
+
+    // Update current map progress inside bo3
+    const currentScoreSlot = this.bo3.mapScores[this.bo3.currentMapIndex];
+    if (currentScoreSlot) {
+      currentScoreSlot.teamARounds = this.teamARounds;
+      currentScoreSlot.teamBRounds = this.teamBRounds;
+    }
+
+    this.pendingAudioCues.push({
+      type: 'ROUND_WIN',
+      positive: winnerSide === 'A',
+    });
+
+    const reasonZh =
+      reason === 'ELIMINATION'
+        ? '全歼敌方'
+        : reason === 'SPIKE_DETONATED'
+          ? '爆能器引爆'
+          : reason === 'SPIKE_DEFUSED'
+            ? '爆能器拆除'
+            : '时间耗尽';
+    this.addCommentary(
+      `第 ${this.roundNumber} 回合结束！${winnerTeam.shortName} 凭借${reasonZh}拿下本分 (${this.teamARounds} : ${this.teamBRounds})${badge ? ` [${badge}]` : ''}`,
+      'ROUND',
+      'highlight',
+    );
+
+    if (this.roundEndDurationSec > 0) {
+      this.phase = 'ROUND_END';
+      this.phaseTimerSec = this.roundEndDurationSec;
+    } else {
+      this.advanceAfterRoundEnd();
+    }
+  }
+
+  private hasMapWinner(): TeamSide | null {
+    const maxR = Math.max(this.teamARounds, this.teamBRounds);
+    const diff = Math.abs(this.teamARounds - this.teamBRounds);
+    // Regulation: first to 13 (unless 12-12 OT where win-by-2 applies)
+    if (this.teamARounds <= 12 && this.teamBRounds <= 12) {
+      return null;
+    }
+    if (maxR >= REGULATION_WIN_ROUNDS && diff >= 2) {
+      return this.teamARounds > this.teamBRounds ? 'A' : 'B';
+    }
+    // In regulation (neither team reached 13 until now, e.g. 13-11, 13-10...):
+    if (maxR === REGULATION_WIN_ROUNDS && Math.min(this.teamARounds, this.teamBRounds) < 12) {
+      return this.teamARounds > this.teamBRounds ? 'A' : 'B';
+    }
+    return null;
+  }
+
+  private advanceAfterRoundEnd(): void {
+    this.lastRoundBanner = null;
+    const mapWinner = this.hasMapWinner();
+
+    if (!mapWinner) {
+      this.setupRound(this.roundNumber + 1);
+      return;
+    }
+
+    // Current map finished!
+    const currentSlot = this.bo3.mapScores[this.bo3.currentMapIndex];
+    if (currentSlot) {
+      currentSlot.teamARounds = this.teamARounds;
+      currentSlot.teamBRounds = this.teamBRounds;
+      currentSlot.winnerSide = mapWinner;
+    }
+    if (mapWinner === 'A') {
+      this.bo3.teamAMapsWon += 1;
+    } else {
+      this.bo3.teamBMapsWon += 1;
+    }
+
+    // Compute map MVP
+    const winnerPlayers = [...this.players]
+      .filter((p) => p.teamSide === mapWinner)
+      .sort((a, b) => b.kills * 3 + (b.damageDealt ?? 0) * 0.02 - (a.kills * 3 + (a.damageDealt ?? 0) * 0.02));
+    const mvpId = winnerPlayers[0]?.playerId ?? (mapWinner === 'A' ? this.teamA.roster[0]!.id : this.teamB.roster[0]!.id);
+
+    this.mapScoreRecords.push({
+      mapId: this.currentMap.id,
+      teamAScore: this.teamARounds,
+      teamBScore: this.teamBRounds,
+      winnerId: mapWinner === 'A' ? this.teamA.id : this.teamB.id,
+      mvpPlayerId: mvpId,
+    });
+
+    // Roll current map stats into priorMapsTotalsById before transitioning to next map or MATCH_END
+    for (const p of this.players) {
+      const prev = this.priorMapsTotalsById.get(p.playerId);
+      if (prev) {
+        prev.kills += p.kills;
+        prev.deaths += p.deaths;
+        prev.assists += p.assists;
+        prev.damageDealt += Math.round(p.damageDealt ?? 0);
+        prev.firstKills += p.firstKills ?? 0;
+        prev.clutchesWon += p.clutchesWon ?? 0;
+      }
+    }
+
+    const mapsNeeded = Math.ceil(this.bo3.bestOf / 2);
+    if (
+      this.bo3.teamAMapsWon >= mapsNeeded ||
+      this.bo3.teamBMapsWon >= mapsNeeded ||
+      this.bo3.currentMapIndex + 1 >= this.bo3.mapOrder.length
+    ) {
+      this.phase = 'MATCH_END';
+      const seriesWinner =
+        this.bo3.teamAMapsWon >= this.bo3.teamBMapsWon ? this.teamA : this.teamB;
+      this.addCommentary(
+        `全场比赛结束！${seriesWinner.name} 以 ${this.bo3.teamAMapsWon} : ${this.bo3.teamBMapsWon} 赢得本场 BO${this.bo3.bestOf} 胜利！`,
+        'ROUND',
+        'highlight',
+      );
+      return;
+    }
+
+    // Advance to next map in series
+    this.bo3.currentMapIndex += 1;
+    const nextMapId = this.bo3.mapOrder[this.bo3.currentMapIndex] ?? 'ascent';
+    this.currentMap = MAPS_BY_ID[nextMapId] ?? MAPS_BY_ID.ascent;
+    this.teamARounds = 0;
+    this.teamBRounds = 0;
+    this.roundHistory = [];
+    this.killFeed = [];
+    this.lossStreakA = 0;
+    this.lossStreakB = 0;
+    this.lastRoundWinner = null;
+    this.initMapPlayers();
+    this.setupRound(1);
+  }
+
+  public getSeriesMapResults(): MapScoreRecord[] {
+    return [...this.mapScoreRecords];
+  }
+
+  public getSnapshot(): SimulationSnapshot {
+    const playersById: Record<string, LivePlayerState> = {};
+    const clonedPlayers = this.players.map((p) => {
+      const copy: LivePlayerState = {
+        ...p,
+        position: { ...p.position },
+        utilityCharges: p.utilityCharges ? { ...p.utilityCharges } : undefined,
+      };
+      playersById[copy.playerId] = copy;
+      return copy;
+    });
+
+    const aiSnap = this.tacticalAI.getSnapshotState(
+      this.spikePlanted,
+      this.spikeSite,
+      this.spikePosition,
+    );
+
+    const half: LiveRoundState['half'] =
+      this.roundNumber <= 12 ? 1 : this.roundNumber <= 24 ? 2 : 'OT';
+
+    const seriesTotals: SeriesPlayerTotals[] = Array.from(
+      this.priorMapsTotalsById.values(),
+    ).map((prev) => {
+      if (this.phase === 'MATCH_END') {
+        return { ...prev };
+      }
+      const cur = playersById[prev.playerId];
+      if (!cur) return { ...prev };
+      return {
+        ...prev,
+        kills: prev.kills + cur.kills,
+        deaths: prev.deaths + cur.deaths,
+        assists: prev.assists + cur.assists,
+        damageDealt: prev.damageDealt + Math.round(cur.damageDealt ?? 0),
+        firstKills: prev.firstKills + (cur.firstKills ?? 0),
+        clutchesWon: prev.clutchesWon + (cur.clutchesWon ?? 0),
+      };
+    });
+
+    const telKey = `${this.currentMap.id}:${this.roundNumber}:${this.attackingSide}:${this.spikePlanted}:${aiSnap.targetSite}:${this.spikeSite ?? ''}`;
+    if (telKey !== this.cachedTelestratorKey) {
+      this.cachedTelestratorKey = telKey;
+      this.cachedTelestratorRoutes = this.tacticalAI.buildTelestratorRoutes(
+        this.currentMap,
+        this.attackingSide,
+        this.spikePlanted,
+        this.spikeSite,
+      );
+    }
+
+    return {
+      matchId: this.matchId,
+      teamA: this.teamA,
+      teamB: this.teamB,
+      map: this.currentMap,
+      phase: this.phase,
+      simSpeed: this.simSpeed,
+      paused: this.paused,
+      povPlayerId: this.povPlayerId,
+      manualPovOverride: this.totalClockSec < this.manualPovUntilSec,
+      bo3: {
+        ...this.bo3,
+        mapOrder: [...this.bo3.mapOrder],
+        mapScores: this.bo3.mapScores.map((s) => ({ ...s })),
+      },
+      round: {
+        roundNumber: this.roundNumber,
+        half,
+        attackingSide: this.attackingSide,
+        phaseTimeRemainingSec: Number(this.phaseTimeRemainingSec.toFixed(1)),
+        spikePlanted: this.spikePlanted,
+        spikeSite: this.spikeSite,
+        spikePosition: this.spikePosition ? { ...this.spikePosition } : null,
+        spikeTimerSec: Number(this.spikeTimerSec.toFixed(1)),
+        winProbabilityTeamA: Number(this.winProbTeamA.toFixed(3)),
+        roundHistory: [...this.roundHistory],
+        tacticalPhase: aiSnap.tacticalPhase,
+        targetSite: aiSnap.targetSite,
+        plantingProgress: aiSnap.plantingProgress,
+        plantingPlayerId: aiSnap.plantingPlayerId,
+        defuseProgress: aiSnap.defuseProgress,
+        defusingPlayerId: aiSnap.defusingPlayerId,
+        isFakeDefuse: aiSnap.isFakeDefuse,
+        spikeHalfDefused: aiSnap.spikeHalfDefused,
+        teamAEconomy: { ...this.teamAEconomy },
+        teamBEconomy: { ...this.teamBEconomy },
+        clutchState: this.activeClutch ? { ...this.activeClutch } : null,
+      },
+      teamARounds: this.teamARounds,
+      teamBRounds: this.teamBRounds,
+      players: clonedPlayers,
+      playersById,
+      activeUtilities: this.utilitySystem.activeUtilities.map((u) => ({
+        ...u,
+        position: { ...u.position },
+      })),
+      droppedWeapons: this.droppedWeapons.map((d) => ({
+        ...d,
+        position: { ...d.position },
+      })),
+      killFeed: [...this.killFeed],
+      commentaryFeed: [...this.commentaryFeed],
+      tracers: [...this.tracers],
+      damagePopups: [...this.damagePopups],
+      telestratorRoutes: this.cachedTelestratorRoutes,
+      lastRoundBanner: this.lastRoundBanner ? { ...this.lastRoundBanner } : null,
+      seriesTotals,
+      mapScoreRecords: [...this.mapScoreRecords],
+      heatmapPoints: [...this.heatmapPoints],
+    };
+  }
+}
+
+export function runHeadlessMap(
+  teamA: Team,
+  teamB: Team,
+  mapId: MapId = 'ascent',
+  rng: () => number = Math.random,
+): SimulationSnapshot {
+  const sim = new MatchSimulator({
+    matchId: `headless-${mapId}`,
+    teamA,
+    teamB,
+    bestOf: 3,
+    mapOrder: [mapId, 'bind', 'haven'],
+    buyPhaseDurationSec: 0,
+    roundEndDurationSec: 0,
+    rng,
+  });
+  sim.fastForwardMap();
+  return sim.getSnapshot();
+}

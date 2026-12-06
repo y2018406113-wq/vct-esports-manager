@@ -11,16 +11,21 @@ import { AGENTS_BY_ID } from '../../data';
 import {
   computeVisionConePolygon,
   getNavEdges,
+  getWeaponDisplayShort,
   type LineOfSightResult,
 } from '../../engine';
 import type {
   ActiveUtilityInstance,
+  DroppedWeapon,
   LivePlayerState,
   Point2D,
   TacticalMapData,
   TacticalMarker,
   TeamSide,
+  TelestratorRoute,
 } from '../../types';
+
+export type { TelestratorRoute };
 
 export interface WeaponTracerEvent {
   id: string;
@@ -42,14 +47,6 @@ export interface DamagePopupEvent {
   durationMs?: number;
 }
 
-export interface TelestratorRoute {
-  id: string;
-  label?: string;
-  kind: 'push' | 'smoke_arc' | 'split' | 'retake';
-  color?: string;
-  points: Point2D[];
-}
-
 export interface DebugLosRay {
   from: Point2D;
   to: Point2D;
@@ -60,6 +57,7 @@ export interface TacticalMapProps {
   map: TacticalMapData;
   players: LivePlayerState[];
   activeUtilities?: ActiveUtilityInstance[];
+  droppedWeapons?: DroppedWeapon[];
   tacticalMarkers?: TacticalMarker[];
   tracers?: WeaponTracerEvent[];
   damagePopups?: DamagePopupEvent[];
@@ -69,6 +67,8 @@ export interface TacticalMapProps {
   teamBColor?: string;
   spikePlanted?: boolean;
   spikePosition?: Point2D | null;
+  defuseProgress?: number;
+  isFakeDefuse?: boolean;
   showTelestrator?: boolean;
   telestratorRoutes?: TelestratorRoute[];
   showNavGraph?: boolean;
@@ -623,6 +623,7 @@ export function TacticalMap({
   map,
   players,
   activeUtilities = [],
+  droppedWeapons = [],
   tacticalMarkers = [],
   tracers = [],
   damagePopups = [],
@@ -632,6 +633,8 @@ export function TacticalMap({
   teamBColor = '#00E5CC',
   spikePlanted = false,
   spikePosition = null,
+  defuseProgress = 0,
+  isFakeDefuse = false,
   showTelestrator = false,
   telestratorRoutes = [],
   showNavGraph = false,
@@ -650,6 +653,7 @@ export function TacticalMap({
     map,
     players,
     activeUtilities,
+    droppedWeapons,
     tacticalMarkers,
     tracers,
     damagePopups,
@@ -659,6 +663,8 @@ export function TacticalMap({
     teamBColor,
     spikePlanted,
     spikePosition,
+    defuseProgress,
+    isFakeDefuse,
     showTelestrator,
     telestratorRoutes,
     showNavGraph,
@@ -673,6 +679,7 @@ export function TacticalMap({
     map,
     players,
     activeUtilities,
+    droppedWeapons,
     tacticalMarkers,
     tracers,
     damagePopups,
@@ -682,6 +689,8 @@ export function TacticalMap({
     teamBColor,
     spikePlanted,
     spikePosition,
+    defuseProgress,
+    isFakeDefuse,
     showTelestrator,
     telestratorRoutes,
     showNavGraph,
@@ -1127,6 +1136,28 @@ export function TacticalMap({
               .moveTo(pos.x, pos.y)
               .lineTo(util.endPosition.x, util.endPosition.y)
               .stroke({ width: 7, color: 0x10b981, alpha: 0.75 });
+          } else if (util.utilityType === 'suppress') {
+            const waveR = Math.max(18, util.radius * (0.25 + progress * 0.75));
+            utilityLayer
+              .circle(pos.x, pos.y, util.radius)
+              .fill({ color: 0x6366f1, alpha: 0.08 * ratio })
+              .stroke({ width: 1.5, color: 0x818cf8, alpha: 0.45 * ratio });
+            utilityLayer
+              .circle(pos.x, pos.y, waveR)
+              .stroke({ width: 3, color: 0xa5b4fc, alpha: 0.85 * ratio });
+            utilityLayer
+              .circle(pos.x, pos.y, 6)
+              .fill({ color: 0x818cf8, alpha: 0.9 * ratio });
+          } else if (util.utilityType === 'trap') {
+            utilityLayer
+              .poly([
+                { x: pos.x, y: pos.y - 7 },
+                { x: pos.x + 7, y: pos.y },
+                { x: pos.x, y: pos.y + 7 },
+                { x: pos.x - 7, y: pos.y },
+              ])
+              .fill({ color: 0xeab308, alpha: 0.35 })
+              .stroke({ width: 1.5, color: 0xfacc15, alpha: 0.85 });
           } else {
             utilityLayer
               .circle(pos.x, pos.y, util.radius)
@@ -1135,7 +1166,34 @@ export function TacticalMap({
           }
         }
 
-        // Cleanup expired utility labels
+        // 2.5 Dropped High-Value Weapons
+        for (const drop of state.droppedWeapons) {
+          const dp = drop.position;
+          utilityLayer
+            .roundRect(dp.x - 10, dp.y - 5, 20, 10, 3)
+            .fill({ color: 0x0f172a, alpha: 0.9 })
+            .stroke({ width: 1.4, color: 0xf59e0b, alpha: 0.9 });
+          activeLabelIds.add(drop.id);
+          let lbl = utilityLabelNodes.get(drop.id);
+          if (!lbl) {
+            lbl = new Text({
+              text: getWeaponDisplayShort(drop.weaponId),
+              style: {
+                fontFamily: 'JetBrains Mono, monospace',
+                fontSize: 7.5,
+                fontWeight: '800',
+                fill: 0xfcd34d,
+              },
+            });
+            lbl.anchor.set(0.5);
+            utilityLabelNodes.set(drop.id, lbl);
+            utilityLabelsLayer.addChild(lbl);
+          }
+          lbl.text = getWeaponDisplayShort(drop.weaponId);
+          lbl.position.set(dp.x, dp.y);
+        }
+
+        // Cleanup expired utility & dropped weapon labels
         for (const [id, lbl] of utilityLabelNodes.entries()) {
           if (!activeLabelIds.has(id)) {
             lbl.destroy();
@@ -1143,7 +1201,7 @@ export function TacticalMap({
           }
         }
 
-        // 3. Spike Planted Pulse
+        // 3. Spike Planted Pulse & Defuse Ring
         if (state.spikePlanted && state.spikePosition) {
           const sp = state.spikePosition;
           const ring = ((elapsedSec * 1.4) % 1) * 44;
@@ -1158,6 +1216,19 @@ export function TacticalMap({
             ])
             .fill({ color: 0xff4655, alpha: 0.95 })
             .stroke({ width: 1.5, color: 0xfef08a, alpha: 1 });
+
+          if (state.defuseProgress > 0.01) {
+            const startAng = -Math.PI / 2;
+            const endAng = startAng + Math.PI * 2 * Math.min(1, state.defuseProgress);
+            utilityLayer
+              .moveTo(sp.x + Math.cos(startAng) * 20, sp.y + Math.sin(startAng) * 20)
+              .arc(sp.x, sp.y, 20, startAng, endAng)
+              .stroke({
+                width: 3.5,
+                color: state.isFakeDefuse ? 0xfacc15 : 0x00e5cc,
+                alpha: 0.95,
+              });
+          }
         }
 
         // 4. Weapon Tracers & Sparks
@@ -1336,6 +1407,24 @@ export function TacticalMap({
                   { x: 8, y: -10 },
                 ])
                 .fill({ color: 0xfacc15, alpha: 1 });
+            }
+
+            // Status rings: Blind / Silenced / Revealed
+            if ((p.blindTimer ?? 0) > 0) {
+              node.bodyGfx
+                .circle(0, 0, 19)
+                .stroke({ width: 2.2, color: 0xfef08a, alpha: 0.95 });
+            }
+            if ((p.silencedTimer ?? 0) > 0) {
+              node.bodyGfx
+                .circle(0, 0, 18)
+                .stroke({ width: 2, color: 0xa855f7, alpha: 0.9 });
+            }
+            if ((p.revealedTimer ?? 0) > 0) {
+              const revR = 20 + Math.sin(elapsedSec * 9) * 2.5;
+              node.bodyGfx
+                .circle(0, 0, revR)
+                .stroke({ width: 1.8, color: 0xf43f5e, alpha: 0.85 });
             }
 
             node.agentText.visible = true;
