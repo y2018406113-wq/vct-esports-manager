@@ -151,6 +151,7 @@ export interface LiveRoundState {
   half: 1 | 2 | 'OT';
   attackingSide: TeamSide;
   phaseTimeRemainingSec: number;
+  roundElapsedSec?: number;
   spikePlanted: boolean;
   spikeSite: SiteId | null;
   spikePosition: Point2D | null;

@@ -7,6 +7,25 @@ dist-ssr/
 
 # Local env & cache
 .vite/
+.env
+.env.*
+!.env.example
 *.local
 .DS_Store
 Thumbs.db
+
+# Editor / IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# 存档 / 备份 / 临时文件
+存档/
+save/
+backups/
+*.bak
+*.backup
+*.orig
+*.log
+npm-debug.log*

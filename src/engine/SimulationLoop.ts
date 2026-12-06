@@ -276,7 +276,7 @@ export class MatchSimulator {
   private clutchWasActiveInRound = false;
   private winProbTeamA = 0.5;
   private povPlayerId: string | null = null;
-  private manualPovUntilSec = 0;
+  private manualPovLocked = false;
   private totalClockSec = 0;
   private lastRoundBanner: SimulationSnapshot['lastRoundBanner'] = null;
   private sideSwapBanner: SideSwapBannerState | null = null;
@@ -650,11 +650,16 @@ export class MatchSimulator {
   }
 
   public setPovPlayer(playerId: string | null, isManual = true): void {
-    this.povPlayerId = playerId;
     if (isManual) {
-      this.manualPovUntilSec = this.totalClockSec + 7.5;
+      if (playerId !== null) {
+        this.povPlayerId = playerId;
+      }
+      this.manualPovLocked = playerId !== null;
     } else {
-      this.manualPovUntilSec = 0;
+      if (playerId !== null) {
+        this.povPlayerId = playerId;
+      }
+      this.manualPovLocked = false;
     }
   }
 
@@ -889,14 +894,15 @@ export class MatchSimulator {
         'CLUTCH',
         'highlight',
       );
-      // Auto-lock Director POV onto the Clutch hero!
-      this.povPlayerId = nextClutch.playerId;
-      this.manualPovUntilSec = 0;
+      // Auto-lock Director POV onto the Clutch hero unless user manually locked POV
+      if (!this.manualPovLocked) {
+        this.povPlayerId = nextClutch.playerId;
+      }
     }
     this.activeClutch = nextClutch;
 
-    // Auto-Director POV selection when not manually overridden
-    if (this.totalClockSec >= this.manualPovUntilSec) {
+    // Auto-Director POV selection when not manually locked
+    if (!this.manualPovLocked) {
       if (this.activeClutch) {
         this.povPlayerId = this.activeClutch.playerId;
       } else {
@@ -1615,7 +1621,7 @@ export class MatchSimulator {
       simSpeed: this.simSpeed,
       paused: this.paused,
       povPlayerId: this.povPlayerId,
-      manualPovOverride: this.totalClockSec < this.manualPovUntilSec,
+      manualPovOverride: this.manualPovLocked,
       bo3: {
         ...this.bo3,
         mapOrder: [...this.bo3.mapOrder],
@@ -1626,6 +1632,7 @@ export class MatchSimulator {
         half,
         attackingSide: this.attackingSide,
         phaseTimeRemainingSec: Number(this.phaseTimeRemainingSec.toFixed(1)),
+        roundElapsedSec: Number(this.roundElapsedSec.toFixed(2)),
         spikePlanted: this.spikePlanted,
         spikeSite: this.spikeSite,
         spikePosition: this.spikePosition ? { ...this.spikePosition } : null,
