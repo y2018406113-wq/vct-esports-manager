@@ -598,6 +598,7 @@ export const ASCENT_MAP: TacticalMapData = {
   id: 'ascent',
   name: 'Ascent',
   nameZh: '亚海悬城',
+  activeInPool: false,
   coordinateSpace: 1000,
   sites: ['A', 'B'],
   attackWinBias: 0.45,

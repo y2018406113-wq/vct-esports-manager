@@ -561,6 +561,7 @@ export const BIND_MAP: TacticalMapData = {
   id: 'bind',
   name: 'Bind',
   nameZh: '源工重镇',
+  activeInPool: true,
   coordinateSpace: 1000,
   sites: ['A', 'B'],
   attackWinBias: 0.48,

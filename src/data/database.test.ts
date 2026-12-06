@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   AGENTS,
   AGENTS_BY_ID,
+  ALL_MAPS,
+  ALL_MAP_IDS,
   FREE_AGENTS_2026,
   MAPS,
+  MAPS_BY_ID,
   MAP_COORDINATE_SPACE,
   MAP_IDS,
   PLAYERS_2026,
@@ -160,18 +163,52 @@ describe('VCT 2026 Core Database Integrity', () => {
     expect(handlesOf('m8')).not.toContain('Minny');
   });
 
-  it('configures realistic map side bias and distinct strong/weak map mastery + attack/defense ratings', () => {
-    expect(MAPS.find((m) => m.id === 'ascent')?.defenseWinBias).toBe(0.55);
-    expect(MAPS.find((m) => m.id === 'ascent')?.attackWinBias).toBe(0.45);
-    expect(MAPS.find((m) => m.id === 'bind')?.defenseWinBias).toBe(0.52);
-    expect(MAPS.find((m) => m.id === 'haven')?.attackWinBias).toBe(0.52);
-    expect(MAPS.find((m) => m.id === 'lotus')?.attackWinBias).toBe(0.55);
-    expect(MAPS.find((m) => m.id === 'lotus')?.defenseWinBias).toBe(0.45);
+  it('configures realistic V26 7-map pool side bias, calibrated OVR tiers, IGLs, traits, and map mastery', () => {
+    expect(MAPS_BY_ID.ascent.activeInPool).toBe(false);
+    expect(MAPS_BY_ID.ascent.defenseWinBias).toBe(0.55);
+    expect(MAPS_BY_ID.ascent.attackWinBias).toBe(0.45);
+    expect(MAPS_BY_ID.bind.defenseWinBias).toBe(0.52);
+    expect(MAPS_BY_ID.haven.attackWinBias).toBe(0.5);
+    expect(MAPS_BY_ID.haven.defenseWinBias).toBe(0.5);
+    expect(MAPS_BY_ID.lotus.attackWinBias).toBe(0.505);
+    expect(MAPS_BY_ID.lotus.defenseWinBias).toBe(0.495);
+    expect(MAPS_BY_ID.abyss.attackWinBias).toBe(0.515);
+    expect(MAPS_BY_ID.corrode.attackWinBias).toBe(0.5);
+    expect(MAPS_BY_ID.summit.defenseWinBias).toBe(0.52);
+    expect(MAPS_BY_ID.sunset.defenseWinBias).toBe(0.52);
+
+    // Unified OVR tier checks across all 240 starters
+    const starterRatings = PLAYERS_2026.map((p) => p.rating);
+    const maxStarter = Math.max(...starterRatings);
+    const minStarter = Math.min(...starterRatings);
+    const sorted = [...starterRatings].sort((a, b) => a - b);
+    const medianStarter = (sorted[119]! + sorted[120]!) / 2;
+    const tier93Plus = starterRatings.filter((r) => r >= 93).length;
+    const tier89to92 = starterRatings.filter((r) => r >= 89 && r <= 92).length;
+
+    expect(maxStarter).toBeLessThanOrEqual(96);
+    expect(maxStarter - medianStarter).toBeGreaterThanOrEqual(8);
+    expect(tier93Plus).toBeGreaterThanOrEqual(5);
+    expect(tier93Plus).toBeLessThanOrEqual(8);
+    expect(tier89to92).toBeGreaterThanOrEqual(18);
+    expect(tier89to92).toBeLessThanOrEqual(26);
+    expect(minStarter).toBeGreaterThanOrEqual(75);
+    expect(minStarter).toBeLessThanOrEqual(79);
+
+    for (const player of [...PLAYERS_2026, ...FREE_AGENTS_2026]) {
+      expect(player.traits.length).toBeGreaterThanOrEqual(1);
+      expect(player.traits.length).toBeLessThanOrEqual(2);
+    }
 
     for (const team of TEAMS_2026) {
-      const vals = Object.values(team.mapMastery);
-      expect(Math.max(...vals)).toBeGreaterThanOrEqual(88);
-      expect(Math.min(...vals)).toBeLessThanOrEqual(70);
+      const igls = team.roster.filter((p) => p.isIgl);
+      expect(igls).toHaveLength(1);
+      expect(igls[0]!.iglReading).toBeGreaterThanOrEqual(72);
+      expect(igls[0]!.iglCalling).toBeGreaterThanOrEqual(72);
+
+      const activeVals = MAP_IDS.map((mid) => team.mapMastery[mid]);
+      expect(Math.max(...activeVals)).toBeGreaterThanOrEqual(88);
+      expect(Math.min(...activeVals)).toBeLessThanOrEqual(70);
       expect(team.attackRating).toBeGreaterThanOrEqual(70);
       expect(team.defenseRating).toBeGreaterThanOrEqual(70);
       expect(team.transferNotes).toBeTruthy();
@@ -244,9 +281,11 @@ describe('VCT 2026 Core Database Integrity', () => {
   });
 
   it('provides mastery for all 4 maps on every team and valid 0-1000 map geometry', () => {
-    expect(MAPS).toHaveLength(4);
+    expect(MAPS).toHaveLength(7);
+    expect(ALL_MAPS).toHaveLength(8);
+    expect(MAPS.every((m) => m.activeInPool)).toBe(true);
     for (const team of TEAMS_2026) {
-      for (const mapId of MAP_IDS) {
+      for (const mapId of ALL_MAP_IDS) {
         const mastery = team.mapMastery[mapId];
         expect(mastery).toBeTypeOf('number');
         expect(mastery).toBeGreaterThanOrEqual(0);
@@ -254,7 +293,7 @@ describe('VCT 2026 Core Database Integrity', () => {
       }
     }
 
-    for (const map of MAPS) {
+    for (const map of ALL_MAPS) {
       expect(map.coordinateSpace).toBe(MAP_COORDINATE_SPACE);
       expect(map.siteZones.length).toBe(map.sites.length);
       expect(map.collisionPolygons.length).toBeGreaterThan(0);

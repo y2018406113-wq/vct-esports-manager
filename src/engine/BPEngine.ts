@@ -57,10 +57,14 @@ export interface BPVetoSessionState {
 }
 
 export const MAP_META_AGENTS: Record<MapId, string[]> = {
+  abyss: ['jett', 'astra', 'omen', 'sova', 'breach', 'cypher', 'yoru'],
   ascent: ['jett', 'omen', 'sova', 'kayo', 'killjoy', 'cypher', 'astra'],
   bind: ['raze', 'brimstone', 'viper', 'skye', 'fade', 'cypher', 'vyse'],
+  corrode: ['raze', 'neon', 'omen', 'viper', 'fade', 'sova', 'vyse'],
   haven: ['jett', 'neon', 'omen', 'sova', 'breach', 'cypher', 'killjoy'],
   lotus: ['raze', 'neon', 'omen', 'viper', 'fade', 'breach', 'vyse', 'killjoy'],
+  summit: ['jett', 'raze', 'omen', 'viper', 'sova', 'killjoy', 'cypher'],
+  sunset: ['raze', 'neon', 'omen', 'breach', 'fade', 'cypher', 'sage'],
 };
 
 export interface PlayerAgentFit {
@@ -92,12 +96,15 @@ export function buildBPSteps(
   if (bestOf === 3) {
     return [
       { index: 0, kind: 'BAN', actor: 'A', labelZh: '第一轮禁用 (Ban A)' },
-      { index: 1, kind: 'PICK', actor: 'B', mapSlotIndex: 0, labelZh: '选图 Map 1 (Pick B)' },
-      { index: 2, kind: 'SIDE', actor: 'A', mapSlotIndex: 0, labelZh: 'Map 1 选攻/守边 (Side A)' },
-      { index: 3, kind: 'PICK', actor: 'A', mapSlotIndex: 1, labelZh: '选图 Map 2 (Pick A)' },
-      { index: 4, kind: 'SIDE', actor: 'B', mapSlotIndex: 1, labelZh: 'Map 2 选攻/守边 (Side B)' },
+      { index: 1, kind: 'BAN', actor: 'B', labelZh: '第一轮禁用 (Ban B)' },
+      { index: 2, kind: 'PICK', actor: 'A', mapSlotIndex: 0, labelZh: '选图 Map 1 (Pick A)' },
+      { index: 3, kind: 'SIDE', actor: 'B', mapSlotIndex: 0, labelZh: 'Map 1 选攻/守边 (Side B)' },
+      { index: 4, kind: 'PICK', actor: 'B', mapSlotIndex: 1, labelZh: '选图 Map 2 (Pick B)' },
+      { index: 5, kind: 'SIDE', actor: 'A', mapSlotIndex: 1, labelZh: 'Map 2 选攻/守边 (Side A)' },
+      { index: 6, kind: 'BAN', actor: 'A', labelZh: '第二轮禁用 (Ban A)' },
+      { index: 7, kind: 'BAN', actor: 'B', labelZh: '第二轮禁用 (Ban B)' },
       {
-        index: 5,
+        index: 8,
         kind: 'SIDE',
         actor: deciderSideActor,
         mapSlotIndex: 2,
@@ -107,16 +114,16 @@ export function buildBPSteps(
   }
 
   return [
-    { index: 0, kind: 'PICK', actor: 'A', mapSlotIndex: 0, labelZh: '选图 Map 1 (Pick A)' },
-    { index: 1, kind: 'SIDE', actor: 'B', mapSlotIndex: 0, labelZh: 'Map 1 选攻/守边 (Side B)' },
-    { index: 2, kind: 'PICK', actor: 'B', mapSlotIndex: 1, labelZh: '选图 Map 2 (Pick B)' },
-    { index: 3, kind: 'SIDE', actor: 'A', mapSlotIndex: 1, labelZh: 'Map 2 选攻/守边 (Side A)' },
-    { index: 4, kind: 'PICK', actor: 'A', mapSlotIndex: 2, labelZh: '选图 Map 3 (Pick A)' },
-    { index: 5, kind: 'SIDE', actor: 'B', mapSlotIndex: 2, labelZh: 'Map 3 选攻/守边 (Side B)' },
-    { index: 6, kind: 'SIDE', actor: 'A', mapSlotIndex: 3, labelZh: 'Map 4 选攻/守边 (Side A)' },
-    { index: 7, kind: 'DECIDER_BAN', actor: 'A', labelZh: '决胜图池禁用 1 (Ban A)' },
-    { index: 8, kind: 'DECIDER_BAN', actor: 'B', labelZh: '决胜图池禁用 2 (Ban B)' },
-    { index: 9, kind: 'DECIDER_PICK', actor: 'A', mapSlotIndex: 4, labelZh: '决胜图 Map 5 确定 (Pick A)' },
+    { index: 0, kind: 'BAN', actor: 'A', labelZh: '第一轮禁用 (Ban A)' },
+    { index: 1, kind: 'BAN', actor: 'B', labelZh: '第一轮禁用 (Ban B)' },
+    { index: 2, kind: 'PICK', actor: 'A', mapSlotIndex: 0, labelZh: '选图 Map 1 (Pick A)' },
+    { index: 3, kind: 'SIDE', actor: 'B', mapSlotIndex: 0, labelZh: 'Map 1 选攻/守边 (Side B)' },
+    { index: 4, kind: 'PICK', actor: 'B', mapSlotIndex: 1, labelZh: '选图 Map 2 (Pick B)' },
+    { index: 5, kind: 'SIDE', actor: 'A', mapSlotIndex: 1, labelZh: 'Map 2 选攻/守边 (Side A)' },
+    { index: 6, kind: 'PICK', actor: 'A', mapSlotIndex: 2, labelZh: '选图 Map 3 (Pick A)' },
+    { index: 7, kind: 'SIDE', actor: 'B', mapSlotIndex: 2, labelZh: 'Map 3 选攻/守边 (Side B)' },
+    { index: 8, kind: 'PICK', actor: 'B', mapSlotIndex: 3, labelZh: '选图 Map 4 (Pick B)' },
+    { index: 9, kind: 'SIDE', actor: 'A', mapSlotIndex: 3, labelZh: 'Map 4 选攻/守边 (Side A)' },
     {
       index: 10,
       kind: 'SIDE',
@@ -260,6 +267,23 @@ export function applyBPVetoAction(
       mapId,
       reasonZh: `${actorTeam.shortName} 禁用 ${MAPS_BY_ID[mapId].nameZh}`,
     });
+
+    // In 7-map BO3 (Ban A -> Ban B -> Pick A -> Pick B -> Ban A -> Ban B), the 1 remaining map automatically locks as Decider Map 3
+    if (state.bestOf === 3 && nextPicked.length === 2 && nextAvailable.length === 1) {
+      const autoMap = nextAvailable.shift()!;
+      nextPicked.push({
+        mapId: autoMap,
+        pickedBy: 'DECIDER',
+        startingAttackSide: null,
+      });
+      nextLog.push({
+        stepIndex: step.index,
+        actor: step.actor,
+        kind: 'PICK',
+        mapId: autoMap,
+        reasonZh: `剩余地图 ${MAPS_BY_ID[autoMap].nameZh} 自动成为决胜图 Map 3`,
+      });
+    }
   } else if (step.kind === 'PICK') {
     const mapId = action.mapId;
     if (!mapId || !nextAvailable.includes(mapId)) {
@@ -280,10 +304,10 @@ export function applyBPVetoAction(
       reasonZh: `${actorTeam.shortName} 选出 ${MAPS_BY_ID[mapId].nameZh}`,
     });
 
-    // If this was the final pick before the auto remaining map (Map 3 in BO3 or Map 4 in BO5), lock the remaining map immediately!
+    // Lock final remaining active map automatically as Decider once 4 maps in BO5 (or 2 in BO3) are picked
     if (
       (state.bestOf === 3 && nextPicked.length === 2 && nextAvailable.length === 1) ||
-      (state.bestOf === 5 && nextPicked.length === 3 && nextAvailable.length === 1)
+      (state.bestOf === 5 && nextPicked.length === 4 && nextAvailable.length === 1)
     ) {
       const autoMap = nextAvailable.shift()!;
       nextPicked.push({
@@ -299,7 +323,7 @@ export function applyBPVetoAction(
         reasonZh:
           state.bestOf === 3
             ? `剩余地图 ${MAPS_BY_ID[autoMap].nameZh} 自动成为决胜图 Map 3`
-            : `剩余地图 ${MAPS_BY_ID[autoMap].nameZh} 自动排入 Map 4`,
+            : `剩余地图 ${MAPS_BY_ID[autoMap].nameZh} 自动成为决胜图 Map 5`,
       });
     }
   } else if (step.kind === 'DECIDER_BAN') {
@@ -404,7 +428,7 @@ export function computeAIStepAction(state: BPVetoSessionState): {
 
   const slotIdx = step.mapSlotIndex ?? state.pickedMaps.length - 1;
   const targetEntry = state.pickedMaps[slotIdx];
-  const mapId = targetEntry?.mapId ?? state.availableMaps[0] ?? 'ascent';
+  const mapId = targetEntry?.mapId ?? state.availableMaps[0] ?? 'abyss';
   return chooseAISide(aiTeam, mapId);
 }
 

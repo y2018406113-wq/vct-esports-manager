@@ -33,25 +33,44 @@ function createSeededRng(seed: number): () => number {
 }
 
 describe('Phase 4: Pre-Match BO3 / BO5 BP, Side Pick & 5-Player Agent Draft', () => {
-  it('completes BO3 Map Veto with AI coach logic (ban strong, pick own strong, pick biased side) and zero banned maps', () => {
+  it('completes 7-map BO3 Veto with AI coach logic (ban strong, pick own strong, pick biased side) and zero banned or duplicate maps', () => {
     const xlg = {
       ...TEAMS_BY_ID.xlg!,
-      mapMastery: { ascent: 94, bind: 76, haven: 82, lotus: 68 },
+      mapMastery: {
+        abyss: 94,
+        bind: 76,
+        corrode: 72,
+        haven: 82,
+        lotus: 68,
+        summit: 74,
+        sunset: 79,
+        ascent: 80,
+      },
     } satisfies Team;
     const edg = {
       ...TEAMS_BY_ID.edg!,
-      mapMastery: { ascent: 70, bind: 92, haven: 78, lotus: 86 },
+      mapMastery: {
+        abyss: 70,
+        bind: 92,
+        corrode: 84,
+        haven: 78,
+        lotus: 86,
+        summit: 73,
+        sunset: 77,
+        ascent: 70,
+      },
     } satisfies Team;
 
-    // AI (EDG) should ban XLG's highest-mastery map (Ascent), pick EDG's strongest (Bind), and pick DEFEND on Ascent / ATTACK on Lotus
-    expect(chooseAIBanMap(edg, xlg, ['ascent', 'bind', 'haven', 'lotus']).mapId).toBe(
-      'ascent',
-    );
+    // AI (EDG) should ban XLG's strongest active map (Abyss), pick EDG's strongest (Bind), and pick biased sides
+    expect(
+      chooseAIBanMap(edg, xlg, ['abyss', 'bind', 'corrode', 'haven', 'lotus', 'summit', 'sunset'])
+        .mapId,
+    ).toBe('abyss');
     expect(chooseAIPickMap(edg, xlg, ['bind', 'haven', 'lotus']).mapId).toBe('bind');
-    expect(chooseAISide(edg, 'ascent').stance).toBe('DEFEND');
+    expect(chooseAISide(edg, 'bind').stance).toBe('DEFEND');
     expect(chooseAISide(edg, 'lotus').stance).toBe('ATTACK');
 
-    // Interactive BO3 flow: Ban A -> Pick B (Side A) -> Pick A (Side B) -> Auto Decider (Side B)
+    // Interactive 7-map BO3 flow: Ban A -> Ban B -> Pick A -> Side B -> Pick B -> Side A -> Ban A -> Ban B [auto Decider] -> Side
     let veto = createInitialBPVetoState({
       bestOf: 3,
       teamA: xlg,
@@ -64,28 +83,26 @@ describe('Phase 4: Pre-Match BO3 / BO5 BP, Side Pick & 5-Player Agent Draft', ()
     veto = applyBPVetoAction(veto, { mapId: 'lotus' });
     expect(veto.bannedMaps).toEqual(['lotus']);
 
-    // Step 1: AI (B) automatically picks Bind (EDG's strong map)
+    // Step 1: AI (B) bans Abyss
     veto = stepAIIfNeeded(veto);
-    expect(veto.pickedMaps[0]?.mapId).toBe('bind');
+    expect(veto.bannedMaps).toContain('abyss');
 
-    // Step 2: User (A) picks side ATTACK on Bind
-    expect(veto.steps[veto.currentStepIndex]?.kind).toBe('SIDE');
-    veto = applyBPVetoAction(veto, { stance: 'ATTACK' });
-    expect(veto.pickedMaps[0]?.startingAttackSide).toBe('A');
+    // Step 2: User (A) picks Sunset as Map 1
+    expect(veto.steps[veto.currentStepIndex]?.kind).toBe('PICK');
+    veto = applyBPVetoAction(veto, { mapId: 'sunset' });
+    expect(veto.pickedMaps[0]?.mapId).toBe('sunset');
 
-    // Step 3: User (A) picks Ascent -> remaining map Haven automatically becomes Map 3 Decider
-    veto = applyBPVetoAction(veto, { mapId: 'ascent' });
-    expect(veto.pickedMaps.map((p) => p.mapId)).toEqual(['bind', 'ascent', 'haven']);
-
-    // Step 4 & Step 5: AI (B) picks sides for Ascent and Haven
-    veto = stepAIIfNeeded(veto);
-    veto = stepAIIfNeeded(veto);
+    // Auto-complete remaining steps (Side B -> Pick B -> Side A -> Ban A -> Ban B -> Side Decider)
+    veto = autoCompleteBPVeto(veto);
     expect(veto.completed).toBe(true);
+    expect(veto.pickedMaps).toHaveLength(3);
+    expect(new Set(veto.pickedMaps.map((p) => p.mapId)).size).toBe(3);
     expect(veto.pickedMaps.every((p) => p.startingAttackSide !== null)).toBe(true);
     expect(veto.pickedMaps.some((p) => p.mapId === 'lotus')).toBe(false);
+    expect(veto.pickedMaps.some((p) => p.mapId === 'ascent')).toBe(false);
   });
 
-  it('completes BO5 4-map rotation + Map 5 decider veto with Upper Bracket Advantage priority', () => {
+  it('completes 7-map BO5 veto (Ban A -> Ban B -> 5 unique picks) with zero duplicates or retired maps', () => {
     const xlg = TEAMS_BY_ID.xlg!;
     const edg = TEAMS_BY_ID.edg!;
 
@@ -101,8 +118,9 @@ describe('Phase 4: Pre-Match BO3 / BO5 BP, Side Pick & 5-Player Agent Draft', ()
     const completed = autoCompleteBPVeto(veto);
     expect(completed.completed).toBe(true);
     expect(completed.pickedMaps).toHaveLength(5);
-    // First 4 maps cover all 4 unique official maps
-    expect(new Set(completed.pickedMaps.slice(0, 4).map((p) => p.mapId)).size).toBe(4);
+    expect(completed.bannedMaps).toHaveLength(2);
+    expect(new Set(completed.pickedMaps.map((p) => p.mapId)).size).toBe(5);
+    expect(completed.pickedMaps.some((p) => p.mapId === 'ascent')).toBe(false);
     expect(completed.pickedMaps.every((p) => p.startingAttackSide !== null)).toBe(true);
 
     const drafts = buildAutoMatchDrafts(completed);

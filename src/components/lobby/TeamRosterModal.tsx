@@ -1,14 +1,17 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { Award, MapPin, Shield, Sparkles, X } from 'lucide-react';
+import { Award, Crown, MapPin, Shield, Sparkles, X } from 'lucide-react';
 import {
   AGENTS_BY_ID,
+  ALL_MAP_IDS,
   MAPS_BY_ID,
-  MAP_IDS,
   REGIONS_BY_ID,
+  TRAIT_DEFINITIONS,
   getMapMasteryTier,
   getTeamAverageMapMastery,
   getTeamAverageRating,
+  isMapActiveInPool,
 } from '../../data';
+import { getPlayerTraits, getTeamIglStats } from '../../engine';
 import type { Player, PlayerRole, Team } from '../../types';
 import { TeamBadge } from './TeamBadge';
 
@@ -68,21 +71,38 @@ function StatBar({ label, value }: { label: string; value: number }) {
 
 function PlayerCard({ player }: { player: Player }) {
   const roleMeta = ROLE_STYLES[player.role];
+  const traits = getPlayerTraits(player);
 
   return (
     <div className="flex flex-col justify-between rounded-lg border border-white/10 bg-[#121923] p-4 transition-colors hover:border-white/25">
       <div>
         <div className="flex items-start justify-between gap-3">
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               <h4 className="text-lg font-black tracking-wide text-white">
                 {player.handle}
               </h4>
+              {player.isIgl && (
+                <span
+                  title={`队内指挥 IGL · 阅读 ${player.iglReading ?? player.gameSense} / 战术 ${player.iglCalling ?? player.gameSense}`}
+                  className="inline-flex items-center gap-1 rounded border border-amber-400/70 bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px] font-black text-amber-300"
+                >
+                  <Crown className="h-3 w-3" />
+                  IGL
+                </span>
+              )}
               <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-300">
                 {player.nationality}
               </span>
             </div>
             <p className="text-xs text-slate-400">{player.name}</p>
+            {player.isIgl && (
+              <div className="mt-1 inline-flex items-center gap-2 rounded bg-amber-500/10 px-2 py-0.5 font-mono text-[10px] text-amber-200">
+                <span>阅读 {player.iglReading ?? player.gameSense}</span>
+                <span className="text-amber-500/60">/</span>
+                <span>战术 {player.iglCalling ?? player.gameSense}</span>
+              </div>
+            )}
           </div>
           <div className="flex flex-col items-end">
             <div className="flex h-10 w-10 items-center justify-center rounded border border-[#FF4655]/50 bg-[#FF4655]/15 font-mono text-base font-black text-white tabular-nums">
@@ -94,12 +114,29 @@ function PlayerCard({ player }: { player: Player }) {
           </div>
         </div>
 
-        <div className="mt-2.5">
+        <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
           <span
             className={`inline-block rounded border px-2 py-0.5 text-[10px] font-bold tracking-wider uppercase ${roleMeta.colorClass}`}
           >
             {roleMeta.label}
           </span>
+          {traits.map((traitId) => {
+            const def = TRAIT_DEFINITIONS[traitId];
+            return (
+              <span
+                key={traitId}
+                title={def.description}
+                className="cursor-help rounded border px-1.5 py-0.5 text-[10px] font-bold"
+                style={{
+                  borderColor: `${def.color}66`,
+                  backgroundColor: `${def.color}20`,
+                  color: def.color,
+                }}
+              >
+                {def.name}
+              </span>
+            );
+          })}
         </div>
 
         <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2.5">
@@ -215,6 +252,17 @@ export function TeamRosterModal({
 
               <div className="flex items-center gap-4">
                 <div className="flex gap-4 text-right">
+                  {(() => {
+                    const iglStats = getTeamIglStats(team);
+                    return (
+                      <div>
+                        <div className="text-[11px] text-amber-300/80">队伍指挥 IGL</div>
+                        <div className="font-mono text-sm font-black text-amber-300 tabular-nums">
+                          {iglStats.iglPlayer?.handle ?? '--'} · {iglStats.reading}/{iglStats.calling}
+                        </div>
+                      </div>
+                    );
+                  })()}
                   <div>
                     <div className="text-[11px] text-slate-400">阵容均评</div>
                     <div className="font-mono text-xl font-black text-[#00E5CC] tabular-nums">
@@ -222,7 +270,7 @@ export function TeamRosterModal({
                     </div>
                   </div>
                   <div>
-                    <div className="text-[11px] text-slate-400">图池均熟</div>
+                    <div className="text-[11px] text-slate-400">七图均熟</div>
                     <div className="font-mono text-xl font-black text-amber-400 tabular-nums">
                       {getTeamAverageMapMastery(team)}
                     </div>
@@ -264,17 +312,22 @@ export function TeamRosterModal({
               <section className="rounded-lg border border-white/10 bg-[#121923] p-4">
                 <div className="mb-3 flex items-center gap-2 text-xs font-bold tracking-wider text-slate-300 uppercase">
                   <MapPin className="h-4 w-4 text-[#FF4655]" />
-                  <span>2026 赛池四图熟练度 Map Mastery</span>
+                  <span>V26 Act 6 排位七图熟练度 Map Mastery</span>
                 </div>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                  {MAP_IDS.map((mapId) => {
+                  {ALL_MAP_IDS.map((mapId) => {
                     const mapMeta = MAPS_BY_ID[mapId];
-                    const score = team.mapMastery[mapId];
+                    const score = team.mapMastery[mapId] ?? 75;
                     const tier = getMapMasteryTier(score);
+                    const activePool = isMapActiveInPool(mapId);
                     return (
                       <div
                         key={mapId}
-                        className="rounded border border-white/10 bg-black/25 p-3"
+                        className={`rounded border p-3 ${
+                          activePool
+                            ? 'border-white/10 bg-black/25'
+                            : 'border-white/5 bg-black/15 opacity-45 grayscale'
+                        }`}
                       >
                         <div className="flex items-center justify-between">
                           <div>
@@ -282,17 +335,23 @@ export function TeamRosterModal({
                               <span className="text-sm font-bold text-white">
                                 {mapMeta.nameZh}
                               </span>
-                              <span
-                                className={`rounded px-1 py-0.5 text-[9px] font-bold ${
-                                  tier === 'STRONG'
-                                    ? 'bg-emerald-500/20 text-emerald-300'
-                                    : tier === 'WEAK'
-                                      ? 'bg-rose-500/20 text-rose-300'
-                                      : 'bg-white/10 text-slate-400'
-                                }`}
-                              >
-                                {tier === 'STRONG' ? '强图' : tier === 'WEAK' ? '弱图' : '均衡'}
-                              </span>
+                              {activePool ? (
+                                <span
+                                  className={`rounded px-1 py-0.5 text-[9px] font-bold ${
+                                    tier === 'STRONG'
+                                      ? 'bg-emerald-500/20 text-emerald-300'
+                                      : tier === 'WEAK'
+                                        ? 'bg-rose-500/20 text-rose-300'
+                                        : 'bg-white/10 text-slate-400'
+                                  }`}
+                                >
+                                  {tier === 'STRONG' ? '强图' : tier === 'WEAK' ? '弱图' : '均衡'}
+                                </span>
+                              ) : (
+                                <span className="rounded bg-slate-700/80 px-1.5 py-0.5 text-[9px] font-bold text-slate-300">
+                                  已下架
+                                </span>
+                              )}
                             </div>
                             <div className="text-[11px] text-slate-500">
                               {mapMeta.name} · {mapMeta.sideBiasLabel ?? ''}

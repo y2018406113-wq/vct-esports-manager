@@ -113,7 +113,16 @@ export interface Weapon {
   svgPath: string;
 }
 
-export type MapId = 'ascent' | 'bind' | 'haven' | 'lotus';
+export type ActiveMapId =
+  | 'abyss'
+  | 'bind'
+  | 'corrode'
+  | 'haven'
+  | 'lotus'
+  | 'summit'
+  | 'sunset';
+
+export type MapId = ActiveMapId | 'ascent';
 export type SiteId = 'A' | 'B' | 'C';
 
 export interface Point2D {
@@ -258,6 +267,7 @@ export interface TacticalMapData {
   id: MapId;
   name: string;
   nameZh: string;
+  activeInPool: boolean;
   coordinateSpace: 1000;
   sites: SiteId[];
   attackWinBias: number;
@@ -285,6 +295,18 @@ export interface TacticalMapData {
   mapFeatures?: MapFeatureMarker[];
 }
 
+export type PlayerTraitId =
+  | 'entry_aggro'
+  | 'operator_ace'
+  | 'clutch_master'
+  | 'streaky'
+  | 'slow_starter'
+  | 'big_game'
+  | 'refrag_specialist'
+  | 'lurker'
+  | 'eco_hunter'
+  | 'save_instinct';
+
 export interface PlayerAttributes {
   aim: number;
   gameSense: number;
@@ -302,6 +324,10 @@ export interface Player extends PlayerAttributes {
   role: PlayerRole;
   rating: number;
   agentPool: string[];
+  traits: PlayerTraitId[];
+  isIgl?: boolean;
+  iglReading?: number;
+  iglCalling?: number;
   marketValue?: number;
 }
 

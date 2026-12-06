@@ -18,10 +18,11 @@ import {
 import {
   AGENTS,
   AGENTS_BY_ID,
+  ALL_MAP_IDS,
   MAPS_BY_ID,
-  MAP_IDS,
   MAP_SIDE_BIAS,
   getMapMasteryTier,
+  isMapActiveInPool,
 } from '../../data';
 import {
   MAP_META_AGENTS,
@@ -500,7 +501,7 @@ export function PreMatchBPStage({
               >
                 {(() => {
                   const slotIdx = currentStep.mapSlotIndex ?? veto.pickedMaps.length - 1;
-                  const targetMapId = veto.pickedMaps[slotIdx]?.mapId ?? 'ascent';
+                  const targetMapId = veto.pickedMaps[slotIdx]?.mapId ?? 'abyss';
                   const targetMap = MAPS_BY_ID[targetMapId];
                   const bias = targetMap.sideBiasLabel ?? MAP_SIDE_BIAS[targetMapId].label;
                   const choosingTeam = currentStep.actor === 'A' ? teamA : teamB;
@@ -547,21 +548,25 @@ export function PreMatchBPStage({
               </div>
             )}
 
-            {/* 4 Official Map Cards with Minimap PNGs, Bias Badges & Mastery Comparison */}
+            {/* V26 7-Map Active Pool + Retired Map Grid */}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {MAP_IDS.map((mapId) => {
+              {ALL_MAP_IDS.map((mapId) => {
                 const map = MAPS_BY_ID[mapId];
+                const isRetired = !isMapActiveInPool(mapId);
                 const masteryA = teamA.mapMastery[mapId] ?? 75;
                 const masteryB = teamB.mapMastery[mapId] ?? 75;
                 const tierA = getMapMasteryTier(masteryA);
                 const tierB = getMapMasteryTier(masteryB);
                 const sideBiasLabel = map.sideBiasLabel ?? MAP_SIDE_BIAS[mapId].label;
 
-                const isBanned = !isDeciderPhase && veto.bannedMaps.includes(mapId);
+                const isBanned = !isRetired && !isDeciderPhase && veto.bannedMaps.includes(mapId);
                 const isDeciderBanned =
-                  isDeciderPhase && veto.deciderBannedMaps.includes(mapId);
-                const pickedSlotIdx = veto.pickedMaps.findIndex((p) => p.mapId === mapId);
+                  !isRetired && isDeciderPhase && veto.deciderBannedMaps.includes(mapId);
+                const pickedSlotIdx = isRetired
+                  ? -1
+                  : veto.pickedMaps.findIndex((p) => p.mapId === mapId);
                 const isSelectable =
+                  !isRetired &&
                   isUserTurn &&
                   currentStep &&
                   ((currentStep.kind === 'BAN' && veto.availableMaps.includes(mapId)) ||
@@ -571,8 +576,9 @@ export function PreMatchBPStage({
                     (currentStep.kind === 'DECIDER_PICK' &&
                       veto.deciderPool.includes(mapId)));
 
-                const actionLabel =
-                  currentStep?.kind === 'BAN' || currentStep?.kind === 'DECIDER_BAN'
+                const actionLabel = isRetired
+                  ? '本图已下架'
+                  : currentStep?.kind === 'BAN' || currentStep?.kind === 'DECIDER_BAN'
                     ? '禁用此图 BAN'
                     : '选出此图 PICK';
 
@@ -581,38 +587,98 @@ export function PreMatchBPStage({
                     key={mapId}
                     data-testid={`bp-map-card-${mapId}`}
                     className={`group relative flex flex-col overflow-hidden rounded-2xl border bg-[#0E141E] transition ${
-                      isBanned || isDeciderBanned
-                        ? 'border-rose-500/35 opacity-55'
-                        : isSelectable
-                          ? 'border-[#00E5CC]/60 shadow-[0_0_24px_rgba(0,229,204,0.16)]'
-                          : pickedSlotIdx !== -1 && !isDeciderPhase
-                            ? 'border-amber-400/50'
-                            : 'border-white/10'
+                      isRetired
+                        ? 'border-white/5 opacity-40 grayscale'
+                        : isBanned || isDeciderBanned
+                          ? 'border-rose-500/35 opacity-55'
+                          : isSelectable
+                            ? 'border-[#00E5CC]/60 shadow-[0_0_24px_rgba(0,229,204,0.16)]'
+                            : pickedSlotIdx !== -1 && !isDeciderPhase
+                              ? 'border-amber-400/50'
+                              : 'border-white/10'
                     }`}
                   >
-                    {/* Minimap Thumbnail */}
+                    {/* Minimap Thumbnail (Official PNG or Offline SVG Blueprint) */}
                     <div className="relative h-44 w-full overflow-hidden bg-[#080C12]">
-                      <img
-                        src={map.assetPath}
-                        alt={map.nameZh}
-                        className={`h-full w-full object-contain p-2 transition duration-300 ${
-                          isBanned || isDeciderBanned
-                            ? 'grayscale'
-                            : 'group-hover:scale-105'
-                        }`}
-                      />
+                      {map.assetPath ? (
+                        <img
+                          src={map.assetPath}
+                          alt={map.nameZh}
+                          className={`h-full w-full object-contain p-2 transition duration-300 ${
+                            isRetired || isBanned || isDeciderBanned
+                              ? 'grayscale'
+                              : 'group-hover:scale-105'
+                          }`}
+                        />
+                      ) : (
+                        <svg
+                          viewBox="0 0 1000 1000"
+                          aria-label={`${map.nameZh} 战术蓝图`}
+                          className={`h-full w-full p-3 transition duration-300 ${
+                            isRetired || isBanned || isDeciderBanned
+                              ? 'grayscale'
+                              : 'group-hover:scale-105'
+                          }`}
+                        >
+                          <rect x="20" y="20" width="960" height="960" rx="18" fill="#0B131F" stroke="#1E293B" strokeWidth="6" />
+                          {map.siteZones.map((sz) => {
+                            const xs = sz.boundsPolygon.map((pt) => pt.x);
+                            const ys = sz.boundsPolygon.map((pt) => pt.y);
+                            const minX = Math.min(...xs);
+                            const minY = Math.min(...ys);
+                            return (
+                              <g key={sz.site}>
+                                <rect
+                                  x={minX}
+                                  y={minY}
+                                  width={Math.max(...xs) - minX}
+                                  height={Math.max(...ys) - minY}
+                                  fill="rgba(255, 70, 85, 0.14)"
+                                  stroke="rgba(255, 70, 85, 0.55)"
+                                  strokeWidth="6"
+                                  strokeDasharray="16 10"
+                                />
+                                <text
+                                  x={sz.center.x}
+                                  y={sz.center.y + 18}
+                                  textAnchor="middle"
+                                  fill="#FF8A94"
+                                  fontSize="64"
+                                  fontWeight="900"
+                                  fontFamily="monospace"
+                                >
+                                  {sz.site}
+                                </text>
+                              </g>
+                            );
+                          })}
+                          {map.collisionPolygons.map((poly) => (
+                            <polygon
+                              key={poly.id}
+                              points={poly.points.map((pt) => `${pt.x},${pt.y}`).join(' ')}
+                              fill={poly.kind === 'box' ? '#1E293B' : '#2D3C53'}
+                              stroke="#475569"
+                              strokeWidth="3"
+                            />
+                          ))}
+                          <circle cx={map.attackerSpawn.x} cy={map.attackerSpawn.y} r="22" fill="#FF4655" opacity="0.85" />
+                          <circle cx={map.defenderSpawn.x} cy={map.defenderSpawn.y} r="22" fill="#00E5CC" opacity="0.85" />
+                        </svg>
+                      )}
                       <div className="absolute inset-0 bg-gradient-to-t from-[#0E141E] via-transparent to-black/40" />
 
                       {/* Top Badges */}
                       <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-1.5">
                         <span
                           className={`rounded border px-2 py-0.5 font-mono text-[10px] font-black ${
-                            map.attackWinBias > map.defenseWinBias
-                              ? 'border-[#FF4655]/50 bg-[#FF4655]/25 text-[#FF99A2]'
-                              : 'border-[#00E5CC]/50 bg-[#00E5CC]/20 text-[#00E5CC]'
+                            isRetired
+                              ? 'border-slate-500/40 bg-slate-800/80 text-slate-300'
+                              : map.attackWinBias > map.defenseWinBias
+                                ? 'border-[#FF4655]/50 bg-[#FF4655]/25 text-[#FF99A2]'
+                                : 'border-[#00E5CC]/50 bg-[#00E5CC]/20 text-[#00E5CC]'
                           }`}
                         >
-                          {sideBiasLabel}
+                          {isRetired ? '已下架 (V26移除)' : sideBiasLabel}
                         </span>
                         <span className="rounded bg-black/70 px-1.5 py-0.5 font-mono text-[9px] font-bold text-slate-300">
                           {map.sites.length} 包点
@@ -620,7 +686,15 @@ export function PreMatchBPStage({
                       </div>
 
                       {/* Status Stamp */}
-                      {(isBanned || isDeciderBanned) && (
+                      {isRetired && (
+                        <div className="absolute inset-0 flex items-center justify-center bg-black/60">
+                          <span className="flex items-center gap-1 rounded-lg border border-slate-400/50 bg-slate-800/90 px-3 py-1 font-mono text-xs font-black text-slate-200">
+                            <Ban className="h-3.5 w-3.5" />
+                            <span>已下架</span>
+                          </span>
+                        </div>
+                      )}
+                      {(isBanned || isDeciderBanned) && !isRetired && (
                         <div className="absolute inset-0 flex items-center justify-center bg-black/55">
                           <span className="flex items-center gap-1 rounded-lg border border-rose-400/70 bg-rose-600/35 px-3 py-1 font-mono text-xs font-black text-rose-100">
                             <Ban className="h-3.5 w-3.5" />

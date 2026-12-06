@@ -1,4 +1,5 @@
 import { AGENTS_BY_ID, WEAPONS_BY_ID } from '../data';
+import { shouldTraitBuyOperator } from './TraitModifiers';
 import type {
   ArmorTier,
   BuyStrategy,
@@ -288,13 +289,14 @@ function selectPrimaryRifleForPlayer(
   const agent = AGENTS_BY_ID[player.agentId];
   const role = agent?.role ?? 'Flex';
 
-  // Primary AWPer (Jett / Chamber / high-aim Duelist) buys Operator if rich
+  // Primary AWPer (Jett / Chamber / operator_ace trait / high-aim Duelist) buys Operator when affordable
   if (
     canUseOperator &&
-    (player.agentId === 'jett' ||
-      player.agentId === 'chamber' ||
-      (role === 'Duelist' && (profile?.aim ?? 82) >= 90)) &&
-    player.credits >= 5700
+    (shouldTraitBuyOperator(profile, player.credits, 'Full') ||
+      ((player.agentId === 'jett' ||
+        player.agentId === 'chamber' ||
+        (role === 'Duelist' && (profile?.aim ?? 82) >= 90)) &&
+        player.credits >= 5700))
   ) {
     return 'operator';
   }
@@ -520,7 +522,11 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
       const targetCost = getWeaponCost(targetWeapon);
 
       if (currentTier < 8) {
-        if (targetWeapon === 'operator' && credits >= targetCost + HEAVY_ARMOR_COST) {
+        if (
+          targetWeapon === 'operator' &&
+          (credits >= targetCost + HEAVY_ARMOR_COST ||
+            (profile?.traits?.includes('operator_ace') && armor >= 25 && credits >= targetCost))
+        ) {
           buyWeapon('operator', targetCost);
           operatorBought = true;
         } else if (credits >= 2900) {

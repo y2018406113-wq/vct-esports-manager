@@ -15,7 +15,7 @@ import {
   Sparkles,
   Zap,
 } from 'lucide-react';
-import { MAPS, MAPS_BY_ID, TEAMS_BY_ID } from '../../data';
+import { ALL_MAPS, MAPS_BY_ID, TEAMS_BY_ID, isMapActiveInPool } from '../../data';
 import {
   checkLineOfSight,
   distance,
@@ -228,7 +228,7 @@ function createDemoActors(map: TacticalMapData): DemoActorRuntime[] {
 }
 
 export function MapLabView() {
-  const [selectedMapId, setSelectedMapId] = useState<MapId>('ascent');
+  const [selectedMapId, setSelectedMapId] = useState<MapId>('abyss');
   const map = MAPS_BY_ID[selectedMapId];
 
   const [demoRunning, setDemoRunning] = useState(true);
@@ -250,7 +250,7 @@ export function MapLabView() {
   } | null>(null);
 
   const [players, setPlayers] = useState<LivePlayerState[]>(() =>
-    createDemoActors(MAPS_BY_ID.ascent).map((a) => a.base),
+    createDemoActors(MAPS_BY_ID.abyss).map((a) => a.base),
   );
   const [activeUtilities, setActiveUtilities] = useState<ActiveUtilityInstance[]>([]);
   const [tracers, setTracers] = useState<WeaponTracerEvent[]>([]);
@@ -621,8 +621,9 @@ export function MapLabView() {
           {/* Map Selector Tabs */}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#10161F] p-3">
             <div className="flex flex-wrap gap-2">
-              {MAPS.map((m) => {
+              {ALL_MAPS.map((m) => {
                 const active = m.id === selectedMapId;
+                const retired = !isMapActiveInPool(m.id);
                 return (
                   <button
                     key={m.id}
@@ -630,11 +631,20 @@ export function MapLabView() {
                     onClick={() => handleSelectMap(m.id)}
                     className={`rounded-lg border px-3.5 py-1.5 text-xs font-bold transition ${
                       active
-                        ? 'border-[#FF4655] bg-[#FF4655] text-white shadow-md shadow-[#FF4655]/25'
-                        : 'border-white/10 bg-black/30 text-slate-300 hover:border-white/25 hover:text-white'
+                        ? retired
+                          ? 'border-slate-400 bg-slate-700 text-white'
+                          : 'border-[#FF4655] bg-[#FF4655] text-white shadow-md shadow-[#FF4655]/25'
+                        : retired
+                          ? 'border-white/5 bg-black/20 text-slate-500 opacity-60 hover:opacity-85'
+                          : 'border-white/10 bg-black/30 text-slate-300 hover:border-white/25 hover:text-white'
                     }`}
                   >
                     {m.nameZh} <span className="font-mono opacity-75">{m.name}</span>
+                    {retired && (
+                      <span className="ml-1.5 rounded bg-slate-800 px-1 py-0.5 text-[9px] text-slate-400">
+                        已下架
+                      </span>
+                    )}
                   </button>
                 );
               })}

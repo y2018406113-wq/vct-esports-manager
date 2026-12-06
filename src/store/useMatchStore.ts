@@ -105,7 +105,7 @@ function createInitialMatchState(): MatchState {
       seriesId: null,
       bestOf: 3,
       currentMapIndex: 0,
-      mapOrder: ['ascent', 'bind', 'haven'],
+      mapOrder: ['abyss', 'bind', 'haven'],
       teamAMapsWon: 0,
       teamBMapsWon: 0,
       mapScores: [],

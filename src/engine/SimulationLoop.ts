@@ -50,6 +50,18 @@ import {
 import { findNearestWalkablePoint } from './Navigation';
 import { TacticalAI } from './TacticalAI';
 import { UtilitySystem } from './UtilitySystem';
+import {
+  getIglModifiersSummary,
+  getTeamIglStats,
+  type TeamIglStats,
+} from './IglModifiers';
+import {
+  formatTraitCommentary,
+  getPlayerTraits,
+  hasTrait,
+  rollMapTraitStates,
+  type StreakyRollState,
+} from './TraitModifiers';
 
 export const FIXED_DT = 1 / 60;
 export const REGULATION_WIN_ROUNDS = 13;
@@ -68,6 +80,7 @@ export interface MatchSimulatorOptions {
   controlledSide?: TeamSide;
   buyPhaseDurationSec?: number;
   roundEndDurationSec?: number;
+  isHighStakesMatch?: boolean;
   initialScore?: { teamARounds: number; teamBRounds: number; roundNumber: number };
   rng?: () => number;
 }
@@ -206,31 +219,56 @@ export function pickSeriesMaps(
   );
 
   if (bestOf === 3) {
+    // 7-map pool BO3: Ban A -> Ban B -> Pick A -> Pick B -> Ban A -> Ban B -> remaining 1 map Decider (zero duplicates)
     const banned = new Set<MapId>();
-    if (byBanA[0]) banned.add(byBanA[0]);
-    const banB = byBanB.find((m) => !banned.has(m)) ?? byBanB[0];
-    if (banB && banned.size < 2) banned.add(banB);
+    const ban1A = byBanA[0];
+    if (ban1A) banned.add(ban1A);
+    const ban1B = byBanB.find((m) => !banned.has(m));
+    if (ban1B) banned.add(ban1B);
 
-    const remaining = MAP_IDS.filter((m) => !banned.has(m));
-    const pickA = byMasteryA.find((m) => remaining.includes(m)) ?? remaining[0]!;
+    const pickA =
+      byMasteryA.find((m) => !banned.has(m)) ??
+      MAP_IDS.find((m) => !banned.has(m))!;
     const pickB =
-      byMasteryB.find((m) => remaining.includes(m) && m !== pickA) ??
-      remaining.find((m) => m !== pickA) ??
-      pickA;
-    const decider = remaining.find((m) => m !== pickA && m !== pickB) ?? MAP_IDS[0]!;
+      byMasteryB.find((m) => !banned.has(m) && m !== pickA) ??
+      MAP_IDS.find((m) => !banned.has(m) && m !== pickA)!;
+
+    const ban2A = byBanA.find((m) => !banned.has(m) && m !== pickA && m !== pickB);
+    if (ban2A) banned.add(ban2A);
+    const ban2B = byBanB.find((m) => !banned.has(m) && m !== pickA && m !== pickB);
+    if (ban2B) banned.add(ban2B);
+
+    const decider =
+      MAP_IDS.find((m) => !banned.has(m) && m !== pickA && m !== pickB) ??
+      MAP_IDS[0]!;
     return [pickA, pickB, decider];
   }
 
-  // BO5 uses all 4 maps + decider
-  const picked = new Set<MapId>();
-  const m1 = byMasteryA[0]!;
-  picked.add(m1);
-  const m2 = byMasteryB.find((m) => !picked.has(m)) ?? MAP_IDS[1]!;
-  picked.add(m2);
-  const m3 = byMasteryA.find((m) => !picked.has(m)) ?? MAP_IDS[2]!;
-  picked.add(m3);
-  const m4 = MAP_IDS.find((m) => !picked.has(m)) ?? MAP_IDS[3]!;
-  const decider = byMasteryA[1] ?? MAP_IDS[0]!;
+  // 7-map pool BO5: Ban A -> Ban B (5 left) -> alternate Pick until all 5 maps ordered (zero duplicates)
+  const bannedBo5 = new Set<MapId>();
+  const bo5BanA = byBanA[0];
+  if (bo5BanA) bannedBo5.add(bo5BanA);
+  const bo5BanB = byBanB.find((m) => !bannedBo5.has(m));
+  if (bo5BanB) bannedBo5.add(bo5BanB);
+
+  const pool: MapId[] = MAP_IDS.filter((m) => !bannedBo5.has(m));
+  const pickedBo5: MapId[] = [];
+  const takeMap = (ordered: MapId[]): MapId => {
+    const pick = ordered.find((m) => pool.includes(m) && !pickedBo5.includes(m));
+    if (pick) {
+      pickedBo5.push(pick);
+      return pick;
+    }
+    const fallback = pool.find((m) => !pickedBo5.includes(m)) ?? MAP_IDS[0]!;
+    pickedBo5.push(fallback);
+    return fallback;
+  };
+
+  const m1 = takeMap(byMasteryA);
+  const m2 = takeMap(byMasteryB);
+  const m3 = takeMap(byMasteryA);
+  const m4 = takeMap(byMasteryB);
+  const decider = pool.find((m) => !pickedBo5.includes(m)) ?? takeMap(byMasteryA);
   return [m1, m2, m3, m4, decider];
 }
 
@@ -321,6 +359,10 @@ export class MatchSimulator {
   private lastSelectedBuff: TimeoutBuffType | null = null;
   private timeoutBuffStateA: ActiveTimeoutBuffState | null = null;
   private timeoutBuffStateB: ActiveTimeoutBuffState | null = null;
+  private isHighStakesMatch = false;
+  private streakyStates: Record<string, StreakyRollState> = {};
+  private teamAIglStats!: TeamIglStats;
+  private teamBIglStats!: TeamIglStats;
 
   constructor(options: MatchSimulatorOptions) {
     this.matchId = options.matchId;
@@ -331,6 +373,9 @@ export class MatchSimulator {
     this.roundEndDurationSec = options.roundEndDurationSec ?? 3.0;
     this.mapDrafts = options.mapDrafts;
     this.controlledSide = options.controlledSide ?? 'A';
+    this.isHighStakesMatch = Boolean(options.isHighStakesMatch);
+    this.teamAIglStats = getTeamIglStats(options.teamA);
+    this.teamBIglStats = getTeamIglStats(options.teamB);
 
     for (const p of [...options.teamA.roster, ...options.teamB.roster]) {
       this.rosterById[p.id] = p;
@@ -361,7 +406,7 @@ export class MatchSimulator {
       })),
     };
 
-    this.currentMap = MAPS_BY_ID[mapOrder[0]!] ?? MAPS_BY_ID.ascent;
+    this.currentMap = MAPS_BY_ID[mapOrder[0]!] ?? MAPS_BY_ID.abyss;
     this.teamARounds = options.initialScore?.teamARounds ?? 0;
     this.teamBRounds = options.initialScore?.teamBRounds ?? 0;
     this.initMapPlayers();
@@ -406,6 +451,14 @@ export class MatchSimulator {
     this.timeoutBuffStateA = null;
     this.timeoutBuffStateB = null;
     this.playerAgentFitBonus = {};
+    this.streakyStates = {};
+
+    const rollA = rollMapTraitStates(this.teamA.roster, this.teamA.id, this.rng);
+    const rollB = rollMapTraitStates(this.teamB.roster, this.teamB.id, this.rng);
+    this.streakyStates = { ...rollA.states, ...rollB.states };
+    for (const notice of [...rollA.commentary, ...rollB.commentary]) {
+      this.addCommentary(notice.text, 'TACTIC', 'highlight');
+    }
 
     const buildTeamPlayers = (
       team: Team,
@@ -585,6 +638,53 @@ export class MatchSimulator {
 
     this.teamAEconomy = buyA.economy;
     this.teamBEconomy = buyB.economy;
+
+    if (this.lossStreakA >= 3 && this.teamAIglStats.iglPlayer) {
+      const adaptPct = Math.round(
+        getIglModifiersSummary(this.teamAIglStats).midGameAdaptation * 100,
+      );
+      this.addCommentary(
+        `[指挥调整] ${this.teamA.shortName} 指挥 ${this.teamAIglStats.iglPlayer.handle} 连败后读懂对手习惯，开启中局反制 (${adaptPct >= 0 ? '+' : ''}${adaptPct}%)！`,
+        'TACTIC',
+        'highlight',
+      );
+    }
+    if (this.lossStreakB >= 3 && this.teamBIglStats.iglPlayer) {
+      const adaptPct = Math.round(
+        getIglModifiersSummary(this.teamBIglStats).midGameAdaptation * 100,
+      );
+      this.addCommentary(
+        `[指挥调整] ${this.teamB.shortName} 指挥 ${this.teamBIglStats.iglPlayer.handle} 连败后读懂对手习惯，开启中局反制 (${adaptPct >= 0 ? '+' : ''}${adaptPct}%)！`,
+        'TACTIC',
+        'highlight',
+      );
+    }
+    if (roundNumber === 13 || roundNumber === 25) {
+      for (const pl of [...this.teamA.roster, ...this.teamB.roster]) {
+        if (hasTrait(pl, 'slow_starter')) {
+          this.addCommentary(
+            formatTraitCommentary(
+              'slow_starter',
+              pl.handle,
+              roundNumber === 25 ? '加时赛状态彻底拉满 (+4)！' : '进入下半场越打越稳 (+2)！',
+            ),
+            'ROUND',
+            'normal',
+          );
+        }
+      }
+    }
+    if (this.teamARounds >= 12 || this.teamBRounds >= 12 || roundNumber === 25) {
+      for (const pl of [...this.teamA.roster, ...this.teamB.roster]) {
+        if (hasTrait(pl, 'big_game')) {
+          this.addCommentary(
+            formatTraitCommentary('big_game', pl.handle, '迎来关键局大心脏加持（全分项 +3）！'),
+            'ROUND',
+            'highlight',
+          );
+        }
+      }
+    }
 
     const merged = [...buyA.players, ...buyB.players];
     this.players = merged;
@@ -854,6 +954,8 @@ export class MatchSimulator {
   public setTeamTactic(side: TeamSide, tactic: TeamTacticCommand): void {
     if (side === 'A') this.teamTacticA = tactic;
     else this.teamTacticB = tactic;
+    const callingStat =
+      side === 'A' ? this.teamAIglStats.calling : this.teamBIglStats.calling;
     this.tacticalAI.setTeamTactic(
       side,
       tactic,
@@ -862,6 +964,7 @@ export class MatchSimulator {
       this.attackingSide,
       this.roundElapsedSec,
       this.spikePlanted,
+      callingStat,
     );
     this.cachedTelestratorKey = '';
     const team = side === 'A' ? this.teamA : this.teamB;
@@ -895,6 +998,8 @@ export class MatchSimulator {
     if (side === 'A') this.teamTacticA = resolvedTactic;
     else this.teamTacticB = resolvedTactic;
 
+    const callingStat =
+      side === 'A' ? this.teamAIglStats.calling : this.teamBIglStats.calling;
     this.tacticalAI.applyPlaybook(
       side,
       playbook,
@@ -903,6 +1008,7 @@ export class MatchSimulator {
       this.attackingSide,
       this.roundElapsedSec,
       this.spikePlanted,
+      callingStat,
     );
     for (const p of this.players.filter((pl) => pl.teamSide === side)) {
       const base =
@@ -1528,6 +1634,20 @@ export class MatchSimulator {
         teamBMastery,
         teamAStyleRating,
         teamBStyleRating,
+        teamAScore: this.teamARounds,
+        teamBScore: this.teamBRounds,
+        teamABuyTier: this.teamAEconomy?.buyTier,
+        teamBBuyTier: this.teamBEconomy?.buyTier,
+        teamALossStreak: this.lossStreakA,
+        teamBLossStreak: this.lossStreakB,
+        isHighStakesMatch: this.isHighStakesMatch,
+        streakyStates: this.streakyStates,
+        teamAIglStats: this.teamAIglStats,
+        teamBIglStats: this.teamBIglStats,
+        teamATactic: this.teamTacticA,
+        teamBTactic: this.teamTacticB,
+        isPlayerLurking: (pid) => this.tacticalAI.isPlayerLurking(pid),
+        isPlayerSaving: (pid) => this.tacticalAI.isPlayerSaving(pid),
       },
       (obsSide, enemyId, pos) => {
         this.tacticalAI.recordKnownEnemy(
@@ -1602,6 +1722,52 @@ export class MatchSimulator {
           ? 'highlight'
           : 'normal',
       );
+
+      if (kill.triggeredTraits && kill.triggeredTraits.length > 0) {
+        const killerAliveCount = this.players.filter(
+          (p) => p.alive && p.teamSide === ev.killerSide,
+        ).length;
+        const killerTraits = getPlayerTraits(this.rosterById[ev.killerId]);
+        if (ev.isFirstBlood && kill.triggeredTraits.includes('entry_aggro')) {
+          this.addCommentary(
+            formatTraitCommentary('entry_aggro', ev.killerHandle, `干拉抢点拿下首杀（击杀 ${ev.victimHandle}）！`),
+            'KILL',
+            'highlight',
+          );
+        } else if (ev.weaponId === 'operator' && kill.triggeredTraits.includes('operator_ace')) {
+          this.addCommentary(
+            formatTraitCommentary('operator_ace', ev.killerHandle, `冥驹架点精准抽掉 ${ev.victimHandle}！`),
+            'KILL',
+            'highlight',
+          );
+        } else if (kill.triggeredTraits.includes('clutch_master') && killerAliveCount === 1) {
+          this.addCommentary(
+            formatTraitCommentary('clutch_master', ev.killerHandle, `残局冷静锁定并击败 ${ev.victimHandle}！`),
+            'CLUTCH',
+            'highlight',
+          );
+        } else if (ev.isRefrag && kill.triggeredTraits.includes('refrag_specialist')) {
+          this.addCommentary(
+            formatTraitCommentary('refrag_specialist', ev.killerHandle, `秒补枪完成击杀 ${ev.victimHandle}！`),
+            'KILL',
+            'normal',
+          );
+        } else if (kill.triggeredTraits.includes('lurker') || killerTraits.includes('lurker')) {
+          if (kill.triggeredTraits.includes('lurker')) {
+            this.addCommentary(
+              formatTraitCommentary('lurker', ev.killerHandle, `单走绕后偷袭抓死 ${ev.victimHandle}！`),
+              'KILL',
+              'highlight',
+            );
+          }
+        } else if (kill.triggeredTraits.includes('eco_hunter')) {
+          this.addCommentary(
+            formatTraitCommentary('eco_hunter', ev.killerHandle, `高效收割劣势枪械对手 ${ev.victimHandle}！`),
+            'KILL',
+            'normal',
+          );
+        }
+      }
 
       if (rKills === 3) {
         this.pendingAudioCues.push({ type: 'CROWD_CHEER', intensity: 'normal' });
@@ -1910,8 +2076,8 @@ export class MatchSimulator {
 
     // Advance to next map in series
     this.bo3.currentMapIndex += 1;
-    const nextMapId = this.bo3.mapOrder[this.bo3.currentMapIndex] ?? 'ascent';
-    this.currentMap = MAPS_BY_ID[nextMapId] ?? MAPS_BY_ID.ascent;
+    const nextMapId = this.bo3.mapOrder[this.bo3.currentMapIndex] ?? 'abyss';
+    this.currentMap = MAPS_BY_ID[nextMapId] ?? MAPS_BY_ID.abyss;
     this.teamARounds = 0;
     this.teamBRounds = 0;
     this.roundHistory = [];
@@ -2091,7 +2257,7 @@ export class MatchSimulator {
 export function runHeadlessMap(
   teamA: Team,
   teamB: Team,
-  mapId: MapId = 'ascent',
+  mapId: MapId = 'abyss',
   rng: () => number = Math.random,
 ): SimulationSnapshot {
   const sim = new MatchSimulator({

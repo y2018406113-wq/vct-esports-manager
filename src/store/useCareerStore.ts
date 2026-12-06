@@ -6,6 +6,7 @@ import {
   TEAMS_2026,
   TEAMS_BY_ID,
   cloneTeamsMap,
+  resolvePlayerTraits,
 } from '../data';
 import type {
   CareerPhase,
@@ -197,7 +198,11 @@ function createInitialState(): CareerState {
     migrationNotice: null,
     clubFinance: buildInitialClubFinance(0),
     scrimQuota: buildInitialScrimQuota(),
-    freeAgents: FREE_AGENTS_2026.map((fa) => ({ ...fa, agentPool: [...fa.agentPool] })),
+    freeAgents: FREE_AGENTS_2026.map((fa) => ({
+      ...fa,
+      agentPool: [...fa.agentPool],
+      traits: fa.traits?.length ? [...fa.traits] : resolvePlayerTraits(fa),
+    })),
     customPlaybooks: [],
     matchHeatmaps: {},
     saveSlots: [],
@@ -923,6 +928,14 @@ function applyCompletedMatchResult(
   throw new Error(`Match ${matchId} not found in active tournament state`);
 }
 
+function cloneFreeAgents(agents: typeof FREE_AGENTS_2026) {
+  return agents.map((fa) => ({
+    ...fa,
+    agentPool: [...fa.agentPool],
+    traits: fa.traits?.length ? [...fa.traits] : resolvePlayerTraits(fa),
+  }));
+}
+
 function mergeTeamsWithDefaults(
   savedTeams: Record<string, Team> | undefined,
 ): Record<string, Team> {
@@ -943,13 +956,24 @@ function mergeTeamsWithDefaults(
       mapMastery: { ...fallback.mapMastery, ...savedTeam.mapMastery },
       roster:
         savedTeam.roster && savedTeam.roster.length === 5
-          ? savedTeam.roster.map((player) => ({
-              ...player,
-              agentPool: [...player.agentPool],
-            }))
+          ? savedTeam.roster.map((player) => {
+              const fbPlayer = fallback.roster.find((p) => p.id === player.id);
+              return {
+                ...player,
+                agentPool: [...player.agentPool],
+                traits:
+                  player.traits && player.traits.length > 0
+                    ? [...player.traits]
+                    : [...(fbPlayer?.traits ?? resolvePlayerTraits(player))],
+                isIgl: player.isIgl ?? fbPlayer?.isIgl,
+                iglReading: player.iglReading ?? fbPlayer?.iglReading,
+                iglCalling: player.iglCalling ?? fbPlayer?.iglCalling,
+              };
+            })
           : fallback.roster.map((player) => ({
               ...player,
               agentPool: [...player.agentPool],
+              traits: [...(player.traits ?? resolvePlayerTraits(player))],
             })),
     };
   }
@@ -1040,8 +1064,8 @@ function migrateLoadedSnapshot(snapshot: CareerSaveSnapshot): Partial<CareerStat
       scrimQuota: snapshot.scrimQuota ?? buildInitialScrimQuota(),
       freeAgents:
         snapshot.freeAgents && snapshot.freeAgents.length > 0
-          ? snapshot.freeAgents
-          : FREE_AGENTS_2026.map((fa) => ({ ...fa, agentPool: [...fa.agentPool] })),
+          ? cloneFreeAgents(snapshot.freeAgents)
+          : cloneFreeAgents(FREE_AGENTS_2026),
       customPlaybooks: snapshot.customPlaybooks ?? [],
       matchHeatmaps: snapshot.matchHeatmaps ?? {},
       lastSavedAt: snapshot.updatedAt,
@@ -1074,8 +1098,9 @@ function migrateLoadedSnapshot(snapshot: CareerSaveSnapshot): Partial<CareerStat
       buildInitialClubFinance(mergedTeams[resolvedUserTeamId]?.budget ?? 600000),
     scrimQuota: snapshot.scrimQuota ?? buildInitialScrimQuota(),
     freeAgents:
-      snapshot.freeAgents ??
-      FREE_AGENTS_2026.map((fa) => ({ ...fa, agentPool: [...fa.agentPool] })),
+      snapshot.freeAgents && snapshot.freeAgents.length > 0
+        ? cloneFreeAgents(snapshot.freeAgents)
+        : cloneFreeAgents(FREE_AGENTS_2026),
     customPlaybooks: snapshot.customPlaybooks ?? [],
     matchHeatmaps: snapshot.matchHeatmaps ?? {},
     lastSavedAt: snapshot.updatedAt,
@@ -1136,7 +1161,7 @@ export const useCareerStore = create<CareerStore>((set, get) => {
         migrationNotice: null,
         clubFinance: buildInitialClubFinance(selectedTeam.budget),
         scrimQuota: buildInitialScrimQuota(),
-        freeAgents: FREE_AGENTS_2026.map((fa) => ({ ...fa, agentPool: [...fa.agentPool] })),
+        freeAgents: cloneFreeAgents(FREE_AGENTS_2026),
         customPlaybooks: [],
         matchHeatmaps: {},
       });

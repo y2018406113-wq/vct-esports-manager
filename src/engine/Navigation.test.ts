@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { MAPS, MAPS_BY_ID } from '../data/maps';
+import { ALL_MAPS, MAPS, MAPS_BY_ID } from '../data/maps';
 import type { Point2D } from '../types';
 import {
   checkLineOfSight,
@@ -107,7 +107,7 @@ describe('Navigation Geometry Primitives', () => {
 });
 
 describe('Phase 2 Map Physics & NavGraph Integrity (All 4 Maps)', () => {
-  it.each(MAPS)('$name ($id) has complete walls, half-cover, >=6 smoke spots, spawns, retake & post-plant data', (map) => {
+  it.each(ALL_MAPS)('$name ($id) has complete walls, half-cover, >=6 smoke spots, spawns, retake & post-plant data', (map) => {
     expect(map.collisionPolygons.length).toBeGreaterThanOrEqual(12);
     expect(map.collisionPolygons.some((p) => (p.blocksSight ?? p.blocksVision) === true)).toBe(true);
     expect(map.collisionPolygons.some((p) => (p.blocksSight ?? p.blocksVision) === false)).toBe(true);
@@ -159,7 +159,7 @@ describe('Phase 2 Map Physics & NavGraph Integrity (All 4 Maps)', () => {
     expect(issues).toEqual([]);
   });
 
-  it.each(MAPS)('$name ($id) has every navNode walkable and zero navEdges crossing walls', (map) => {
+  it.each(ALL_MAPS)('$name ($id) has every navNode walkable and zero navEdges crossing walls', (map) => {
     const nodeById = new Map(map.navNodes.map((n) => [n.id, n]));
     const edges = getNavEdges(map);
     expect(edges.length).toBeGreaterThan(map.navNodes.length - 1);
@@ -186,7 +186,7 @@ describe('Phase 2 Map Physics & NavGraph Integrity (All 4 Maps)', () => {
     expect(issues).toEqual([]);
   });
 
-  it.each(MAPS)('$name ($id) connects attackerSpawn and defenderSpawn to every site via wall-free findPath', (map) => {
+  it.each(ALL_MAPS)('$name ($id) connects attackerSpawn and defenderSpawn to every site via wall-free findPath', (map) => {
     for (const siteZone of map.siteZones) {
       const atkPath = findPath(map, map.attackerSpawn, siteZone.plantPoint);
       expect(
@@ -220,7 +220,7 @@ describe('Phase 2 Map Physics & NavGraph Integrity (All 4 Maps)', () => {
     }
   });
 
-  it.each(MAPS)('$name ($id) achieves full graph reachability across all navNodes and handles unwalkable goals safely', (map) => {
+  it.each(ALL_MAPS)('$name ($id) achieves full graph reachability across all navNodes and handles unwalkable goals safely', (map) => {
     for (const node of map.navNodes) {
       const fromAtk = findPath(map, map.attackerSpawn, node.position);
       expect(
@@ -254,7 +254,7 @@ describe('Phase 2 Map Physics & NavGraph Integrity (All 4 Maps)', () => {
     expect(findPath(map, map.attackerSpawn, wallCenter)).toEqual([]);
   });
 
-  it.each(MAPS)('$name ($id) enforces buy barriers, walkable prep spots, and 100% zero spawn/prep direct LOS', (map) => {
+  it.each(ALL_MAPS)('$name ($id) enforces buy barriers, walkable prep spots, and 100% zero spawn/prep direct LOS', (map) => {
     expect(map.buyBarriers.attack.length).toBeGreaterThanOrEqual(2);
     expect(map.buyBarriers.defense.length).toBeGreaterThanOrEqual(2);
     expect(map.buyBarriers.attackPrepPositions).toHaveLength(5);
@@ -302,13 +302,19 @@ describe('Phase 2 Map Physics & NavGraph Integrity (All 4 Maps)', () => {
     const manifestPath = path.join(publicDir, 'assets', 'maps', 'manifest.json');
     expect(fs.existsSync(manifestPath)).toBe(true);
 
+    expect(MAPS).toHaveLength(7);
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8')) as Record<string, string>;
-    for (const map of MAPS) {
-      const relUrl = manifest[map.id];
-      expect(relUrl, `manifest entry missing for ${map.id}`).toBeTruthy();
+    for (const id of ['ascent', 'bind', 'haven', 'lotus'] as const) {
+      const relUrl = manifest[id];
+      expect(relUrl, `manifest entry missing for ${id}`).toBeTruthy();
       const pngPath = path.join(publicDir, relUrl!.replace(/^\/+/, ''));
-      expect(fs.existsSync(pngPath), `official PNG missing for ${map.id}: ${pngPath}`).toBe(true);
+      expect(fs.existsSync(pngPath), `official PNG missing for ${id}: ${pngPath}`).toBe(true);
       expect(fs.statSync(pngPath).size).toBeGreaterThan(10000);
     }
+    for (const id of ['abyss', 'corrode', 'summit', 'sunset'] as const) {
+      expect(MAPS_BY_ID[id].assetPath).toBe('');
+      expect(MAPS_BY_ID[id].activeInPool).toBe(true);
+    }
+    expect(MAPS_BY_ID.ascent.activeInPool).toBe(false);
   });
 });

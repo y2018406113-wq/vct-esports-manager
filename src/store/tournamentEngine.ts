@@ -5,6 +5,12 @@ import {
   REGIONS_BY_ID,
   getTeamAverageRating,
 } from '../data';
+import {
+  computeTournamentIglRoundEdge,
+  computeTournamentRoundTraitDelta,
+  getTeamIglStats,
+  rollMapTraitStates,
+} from '../engine';
 import type {
   BracketSide,
   BracketSlotId,
@@ -377,61 +383,78 @@ export function buildStage2GroupOverrides(
 // Round-by-Round Authentic Map Simulation (Side Bias + Mastery + Attack/Def Style)
 // ============================================================================
 
-function selectSeriesMaps(
+export function selectSeriesMaps(
   teamA: Team,
   teamB: Team,
   bestOf: 3 | 5,
   upperBracketAdvantageTeamA = false,
 ): MapId[] {
   const byTeamAMastery = [...MAP_IDS].sort(
-    (m1, m2) => teamA.mapMastery[m2] - teamA.mapMastery[m1],
+    (m1, m2) => (teamA.mapMastery[m2] ?? 75) - (teamA.mapMastery[m1] ?? 75),
   );
   const byTeamBMastery = [...MAP_IDS].sort(
-    (m1, m2) => teamB.mapMastery[m2] - teamB.mapMastery[m1],
+    (m1, m2) => (teamB.mapMastery[m2] ?? 75) - (teamB.mapMastery[m1] ?? 75),
   );
   const byTeamABan = [...MAP_IDS].sort(
-    (m1, m2) => teamA.mapMastery[m1] - teamA.mapMastery[m2],
+    (m1, m2) => (teamA.mapMastery[m1] ?? 75) - (teamA.mapMastery[m2] ?? 75),
   );
   const byTeamBBan = [...MAP_IDS].sort(
-    (m1, m2) => teamB.mapMastery[m1] - teamB.mapMastery[m2],
+    (m1, m2) => (teamB.mapMastery[m1] ?? 75) - (teamB.mapMastery[m2] ?? 75),
   );
 
   if (bestOf === 3) {
+    // 7-map pool BO3: Ban A -> Ban B -> Pick A -> Pick B -> Ban A -> Ban B -> remaining 1 map Decider (zero duplicates)
     const banned = new Set<MapId>();
-    const banA = byTeamABan[0];
-    if (banA) banned.add(banA);
-    const banB = byTeamBBan.find((m) => !banned.has(m)) ?? byTeamBBan[0];
-    if (banB && banned.size < 2) banned.add(banB);
+    const ban1A = byTeamABan[0];
+    if (ban1A) banned.add(ban1A);
+    const ban1B = byTeamBBan.find((m) => !banned.has(m));
+    if (ban1B) banned.add(ban1B);
 
-    const remaining = MAP_IDS.filter((m) => !banned.has(m));
-    const pickA = byTeamAMastery.find((m) => remaining.includes(m)) ?? remaining[0]!;
+    const pickA =
+      byTeamAMastery.find((m) => !banned.has(m)) ??
+      MAP_IDS.find((m) => !banned.has(m))!;
     const pickB =
-      byTeamBMastery.find((m) => remaining.includes(m) && m !== pickA) ??
-      remaining.find((m) => m !== pickA) ??
-      pickA;
-    const decider = remaining.find((m) => m !== pickA && m !== pickB) ?? MAP_IDS[0]!;
+      byTeamBMastery.find((m) => !banned.has(m) && m !== pickA) ??
+      MAP_IDS.find((m) => !banned.has(m) && m !== pickA)!;
+
+    const ban2A = byTeamABan.find((m) => !banned.has(m) && m !== pickA && m !== pickB);
+    if (ban2A) banned.add(ban2A);
+    const ban2B = byTeamBBan.find((m) => !banned.has(m) && m !== pickA && m !== pickB);
+    if (ban2B) banned.add(ban2B);
+
+    const decider =
+      MAP_IDS.find((m) => !banned.has(m) && m !== pickA && m !== pickB) ??
+      MAP_IDS[0]!;
     return [pickA, pickB, decider];
   }
 
-  const picked = new Set<MapId>();
-  const map1 = byTeamAMastery[0]!;
-  picked.add(map1);
+  // 7-map pool BO5: Ban A -> Ban B (each bans 1, 5 left) -> alternate Pick 5 distinct maps (zero duplicates)
+  const bannedBo5 = new Set<MapId>();
+  const bo5BanA = upperBracketAdvantageTeamA
+    ? byTeamBMastery[0] ?? byTeamABan[0]
+    : byTeamABan[0];
+  if (bo5BanA) bannedBo5.add(bo5BanA);
+  const bo5BanB = byTeamBBan.find((m) => !bannedBo5.has(m));
+  if (bo5BanB) bannedBo5.add(bo5BanB);
 
-  const map2 =
-    (upperBracketAdvantageTeamA
-      ? byTeamBMastery.find((m) => !picked.has(m) && m !== byTeamABan[0])
-      : undefined) ??
-    byTeamBMastery.find((m) => !picked.has(m)) ??
-    MAP_IDS[1]!;
-  picked.add(map2);
+  const pool: MapId[] = MAP_IDS.filter((m) => !bannedBo5.has(m));
+  const pickedBo5: MapId[] = [];
+  const takeMap = (ordered: MapId[]): MapId => {
+    const pick = ordered.find((m) => pool.includes(m) && !pickedBo5.includes(m));
+    if (pick) {
+      pickedBo5.push(pick);
+      return pick;
+    }
+    const fallback = pool.find((m) => !pickedBo5.includes(m)) ?? MAP_IDS[0]!;
+    pickedBo5.push(fallback);
+    return fallback;
+  };
 
-  const map3 = byTeamAMastery.find((m) => !picked.has(m)) ?? MAP_IDS[2]!;
-  picked.add(map3);
-
-  const map4 = MAP_IDS.find((m) => !picked.has(m)) ?? MAP_IDS[3]!;
-  const decider = upperBracketAdvantageTeamA
-    ? (byTeamAMastery[0] ?? MAP_IDS[0]!)
-    : (byTeamAMastery[1] ?? MAP_IDS[0]!);
+  const map1 = takeMap(byTeamAMastery);
+  const map2 = takeMap(byTeamBMastery);
+  const map3 = takeMap(byTeamAMastery);
+  const map4 = takeMap(byTeamBMastery);
+  const decider = pool.find((m) => !pickedBo5.includes(m)) ?? takeMap(byTeamAMastery);
 
   return [map1, map2, map3, map4, decider];
 }
@@ -466,12 +489,16 @@ export function simulateSingleMapScore(
   const masteryA = teamA.mapMastery[mapId] ?? 75;
   const masteryB = teamB.mapMastery[mapId] ?? 75;
   const bpBonusA = upperBracketAdvantageTeamA ? 1.5 : 0;
+  const iglStatsA = getTeamIglStats(teamA);
+  const iglStatsB = getTeamIglStats(teamB);
+  const streakyA = rollMapTraitStates(teamA.roster, teamA.id, rng).states;
+  const streakyB = rollMapTraitStates(teamB.roster, teamB.id, rng).states;
 
   const startingAttackSide: 'A' | 'B' =
     options?.forceStartingAttackSide ?? (rng() < 0.5 ? 'A' : 'B');
   const oppositeSide: 'A' | 'B' = startingAttackSide === 'A' ? 'B' : 'A';
 
-  // Log-odds from map's authentic pro side bias (Ascent: 45% ATK / 55% DEF; Lotus: 55% ATK / 45% DEF)
+  // Log-odds from map's authentic pro side bias
   const biasLogit = Math.log(
     Math.max(0.1, mapData.attackWinBias) / Math.max(0.1, mapData.defenseWinBias),
   );
@@ -487,9 +514,16 @@ export function simulateSingleMapScore(
   let attackerRoundsWon = 0;
   let defenderRoundsWon = 0;
   let prevRoundWinner: 'A' | 'B' | null = null;
+  let lossStreakA = 0;
+  let lossStreakB = 0;
   let round = 1;
 
   while (!hasMapFinished(scoreA, scoreB) && round <= 60) {
+    if (round === 13 || round === 25) {
+      lossStreakA = 0;
+      lossStreakB = 0;
+    }
+
     const atkSide: 'A' | 'B' =
       round <= 12
         ? startingAttackSide
@@ -500,12 +534,48 @@ export function simulateSingleMapScore(
             : oppositeSide;
 
     const atkIsA = atkSide === 'A';
+    const traitBonusA = computeTournamentRoundTraitDelta(
+      teamA,
+      round,
+      scoreA,
+      scoreB,
+      (round === 2 || round === 14) && prevRoundWinner === 'A',
+      upperBracketAdvantageTeamA,
+      streakyA,
+    );
+    const traitBonusB = computeTournamentRoundTraitDelta(
+      teamB,
+      round,
+      scoreB,
+      scoreA,
+      (round === 2 || round === 14) && prevRoundWinner === 'B',
+      upperBracketAdvantageTeamA,
+      streakyB,
+    );
+
+    const iglEdgeA = computeTournamentIglRoundEdge({
+      iglStats: iglStatsA,
+      roundNumber: round,
+      ownScore: scoreA,
+      oppScore: scoreB,
+      consecutiveLosses: lossStreakA,
+      isEcoUpsetRiskRound: (round === 2 || round === 14) && prevRoundWinner === 'A',
+    });
+    const iglEdgeB = computeTournamentIglRoundEdge({
+      iglStats: iglStatsB,
+      roundNumber: round,
+      ownScore: scoreB,
+      oppScore: scoreA,
+      consecutiveLosses: lossStreakB,
+      isEcoUpsetRiskRound: (round === 2 || round === 14) && prevRoundWinner === 'B',
+    });
+
     const atkPower = atkIsA
-      ? ratingA * 0.48 + masteryA * 0.34 + teamA.attackRating * 0.18 + bpBonusA
-      : ratingB * 0.48 + masteryB * 0.34 + teamB.attackRating * 0.18;
+      ? ratingA * 0.48 + masteryA * 0.34 + teamA.attackRating * 0.18 + bpBonusA + traitBonusA
+      : ratingB * 0.48 + masteryB * 0.34 + teamB.attackRating * 0.18 + traitBonusB;
     const defPower = atkIsA
-      ? ratingB * 0.48 + masteryB * 0.34 + teamB.defenseRating * 0.18
-      : ratingA * 0.48 + masteryA * 0.34 + teamA.defenseRating * 0.18 + bpBonusA;
+      ? ratingB * 0.48 + masteryB * 0.34 + teamB.defenseRating * 0.18 + traitBonusB
+      : ratingA * 0.48 + masteryA * 0.34 + teamA.defenseRating * 0.18 + bpBonusA + traitBonusA;
 
     // Slight pistol-round carryover bonus in R2 / R14 (symmetric across both halves)
     let momentumLogit = 0;
@@ -513,7 +583,14 @@ export function simulateSingleMapScore(
       momentumLogit = prevRoundWinner === atkSide ? 0.18 : -0.18;
     }
 
-    const logit = biasLogit + (atkPower - defPower) / 15 + momentumLogit;
+    const atkIglEdge = atkIsA ? iglEdgeA : iglEdgeB;
+    const defIglEdge = atkIsA ? iglEdgeB : iglEdgeA;
+
+    const logit =
+      biasLogit +
+      (atkPower - defPower) / 15 +
+      momentumLogit +
+      (atkIglEdge - defIglEdge) * 2.4;
     const atkWinProb = clamp(1 / (1 + Math.exp(-logit)), 0.12, 0.88);
     const atkWon = rng() < atkWinProb;
 
@@ -528,11 +605,15 @@ export function simulateSingleMapScore(
 
     if (roundWinner === 'A') {
       scoreA += 1;
+      lossStreakA = 0;
+      lossStreakB = Math.min(3, lossStreakB + 1);
       if (round <= 12) half1A += 1;
       else if (round <= 24) half2A += 1;
       else otA += 1;
     } else {
       scoreB += 1;
+      lossStreakB = 0;
+      lossStreakA = Math.min(3, lossStreakA + 1);
       if (round <= 12) half1B += 1;
       else if (round <= 24) half2B += 1;
       else otB += 1;

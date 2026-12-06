@@ -13,6 +13,7 @@ import type {
   TelestratorRoute,
 } from '../types';
 import { HIGH_VALUE_WEAPONS } from './EconomyManager';
+import { getTacticExecutionMultiplier } from './IglModifiers';
 import {
   checkLineOfSight,
   distance,
@@ -20,6 +21,10 @@ import {
   findPath,
   isPointWalkable,
 } from './Navigation';
+import {
+  getTraitMoveSpeedMultiplier,
+  hasTrait,
+} from './TraitModifiers';
 import type { UtilitySystem } from './UtilitySystem';
 
 export const BASE_MOVE_SPEED = 62; // map units / sec (~5.4m/s)
@@ -230,6 +235,8 @@ export class TacticalAI {
   private spikeHalfDefused = false;
   private droppedSpikePosition: Point2D | null = null;
   private currentTacticalPhase: TacticalPhase = 'DEFAULT';
+  private rosterCacheById: Record<string, Player> = {};
+  private playerSaveFlags: Set<string> = new Set();
 
   public initRound(params: {
     map: TacticalMapData;
@@ -262,6 +269,8 @@ export class TacticalAI {
     this.spikeHalfDefused = false;
     this.droppedSpikePosition = null;
     this.currentTacticalPhase = 'DEFAULT';
+    this.rosterCacheById = rosterById;
+    this.playerSaveFlags.clear();
 
     const sites = map.sites;
     const siteIdx = Math.floor(rng() * sites.length) % sites.length;
@@ -291,18 +300,23 @@ export class TacticalAI {
     );
     if (initiator) attackerRoles.set(initiator.playerId, 'INITIATOR');
 
-    // Entry duelist (highest aim Duelist)
-    remainingAtk.sort(
-      (a, b) => (rosterById[b.playerId]?.aim ?? 80) - (rosterById[a.playerId]?.aim ?? 80),
-    );
+    // Entry duelist (entry_aggro trait + highest aim Duelist)
+    remainingAtk.sort((a, b) => {
+      const pa = rosterById[a.playerId];
+      const pb = rosterById[b.playerId];
+      const scoreA = (pa?.aim ?? 80) + (hasTrait(pa, 'entry_aggro') ? 8 : 0);
+      const scoreB = (pb?.aim ?? 80) + (hasTrait(pb, 'entry_aggro') ? 8 : 0);
+      return scoreB - scoreA;
+    });
     const entry =
       pickBest((p) => AGENTS_BY_ID[p.agentId]?.role === 'Duelist') ??
       remainingAtk.shift();
     if (entry) attackerRoles.set(entry.playerId, 'ENTRY');
 
-    // Lurker (Sentinel or explicit LURK microCommand)
+    // Lurker (explicit LURK microCommand, then `lurker` trait, then Sentinel)
     const lurker =
       pickBest((p) => p.microCommand === 'LURK') ??
+      pickBest((p) => hasTrait(rosterById[p.playerId], 'lurker')) ??
       pickBest((p) => AGENTS_BY_ID[p.agentId]?.role === 'Sentinel') ??
       remainingAtk.pop();
     if (lurker) attackerRoles.set(lurker.playerId, 'LURK');
@@ -415,6 +429,7 @@ export class TacticalAI {
     attackingSide: TeamSide,
     roundTimeSec: number,
     spikePlanted: boolean,
+    iglCalling = 80,
   ): void {
     this.plan.teamTactics[side] = tactic;
     const isAttacking = side === attackingSide;
@@ -427,12 +442,13 @@ export class TacticalAI {
             ? (map.sites.includes('C') ? 'C' : map.sites[0]!)
             : null;
 
+    const callingExecMult = getTacticExecutionMultiplier(iglCalling, tactic);
     if (tactic === 'AGGRO_INFO') {
-      this.plan.paceMultiplierBySide[side] = 1.12;
+      this.plan.paceMultiplierBySide[side] = 1.12 * callingExecMult;
     } else if (tactic === 'FAKE_ROTATE') {
-      this.plan.paceMultiplierBySide[side] = 1.06;
+      this.plan.paceMultiplierBySide[side] = 1.06 * callingExecMult;
     } else {
-      this.plan.paceMultiplierBySide[side] = 1.0;
+      this.plan.paceMultiplierBySide[side] = callingExecMult;
     }
 
     if (isAttacking && !spikePlanted) {
@@ -490,6 +506,7 @@ export class TacticalAI {
     attackingSide: TeamSide,
     roundTimeSec: number,
     spikePlanted: boolean,
+    iglCalling = 80,
   ): void {
     const derivedTactic: TeamTacticCommand =
       playbook.teamTactic ??
@@ -509,14 +526,16 @@ export class TacticalAI {
       attackingSide,
       roundTimeSec,
       spikePlanted,
+      iglCalling,
     );
 
+    const execMult = getTacticExecutionMultiplier(iglCalling, derivedTactic);
     if (playbook.paceStyle === 'FAST_EXEC') {
-      this.plan.paceMultiplierBySide[side] = 1.12;
+      this.plan.paceMultiplierBySide[side] = 1.12 * execMult;
     } else if (playbook.paceStyle === 'AGGRO_CONTROL') {
-      this.plan.paceMultiplierBySide[side] = 1.1;
+      this.plan.paceMultiplierBySide[side] = 1.1 * execMult;
     } else if (playbook.paceStyle === 'FAKE_SLOW') {
-      this.plan.paceMultiplierBySide[side] = 0.96;
+      this.plan.paceMultiplierBySide[side] = 0.96 * execMult;
       if (side === attackingSide && !spikePlanted) {
         this.plan.fakeStartSec = roundTimeSec;
         this.plan.fakeUtilityThrown = false;
@@ -550,6 +569,17 @@ export class TacticalAI {
 
   public isPlayerMoving(playerId: string): boolean {
     return this.movements.get(playerId)?.isMoving ?? false;
+  }
+
+  public isPlayerLurking(playerId: string): boolean {
+    return (
+      this.plan.attackerRoles.get(playerId) === 'LURK' ||
+      hasTrait(this.rosterCacheById[playerId], 'lurker')
+    );
+  }
+
+  public isPlayerSaving(playerId: string): boolean {
+    return this.playerSaveFlags.has(playerId);
   }
 
   public isPlayerBusyWithSpike(playerId: string): boolean {
@@ -821,7 +851,12 @@ export class TacticalAI {
 
     const boost = move.speedBoostTimer > 0 ? 1.75 : 1.0;
     const flashSlow = (player.blindTimer ?? 0) > 0 ? 0.55 : 1.0;
-    const stepDist = BASE_MOVE_SPEED * move.speedMultiplier * boost * flashSlow * dt;
+    const traitSpeed = getTraitMoveSpeedMultiplier(
+      this.rosterCacheById[player.playerId],
+      player.weaponId,
+      player.aiState === 'SAVE',
+    );
+    const stepDist = BASE_MOVE_SPEED * move.speedMultiplier * boost * flashSlow * traitSpeed * dt;
 
     if (dist <= stepDist || dist < 1.8) {
       if (isPointWalkable(map, wp, 1)) {
@@ -1480,14 +1515,29 @@ export class TacticalAI {
         (m) => m.targetPlayerId === 'TEAM' && (m.teamSide ?? 'A') === atk.teamSide,
       );
 
+      const atkSaveInstinct =
+        hasTrait(this.rosterCacheById[atk.playerId], 'save_instinct') &&
+        !spikePlanted &&
+        attackers.length === 1 &&
+        defenders.length >= 3 &&
+        phaseTimeRemainingSec < 22 &&
+        HIGH_VALUE_WEAPONS.has(atk.weaponId) &&
+        !atk.hasSpike;
+
       if (
         (atkTeamTactic === 'SAVE' && !spikePlanted) ||
-        (attackerSavingCondition && HIGH_VALUE_WEAPONS.has(atk.weaponId) && !atk.hasSpike)
+        (attackerSavingCondition && HIGH_VALUE_WEAPONS.has(atk.weaponId) && !atk.hasSpike) ||
+        atkSaveInstinct
       ) {
         atk.aiState = 'SAVE';
+        this.playerSaveFlags.add(atk.playerId);
         atk.intentLabel =
-          atkTeamTactic === 'SAVE' ? '教练指令：全员保枪撤退' : '劣势撤退保枪';
-        this.setGoal(map, atk, map.attackerSpawn, siteZone.center, 1.02);
+          atkTeamTactic === 'SAVE'
+            ? '教练指令：全员保枪撤退'
+            : atkSaveInstinct
+              ? '[特质·保枪意识] 提前稳健退守保枪'
+              : '劣势撤退保枪';
+        this.setGoal(map, atk, map.attackerSpawn, siteZone.center, 1.04);
         this.advancePlayerMovement(dt, map, atk);
         continue;
       }
@@ -1815,14 +1865,28 @@ export class TacticalAI {
         (m) => m.targetPlayerId === 'TEAM' && (m.teamSide ?? 'A') === def.teamSide,
       );
 
+      const defSaveInstinct =
+        hasTrait(this.rosterCacheById[def.playerId], 'save_instinct') &&
+        spikePlanted &&
+        spikePosition !== null &&
+        HIGH_VALUE_WEAPONS.has(def.weaponId) &&
+        ((defenders.length <= 2 && attackers.length - defenders.length >= 2) ||
+          spikeTimerSec < minDefTimeNeeded + minDefDistance / BASE_MOVE_SPEED + 0.8);
+
       if (
         (defTeamTactic === 'SAVE' && !spikePlanted) ||
-        (defenderSavingCondition && HIGH_VALUE_WEAPONS.has(def.weaponId))
+        (defenderSavingCondition && HIGH_VALUE_WEAPONS.has(def.weaponId)) ||
+        defSaveInstinct
       ) {
         def.aiState = 'SAVE';
+        this.playerSaveFlags.add(def.playerId);
         def.intentLabel =
-          defTeamTactic === 'SAVE' ? '教练指令：全员保枪撤退' : '放弃回防，撤退保枪';
-        this.setGoal(map, def, map.defenderSpawn, siteZone.center, 1.05);
+          defTeamTactic === 'SAVE'
+            ? '教练指令：全员保枪撤退'
+            : defSaveInstinct
+              ? '[特质·保枪意识] 提前稳健退守保枪'
+              : '放弃回防，撤退保枪';
+        this.setGoal(map, def, map.defenderSpawn, siteZone.center, 1.08);
         this.advancePlayerMovement(dt, map, def);
         continue;
       }

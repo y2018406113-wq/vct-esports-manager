@@ -14,15 +14,17 @@ import {
   X,
 } from 'lucide-react';
 import {
+  ALL_MAP_IDS,
   MAPS_BY_ID,
-  MAP_IDS,
   REGIONS,
   REGIONS_BY_ID,
   TEAMS_2026,
   getMapMasteryTier,
   getTeamAverageMapMastery,
   getTeamAverageRating,
+  isMapActiveInPool,
 } from '../../data';
+import { getTeamIglStats } from '../../engine';
 import { useCareerStore } from '../../store';
 import type { RegionId, SeasonGroup, Team } from '../../types';
 import { TeamBadge } from './TeamBadge';
@@ -462,8 +464,22 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                       {team.roster.map((player) => (
                         <span
                           key={player.id}
-                          className="inline-flex items-center gap-1 rounded border border-white/10 bg-black/35 px-1.5 py-0.5 text-[11px] font-semibold text-slate-200"
+                          title={
+                            player.isIgl
+                              ? `队内指挥 IGL · 阅读 ${player.iglReading ?? player.gameSense} / 战术 ${player.iglCalling ?? player.gameSense}`
+                              : undefined
+                          }
+                          className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] font-semibold ${
+                            player.isIgl
+                              ? 'border-amber-400/50 bg-amber-500/10 text-amber-100'
+                              : 'border-white/10 bg-black/35 text-slate-200'
+                          }`}
                         >
+                          {player.isIgl && (
+                            <span className="rounded bg-amber-400 px-1 py-0 text-[8px] font-black text-black">
+                              IGL
+                            </span>
+                          )}
                           <span>{player.handle}</span>
                           <span className="font-mono text-[10px] text-[#00E5CC]">
                             {player.rating}
@@ -472,23 +488,43 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                       ))}
                     </div>
 
-                    {/* 4-Map Mastery Compact Bars */}
+                    {/* Team IGL Rating Row */}
+                    {(() => {
+                      const iglStats = getTeamIglStats(team);
+                      return (
+                        <div className="mt-2 flex items-center justify-between rounded border border-amber-400/20 bg-amber-500/5 px-2 py-1 text-[10px]">
+                          <span className="text-amber-300/90">
+                            指挥 {iglStats.iglPlayer?.handle ?? '--'}
+                          </span>
+                          <span className="font-mono text-amber-200">
+                            阅读 {iglStats.reading} / 战术 {iglStats.calling}
+                          </span>
+                        </div>
+                      );
+                    })()}
+
+                    {/* V26 7-Map Mastery Compact Bars */}
                     <div className="mt-3 space-y-1.5 border-t border-white/10 pt-2.5">
                       <div className="flex items-center justify-between text-[10px] text-slate-400">
-                        <span>四图熟练度</span>
+                        <span>V26 排位七图熟练度</span>
                         <span className="font-mono text-amber-400 tabular-nums">
                           AVG {avgMastery}
                         </span>
                       </div>
                       <div className="grid grid-cols-2 gap-x-3 gap-y-1">
-                        {MAP_IDS.map((mapId) => {
-                          const val = team.mapMastery[mapId];
+                        {ALL_MAP_IDS.map((mapId) => {
+                          const val = team.mapMastery[mapId] ?? 75;
                           const tier = getMapMasteryTier(val);
+                          const activePool = isMapActiveInPool(mapId);
                           return (
-                            <div key={mapId} className="space-y-0.5">
+                            <div
+                              key={mapId}
+                              className={`space-y-0.5 ${activePool ? '' : 'opacity-40 grayscale'}`}
+                            >
                               <div className="flex justify-between text-[10px]">
                                 <span className="text-slate-400">
                                   {MAPS_BY_ID[mapId].nameZh}
+                                  {!activePool && ' (下架)'}
                                 </span>
                                 <span
                                   className={`font-mono tabular-nums ${
@@ -500,7 +536,7 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                                   }`}
                                 >
                                   {val}
-                                  {tier === 'STRONG' ? '★' : tier === 'WEAK' ? '!' : ''}
+                                  {activePool && (tier === 'STRONG' ? '★' : tier === 'WEAK' ? '!' : '')}
                                 </span>
                               </div>
                               <div className="h-1 w-full overflow-hidden rounded-full bg-white/10">

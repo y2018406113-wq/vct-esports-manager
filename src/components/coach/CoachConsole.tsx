@@ -15,6 +15,7 @@ import {
   UserCheck,
   X,
 } from 'lucide-react';
+import { getTacticExecutionMultiplier, getTeamIglStats } from '../../engine';
 import type {
   CoachBuyOrder,
   LivePlayerState,
@@ -231,6 +232,18 @@ export function CoachConsole({
           <span className="text-xs font-black text-white">
             执教战队：{controlledTeam.shortName}
           </span>
+          {(() => {
+            const iglStats = getTeamIglStats(controlledTeam);
+            const execMult = getTacticExecutionMultiplier(iglStats.calling, teamTactic);
+            return (
+              <span
+                title="指挥阅读/战术决定暂停增益放大、防翻盘协同与教练台指令执行效率"
+                className="rounded border border-amber-400/40 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-200"
+              >
+                IGL {iglStats.iglPlayer?.handle ?? '--'} · 阅读{iglStats.reading}/战术{iglStats.calling} · 执行×{execMult.toFixed(2)}
+              </span>
+            );
+          })()}
           <span
             className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-black ${
               isUserAttacking

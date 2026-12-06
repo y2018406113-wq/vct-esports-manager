@@ -46,7 +46,7 @@ function ManualResultModal({
   onClose: () => void;
   onSubmit: (mapResults: MapScoreRecord[]) => void;
 }) {
-  const [map1, setMap1] = useState<MapId>('ascent');
+  const [map1, setMap1] = useState<MapId>('abyss');
   const [map2, setMap2] = useState<MapId>('bind');
   const [score1A, setScore1A] = useState(13);
   const [score1B, setScore1B] = useState(8);

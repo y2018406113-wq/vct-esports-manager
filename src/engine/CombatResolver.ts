@@ -1,13 +1,16 @@
 import { WEAPONS_BY_ID } from '../data';
 import type {
   ActiveUtilityInstance,
+  BuyTier,
   DroppedWeapon,
   KillFeedEvent,
   LivePlayerState,
   Player,
+  PlayerTraitId,
   Point2D,
   TacticalMapData,
   TeamSide,
+  TeamTacticCommand,
 } from '../types';
 import {
   HIGH_VALUE_WEAPONS,
@@ -15,7 +18,18 @@ import {
   WEAPON_TIER_ORDER,
   clampCredits,
 } from './EconomyManager';
+import {
+  computeIglTeamCombatBonus,
+  getIglModifiersSummary,
+  type TeamIglStats,
+} from './IglModifiers';
 import { checkLineOfSight, distance } from './Navigation';
+import {
+  computeTraitCombatAdjustments,
+  getEffectivePlayerAttributes,
+  hasTrait,
+  type StreakyRollState,
+} from './TraitModifiers';
 
 export const MAP_UNITS_TO_METERS = 0.085;
 export const REFRAG_WINDOW_SEC = 2.2;
@@ -39,6 +53,7 @@ export interface CombatKillRecord {
   killerPosition: Point2D;
   victimPosition: Point2D;
   droppedWeapon?: DroppedWeapon;
+  triggeredTraits?: PlayerTraitId[];
 }
 
 export interface RecentDeathRecord {
@@ -71,6 +86,20 @@ export interface CombatStepContext {
   teamBMastery?: number;
   teamAStyleRating?: number;
   teamBStyleRating?: number;
+  teamAScore?: number;
+  teamBScore?: number;
+  teamABuyTier?: BuyTier;
+  teamBBuyTier?: BuyTier;
+  teamALossStreak?: number;
+  teamBLossStreak?: number;
+  isHighStakesMatch?: boolean;
+  streakyStates?: Record<string, StreakyRollState>;
+  teamAIglStats?: TeamIglStats;
+  teamBIglStats?: TeamIglStats;
+  teamATactic?: TeamTacticCommand;
+  teamBTactic?: TeamTacticCommand;
+  isPlayerLurking?: (playerId: string) => boolean;
+  isPlayerSaving?: (playerId: string) => boolean;
 }
 
 export interface CombatModifiersResult {
@@ -125,6 +154,9 @@ export function computeShotModifiers(params: {
   mapDefenseBias?: number;
   shooterMapMastery?: number;
   shooterStyleRating?: number;
+  timeoutAmplifier?: number;
+  traitAccuracyDelta?: number;
+  iglAccuracyBonus?: number;
 }): CombatModifiersResult {
   const {
     shooter,
@@ -145,6 +177,9 @@ export function computeShotModifiers(params: {
     mapDefenseBias = 0.5,
     shooterMapMastery = 80,
     shooterStyleRating = 82,
+    timeoutAmplifier = 1,
+    traitAccuracyDelta = 0,
+    iglAccuracyBonus = 0,
   } = params;
 
   const weapon = WEAPONS_BY_ID[shooter.weaponId] ?? WEAPONS_BY_ID.vandal;
@@ -197,22 +232,26 @@ export function computeShotModifiers(params: {
     headshotChance *= 1 + Math.max(0, (composure - 75) * 0.004);
   }
   if (composureBuff) {
-    hitChance *= isClutchPlayer ? 1.18 : 1.1;
-    headshotChance *= isClutchPlayer ? 1.16 : 1.1;
+    const cBoost = (isClutchPlayer ? 0.18 : 0.1) * timeoutAmplifier;
+    hitChance *= 1 + cBoost;
+    headshotChance *= 1 + (isClutchPlayer ? 0.16 : 0.1) * timeoutAmplifier;
   }
   if (replayHabitsBuff && (holdingAngleBonus || isRefragOpportunity)) {
-    hitChance *= 1.13;
-    headshotChance *= 1.1;
+    hitChance *= 1 + 0.13 * timeoutAmplifier;
+    headshotChance *= 1 + 0.1 * timeoutAmplifier;
   }
   if (executeBoostBuff && shooterIsDefender === false) {
-    hitChance *= 1.05;
+    hitChance *= 1 + 0.05 * timeoutAmplifier;
   }
   if (retakeDisciplineBuff && shooterIsDefender === true) {
-    hitChance *= 1.06;
+    hitChance *= 1 + 0.06 * timeoutAmplifier;
   }
   if (agentFitBonus !== 0) {
     hitChance *= 1 + agentFitBonus;
     headshotChance *= 1 + agentFitBonus * 0.6;
+  }
+  if (traitAccuracyDelta !== 0 || iglAccuracyBonus !== 0) {
+    hitChance *= Math.max(0.75, 1 + traitAccuracyDelta + iglAccuracyBonus);
   }
 
   // Map side-bias subtle nudge (symmetric across defense-leaning and attack-leaning maps)
@@ -495,16 +534,43 @@ export class CombatResolver {
       const shooterTimeoutBuff =
         shooter.teamSide === 'A' ? ctx.timeoutBuffTeamA : ctx.timeoutBuffTeamB;
 
+      const shooterOwnScore = shooter.teamSide === 'A' ? ctx.teamAScore ?? 0 : ctx.teamBScore ?? 0;
+      const shooterOppScore = shooter.teamSide === 'A' ? ctx.teamBScore ?? 0 : ctx.teamAScore ?? 0;
+      const shooterIglStats = shooter.teamSide === 'A' ? ctx.teamAIglStats : ctx.teamBIglStats;
+      const aliveSameSide = ctx.players.filter(
+        (p) => p.alive && p.teamSide === shooter.teamSide,
+      );
+      const aliveOppSide = ctx.players.filter(
+        (p) => p.alive && p.teamSide !== shooter.teamSide,
+      );
+      const isClutchSituation =
+        aliveSameSide.length === 1 && aliveOppSide.length >= 1;
+
       // First-sight reaction gate (angle holders & refrag traders react faster, scaled by side bias & mastery)
       if (!this.reactionDelaySec.has(shooter.playerId)) {
         const profile = ctx.rosterById[shooter.playerId];
-        const aimNorm = ((profile?.aim ?? 80) - 65) / 35;
+        const effAttrs = profile
+          ? getEffectivePlayerAttributes(profile, {
+              roundNumber: ctx.roundNumber,
+              teamAScore: ctx.teamAScore ?? 0,
+              teamBScore: ctx.teamBScore ?? 0,
+              isHighStakesMatch: ctx.isHighStakesMatch,
+              streakyState: ctx.streakyStates?.[shooter.playerId],
+            })
+          : null;
+        const aimNorm = (((effAttrs?.aim ?? profile?.aim ?? 80) - 65) / 35);
         let react = 0.24 - aimNorm * 0.1;
         const holdingAngleReact =
           (Boolean(shooter.holdingAngle) && !bestTarget.holdingAngle) ||
           (!shooterMoving && targetMoving);
         if (holdingAngleReact) react *= 0.71; // Holding angle advantage
         if (isRefragOpp) react *= 0.6; // Refrag quick-swing
+        if (!ctx.firstBloodTaken && !firstBloodAwarded && hasTrait(profile, 'entry_aggro')) {
+          react *= 0.9;
+        }
+        if (isClutchSituation && hasTrait(profile, 'clutch_master')) {
+          react *= 0.88;
+        }
         if (shooterTimeoutBuff === 'ANTI_ECO_PROTOCOL') {
           react *= 0.82; // 复盘对手习惯：架枪与补枪反应时间 -18%
         }
@@ -538,6 +604,71 @@ export class CombatResolver {
 
       const distUnits = distance(shooter.position, bestTarget.position);
       const shooterProfile = ctx.rosterById[shooter.playerId];
+      const targetProfile = ctx.rosterById[bestTarget.playerId];
+      const shooterOwnBuyTier =
+        shooter.teamSide === 'A' ? ctx.teamABuyTier : ctx.teamBBuyTier;
+      const opponentBuyTier =
+        shooter.teamSide === 'A' ? ctx.teamBBuyTier : ctx.teamABuyTier;
+      const shooterLossStreak =
+        shooter.teamSide === 'A' ? ctx.teamALossStreak ?? 0 : ctx.teamBLossStreak ?? 0;
+      const shooterTactic =
+        shooter.teamSide === 'A' ? ctx.teamATactic : ctx.teamBTactic;
+
+      const shooterNearTeammate = aliveSameSide.some(
+        (ally) =>
+          ally.playerId !== shooter.playerId &&
+          distance(ally.position, shooter.position) <= 170,
+      );
+      const targetNearTeammate = aliveOppSide.some(
+        (enemy) =>
+          enemy.playerId !== bestTarget.playerId &&
+          distance(enemy.position, bestTarget.position) <= 170,
+      );
+
+      const traitAdj = computeTraitCombatAdjustments({
+        shooterProfile,
+        targetProfile,
+        shooterWeaponId: shooter.weaponId,
+        roundNumber: ctx.roundNumber,
+        teamAScore: ctx.teamAScore ?? 0,
+        teamBScore: ctx.teamBScore ?? 0,
+        opponentBuyTier,
+        isHighStakesMatch: ctx.isHighStakesMatch,
+        streakyStates: ctx.streakyStates,
+        isOpeningContact: !ctx.firstBloodTaken && !firstBloodAwarded,
+        isClutchSituation,
+        isRefragWindow: isRefragOpp,
+        isIsolatedLurkerDuel:
+          !shooterNearTeammate &&
+          (Boolean(ctx.isPlayerLurking?.(shooter.playerId)) || hasTrait(shooterProfile, 'lurker')),
+        isTargetExposedLurker:
+          !targetNearTeammate &&
+          aliveSameSide.length >= 2 &&
+          (Boolean(ctx.isPlayerLurking?.(bestTarget.playerId)) || hasTrait(targetProfile, 'lurker')),
+        isTargetSaving: Boolean(ctx.isPlayerSaving?.(bestTarget.playerId)),
+        rng,
+      });
+
+      const iglBonus = shooterIglStats
+        ? computeIglTeamCombatBonus({
+            shooterPlayerId: shooter.playerId,
+            iglStats: shooterIglStats,
+            roundNumber: ctx.roundNumber,
+            ownScore: shooterOwnScore,
+            oppScore: shooterOppScore,
+            alliedAlive: aliveSameSide.length,
+            enemyAlive: aliveOppSide.length,
+            ownBuyTier: shooterOwnBuyTier,
+            opponentBuyTier,
+            consecutiveLosses: shooterLossStreak,
+            isRefragWindow: isRefragOpp,
+            tactic: shooterTactic,
+          })
+        : 0;
+
+      const timeoutAmp = shooterIglStats
+        ? getIglModifiersSummary(shooterIglStats).timeoutAmplifier
+        : 1;
 
       const mods = computeShotModifiers({
         shooter,
@@ -558,6 +689,9 @@ export class CombatResolver {
         mapDefenseBias: ctx.map.defenseWinBias,
         shooterMapMastery: shooterMastery,
         shooterStyleRating,
+        timeoutAmplifier: timeoutAmp,
+        traitAccuracyDelta: traitAdj.accuracyDelta,
+        iglAccuracyBonus: iglBonus,
       });
 
       const didHit = rng() <= mods.hitChance;
@@ -568,7 +702,10 @@ export class CombatResolver {
         isHeadshot = rng() <= mods.headshotChance;
         const bodyOrLeg = rng() < 0.84 ? 'body' : 'leg';
         const hitRegion = isHeadshot ? 'head' : bodyOrLeg;
-        rawDamage = getDamageForDistance(shooter.weaponId, distUnits, hitRegion);
+        rawDamage = Math.round(
+          getDamageForDistance(shooter.weaponId, distUnits, hitRegion) *
+            traitAdj.damageMultiplier,
+        );
 
         const absorbed = Math.min(
           bestTarget.armor,
@@ -660,6 +797,7 @@ export class CombatResolver {
           killerPosition: { ...shooter.position },
           victimPosition: { ...bestTarget.position },
           droppedWeapon,
+          triggeredTraits: traitAdj.triggeredTraits,
         });
       }
     }

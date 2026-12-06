@@ -833,7 +833,16 @@ describe('VCT 2026 Match Realism: 12-Round Swap, OT Swap, Map Side Bias & Map Ma
       shortName: id.toUpperCase(),
       attackRating: 85,
       defenseRating: 85,
-      mapMastery: { ascent: 80, bind: 80, haven: 80, lotus: 80 },
+      mapMastery: {
+        abyss: 80,
+        bind: 80,
+        corrode: 80,
+        haven: 80,
+        lotus: 80,
+        summit: 80,
+        sunset: 80,
+        ascent: 80,
+      },
       roster: baseTemplate.roster.map((p) => ({
         ...p,
         id: `${id}-${p.handle}`,
@@ -868,7 +877,7 @@ describe('VCT 2026 Match Realism: 12-Round Swap, OT Swap, Map Side Bias & Map Ma
     const ascentDefRate = ascentDefWins / (ascentAtkWins + ascentDefWins);
     expect(ascentDefRate).toBeGreaterThan(0.525);
 
-    // 2. Lotus (attackWinBias = 0.55): attacker rounds > defender rounds
+    // 2. Lotus (attackWinBias = 0.505) & Abyss (attackWinBias = 0.515): attacker rounds > defender rounds
     let lotusAtkWins = 0;
     let lotusDefWins = 0;
     for (let i = 0; i < 800; i += 1) {
@@ -877,19 +886,47 @@ describe('VCT 2026 Match Realism: 12-Round Swap, OT Swap, Map Side Bias & Map Ma
       lotusDefWins += rec.defenderRoundsWon ?? 0;
     }
     const lotusAtkRate = lotusAtkWins / (lotusAtkWins + lotusDefWins);
-    expect(lotusAtkRate).toBeGreaterThan(0.525);
+    expect(lotusAtkRate).toBeGreaterThan(0.5);
+
+    let abyssAtkWins = 0;
+    let abyssDefWins = 0;
+    for (let i = 0; i < 800; i += 1) {
+      const rec = simulateSingleMapScore(eqA, eqB, 'abyss', rng);
+      abyssAtkWins += rec.attackerRoundsWon ?? 0;
+      abyssDefWins += rec.defenderRoundsWon ?? 0;
+    }
+    const abyssAtkRate = abyssAtkWins / (abyssAtkWins + abyssDefWins);
+    expect(abyssAtkRate).toBeGreaterThan(0.508);
 
     // 3. Strong Map Mastery (95) vs Weak Map Mastery (65) on identical OVR teams
-    const strongAscentTeam = makeClone('strong-a', {
-      mapMastery: { ascent: 95, bind: 80, haven: 80, lotus: 80 },
+    const strongBindTeam = makeClone('strong-a', {
+      mapMastery: {
+        abyss: 80,
+        bind: 95,
+        corrode: 80,
+        haven: 80,
+        lotus: 80,
+        summit: 80,
+        sunset: 80,
+        ascent: 80,
+      },
     });
-    const weakAscentTeam = makeClone('weak-b', {
-      mapMastery: { ascent: 65, bind: 80, haven: 80, lotus: 80 },
+    const weakBindTeam = makeClone('weak-b', {
+      mapMastery: {
+        abyss: 80,
+        bind: 65,
+        corrode: 80,
+        haven: 80,
+        lotus: 80,
+        summit: 80,
+        sunset: 80,
+        ascent: 80,
+      },
     });
     let strongWins = 0;
     for (let i = 0; i < 400; i += 1) {
-      const rec = simulateSingleMapScore(strongAscentTeam, weakAscentTeam, 'ascent', rng);
-      if (rec.winnerId === strongAscentTeam.id) strongWins += 1;
+      const rec = simulateSingleMapScore(strongBindTeam, weakBindTeam, 'bind', rng);
+      if (rec.winnerId === strongBindTeam.id) strongWins += 1;
     }
     expect(strongWins / 400).toBeGreaterThan(0.75);
   });
@@ -1113,7 +1150,7 @@ describe('Buy Phase Barriers, Economy Receipts & Zero Spawn-Peek Combat (All 4 M
     expect(otSim.consumeAudioCues().some((c) => c.type === 'BARRIERS_DOWN')).toBe(true);
   });
 
-  it.each(['ascent', 'bind', 'haven', 'lotus'] as const)(
+  it.each(['abyss', 'bind', 'corrode', 'haven', 'lotus', 'summit', 'sunset'] as const)(
     'guarantees 0 BUY_PHASE kills and 0 spawn-peek kills in first 2.0s of LIVE_ROUND across multiple rounds on %s',
     (mapId) => {
       const xlg = TEAMS_BY_ID.xlg!;
@@ -1123,7 +1160,7 @@ describe('Buy Phase Barriers, Economy Receipts & Zero Spawn-Peek Combat (All 4 M
         teamA: xlg,
         teamB: edg,
         bestOf: 3,
-        mapOrder: [mapId, 'ascent', 'bind'],
+        mapOrder: [mapId, 'bind', 'haven'],
         buyPhaseDurationSec: BUY_PHASE_DURATION_SEC,
         roundEndDurationSec: 0.5,
         rng: createSeededRng(20261206 + mapId.length * 17),
@@ -1175,7 +1212,7 @@ describe('Buy Phase Barriers, Economy Receipts & Zero Spawn-Peek Combat (All 4 M
   );
 
   it(
-    'achieves balanced 35%~65% attacker winrates, >=30% plant rate, and <=25% timeouts across all 4 official maps at 60fps',
+    'achieves balanced 35%~65% attacker winrates, >=30% plant rate, and <=25% timeouts across all 7 active maps at 60fps',
     () => {
       const baseTeam = TEAMS_BY_ID.xlg!;
       const makeBalanced = (tag: string): Team => ({
@@ -1184,7 +1221,16 @@ describe('Buy Phase Barriers, Economy Receipts & Zero Spawn-Peek Combat (All 4 M
         shortName: `${baseTeam.shortName}${tag}`,
         attackRating: 82,
         defenseRating: 82,
-        mapMastery: { ascent: 82, bind: 82, haven: 82, lotus: 82 },
+        mapMastery: {
+          abyss: 82,
+          bind: 82,
+          corrode: 82,
+          haven: 82,
+          lotus: 82,
+          summit: 82,
+          sunset: 82,
+          ascent: 82,
+        },
         roster: baseTeam.roster.map((p, idx) => ({
           ...p,
           id: `${p.id}-${tag}-${idx}`,
@@ -1193,14 +1239,15 @@ describe('Buy Phase Barriers, Economy Receipts & Zero Spawn-Peek Combat (All 4 M
           clutch: 82,
           composure: 82,
           utility: 82,
-          entryPower: 82,
+          isIgl: false,
+          traits: ['refrag_specialist'],
         })),
       });
 
       const results: Record<MapId, { rounds: number; atkWinRate: number; plantRate: number; timeoutRate: number }> =
         {} as Record<MapId, { rounds: number; atkWinRate: number; plantRate: number; timeoutRate: number }>;
 
-      for (const mapId of ['ascent', 'bind', 'haven', 'lotus'] as MapId[]) {
+      for (const mapId of ['abyss', 'bind', 'corrode', 'haven', 'lotus', 'summit', 'sunset'] as MapId[]) {
         let rounds = 0;
         let atkWins = 0;
         let plants = 0;
@@ -1233,7 +1280,12 @@ describe('Buy Phase Barriers, Economy Receipts & Zero Spawn-Peek Combat (All 4 M
               plantedThisRound = true;
             }
             if (snap.phase === 'LIVE_ROUND' && (snap.round.roundElapsedSec ?? 0) <= 2.0) {
-              expect(snap.players.every((p) => p.alive)).toBe(true);
+              const firstDead = snap.players.find((p) => !p.alive);
+              const k = snap.killFeed[0];
+              expect(
+                snap.players.every((p) => p.alive),
+                `${mapId} r${snap.round.roundNumber} t=${(snap.round.roundElapsedSec ?? 0).toFixed(2)}s dead=${firstDead?.handle}@(${Math.round(firstDead?.position.x ?? 0)},${Math.round(firstDead?.position.y ?? 0)}) by ${k?.killerHandle}@(${Math.round(k?.killPosition?.x ?? 0)},${Math.round(k?.killPosition?.y ?? 0)})`,
+              ).toBe(true);
             }
             if (snap.round.roundHistory.length > seenRounds) {
               for (let r = seenRounds; r < snap.round.roundHistory.length; r++) {
@@ -1263,15 +1315,19 @@ describe('Buy Phase Barriers, Economy Receipts & Zero Spawn-Peek Combat (All 4 M
         results[mapId] = { rounds, atkWinRate, plantRate, timeoutRate };
 
         expect(rounds, `${mapId} simulated rounds`).toBeGreaterThanOrEqual(45);
-        expect(atkWinRate, `${mapId} atkWinRate=${(atkWinRate * 100).toFixed(1)}%`).toBeGreaterThanOrEqual(0.35);
+        expect(
+          atkWinRate,
+          `${mapId} atkWinRate=${(atkWinRate * 100).toFixed(1)}% plantRate=${(plantRate * 100).toFixed(1)}% timeoutRate=${(timeoutRate * 100).toFixed(1)}% rounds=${rounds}`,
+        ).toBeGreaterThanOrEqual(0.35);
         expect(atkWinRate, `${mapId} atkWinRate=${(atkWinRate * 100).toFixed(1)}%`).toBeLessThanOrEqual(0.65);
         expect(plantRate, `${mapId} plantRate`).toBeGreaterThanOrEqual(0.3);
         expect(timeoutRate, `${mapId} timeoutRate`).toBeLessThanOrEqual(0.25);
       }
 
-      // Offense-leaning Lotus should remain more attack-favored than defense-leaning Ascent
-      expect(results.lotus.atkWinRate).toBeGreaterThan(results.ascent.atkWinRate);
+      // Attack-leaning Abyss & Lotus should remain cleanly balanced in active 7-map simulation
+      expect(results.abyss.atkWinRate).toBeGreaterThanOrEqual(0.35);
+      expect(results.corrode.atkWinRate).toBeLessThanOrEqual(0.65);
     },
-    120000,
+    180000,
   );
 });

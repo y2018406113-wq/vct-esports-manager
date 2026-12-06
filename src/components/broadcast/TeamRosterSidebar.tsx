@@ -1,5 +1,6 @@
-import { Bomb, Crosshair, Eye, Shield, Sliders, Sparkles, VolumeX, Zap } from 'lucide-react';
-import { AGENTS_BY_ID, WEAPONS_BY_ID } from '../../data';
+import { Bomb, Crown, Crosshair, Eye, Shield, Sliders, Sparkles, VolumeX, Zap } from 'lucide-react';
+import { AGENTS_BY_ID, TRAIT_DEFINITIONS, WEAPONS_BY_ID } from '../../data';
+import { getPlayerTraits, getTeamIglStats } from '../../engine';
 import type { LivePlayerState, MicroCommandType, Team, TeamSide } from '../../types';
 
 const MICRO_BADGE_MAP: Record<MicroCommandType, { label: string; cls: string }> = {
@@ -58,6 +59,18 @@ export function TeamRosterSidebar({
           <span className="text-xs font-black tracking-wider text-white uppercase">
             {team.shortName}
           </span>
+          {(() => {
+            const iglStats = getTeamIglStats(team);
+            if (!iglStats.iglPlayer) return null;
+            return (
+              <span
+                title={`队内指挥 ${iglStats.iglPlayer.handle} · 阅读 ${iglStats.reading} / 战术 ${iglStats.calling}`}
+                className="rounded border border-amber-400/40 bg-amber-500/10 px-1 py-0.2 font-mono text-[9px] font-bold text-amber-200"
+              >
+                IGL {iglStats.reading}/{iglStats.calling}
+              </span>
+            );
+          })()}
         </div>
         <span
           className="font-mono text-[10px] font-bold uppercase"
@@ -72,6 +85,9 @@ export function TeamRosterSidebar({
         {players.map((p) => {
           const agent = AGENTS_BY_ID[p.agentId];
           const weapon = WEAPONS_BY_ID[p.weaponId];
+          const rosterProfile = team.roster.find((r) => r.id === p.playerId);
+          const playerTraits = rosterProfile ? getPlayerTraits(rosterProfile) : [];
+          const isIgl = Boolean(rosterProfile?.isIgl);
           const isPov = povPlayerId === p.playerId;
           const isCoachSelected = isControlledSide && selectedCoachPlayerId === p.playerId;
           const microMeta = MICRO_BADGE_MAP[p.microCommand];
@@ -120,6 +136,15 @@ export function TeamRosterSidebar({
                       <span className="truncate text-xs font-black text-white">
                         {p.handle}
                       </span>
+                      {isIgl && (
+                        <span
+                          title={`队内指挥 IGL · 阅读 ${rosterProfile?.iglReading ?? 80} / 战术 ${rosterProfile?.iglCalling ?? 80}`}
+                          className="inline-flex shrink-0 items-center gap-0.5 rounded border border-amber-400/70 bg-amber-500/20 px-1 py-0.2 font-mono text-[8px] font-black text-amber-300"
+                        >
+                          <Crown className="h-2.5 w-2.5" />
+                          IGL
+                        </span>
+                      )}
                       {isPov && (
                         <span className="rounded bg-amber-400 px-1 py-0.2 font-mono text-[8px] font-black text-[#080C12]">
                           {manualPovOverride ? 'POV 锁定' : 'POV'}
@@ -150,8 +175,26 @@ export function TeamRosterSidebar({
                         <Bomb className="h-3 w-3 shrink-0 text-amber-400" />
                       )}
                     </div>
-                    <div className="text-[10px] text-slate-400">
-                      {agent?.nameZh ?? p.agentId} · {p.kills}/{p.deaths}/{p.assists}
+                    <div className="flex flex-wrap items-center gap-1 text-[10px] text-slate-400">
+                      <span>
+                        {agent?.nameZh ?? p.agentId} · {p.kills}/{p.deaths}/{p.assists}
+                      </span>
+                      {playerTraits.map((tid) => {
+                        const def = TRAIT_DEFINITIONS[tid];
+                        return (
+                          <span
+                            key={tid}
+                            title={`${def.name}: ${def.description}`}
+                            className="rounded px-1 py-0 text-[8px] font-bold"
+                            style={{
+                              backgroundColor: `${def.color}22`,
+                              color: def.color,
+                            }}
+                          >
+                            {def.shortLabel}
+                          </span>
+                        );
+                      })}
                     </div>
                   </div>
                 </div>

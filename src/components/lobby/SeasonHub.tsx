@@ -13,7 +13,8 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { REGIONS_BY_ID, getTeamAverageRating } from '../../data';
+import { AGENTS_BY_ID, REGIONS_BY_ID, TRAIT_DEFINITIONS, getTeamAverageRating } from '../../data';
+import { getPlayerTraits } from '../../engine';
 import { useCareerStore, useMatchStore } from '../../store';
 import type { CareerPhase, ScheduleMatch, Team } from '../../types';
 import { ChampionshipPointsPanel } from './ChampionshipPointsPanel';
@@ -110,6 +111,7 @@ export function SeasonHub({
   const returnToLobby = useCareerStore((s) => s.returnToLobby);
   const saveCurrentCareer = useCareerStore((s) => s.saveCurrentCareer);
   const dismissMigrationNotice = useCareerStore((s) => s.dismissMigrationNotice);
+  const [expandedFaId, setExpandedFaId] = useState<string | null>(null);
   const getChampionshipPointsBoard = useCareerStore(
     (s) => s.getChampionshipPointsBoard,
   );
@@ -633,26 +635,118 @@ export function SeasonHub({
                     <span>{seasonYear} 自由人转会市场池 ({freeAgents.length})</span>
                   </div>
                   <span className="text-[11px] text-slate-500">
-                    2026 年底转会期未签约明星自由人
+                    点击卡片或悬停特质查看完整五维能力与特质效果
                   </span>
                 </div>
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-                  {freeAgents.map((fa) => (
-                    <div
-                      key={fa.id}
-                      className="rounded-lg border border-white/10 bg-black/30 p-3"
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm font-black text-white">{fa.handle}</span>
-                        <span className="font-mono text-xs font-bold text-[#00E5CC]">
-                          {fa.rating}
-                        </span>
+                  {freeAgents.map((fa) => {
+                    const isExpanded = expandedFaId === fa.id;
+                    const traits = getPlayerTraits(fa);
+                    const stats = [
+                      { k: 'Aim', v: fa.aim },
+                      { k: 'Sense', v: fa.gameSense },
+                      { k: 'Clutch', v: fa.clutch },
+                      { k: 'Util', v: fa.utility },
+                      { k: 'Comp', v: fa.composure },
+                    ];
+                    return (
+                      <div
+                        key={fa.id}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => setExpandedFaId(isExpanded ? null : fa.id)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setExpandedFaId(isExpanded ? null : fa.id);
+                          }
+                        }}
+                        className={`rounded-lg border p-3 text-left transition ${
+                          isExpanded
+                            ? 'border-[#00E5CC]/60 bg-[#141E2B]'
+                            : 'border-white/10 bg-black/30 hover:border-white/30'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-sm font-black text-white">{fa.handle}</span>
+                          <span className="font-mono text-xs font-bold text-[#00E5CC]">
+                            OVR {fa.rating}
+                          </span>
+                        </div>
+                        <div className="mt-1 flex items-center justify-between text-[11px] text-slate-400">
+                          <span>
+                            {fa.role} · ${(Number(fa.marketValue ?? 0) / 1000).toFixed(0)}K
+                          </span>
+                          <span className="text-[10px] text-slate-500">
+                            {isExpanded ? '收起' : '五维详情'}
+                          </span>
+                        </div>
+                        <div className="mt-2 flex flex-wrap gap-1">
+                          {traits.map((tid) => {
+                            const def = TRAIT_DEFINITIONS[tid];
+                            return (
+                              <span
+                                key={tid}
+                                title={def.description}
+                                className="rounded border px-1.5 py-0.5 text-[10px] font-bold"
+                                style={{
+                                  borderColor: `${def.color}66`,
+                                  backgroundColor: `${def.color}20`,
+                                  color: def.color,
+                                }}
+                              >
+                                {def.name}
+                              </span>
+                            );
+                          })}
+                        </div>
+                        {/* Compact Five-Dim Summary Bars */}
+                        <div className="mt-2.5 grid grid-cols-5 gap-1 border-t border-white/10 pt-2 font-mono text-[9px]">
+                          {stats.map((s) => (
+                            <div key={s.k} className="text-center">
+                              <div className="text-slate-500">{s.k}</div>
+                              <div
+                                className={`font-bold ${
+                                  s.v >= 90
+                                    ? 'text-[#00E5CC]'
+                                    : s.v < 75
+                                      ? 'text-rose-400'
+                                      : 'text-slate-200'
+                                }`}
+                              >
+                                {s.v}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                        {isExpanded && (
+                          <div className="mt-2.5 space-y-1.5 border-t border-white/10 pt-2.5 text-[10px]">
+                            {traits.map((tid) => {
+                              const def = TRAIT_DEFINITIONS[tid];
+                              return (
+                                <div key={tid} className="text-slate-300">
+                                  <span className="font-bold" style={{ color: def.color }}>
+                                    {def.name}：
+                                  </span>
+                                  <span>{def.description}</span>
+                                </div>
+                              );
+                            })}
+                            <div className="flex flex-wrap gap-1 pt-1">
+                              {fa.agentPool.map((aid) => (
+                                <span
+                                  key={aid}
+                                  className="rounded border border-white/10 bg-black/40 px-1.5 py-0.5 text-[9px] text-slate-300"
+                                >
+                                  {AGENTS_BY_ID[aid]?.nameZh ?? aid}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        )}
                       </div>
-                      <div className="mt-1 text-[11px] text-slate-400">
-                        {fa.role} · ${(Number(fa.marketValue ?? 0) / 1000).toFixed(0)}K
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             </div>
