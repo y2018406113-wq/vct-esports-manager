@@ -9,6 +9,7 @@ import {
 } from 'pixi.js';
 import { AGENTS_BY_ID } from '../../data';
 import {
+  CameraDirector,
   computeVisionConePolygon,
   getNavEdges,
   getWeaponDisplayShort,
@@ -17,8 +18,11 @@ import {
 import type {
   ActiveUtilityInstance,
   DroppedWeapon,
+  KillFeedEvent,
   LivePlayerState,
+  MatchPhase,
   Point2D,
+  SimSpeed,
   TacticalMapData,
   TacticalMarker,
   TeamSide,
@@ -77,6 +81,14 @@ export interface TacticalMapProps {
   showTacticalSpots?: boolean;
   debugPath?: Point2D[];
   debugLosRay?: DebugLosRay | null;
+  cameraDirectorEnabled?: boolean;
+  cameraManualPovLocked?: boolean;
+  roundPhase?: MatchPhase;
+  roundNumber?: number;
+  roundElapsedSec?: number;
+  killFeed?: KillFeedEvent[];
+  simSpeed?: SimSpeed;
+  paused?: boolean;
   onMapClick?: (point: Point2D) => void;
   onPlayerClick?: (playerId: string) => void;
   className?: string;
@@ -690,11 +702,20 @@ export function TacticalMap({
   showTacticalSpots = false,
   debugPath = [],
   debugLosRay = null,
+  cameraDirectorEnabled,
+  cameraManualPovLocked = false,
+  roundPhase = 'LIVE_ROUND',
+  roundNumber = 1,
+  roundElapsedSec = 0,
+  killFeed = [],
+  simSpeed = 1,
+  paused = false,
   onMapClick,
   onPlayerClick,
   className = '',
 }: TacticalMapProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
+  const cameraBadgeRef = useRef<HTMLSpanElement | null>(null);
   const [assetStatus, setAssetStatus] = useState<'blueprint' | 'image'>('blueprint');
 
   const latestPropsRef = useRef({
@@ -721,6 +742,14 @@ export function TacticalMap({
     showTacticalSpots,
     debugPath,
     debugLosRay,
+    cameraDirectorEnabled,
+    cameraManualPovLocked,
+    roundPhase,
+    roundNumber,
+    roundElapsedSec,
+    killFeed,
+    simSpeed,
+    paused,
     onMapClick,
     onPlayerClick,
   });
@@ -748,16 +777,27 @@ export function TacticalMap({
     showTacticalSpots,
     debugPath,
     debugLosRay,
+    cameraDirectorEnabled,
+    cameraManualPovLocked,
+    roundPhase,
+    roundNumber,
+    roundElapsedSec,
+    killFeed,
+    simSpeed,
+    paused,
     onMapClick,
     onPlayerClick,
   };
 
   const transformRef = useRef({ offsetX: 0, offsetY: 0, scale: 1 });
+  const viewportRef = useRef({ width: 640, height: 640 });
+  const cameraDirectorRef = useRef<CameraDirector | null>(null);
   const localPulsesRef = useRef<LocalClickPulse[]>([]);
   const blueprintRebuildRef = useRef<((m: TacticalMapData) => void) | null>(null);
   const debugOverlayRebuildRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
+    cameraDirectorRef.current?.reset();
     blueprintRebuildRef.current?.(map);
   }, [map]);
 
@@ -797,7 +837,14 @@ export function TacticalMap({
     const seenPopupIds = new Set<string>();
     const sparks: SparkParticle[] = [];
 
+    const cameraDirector = new CameraDirector();
+    cameraDirectorRef.current = cameraDirector;
+
     const fitWorldToScreen = (width: number, height: number) => {
+      viewportRef.current = { width, height };
+      if (latestPropsRef.current.cameraDirectorEnabled !== undefined) {
+        return;
+      }
       const size = Math.max(100, Math.min(width, height));
       const pad = 12;
       const scale = Math.max(0.1, (size - pad * 2) / 1000);
@@ -934,6 +981,7 @@ export function TacticalMap({
       resizeObserver.observe(host);
 
       let elapsedSec = 0;
+      let lastBadgeText = '';
 
       app.ticker.add((ticker) => {
         if (cancelled) return;
@@ -941,6 +989,66 @@ export function TacticalMap({
         elapsedSec += dtSec;
         const nowMs = Date.now();
         const state = latestPropsRef.current;
+
+        // 0. Camera Director Smooth Viewport Transform & Clamping
+        if (state.cameraDirectorEnabled !== undefined) {
+          const vp = viewportRef.current;
+          const camFrame = cameraDirector.update({
+            enabled: state.cameraDirectorEnabled,
+            phase: state.isBuyPhase ? 'BUY_PHASE' : state.roundPhase,
+            simSpeed: state.simSpeed,
+            paused: state.paused,
+            roundNumber: state.roundNumber,
+            roundElapsedSec: state.roundElapsedSec,
+            attackingSide: state.attackingSide,
+            players: state.players,
+            spikePlanted: state.spikePlanted,
+            spikePosition: state.spikePosition,
+            activeUtilities: state.activeUtilities,
+            tracers: state.tracers,
+            damagePopups: state.damagePopups,
+            killFeed: state.killFeed,
+            manualPovLocked: state.cameraManualPovLocked,
+            povPlayerId: state.povPlayerId,
+            viewportWidth: vp.width,
+            viewportHeight: vp.height,
+            dtSec,
+          });
+          worldContainer.scale.set(camFrame.effectiveScale);
+          worldContainer.position.set(camFrame.offsetX, camFrame.offsetY);
+          transformRef.current = {
+            offsetX: camFrame.offsetX,
+            offsetY: camFrame.offsetY,
+            scale: camFrame.effectiveScale,
+          };
+
+          host.dataset.cameraZoom = camFrame.zoom.toFixed(3);
+          host.dataset.cameraCenterX = camFrame.centerX.toFixed(1);
+          host.dataset.cameraCenterY = camFrame.centerY.toFixed(1);
+          host.dataset.cameraMode = camFrame.mode;
+          host.dataset.cameraOffsetX = camFrame.offsetX.toFixed(1);
+          host.dataset.cameraOffsetY = camFrame.offsetY.toFixed(1);
+          host.dataset.cameraScale = camFrame.effectiveScale.toFixed(4);
+          host.dataset.cameraVisMinX = camFrame.visibleMinX.toFixed(1);
+          host.dataset.cameraVisMaxX = camFrame.visibleMaxX.toFixed(1);
+          host.dataset.cameraVisMinY = camFrame.visibleMinY.toFixed(1);
+          host.dataset.cameraVisMaxY = camFrame.visibleMaxY.toFixed(1);
+
+          if (cameraBadgeRef.current) {
+            const nextText =
+              camFrame.mode === 'DISABLED'
+                ? 'CAM 1.0x OFF'
+                : camFrame.mode === 'POV_LOCK'
+                  ? `POV LOCK · ${camFrame.zoom.toFixed(2)}x`
+                  : camFrame.zoom > 1.03
+                    ? `CAM ${camFrame.zoom.toFixed(2)}x`
+                    : 'CAM 1.0x';
+            if (nextText !== lastBadgeText) {
+              lastBadgeText = nextText;
+              cameraBadgeRef.current.textContent = nextText;
+            }
+          }
+        }
 
         // 0.5 Glowing Cyan Buy Phase Barriers
         barrierLayer.clear();
@@ -1638,6 +1746,7 @@ export function TacticalMap({
     return () => {
       cancelled = true;
       resizeObserver?.disconnect();
+      cameraDirectorRef.current = null;
       blueprintRebuildRef.current = null;
       debugOverlayRebuildRef.current = null;
       if (loadedBaseTexture) {
@@ -1654,12 +1763,15 @@ export function TacticalMap({
     const host = hostRef.current;
     if (!host) return;
     const rect = host.getBoundingClientRect();
-    const localX = e.clientX - rect.left;
-    const localY = e.clientY - rect.top;
+    const vp = viewportRef.current;
+    const localX = ((e.clientX - rect.left) * vp.width) / Math.max(1, rect.width);
+    const localY = ((e.clientY - rect.top) * vp.height) / Math.max(1, rect.height);
     const { offsetX, offsetY, scale } = transformRef.current;
     const worldX = Math.max(0, Math.min(1000, Math.round((localX - offsetX) / scale)));
     const worldY = Math.max(0, Math.min(1000, Math.round((localY - offsetY) / scale)));
     const pt = { x: worldX, y: worldY };
+    host.dataset.lastClickWorldX = String(worldX);
+    host.dataset.lastClickWorldY = String(worldY);
 
     localPulsesRef.current.push({
       x: worldX,
@@ -1699,6 +1811,19 @@ export function TacticalMap({
         <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[9px] text-slate-300 uppercase">
           {assetStatus === 'image' ? 'HD MAP' : 'BLUEPRINT'}
         </span>
+        {cameraDirectorEnabled !== undefined && (
+          <span
+            ref={cameraBadgeRef}
+            data-testid="camera-director-hud-badge"
+            className={`rounded border px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase ${
+              cameraDirectorEnabled
+                ? 'border-[#00E5CC]/45 bg-[#00E5CC]/15 text-[#00E5CC]'
+                : 'border-white/15 bg-white/5 text-slate-400'
+            }`}
+          >
+            {cameraDirectorEnabled ? 'CAM 1.0x' : 'CAM 1.0x OFF'}
+          </span>
+        )}
         {isBuyPhase && (
           <span
             data-testid="buy-barriers-badge"

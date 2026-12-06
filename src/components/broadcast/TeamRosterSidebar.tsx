@@ -8,7 +8,9 @@ interface TeamRosterSidebarProps {
   players: LivePlayerState[];
   attackingSide: TeamSide;
   povPlayerId: string | null;
+  manualPovOverride?: boolean;
   onSelectPov: (playerId: string) => void;
+  onUnlockPov?: () => void;
 }
 
 export function TeamRosterSidebar({
@@ -17,7 +19,9 @@ export function TeamRosterSidebar({
   players,
   attackingSide,
   povPlayerId,
+  manualPovOverride = false,
   onSelectPov,
+  onUnlockPov,
 }: TeamRosterSidebarProps) {
   const isAtk = side === attackingSide;
   const accentColor = isAtk ? '#FF4655' : '#00E5CC';
@@ -63,6 +67,10 @@ export function TeamRosterSidebar({
             <button
               key={p.playerId}
               type="button"
+              data-testid={`roster-player-${p.playerId}`}
+              data-weapon-id={p.weaponId}
+              data-armor={Math.round(p.armor)}
+              data-credits={p.credits}
               onClick={() => onSelectPov(p.playerId)}
               className={`w-full rounded-xl border p-2.5 text-left transition ${
                 !p.alive
@@ -91,7 +99,28 @@ export function TeamRosterSidebar({
                       </span>
                       {isPov && (
                         <span className="rounded bg-amber-400 px-1 py-0.2 font-mono text-[8px] font-black text-[#080C12]">
-                          POV
+                          {manualPovOverride ? 'POV 锁定' : 'POV'}
+                        </span>
+                      )}
+                      {isPov && manualPovOverride && onUnlockPov && (
+                        <span
+                          role="button"
+                          tabIndex={0}
+                          data-testid={`sidebar-unlock-pov-${p.playerId}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onUnlockPov();
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.stopPropagation();
+                              e.preventDefault();
+                              onUnlockPov();
+                            }
+                          }}
+                          className="rounded border border-amber-400/50 bg-amber-500/15 px-1 py-0.2 font-mono text-[8px] font-bold text-amber-200 hover:bg-amber-500/30"
+                        >
+                          解锁
                         </span>
                       )}
                       {p.hasSpike && (

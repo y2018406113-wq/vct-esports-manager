@@ -13,6 +13,7 @@ import {
   Sparkles,
   Swords,
   Timer,
+  Video,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -36,6 +37,7 @@ import type {
 import { TacticalMap } from '../canvas/TacticalMap';
 import { TeamBadge } from '../lobby/TeamBadge';
 import { BroadcastHeader } from './BroadcastHeader';
+import { BuyPhasePanel } from './BuyPhasePanel';
 import { KillFeedOverlay } from './KillFeedOverlay';
 import { PostMatchSummaryModal } from './PostMatchSummaryModal';
 import { PovFocusCard } from './PovFocusCard';
@@ -139,6 +141,7 @@ export function LiveMatchView({
   const [simSpeed, setSimSpeed] = useState<SimSpeed>(1);
   const [paused, setPaused] = useState(false);
   const [showTelestrator, setShowTelestrator] = useState(true);
+  const [cameraDirectorEnabled, setCameraDirectorEnabled] = useState(true);
   const [muted, setMuted] = useState<boolean>(sharedAudioEngine.isMuted());
   const [volume, setVolume] = useState<number>(sharedAudioEngine.getVolume());
   const [commentaryExpanded, setCommentaryExpanded] = useState(false);
@@ -623,6 +626,21 @@ export function LiveMatchView({
           teamBRounds={snapshot.teamBRounds}
         />
 
+        {/* Buy Phase Detailed Purchase Manifest Panel */}
+        {snapshot.phase === 'BUY_PHASE' && (
+          <BuyPhasePanel
+            teamA={snapshot.teamA}
+            teamB={snapshot.teamB}
+            round={snapshot.round}
+            teamAPlayers={teamAPlayers}
+            teamBPlayers={teamBPlayers}
+            paused={paused}
+            povPlayerId={snapshot.povPlayerId}
+            onSelectPov={handleSelectPov}
+            onSkipBuyPhase={handleSkipBuyPhase}
+          />
+        )}
+
         {/* Main 3-Column Broadcast Arena: Left 5v5 | Center Tactical Map | Right 5v5 */}
         <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-12">
           {/* Left Team A 5v5 Sidebar */}
@@ -633,7 +651,9 @@ export function LiveMatchView({
               players={teamAPlayers}
               attackingSide={snapshot.round.attackingSide}
               povPlayerId={snapshot.povPlayerId}
+              manualPovOverride={snapshot.manualPovOverride}
               onSelectPov={handleSelectPov}
+              onUnlockPov={handleResetAutoDirector}
             />
           </div>
 
@@ -659,6 +679,14 @@ export function LiveMatchView({
                 isBuyPhase={snapshot.phase === 'BUY_PHASE'}
                 showTelestrator={showTelestrator}
                 telestratorRoutes={snapshot.telestratorRoutes}
+                cameraDirectorEnabled={cameraDirectorEnabled}
+                cameraManualPovLocked={snapshot.manualPovOverride}
+                roundPhase={snapshot.phase}
+                roundNumber={snapshot.round.roundNumber}
+                roundElapsedSec={snapshot.round.roundElapsedSec ?? 0}
+                killFeed={snapshot.killFeed}
+                simSpeed={simSpeed}
+                paused={paused}
                 onMapClick={handleMapClick}
                 onPlayerClick={handleSelectPov}
               />
@@ -697,7 +725,9 @@ export function LiveMatchView({
               players={teamBPlayers}
               attackingSide={snapshot.round.attackingSide}
               povPlayerId={snapshot.povPlayerId}
+              manualPovOverride={snapshot.manualPovOverride}
               onSelectPov={handleSelectPov}
+              onUnlockPov={handleResetAutoDirector}
             />
           </div>
         </div>
@@ -774,6 +804,7 @@ export function LiveMatchView({
               <button
                 type="button"
                 onClick={handleTogglePause}
+                data-testid="pause-toggle-btn"
                 className={`flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-black transition ${
                   paused
                     ? 'bg-emerald-500 text-[#080C12]'
@@ -799,6 +830,7 @@ export function LiveMatchView({
                   <button
                     key={`spd-${spd}`}
                     type="button"
+                    data-testid={`speed-btn-${spd}`}
                     onClick={() => handleSpeedChange(spd)}
                     className={`rounded px-2 py-1 font-mono text-[11px] font-black transition ${
                       simSpeed === spd
@@ -823,6 +855,21 @@ export function LiveMatchView({
               >
                 <Route className="h-3.5 w-3.5" />
                 <span>战术线路 {showTelestrator ? 'ON' : 'OFF'}</span>
+              </button>
+
+              {/* Camera Director Toggle */}
+              <button
+                type="button"
+                onClick={() => setCameraDirectorEnabled((v) => !v)}
+                data-testid="camera-director-toggle"
+                className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+                  cameraDirectorEnabled
+                    ? 'border-[#00E5CC]/50 bg-[#00E5CC]/15 text-[#00E5CC]'
+                    : 'border-white/10 bg-white/5 text-slate-400'
+                }`}
+              >
+                <Video className="h-3.5 w-3.5" />
+                <span>镜头导演 {cameraDirectorEnabled ? 'ON' : 'OFF'}</span>
               </button>
 
               {/* Tactical Timeout Buff Selector */}

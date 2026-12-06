@@ -61,6 +61,7 @@ export function PovFocusCard({
         <button
           type="button"
           onClick={onResetAutoDirector}
+          data-testid="pov-unlock-btn"
           className={`flex items-center gap-1 rounded px-2 py-1 font-mono text-[9px] font-bold transition ${
             manualOverride
               ? 'border border-amber-400/50 bg-amber-400/15 text-amber-300 hover:bg-amber-400/25'

@@ -22,12 +22,12 @@ interface BroadcastHeaderProps {
 
 const BUY_STRATEGY_LABELS: Record<BuyStrategy, { text: string; color: string }> = {
   PISTOL: { text: 'PISTOL 手枪局', color: 'border-sky-400/40 bg-sky-500/15 text-sky-300' },
-  ECO: { text: 'ECO 存钱局', color: 'border-slate-400/30 bg-slate-500/15 text-slate-300' },
-  HALF_BUY: { text: 'HALF BUY 半起', color: 'border-amber-400/35 bg-amber-500/15 text-amber-300' },
-  FORCE_BUY: { text: 'FORCE BUY 强起', color: 'border-orange-400/40 bg-orange-500/15 text-orange-300' },
-  BONUS: { text: 'BONUS 奖励局', color: 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300' },
-  FULL_BUY: { text: 'FULL BUY 长枪局', color: 'border-[#00E5CC]/40 bg-[#00E5CC]/15 text-[#00E5CC]' },
-  OVERTIME: { text: 'OVERTIME 加时', color: 'border-purple-400/45 bg-purple-500/15 text-purple-300' },
+  ECO: { text: 'ECO', color: 'border-slate-400/30 bg-slate-500/15 text-slate-300' },
+  HALF_BUY: { text: '半起 SEMI', color: 'border-amber-400/35 bg-amber-500/15 text-amber-300' },
+  FORCE_BUY: { text: '强起 FORCE BUY', color: 'border-orange-400/40 bg-orange-500/15 text-orange-300' },
+  BONUS: { text: '奖励局 BONUS', color: 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300' },
+  FULL_BUY: { text: '全起 FULL BUY', color: 'border-[#00E5CC]/40 bg-[#00E5CC]/15 text-[#00E5CC]' },
+  OVERTIME: { text: '全起 FULL BUY · 加时', color: 'border-purple-400/45 bg-purple-500/15 text-purple-300' },
 };
 
 const TACTICAL_PHASE_LABELS: Record<TacticalPhase, { text: string; cls: string }> = {
@@ -161,6 +161,7 @@ export function BroadcastHeader({
             </div>
 
             <div
+              data-testid="team-a-rounds"
               className="font-mono text-3xl font-black tabular-nums sm:text-4xl"
               style={{ color: isTeamAAtk ? '#FF4655' : '#00E5CC' }}
             >
@@ -177,7 +178,10 @@ export function BroadcastHeader({
               <span className="rounded border border-white/15 bg-white/5 px-1.5 py-0.5 font-mono text-[9px] text-amber-300">
                 {sideBiasLabel}
               </span>
-              <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-slate-200">
+              <span
+                data-testid="round-badge"
+                className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-slate-200"
+              >
                 {round.roundNumber >= 25
                   ? `OT ${round.roundNumber - 24}`
                   : `ROUND ${round.roundNumber}`}
@@ -186,7 +190,10 @@ export function BroadcastHeader({
 
             {round.spikePlanted ? (
               <div className="mt-1 flex flex-col items-center">
-                <div className="flex items-center gap-1.5 rounded-lg border border-[#FF4655]/70 bg-[#FF4655]/20 px-3 py-0.5 shadow-[0_0_16px_rgba(255,70,85,0.35)]">
+                <div
+                  data-testid="spike-timer-badge"
+                  className="flex items-center gap-1.5 rounded-lg border border-[#FF4655]/70 bg-[#FF4655]/20 px-3 py-0.5 shadow-[0_0_16px_rgba(255,70,85,0.35)]"
+                >
                   <Bomb className="h-4 w-4 animate-pulse text-[#FF4655]" />
                   <span className="font-mono text-xl font-black text-[#FF7A85] tabular-nums">
                     {round.spikeTimerSec.toFixed(1)}s
@@ -223,14 +230,18 @@ export function BroadcastHeader({
             ) : isBuyPhaseActive ? (
               <div className="mt-1 flex flex-col items-center" data-testid="buy-phase-progress-bar">
                 <div className="flex items-center gap-2">
-                  <span className="font-mono text-2xl font-black text-slate-300 tabular-nums sm:text-3xl">
+                  <span
+                    data-testid="round-clock"
+                    className="font-mono text-2xl font-black text-slate-400 tabular-nums sm:text-3xl"
+                    title="正式回合 100s 倒计时尚未开始"
+                  >
                     {formatClock(round.phaseTimeRemainingSec)}
                   </span>
                   <span className="rounded border border-cyan-400/50 bg-cyan-500/20 px-2 py-0.5 font-mono text-xs font-black text-cyan-200 tabular-nums shadow-[0_0_12px_rgba(34,211,238,0.28)]">
                     BUY {buyRemaining.toFixed(1)}s
                   </span>
                 </div>
-                <div className="mt-1 flex w-44 flex-col items-center gap-0.5">
+                <div className="mt-1 flex w-48 flex-col items-center gap-0.5">
                   <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
                     <div
                       className="h-full bg-gradient-to-r from-[#00E5CC] via-cyan-300 to-sky-400 transition-all duration-75"
@@ -238,13 +249,16 @@ export function BroadcastHeader({
                     />
                   </div>
                   <span className="font-mono text-[9px] font-bold tracking-wider text-cyan-300 uppercase">
-                    BUY PHASE · 购买阶段进度条
+                    购买阶段 BUY PHASE · 回合未计时
                   </span>
                 </div>
               </div>
             ) : (
               <div className="mt-1 flex items-center gap-2">
-                <span className="font-mono text-2xl font-black text-white tabular-nums sm:text-3xl">
+                <span
+                  data-testid="round-clock"
+                  className="font-mono text-2xl font-black text-white tabular-nums sm:text-3xl"
+                >
                   {formatClock(round.phaseTimeRemainingSec)}
                 </span>
                 {(round.plantingProgress ?? 0) > 0 && (
@@ -268,6 +282,7 @@ export function BroadcastHeader({
           {/* Team B Side */}
           <div className="col-span-5 flex items-center justify-between gap-2 sm:col-span-4">
             <div
+              data-testid="team-b-rounds"
               className="font-mono text-3xl font-black tabular-nums sm:text-4xl"
               style={{ color: !isTeamAAtk ? '#FF4655' : '#00E5CC' }}
             >
