@@ -17,26 +17,49 @@ import {
 } from './index';
 
 describe('VCT 2026 Core Database Integrity', () => {
-  it('contains 4 regions, 16 teams, and 80 unique starting players', () => {
+  it('contains 4 regions, 48 teams (12 per region, 6 Alpha + 6 Omega), and 240 unique starting players', () => {
     expect(REGIONS).toHaveLength(4);
     expect(REGION_IDS).toEqual(['CN', 'Pacific', 'Americas', 'EMEA']);
     for (const region of REGIONS) {
       expect(region.internationalSlots).toBe(2);
     }
 
-    expect(TEAMS_2026).toHaveLength(16);
-    expect(PLAYERS_2026).toHaveLength(80);
+    expect(TEAMS_2026).toHaveLength(48);
+    expect(PLAYERS_2026).toHaveLength(240);
 
     const teamIds = new Set(TEAMS_2026.map((t) => t.id));
-    expect(teamIds.size).toBe(16);
+    expect(teamIds.size).toBe(48);
+
+    const colorPairs = new Set(
+      TEAMS_2026.map((t) => `${t.primaryColor.toUpperCase()}|${t.secondaryColor.toUpperCase()}`),
+    );
+    expect(colorPairs.size).toBe(48);
+
+    const expectedTeamsByRegion: Record<(typeof REGION_IDS)[number], string[]> = {
+      CN: ['XLG', 'EDG', 'FPX', 'TE', 'BLG', 'JDG', 'DRG', 'WOL', 'NOVA', 'TEC', 'AG', 'TYL'],
+      Pacific: ['PRX', 'GEN', 'DRX', 'T1', 'RRQ', 'TS', 'TLN', 'ZETA', 'DFM', 'GE', 'NS', 'BME'],
+      Americas: ['SEN', 'G2', 'NRG', 'LEV', 'KRU', 'LOUD', 'C9', '100T', 'EG', 'FUR', 'MIBR', '2G'],
+      EMEA: ['FNC', 'TH', 'VIT', 'TL', 'FUT', 'NAVI', 'KC', 'BBL', 'GX', 'M8', 'KOI', 'APK'],
+    };
 
     for (const regionId of REGION_IDS) {
       const regionTeams = TEAMS_2026.filter((t) => t.region === regionId);
-      expect(regionTeams).toHaveLength(4);
+      expect(regionTeams).toHaveLength(12);
+      expect(regionTeams.filter((t) => t.group === 'Alpha')).toHaveLength(6);
+      expect(regionTeams.filter((t) => t.group === 'Omega')).toHaveLength(6);
+
+      const shortNames = regionTeams.map((t) => t.shortName).sort();
+      expect(shortNames).toEqual([...expectedTeamsByRegion[regionId]].sort());
     }
 
     for (const team of TEAMS_2026) {
       expect(team.roster).toHaveLength(5);
+      const roles = new Set(team.roster.map((p) => p.role));
+      expect(roles.has('Duelist')).toBe(true);
+      expect(roles.has('Initiator')).toBe(true);
+      expect(roles.has('Controller')).toBe(true);
+      expect(roles.has('Sentinel')).toBe(true);
+
       for (const player of team.roster) {
         expect(player.teamId).toBe(team.id);
       }
@@ -44,11 +67,12 @@ describe('VCT 2026 Core Database Integrity', () => {
 
     const playerIds = new Set(PLAYERS_2026.map((p) => p.id));
     const playerHandles = new Set(PLAYERS_2026.map((p) => p.handle.toLowerCase()));
-    expect(playerIds.size).toBe(80);
-    expect(playerHandles.size).toBe(80);
+    expect(playerIds.size).toBe(240);
+    expect(playerHandles.size).toBe(240);
 
     for (const fa of FREE_AGENTS_2026) {
       expect(playerIds.has(fa.id)).toBe(false);
+      expect(playerHandles.has(fa.handle.toLowerCase())).toBe(false);
     }
   });
 

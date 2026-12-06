@@ -1,4 +1,5 @@
 export type RegionId = 'CN' | 'Pacific' | 'Americas' | 'EMEA';
+export type SeasonGroup = 'Alpha' | 'Omega';
 
 export interface RegionConfig {
   id: RegionId;
@@ -264,6 +265,7 @@ export interface Team {
   name: string;
   shortName: string;
   region: RegionId;
+  group: SeasonGroup;
   primaryColor: string;
   secondaryColor: string;
   budget: number;

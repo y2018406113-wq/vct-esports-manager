@@ -1,20 +1,32 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Edit3,
   FastForward,
   Play,
+  Radio,
   SkipForward,
+  Swords,
   Trophy,
 } from 'lucide-react';
 import { MAPS_BY_ID, MAP_IDS, REGIONS, REGIONS_BY_ID } from '../../data';
 import { useCareerStore } from '../../store';
-import type { MapId, MapScoreRecord, RegionId, ScheduleMatch, Team } from '../../types';
+import type {
+  MapId,
+  MapScoreRecord,
+  RegionId,
+  ScheduleMatch,
+  SeasonGroup,
+  StandingRow,
+  Team,
+} from '../../types';
 import { TeamBadge } from './TeamBadge';
 
 interface RegularSeasonPanelProps {
   onInspectTeam: (team: Team) => void;
   onGoToPlayoffs: () => void;
+  onWatchMatch?: (match: ScheduleMatch) => void;
+  activeMatchId?: string | null;
 }
 
 function ManualResultModal({
@@ -228,54 +240,232 @@ function ManualResultModal({
   );
 }
 
+function GroupStandingsCard({
+  regionName,
+  group,
+  rows,
+  teams,
+  userTeamId,
+  isUserGroup,
+  onInspectTeam,
+}: {
+  regionName: string;
+  group: SeasonGroup;
+  rows: StandingRow[];
+  teams: Record<string, Team>;
+  userTeamId: string | null;
+  isUserGroup: boolean;
+  onInspectTeam: (team: Team) => void;
+}) {
+  return (
+    <section
+      className={`rounded-xl border p-4 transition ${
+        isUserGroup
+          ? 'border-[#FF4655]/60 bg-[#131924] shadow-lg shadow-[#FF4655]/10'
+          : 'border-white/10 bg-[#10161F]'
+      }`}
+    >
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <span
+            className={`rounded px-2 py-0.5 font-mono text-xs font-black uppercase ${
+              group === 'Alpha'
+                ? 'bg-[#00E5CC]/15 text-[#00E5CC]'
+                : 'bg-amber-400/15 text-amber-300'
+            }`}
+          >
+            {group} 组
+          </span>
+          <h3 className="text-sm font-black text-white">
+            {regionName} · {group} 积分榜
+          </h3>
+          {isUserGroup && (
+            <span className="rounded bg-[#FF4655] px-1.5 py-0.5 text-[10px] font-bold text-white">
+              我队所在小组
+            </span>
+          )}
+        </div>
+        <span className="text-[11px] text-slate-400">
+          小组第 1 直接晋级 8 强世界赛
+        </span>
+      </div>
+
+      <div className="overflow-x-auto">
+        <table className="w-full text-left text-xs">
+          <thead>
+            <tr className="border-b border-white/10 text-[10px] tracking-wider text-slate-400 uppercase">
+              <th className="py-2 pr-2">#</th>
+              <th className="py-2">战队</th>
+              <th className="py-2 text-center">战绩</th>
+              <th className="py-2 text-center">净胜图</th>
+              <th className="py-2 text-right">小分差</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-white/5">
+            {rows.map((row) => {
+              const team = teams[row.teamId];
+              if (!team) return null;
+              const isUser = team.id === userTeamId;
+
+              return (
+                <tr
+                  key={row.teamId}
+                  onClick={() => onInspectTeam(team)}
+                  className={`cursor-pointer transition hover:bg-white/5 ${
+                    isUser ? 'bg-[#FF4655]/12' : row.qualified ? 'bg-[#00E5CC]/5' : ''
+                  }`}
+                >
+                  <td className="py-2.5 pr-2">
+                    <span
+                      className={`inline-flex h-6 w-6 items-center justify-center rounded font-mono text-xs font-black ${
+                        row.qualified
+                          ? 'bg-[#00E5CC]/20 text-[#00E5CC] ring-1 ring-[#00E5CC]/40'
+                          : 'bg-white/5 text-slate-400'
+                      }`}
+                    >
+                      {row.rank}
+                    </span>
+                  </td>
+                  <td className="py-2.5">
+                    <div className="flex items-center gap-2">
+                      <TeamBadge team={team} size="sm" />
+                      <div>
+                        <div className="flex items-center gap-1.5 font-bold text-white">
+                          <span>{team.shortName}</span>
+                          {isUser && (
+                            <span className="rounded bg-[#FF4655] px-1 py-0.5 text-[9px] text-white">
+                              YOU
+                            </span>
+                          )}
+                          {row.qualified && (
+                            <span className="rounded bg-[#00E5CC]/15 px-1.5 py-0.5 text-[9px] font-bold text-[#00E5CC]">
+                              晋级席位
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[10px] text-slate-500">{team.name}</div>
+                      </div>
+                    </div>
+                  </td>
+                  <td className="py-2.5 text-center font-mono font-bold text-white tabular-nums">
+                    {row.wins}W - {row.losses}L
+                  </td>
+                  <td
+                    className={`py-2.5 text-center font-mono font-semibold tabular-nums ${
+                      row.mapDiff > 0
+                        ? 'text-[#00E5CC]'
+                        : row.mapDiff < 0
+                          ? 'text-rose-400'
+                          : 'text-slate-400'
+                    }`}
+                  >
+                    {row.mapDiff > 0 ? `+${row.mapDiff}` : row.mapDiff}
+                  </td>
+                  <td
+                    className={`py-2.5 text-right font-mono font-semibold tabular-nums ${
+                      row.roundDiff > 0
+                        ? 'text-emerald-400'
+                        : row.roundDiff < 0
+                          ? 'text-rose-400'
+                          : 'text-slate-400'
+                    }`}
+                  >
+                    {row.roundDiff > 0 ? `+${row.roundDiff}` : row.roundDiff}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
 export function RegularSeasonPanel({
   onInspectTeam,
   onGoToPlayoffs,
+  onWatchMatch,
+  activeMatchId,
 }: RegularSeasonPanelProps) {
+  const seasonYear = useCareerStore((s) => s.seasonYear);
   const userTeamId = useCareerStore((s) => s.userTeamId);
   const teams = useCareerStore((s) => s.teams);
   const regularSchedule = useCareerStore((s) => s.regularSchedule);
   const currentWeek = useCareerStore((s) => s.currentWeek);
-  const getRegionStandings = useCareerStore((s) => s.getRegionStandings);
+  const getGroupStandings = useCareerStore((s) => s.getGroupStandings);
   const simulateMatch = useCareerStore((s) => s.simulateMatch);
-  const simulateNextRegularMatch = useCareerStore((s) => s.simulateNextRegularMatch);
+  const simulateNextUserRegularMatch = useCareerStore(
+    (s) => s.simulateNextUserRegularMatch,
+  );
   const simulateRegularRound = useCareerStore((s) => s.simulateRegularRound);
   const simulateAllRegularSeason = useCareerStore((s) => s.simulateAllRegularSeason);
   const recordManualMatchResult = useCareerStore((s) => s.recordManualMatchResult);
 
-  const userRegion: RegionId =
-    (userTeamId && teams[userTeamId]?.region) || 'CN';
+  const userTeam = userTeamId ? teams[userTeamId] : undefined;
+  const userRegion: RegionId = userTeam?.region ?? 'CN';
   const [activeRegion, setActiveRegion] = useState<RegionId>(userRegion);
-  const [scheduleScope, setScheduleScope] = useState<'REGION' | 'ALL' | 'USER'>('REGION');
+  const [scheduleScope, setScheduleScope] = useState<'REGION' | 'USER' | 'ALL'>('REGION');
+  const [groupFilter, setGroupFilter] = useState<SeasonGroup | 'ALL'>('ALL');
+  const [weekFilter, setWeekFilter] = useState<number | 'ALL'>('ALL');
   const [manualMatch, setManualMatch] = useState<ScheduleMatch | null>(null);
 
-  const standings = getRegionStandings(activeRegion);
+  const alphaStandings = getGroupStandings(activeRegion, 'Alpha');
+  const omegaStandings = getGroupStandings(activeRegion, 'Omega');
+
   const completedCount = regularSchedule.filter((m) => m.status === 'COMPLETED').length;
   const totalCount = regularSchedule.length;
   const allRegularDone = totalCount > 0 && completedCount === totalCount;
 
-  const visibleMatches = regularSchedule.filter((match) => {
-    if (scheduleScope === 'REGION') return match.region === activeRegion;
-    if (scheduleScope === 'USER') {
-      return match.teamAId === userTeamId || match.teamBId === userTeamId;
-    }
-    return true;
-  });
+  const nextUserMatch = useMemo(
+    () =>
+      userTeamId
+        ? regularSchedule.find(
+            (m) =>
+              m.status === 'PENDING' &&
+              (m.teamAId === userTeamId || m.teamBId === userTeamId),
+          ) ?? null
+        : null,
+    [regularSchedule, userTeamId],
+  );
+
+  const visibleMatches = useMemo(
+    () =>
+      regularSchedule.filter((match) => {
+        if (scheduleScope === 'REGION' && match.region !== activeRegion) return false;
+        if (
+          scheduleScope === 'USER' &&
+          match.teamAId !== userTeamId &&
+          match.teamBId !== userTeamId
+        ) {
+          return false;
+        }
+        if (groupFilter !== 'ALL' && match.group !== groupFilter) return false;
+        if (weekFilter !== 'ALL' && match.round !== weekFilter) return false;
+        return true;
+      }),
+    [regularSchedule, scheduleScope, activeRegion, userTeamId, groupFilter, weekFilter],
+  );
+
+  const nextUserTeamA =
+    nextUserMatch?.teamAId ? teams[nextUserMatch.teamAId] : undefined;
+  const nextUserTeamB =
+    nextUserMatch?.teamBId ? teams[nextUserMatch.teamBId] : undefined;
 
   return (
     <div className="space-y-6">
       {/* Control Bar */}
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-white/10 bg-[#10161F] p-4">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-bold tracking-wider text-slate-400 uppercase">
-              2026 常规赛赛程进度
+              {seasonYear} 常规赛进度 · 第 {currentWeek} / 5 周
             </span>
             <span className="rounded bg-white/10 px-2 py-0.5 font-mono text-xs font-bold text-[#00E5CC] tabular-nums">
               {completedCount} / {totalCount} 场已完成
             </span>
           </div>
-          <div className="h-1.5 w-64 overflow-hidden rounded-full bg-white/10">
+          <div className="h-1.5 w-72 overflow-hidden rounded-full bg-white/10">
             <div
               className="h-full rounded-full bg-gradient-to-r from-[#FF4655] to-[#00E5CC] transition-all"
               style={{
@@ -290,11 +480,14 @@ export function RegularSeasonPanel({
             <>
               <button
                 type="button"
-                onClick={() => simulateNextRegularMatch()}
-                className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-bold text-slate-100 transition hover:bg-white/10"
+                disabled={!nextUserMatch}
+                onClick={() => simulateNextUserRegularMatch()}
+                className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-bold text-slate-100 transition hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <Play className="h-3.5 w-3.5 text-[#00E5CC]" />
-                <span>模拟下一场</span>
+                <span>
+                  {nextUserMatch ? '模拟玩家下一场' : '我队常规赛已打完'}
+                </span>
               </button>
               <button
                 type="button"
@@ -302,7 +495,7 @@ export function RegularSeasonPanel({
                 className="flex items-center gap-1.5 rounded-lg border border-[#00E5CC]/40 bg-[#00E5CC]/15 px-3.5 py-2 text-xs font-bold text-[#00E5CC] transition hover:bg-[#00E5CC]/25"
               >
                 <SkipForward className="h-3.5 w-3.5" />
-                <span>模拟第 {currentWeek} 轮</span>
+                <span>推进第 {currentWeek} 周</span>
               </button>
               <button
                 type="button"
@@ -310,7 +503,7 @@ export function RegularSeasonPanel({
                 className="flex items-center gap-1.5 rounded-lg bg-[#FF4655] px-4 py-2 text-xs font-black text-white shadow shadow-[#FF4655]/25 transition hover:bg-[#ff5c69]"
               >
                 <FastForward className="h-3.5 w-3.5" />
-                <span>一键完赛常规赛</span>
+                <span>一键完成常规赛</span>
               </button>
             </>
           ) : (
@@ -320,16 +513,92 @@ export function RegularSeasonPanel({
               className="flex items-center gap-2 rounded-lg bg-gradient-to-r from-[#FF4655] to-amber-500 px-4 py-2 text-xs font-black text-white shadow-lg transition hover:brightness-110"
             >
               <Trophy className="h-4 w-4" />
-              <span>常规赛已完赛 · 进入 8 强世界赛对阵图</span>
+              <span>常规赛已完赛 · 进入 8 强双败对阵图</span>
             </button>
           )}
         </div>
       </div>
 
+      {/* Highlight User Team's Next Match */}
+      {nextUserMatch && nextUserTeamA && nextUserTeamB && (
+        <div
+          className={`flex flex-wrap items-center justify-between gap-4 rounded-xl border p-4 ${
+            activeMatchId === nextUserMatch.id
+              ? 'border-[#00E5CC] bg-[#0D1E26]'
+              : 'border-[#FF4655]/50 bg-gradient-to-r from-[#1A131A] via-[#121822] to-[#101722]'
+          }`}
+        >
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-1.5 rounded-md bg-[#FF4655]/20 px-2.5 py-1 text-[11px] font-black text-[#FF7A85]">
+              <Swords className="h-3.5 w-3.5" />
+              <span>我队下一战 · 第 {nextUserMatch.round} 周</span>
+            </div>
+            {nextUserMatch.group && (
+              <span className="rounded bg-white/10 px-2 py-0.5 font-mono text-[11px] font-bold text-[#00E5CC]">
+                {nextUserMatch.group} 组 · BO{nextUserMatch.bestOf}
+              </span>
+            )}
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => onInspectTeam(nextUserTeamA)}
+                className="flex items-center gap-2 hover:opacity-85"
+              >
+                <TeamBadge team={nextUserTeamA} size="sm" />
+                <span className="text-sm font-black text-white">
+                  {nextUserTeamA.shortName}
+                </span>
+              </button>
+              <span className="font-mono text-xs font-bold text-slate-400">VS</span>
+              <button
+                type="button"
+                onClick={() => onInspectTeam(nextUserTeamB)}
+                className="flex items-center gap-2 hover:opacity-85"
+              >
+                <span className="text-sm font-black text-white">
+                  {nextUserTeamB.shortName}
+                </span>
+                <TeamBadge team={nextUserTeamB} size="sm" />
+              </button>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {onWatchMatch && (
+              <button
+                type="button"
+                onClick={() => onWatchMatch(nextUserMatch)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#00E5CC] px-3 py-1.5 text-xs font-black text-[#080C12] transition hover:brightness-110"
+              >
+                <Radio className="h-3.5 w-3.5" />
+                <span>进入直播观赛</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setManualMatch(nextUserMatch)}
+              className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-white/10"
+            >
+              <Edit3 className="h-3.5 w-3.5" />
+              <span>录入</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => simulateMatch(nextUserMatch.id)}
+              className="inline-flex items-center gap-1 rounded-lg bg-[#FF4655] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#ff5c69]"
+            >
+              <Play className="h-3.5 w-3.5 fill-current" />
+              <span>立即模拟</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Region Tabs */}
       <div className="flex flex-wrap gap-2">
         {REGIONS.map((region) => {
           const active = activeRegion === region.id;
+          const isUserReg = region.id === userRegion;
           return (
             <button
               key={region.id}
@@ -347,122 +616,58 @@ export function RegularSeasonPanel({
                 style={{ backgroundColor: region.themeColor }}
               />
               <span>{region.nameZh}</span>
+              {isUserReg && (
+                <span className="rounded bg-[#FF4655]/80 px-1.5 py-0.5 text-[9px] text-white">
+                  我队赛区
+                </span>
+              )}
             </button>
           );
         })}
       </div>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Standings Table */}
-        <section className="rounded-xl border border-white/10 bg-[#10161F] p-4 lg:col-span-5">
-          <div className="mb-4 flex items-center justify-between">
-            <div>
-              <h3 className="text-sm font-black text-white">
-                {REGIONS_BY_ID[activeRegion].nameZh} 积分榜
-              </h3>
-              <p className="text-[11px] text-slate-400">
-                排序规则：胜场 → 净胜图 → 净胜小分（前 2 名晋级世界赛）
-              </p>
-            </div>
+      {/* Alpha & Omega Dual Group Standings */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <GroupStandingsCard
+          regionName={REGIONS_BY_ID[activeRegion].shortName}
+          group="Alpha"
+          rows={alphaStandings}
+          teams={teams}
+          userTeamId={userTeamId}
+          isUserGroup={activeRegion === userRegion && userTeam?.group === 'Alpha'}
+          onInspectTeam={onInspectTeam}
+        />
+        <GroupStandingsCard
+          regionName={REGIONS_BY_ID[activeRegion].shortName}
+          group="Omega"
+          rows={omegaStandings}
+          teams={teams}
+          userTeamId={userTeamId}
+          isUserGroup={activeRegion === userRegion && userTeam?.group === 'Omega'}
+          onInspectTeam={onInspectTeam}
+        />
+      </div>
+
+      {/* Schedule List */}
+      <section className="rounded-xl border border-white/10 bg-[#10161F] p-4">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-black text-white">
+              常规赛赛程对阵表 (5 周单循环 · BO3)
+            </h3>
+            <p className="text-[11px] text-slate-400">
+              每组 6 队共 15 场 BO3 · 四大赛区共 120 场 · 当前显示 {visibleMatches.length} 场
+            </p>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-b border-white/10 text-[10px] tracking-wider text-slate-400 uppercase">
-                  <th className="py-2 pr-2">#</th>
-                  <th className="py-2">战队</th>
-                  <th className="py-2 text-center">战绩</th>
-                  <th className="py-2 text-center">净胜图</th>
-                  <th className="py-2 text-right">小分差</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/5">
-                {standings.map((row) => {
-                  const team = teams[row.teamId];
-                  if (!team) return null;
-                  const isUser = team.id === userTeamId;
-
-                  return (
-                    <tr
-                      key={row.teamId}
-                      onClick={() => onInspectTeam(team)}
-                      className={`cursor-pointer transition hover:bg-white/5 ${
-                        isUser ? 'bg-[#FF4655]/10' : ''
-                      }`}
-                    >
-                      <td className="py-3 pr-2">
-                        <span
-                          className={`inline-flex h-6 w-6 items-center justify-center rounded font-mono text-xs font-black ${
-                            row.qualified
-                              ? 'bg-[#00E5CC]/20 text-[#00E5CC]'
-                              : 'bg-white/5 text-slate-400'
-                          }`}
-                        >
-                          {row.rank}
-                        </span>
-                      </td>
-                      <td className="py-3">
-                        <div className="flex items-center gap-2.5">
-                          <TeamBadge team={team} size="sm" />
-                          <div>
-                            <div className="flex items-center gap-1.5 font-bold text-white">
-                              <span>{team.shortName}</span>
-                              {isUser && (
-                                <span className="rounded bg-[#FF4655] px-1 py-0.5 text-[9px] text-white">
-                                  YOU
-                                </span>
-                              )}
-                            </div>
-                            <div className="text-[10px] text-slate-400">
-                              {row.qualified ? '世界赛晋级区' : '常规赛区'}
-                            </div>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="py-3 text-center font-mono font-bold text-white tabular-nums">
-                        {row.wins}W - {row.losses}L
-                      </td>
-                      <td
-                        className={`py-3 text-center font-mono font-semibold tabular-nums ${
-                          row.mapDiff > 0
-                            ? 'text-[#00E5CC]'
-                            : row.mapDiff < 0
-                              ? 'text-rose-400'
-                              : 'text-slate-400'
-                        }`}
-                      >
-                        {row.mapDiff > 0 ? `+${row.mapDiff}` : row.mapDiff}
-                      </td>
-                      <td
-                        className={`py-3 text-right font-mono font-semibold tabular-nums ${
-                          row.roundDiff > 0
-                            ? 'text-emerald-400'
-                            : row.roundDiff < 0
-                              ? 'text-rose-400'
-                              : 'text-slate-400'
-                        }`}
-                      >
-                        {row.roundDiff > 0 ? `+${row.roundDiff}` : row.roundDiff}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </section>
-
-        {/* Schedule List */}
-        <section className="rounded-xl border border-white/10 bg-[#10161F] p-4 lg:col-span-7">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-black text-white">赛区赛程对阵表 (BO3)</h3>
-            <div className="flex gap-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Scope Filter */}
+            <div className="flex gap-1 rounded-lg border border-white/10 bg-black/30 p-1">
               {(
                 [
-                  { id: 'REGION', label: '当前赛区' },
-                  { id: 'USER', label: '仅看我队' },
-                  { id: 'ALL', label: '全部 24 场' },
+                  { id: 'REGION', label: '当前赛区 (30)' },
+                  { id: 'USER', label: '仅看我队 (5)' },
+                  { id: 'ALL', label: `全部 (${totalCount})` },
                 ] as const
               ).map((tab) => (
                 <button
@@ -472,140 +677,230 @@ export function RegularSeasonPanel({
                   className={`rounded px-2.5 py-1 text-[11px] font-bold transition ${
                     scheduleScope === tab.id
                       ? 'bg-[#FF4655] text-white'
-                      : 'bg-white/5 text-slate-400 hover:text-white'
+                      : 'text-slate-400 hover:text-white'
                   }`}
                 >
                   {tab.label}
                 </button>
               ))}
             </div>
-          </div>
 
-          <div className="max-h-[540px] space-y-2.5 overflow-y-auto pr-1">
-            {visibleMatches.map((match) => {
-              const teamA = match.teamAId ? teams[match.teamAId] : undefined;
-              const teamB = match.teamBId ? teams[match.teamBId] : undefined;
-              if (!teamA || !teamB) return null;
-
-              const regionMeta = match.region ? REGIONS_BY_ID[match.region] : undefined;
-              const isUserInvolved =
-                teamA.id === userTeamId || teamB.id === userTeamId;
-
-              return (
-                <div
-                  key={match.id}
-                  className={`rounded-lg border p-3 transition ${
-                    isUserInvolved
-                      ? 'border-[#FF4655]/50 bg-[#171E2A]'
-                      : 'border-white/10 bg-black/25'
+            {/* Group Filter */}
+            <div className="flex gap-1 rounded-lg border border-white/10 bg-black/30 p-1">
+              {(
+                [
+                  { id: 'ALL', label: '全组' },
+                  { id: 'Alpha', label: 'Alpha' },
+                  { id: 'Omega', label: 'Omega' },
+                ] as const
+              ).map((g) => (
+                <button
+                  key={g.id}
+                  type="button"
+                  onClick={() => setGroupFilter(g.id)}
+                  className={`rounded px-2 py-1 text-[11px] font-bold transition ${
+                    groupFilter === g.id
+                      ? 'bg-white/15 text-white'
+                      : 'text-slate-400 hover:text-white'
                   }`}
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-2 text-[10px] font-bold uppercase">
-                      {regionMeta && (
-                        <span
-                          className="rounded px-1.5 py-0.5"
-                          style={{
-                            backgroundColor: `${regionMeta.themeColor}22`,
-                            color: regionMeta.themeColor,
-                          }}
-                        >
-                          {regionMeta.shortName}
-                        </span>
-                      )}
-                      <span className="text-slate-400">第 {match.round} 轮</span>
-                      <span className="text-slate-500">· BO{match.bestOf}</span>
-                    </div>
+                  {g.label}
+                </button>
+              ))}
+            </div>
 
-                    {match.status === 'COMPLETED' ? (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#00E5CC]">
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        <span>已完赛</span>
+            {/* Week Filter */}
+            <div className="flex gap-1 rounded-lg border border-white/10 bg-black/30 p-1">
+              <button
+                type="button"
+                onClick={() => setWeekFilter('ALL')}
+                className={`rounded px-2 py-1 text-[11px] font-bold transition ${
+                  weekFilter === 'ALL'
+                    ? 'bg-[#00E5CC]/20 text-[#00E5CC]'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                全周
+              </button>
+              {[1, 2, 3, 4, 5].map((wk) => (
+                <button
+                  key={wk}
+                  type="button"
+                  onClick={() => setWeekFilter(wk)}
+                  className={`rounded px-2 py-1 font-mono text-[11px] font-bold transition ${
+                    weekFilter === wk
+                      ? 'bg-[#00E5CC]/20 text-[#00E5CC]'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  W{wk}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="grid max-h-[560px] grid-cols-1 gap-3 overflow-y-auto pr-1 md:grid-cols-2">
+          {visibleMatches.map((match) => {
+            const teamA = match.teamAId ? teams[match.teamAId] : undefined;
+            const teamB = match.teamBId ? teams[match.teamBId] : undefined;
+            if (!teamA || !teamB) return null;
+
+            const regionMeta = match.region ? REGIONS_BY_ID[match.region] : undefined;
+            const isUserInvolved =
+              teamA.id === userTeamId || teamB.id === userTeamId;
+            const isNextUser = nextUserMatch?.id === match.id;
+            const isActiveLive = activeMatchId === match.id;
+
+            return (
+              <div
+                key={match.id}
+                className={`rounded-lg border p-3 transition ${
+                  isActiveLive
+                    ? 'border-[#00E5CC] bg-[#0D1E26] ring-1 ring-[#00E5CC]/40'
+                    : isNextUser
+                      ? 'border-[#FF4655] bg-[#1D151D]'
+                      : isUserInvolved
+                        ? 'border-[#FF4655]/45 bg-[#161D28]'
+                        : 'border-white/10 bg-black/25'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold uppercase">
+                    {regionMeta && (
+                      <span
+                        className="rounded px-1.5 py-0.5"
+                        style={{
+                          backgroundColor: `${regionMeta.themeColor}22`,
+                          color: regionMeta.themeColor,
+                        }}
+                      >
+                        {regionMeta.shortName}
                       </span>
-                    ) : (
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => setManualMatch(match)}
-                          className="inline-flex items-center gap-1 rounded border border-white/15 bg-white/5 px-2 py-1 text-[11px] text-slate-300 hover:bg-white/10"
-                        >
-                          <Edit3 className="h-3 w-3" />
-                          <span>录入</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => simulateMatch(match.id)}
-                          className="inline-flex items-center gap-1 rounded bg-[#00E5CC]/20 px-2.5 py-1 text-[11px] font-bold text-[#00E5CC] hover:bg-[#00E5CC]/30"
-                        >
-                          <Play className="h-3 w-3 fill-current" />
-                          <span>模拟</span>
-                        </button>
-                      </div>
+                    )}
+                    {match.group && (
+                      <span
+                        className={`rounded px-1.5 py-0.5 font-mono ${
+                          match.group === 'Alpha'
+                            ? 'bg-[#00E5CC]/12 text-[#00E5CC]'
+                            : 'bg-amber-400/12 text-amber-300'
+                        }`}
+                      >
+                        {match.group}
+                      </span>
+                    )}
+                    <span className="text-slate-400">第 {match.round} 周</span>
+                    <span className="text-slate-500">· BO{match.bestOf}</span>
+                    {isNextUser && (
+                      <span className="rounded bg-[#FF4655] px-1.5 py-0.5 text-[9px] text-white">
+                        我队下一战
+                      </span>
+                    )}
+                    {isActiveLive && (
+                      <span className="rounded bg-[#00E5CC] px-1.5 py-0.5 text-[9px] text-[#080C12]">
+                        LIVE
+                      </span>
                     )}
                   </div>
 
-                  {/* Teams Scoreline */}
-                  <div className="mt-2.5 grid grid-cols-11 items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => onInspectTeam(teamA)}
-                      className="col-span-4 flex items-center gap-2 text-left hover:opacity-85"
-                    >
-                      <TeamBadge team={teamA} size="sm" />
-                      <span
-                        className={`truncate text-sm font-black ${
-                          match.winnerId === teamA.id ? 'text-white' : 'text-slate-300'
-                        }`}
-                      >
-                        {teamA.shortName}
-                      </span>
-                    </button>
-
-                    <div className="col-span-3 text-center font-mono text-base font-black tabular-nums">
-                      {match.status === 'COMPLETED' ? (
-                        <span className="rounded bg-black/45 px-2.5 py-1 text-white">
-                          {match.teamAMapsWon} : {match.teamBMapsWon}
-                        </span>
-                      ) : (
-                        <span className="text-xs font-bold text-slate-500">VS</span>
-                      )}
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => onInspectTeam(teamB)}
-                      className="col-span-4 flex items-center justify-end gap-2 text-right hover:opacity-85"
-                    >
-                      <span
-                        className={`truncate text-sm font-black ${
-                          match.winnerId === teamB.id ? 'text-white' : 'text-slate-300'
-                        }`}
-                      >
-                        {teamB.shortName}
-                      </span>
-                      <TeamBadge team={teamB} size="sm" />
-                    </button>
-                  </div>
-
-                  {/* Map Breakdown */}
-                  {match.mapResults.length > 0 && (
-                    <div className="mt-2.5 flex flex-wrap gap-1.5 border-t border-white/5 pt-2">
-                      {match.mapResults.map((mr, i) => (
-                        <span
-                          key={`${match.id}-m${i}`}
-                          className="rounded bg-black/35 px-2 py-0.5 font-mono text-[10px] text-slate-300 tabular-nums"
+                  {match.status === 'COMPLETED' ? (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#00E5CC]">
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      <span>已完赛</span>
+                    </span>
+                  ) : (
+                    <div className="flex items-center gap-1.5">
+                      {onWatchMatch && (
+                        <button
+                          type="button"
+                          onClick={() => onWatchMatch(match)}
+                          className="inline-flex items-center gap-1 rounded bg-[#00E5CC] px-2 py-1 text-[11px] font-black text-[#080C12] hover:brightness-110"
                         >
-                          {MAPS_BY_ID[mr.mapId].nameZh} {mr.teamAScore}-{mr.teamBScore}
-                        </span>
-                      ))}
+                          <Radio className="h-3 w-3" />
+                          <span>观赛</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setManualMatch(match)}
+                        className="inline-flex items-center gap-1 rounded border border-white/15 bg-white/5 px-2 py-1 text-[11px] text-slate-300 hover:bg-white/10"
+                      >
+                        <Edit3 className="h-3 w-3" />
+                        <span>录入</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => simulateMatch(match.id)}
+                        className="inline-flex items-center gap-1 rounded bg-[#00E5CC]/20 px-2.5 py-1 text-[11px] font-bold text-[#00E5CC] hover:bg-[#00E5CC]/30"
+                      >
+                        <Play className="h-3 w-3 fill-current" />
+                        <span>模拟</span>
+                      </button>
                     </div>
                   )}
                 </div>
-              );
-            })}
-          </div>
-        </section>
-      </div>
+
+                {/* Teams Scoreline */}
+                <div className="mt-2.5 grid grid-cols-11 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onInspectTeam(teamA)}
+                    className="col-span-4 flex items-center gap-2 text-left hover:opacity-85"
+                  >
+                    <TeamBadge team={teamA} size="sm" />
+                    <span
+                      className={`truncate text-sm font-black ${
+                        match.winnerId === teamA.id ? 'text-white' : 'text-slate-300'
+                      }`}
+                    >
+                      {teamA.shortName}
+                    </span>
+                  </button>
+
+                  <div className="col-span-3 text-center font-mono text-base font-black tabular-nums">
+                    {match.status === 'COMPLETED' ? (
+                      <span className="rounded bg-black/45 px-2.5 py-1 text-white">
+                        {match.teamAMapsWon} : {match.teamBMapsWon}
+                      </span>
+                    ) : (
+                      <span className="text-xs font-bold text-slate-500">VS</span>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => onInspectTeam(teamB)}
+                    className="col-span-4 flex items-center justify-end gap-2 text-right hover:opacity-85"
+                  >
+                    <span
+                      className={`truncate text-sm font-black ${
+                        match.winnerId === teamB.id ? 'text-white' : 'text-slate-300'
+                      }`}
+                    >
+                      {teamB.shortName}
+                    </span>
+                    <TeamBadge team={teamB} size="sm" />
+                  </button>
+                </div>
+
+                {/* Map Breakdown */}
+                {match.mapResults.length > 0 && (
+                  <div className="mt-2.5 flex flex-wrap gap-1.5 border-t border-white/5 pt-2">
+                    {match.mapResults.map((mr, i) => (
+                      <span
+                        key={`${match.id}-m${i}`}
+                        className="rounded bg-black/35 px-2 py-0.5 font-mono text-[10px] text-slate-300 tabular-nums"
+                      >
+                        {MAPS_BY_ID[mr.mapId].nameZh} {mr.teamAScore}-{mr.teamBScore}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </section>
 
       {manualMatch &&
         manualMatch.teamAId &&

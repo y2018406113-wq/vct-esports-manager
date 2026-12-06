@@ -1,14 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
+  ArrowDownUp,
   ChevronRight,
   Eye,
   FolderOpen,
   Globe2,
   Play,
+  Search,
   Trash2,
   Trophy,
   Users,
+  X,
 } from 'lucide-react';
 import {
   MAPS_BY_ID,
@@ -20,15 +23,20 @@ import {
   getTeamAverageRating,
 } from '../../data';
 import { useCareerStore } from '../../store';
-import type { RegionId, Team } from '../../types';
+import type { RegionId, SeasonGroup, Team } from '../../types';
 import { TeamBadge } from './TeamBadge';
 
 interface TeamSelectLobbyProps {
   onInspectTeam: (team: Team) => void;
 }
 
+type TeamSortMode = 'OVR_DESC' | 'OVR_ASC' | 'MASTERY_DESC' | 'DEFAULT';
+
 export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
   const [regionFilter, setRegionFilter] = useState<RegionId | 'ALL'>('ALL');
+  const [groupFilter, setGroupFilter] = useState<SeasonGroup | 'ALL'>('ALL');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [sortMode, setSortMode] = useState<TeamSortMode>('OVR_DESC');
   const [selectedTeamId, setSelectedTeamId] = useState<string>('xlg');
 
   const startNewCareer = useCareerStore((s) => s.startNewCareer);
@@ -41,10 +49,37 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
     void refreshSaveSlots();
   }, [refreshSaveSlots]);
 
-  const filteredTeams =
-    regionFilter === 'ALL'
-      ? TEAMS_2026
-      : TEAMS_2026.filter((t) => t.region === regionFilter);
+  const filteredTeams = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+
+    const matched = TEAMS_2026.filter((team) => {
+      if (regionFilter !== 'ALL' && team.region !== regionFilter) return false;
+      if (groupFilter !== 'ALL' && team.group !== groupFilter) return false;
+      if (!query) return true;
+
+      return (
+        team.name.toLowerCase().includes(query) ||
+        team.shortName.toLowerCase().includes(query) ||
+        team.id.toLowerCase().includes(query) ||
+        team.roster.some((p) => p.handle.toLowerCase().includes(query))
+      );
+    });
+
+    if (sortMode === 'DEFAULT') return matched;
+
+    return [...matched].sort((a, b) => {
+      if (sortMode === 'OVR_DESC') {
+        const diff = getTeamAverageRating(b) - getTeamAverageRating(a);
+        return diff !== 0 ? diff : b.budget - a.budget;
+      }
+      if (sortMode === 'OVR_ASC') {
+        const diff = getTeamAverageRating(a) - getTeamAverageRating(b);
+        return diff !== 0 ? diff : a.budget - b.budget;
+      }
+      const diff = getTeamAverageMapMastery(b) - getTeamAverageMapMastery(a);
+      return diff !== 0 ? diff : getTeamAverageRating(b) - getTeamAverageRating(a);
+    });
+  }, [regionFilter, groupFilter, searchQuery, sortMode]);
 
   const selectedTeam =
     TEAMS_2026.find((t) => t.id === selectedTeamId) ?? TEAMS_2026[0]!;
@@ -67,19 +102,22 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                 VCT 2026 无畏契约电竞经理
               </h1>
               <p className="max-w-2xl text-sm leading-relaxed text-slate-300">
-                执教四大赛区 16 支官方合作俱乐部，统筹 80 位现役明星选手、图池熟练度与赛区常规赛积分冲刺，
-                率队突围登顶 8 强世界赛冠军舞台。
+                执教四大赛区 48 支官方合作俱乐部，统筹 240 位现役职业选手、Alpha/Omega 分组常规赛积分冲刺，
+                突围登顶 8 强双败淘汰赛世界冠军舞台。
               </p>
             </div>
 
             {/* Selected Team Quick Launch Card */}
-            <div className="flex flex-col gap-3 rounded-xl border border-white/15 bg-black/40 p-4 backdrop-blur-sm sm:min-w-[330px]">
+            <div className="flex flex-col gap-3 rounded-xl border border-white/15 bg-black/40 p-4 backdrop-blur-sm sm:min-w-[340px]">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
                   <TeamBadge team={selectedTeam} size="md" />
                   <div>
-                    <div className="text-[11px] font-semibold text-slate-400">
-                      已选执教俱乐部
+                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-400">
+                      <span>已选执教俱乐部</span>
+                      <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
+                        {selectedTeam.group}
+                      </span>
                     </div>
                     <div className="text-base font-black text-white">
                       {selectedTeam.name}
@@ -116,19 +154,19 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
           <div className="relative mt-6 grid grid-cols-2 gap-3 border-t border-white/10 pt-5 sm:grid-cols-4">
             <div className="flex items-center gap-2.5 text-xs text-slate-300">
               <Globe2 className="h-4 w-4 text-[#FF4655]" />
-              <span>4 大赛区 · CN / APAC / AMER / EMEA</span>
+              <span>4 大赛区 · 每区 12 队 (Alpha/Omega 各 6 队)</span>
             </div>
             <div className="flex items-center gap-2.5 text-xs text-slate-300">
               <Users className="h-4 w-4 text-[#00E5CC]" />
-              <span>16 支俱乐部 · 80 名首发职业选手</span>
+              <span>48 支俱乐部 · 240 名首发职业选手</span>
             </div>
             <div className="flex items-center gap-2.5 text-xs text-slate-300">
               <Trophy className="h-4 w-4 text-amber-400" />
-              <span>24 场赛区常规赛 BO3 · 前 2 晋级世界赛</span>
+              <span>120 场 5 周单循环 BO3 · 各组前 1 晋级</span>
             </div>
             <div className="flex items-center gap-2.5 text-xs text-slate-300">
               <ChevronRight className="h-4 w-4 text-indigo-400" />
-              <span>8 强交叉淘汰赛直至世界总冠军</span>
+              <span>8 强正统双败淘汰赛 (14 场) 直至总冠军</span>
             </div>
           </div>
         </header>
@@ -151,7 +189,9 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                       <span className="font-mono text-sm font-black text-white">
                         {slot.teamShortName}
                       </span>
-                      <span className="text-xs text-[#00E5CC]">{slot.summaryLabel}</span>
+                      <span className="text-xs text-[#00E5CC]">
+                        {slot.seasonYear} · {slot.summaryLabel}
+                      </span>
                     </div>
                     <div className="truncate text-[11px] text-slate-500">
                       更新于 {new Date(slot.updatedAt).toLocaleString()}
@@ -180,185 +220,289 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
           </section>
         )}
 
-        {/* Region Filter Tabs */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap gap-2">
+        {/* Filter & Search Toolbar */}
+        <section className="space-y-3 rounded-xl border border-white/10 bg-[#10161F]/90 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            {/* Region Filter Tabs */}
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setRegionFilter('ALL')}
+                className={`rounded-lg border px-3.5 py-2 text-xs font-bold tracking-wider uppercase transition ${
+                  regionFilter === 'ALL'
+                    ? 'border-[#FF4655] bg-[#FF4655]/20 text-white'
+                    : 'border-white/10 bg-[#111822] text-slate-400 hover:border-white/25 hover:text-white'
+                }`}
+              >
+                全部赛区 ({TEAMS_2026.length})
+              </button>
+              {REGIONS.map((region) => {
+                const active = regionFilter === region.id;
+                const count = TEAMS_2026.filter((t) => t.region === region.id).length;
+                return (
+                  <button
+                    key={region.id}
+                    type="button"
+                    onClick={() => setRegionFilter(region.id)}
+                    className={`flex items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-bold tracking-wider uppercase transition ${
+                      active
+                        ? 'bg-white/10 text-white'
+                        : 'border-white/10 bg-[#111822] text-slate-400 hover:border-white/25 hover:text-white'
+                    }`}
+                    style={active ? { borderColor: region.themeColor } : undefined}
+                  >
+                    <span
+                      className="h-2 w-2 rounded-full"
+                      style={{ backgroundColor: region.themeColor }}
+                    />
+                    <span>
+                      {region.nameZh} ({count})
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <span className="font-mono text-xs text-slate-400 tabular-nums">
+              显示 {filteredTeams.length} / {TEAMS_2026.length} 支战队
+            </span>
+          </div>
+
+          {/* Search, Group Pill, and Power Sort */}
+          <div className="flex flex-col gap-3 border-t border-white/10 pt-3 md:flex-row md:items-center md:justify-between">
+            <div className="relative flex-1 md:max-w-md">
+              <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="搜索战队名称、简称或选手 ID（如 XLG、ZmjjKK、aspas）..."
+                className="w-full rounded-lg border border-white/15 bg-[#0B0F15] py-2 pr-8 pl-9 text-xs text-white placeholder-slate-500 transition outline-none focus:border-[#00E5CC]/60"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:text-white"
+                  aria-label="清空搜索"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1 rounded-lg border border-white/10 bg-[#0B0F15] p-1">
+                {(
+                  [
+                    { id: 'ALL', label: '全部分组' },
+                    { id: 'Alpha', label: 'Alpha' },
+                    { id: 'Omega', label: 'Omega' },
+                  ] as const
+                ).map((g) => (
+                  <button
+                    key={g.id}
+                    type="button"
+                    onClick={() => setGroupFilter(g.id)}
+                    className={`rounded px-2.5 py-1 text-[11px] font-bold transition ${
+                      groupFilter === g.id
+                        ? 'bg-white/15 text-white'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {g.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-[#0B0F15] px-2.5 py-1.5">
+                <ArrowDownUp className="h-3.5 w-3.5 text-[#00E5CC]" />
+                <select
+                  value={sortMode}
+                  onChange={(e) => setSortMode(e.target.value as TeamSortMode)}
+                  aria-label="战队排序方式"
+                  className="bg-transparent text-xs font-bold text-slate-200 outline-none"
+                >
+                  <option value="OVR_DESC" className="bg-[#0B0F15]">
+                    战力 OVR 从高到低
+                  </option>
+                  <option value="OVR_ASC" className="bg-[#0B0F15]">
+                    战力 OVR 从低到高
+                  </option>
+                  <option value="MASTERY_DESC" className="bg-[#0B0F15]">
+                    图池均熟从高到低
+                  </option>
+                  <option value="DEFAULT" className="bg-[#0B0F15]">
+                    默认赛区顺序
+                  </option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Teams Grid */}
+        {filteredTeams.length === 0 ? (
+          <div className="flex flex-col items-center justify-center rounded-xl border border-white/10 bg-[#10161F] py-14 text-center">
+            <p className="text-sm font-bold text-slate-300">
+              未找到匹配「{searchQuery}」的战队或选手
+            </p>
             <button
               type="button"
-              onClick={() => setRegionFilter('ALL')}
-              className={`rounded-lg border px-4 py-2 text-xs font-bold tracking-wider uppercase transition ${
-                regionFilter === 'ALL'
-                  ? 'border-[#FF4655] bg-[#FF4655]/20 text-white'
-                  : 'border-white/10 bg-[#111822] text-slate-400 hover:border-white/25 hover:text-white'
-              }`}
+              onClick={() => {
+                setRegionFilter('ALL');
+                setGroupFilter('ALL');
+                setSearchQuery('');
+              }}
+              className="mt-3 rounded-lg border border-white/15 bg-white/5 px-4 py-1.5 text-xs font-bold text-[#00E5CC] hover:bg-white/10"
             >
-              全部赛区 (16)
+              重置筛选条件
             </button>
-            {REGIONS.map((region) => {
-              const active = regionFilter === region.id;
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {filteredTeams.map((team) => {
+              const region = REGIONS_BY_ID[team.region];
+              const isSelected = team.id === selectedTeamId;
+              const avgRating = getTeamAverageRating(team);
+              const avgMastery = getTeamAverageMapMastery(team);
+
               return (
-                <button
-                  key={region.id}
-                  type="button"
-                  onClick={() => setRegionFilter(region.id)}
-                  className={`flex items-center gap-2 rounded-lg border px-4 py-2 text-xs font-bold tracking-wider uppercase transition ${
-                    active
-                      ? 'bg-white/10 text-white'
-                      : 'border-white/10 bg-[#111822] text-slate-400 hover:border-white/25 hover:text-white'
+                <motion.div
+                  key={team.id}
+                  layout="position"
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.16 }}
+                  onClick={() => setSelectedTeamId(team.id)}
+                  className={`group flex cursor-pointer flex-col justify-between rounded-xl border p-4 transition-all ${
+                    isSelected
+                      ? 'border-[#FF4655] bg-[#161E2B] shadow-lg shadow-[#FF4655]/15'
+                      : 'border-white/10 bg-[#10161F] hover:border-white/25 hover:bg-[#131B26]'
                   }`}
-                  style={active ? { borderColor: region.themeColor } : undefined}
                 >
-                  <span
-                    className="h-2 w-2 rounded-full"
-                    style={{ backgroundColor: region.themeColor }}
-                  />
-                  <span>{region.nameZh}</span>
-                </button>
+                  <div>
+                    {/* Top Row */}
+                    <div className="flex items-start justify-between gap-2.5">
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <TeamBadge team={team} size="md" />
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className="rounded px-1.5 py-0.5 text-[10px] font-bold uppercase"
+                              style={{
+                                backgroundColor: `${region.themeColor}22`,
+                                color: region.themeColor,
+                              }}
+                            >
+                              {region.shortName}
+                            </span>
+                            <span
+                              className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+                                team.group === 'Alpha'
+                                  ? 'bg-[#00E5CC]/12 text-[#00E5CC]'
+                                  : 'bg-amber-400/12 text-amber-300'
+                              }`}
+                            >
+                              {team.group}
+                            </span>
+                            <span className="font-mono text-[10px] text-slate-400">
+                              ${(team.budget / 1000).toFixed(0)}K
+                            </span>
+                          </div>
+                          <h3 className="mt-1 truncate text-sm font-black text-white">
+                            {team.name}
+                          </h3>
+                        </div>
+                      </div>
+
+                      <div className="shrink-0 text-right">
+                        <div className="font-mono text-lg font-black text-[#00E5CC] tabular-nums">
+                          {avgRating}
+                        </div>
+                        <div className="text-[10px] text-slate-500">OVR</div>
+                      </div>
+                    </div>
+
+                    {/* 5-Man Roster Handles */}
+                    <div className="mt-3 flex flex-wrap gap-1">
+                      {team.roster.map((player) => (
+                        <span
+                          key={player.id}
+                          className="inline-flex items-center gap-1 rounded border border-white/10 bg-black/35 px-1.5 py-0.5 text-[11px] font-semibold text-slate-200"
+                        >
+                          <span>{player.handle}</span>
+                          <span className="font-mono text-[10px] text-[#00E5CC]">
+                            {player.rating}
+                          </span>
+                        </span>
+                      ))}
+                    </div>
+
+                    {/* 4-Map Mastery Compact Bars */}
+                    <div className="mt-3 space-y-1.5 border-t border-white/10 pt-2.5">
+                      <div className="flex items-center justify-between text-[10px] text-slate-400">
+                        <span>四图熟练度</span>
+                        <span className="font-mono text-amber-400 tabular-nums">
+                          AVG {avgMastery}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-x-3 gap-y-1">
+                        {MAP_IDS.map((mapId) => {
+                          const val = team.mapMastery[mapId];
+                          return (
+                            <div key={mapId} className="space-y-0.5">
+                              <div className="flex justify-between text-[10px]">
+                                <span className="text-slate-400">
+                                  {MAPS_BY_ID[mapId].nameZh}
+                                </span>
+                                <span className="font-mono text-slate-200 tabular-nums">
+                                  {val}
+                                </span>
+                              </div>
+                              <div className="h-1 w-full overflow-hidden rounded-full bg-white/10">
+                                <div
+                                  className="h-full rounded-full bg-[#00E5CC]"
+                                  style={{ width: `${val}%` }}
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Card Actions */}
+                  <div className="mt-3.5 flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onInspectTeam(team);
+                      }}
+                      className="flex flex-1 items-center justify-center gap-1 rounded border border-white/15 bg-white/5 py-1.5 text-xs font-semibold text-slate-200 transition hover:bg-white/10"
+                    >
+                      <Eye className="h-3.5 w-3.5" />
+                      <span>阵容详情</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        startNewCareer(team.id);
+                      }}
+                      className="flex flex-1 items-center justify-center gap-1 rounded bg-[#FF4655]/90 py-1.5 text-xs font-bold text-white transition hover:bg-[#FF4655]"
+                    >
+                      <Play className="h-3.5 w-3.5 fill-current" />
+                      <span>选队开档</span>
+                    </button>
+                  </div>
+                </motion.div>
               );
             })}
           </div>
-
-          <span className="text-xs text-slate-400">
-            点击卡片选中俱乐部 · 点击「详情」查看五维属性与特工池
-          </span>
-        </div>
-
-        {/* 16 Teams Grid */}
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-          {filteredTeams.map((team, idx) => {
-            const region = REGIONS_BY_ID[team.region];
-            const isSelected = team.id === selectedTeamId;
-            const avgRating = getTeamAverageRating(team);
-            const avgMastery = getTeamAverageMapMastery(team);
-
-            return (
-              <motion.div
-                key={team.id}
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: idx * 0.02 }}
-                onClick={() => setSelectedTeamId(team.id)}
-                className={`group cursor-pointer rounded-xl border p-4 transition-all ${
-                  isSelected
-                    ? 'border-[#FF4655] bg-[#161E2B] shadow-lg shadow-[#FF4655]/15'
-                    : 'border-white/10 bg-[#10161F] hover:border-white/25 hover:bg-[#131B26]'
-                }`}
-              >
-                {/* Top Row */}
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <TeamBadge team={team} size="md" />
-                    <div>
-                      <div className="flex items-center gap-1.5">
-                        <span
-                          className="rounded px-1.5 py-0.5 text-[10px] font-bold uppercase"
-                          style={{
-                            backgroundColor: `${region.themeColor}22`,
-                            color: region.themeColor,
-                          }}
-                        >
-                          {region.shortName}
-                        </span>
-                        <span className="font-mono text-[11px] text-slate-400">
-                          ${(team.budget / 1000).toFixed(0)}K
-                        </span>
-                      </div>
-                      <h3 className="mt-1 text-base font-black text-white">
-                        {team.name}
-                      </h3>
-                    </div>
-                  </div>
-
-                  <div className="text-right">
-                    <div className="font-mono text-lg font-black text-[#00E5CC] tabular-nums">
-                      {avgRating}
-                    </div>
-                    <div className="text-[10px] text-slate-500">OVR</div>
-                  </div>
-                </div>
-
-                {/* 5-Man Roster Handles */}
-                <div className="mt-3.5 space-y-1.5">
-                  <div className="text-[10px] font-semibold tracking-wider text-slate-500 uppercase">
-                    首发五人
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {team.roster.map((player) => (
-                      <span
-                        key={player.id}
-                        className="inline-flex items-center gap-1 rounded border border-white/10 bg-black/35 px-2 py-0.5 text-[11px] font-semibold text-slate-200"
-                      >
-                        <span>{player.handle}</span>
-                        <span className="font-mono text-[10px] text-[#00E5CC]">
-                          {player.rating}
-                        </span>
-                      </span>
-                    ))}
-                  </div>
-                </div>
-
-                {/* 4-Map Mastery Mini Bars */}
-                <div className="mt-4 space-y-1.5 border-t border-white/10 pt-3">
-                  <div className="flex items-center justify-between text-[10px] text-slate-400">
-                    <span>四图熟练度</span>
-                    <span className="font-mono text-amber-400 tabular-nums">
-                      AVG {avgMastery}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-x-3 gap-y-1.5">
-                    {MAP_IDS.map((mapId) => {
-                      const val = team.mapMastery[mapId];
-                      return (
-                        <div key={mapId} className="space-y-0.5">
-                          <div className="flex justify-between text-[10px]">
-                            <span className="text-slate-400">
-                              {MAPS_BY_ID[mapId].nameZh}
-                            </span>
-                            <span className="font-mono text-slate-200 tabular-nums">
-                              {val}
-                            </span>
-                          </div>
-                          <div className="h-1 w-full overflow-hidden rounded-full bg-white/10">
-                            <div
-                              className="h-full rounded-full bg-[#00E5CC]"
-                              style={{ width: `${val}%` }}
-                            />
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Card Actions */}
-                <div className="mt-4 flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onInspectTeam(team);
-                    }}
-                    className="flex flex-1 items-center justify-center gap-1 rounded border border-white/15 bg-white/5 py-1.5 text-xs font-semibold text-slate-200 transition hover:bg-white/10"
-                  >
-                    <Eye className="h-3.5 w-3.5" />
-                    <span>阵容详情</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      startNewCareer(team.id);
-                    }}
-                    className="flex flex-1 items-center justify-center gap-1 rounded bg-[#FF4655]/90 py-1.5 text-xs font-bold text-white transition hover:bg-[#FF4655]"
-                  >
-                    <Play className="h-3.5 w-3.5 fill-current" />
-                    <span>选队开档</span>
-                  </button>
-                </div>
-              </motion.div>
-            );
-          })}
-        </div>
+        )}
       </div>
     </div>
   );

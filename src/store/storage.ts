@@ -27,14 +27,14 @@ function hasLocalStorage(): boolean {
 }
 
 function toSlotMeta(snapshot: CareerSaveSnapshot): SaveSlotMeta {
-  const userTeam = snapshot.userTeamId ? snapshot.teams[snapshot.userTeamId] : undefined;
+  const userTeam = snapshot.userTeamId ? snapshot.teams?.[snapshot.userTeamId] : undefined;
   const championTeam = snapshot.championTeamId
-    ? snapshot.teams[snapshot.championTeamId]
+    ? snapshot.teams?.[snapshot.championTeamId]
     : undefined;
 
-  let summaryLabel = `第 ${snapshot.currentWeek} 轮常规赛`;
+  let summaryLabel = `第 ${snapshot.currentWeek} 周常规赛`;
   if (snapshot.phase === 'INTERNATIONAL_PLAYOFFS') {
-    summaryLabel = '8 强世界赛淘汰赛';
+    summaryLabel = '8 强双败世界赛';
   } else if (snapshot.phase === 'COMPLETED') {
     summaryLabel = championTeam
       ? `赛季完结 · 冠军 ${championTeam.shortName}`

@@ -184,6 +184,9 @@ export function TeamRosterModal({
                     >
                       {REGIONS_BY_ID[team.region].nameZh}
                     </span>
+                    <span className="rounded border border-white/15 bg-white/5 px-2 py-0.5 text-[11px] font-bold tracking-wider text-slate-300 uppercase">
+                      {team.group} 组
+                    </span>
                     {isUserTeam && (
                       <span className="rounded bg-[#FF4655] px-2 py-0.5 text-[11px] font-bold text-white">
                         当前执教战队

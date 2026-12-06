@@ -1,4 +1,4 @@
-import type { MapId, Player, Point2D, RegionId, Team } from './vct';
+import type { MapId, Player, Point2D, RegionId, SeasonGroup, Team } from './vct';
 
 export type CareerPhase =
   | 'LOBBY'
@@ -7,13 +7,22 @@ export type CareerPhase =
   | 'COMPLETED';
 
 export type BracketSlotId =
-  | 'QF1'
-  | 'QF2'
-  | 'QF3'
-  | 'QF4'
-  | 'SF1'
-  | 'SF2'
-  | 'F1';
+  | 'UB_QF1'
+  | 'UB_QF2'
+  | 'UB_QF3'
+  | 'UB_QF4'
+  | 'UB_SF1'
+  | 'UB_SF2'
+  | 'UB_F'
+  | 'LB_R1_1'
+  | 'LB_R1_2'
+  | 'LB_QF1'
+  | 'LB_QF2'
+  | 'LB_SF'
+  | 'LB_F'
+  | 'GF';
+
+export type BracketSide = 'UPPER' | 'LOWER' | 'FINAL';
 
 export interface MapScoreRecord {
   mapId: MapId;
@@ -27,8 +36,11 @@ export interface ScheduleMatch {
   id: string;
   stage: 'REGULAR_SEASON' | 'PLAYOFFS';
   region?: RegionId;
+  group?: SeasonGroup;
   round: number;
   bracketSlot?: BracketSlotId;
+  bracketSide?: BracketSide;
+  upperBracketAdvantage?: boolean;
   bestOf: 3 | 5;
   teamAId: string | null;
   teamBId: string | null;
@@ -38,6 +50,7 @@ export interface ScheduleMatch {
   teamAMapsWon: number;
   teamBMapsWon: number;
   winnerId: string | null;
+  loserId?: string | null;
   mapResults: MapScoreRecord[];
   completedAt?: string;
 }
@@ -45,6 +58,7 @@ export interface ScheduleMatch {
 export interface StandingRow {
   teamId: string;
   region: RegionId;
+  group: SeasonGroup;
   rank: number;
   played: number;
   wins: number;
@@ -56,6 +70,19 @@ export interface StandingRow {
   roundsLost: number;
   roundDiff: number;
   qualified: boolean;
+}
+
+export interface ChampionshipRecord {
+  seasonYear: number;
+  championTeamId: string;
+  championName: string;
+  championShortName: string;
+  runnerUpTeamId: string | null;
+  thirdPlaceTeamId: string | null;
+  mvpPlayerId: string | null;
+  userTeamId: string | null;
+  userPlacement: string;
+  recordedAt: string;
 }
 
 export interface FinanceEntry {
@@ -127,7 +154,7 @@ export interface SaveSlotMeta {
 }
 
 export interface CareerSaveSnapshot {
-  version: 1;
+  version: 1 | 2;
   slotId: string;
   seasonYear: number;
   phase: CareerPhase;
@@ -137,6 +164,7 @@ export interface CareerSaveSnapshot {
   regularSchedule: ScheduleMatch[];
   playoffsBracket: ScheduleMatch[];
   championTeamId: string | null;
+  championshipHistory?: ChampionshipRecord[];
   clubFinance: ClubFinanceState;
   scrimQuota: ScrimQuotaState;
   freeAgents: Player[];
