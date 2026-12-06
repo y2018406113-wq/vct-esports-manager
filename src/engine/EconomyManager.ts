@@ -4,6 +4,7 @@ import type {
   BuyStrategy,
   BuyTagLabel,
   BuyTier,
+  CoachBuyOrder,
   LivePlayerState,
   Player,
   PlayerBuyDetail,
@@ -186,12 +187,37 @@ export interface DetermineBuyStrategyParams {
   oppScore: number;
   lossStreak: number;
   wonPreviousRound: boolean;
+  overrideOrder?: CoachBuyOrder;
 }
 
 export function determineTeamBuyStrategy(
   params: DetermineBuyStrategyParams,
 ): BuyStrategy {
-  const { players, roundNumber, ownScore, oppScore, lossStreak, wonPreviousRound } = params;
+  const {
+    players,
+    roundNumber,
+    ownScore,
+    oppScore,
+    lossStreak,
+    wonPreviousRound,
+    overrideOrder = 'AUTO',
+  } = params;
+
+  if (overrideOrder && overrideOrder !== 'AUTO') {
+    if (roundNumber === 1 || roundNumber === 13) {
+      if (overrideOrder === 'ECO') return 'ECO';
+      if (overrideOrder === 'HALF_BUY') return 'HALF_BUY';
+      return 'PISTOL';
+    }
+    if (roundNumber >= 25) {
+      if (overrideOrder === 'ECO') return 'ECO';
+      if (overrideOrder === 'HALF_BUY') return 'HALF_BUY';
+      if (overrideOrder === 'FORCE_BUY') return 'FORCE_BUY';
+      return 'OVERTIME';
+    }
+    return overrideOrder;
+  }
+
   if (roundNumber === 1 || roundNumber === 13) {
     return 'PISTOL';
   }
@@ -290,7 +316,13 @@ function getBuyFloorForNextRound(
   roundNumber: number,
   strategy: BuyStrategy,
   lossStreak: number,
+  overrideOrder: CoachBuyOrder = 'AUTO',
 ): number {
+  if (overrideOrder === 'ECO') {
+    if (roundNumber === 1 || roundNumber === 13) return PISTOL_ROUND_CREDITS;
+    const guaranteedNext = getLossStreakBonus(lossStreak + 1);
+    return Math.max(2600, 3900 - guaranteedNext);
+  }
   if (roundNumber === 12 || roundNumber >= 24) return 0;
   if (strategy === 'ECO') {
     const guaranteedNext = getLossStreakBonus(lossStreak + 1);
@@ -326,6 +358,7 @@ export interface ExecuteBuyPhaseParams {
   lossStreak: number;
   wonPreviousRound: boolean;
   antiEcoBoost?: boolean;
+  overrideOrder?: CoachBuyOrder;
 }
 
 export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
@@ -342,6 +375,7 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
     lossStreak,
     wonPreviousRound,
     antiEcoBoost = false,
+    overrideOrder = 'AUTO',
   } = params;
 
   const isFreshResetRound =
@@ -389,10 +423,16 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
     oppScore,
     lossStreak,
     wonPreviousRound,
+    overrideOrder,
   });
   const buyTier = mapBuyStrategyToBuyTier(strategy);
   const buyLabel = mapBuyStrategyToBuyLabel(strategy);
-  const reserveFloor = getBuyFloorForNextRound(roundNumber, strategy, lossStreak);
+  const reserveFloor = getBuyFloorForNextRound(
+    roundNumber,
+    strategy,
+    lossStreak,
+    overrideOrder,
+  );
 
   let operatorBought = prepared.some((p) => p.weaponId === 'operator');
 
@@ -449,7 +489,15 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
 
     if (strategy === 'PISTOL') {
       const role = agent?.role ?? 'Flex';
-      if (role === 'Duelist' && (profile?.aim ?? 80) >= 88 && credits >= 800) {
+      const aggressivePistol =
+        overrideOrder === 'FULL_BUY' || overrideOrder === 'FORCE_BUY';
+      if (aggressivePistol && credits >= 800) {
+        if (role === 'Duelist') {
+          buyWeapon('sheriff', 800);
+        } else {
+          buyWeapon('ghost', 500);
+        }
+      } else if (role === 'Duelist' && (profile?.aim ?? 80) >= 88 && credits >= 800) {
         // Star duelist goes Ghost + utility or Sheriff
         if (p.agentId === 'chamber' || (profile?.aim ?? 80) >= 94) {
           buyWeapon('ghost', 500);
@@ -496,7 +544,7 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
     } else if (strategy === 'FORCE_BUY') {
       const currentTier = WEAPON_TIER_ORDER[weaponId] ?? 0;
       if (currentTier < 4) {
-        if (credits >= 2900 + LIGHT_ARMOR_COST && !antiEcoBoost) {
+        if (credits >= 2900 + LIGHT_ARMOR_COST && (!antiEcoBoost || overrideOrder === 'FORCE_BUY')) {
           let rifle = selectPrimaryRifleForPlayer({ ...p, credits }, profile, false);
           if (rifle === 'operator') rifle = 'vandal';
           buyWeapon(rifle, getWeaponCost(rifle));
@@ -534,14 +582,16 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
     } else {
       // ECO: stay above reserveFloor for next round Full Buy
       const currentTier = WEAPON_TIER_ORDER[weaponId] ?? 0;
-      if (currentTier < 1) {
+      if (overrideOrder !== 'ECO' && currentTier < 1) {
         if (canSpend(800)) {
           buyWeapon('sheriff', 800);
         } else if (canSpend(500)) {
           buyWeapon('ghost', 500);
         }
+      } else if (overrideOrder === 'ECO' && currentTier < 1 && canSpend(500) && startingCredits >= 4400) {
+        buyWeapon('ghost', 500);
       }
-      if (armor === 0 && canSpend(LIGHT_ARMOR_COST)) {
+      if (armor === 0 && overrideOrder !== 'ECO' && canSpend(LIGHT_ARMOR_COST)) {
         buyArmor(25, LIGHT_ARMOR_COST);
       }
     }

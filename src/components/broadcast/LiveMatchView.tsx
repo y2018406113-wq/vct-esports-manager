@@ -10,9 +10,7 @@ import {
   Radio,
   Route,
   SkipForward,
-  Sparkles,
   Swords,
-  Timer,
   Video,
   Volume2,
   VolumeX,
@@ -26,15 +24,24 @@ import {
 } from '../../engine';
 import { useCareerStore, useMatchStore } from '../../store';
 import type {
+  CoachBuyOrder,
   HeatmapKillPoint,
+  MapId,
   MapScoreRecord,
+  MatchMapDraftConfig,
+  MicroCommandType,
   Point2D,
   ScheduleMatch,
   SimSpeed,
+  TacticalPlaybook,
   Team,
+  TeamSide,
+  TeamTacticCommand,
   TimeoutBuffType,
 } from '../../types';
+import { PreMatchBPStage, type PreMatchBPResult } from '../bp';
 import { TacticalMap } from '../canvas/TacticalMap';
+import { CoachConsole, TacticalTimeoutModal } from '../coach';
 import { TeamBadge } from '../lobby/TeamBadge';
 import { BroadcastHeader } from './BroadcastHeader';
 import { BuyPhasePanel } from './BuyPhasePanel';
@@ -59,12 +66,18 @@ export interface LiveMatchViewProps {
   onExitToCareer?: () => void;
 }
 
-const TIMEOUT_BUFFS: Array<{ id: TimeoutBuffType; label: string; desc: string }> = [
-  { id: 'UTILITY_SYNC', label: '道具同步提速', desc: '爆弹闪光提前 0.25s 协同' },
-  { id: 'CLUTCH_COMPOSURE', label: '残局稳态呼吸', desc: '全员对枪命中与爆头率 +8%' },
-  { id: 'PISTOL_EXECUTE_BOOST', label: '强攻突破协议', desc: '提速突破与信息响应强化' },
-  { id: 'ANTI_ECO_PROTOCOL', label: '反 ECO 纪律架枪', desc: '防前压控图稳妥转点' },
-];
+interface ActiveMatchConfig {
+  matchId: string;
+  teamA: Team;
+  teamB: Team;
+  bestOf: 3 | 5;
+  isCareerMatch: boolean;
+  userSide: TeamSide;
+  upperBracketAdvantageTeamA: boolean;
+  bpCompleted: boolean;
+  mapOrder?: MapId[];
+  mapDrafts?: MatchMapDraftConfig[];
+}
 
 const SIM_SPEEDS: SimSpeed[] = [0.5, 1, 2, 4];
 
@@ -75,7 +88,17 @@ export function LiveMatchView({
 }: LiveMatchViewProps) {
   const careerTeams = useCareerStore((s) => s.teams);
   const userTeamId = useCareerStore((s) => s.userTeamId);
+  const customPlaybooks = useCareerStore((s) => s.customPlaybooks);
+  const savePlaybook = useCareerStore((s) => s.savePlaybook);
+  const deletePlaybook = useCareerStore((s) => s.deletePlaybook);
+  const hydrateStandalonePlaybooks = useCareerStore(
+    (s) => s.hydrateStandalonePlaybooks,
+  );
   const allTeams = Object.keys(careerTeams).length > 0 ? careerTeams : TEAMS_BY_ID;
+
+  useEffect(() => {
+    hydrateStandalonePlaybooks();
+  }, [hydrateStandalonePlaybooks]);
 
   const initMatchSession = useMatchStore((s) => s.initMatchSession);
   const applyTickSnapshot = useMatchStore((s) => s.applyTickSnapshot);
@@ -96,28 +119,30 @@ export function LiveMatchView({
   const [exhibitionTeamBId, setExhibitionTeamBId] = useState<string>(defaultTeamB);
   const [exhibitionBestOf, setExhibitionBestOf] = useState<3 | 5>(3);
 
-  const [activeMatchConfig, setActiveMatchConfig] = useState<{
-    matchId: string;
-    teamA: Team;
-    teamB: Team;
-    bestOf: 3 | 5;
-    isCareerMatch: boolean;
-  } | null>(() => {
-    if (scheduleMatch && scheduleMatch.teamAId && scheduleMatch.teamBId) {
-      const tA = allTeams[scheduleMatch.teamAId];
-      const tB = allTeams[scheduleMatch.teamBId];
-      if (tA && tB) {
-        return {
-          matchId: scheduleMatch.id,
-          teamA: tA,
-          teamB: tB,
-          bestOf: scheduleMatch.bestOf,
-          isCareerMatch: true,
-        };
+  const [activeMatchConfig, setActiveMatchConfig] =
+    useState<ActiveMatchConfig | null>(() => {
+      if (scheduleMatch && scheduleMatch.teamAId && scheduleMatch.teamBId) {
+        const tA = allTeams[scheduleMatch.teamAId];
+        const tB = allTeams[scheduleMatch.teamBId];
+        if (tA && tB) {
+          const userSide: TeamSide =
+            userTeamId && scheduleMatch.teamBId === userTeamId ? 'B' : 'A';
+          return {
+            matchId: scheduleMatch.id,
+            teamA: tA,
+            teamB: tB,
+            bestOf: scheduleMatch.bestOf,
+            isCareerMatch: true,
+            userSide,
+            upperBracketAdvantageTeamA: Boolean(
+              scheduleMatch.upperBracketAdvantage,
+            ),
+            bpCompleted: false,
+          };
+        }
       }
-    }
-    return null;
-  });
+      return null;
+    });
 
   // Sync if user selects a different scheduleMatch from SeasonHub
   useEffect(() => {
@@ -125,16 +150,23 @@ export function LiveMatchView({
       const tA = allTeams[scheduleMatch.teamAId];
       const tB = allTeams[scheduleMatch.teamBId];
       if (tA && tB) {
+        const userSide: TeamSide =
+          userTeamId && scheduleMatch.teamBId === userTeamId ? 'B' : 'A';
         setActiveMatchConfig({
           matchId: scheduleMatch.id,
           teamA: tA,
           teamB: tB,
           bestOf: scheduleMatch.bestOf,
           isCareerMatch: true,
+          userSide,
+          upperBracketAdvantageTeamA: Boolean(
+            scheduleMatch.upperBracketAdvantage,
+          ),
+          bpCompleted: false,
         });
       }
     }
-  }, [scheduleMatch, allTeams]);
+  }, [scheduleMatch, allTeams, userTeamId]);
 
   const simRef = useRef<MatchSimulator | null>(null);
   const [snapshot, setSnapshot] = useState<SimulationSnapshot | null>(null);
@@ -146,29 +178,38 @@ export function LiveMatchView({
   const [muted, setMuted] = useState<boolean>(sharedAudioEngine.isMuted());
   const [volume, setVolume] = useState<number>(sharedAudioEngine.getVolume());
   const [commentaryExpanded, setCommentaryExpanded] = useState(false);
-  const [showTimeoutMenu, setShowTimeoutMenu] = useState(false);
-  const [tacticalMarkers, setTacticalMarkers] = useState<
-    Array<{
-      id: string;
-      targetPlayerId: string | 'TEAM';
-      position: Point2D;
-      label: string;
-      createdAtMs: number;
-    }>
-  >([]);
+  const [pingModeEnabled, setPingModeEnabled] = useState(true);
+  const [selectedCoachPlayerId, setSelectedCoachPlayerId] = useState<
+    string | null
+  >(null);
+  const [tacticalNotice, setTacticalNotice] = useState<string | null>(null);
+  const tacticalNoticeTimerRef = useRef<number | null>(null);
+
+  const showBoardNotice = useCallback((msg: string) => {
+    setTacticalNotice(msg);
+    if (tacticalNoticeTimerRef.current !== null) {
+      window.clearTimeout(tacticalNoticeTimerRef.current);
+    }
+    tacticalNoticeTimerRef.current = window.setTimeout(() => {
+      setTacticalNotice(null);
+    }, 3200);
+  }, []);
 
   const handleUnlockAudio = useCallback(() => {
     sharedAudioEngine.unlock();
   }, []);
 
-  // Initialize MatchSimulator whenever activeMatchConfig changes
+  // Initialize MatchSimulator whenever activeMatchConfig completes BP
   const startSimulator = useCallback(
-    (cfg: NonNullable<typeof activeMatchConfig>) => {
+    (cfg: ActiveMatchConfig) => {
       const sim = new MatchSimulator({
         matchId: cfg.matchId,
         teamA: cfg.teamA,
         teamB: cfg.teamB,
         bestOf: cfg.bestOf,
+        mapOrder: cfg.mapOrder,
+        mapDrafts: cfg.mapDrafts,
+        controlledSide: cfg.userSide,
         buyPhaseDurationSec: BUY_PHASE_DURATION_SEC,
         roundEndDurationSec: 2.8,
       });
@@ -177,12 +218,13 @@ export function LiveMatchView({
       setSnapshot(snap);
       setPaused(false);
       setSimSpeed(1);
-      setTacticalMarkers([]);
+      setSelectedCoachPlayerId(null);
 
       initMatchSession({
         matchId: cfg.matchId,
         teamAId: cfg.teamA.id,
         teamBId: cfg.teamB.id,
+        controlledSide: cfg.userSide,
         bestOf: cfg.bestOf,
         mapOrder: snap.bo3.mapOrder,
         initialPlayers: snap.players,
@@ -196,13 +238,14 @@ export function LiveMatchView({
         droppedWeapons: snap.droppedWeapons,
         commentaryFeed: snap.commentaryFeed,
         povPlayerId: snap.povPlayerId,
+        timeout: snap.timeout,
       });
     },
     [applyTickSnapshot, initMatchSession],
   );
 
   useEffect(() => {
-    if (!activeMatchConfig) {
+    if (!activeMatchConfig || !activeMatchConfig.bpCompleted) {
       simRef.current = null;
       setSnapshot(null);
       return;
@@ -212,7 +255,7 @@ export function LiveMatchView({
 
   // 60fps Fixed-Timestep Simulation + Audio Cue Dispatch Loop
   useEffect(() => {
-    if (!activeMatchConfig) return;
+    if (!activeMatchConfig || !activeMatchConfig.bpCompleted) return;
 
     let rafId = 0;
     let lastPerf = performance.now();
@@ -292,6 +335,7 @@ export function LiveMatchView({
             droppedWeapons: snap.droppedWeapons,
             commentaryFeed: snap.commentaryFeed,
             povPlayerId: snap.povPlayerId,
+            timeout: snap.timeout,
           });
         }
       }
@@ -390,28 +434,107 @@ export function LiveMatchView({
     setSnapshot(sim.getSnapshot());
   };
 
+  const syncImmediate = useCallback(() => {
+    const sim = simRef.current;
+    if (!sim) return;
+    const snap = sim.getSnapshot();
+    setSnapshot(snap);
+    setPaused(snap.paused);
+    applyTickSnapshot({
+      phase: snap.phase,
+      bo3: snap.bo3,
+      round: snap.round,
+      players: snap.playersById,
+      activeUtilities: snap.activeUtilities,
+      droppedWeapons: snap.droppedWeapons,
+      commentaryFeed: snap.commentaryFeed,
+      povPlayerId: snap.povPlayerId,
+      timeout: snap.timeout,
+    });
+  }, [applyTickSnapshot]);
+
+  const handleRequestTacticalTimeout = () => {
+    handleUnlockAudio();
+    const sim = simRef.current;
+    if (!sim || !snapshot) return;
+    const ok = sim.requestTacticalTimeout(snapshot.controlledSide);
+    if (ok) {
+      syncImmediate();
+    }
+  };
+
   const handleApplyTimeoutBuff = (buff: TimeoutBuffType) => {
     handleUnlockAudio();
     const sim = simRef.current;
+    if (!sim || !snapshot) return;
+    const targetSide =
+      snapshot.timeout.activeTimeoutTeam ?? snapshot.controlledSide;
+    sim.applyTimeoutBuff(targetSide, buff);
+    syncImmediate();
+  };
+
+  const handleSetCoachBuyOrder = (order: CoachBuyOrder) => {
+    handleUnlockAudio();
+    const sim = simRef.current;
+    if (!sim || !snapshot) return;
+    sim.setCoachBuyOrder(snapshot.controlledSide, order);
+    syncImmediate();
+  };
+
+  const handleSetTeamTactic = (tactic: TeamTacticCommand) => {
+    handleUnlockAudio();
+    const sim = simRef.current;
+    if (!sim || !snapshot) return;
+    sim.setTeamTactic(snapshot.controlledSide, tactic);
+    showBoardNotice(`🎙️ 全队战术已切换为：${tactic}`);
+    syncImmediate();
+  };
+
+  const handleSetPlayerMicro = (
+    playerId: string,
+    command: MicroCommandType,
+  ) => {
+    handleUnlockAudio();
+    const sim = simRef.current;
     if (!sim) return;
-    const side =
-      userTeamId === activeMatchConfig?.teamB.id ? 'B' : 'A';
-    sim.applyTimeoutBuff(side, buff);
-    setShowTimeoutMenu(false);
-    setSnapshot(sim.getSnapshot());
+    sim.setPlayerMicroCommand(playerId, command);
+    syncImmediate();
+  };
+
+  const handleInvokePlaybook = (pb: TacticalPlaybook) => {
+    handleUnlockAudio();
+    const sim = simRef.current;
+    if (!sim || !snapshot) return;
+    sim.applyPlaybook(snapshot.controlledSide, pb);
+    showBoardNotice(`📋 已调用绝活战术：【${pb.name}】`);
+    syncImmediate();
   };
 
   const handleMapClick = (point: Point2D) => {
     handleUnlockAudio();
-    const marker = {
-      id: `live-mk-${Date.now()}`,
-      targetPlayerId: 'TEAM' as const,
+    const sim = simRef.current;
+    if (!sim || !snapshot) return;
+    if (!pingModeEnabled) return;
+    const controlledPlayers = snapshot.players.filter(
+      (p) => p.teamSide === snapshot.controlledSide && p.alive,
+    );
+    const targetPlayer = selectedCoachPlayerId
+      ? controlledPlayers.find((p) => p.playerId === selectedCoachPlayerId)
+      : undefined;
+    const targetId = targetPlayer ? targetPlayer.playerId : ('TEAM' as const);
+    const label = targetPlayer
+      ? `${targetPlayer.handle} 战术点`
+      : '全队集结标点';
+    sim.addTacticalMarker({
+      id: `live-mk-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      teamSide: snapshot.controlledSide,
+      targetPlayerId: targetId,
       position: point,
-      label: '战术打标',
+      label,
       createdAtMs: Date.now(),
-    };
-    setTacticalMarkers((prev) => [...prev.slice(-5), marker]);
-    simRef.current?.addTacticalMarker(marker);
+    });
+    showBoardNotice(`📍 ${label} 已标定 (${point.x}, ${point.y})`);
+    syncImmediate();
   };
 
   const handleLaunchExhibition = () => {
@@ -427,7 +550,25 @@ export function LiveMatchView({
       teamB: tB,
       bestOf: exhibitionBestOf,
       isCareerMatch: false,
+      userSide: 'A',
+      upperBracketAdvantageTeamA: false,
+      bpCompleted: false,
     });
+  };
+
+  const handleCompleteBP = (bpRes: PreMatchBPResult) => {
+    handleUnlockAudio();
+    setActiveMatchConfig((prev) =>
+      prev
+        ? {
+            ...prev,
+            bpCompleted: true,
+            mapOrder: bpRes.mapOrder,
+            mapDrafts: bpRes.mapDrafts,
+            userSide: bpRes.controlledSide,
+          }
+        : prev,
+    );
   };
 
   const handleConfirmMatchEnd = () => {
@@ -449,6 +590,32 @@ export function LiveMatchView({
     () => Object.values(allTeams).sort((a, b) => a.name.localeCompare(b.name)),
     [allTeams],
   );
+
+  // ===========================================================================
+  // Pre-Match BO3 / BO5 BP & Agent Draft Stage
+  // ===========================================================================
+  if (activeMatchConfig && !activeMatchConfig.bpCompleted) {
+    return (
+      <PreMatchBPStage
+        matchId={activeMatchConfig.matchId}
+        teamA={activeMatchConfig.teamA}
+        teamB={activeMatchConfig.teamB}
+        bestOf={activeMatchConfig.bestOf}
+        userSide={activeMatchConfig.userSide}
+        upperBracketAdvantageTeamA={
+          activeMatchConfig.upperBracketAdvantageTeamA
+        }
+        onComplete={handleCompleteBP}
+        onCancel={() => {
+          if (activeMatchConfig.isCareerMatch && onExitToCareer) {
+            onExitToCareer();
+          } else {
+            setActiveMatchConfig(null);
+          }
+        }}
+      />
+    );
+  }
 
   // ===========================================================================
   // Standalone Exhibition Match Picker (when opened directly without scheduleMatch)
@@ -585,7 +752,7 @@ export function LiveMatchView({
                 className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#FF4655] to-[#00E5CC] px-6 py-3 text-sm font-black text-white shadow-lg transition hover:brightness-110"
               >
                 <Radio className="h-4 w-4" />
-                <span>立即开赛进入直播间</span>
+                <span>进入赛前 BP 舞台 · 开赛</span>
               </button>
             </div>
           </div>
@@ -599,6 +766,22 @@ export function LiveMatchView({
   // ===========================================================================
   const teamAPlayers = snapshot.players.filter((p) => p.teamSide === 'A');
   const teamBPlayers = snapshot.players.filter((p) => p.teamSide === 'B');
+  const controlledSide = snapshot.controlledSide;
+  const controlledTeam =
+    controlledSide === 'A' ? snapshot.teamA : snapshot.teamB;
+  const controlledPlayers =
+    controlledSide === 'A' ? teamAPlayers : teamBPlayers;
+  const timeoutsLeft =
+    controlledSide === 'A'
+      ? snapshot.timeout.teamATimeoutsLeft
+      : snapshot.timeout.teamBTimeoutsLeft;
+  const selectedCoachPlayer = controlledPlayers.find(
+    (p) => p.playerId === selectedCoachPlayerId && p.alive,
+  );
+  const pingTargetLabel = selectedCoachPlayer
+    ? selectedCoachPlayer.handle
+    : '全队';
+
   const povPlayer =
     (snapshot.povPlayerId && snapshot.playersById[snapshot.povPlayerId]) ||
     snapshot.players[0] ||
@@ -615,6 +798,16 @@ export function LiveMatchView({
       {/* 1vN Clutch Screen Edge Glow & Banner */}
       <ClutchOverlay clutchState={snapshot.round.clutchState} />
 
+      {/* Tactical Board Toast Notification */}
+      {tacticalNotice && (
+        <div
+          data-testid="tactical-board-toast"
+          className="pointer-events-none fixed top-16 right-6 z-40 rounded-xl border border-[#00E5CC]/60 bg-[#0B1722]/95 px-4 py-2 text-xs font-black text-[#00E5CC] shadow-[0_0_24px_rgba(0,229,204,0.3)] backdrop-blur-md"
+        >
+          {tacticalNotice}
+        </div>
+      )}
+
       <div className="mx-auto max-w-[1440px] space-y-3">
         {/* Top Official VCT Broadcast Header */}
         <BroadcastHeader
@@ -625,6 +818,7 @@ export function LiveMatchView({
           round={snapshot.round}
           teamARounds={snapshot.teamARounds}
           teamBRounds={snapshot.teamBRounds}
+          timeout={snapshot.timeout}
         />
 
         {/* Buy Phase Detailed Purchase Manifest Panel */}
@@ -637,6 +831,9 @@ export function LiveMatchView({
             teamBPlayers={teamBPlayers}
             paused={paused}
             povPlayerId={snapshot.povPlayerId}
+            controlledSide={controlledSide}
+            coachBuyOrder={snapshot.coachBuyOrder}
+            onSetCoachBuyOrder={handleSetCoachBuyOrder}
             onSelectPov={handleSelectPov}
             onSkipBuyPhase={handleSkipBuyPhase}
           />
@@ -653,6 +850,9 @@ export function LiveMatchView({
               attackingSide={snapshot.round.attackingSide}
               povPlayerId={snapshot.povPlayerId}
               manualPovOverride={snapshot.manualPovOverride}
+              isControlledSide={controlledSide === 'A'}
+              selectedCoachPlayerId={selectedCoachPlayerId}
+              onSelectCoachPlayer={setSelectedCoachPlayerId}
               onSelectPov={handleSelectPov}
               onUnlockPov={handleResetAutoDirector}
             />
@@ -666,7 +866,7 @@ export function LiveMatchView({
                 players={snapshot.players}
                 activeUtilities={snapshot.activeUtilities}
                 droppedWeapons={snapshot.droppedWeapons}
-                tacticalMarkers={tacticalMarkers}
+                tacticalMarkers={snapshot.tacticalMarkers}
                 tracers={snapshot.tracers}
                 damagePopups={snapshot.damagePopups}
                 povPlayerId={snapshot.povPlayerId}
@@ -689,6 +889,8 @@ export function LiveMatchView({
                 killFeed={snapshot.killFeed}
                 simSpeed={simSpeed}
                 paused={paused}
+                pingModeEnabled={pingModeEnabled}
+                pingTargetLabel={pingTargetLabel}
                 onMapClick={handleMapClick}
                 onPlayerClick={handleSelectPov}
               />
@@ -728,11 +930,51 @@ export function LiveMatchView({
               attackingSide={snapshot.round.attackingSide}
               povPlayerId={snapshot.povPlayerId}
               manualPovOverride={snapshot.manualPovOverride}
+              isControlledSide={controlledSide === 'B'}
+              selectedCoachPlayerId={selectedCoachPlayerId}
+              onSelectCoachPlayer={setSelectedCoachPlayerId}
               onSelectPov={handleSelectPov}
               onUnlockPov={handleResetAutoDirector}
             />
           </div>
         </div>
+
+        {/* Live Coach Console (Zero Map Occlusion, Controls Only User's Team) */}
+        <CoachConsole
+          controlledTeam={controlledTeam}
+          controlledSide={controlledSide}
+          attackingSide={snapshot.round.attackingSide}
+          phase={snapshot.phase}
+          roundNumber={snapshot.round.roundNumber}
+          map={snapshot.map}
+          players={controlledPlayers}
+          coachBuyOrder={snapshot.coachBuyOrder}
+          nextRoundBuyOrder={snapshot.nextRoundBuyOrder}
+          teamTactic={snapshot.teamTactic}
+          timeoutsLeft={timeoutsLeft}
+          selectedTargetPlayerId={
+            selectedCoachPlayer ? selectedCoachPlayer.playerId : null
+          }
+          pingModeEnabled={pingModeEnabled}
+          tacticalMarkers={snapshot.tacticalMarkers}
+          customPlaybooks={customPlaybooks}
+          onSetBuyOrder={handleSetCoachBuyOrder}
+          onSetTeamTactic={handleSetTeamTactic}
+          onSelectTargetPlayer={setSelectedCoachPlayerId}
+          onSetPlayerMicro={handleSetPlayerMicro}
+          onTogglePingMode={() => setPingModeEnabled((v) => !v)}
+          onClearMarkers={() => {
+            simRef.current?.clearTacticalMarkers(controlledSide);
+            syncImmediate();
+          }}
+          onRequestTimeout={handleRequestTacticalTimeout}
+          onSavePlaybook={(pb) => {
+            const saved = savePlaybook(pb);
+            showBoardNotice(`📋 已保存绝活战术：【${saved.name}】`);
+          }}
+          onInvokePlaybook={handleInvokePlaybook}
+          onDeletePlaybook={deletePlaybook}
+        />
 
         {/* Bottom VCT Live Commentary Ticker & Broadcast Director Controls */}
         <div className="rounded-xl border border-white/15 bg-[#0F151F] p-3 shadow-xl">
@@ -887,37 +1129,6 @@ export function LiveMatchView({
                 <Video className="h-3.5 w-3.5" />
                 <span>镜头导演 {cameraDirectorEnabled ? 'ON' : 'OFF'}</span>
               </button>
-
-              {/* Tactical Timeout Buff Selector */}
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => setShowTimeoutMenu((v) => !v)}
-                  className="flex items-center gap-1.5 rounded-lg border border-purple-400/40 bg-purple-500/15 px-3 py-1.5 text-xs font-bold text-purple-200 hover:bg-purple-500/25"
-                >
-                  <Timer className="h-3.5 w-3.5" />
-                  <span>战术暂停增益</span>
-                </button>
-                {showTimeoutMenu && (
-                  <div className="absolute bottom-full left-0 z-40 mb-2 w-64 space-y-1.5 rounded-xl border border-white/15 bg-[#0D131D] p-2.5 shadow-2xl">
-                    <div className="flex items-center gap-1.5 px-1 text-[10px] font-bold text-purple-300 uppercase">
-                      <Sparkles className="h-3 w-3" />
-                      <span>选择即刻生效的教练暂停指令</span>
-                    </div>
-                    {TIMEOUT_BUFFS.map((b) => (
-                      <button
-                        key={b.id}
-                        type="button"
-                        onClick={() => handleApplyTimeoutBuff(b.id)}
-                        className="w-full rounded-lg border border-white/10 bg-black/35 px-2.5 py-2 text-left hover:border-purple-400/50 hover:bg-purple-500/10"
-                      >
-                        <div className="text-xs font-bold text-white">{b.label}</div>
-                        <div className="text-[10px] text-slate-400">{b.desc}</div>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
             </div>
 
             {/* Right: Audio & Fast-Forward Controls */}
@@ -982,6 +1193,26 @@ export function LiveMatchView({
           </div>
         </div>
       </div>
+
+      {/* Tactical Timeout 4-Choose-1 Broadcast Modal */}
+      {snapshot.phase === 'TACTICAL_TIMEOUT' &&
+        snapshot.timeout.activeTimeoutTeam && (
+          <TacticalTimeoutModal
+            team={
+              snapshot.timeout.activeTimeoutTeam === 'A'
+                ? snapshot.teamA
+                : snapshot.teamB
+            }
+            side={snapshot.timeout.activeTimeoutTeam}
+            timeoutsLeft={
+              snapshot.timeout.activeTimeoutTeam === 'A'
+                ? snapshot.timeout.teamATimeoutsLeft
+                : snapshot.timeout.teamBTimeoutsLeft
+            }
+            roundNumber={snapshot.round.roundNumber}
+            onSelectBuff={handleApplyTimeoutBuff}
+          />
+        )}
 
       {/* Post-Match MVP & Scoreboard Modal */}
       {snapshot.phase === 'MATCH_END' && (

@@ -90,6 +90,8 @@ export interface TacticalMapProps {
   killFeed?: KillFeedEvent[];
   simSpeed?: SimSpeed;
   paused?: boolean;
+  pingModeEnabled?: boolean;
+  pingTargetLabel?: string;
   onMapClick?: (point: Point2D) => void;
   onPlayerClick?: (playerId: string) => void;
   className?: string;
@@ -727,6 +729,8 @@ export function TacticalMap({
   killFeed = [],
   simSpeed = 1,
   paused = false,
+  pingModeEnabled = false,
+  pingTargetLabel,
   onMapClick,
   onPlayerClick,
   className = '',
@@ -768,6 +772,7 @@ export function TacticalMap({
     killFeed,
     simSpeed,
     paused,
+    pingModeEnabled,
     onMapClick,
     onPlayerClick,
   });
@@ -804,6 +809,7 @@ export function TacticalMap({
     killFeed,
     simSpeed,
     paused,
+    pingModeEnabled,
     onMapClick,
     onPlayerClick,
   };
@@ -1714,18 +1720,60 @@ export function TacticalMap({
         }
 
         for (const marker of state.tacticalMarkers) {
-          const age = nowMs - marker.createdAtMs;
-          if (age > 6000) continue;
           const pulseR = 14 + Math.sin(elapsedSec * 6) * 4;
+          const markerColor =
+            marker.targetPlayerId === 'TEAM' ? 0x00e5cc : 0xfacc15;
+
+          // Draw dashed guide lines from targeted player(s) to marker
+          if (marker.targetPlayerId === 'TEAM') {
+            const side = marker.teamSide ?? 'A';
+            const aliveTeam = state.players.filter(
+              (pl) => pl.alive && pl.teamSide === side,
+            );
+            if (aliveTeam.length > 0) {
+              const avgX =
+                aliveTeam.reduce((s, pl) => s + pl.position.x, 0) / aliveTeam.length;
+              const avgY =
+                aliveTeam.reduce((s, pl) => s + pl.position.y, 0) / aliveTeam.length;
+              drawDashedLine(
+                markersLayer,
+                { x: avgX, y: avgY },
+                marker.position,
+                9,
+                6,
+                elapsedSec * 24,
+              );
+              markersLayer.stroke({ width: 2.2, color: markerColor, alpha: 0.72 });
+            }
+          } else {
+            const targetP = state.players.find(
+              (pl) => pl.alive && pl.playerId === marker.targetPlayerId,
+            );
+            if (targetP) {
+              drawDashedLine(
+                markersLayer,
+                targetP.position,
+                marker.position,
+                8,
+                5,
+                elapsedSec * 26,
+              );
+              markersLayer.stroke({ width: 2.4, color: markerColor, alpha: 0.85 });
+            }
+          }
+
+          markersLayer
+            .circle(marker.position.x, marker.position.y, pulseR + 5)
+            .stroke({ width: 1.4, color: markerColor, alpha: 0.35 });
           markersLayer
             .circle(marker.position.x, marker.position.y, pulseR)
-            .stroke({ width: 2, color: 0x00e5cc, alpha: 0.85 });
+            .stroke({ width: 2.2, color: markerColor, alpha: 0.9 });
           markersLayer
             .moveTo(marker.position.x - 8, marker.position.y)
             .lineTo(marker.position.x + 8, marker.position.y)
             .moveTo(marker.position.x, marker.position.y - 8)
             .lineTo(marker.position.x, marker.position.y + 8)
-            .stroke({ width: 1.8, color: 0xfacc15, alpha: 0.95 });
+            .stroke({ width: 2, color: 0xfacc15, alpha: 0.95 });
         }
 
         // 7. Floating Headshot / Damage Popups
@@ -1809,7 +1857,7 @@ export function TacticalMap({
       createdAtMs: Date.now(),
     });
 
-    if (latestPropsRef.current.onPlayerClick) {
+    if (!latestPropsRef.current.pingModeEnabled && latestPropsRef.current.onPlayerClick) {
       let closestId: string | null = null;
       let closestDist = 20;
       for (const p of latestPropsRef.current.players) {
@@ -1860,6 +1908,14 @@ export function TacticalMap({
             className="animate-pulse rounded border border-cyan-400/60 bg-cyan-400/20 px-1.5 py-0.5 font-mono text-[9px] font-black text-cyan-200 uppercase"
           >
             BUY BARRIERS
+          </span>
+        )}
+        {pingModeEnabled && (
+          <span
+            data-testid="ping-mode-hud-badge"
+            className="rounded border border-amber-400/70 bg-amber-400/20 px-1.5 py-0.5 font-mono text-[9px] font-black text-amber-200"
+          >
+            打标指挥: {pingTargetLabel ?? '全队'}
           </span>
         )}
       </div>

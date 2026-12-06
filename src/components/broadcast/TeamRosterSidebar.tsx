@@ -1,6 +1,15 @@
-import { Bomb, Crosshair, Eye, Shield, Sparkles, VolumeX, Zap } from 'lucide-react';
+import { Bomb, Crosshair, Eye, Shield, Sliders, Sparkles, VolumeX, Zap } from 'lucide-react';
 import { AGENTS_BY_ID, WEAPONS_BY_ID } from '../../data';
-import type { LivePlayerState, Team, TeamSide } from '../../types';
+import type { LivePlayerState, MicroCommandType, Team, TeamSide } from '../../types';
+
+const MICRO_BADGE_MAP: Record<MicroCommandType, { label: string; cls: string }> = {
+  AUTO: { label: '', cls: '' },
+  LURK: { label: '单摸 LURK', cls: 'bg-amber-400/20 text-amber-200 border border-amber-400/40' },
+  AGGRESSIVE_PEEK: { label: '前压 PEEK', cls: 'bg-[#FF4655]/25 text-[#FF8A94] border border-[#FF4655]/50' },
+  HOLD_ANGLE: { label: '架枪 HOLD', cls: 'bg-sky-500/20 text-sky-200 border border-sky-400/45' },
+  REFRAG: { label: '补枪 REFRAG', cls: 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/45' },
+  FALL_BACK: { label: '撤退 BACK', cls: 'bg-slate-500/20 text-slate-300 border border-slate-400/40' },
+};
 
 interface TeamRosterSidebarProps {
   team: Team;
@@ -9,6 +18,9 @@ interface TeamRosterSidebarProps {
   attackingSide: TeamSide;
   povPlayerId: string | null;
   manualPovOverride?: boolean;
+  isControlledSide?: boolean;
+  selectedCoachPlayerId?: string | null;
+  onSelectCoachPlayer?: (playerId: string | null) => void;
   onSelectPov: (playerId: string) => void;
   onUnlockPov?: () => void;
 }
@@ -20,6 +32,9 @@ export function TeamRosterSidebar({
   attackingSide,
   povPlayerId,
   manualPovOverride = false,
+  isControlledSide = false,
+  selectedCoachPlayerId = null,
+  onSelectCoachPlayer,
   onSelectPov,
   onUnlockPov,
 }: TeamRosterSidebarProps) {
@@ -58,6 +73,8 @@ export function TeamRosterSidebar({
           const agent = AGENTS_BY_ID[p.agentId];
           const weapon = WEAPONS_BY_ID[p.weaponId];
           const isPov = povPlayerId === p.playerId;
+          const isCoachSelected = isControlledSide && selectedCoachPlayerId === p.playerId;
+          const microMeta = MICRO_BADGE_MAP[p.microCommand];
           const ultReady = p.ultPoints >= p.maxUltPoints;
           const isBlinded = (p.blindTimer ?? 0) > 0;
           const isSilenced = (p.silencedTimer ?? 0) > 0;
@@ -71,7 +88,13 @@ export function TeamRosterSidebar({
               data-weapon-id={p.weaponId}
               data-armor={Math.round(p.armor)}
               data-credits={p.credits}
-              onClick={() => onSelectPov(p.playerId)}
+              data-micro={p.microCommand}
+              onClick={() => {
+                onSelectPov(p.playerId);
+                if (isControlledSide && onSelectCoachPlayer && p.alive) {
+                  onSelectCoachPlayer(p.playerId);
+                }
+              }}
               className={`w-full rounded-xl border p-2.5 text-left transition ${
                 !p.alive
                   ? 'border-white/5 bg-[#0C1017]/70 opacity-50 hover:opacity-80'
@@ -210,10 +233,44 @@ export function TeamRosterSidebar({
                 </div>
               </div>
 
-              {/* Status Badges (Blind / Silenced / Revealed / Saving) */}
-              {(isBlinded || isSilenced || isRevealed || p.aiState === 'SAVE') &&
+              {/* Status Badges (Blind / Silenced / Revealed / Saving / Coach Micro) */}
+              {(isBlinded ||
+                isSilenced ||
+                isRevealed ||
+                p.aiState === 'SAVE' ||
+                p.microCommand !== 'AUTO' ||
+                isCoachSelected) &&
                 p.alive && (
                   <div className="mt-1.5 flex flex-wrap gap-1">
+                    {isCoachSelected && (
+                      <span
+                        role="button"
+                        tabIndex={0}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onSelectCoachPlayer?.(null);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.stopPropagation();
+                            e.preventDefault();
+                            onSelectCoachPlayer?.(null);
+                          }
+                        }}
+                        className="inline-flex items-center gap-0.5 rounded border border-amber-400/60 bg-amber-400/20 px-1.5 py-0.5 font-mono text-[9px] font-black text-amber-200 hover:bg-amber-400/35"
+                      >
+                        <Sliders className="h-2.5 w-2.5" />
+                        指挥锁定 · 点此取消
+                      </span>
+                    )}
+                    {p.microCommand !== 'AUTO' && (
+                      <span
+                        data-testid={`roster-micro-badge-${p.playerId}`}
+                        className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-black ${microMeta.cls}`}
+                      >
+                        {microMeta.label}
+                      </span>
+                    )}
                     {isSilenced && (
                       <span className="inline-flex items-center gap-0.5 rounded bg-purple-500/25 px-1.5 py-0.5 font-mono text-[9px] font-bold text-purple-200">
                         <VolumeX className="h-2.5 w-2.5" />

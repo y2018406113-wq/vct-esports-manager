@@ -6,7 +6,9 @@ import type {
   LiveRoundState,
   TacticalMapData,
   TacticalPhase,
+  TacticalTimeoutState,
   Team,
+  TimeoutBuffType,
 } from '../../types';
 import { TeamBadge } from '../lobby/TeamBadge';
 
@@ -18,7 +20,15 @@ interface BroadcastHeaderProps {
   round: LiveRoundState;
   teamARounds: number;
   teamBRounds: number;
+  timeout?: TacticalTimeoutState;
 }
+
+const TIMEOUT_BUFF_LABELS: Record<TimeoutBuffType, string> = {
+  ANTI_ECO_PROTOCOL: '复盘对手习惯',
+  CLUTCH_COMPOSURE: '稳住队内心态',
+  UTILITY_SYNC: '提速爆弹执行',
+  PISTOL_EXECUTE_BOOST: '铁血回防纪律',
+};
 
 const BUY_STRATEGY_LABELS: Record<BuyStrategy, { text: string; color: string }> = {
   PISTOL: { text: 'PISTOL 手枪局', color: 'border-sky-400/40 bg-sky-500/15 text-sky-300' },
@@ -55,6 +65,7 @@ export function BroadcastHeader({
   round,
   teamARounds,
   teamBRounds,
+  timeout,
 }: BroadcastHeaderProps) {
   const mapsNeeded = Math.ceil(bo3.bestOf / 2);
   const isTeamAAtk = round.attackingSide === 'A';
@@ -154,6 +165,15 @@ export function BroadcastHeader({
                   {ecoA && (
                     <span className="hidden font-mono text-[10px] text-slate-400 tabular-nums md:inline">
                       ${ecoA.equipmentValue.toLocaleString()}
+                    </span>
+                  )}
+                  {timeout?.teamABuff && (
+                    <span
+                      data-testid="timeout-buff-badge-A"
+                      className="rounded border border-purple-400/60 bg-purple-500/25 px-1.5 py-0.5 font-mono text-[9px] font-black text-purple-200"
+                    >
+                      ⏸ {TIMEOUT_BUFF_LABELS[timeout.teamABuff.buff]} · 剩{' '}
+                      {timeout.teamABuff.remainingRounds} 回合
                     </span>
                   )}
                 </div>
@@ -320,6 +340,15 @@ export function BroadcastHeader({
                   </span>
                 </div>
                 <div className="mt-1 flex flex-wrap items-center justify-end gap-1.5">
+                  {timeout?.teamBBuff && (
+                    <span
+                      data-testid="timeout-buff-badge-B"
+                      className="rounded border border-purple-400/60 bg-purple-500/25 px-1.5 py-0.5 font-mono text-[9px] font-black text-purple-200"
+                    >
+                      ⏸ {TIMEOUT_BUFF_LABELS[timeout.teamBBuff.buff]} · 剩{' '}
+                      {timeout.teamBBuff.remainingRounds} 回合
+                    </span>
+                  )}
                   {ecoB && (
                     <span className="hidden font-mono text-[10px] text-slate-400 tabular-nums md:inline">
                       ${ecoB.equipmentValue.toLocaleString()}

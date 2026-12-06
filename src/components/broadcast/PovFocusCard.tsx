@@ -1,6 +1,15 @@
-import { Crosshair, Radio, Shield, Sparkles } from 'lucide-react';
+import { Crosshair, Radio, Shield, Sliders, Sparkles } from 'lucide-react';
 import { AGENTS_BY_ID, WEAPONS_BY_ID } from '../../data';
-import type { LivePlayerState, Team, TeamSide } from '../../types';
+import type { LivePlayerState, MicroCommandType, Team, TeamSide } from '../../types';
+
+const POV_MICRO_LABELS: Record<MicroCommandType, string> = {
+  AUTO: '',
+  LURK: '教练微操 · 单摸 LURK',
+  AGGRESSIVE_PEEK: '教练微操 · 前压 PEEK',
+  HOLD_ANGLE: '教练微操 · 架枪 HOLD',
+  REFRAG: '教练微操 · 补枪 REFRAG',
+  FALL_BACK: '教练微操 · 后撤 SAVE',
+};
 
 interface PovFocusCardProps {
   player: LivePlayerState | null;
@@ -128,6 +137,15 @@ export function PovFocusCard({
           {player.alive ? player.intentLabel ?? '战术执行中' : '观战队友视角中'}
         </span>
       </div>
+      {player.alive && player.microCommand !== 'AUTO' && (
+        <div
+          data-testid="pov-micro-badge"
+          className="mt-1.5 inline-flex items-center gap-1 rounded border border-sky-400/50 bg-sky-500/20 px-2 py-0.5 font-mono text-[9px] font-black text-sky-200"
+        >
+          <Sliders className="h-2.5 w-2.5" />
+          <span>{POV_MICRO_LABELS[player.microCommand]}</span>
+        </div>
+      )}
     </div>
   );
 }

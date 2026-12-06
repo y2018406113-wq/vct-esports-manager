@@ -6,3 +6,4 @@ export * from './TacticalAI';
 export * from './SimulationLoop';
 export * from './AudioEngine';
 export * from './CameraDirector';
+export * from './BPEngine';

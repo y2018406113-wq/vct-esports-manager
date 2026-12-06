@@ -7,7 +7,9 @@ import type {
   TacticalMapData,
   TacticalMarker,
   TacticalPhase,
+  TacticalPlaybook,
   TeamSide,
+  TeamTacticCommand,
   TelestratorRoute,
 } from '../types';
 import { HIGH_VALUE_WEAPONS } from './EconomyManager';
@@ -73,6 +75,10 @@ export interface RoundPlan {
     string,
     { staging: Point2D; entry: Point2D; arrivedAtStagingSec: number | null }
   >;
+  teamTactics: Record<TeamSide, TeamTacticCommand>;
+  fakeStartSec: number | null;
+  fakeUtilityThrown: boolean;
+  paceMultiplierBySide: Record<TeamSide, number>;
   knownEnemiesByTeam: Record<TeamSide, Map<string, KnownEnemyInfo>>;
   defuseTapAlert: { active: boolean; expiresAtSec: number };
   fakeDefuseState: {
@@ -354,6 +360,16 @@ export class TacticalAI {
       defenderAssignedSites,
       postPlantAssignments: new Map(),
       retakeAssignments: new Map(),
+      teamTactics: {
+        A: 'DEFAULT',
+        B: 'DEFAULT',
+      },
+      fakeStartSec: null,
+      fakeUtilityThrown: false,
+      paceMultiplierBySide: {
+        A: 1.0,
+        B: 1.0,
+      },
       knownEnemiesByTeam: {
         A: new Map(),
         B: new Map(),
@@ -389,6 +405,134 @@ export class TacticalAI {
 
   public getPlan(): RoundPlan {
     return this.plan;
+  }
+
+  public setTeamTactic(
+    side: TeamSide,
+    tactic: TeamTacticCommand,
+    map: TacticalMapData,
+    players: LivePlayerState[],
+    attackingSide: TeamSide,
+    roundTimeSec: number,
+    spikePlanted: boolean,
+  ): void {
+    this.plan.teamTactics[side] = tactic;
+    const isAttacking = side === attackingSide;
+    const siteMatch =
+      tactic === 'EXECUTE_A'
+        ? 'A'
+        : tactic === 'EXECUTE_B'
+          ? 'B'
+          : tactic === 'EXECUTE_C'
+            ? (map.sites.includes('C') ? 'C' : map.sites[0]!)
+            : null;
+
+    if (tactic === 'AGGRO_INFO') {
+      this.plan.paceMultiplierBySide[side] = 1.12;
+    } else if (tactic === 'FAKE_ROTATE') {
+      this.plan.paceMultiplierBySide[side] = 1.06;
+    } else {
+      this.plan.paceMultiplierBySide[side] = 1.0;
+    }
+
+    if (isAttacking && !spikePlanted) {
+      if (siteMatch && map.sites.includes(siteMatch)) {
+        const oldTarget = this.plan.targetSite;
+        this.plan.targetSite = siteMatch;
+        this.plan.secondarySite =
+          map.sites.find((s) => s !== siteMatch) ?? oldTarget;
+        if (oldTarget !== siteMatch) {
+          this.plan.executeSmokesThrown = false;
+          this.plan.executeFlashThrown = false;
+          this.plan.executeEntryLaunched = false;
+          this.plan.executeTradeLaunched = false;
+        }
+        this.plan.fakeStartSec = null;
+        this.plan.executeStartSec = roundTimeSec;
+        this.currentTacticalPhase = 'EXECUTE';
+      } else if (tactic === 'FAKE_ROTATE') {
+        this.plan.fakeStartSec = roundTimeSec;
+        this.plan.fakeUtilityThrown = false;
+        this.plan.executeStartSec = null;
+        this.currentTacticalPhase = 'DEFAULT';
+      }
+    } else if (!isAttacking && !spikePlanted) {
+      const defenders = players.filter((p) => p.teamSide === side);
+      if (siteMatch && map.sites.includes(siteMatch)) {
+        const otherSite = map.sites.find((s) => s !== siteMatch) ?? siteMatch;
+        defenders.forEach((d, idx) => {
+          this.plan.defenderAssignedSites.set(
+            d.playerId,
+            idx === defenders.length - 1 ? otherSite : siteMatch,
+          );
+        });
+      } else if (tactic === 'DEFAULT') {
+        const hasMid = map.navNodes.some((n) => n.zone === 'Mid');
+        const siteAssignments: Array<SiteId | 'Mid'> =
+          map.sites.length >= 3
+            ? [map.sites[0]!, map.sites[0]!, map.sites[1]!, map.sites[2]!, map.sites[2]!]
+            : [map.sites[0]!, map.sites[0]!, hasMid ? 'Mid' : map.sites[1]!, map.sites[1]!, map.sites[1]!];
+        defenders.forEach((d, idx) => {
+          this.plan.defenderAssignedSites.set(
+            d.playerId,
+            siteAssignments[idx % siteAssignments.length]!,
+          );
+        });
+      }
+    }
+  }
+
+  public applyPlaybook(
+    side: TeamSide,
+    playbook: TacticalPlaybook,
+    map: TacticalMapData,
+    players: LivePlayerState[],
+    attackingSide: TeamSide,
+    roundTimeSec: number,
+    spikePlanted: boolean,
+  ): void {
+    const derivedTactic: TeamTacticCommand =
+      playbook.teamTactic ??
+      (playbook.targetSite === 'C'
+        ? 'EXECUTE_C'
+        : playbook.targetSite === 'B'
+          ? 'EXECUTE_B'
+          : playbook.targetSite === 'A'
+            ? 'EXECUTE_A'
+            : 'DEFAULT');
+
+    this.setTeamTactic(
+      side,
+      derivedTactic,
+      map,
+      players,
+      attackingSide,
+      roundTimeSec,
+      spikePlanted,
+    );
+
+    if (playbook.paceStyle === 'FAST_EXEC') {
+      this.plan.paceMultiplierBySide[side] = 1.12;
+    } else if (playbook.paceStyle === 'AGGRO_CONTROL') {
+      this.plan.paceMultiplierBySide[side] = 1.1;
+    } else if (playbook.paceStyle === 'FAKE_SLOW') {
+      this.plan.paceMultiplierBySide[side] = 0.96;
+      if (side === attackingSide && !spikePlanted) {
+        this.plan.fakeStartSec = roundTimeSec;
+        this.plan.fakeUtilityThrown = false;
+      }
+    }
+
+    const sidePlayers = players.filter((p) => p.teamSide === side);
+    for (const assign of playbook.roleAssignments ?? []) {
+      const target =
+        (assign.playerId
+          ? sidePlayers.find((p) => p.playerId === assign.playerId)
+          : undefined) ?? sidePlayers[assign.slotIndex];
+      if (target) {
+        target.microCommand = assign.microCommand;
+      }
+    }
   }
 
   public syncPositionsToCurrent(players: LivePlayerState[]): void {
@@ -457,6 +601,8 @@ export class TacticalAI {
     attackingSide: TeamSide,
     spikePlanted: boolean,
     spikeSite: SiteId | null,
+    tacticalMarkers: TacticalMarker[] = [],
+    players: LivePlayerState[] = [],
   ): TelestratorRoute[] {
     const routes: TelestratorRoute[] = [];
     const activeSite = spikeSite ?? this.plan.targetSite;
@@ -514,6 +660,48 @@ export class TacticalAI {
           points: [map.defenderSpawn, r.stagingPosition, r.entryPosition, siteZone.plantPoint],
         });
       });
+    }
+
+    for (const marker of tacticalMarkers) {
+      const markerSide = marker.teamSide ?? 'A';
+      if (marker.targetPlayerId === 'TEAM') {
+        const sidePlayers = players.filter((p) => p.alive && p.teamSide === markerSide);
+        const anchor = sidePlayers[0];
+        if (anchor) {
+          const pPath = findPath(map, anchor.position, marker.position, {
+            margin: 2,
+            snapToWalkable: true,
+          });
+          if (pPath.length >= 2) {
+            routes.push({
+              id: `tel-mk-${marker.id}`,
+              label: marker.label,
+              kind: 'split',
+              color: '#00E5CC',
+              points: pPath,
+            });
+          }
+        }
+      } else {
+        const targetPlayer = players.find(
+          (p) => p.alive && p.playerId === marker.targetPlayerId,
+        );
+        if (targetPlayer) {
+          const pPath = findPath(map, targetPlayer.position, marker.position, {
+            margin: 2,
+            snapToWalkable: true,
+          });
+          if (pPath.length >= 2) {
+            routes.push({
+              id: `tel-mk-${marker.id}`,
+              label: marker.label,
+              kind: 'split',
+              color: '#FACC15',
+              points: pPath,
+            });
+          }
+        }
+      }
     }
 
     return routes;
@@ -694,6 +882,7 @@ export class TacticalAI {
     utilities: UtilitySystem;
     tacticalMarkers: TacticalMarker[];
     utilitySyncBuffTeam?: TeamSide | null;
+    retakeDisciplineBuffTeam?: TeamSide | null;
   }): TacticalEventOutput {
     const {
       dt,
@@ -709,6 +898,7 @@ export class TacticalAI {
       utilities,
       tacticalMarkers,
       utilitySyncBuffTeam = null,
+      retakeDisciplineBuffTeam = null,
     } = params;
 
     const output: TacticalEventOutput = { commentaryMessages: [] };
@@ -759,6 +949,45 @@ export class TacticalAI {
       (defenders.length === 1 && attackers.length >= 1);
 
     if (!spikePlanted) {
+      const atkTactic = this.plan.teamTactics[attackingSide];
+      if (atkTactic === 'FAKE_ROTATE' && this.plan.fakeStartSec !== null) {
+        const fakeElapsed = roundTimeSec - this.plan.fakeStartSec;
+        if (!this.plan.fakeUtilityThrown && fakeElapsed >= 0.3) {
+          this.plan.fakeUtilityThrown = true;
+          const smoker = attackers.find((p) => AGENTS_BY_ID[p.agentId]?.role === 'Controller');
+          const fakeSpots = utilities.selectSmokePositions(
+            map,
+            'Attack',
+            this.plan.secondarySite,
+            1,
+          );
+          if (smoker && fakeSpots[0]) {
+            utilities.queueAbilityCast({
+              caster: smoker,
+              slot: 'E',
+              targetPos: fakeSpots[0].position,
+              overrideRadius: fakeSpots[0].radius,
+              delaySec: 0.2,
+              label: `假打诱敌烟 (${this.plan.secondarySite})`,
+            });
+          }
+          output.commentaryMessages.push({
+            text: `进攻方在 ${this.plan.secondarySite} 区佯攻交技能吸引轮转，主力伺机转点 ${this.plan.targetSite}！`,
+            category: 'TACTIC',
+            importance: 'highlight',
+          });
+        }
+        if (fakeElapsed >= 3.2 && this.plan.executeStartSec === null) {
+          this.plan.executeStartSec = roundTimeSec;
+          this.currentTacticalPhase = 'EXECUTE';
+          output.commentaryMessages.push({
+            text: `假打完成！进攻方全速转点向 ${this.plan.targetSite} 区发起正式爆弹！`,
+            category: 'TACTIC',
+            importance: 'highlight',
+          });
+        }
+      }
+
       // Check if attackers should transition DEFAULT -> EXECUTE
       if (this.plan.executeStartSec === null) {
         const confirmedOnTarget = Array.from(
@@ -769,8 +998,16 @@ export class TacticalAI {
             distance(info.position, siteZone.center) < 190,
         ).length;
 
-        // Pro IGL rotate if defenders stack target site during Default
-        if (confirmedOnTarget >= 3 && roundTimeSec < this.plan.defaultDurationSec - 2) {
+        // Pro IGL rotate if defenders stack target site during Default (unless coach explicitly locked a site)
+        const coachLockedSite =
+          atkTactic === 'EXECUTE_A' ||
+          atkTactic === 'EXECUTE_B' ||
+          atkTactic === 'EXECUTE_C';
+        if (
+          !coachLockedSite &&
+          confirmedOnTarget >= 3 &&
+          roundTimeSec < this.plan.defaultDurationSec - 2
+        ) {
           const prev = this.plan.targetSite;
           this.plan.targetSite = this.plan.secondarySite;
           this.plan.secondarySite = prev;
@@ -782,9 +1019,11 @@ export class TacticalAI {
         }
 
         const shouldExecute =
-          roundTimeSec >= this.plan.defaultDurationSec ||
-          phaseTimeRemainingSec <= 42 ||
-          (attackers.length >= 3 && defenders.length <= 3 && roundTimeSec >= 6);
+          atkTactic !== 'FAKE_ROTATE' &&
+          atkTactic !== 'SAVE' &&
+          (roundTimeSec >= this.plan.defaultDurationSec ||
+            phaseTimeRemainingSec <= 42 ||
+            (attackers.length >= 3 && defenders.length <= 3 && roundTimeSec >= 6));
 
         if (shouldExecute) {
           this.plan.executeStartSec = roundTimeSec;
@@ -794,8 +1033,8 @@ export class TacticalAI {
             category: 'TACTIC',
             importance: 'highlight',
           });
-        } else {
-          this.currentTacticalPhase = 'DEFAULT';
+        } else if (this.plan.executeStartSec === null) {
+          this.currentTacticalPhase = atkTactic === 'SAVE' ? 'SAVE' : 'DEFAULT';
         }
       } else {
         this.currentTacticalPhase = 'EXECUTE';
@@ -886,13 +1125,12 @@ export class TacticalAI {
       ),
     );
 
-    // Strict Pro Execute Timing scaled by map mastery, attack style & map side bias
-    const flashDelay = Math.max(
-      0.4,
-      (utilitySyncBuffTeam === attackingSide ? 0.55 : 0.8) - atkEdge * 0.65,
-    );
-    const entryDelay = Math.max(0.7, 1.0 - atkEdge * 0.45);
-    const tradeDelay = Math.max(1.2, 1.6 - atkEdge * 0.65);
+    const syncBonus = utilitySyncBuffTeam === attackingSide ? 0.25 : 0;
+    const flashDelay = Math.max(0.35, 0.8 - syncBonus - atkEdge * 0.65);
+    const entryDelay = Math.max(0.45, 1.0 - syncBonus - atkEdge * 0.45);
+    const tradeDelay = Math.max(0.95, 1.6 - syncBonus - atkEdge * 0.65);
+    const atkExecSpeedBoost = utilitySyncBuffTeam === attackingSide ? 1.1 : 1.0;
+    const defRetakeSpeedBoost = retakeDisciplineBuffTeam === defendingSide ? 1.12 : 1.0;
 
     if (!spikePlanted && this.plan.executeStartSec !== null) {
       const execElapsed = roundTimeSec - this.plan.executeStartSec;
@@ -1201,44 +1439,85 @@ export class TacticalAI {
     // =========================================================================
     const midNodes = map.navNodes.filter((n) => n.zone === 'Mid');
     const midNode = midNodes[Math.floor(midNodes.length / 2)] ?? midNodes[0];
+    const atkTeamTactic = this.plan.teamTactics[attackingSide];
+    const atkPaceMult = this.plan.paceMultiplierBySide[attackingSide] ?? 1.0;
+
+    const resolveRefragPosition = (actor: LivePlayerState, allies: LivePlayerState[], objective: Point2D): Point2D | null => {
+      const candidates = allies.filter(
+        (al) =>
+          al.alive &&
+          al.playerId !== actor.playerId &&
+          al.microCommand !== 'REFRAG' &&
+          al.microCommand !== 'LURK',
+      );
+      if (candidates.length === 0) return null;
+      candidates.sort((a, b) => {
+        const aEntry = a.aiState === 'ENTRY' || a.microCommand === 'AGGRESSIVE_PEEK' ? -90 : 0;
+        const bEntry = b.aiState === 'ENTRY' || b.microCommand === 'AGGRESSIVE_PEEK' ? -90 : 0;
+        return (distance(a.position, objective) + aEntry) - (distance(b.position, objective) + bEntry);
+      });
+      const leader = candidates[0]!;
+      const dx = leader.position.x - objective.x;
+      const dy = leader.position.y - objective.y;
+      const len = Math.max(1, Math.hypot(dx, dy));
+      const trailRaw = {
+        x: leader.position.x + (dx / len) * 46,
+        y: leader.position.y + (dy / len) * 46,
+      };
+      return isPointWalkable(map, trailRaw, 2)
+        ? trailRaw
+        : findNearestWalkablePoint(map, trailRaw, 2) ?? leader.position;
+    };
 
     for (const atk of attackers) {
       const role = this.plan.attackerRoles.get(atk.playerId) ?? 'SUPPORT';
 
-      // Check coach marker override
+      // Check coach marker override (personal first, then team marker for player's side)
       const personalMarker = tacticalMarkers.find(
-        (m) => m.targetPlayerId === atk.playerId,
+        (m) => m.targetPlayerId === atk.playerId && (m.teamSide ?? 'A') === atk.teamSide,
       );
-      const teamMarker =
-        atk.teamSide === 'A'
-          ? tacticalMarkers.find((m) => m.targetPlayerId === 'TEAM')
-          : undefined;
+      const teamMarker = tacticalMarkers.find(
+        (m) => m.targetPlayerId === 'TEAM' && (m.teamSide ?? 'A') === atk.teamSide,
+      );
 
       if (
-        attackerSavingCondition &&
-        HIGH_VALUE_WEAPONS.has(atk.weaponId) &&
-        !atk.hasSpike
+        (atkTeamTactic === 'SAVE' && !spikePlanted) ||
+        (attackerSavingCondition && HIGH_VALUE_WEAPONS.has(atk.weaponId) && !atk.hasSpike)
       ) {
         atk.aiState = 'SAVE';
-        atk.intentLabel = '劣势撤退保枪';
-        this.setGoal(map, atk, map.attackerSpawn, siteZone.center, 1.0);
+        atk.intentLabel =
+          atkTeamTactic === 'SAVE' ? '教练指令：全员保枪撤退' : '劣势撤退保枪';
+        this.setGoal(map, atk, map.attackerSpawn, siteZone.center, 1.02);
         this.advancePlayerMovement(dt, map, atk);
         continue;
       }
 
       // MicroCommand overrides
-      if (atk.microCommand === 'HOLD_ANGLE') {
-        atk.aiState = isClutch ? 'CLUTCH' : 'DEFAULT';
-        atk.intentLabel = '教练指令：静止架枪';
-        this.setGoal(map, atk, atk.position, siteZone.center, 0.8);
+      if (atk.microCommand === 'FALL_BACK') {
+        atk.aiState = 'SAVE';
+        atk.intentLabel = '教练微操：稳健后撤';
+        this.setGoal(map, atk, map.attackerSpawn, siteZone.center, 1.0);
         this.advancePlayerMovement(dt, map, atk);
         continue;
       }
-      if (atk.microCommand === 'FALL_BACK') {
-        atk.aiState = 'SAVE';
-        atk.intentLabel = '教练指令：稳健后撤';
-        this.setGoal(map, atk, map.attackerSpawn, siteZone.center, 1.0);
-        this.advancePlayerMovement(dt, map, atk);
+      if (atk.microCommand === 'HOLD_ANGLE') {
+        const holdDest = personalMarker?.position ?? atk.position;
+        atk.aiState = isClutch ? 'CLUTCH' : 'DEFAULT';
+        atk.intentLabel = personalMarker
+          ? '教练微操：前往标点稳健架枪'
+          : '教练微操：稳健架枪';
+        this.setGoal(map, atk, holdDest, siteZone.center, 0.96);
+        const holdTarget = findClearDuelTarget(atk, defenders, 260);
+        this.advancePlayerMovement(dt, map, atk, false, holdTarget);
+        continue;
+      }
+
+      if (personalMarker && !this.isPlayerBusyWithSpike(atk.playerId)) {
+        atk.aiState = this.plan.executeStartSec !== null ? 'EXECUTE' : 'DEFAULT';
+        atk.intentLabel = '执行教练专属打标点';
+        this.setGoal(map, atk, personalMarker.position, siteZone.center, 1.04 * atkPaceMult);
+        const mkTarget = findClearDuelTarget(atk, defenders, 220);
+        this.advancePlayerMovement(dt, map, atk, false, mkTarget);
         continue;
       }
 
@@ -1266,21 +1545,70 @@ export class TacticalAI {
           }
         }
 
+        // Explicit Single-Player Micro Overrides pre-plant
+        if (atk.microCommand === 'LURK' && !atk.hasSpike) {
+          const lurkPos = findSiteApproachNode(map, this.plan.secondarySite, false);
+          atk.aiState = 'DEFAULT';
+          atk.intentLabel = `教练微操：单摸断后 (${this.plan.secondarySite})`;
+          this.setGoal(map, atk, lurkPos, getSiteZone(map, this.plan.secondarySite).center, 0.92);
+          const lurkDuel = findClearDuelTarget(atk, defenders, 220);
+          this.advancePlayerMovement(dt, map, atk, false, lurkDuel);
+          continue;
+        }
+        if (atk.microCommand === 'REFRAG' && !atk.hasSpike) {
+          const refragPos = resolveRefragPosition(atk, attackers, siteZone.center);
+          if (refragPos) {
+            atk.aiState = 'TRADE';
+            atk.intentLabel = '教练微操：跟团 Refrag 补枪';
+            this.setGoal(map, atk, refragPos, siteZone.center, 1.08 * atkExecSpeedBoost);
+            const tradeDuel = findClearDuelTarget(atk, defenders, 210);
+            this.advancePlayerMovement(dt, map, atk, false, tradeDuel);
+            continue;
+          }
+        }
+        if (atk.microCommand === 'AGGRESSIVE_PEEK' && this.plan.executeStartSec === null) {
+          atk.aiState = 'ENTRY';
+          atk.intentLabel = `教练微操：前压探点 (${activeTargetSite})`;
+          this.setGoal(map, atk, approachChoke, siteZone.center, 1.12 * atkPaceMult);
+          const peekDuel = findClearDuelTarget(atk, defenders, 240);
+          this.advancePlayerMovement(dt, map, atk, false, peekDuel);
+          continue;
+        }
+
+        if (teamMarker && role !== 'LURK') {
+          atk.aiState = this.plan.executeStartSec !== null ? 'EXECUTE' : 'DEFAULT';
+          atk.intentLabel = '响应全队打标集结';
+          this.setGoal(map, atk, teamMarker.position, siteZone.center, 1.02 * atkPaceMult);
+          const tmDuel = findClearDuelTarget(atk, defenders, 215);
+          this.advancePlayerMovement(dt, map, atk, false, tmDuel);
+          continue;
+        }
+
         if (this.plan.executeStartSec === null) {
           // PHASE 1: DEFAULT 控图期 (keep Spike carrier safely with the execute pack!)
           atk.aiState = 'DEFAULT';
-          if ((role === 'LURK' || atk.microCommand === 'LURK') && !atk.hasSpike) {
+          if (atkTeamTactic === 'FAKE_ROTATE' && this.plan.fakeStartSec !== null && !atk.hasSpike && (role === 'INITIATOR' || role === 'SUPPORT')) {
+            const fakeSpot = findSiteApproachNode(map, this.plan.secondarySite, false);
+            atk.intentLabel = `假打 ${this.plan.secondarySite} 区吸引回防`;
+            this.setGoal(map, atk, fakeSpot, getSiteZone(map, this.plan.secondarySite).center, 1.04);
+          } else if (atkTeamTactic === 'AGGRO_INFO') {
+            atk.intentLabel = `全队前压抢信息 (${this.plan.targetSite})`;
+            const aggroDest =
+              role === 'SUPPORT' && midNode && !atk.hasSpike
+                ? midNode.position
+                : approachChoke;
+            this.setGoal(map, atk, aggroDest, siteZone.center, 1.08 * atkPaceMult);
+          } else if ((role === 'LURK' || atk.microCommand === 'LURK') && !atk.hasSpike) {
             const lurkPos = findSiteApproachNode(map, this.plan.secondarySite, false);
             atk.intentLabel = `边路单摸牵制 (${this.plan.secondarySite})`;
             this.setGoal(map, atk, lurkPos, getSiteZone(map, this.plan.secondarySite).center, 0.9);
           } else if (role === 'SUPPORT' && !atk.hasSpike && midNode) {
             const midApproach = midNodes[0]?.position ?? midNode.position;
             atk.intentLabel = '中路默认控信息';
-            this.setGoal(map, atk, midApproach, midNode.position, 0.92);
+            this.setGoal(map, atk, midApproach, midNode.position, 0.92 * atkPaceMult);
           } else {
             atk.intentLabel = `${this.plan.targetSite} 外围集结推进`;
-            const targetSpot = personalMarker?.position ?? teamMarker?.position ?? approachLobby;
-            this.setGoal(map, atk, targetSpot, siteZone.center, 0.96);
+            this.setGoal(map, atk, approachLobby, siteZone.center, 0.96 * atkPaceMult);
           }
         } else {
           // PHASE 2: EXECUTE 爆弹期
@@ -1330,22 +1658,34 @@ export class TacticalAI {
               atk.aiState = 'ENTRY';
               atk.intentLabel = `执行 ${activeTargetSite} 区第一身位突破`;
               const goal = atk.hasSpike ? siteZone.plantPoint : siteZone.center;
-              this.setGoal(map, atk, goal, map.defenderSpawn, 1.14 + Math.max(-0.04, atkEdge * 0.14));
+              this.setGoal(
+                map,
+                atk,
+                goal,
+                map.defenderSpawn,
+                (1.14 + Math.max(-0.04, atkEdge * 0.14)) * atkExecSpeedBoost,
+              );
             } else {
               atk.aiState = 'EXECUTE';
               atk.intentLabel = `全速压向近点准备爆弹`;
-              this.setGoal(map, atk, approachChoke, siteZone.center, 1.02);
+              this.setGoal(map, atk, approachChoke, siteZone.center, 1.02 * atkExecSpeedBoost);
             }
           } else if (role === 'SUPPORT') {
             if (execElapsed >= tradeDelay) {
               atk.aiState = 'TRADE';
               atk.intentLabel = `紧随二号位跟进 Refrag 补枪`;
               const goal = atk.hasSpike ? siteZone.plantPoint : siteZone.center;
-              this.setGoal(map, atk, goal, map.defenderSpawn, 1.08 + Math.max(-0.03, atkEdge * 0.12));
+              this.setGoal(
+                map,
+                atk,
+                goal,
+                map.defenderSpawn,
+                (1.08 + Math.max(-0.03, atkEdge * 0.12)) * atkExecSpeedBoost,
+              );
             } else {
               atk.aiState = 'EXECUTE';
               atk.intentLabel = `集结抢点准备补枪`;
-              this.setGoal(map, atk, approachChoke, siteZone.center, 1.0);
+              this.setGoal(map, atk, approachChoke, siteZone.center, 1.0 * atkExecSpeedBoost);
             }
           } else if (role === 'LURK') {
             if (execElapsed >= 4.2 || defenders.length <= attackers.length) {
@@ -1368,7 +1708,7 @@ export class TacticalAI {
                 ? `进点部署爆能器 (${activeTargetSite})`
                 : `进点占位建立交叉火力`;
               const goal = atk.hasSpike ? siteZone.plantPoint : siteZone.center;
-              this.setGoal(map, atk, goal, map.defenderSpawn, 1.04);
+              this.setGoal(map, atk, goal, map.defenderSpawn, 1.04 * atkExecSpeedBoost);
             } else {
               atk.aiState = 'EXECUTE';
               atk.intentLabel = `推进近点交道具掩护`;
@@ -1461,20 +1801,105 @@ export class TacticalAI {
       (knownAtkNearTarget >= 1 ||
         (this.plan.executeSmokesThrown && execElapsedPrePlant > 0.8));
 
+    const defTeamTactic = this.plan.teamTactics[defendingSide];
+    const defPaceMult = this.plan.paceMultiplierBySide[defendingSide] ?? 1.0;
+
     const siteSlotCounts = new Map<SiteId | 'Mid', number>();
     for (let dIdx = 0; dIdx < defenders.length; dIdx++) {
       const def = defenders[dIdx]!;
 
-      if (defenderSavingCondition && HIGH_VALUE_WEAPONS.has(def.weaponId)) {
+      const defPersonalMarker = tacticalMarkers.find(
+        (m) => m.targetPlayerId === def.playerId && (m.teamSide ?? 'A') === def.teamSide,
+      );
+      const defTeamMarker = tacticalMarkers.find(
+        (m) => m.targetPlayerId === 'TEAM' && (m.teamSide ?? 'A') === def.teamSide,
+      );
+
+      if (
+        (defTeamTactic === 'SAVE' && !spikePlanted) ||
+        (defenderSavingCondition && HIGH_VALUE_WEAPONS.has(def.weaponId))
+      ) {
         def.aiState = 'SAVE';
-        def.intentLabel = '放弃回防，撤退保枪';
+        def.intentLabel =
+          defTeamTactic === 'SAVE' ? '教练指令：全员保枪撤退' : '放弃回防，撤退保枪';
         this.setGoal(map, def, map.defenderSpawn, siteZone.center, 1.05);
         this.advancePlayerMovement(dt, map, def);
         continue;
       }
 
+      if (!this.isPlayerBusyWithSpike(def.playerId)) {
+        if (def.microCommand === 'FALL_BACK') {
+          def.aiState = 'SAVE';
+          def.intentLabel = '教练微操：稳健后撤';
+          this.setGoal(map, def, map.defenderSpawn, siteZone.center, 1.0);
+          this.advancePlayerMovement(dt, map, def);
+          continue;
+        }
+        if (def.microCommand === 'HOLD_ANGLE') {
+          const holdSpot = defPersonalMarker?.position ?? def.position;
+          def.aiState = isClutch ? 'CLUTCH' : 'DEFAULT';
+          def.intentLabel = defPersonalMarker
+            ? '教练微操：前往标点稳健架枪'
+            : '教练微操：稳健架枪卡点';
+          this.setGoal(map, def, holdSpot, approachChoke, 0.96);
+          const holdTarget = findClearDuelTarget(def, attackers, 320);
+          this.advancePlayerMovement(dt, map, def, false, holdTarget);
+          continue;
+        }
+        if (defPersonalMarker) {
+          def.aiState = spikePlanted ? 'RETAKE_EXEC' : 'DEFAULT';
+          def.intentLabel = '执行教练专属打标点';
+          this.setGoal(map, def, defPersonalMarker.position, approachChoke, 1.06 * defPaceMult);
+          const mkTarget = findClearDuelTarget(def, attackers, 300);
+          this.advancePlayerMovement(dt, map, def, false, mkTarget);
+          continue;
+        }
+      }
+
       if (!spikePlanted) {
         const assigned = this.plan.defenderAssignedSites.get(def.playerId) ?? 'A';
+        const assignedSiteId: SiteId = assigned === 'Mid' ? map.sites[0]! : assigned;
+        const oppositeSiteId: SiteId =
+          map.sites.find((s) => s !== assignedSiteId) ?? assignedSiteId;
+
+        if (def.microCommand === 'LURK') {
+          const flankPos = findSiteApproachNode(map, oppositeSiteId, false);
+          def.aiState = 'DEFAULT';
+          def.intentLabel = `教练微操：侧翼单摸绕后 (${oppositeSiteId})`;
+          this.setGoal(map, def, flankPos, map.attackerSpawn, 0.94);
+          const defLurkTarget = findClearDuelTarget(def, attackers, 290);
+          this.advancePlayerMovement(dt, map, def, false, defLurkTarget);
+          continue;
+        }
+        if (def.microCommand === 'AGGRESSIVE_PEEK') {
+          const peekPos = findSiteApproachNode(map, assignedSiteId, true);
+          def.aiState = 'ENTRY';
+          def.intentLabel = `教练微操：主动前顶探点 (${assignedSiteId})`;
+          this.setGoal(map, def, peekPos, map.attackerSpawn, 1.1 * defPaceMult);
+          const defPeekTarget = findClearDuelTarget(def, attackers, 320);
+          this.advancePlayerMovement(dt, map, def, false, defPeekTarget);
+          continue;
+        }
+        if (def.microCommand === 'REFRAG') {
+          const refragPos = resolveRefragPosition(def, defenders, approachChoke);
+          if (refragPos) {
+            def.aiState = 'TRADE';
+            def.intentLabel = '教练微操：跟团 Refrag 补枪';
+            this.setGoal(map, def, refragPos, approachChoke, 1.06 * defRetakeSpeedBoost);
+            const defTradeTarget = findClearDuelTarget(def, attackers, 300);
+            this.advancePlayerMovement(dt, map, def, false, defTradeTarget);
+            continue;
+          }
+        }
+        if (defTeamMarker && dIdx < defenders.length - 1) {
+          def.aiState = 'RETAKE_STAGING';
+          def.intentLabel = '响应全队防线打标集结';
+          this.setGoal(map, def, defTeamMarker.position, siteZone.center, 1.06 * defRetakeSpeedBoost);
+          const defTmTarget = findClearDuelTarget(def, attackers, 300);
+          this.advancePlayerMovement(dt, map, def, false, defTmTarget);
+          continue;
+        }
+
         const isLastAnchorOnOppositeSite =
           dIdx === defenders.length - 1 && assigned !== this.plan.targetSite;
         if (
@@ -1504,7 +1929,15 @@ export class TacticalAI {
             rotatePool[dIdx % Math.max(1, rotatePool.length)]?.stagingPosition ??
             map.retakeNodes[0]?.stagingPosition ??
             siteZone.center;
-          this.setGoal(map, def, dest, siteZone.center, 1.12);
+          this.setGoal(map, def, dest, siteZone.center, 1.12 * defRetakeSpeedBoost);
+        } else if (defTeamTactic === 'AGGRO_INFO') {
+          const aggroSpot =
+            assigned === 'Mid' && midNode
+              ? midNode.position
+              : findSiteApproachNode(map, assignedSiteId, true);
+          def.aiState = 'ENTRY';
+          def.intentLabel = `全队前压抢信息 (${assigned})`;
+          this.setGoal(map, def, aggroSpot, map.attackerSpawn, 1.08 * defPaceMult);
         } else {
           def.aiState = 'DEFAULT';
           const siteSlotIdx = siteSlotCounts.get(assigned) ?? 0;
@@ -1568,7 +2001,9 @@ export class TacticalAI {
           return r?.arrivedAtStagingSec !== null;
         }).length;
 
-        const retakeSyncWaitSec = Math.max(0.55, 0.85 - defEdge * 0.7);
+        const retakeSyncBase = Math.max(0.55, 0.85 - defEdge * 0.7);
+        const retakeSyncWaitSec =
+          retakeDisciplineBuffTeam === defendingSide ? retakeSyncBase * 0.65 : retakeSyncBase;
         const readyToPushSite =
           defenders.length === 1 ||
           stagedCount >= Math.min(2, defenders.length) ||
@@ -1580,7 +2015,7 @@ export class TacticalAI {
         if (!readyToPushSite) {
           def.aiState = 'RETAKE_STAGING';
           def.intentLabel = `回防集结等待队友同步 (${activeTargetSite})`;
-          this.setGoal(map, def, retakeInfo.staging, spikePosition, 1.12);
+          this.setGoal(map, def, retakeInfo.staging, spikePosition, 1.12 * defRetakeSpeedBoost);
           const stagingTarget = findClearDuelTarget(def, attackers, 250);
           this.advancePlayerMovement(
             dt,
@@ -1630,12 +2065,13 @@ export class TacticalAI {
             : DEFUSE_DURATION_SEC;
 
           // Decide whether to Fake Defuse (1v1 / 1v2 against unspotted attacker with time margin)
+          const fakeMarginSec = retakeDisciplineBuffTeam === defendingSide ? 2.4 : 3.2;
           const shouldFake =
             !fakeState.attempted &&
             defenders.length <= 2 &&
             attackers.length >= 1 &&
             attackers.length <= 2 &&
-            spikeTimerSec >= remainingDefuseNeeded + 3.2;
+            spikeTimerSec >= remainingDefuseNeeded + fakeMarginSec;
 
           if (fakeState.phase === 'NONE') {
             if (shouldFake) {

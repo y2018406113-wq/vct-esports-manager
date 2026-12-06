@@ -16,7 +16,31 @@ export type MicroCommandType =
   | 'LURK'
   | 'AGGRESSIVE_PEEK'
   | 'HOLD_ANGLE'
+  | 'REFRAG'
   | 'FALL_BACK';
+
+export type CoachBuyOrder =
+  | 'AUTO'
+  | 'FULL_BUY'
+  | 'FORCE_BUY'
+  | 'HALF_BUY'
+  | 'ECO';
+
+export type TeamTacticCommand =
+  | 'DEFAULT'
+  | 'EXECUTE_A'
+  | 'EXECUTE_B'
+  | 'EXECUTE_C'
+  | 'FAKE_ROTATE'
+  | 'AGGRO_INFO'
+  | 'SAVE';
+
+export interface MatchMapDraftConfig {
+  mapId: MapId;
+  startingAttackSide: TeamSide;
+  teamAAgents?: Record<string, string>;
+  teamBAgents?: Record<string, string>;
+}
 
 export type SimSpeed = 0.5 | 1 | 2 | 4;
 
@@ -270,16 +294,25 @@ export type TimeoutBuffType =
   | 'CLUTCH_COMPOSURE'
   | 'UTILITY_SYNC';
 
+export interface ActiveTimeoutBuffState {
+  buff: TimeoutBuffType;
+  remainingRounds: number;
+  skipNextRoundDecrement?: boolean;
+}
+
 export interface TacticalTimeoutState {
   teamATimeoutsLeft: number;
   teamBTimeoutsLeft: number;
   activeTimeoutTeam: TeamSide | null;
   selectedBuff: TimeoutBuffType | null;
   remainingPauseSec: number;
+  teamABuff?: ActiveTimeoutBuffState | null;
+  teamBBuff?: ActiveTimeoutBuffState | null;
 }
 
 export interface TacticalMarker {
   id: string;
+  teamSide?: TeamSide;
   targetPlayerId: string | 'TEAM';
   position: Point2D;
   label: string;

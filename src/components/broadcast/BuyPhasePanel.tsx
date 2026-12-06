@@ -14,12 +14,14 @@ import { LOSS_STREAK_BONUSES } from '../../engine';
 import type {
   ArmorTier,
   BuyStrategy,
+  CoachBuyOrder,
   LivePlayerState,
   LiveRoundState,
   Team,
   TeamEconomyState,
   TeamSide,
 } from '../../types';
+import { COACH_BUY_OPTIONS } from '../coach/CoachConsole';
 import { TeamBadge } from '../lobby/TeamBadge';
 
 export interface BuyPhasePanelProps {
@@ -30,6 +32,9 @@ export interface BuyPhasePanelProps {
   teamBPlayers: LivePlayerState[];
   paused: boolean;
   povPlayerId: string | null;
+  controlledSide?: TeamSide;
+  coachBuyOrder?: CoachBuyOrder;
+  onSetCoachBuyOrder?: (order: CoachBuyOrder) => void;
   onSelectPov?: (playerId: string) => void;
   onSkipBuyPhase?: () => void;
 }
@@ -86,6 +91,9 @@ function TeamBuyCard({
   economy,
   attackingSide,
   povPlayerId,
+  isControlled,
+  coachBuyOrder,
+  onSetCoachBuyOrder,
   onSelectPov,
 }: {
   team: Team;
@@ -94,6 +102,9 @@ function TeamBuyCard({
   economy: TeamEconomyState | undefined;
   attackingSide: TeamSide;
   povPlayerId: string | null;
+  isControlled?: boolean;
+  coachBuyOrder?: CoachBuyOrder;
+  onSetCoachBuyOrder?: (order: CoachBuyOrder) => void;
   onSelectPov?: (playerId: string) => void;
 }) {
   const isAtk = side === attackingSide;
@@ -219,6 +230,38 @@ function TeamBuyCard({
           })}
         </div>
       </div>
+
+      {/* Inline Coach Economy Override Controls for Controlled Team */}
+      {isControlled && onSetCoachBuyOrder && (
+        <div
+          data-testid={`buy-panel-coach-controls-${side}`}
+          className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#00E5CC]/30 bg-[#00E5CC]/8 px-2.5 py-1.5"
+        >
+          <span className="font-mono text-[10px] font-black text-[#00E5CC]">
+            教练经济干预：
+          </span>
+          <div className="flex flex-wrap items-center gap-1">
+            {COACH_BUY_OPTIONS.map((opt) => {
+              const active = coachBuyOrder === opt.id;
+              return (
+                <button
+                  key={`bp-buy-${opt.id}`}
+                  type="button"
+                  onClick={() => onSetCoachBuyOrder(opt.id)}
+                  data-testid={`buy-panel-order-${opt.id}`}
+                  className={`rounded-md border px-2 py-0.5 font-mono text-[10px] font-black transition ${
+                    active
+                      ? 'border-[#00E5CC] bg-[#00E5CC] text-[#080C12]'
+                      : 'border-white/15 bg-black/35 text-slate-200 hover:border-white/35'
+                  }`}
+                >
+                  {opt.shortLabel}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* 5-Player Authentic Purchase Table */}
       <div className="mt-2 overflow-x-auto">
@@ -382,6 +425,9 @@ export function BuyPhasePanel({
   teamBPlayers,
   paused,
   povPlayerId,
+  controlledSide = 'A',
+  coachBuyOrder = 'AUTO',
+  onSetCoachBuyOrder,
   onSelectPov,
   onSkipBuyPhase,
 }: BuyPhasePanelProps) {
@@ -479,6 +525,9 @@ export function BuyPhasePanel({
             economy={round.teamAEconomy}
             attackingSide={round.attackingSide}
             povPlayerId={povPlayerId}
+            isControlled={controlledSide === 'A'}
+            coachBuyOrder={coachBuyOrder}
+            onSetCoachBuyOrder={onSetCoachBuyOrder}
             onSelectPov={onSelectPov}
           />
           <TeamBuyCard
@@ -488,6 +537,9 @@ export function BuyPhasePanel({
             economy={round.teamBEconomy}
             attackingSide={round.attackingSide}
             povPlayerId={povPlayerId}
+            isControlled={controlledSide === 'B'}
+            coachBuyOrder={coachBuyOrder}
+            onSetCoachBuyOrder={onSetCoachBuyOrder}
             onSelectPov={onSelectPov}
           />
         </div>

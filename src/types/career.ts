@@ -1,4 +1,5 @@
-import type { MapId, Player, Point2D, RegionId, SeasonGroup, Team } from './vct';
+import type { MapId, Player, Point2D, RegionId, SeasonGroup, SiteId, Team } from './vct';
+import type { MicroCommandType, TeamTacticCommand } from './match';
 
 export type CareerPhase =
   | 'LOBBY'
@@ -232,14 +233,32 @@ export interface ScrimQuotaState {
   history: ScrimRecord[];
 }
 
+export type PlaybookPaceStyle =
+  | 'FAST_EXEC'
+  | 'DEFAULT_SPLIT'
+  | 'FAKE_SLOW'
+  | 'AGGRO_CONTROL';
+
+export interface PlaybookRoleAssignment {
+  slotIndex: number;
+  playerId?: string;
+  handle?: string;
+  microCommand: MicroCommandType;
+}
+
 export interface TacticalPlaybook {
   id: string;
   name: string;
   mapId: MapId;
   side: 'Attack' | 'Defense';
+  targetSite?: SiteId;
+  teamTactic?: TeamTacticCommand;
+  paceStyle?: PlaybookPaceStyle;
+  roleAssignments?: PlaybookRoleAssignment[];
   description: string;
   waypoints: Point2D[];
   preferredAgents: string[];
+  createdAt?: string;
 }
 
 export interface HeatmapKillPoint {

@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import type {
   ActiveUtilityInstance,
   Bo3ProgressState,
+  CoachBuyOrder,
   CommentaryEntry,
   DroppedWeapon,
   KillFeedEvent,
@@ -15,6 +16,7 @@ import type {
   TacticalMarker,
   TacticalTimeoutState,
   TeamSide,
+  TeamTacticCommand,
   TimeoutBuffType,
 } from '../types';
 
@@ -22,10 +24,13 @@ export interface MatchState {
   matchId: string | null;
   teamAId: string | null;
   teamBId: string | null;
+  controlledSide: TeamSide;
   phase: MatchPhase;
   simSpeed: SimSpeed;
   paused: boolean;
   povPlayerId: string | null;
+  coachBuyOrder: CoachBuyOrder;
+  teamTactic: TeamTacticCommand;
   bo3: Bo3ProgressState;
   round: LiveRoundState;
   players: Record<string, LivePlayerState>;
@@ -41,6 +46,7 @@ export interface InitMatchSessionPayload {
   matchId: string;
   teamAId: string;
   teamBId: string;
+  controlledSide?: TeamSide;
   bestOf: 3 | 5;
   mapOrder: MapId[];
   initialPlayers: LivePlayerState[];
@@ -56,6 +62,7 @@ export interface MatchTickSnapshot {
   newKills?: KillFeedEvent[];
   commentaryFeed?: CommentaryEntry[];
   povPlayerId?: string | null;
+  timeout?: TacticalTimeoutState;
 }
 
 export interface MatchActions {
@@ -64,6 +71,8 @@ export interface MatchActions {
   setPovPlayer: (playerId: string | null) => void;
   setSimSpeed: (speed: SimSpeed) => void;
   togglePause: (paused?: boolean) => void;
+  setCoachBuyOrder: (order: CoachBuyOrder) => void;
+  setTeamTactic: (tactic: TeamTacticCommand) => void;
   triggerTacticalTimeout: (side: TeamSide, buff: TimeoutBuffType) => boolean;
   resumeFromTimeout: () => void;
   setPlayerMicroCommand: (playerId: string, command: MicroCommandType) => void;
@@ -71,7 +80,9 @@ export interface MatchActions {
     targetPlayerId: string | 'TEAM',
     position: Point2D,
     label: string,
+    teamSide?: TeamSide,
   ) => void;
+  clearTacticalMarkers: () => void;
   applyTickSnapshot: (snapshot: MatchTickSnapshot) => void;
   resetMatchSession: () => void;
 }
@@ -83,10 +94,13 @@ function createInitialMatchState(): MatchState {
     matchId: null,
     teamAId: null,
     teamBId: null,
+    controlledSide: 'A',
     phase: 'PRE_MATCH_BP',
     simSpeed: 1,
     paused: false,
     povPlayerId: null,
+    coachBuyOrder: 'AUTO',
+    teamTactic: 'DEFAULT',
     bo3: {
       seriesId: null,
       bestOf: 3,
@@ -122,6 +136,8 @@ function createInitialMatchState(): MatchState {
       activeTimeoutTeam: null,
       selectedBuff: null,
       remainingPauseSec: 0,
+      teamABuff: null,
+      teamBBuff: null,
     },
     tacticalMarkers: [],
   };
@@ -141,6 +157,7 @@ export const useMatchStore = create<MatchStore>((set, get) => ({
       matchId: payload.matchId,
       teamAId: payload.teamAId,
       teamBId: payload.teamBId,
+      controlledSide: payload.controlledSide ?? 'A',
       phase: 'PRE_MATCH_BP',
       povPlayerId: payload.initialPlayers[0]?.playerId ?? null,
       bo3: {
@@ -172,11 +189,16 @@ export const useMatchStore = create<MatchStore>((set, get) => ({
       paused: typeof paused === 'boolean' ? paused : !state.paused,
     })),
 
+  setCoachBuyOrder: (coachBuyOrder) => set({ coachBuyOrder }),
+
+  setTeamTactic: (teamTactic) => set({ teamTactic }),
+
   triggerTacticalTimeout: (side, buff) => {
     const state = get();
     if (side === 'A' && state.timeout.teamATimeoutsLeft <= 0) return false;
     if (side === 'B' && state.timeout.teamBTimeoutsLeft <= 0) return false;
 
+    const buffState = { buff, remainingRounds: 2 };
     set({
       phase: 'TACTICAL_TIMEOUT',
       paused: true,
@@ -192,6 +214,8 @@ export const useMatchStore = create<MatchStore>((set, get) => ({
         activeTimeoutTeam: side,
         selectedBuff: buff,
         remainingPauseSec: 60,
+        teamABuff: side === 'A' ? buffState : state.timeout.teamABuff,
+        teamBBuff: side === 'B' ? buffState : state.timeout.teamBBuff,
       },
     });
     return true;
@@ -223,12 +247,19 @@ export const useMatchStore = create<MatchStore>((set, get) => ({
       };
     }),
 
-  addTacticalMarker: (targetPlayerId, position, label) =>
+  addTacticalMarker: (targetPlayerId, position, label, teamSide = 'A') =>
     set((state) => ({
       tacticalMarkers: [
-        ...state.tacticalMarkers.slice(-7),
+        ...state.tacticalMarkers.filter(
+          (m) =>
+            !(
+              m.targetPlayerId === targetPlayerId &&
+              (m.teamSide ?? 'A') === teamSide
+            ),
+        ),
         {
           id: `marker-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          teamSide,
           targetPlayerId,
           position,
           label,
@@ -236,6 +267,8 @@ export const useMatchStore = create<MatchStore>((set, get) => ({
         },
       ],
     })),
+
+  clearTacticalMarkers: () => set({ tacticalMarkers: [] }),
 
   applyTickSnapshot: (snapshot) =>
     set((state) => ({
@@ -248,6 +281,7 @@ export const useMatchStore = create<MatchStore>((set, get) => ({
       activeUtilities: snapshot.activeUtilities ?? state.activeUtilities,
       droppedWeapons: snapshot.droppedWeapons ?? state.droppedWeapons,
       commentaryFeed: snapshot.commentaryFeed ?? state.commentaryFeed,
+      timeout: snapshot.timeout ?? state.timeout,
       killFeed:
         snapshot.newKills && snapshot.newKills.length > 0
           ? [...snapshot.newKills, ...state.killFeed].slice(0, 14)

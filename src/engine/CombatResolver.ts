@@ -65,6 +65,7 @@ export interface CombatStepContext {
   clutchPlayerId?: string | null;
   timeoutBuffTeamA?: string | null;
   timeoutBuffTeamB?: string | null;
+  playerAgentFitBonus?: Record<string, number>;
   attackingSide?: TeamSide;
   teamAMastery?: number;
   teamBMastery?: number;
@@ -116,6 +117,10 @@ export function computeShotModifiers(params: {
   isRefragOpportunity: boolean;
   isClutchPlayer: boolean;
   composureBuff?: boolean;
+  replayHabitsBuff?: boolean;
+  executeBoostBuff?: boolean;
+  retakeDisciplineBuff?: boolean;
+  agentFitBonus?: number;
   shooterIsDefender?: boolean;
   mapDefenseBias?: number;
   shooterMapMastery?: number;
@@ -132,6 +137,10 @@ export function computeShotModifiers(params: {
     isRefragOpportunity,
     isClutchPlayer,
     composureBuff = false,
+    replayHabitsBuff = false,
+    executeBoostBuff = false,
+    retakeDisciplineBuff = false,
+    agentFitBonus = 0,
     shooterIsDefender,
     mapDefenseBias = 0.5,
     shooterMapMastery = 80,
@@ -188,8 +197,22 @@ export function computeShotModifiers(params: {
     headshotChance *= 1 + Math.max(0, (composure - 75) * 0.004);
   }
   if (composureBuff) {
-    hitChance *= 1.08;
-    headshotChance *= 1.08;
+    hitChance *= isClutchPlayer ? 1.18 : 1.1;
+    headshotChance *= isClutchPlayer ? 1.16 : 1.1;
+  }
+  if (replayHabitsBuff && (holdingAngleBonus || isRefragOpportunity)) {
+    hitChance *= 1.13;
+    headshotChance *= 1.1;
+  }
+  if (executeBoostBuff && shooterIsDefender === false) {
+    hitChance *= 1.05;
+  }
+  if (retakeDisciplineBuff && shooterIsDefender === true) {
+    hitChance *= 1.06;
+  }
+  if (agentFitBonus !== 0) {
+    hitChance *= 1 + agentFitBonus;
+    headshotChance *= 1 + agentFitBonus * 0.6;
   }
 
   // Map side-bias subtle nudge (symmetric across defense-leaning and attack-leaning maps)
@@ -469,6 +492,9 @@ export class CombatResolver {
         refragWindow,
       );
 
+      const shooterTimeoutBuff =
+        shooter.teamSide === 'A' ? ctx.timeoutBuffTeamA : ctx.timeoutBuffTeamB;
+
       // First-sight reaction gate (angle holders & refrag traders react faster, scaled by side bias & mastery)
       if (!this.reactionDelaySec.has(shooter.playerId)) {
         const profile = ctx.rosterById[shooter.playerId];
@@ -479,6 +505,9 @@ export class CombatResolver {
           (!shooterMoving && targetMoving);
         if (holdingAngleReact) react *= 0.71; // Holding angle advantage
         if (isRefragOpp) react *= 0.6; // Refrag quick-swing
+        if (shooterTimeoutBuff === 'ANTI_ECO_PROTOCOL') {
+          react *= 0.82; // 复盘对手习惯：架枪与补枪反应时间 -18%
+        }
         if (shooterIsDefender !== undefined) {
           const defBiasDelta = ctx.map.defenseWinBias - 0.5;
           const reactScale = 0.65;
@@ -509,10 +538,6 @@ export class CombatResolver {
 
       const distUnits = distance(shooter.position, bestTarget.position);
       const shooterProfile = ctx.rosterById[shooter.playerId];
-      const buffActive =
-        shooter.teamSide === 'A'
-          ? ctx.timeoutBuffTeamA === 'CLUTCH_COMPOSURE'
-          : ctx.timeoutBuffTeamB === 'CLUTCH_COMPOSURE';
 
       const mods = computeShotModifiers({
         shooter,
@@ -524,7 +549,11 @@ export class CombatResolver {
         targetMoving,
         isRefragOpportunity: isRefragOpp,
         isClutchPlayer: ctx.clutchPlayerId === shooter.playerId,
-        composureBuff: buffActive,
+        composureBuff: shooterTimeoutBuff === 'CLUTCH_COMPOSURE',
+        replayHabitsBuff: shooterTimeoutBuff === 'ANTI_ECO_PROTOCOL',
+        executeBoostBuff: shooterTimeoutBuff === 'UTILITY_SYNC',
+        retakeDisciplineBuff: shooterTimeoutBuff === 'PISTOL_EXECUTE_BOOST',
+        agentFitBonus: ctx.playerAgentFitBonus?.[shooter.playerId] ?? 0,
         shooterIsDefender,
         mapDefenseBias: ctx.map.defenseWinBias,
         shooterMapMastery: shooterMastery,

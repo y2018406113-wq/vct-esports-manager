@@ -138,6 +138,11 @@ export interface CareerActions {
   loadCareerFromSlot: (slotId: string) => Promise<boolean>;
   refreshSaveSlots: () => Promise<SaveSlotMeta[]>;
   deleteSaveSlot: (slotId: string) => Promise<void>;
+  savePlaybook: (
+    playbook: Omit<TacticalPlaybook, 'id'> & { id?: string },
+  ) => TacticalPlaybook;
+  deletePlaybook: (playbookId: string) => void;
+  hydrateStandalonePlaybooks: () => void;
   resetStore: () => void;
 }
 
@@ -1526,6 +1531,70 @@ export const useCareerStore = create<CareerStore>((set, get) => {
       await deleteCareerSaveSlot(slotId);
       const slots = await listCareerSaveSlots();
       set({ saveSlots: slots });
+    },
+
+    savePlaybook: (input) => {
+      const id =
+        input.id ??
+        `pb-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const entry: TacticalPlaybook = {
+        ...input,
+        id,
+        createdAt: input.createdAt ?? new Date().toISOString(),
+      };
+      set((state) => {
+        const exists = state.customPlaybooks.some((p) => p.id === id);
+        const nextList = exists
+          ? state.customPlaybooks.map((p) => (p.id === id ? entry : p))
+          : [entry, ...state.customPlaybooks];
+        if (!state.activeSlotId && typeof globalThis.localStorage !== 'undefined') {
+          try {
+            globalThis.localStorage.setItem(
+              'vct2026_quick_playbooks',
+              JSON.stringify(nextList),
+            );
+          } catch {
+            // ignore storage errors
+          }
+        }
+        return { customPlaybooks: nextList };
+      });
+      triggerAutoSave();
+      return entry;
+    },
+
+    deletePlaybook: (playbookId) => {
+      set((state) => {
+        const nextList = state.customPlaybooks.filter((p) => p.id !== playbookId);
+        if (!state.activeSlotId && typeof globalThis.localStorage !== 'undefined') {
+          try {
+            globalThis.localStorage.setItem(
+              'vct2026_quick_playbooks',
+              JSON.stringify(nextList),
+            );
+          } catch {
+            // ignore storage errors
+          }
+        }
+        return { customPlaybooks: nextList };
+      });
+      triggerAutoSave();
+    },
+
+    hydrateStandalonePlaybooks: () => {
+      const state = get();
+      if (state.activeSlotId || state.customPlaybooks.length > 0) return;
+      if (typeof globalThis.localStorage === 'undefined') return;
+      try {
+        const raw = globalThis.localStorage.getItem('vct2026_quick_playbooks');
+        if (!raw) return;
+        const parsed = JSON.parse(raw) as TacticalPlaybook[];
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          set({ customPlaybooks: parsed });
+        }
+      } catch {
+        // ignore invalid storage payload
+      }
     },
 
     resetStore: () => {
