@@ -48,6 +48,7 @@ export const REGULATION_WIN_ROUNDS = 13;
 export const HALF_ROUNDS = 12;
 export const ROUND_TIME_SEC = 100;
 export const SPIKE_DURATION_SEC = 45;
+export const BUY_PHASE_DURATION_SEC = 10.0;
 
 export interface MatchSimulatorOptions {
   matchId: string;
@@ -66,6 +67,7 @@ export type SimAudioCue =
   | { type: 'HEADSHOT' }
   | { type: 'SPIKE_PLANTED' }
   | { type: 'FAKE_DEFUSE' }
+  | { type: 'BARRIERS_DOWN' }
   | { type: 'CLUTCH_START' }
   | { type: 'CROWD_CHEER'; intensity: 'normal' | 'huge' }
   | { type: 'ROUND_WIN'; positive: boolean };
@@ -241,6 +243,7 @@ export class MatchSimulator {
   private initialAttackingSide: TeamSide = 'A';
   private attackingSide: TeamSide = 'A';
   private phaseTimerSec = 0;
+  private buyPhaseTotalSec = 0;
   private roundElapsedSec = 0;
   private phaseTimeRemainingSec = ROUND_TIME_SEC;
 
@@ -277,6 +280,7 @@ export class MatchSimulator {
   private totalClockSec = 0;
   private lastRoundBanner: SimulationSnapshot['lastRoundBanner'] = null;
   private sideSwapBanner: SideSwapBannerState | null = null;
+  private barrierDropBanner: { roundNumber: number; remainingSec: number } | null = null;
   private pendingAudioCues: SimAudioCue[] = [];
   private uidCounter = 0;
   private cachedTelestratorKey = '';
@@ -290,7 +294,7 @@ export class MatchSimulator {
     this.teamA = options.teamA;
     this.teamB = options.teamB;
     this.rng = options.rng ?? Math.random;
-    this.buyPhaseDurationSec = options.buyPhaseDurationSec ?? 2.2;
+    this.buyPhaseDurationSec = options.buyPhaseDurationSec ?? BUY_PHASE_DURATION_SEC;
     this.roundEndDurationSec = options.roundEndDurationSec ?? 3.0;
 
     for (const p of [...options.teamA.roster, ...options.teamB.roster]) {
@@ -486,27 +490,13 @@ export class MatchSimulator {
     this.teamBEconomy = buyB.economy;
 
     const merged = [...buyA.players, ...buyB.players];
-    let atkIdx = 0;
-    let defIdx = 0;
-    for (const p of merged) {
-      const isAtk = p.teamSide === this.attackingSide;
-      const spawnPos = isAtk
-        ? this.currentMap.spawnZones.attack.defaultPositions[atkIdx++] ??
-          this.currentMap.attackerSpawn
-        : this.currentMap.spawnZones.defense.defaultPositions[defIdx++] ??
-          this.currentMap.defenderSpawn;
-      p.position = { ...spawnPos };
-      p.facingRad = isAtk ? -Math.PI / 2 : Math.PI / 2;
-      p.intentLabel = isAtk ? '备战期配装准备进攻' : '备战期配装准备布防';
-      const st = this.priorMapsTotalsById.get(p.playerId);
-      if (st) st.roundsPlayed += 1;
-    }
     this.players = merged;
+    this.barrierDropBanner = null;
 
     const atkTeam = this.attackingSide === 'A' ? this.teamA : this.teamB;
     const defTeam = this.attackingSide === 'A' ? this.teamB : this.teamA;
 
-    this.tacticalAI.initRound({
+    const plan = this.tacticalAI.initRound({
       map: this.currentMap,
       players: this.players,
       rosterById: this.rosterById,
@@ -519,10 +509,79 @@ export class MatchSimulator {
       rng: this.rng,
     });
 
+    // Place attackers & defenders behind their respective Buy Barriers at authentic prep spots
+    const atkSpots = this.currentMap.buyBarriers.attackPrepSpots ?? [];
+    const defSpots = this.currentMap.buyBarriers.defensePrepSpots ?? [];
+    const usedAtkSpots = new Set<string>();
+    const usedDefSpots = new Set<string>();
+    const hasAtkMidSpot = atkSpots.some((s) => s.zone === 'Mid');
+    let atkFallbackIdx = 0;
+    let defFallbackIdx = 0;
+
+    for (const p of this.players) {
+      const isAtk = p.teamSide === this.attackingSide;
+      if (isAtk) {
+        const role = plan.attackerRoles.get(p.playerId) ?? 'SUPPORT';
+        const preferredZone =
+          role === 'LURK'
+            ? plan.secondarySite
+            : role === 'SUPPORT' && hasAtkMidSpot
+              ? 'Mid'
+              : plan.targetSite;
+        const chosenSpot =
+          atkSpots.find((s) => s.zone === preferredZone && !usedAtkSpots.has(s.id)) ??
+          atkSpots.find((s) => s.zone === plan.targetSite && !usedAtkSpots.has(s.id)) ??
+          atkSpots.find((s) => !usedAtkSpots.has(s.id));
+
+        if (chosenSpot) {
+          usedAtkSpots.add(chosenSpot.id);
+          p.position = { ...chosenSpot.position };
+          p.facingRad = chosenSpot.facingRad;
+        } else {
+          const fallback =
+            this.currentMap.buyBarriers.attackPrepPositions[atkFallbackIdx] ??
+            this.currentMap.spawnZones.attack.defaultPositions[atkFallbackIdx] ??
+            this.currentMap.attackerSpawn;
+          p.position = { ...fallback };
+          p.facingRad = -Math.PI / 2;
+        }
+        atkFallbackIdx += 1;
+        p.aiState = undefined;
+        p.intentLabel = '备战购买 · 屏障后待命';
+      } else {
+        const assignedZone = plan.defenderAssignedSites.get(p.playerId) ?? this.currentMap.sites[0]!;
+        const chosenSpot =
+          defSpots.find((s) => s.zone === assignedZone && !usedDefSpots.has(s.id)) ??
+          defSpots.find((s) => !usedDefSpots.has(s.id));
+
+        if (chosenSpot) {
+          usedDefSpots.add(chosenSpot.id);
+          p.position = { ...chosenSpot.position };
+          p.facingRad = chosenSpot.facingRad;
+        } else {
+          const fallback =
+            this.currentMap.buyBarriers.defensePrepPositions[defFallbackIdx] ??
+            this.currentMap.spawnZones.defense.defaultPositions[defFallbackIdx] ??
+            this.currentMap.defenderSpawn;
+          p.position = { ...fallback };
+          p.facingRad = Math.PI / 2;
+        }
+        defFallbackIdx += 1;
+        p.aiState = undefined;
+        p.intentLabel =
+          assignedZone === 'Mid'
+            ? '备战购买 · 中路屏障后布防'
+            : `备战购买 · ${assignedZone} 区屏障后布防`;
+      }
+
+      const st = this.priorMapsTotalsById.get(p.playerId);
+      if (st) st.roundsPlayed += 1;
+    }
+
+    this.tacticalAI.syncPositionsToCurrent(this.players);
+
     // Reset baseline live win probability based on map side bias & team mastery/style
     this.winProbTeamA = this.computeBaselineWinProbA();
-
-    const plan = this.tacticalAI.getPlan();
     if (roundNumber === 13) {
       const h1A = this.roundHistory.filter((r) => r.roundNumber <= 12 && r.winnerSide === 'A').length;
       const h1B = this.roundHistory.filter((r) => r.roundNumber <= 12 && r.winnerSide === 'B').length;
@@ -573,12 +632,11 @@ export class MatchSimulator {
 
     if (this.buyPhaseDurationSec > 0) {
       this.phase = 'BUY_PHASE';
-      this.phaseTimerSec =
-        roundNumber === 13 || roundNumber === 25
-          ? Math.max(this.buyPhaseDurationSec, 2.8)
-          : this.buyPhaseDurationSec;
+      this.buyPhaseTotalSec = this.buyPhaseDurationSec;
+      this.phaseTimerSec = this.buyPhaseDurationSec;
     } else {
       this.phase = 'LIVE_ROUND';
+      this.buyPhaseTotalSec = 0;
       this.phaseTimerSec = 0;
     }
   }
@@ -642,7 +700,7 @@ export class MatchSimulator {
     this.accumulatorSec += clampedDelta * this.simSpeed;
 
     let ticks = 0;
-    const maxTicksPerStep = 24;
+    const maxTicksPerStep = 32;
     while (this.accumulatorSec >= FIXED_DT && ticks < maxTicksPerStep) {
       this.stepFixedTick(FIXED_DT);
       this.accumulatorSec -= FIXED_DT;
@@ -652,6 +710,26 @@ export class MatchSimulator {
         break;
       }
     }
+  }
+
+  private finishBuyPhase(): void {
+    this.phase = 'LIVE_ROUND';
+    this.phaseTimerSec = 0;
+    this.barrierDropBanner = {
+      roundNumber: this.roundNumber,
+      remainingSec: 2.0,
+    };
+    this.pendingAudioCues.push({ type: 'BARRIERS_DOWN' });
+    this.addCommentary(
+      `第 ${this.roundNumber} 回合买枪备战结束，屏障降下！双方正式推进控图！`,
+      'ROUND',
+      'normal',
+    );
+  }
+
+  public skipBuyPhase(): void {
+    if (this.phase !== 'BUY_PHASE') return;
+    this.finishBuyPhase();
   }
 
   public fastForwardRound(): void {
@@ -920,9 +998,9 @@ export class MatchSimulator {
     }
 
     if (this.phase === 'BUY_PHASE') {
-      this.phaseTimerSec -= dt;
+      this.phaseTimerSec = Math.max(0, this.phaseTimerSec - dt);
       if (this.phaseTimerSec <= 0) {
-        this.phase = 'LIVE_ROUND';
+        this.finishBuyPhase();
       }
       return;
     }
@@ -939,6 +1017,12 @@ export class MatchSimulator {
     this.roundElapsedSec += dt;
     if (this.sideSwapBanner && this.roundElapsedSec >= 2.6) {
       this.sideSwapBanner = null;
+    }
+    if (this.barrierDropBanner) {
+      this.barrierDropBanner.remainingSec -= dt;
+      if (this.barrierDropBanner.remainingSec <= 0) {
+        this.barrierDropBanner = null;
+      }
     }
 
     if (this.spikePlanted) {
@@ -1471,6 +1555,13 @@ export class MatchSimulator {
         ...p,
         position: { ...p.position },
         utilityCharges: p.utilityCharges ? { ...p.utilityCharges } : undefined,
+        buyDetail: p.buyDetail
+          ? {
+              ...p.buyDetail,
+              utilityPurchased: { ...p.buyDetail.utilityPurchased },
+              utilityTotalCharges: { ...p.buyDetail.utilityTotalCharges },
+            }
+          : undefined,
       };
       playersById[copy.playerId] = copy;
       return copy;
@@ -1541,7 +1632,7 @@ export class MatchSimulator {
         spikeTimerSec: Number(this.spikeTimerSec.toFixed(1)),
         winProbabilityTeamA: Number(this.winProbTeamA.toFixed(3)),
         roundHistory: [...this.roundHistory],
-        tacticalPhase: aiSnap.tacticalPhase,
+        tacticalPhase: this.phase === 'BUY_PHASE' ? 'BUY' : aiSnap.tacticalPhase,
         targetSite: aiSnap.targetSite,
         plantingProgress: aiSnap.plantingProgress,
         plantingPlayerId: aiSnap.plantingPlayerId,
@@ -1553,6 +1644,15 @@ export class MatchSimulator {
         teamBEconomy: { ...this.teamBEconomy },
         clutchState: this.activeClutch ? { ...this.activeClutch } : null,
         sideSwapBanner: this.sideSwapBanner ? { ...this.sideSwapBanner } : null,
+        buyPhaseRemainingSec:
+          this.phase === 'BUY_PHASE' ? Number(this.phaseTimerSec.toFixed(2)) : 0,
+        buyPhaseTotalSec: this.buyPhaseTotalSec,
+        barrierDropBanner: this.barrierDropBanner
+          ? {
+              roundNumber: this.barrierDropBanner.roundNumber,
+              remainingSec: Number(this.barrierDropBanner.remainingSec.toFixed(2)),
+            }
+          : null,
       },
       teamARounds: this.teamARounds,
       teamBRounds: this.teamBRounds,

@@ -1,4 +1,54 @@
-import type { CollisionPolygon, NavEdge, NavNode, NavNodeZone, Point2D } from '../../types';
+import type {
+  BuyBarrierSegment,
+  BuyPrepSpot,
+  CollisionPolygon,
+  NavEdge,
+  NavNode,
+  NavNodeZone,
+  Point2D,
+  SiteId,
+} from '../../types';
+
+export function barrier(
+  id: string,
+  side: 'Attack' | 'Defense',
+  label: string,
+  labelZh: string,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+): BuyBarrierSegment {
+  return {
+    id,
+    side,
+    label,
+    labelZh,
+    from: { x: x1, y: y1 },
+    to: { x: x2, y: y2 },
+  };
+}
+
+export function prepSpot(
+  id: string,
+  side: 'Attack' | 'Defense',
+  zone: SiteId | 'Mid',
+  callout: string,
+  calloutZh: string,
+  x: number,
+  y: number,
+  facingRad: number,
+): BuyPrepSpot {
+  return {
+    id,
+    side,
+    zone,
+    callout,
+    calloutZh,
+    position: { x, y },
+    facingRad,
+  };
+}
 
 export function rectPoly(x1: number, y1: number, x2: number, y2: number): Point2D[] {
   return [

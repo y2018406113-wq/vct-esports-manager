@@ -213,6 +213,42 @@ export interface MapFeatureMarker {
   radius?: number;
 }
 
+export interface BuyBarrierSegment {
+  id: string;
+  side: 'Attack' | 'Defense';
+  label: string;
+  labelZh: string;
+  from: Point2D;
+  to: Point2D;
+}
+
+export interface BuyPrepSpot {
+  id: string;
+  side: 'Attack' | 'Defense';
+  zone: SiteId | 'Mid';
+  callout: string;
+  calloutZh: string;
+  position: Point2D;
+  facingRad: number;
+}
+
+export interface MapBuyBarriers {
+  attack: BuyBarrierSegment[];
+  defense: BuyBarrierSegment[];
+  attackPrepPositions: Point2D[];
+  defensePrepPositions: Point2D[];
+  attackPrepSpots: BuyPrepSpot[];
+  defensePrepSpots: BuyPrepSpot[];
+}
+
+export interface MapCalloutLabel {
+  id: string;
+  text: string;
+  textZh?: string;
+  position: Point2D;
+  zone?: SiteId | 'Mid' | 'Spawn';
+}
+
 export interface TacticalMapData {
   id: MapId;
   name: string;
@@ -238,6 +274,8 @@ export interface TacticalMapData {
   smokeSpots: SmokeSpot[];
   retakeNodes: RetakeNode[];
   postPlantSpots: PostPlantSpot[];
+  buyBarriers: MapBuyBarriers;
+  calloutLabels?: MapCalloutLabel[];
   mapFeatures?: MapFeatureMarker[];
 }
 

@@ -1,9 +1,12 @@
 import { AGENTS_BY_ID, WEAPONS_BY_ID } from '../data';
 import type {
+  ArmorTier,
   BuyStrategy,
+  BuyTagLabel,
   BuyTier,
   LivePlayerState,
   Player,
+  PlayerBuyDetail,
   TeamEconomyState,
   TeamSide,
 } from '../types';
@@ -44,6 +47,30 @@ export const HIGH_VALUE_WEAPONS = new Set<string>([
   'guardian',
   'bulldog',
 ]);
+
+export const SIDEARM_WEAPON_IDS = new Set<string>([
+  'classic',
+  'ghost',
+  'sheriff',
+]);
+
+export function mapBuyStrategyToBuyLabel(strategy: BuyStrategy): BuyTagLabel {
+  switch (strategy) {
+    case 'PISTOL':
+      return 'PISTOL';
+    case 'ECO':
+      return 'ECO';
+    case 'HALF_BUY':
+      return 'SEMI';
+    case 'FORCE_BUY':
+      return 'FORCE BUY';
+    case 'BONUS':
+      return 'BONUS';
+    case 'FULL_BUY':
+    case 'OVERTIME':
+      return 'FULL BUY';
+  }
+}
 
 export function clampCredits(value: number): number {
   return Math.max(0, Math.min(MAX_CREDITS, Math.round(value)));
@@ -327,6 +354,13 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
     const startCredits = getRoundStartCredits(roundNumber, p.credits);
     const keepGear = !isFreshResetRound && p.alive;
     const retainedWeapon = keepGear ? p.weaponId : 'classic';
+    const retainedSidearm = keepGear
+      ? p.sidearmId && SIDEARM_WEAPON_IDS.has(p.sidearmId)
+        ? p.sidearmId
+        : SIDEARM_WEAPON_IDS.has(p.weaponId)
+          ? p.weaponId
+          : 'classic'
+      : 'classic';
     const retainedArmor = keepGear ? p.armor : 0;
     const baseCharges = initializeAbilityCharges(p.agentId);
 
@@ -336,6 +370,7 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
       hp: 100,
       credits: startCredits,
       weaponId: retainedWeapon,
+      sidearmId: retainedSidearm,
       armor: retainedArmor,
       maxArmor: retainedArmor > 25 ? 50 : retainedArmor > 0 ? 25 : 0,
       ultPoints: shouldClearUlt ? 0 : p.ultPoints,
@@ -356,16 +391,31 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
     wonPreviousRound,
   });
   const buyTier = mapBuyStrategyToBuyTier(strategy);
+  const buyLabel = mapBuyStrategyToBuyLabel(strategy);
   const reserveFloor = getBuyFloorForNextRound(roundNumber, strategy, lossStreak);
 
   let operatorBought = prepared.some((p) => p.weaponId === 'operator');
 
   const boughtPlayers = prepared.map((p) => {
     const profile = rosterById[p.playerId];
+    const startingCredits = p.credits;
     let credits = p.credits;
     let weaponId = p.weaponId;
+    let sidearmId = p.sidearmId ?? 'classic';
     let armor = p.armor;
-    const charges = { ...(p.utilityCharges ?? { C: 0, Q: 0, E: 1 }) };
+    const charges: Record<'C' | 'Q' | 'E', number> = {
+      C: p.utilityCharges?.C ?? 0,
+      Q: p.utilityCharges?.Q ?? 0,
+      E: p.utilityCharges?.E ?? 1,
+    };
+    const utilityPurchased: Record<'C' | 'Q' | 'E', number> = {
+      C: 0,
+      Q: 0,
+      E: 0,
+    };
+    let weaponSpent = 0;
+    let armorSpent = 0;
+    let utilitySpent = 0;
     const agent = AGENTS_BY_ID[p.agentId];
 
     const canSpend = (cost: number, ignoreReserve = false): boolean => {
@@ -378,23 +428,38 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
       credits = Math.max(0, credits - cost);
     };
 
+    const buyWeapon = (nextWeaponId: string, cost: number) => {
+      if (SIDEARM_WEAPON_IDS.has(nextWeaponId)) {
+        sidearmId = nextWeaponId;
+        if (SIDEARM_WEAPON_IDS.has(weaponId)) {
+          weaponId = nextWeaponId;
+        }
+      } else {
+        weaponId = nextWeaponId;
+      }
+      weaponSpent += cost;
+      spend(cost);
+    };
+
+    const buyArmor = (nextArmor: number, cost: number) => {
+      armor = nextArmor;
+      armorSpent += cost;
+      spend(cost);
+    };
+
     if (strategy === 'PISTOL') {
       const role = agent?.role ?? 'Flex';
       if (role === 'Duelist' && (profile?.aim ?? 80) >= 88 && credits >= 800) {
         // Star duelist goes Ghost + utility or Sheriff
         if (p.agentId === 'chamber' || (profile?.aim ?? 80) >= 94) {
-          weaponId = 'ghost';
-          spend(500);
+          buyWeapon('ghost', 500);
         } else {
-          armor = 25;
-          spend(LIGHT_ARMOR_COST);
+          buyArmor(25, LIGHT_ARMOR_COST);
         }
       } else if (role === 'Duelist' && credits >= 500) {
-        weaponId = 'ghost';
-        spend(500);
+        buyWeapon('ghost', 500);
       } else if (credits >= LIGHT_ARMOR_COST) {
-        armor = 25;
-        spend(LIGHT_ARMOR_COST);
+        buyArmor(25, LIGHT_ARMOR_COST);
       }
     } else if (strategy === 'FULL_BUY' || strategy === 'OVERTIME') {
       // Buy armor first or primary weapon first
@@ -408,97 +473,76 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
 
       if (currentTier < 8) {
         if (targetWeapon === 'operator' && credits >= targetCost + HEAVY_ARMOR_COST) {
-          weaponId = 'operator';
-          spend(targetCost);
+          buyWeapon('operator', targetCost);
           operatorBought = true;
         } else if (credits >= 2900) {
           const rifle = targetWeapon === 'operator' ? 'vandal' : targetWeapon;
-          weaponId = rifle;
-          spend(getWeaponCost(rifle));
+          buyWeapon(rifle, getWeaponCost(rifle));
         } else if (credits >= 2250 && currentTier < 6) {
-          weaponId = 'guardian';
-          spend(2250);
+          buyWeapon('guardian', 2250);
         } else if (credits >= 2050 && currentTier < 5) {
-          weaponId = 'bulldog';
-          spend(2050);
+          buyWeapon('bulldog', 2050);
         } else if (credits >= 1600 && currentTier < 4) {
-          weaponId = 'spectre';
-          spend(1600);
+          buyWeapon('spectre', 1600);
         }
       }
 
       // Armor purchase / replenish
       if (armor < 45 && credits >= HEAVY_ARMOR_COST) {
-        armor = 50;
-        spend(HEAVY_ARMOR_COST);
+        buyArmor(50, HEAVY_ARMOR_COST);
       } else if (armor < 25 && credits >= LIGHT_ARMOR_COST) {
-        armor = 25;
-        spend(LIGHT_ARMOR_COST);
+        buyArmor(25, LIGHT_ARMOR_COST);
       }
     } else if (strategy === 'FORCE_BUY') {
       const currentTier = WEAPON_TIER_ORDER[weaponId] ?? 0;
       if (currentTier < 4) {
         if (credits >= 2900 + LIGHT_ARMOR_COST && !antiEcoBoost) {
-          weaponId = selectPrimaryRifleForPlayer({ ...p, credits }, profile, false);
-          if (weaponId === 'operator') weaponId = 'vandal';
-          spend(getWeaponCost(weaponId));
+          let rifle = selectPrimaryRifleForPlayer({ ...p, credits }, profile, false);
+          if (rifle === 'operator') rifle = 'vandal';
+          buyWeapon(rifle, getWeaponCost(rifle));
         } else if (credits >= 2050 + LIGHT_ARMOR_COST) {
-          weaponId = 'bulldog';
-          spend(2050);
+          buyWeapon('bulldog', 2050);
         } else if (credits >= 1600) {
-          weaponId = 'spectre';
-          spend(1600);
+          buyWeapon('spectre', 1600);
         } else if (credits >= 1100) {
-          weaponId = 'stinger';
-          spend(1100);
+          buyWeapon('stinger', 1100);
         } else if (credits >= 800) {
-          weaponId = 'sheriff';
-          spend(800);
+          buyWeapon('sheriff', 800);
         }
       }
       if (armor < 45 && credits >= HEAVY_ARMOR_COST) {
-        armor = 50;
-        spend(HEAVY_ARMOR_COST);
+        buyArmor(50, HEAVY_ARMOR_COST);
       } else if (armor < 25 && credits >= LIGHT_ARMOR_COST) {
-        armor = 25;
-        spend(LIGHT_ARMOR_COST);
+        buyArmor(25, LIGHT_ARMOR_COST);
       }
     } else if (strategy === 'BONUS' || strategy === 'HALF_BUY') {
       const currentTier = WEAPON_TIER_ORDER[weaponId] ?? 0;
       if (currentTier < 3) {
         if (canSpend(2050 + LIGHT_ARMOR_COST)) {
-          weaponId = 'bulldog';
-          spend(2050);
+          buyWeapon('bulldog', 2050);
         } else if (canSpend(1600)) {
-          weaponId = 'spectre';
-          spend(1600);
+          buyWeapon('spectre', 1600);
         } else if (canSpend(800)) {
-          weaponId = 'sheriff';
-          spend(800);
+          buyWeapon('sheriff', 800);
         } else if (canSpend(500)) {
-          weaponId = 'ghost';
-          spend(500);
+          buyWeapon('ghost', 500);
         }
       }
       if (armor < 25 && canSpend(LIGHT_ARMOR_COST)) {
-        armor = 25;
-        spend(LIGHT_ARMOR_COST);
+        buyArmor(25, LIGHT_ARMOR_COST);
       }
     } else {
       // ECO: stay above reserveFloor for next round Full Buy
       const currentTier = WEAPON_TIER_ORDER[weaponId] ?? 0;
       if (currentTier < 1) {
         if (canSpend(800)) {
-          weaponId = 'sheriff';
-          spend(800);
+          buyWeapon('sheriff', 800);
         } else if (canSpend(500)) {
-          weaponId = 'ghost';
-          spend(500);
+          buyWeapon('ghost', 500);
         }
       }
       if (armor === 0 && canSpend(LIGHT_ARMOR_COST)) {
-        armor = 25;
-        spend(LIGHT_ARMOR_COST);
+        buyArmor(25, LIGHT_ARMOR_COST);
       }
     }
 
@@ -510,26 +554,57 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
         if (!ab) continue;
         while ((charges[slot] ?? 0) < ab.charges && ab.cost > 0 && canSpend(ab.cost)) {
           charges[slot] = (charges[slot] ?? 0) + 1;
+          utilityPurchased[slot] += 1;
+          utilitySpent += ab.cost;
           spend(ab.cost);
         }
       }
     }
 
+    const creditsRemaining = clampCredits(credits);
+    const creditsSpent = Math.max(0, startingCredits - creditsRemaining);
+    const armorTier: ArmorTier =
+      armor >= 35 ? 'HEAVY' : armor > 0 ? 'LIGHT' : 'NONE';
+    const primaryWeaponId = SIDEARM_WEAPON_IDS.has(weaponId) ? null : weaponId;
+
+    const buyDetail: PlayerBuyDetail = {
+      startingCredits,
+      primaryWeaponId,
+      sidearmId,
+      armorTier,
+      armorAmount: armor,
+      utilityPurchased,
+      utilityTotalCharges: { ...charges },
+      weaponSpent,
+      armorSpent,
+      utilitySpent,
+      creditsSpent,
+      creditsRemaining,
+    };
+
     return {
       ...p,
-      credits: clampCredits(credits),
+      credits: creditsRemaining,
       weaponId,
+      sidearmId,
       armor,
       maxArmor: armor > 25 ? 50 : armor > 0 ? 25 : 0,
       utilityCharges: charges,
+      buyDetail,
     };
   });
 
   const totalCredits = boughtPlayers.reduce((sum, p) => sum + p.credits, 0);
+  const totalSpent = boughtPlayers.reduce(
+    (sum, p) => sum + (p.buyDetail?.creditsSpent ?? 0),
+    0,
+  );
   const equipmentValue = boughtPlayers.reduce(
     (sum, p) => sum + getPlayerLoadoutValue(p),
     0,
   );
+  const lossBonusTier = getLossStreakBonus(lossStreak) as 1900 | 2400 | 2900;
+  const nextLossBonusTier = getLossStreakBonus(lossStreak + 1) as 1900 | 2400 | 2900;
 
   return {
     players: boughtPlayers,
@@ -537,10 +612,14 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
       side,
       totalCredits,
       avgCredits: Math.round(totalCredits / Math.max(1, boughtPlayers.length)),
+      totalSpent,
       equipmentValue,
       buyStrategy: strategy,
+      buyLabel,
       buyTier,
       lossStreak,
+      lossBonusTier,
+      nextLossBonusTier,
     },
   };
 }

@@ -38,14 +38,43 @@ export type BuyStrategy =
   | 'BONUS'
   | 'OVERTIME';
 
+export type BuyTagLabel =
+  | 'PISTOL'
+  | 'ECO'
+  | 'SEMI'
+  | 'FORCE BUY'
+  | 'BONUS'
+  | 'FULL BUY';
+
+export type ArmorTier = 'NONE' | 'LIGHT' | 'HEAVY';
+
+export interface PlayerBuyDetail {
+  startingCredits: number;
+  primaryWeaponId: string | null;
+  sidearmId: string;
+  armorTier: ArmorTier;
+  armorAmount: number;
+  utilityPurchased: Record<'C' | 'Q' | 'E', number>;
+  utilityTotalCharges: Record<'C' | 'Q' | 'E', number>;
+  weaponSpent: number;
+  armorSpent: number;
+  utilitySpent: number;
+  creditsSpent: number;
+  creditsRemaining: number;
+}
+
 export interface TeamEconomyState {
   side: TeamSide;
   totalCredits: number;
   avgCredits: number;
+  totalSpent: number;
   equipmentValue: number;
   buyStrategy: BuyStrategy;
+  buyLabel: BuyTagLabel;
   buyTier: BuyTier;
   lossStreak: number;
+  lossBonusTier: 1900 | 2400 | 2900;
+  nextLossBonusTier: 1900 | 2400 | 2900;
 }
 
 export interface DroppedWeapon {
@@ -140,6 +169,12 @@ export interface LiveRoundState {
   teamBEconomy?: TeamEconomyState;
   clutchState?: ClutchState | null;
   sideSwapBanner?: SideSwapBannerState | null;
+  buyPhaseRemainingSec?: number;
+  buyPhaseTotalSec?: number;
+  barrierDropBanner?: {
+    roundNumber: number;
+    remainingSec: number;
+  } | null;
 }
 
 export type PlayerAIState =
@@ -178,6 +213,7 @@ export interface LivePlayerState {
   maxArmor?: number;
   sidearmId?: string;
   utilityCharges?: Record<string, number>;
+  buyDetail?: PlayerBuyDetail;
   blindTimer?: number;
   revealedTimer?: number;
   silencedTimer?: number;

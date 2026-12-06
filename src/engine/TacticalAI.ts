@@ -147,12 +147,16 @@ function findDefenderHoldSpot(
   if (site === 'Mid') {
     const midNodes = map.navNodes.filter((n) => n.zone === 'Mid');
     const chosen =
-      midNodes.find((n) => n.id.includes('market') || n.id.includes('window') || n.id.includes('top') || n.id.includes('garage')) ??
+      midNodes.find((n) => n.id.includes('market') || n.id === 'garage-door' || n.id.includes('window') || n.id.includes('pizza')) ??
+      midNodes.find((n) => n.id.includes('top') || n.id === 'garage') ??
       midNodes[0];
+    const midWatch =
+      midNodes.find((n) => n.id.includes('bottom') || n.id.includes('courtyard') || n.id.includes('doors'))?.position ??
+      map.attackerSpawn;
     if (chosen) {
       return {
         position: chosen.position,
-        watch: map.attackerSpawn,
+        watch: midWatch,
       };
     }
   }
@@ -360,6 +364,19 @@ export class TacticalAI {
 
   public getPlan(): RoundPlan {
     return this.plan;
+  }
+
+  public syncPositionsToCurrent(players: LivePlayerState[]): void {
+    for (const p of players) {
+      const existing = this.movements.get(p.playerId);
+      if (existing) {
+        existing.rawGoal = { ...p.position };
+        existing.goal = { ...p.position };
+        existing.waypoints = [{ ...p.position }];
+        existing.waypointIndex = 0;
+        existing.isMoving = false;
+      }
+    }
   }
 
   public isPlayerMoving(playerId: string): boolean {

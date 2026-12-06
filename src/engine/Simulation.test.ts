@@ -3,9 +3,11 @@ import { MAPS_BY_ID, TEAMS_BY_ID } from '../data';
 import { simulateSingleMapScore } from '../store';
 import type { LivePlayerState, Point2D, Team } from '../types';
 import {
+  BUY_PHASE_DURATION_SEC,
   CombatResolver,
   FIXED_DT,
   MatchSimulator,
+  ROUND_TIME_SEC,
   TacticalAI,
   UtilitySystem,
   calculatePostRoundCredits,
@@ -978,4 +980,175 @@ describe('VCT 2026 Match Realism: 12-Round Swap, OT Swap, Map Side Bias & Map Ma
     expect(strongMastery.hitChance).toBeGreaterThan(weakMastery.hitChance);
     expect(strongMastery.headshotChance).toBeGreaterThan(weakMastery.headshotChance);
   });
+});
+
+describe('Buy Phase Barriers, Economy Receipts & Zero Spawn-Peek Combat (All 4 Maps)', () => {
+  it('enforces 10.0s BUY_PHASE with 0.5x/1x/2x/4x speed scaling, pause freeze, skipBuyPhase, and 100% consistent buy receipts', () => {
+    const xlg = TEAMS_BY_ID.xlg!;
+    const edg = TEAMS_BY_ID.edg!;
+
+    const sim = new MatchSimulator({
+      matchId: 'test-buy-phase',
+      teamA: xlg,
+      teamB: edg,
+      bestOf: 3,
+      mapOrder: ['ascent', 'bind', 'haven'],
+      rng: createSeededRng(12345),
+    });
+
+    const initial = sim.getSnapshot();
+    expect(initial.phase).toBe('BUY_PHASE');
+    expect(initial.round.tacticalPhase).toBe('BUY');
+    expect(initial.round.buyPhaseTotalSec).toBe(BUY_PHASE_DURATION_SEC);
+    expect(initial.round.buyPhaseRemainingSec).toBe(10);
+    expect(initial.round.phaseTimeRemainingSec).toBe(ROUND_TIME_SEC);
+    expect(initial.killFeed).toHaveLength(0);
+
+    // Economy receipts match actual player gear 100%
+    for (const eco of [initial.round.teamAEconomy!, initial.round.teamBEconomy!]) {
+      expect(eco).toBeDefined();
+      expect(['PISTOL', 'ECO', 'SEMI', 'FORCE BUY', 'BONUS', 'FULL BUY']).toContain(eco.buyLabel);
+      expect([1900, 2400, 2900]).toContain(eco.lossBonusTier);
+      expect([1900, 2400, 2900]).toContain(eco.nextLossBonusTier);
+    }
+
+    const validateTeamEconomyConsistency = (side: 'A' | 'B') => {
+      const snap = sim.getSnapshot();
+      const teamPlayers = snap.players.filter((p) => p.teamSide === side);
+      const eco = side === 'A' ? snap.round.teamAEconomy! : snap.round.teamBEconomy!;
+      let sumSpent = 0;
+      let sumCredits = 0;
+      for (const p of teamPlayers) {
+        const d = p.buyDetail!;
+        expect(d).toBeDefined();
+        expect(d.creditsRemaining).toBe(p.credits);
+        expect(d.armorAmount).toBe(p.armor);
+        expect(d.weaponSpent + d.armorSpent + d.utilitySpent).toBe(
+          d.startingCredits - d.creditsRemaining,
+        );
+        expect(d.creditsSpent).toBe(d.weaponSpent + d.armorSpent + d.utilitySpent);
+        if (d.primaryWeaponId) {
+          expect(p.weaponId).toBe(d.primaryWeaponId);
+        } else {
+          expect(p.weaponId).toBe(d.sidearmId);
+        }
+        sumSpent += d.creditsSpent;
+        sumCredits += d.creditsRemaining;
+      }
+      expect(eco.totalSpent).toBe(sumSpent);
+      expect(eco.totalCredits).toBe(sumCredits);
+    };
+    validateTeamEconomyConsistency('A');
+    validateTeamEconomyConsistency('B');
+
+    // Pause freezes buy timer
+    sim.setPaused(true);
+    for (let i = 0; i < 30; i += 1) {
+      sim.step(1 / 30);
+    }
+    expect(sim.getSnapshot().round.buyPhaseRemainingSec).toBe(10);
+
+    // 2x speed consumes 5.0s real time to advance 10.0s game time (stop just before 5.0s, then finish)
+    sim.setPaused(false);
+    sim.setSimSpeed(2);
+    for (let i = 0; i < 120; i += 1) {
+      sim.step(0.02); // 120 * 0.02 * 2 = 4.8s game time
+    }
+    const midBuy = sim.getSnapshot();
+    expect(midBuy.phase).toBe('BUY_PHASE');
+    expect(midBuy.round.buyPhaseRemainingSec).toBeCloseTo(5.2, 1);
+    expect(midBuy.round.phaseTimeRemainingSec).toBe(ROUND_TIME_SEC);
+    expect(midBuy.killFeed).toHaveLength(0);
+
+    // Advance remaining 5.2s at 4x (1.3s real time -> 5.2s game time)
+    sim.setSimSpeed(4);
+    for (let i = 0; i < 70; i += 1) {
+      sim.step(0.02); // 70 * 0.02 * 4 = 5.6s game time
+    }
+    const afterDrop = sim.getSnapshot();
+    expect(afterDrop.phase).toBe('LIVE_ROUND');
+    expect(afterDrop.round.buyPhaseRemainingSec).toBe(0);
+    expect(afterDrop.round.barrierDropBanner?.roundNumber).toBe(1);
+    const cues = sim.consumeAudioCues();
+    expect(cues.some((c) => c.type === 'BARRIERS_DOWN')).toBe(true);
+
+    // Check skipBuyPhase on Round 13 & OT Round 25
+    const otSim = new MatchSimulator({
+      matchId: 'test-ot-buy',
+      teamA: xlg,
+      teamB: edg,
+      bestOf: 3,
+      mapOrder: ['bind'],
+      initialScore: { teamARounds: 12, teamBRounds: 12, roundNumber: 25 },
+      rng: createSeededRng(99),
+    });
+    expect(otSim.getSnapshot().phase).toBe('BUY_PHASE');
+    expect(otSim.getSnapshot().round.buyPhaseRemainingSec).toBe(10);
+    expect(otSim.getSnapshot().round.teamAEconomy?.buyLabel).toBe('FULL BUY');
+    otSim.skipBuyPhase();
+    expect(otSim.getSnapshot().phase).toBe('LIVE_ROUND');
+    expect(otSim.getSnapshot().round.barrierDropBanner?.roundNumber).toBe(25);
+    expect(otSim.consumeAudioCues().some((c) => c.type === 'BARRIERS_DOWN')).toBe(true);
+  });
+
+  it.each(['ascent', 'bind', 'haven', 'lotus'] as const)(
+    'guarantees 0 BUY_PHASE kills and 0 spawn-peek kills in first 2.0s of LIVE_ROUND across multiple rounds on %s',
+    (mapId) => {
+      const xlg = TEAMS_BY_ID.xlg!;
+      const edg = TEAMS_BY_ID.edg!;
+      const sim = new MatchSimulator({
+        matchId: `zero-spawn-kill-${mapId}`,
+        teamA: xlg,
+        teamB: edg,
+        bestOf: 3,
+        mapOrder: [mapId, 'ascent', 'bind'],
+        buyPhaseDurationSec: BUY_PHASE_DURATION_SEC,
+        roundEndDurationSec: 0.5,
+        rng: createSeededRng(20261206 + mapId.length * 17),
+      });
+
+      const testedRounds = new Set<number>();
+      let guard = 0;
+
+      while (testedRounds.size < 4 && guard < 120000) {
+        const snap = sim.getSnapshot();
+        const rNum = snap.round.roundNumber;
+
+        if (snap.phase === 'BUY_PHASE') {
+          expect(snap.killFeed.filter((k) => k.roundNumber === rNum)).toHaveLength(0);
+          // Every alive attacker vs defender has wall LOS during BUY_PHASE
+          const atks = snap.players.filter((p) => p.teamSide === snap.round.attackingSide);
+          const defs = snap.players.filter((p) => p.teamSide !== snap.round.attackingSide);
+          for (const a of atks) {
+            for (const d of defs) {
+              expect(checkLineOfSight(snap.map, a.position, d.position)).toBe('wall');
+            }
+          }
+          // Defenders should be distributed across multiple zones/positions (not stacked in 1 spot)
+          const uniqueDefSpots = new Set(defs.map((d) => `${d.position.x},${d.position.y}`));
+          expect(uniqueDefSpots.size).toBeGreaterThanOrEqual(4);
+        }
+
+        if (
+          snap.phase === 'LIVE_ROUND' &&
+          snap.round.phaseTimeRemainingSec >= ROUND_TIME_SEC - 2.0
+        ) {
+          const earlyKills = snap.killFeed.filter((k) => k.roundNumber === rNum);
+          expect(earlyKills, JSON.stringify(earlyKills)).toHaveLength(0);
+          testedRounds.add(rNum);
+        }
+
+        sim.stepFixedTick(FIXED_DT);
+        guard += 1;
+      }
+
+      expect(testedRounds.size).toBeGreaterThanOrEqual(4);
+      // Also verify none of the recorded kills happened within <= 2.0s of round start
+      const allKills = sim.getSnapshot().killFeed;
+      for (const k of allKills) {
+        expect(k.timestampSec).toBeGreaterThan(2.0);
+      }
+    },
+    20000,
+  );
 });

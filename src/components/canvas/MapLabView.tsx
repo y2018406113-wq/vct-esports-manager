@@ -239,6 +239,7 @@ export function MapLabView() {
   const [showNavGraph, setShowNavGraph] = useState(false);
   const [showSmokeSpots, setShowSmokeSpots] = useState(true);
   const [showTacticalSpots, setShowTacticalSpots] = useState(false);
+  const [showBuyBarriers, setShowBuyBarriers] = useState(false);
 
   const [interactionMode, setInteractionMode] = useState<InteractionMode>('PING');
   const [clickPoints, setClickPoints] = useState<Point2D[]>([]);
@@ -685,6 +686,7 @@ export function MapLabView() {
             povPlayerId={povPlayerId}
             spikePlanted={spikePlanted}
             spikePosition={siteA.plantPoint}
+            isBuyPhase={showBuyBarriers}
             showTelestrator={showTelestrator}
             telestratorRoutes={telestratorRoutes}
             showNavGraph={showNavGraph}
@@ -797,6 +799,19 @@ export function MapLabView() {
               >
                 <span>回防与包后点</span>
                 <span className="font-mono text-[10px]">{showTacticalSpots ? 'ON' : 'OFF'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowBuyBarriers((v) => !v)}
+                data-testid="lab-toggle-barriers"
+                className={`col-span-2 flex items-center justify-between rounded-lg border px-3 py-2 text-xs font-semibold transition ${
+                  showBuyBarriers
+                    ? 'border-cyan-400/60 bg-cyan-400/15 text-cyan-200'
+                    : 'border-white/10 bg-black/30 text-slate-400'
+                }`}
+              >
+                <span>买枪期青色屏障线 (Buy Barriers)</span>
+                <span className="font-mono text-[10px]">{showBuyBarriers ? 'ON' : 'OFF'}</span>
               </button>
             </div>
           </div>

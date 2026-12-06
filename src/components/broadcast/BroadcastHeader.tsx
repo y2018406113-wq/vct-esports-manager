@@ -66,6 +66,10 @@ export function BroadcastHeader({
   const buyBadgeA = ecoA ? BUY_STRATEGY_LABELS[ecoA.buyStrategy] : BUY_STRATEGY_LABELS.PISTOL;
   const buyBadgeB = ecoB ? BUY_STRATEGY_LABELS[ecoB.buyStrategy] : BUY_STRATEGY_LABELS.PISTOL;
   const phaseMeta = TACTICAL_PHASE_LABELS[round.tacticalPhase ?? 'DEFAULT'];
+  const buyRemaining = round.buyPhaseRemainingSec ?? 0;
+  const buyTotal = Math.max(0.1, round.buyPhaseTotalSec ?? 10);
+  const isBuyPhaseActive = round.tacticalPhase === 'BUY' && buyRemaining > 0;
+  const buyProgressPct = Math.max(0, Math.min(100, (buyRemaining / buyTotal) * 100));
 
   const mapMasteryA = teamA.mapMastery[map.id] ?? 75;
   const mapMasteryB = teamB.mapMastery[map.id] ?? 75;
@@ -215,6 +219,28 @@ export function BroadcastHeader({
                     </span>
                   </div>
                 )}
+              </div>
+            ) : isBuyPhaseActive ? (
+              <div className="mt-1 flex flex-col items-center" data-testid="buy-phase-progress-bar">
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-2xl font-black text-slate-300 tabular-nums sm:text-3xl">
+                    {formatClock(round.phaseTimeRemainingSec)}
+                  </span>
+                  <span className="rounded border border-cyan-400/50 bg-cyan-500/20 px-2 py-0.5 font-mono text-xs font-black text-cyan-200 tabular-nums shadow-[0_0_12px_rgba(34,211,238,0.28)]">
+                    BUY {buyRemaining.toFixed(1)}s
+                  </span>
+                </div>
+                <div className="mt-1 flex w-44 flex-col items-center gap-0.5">
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                    <div
+                      className="h-full bg-gradient-to-r from-[#00E5CC] via-cyan-300 to-sky-400 transition-all duration-75"
+                      style={{ width: `${buyProgressPct}%` }}
+                    />
+                  </div>
+                  <span className="font-mono text-[9px] font-bold tracking-wider text-cyan-300 uppercase">
+                    BUY PHASE · 购买阶段进度条
+                  </span>
+                </div>
               </div>
             ) : (
               <div className="mt-1 flex items-center gap-2">

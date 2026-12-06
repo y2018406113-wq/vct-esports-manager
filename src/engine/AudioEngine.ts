@@ -10,6 +10,7 @@ export type SfxKey =
   | 'spike_plant'
   | 'spike_beep'
   | 'defuse_tap'
+  | 'barriers_drop'
   | 'heartbeat'
   | 'cheer'
   | 'round_win';
@@ -359,6 +360,36 @@ export class AudioEngine {
     osc.connect(gain).connect(this.masterGain);
     osc.start(t);
     osc.stop(t + 0.12);
+  }
+
+  public playBarriersDrop(): void {
+    if (this.tryPlayExternal('barriers_drop')) return;
+    if (!this.canPlaySynth() || !this.ctx || !this.masterGain) return;
+
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+
+    const osc1 = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc1.type = 'sine';
+    osc2.type = 'triangle';
+    osc1.frequency.setValueAtTime(660, t);
+    osc1.frequency.exponentialRampToValueAtTime(220, t + 0.24);
+    osc2.frequency.setValueAtTime(1320, t);
+    osc2.frequency.exponentialRampToValueAtTime(440, t + 0.18);
+
+    gain.gain.setValueAtTime(0.001, t);
+    gain.gain.linearRampToValueAtTime(0.18, t + 0.025);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+
+    osc1.connect(gain);
+    osc2.connect(gain);
+    gain.connect(this.masterGain);
+    osc1.start(t);
+    osc2.start(t);
+    osc1.stop(t + 0.3);
+    osc2.stop(t + 0.3);
   }
 
   public playClutchHeartbeat(): void {

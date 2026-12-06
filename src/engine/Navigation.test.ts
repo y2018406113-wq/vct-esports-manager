@@ -251,4 +251,47 @@ describe('Phase 2 Map Physics & NavGraph Integrity (All 4 Maps)', () => {
     expect(isPointWalkable(map, wallCenter)).toBe(false);
     expect(findPath(map, map.attackerSpawn, wallCenter)).toEqual([]);
   });
+
+  it.each(MAPS)('$name ($id) enforces buy barriers, walkable prep spots, and 100% zero spawn/prep direct LOS', (map) => {
+    expect(map.buyBarriers.attack.length).toBeGreaterThanOrEqual(2);
+    expect(map.buyBarriers.defense.length).toBeGreaterThanOrEqual(2);
+    expect(map.buyBarriers.attackPrepPositions).toHaveLength(5);
+    expect(map.buyBarriers.defensePrepPositions).toHaveLength(5);
+    expect(map.buyBarriers.attackPrepSpots.length).toBeGreaterThanOrEqual(5);
+    expect(map.buyBarriers.defensePrepSpots.length).toBeGreaterThanOrEqual(5);
+
+    const issues: string[] = [];
+
+    const allAtkPoints = [
+      map.attackerSpawn,
+      ...map.spawnZones.attack.defaultPositions,
+      ...map.buyBarriers.attackPrepPositions,
+      ...map.buyBarriers.attackPrepSpots.map((s) => s.position),
+    ];
+    const allDefPoints = [
+      map.defenderSpawn,
+      ...map.spawnZones.defense.defaultPositions,
+      ...map.buyBarriers.defensePrepPositions,
+      ...map.buyBarriers.defensePrepSpots.map((s) => s.position),
+    ];
+
+    for (const pt of [...allAtkPoints, ...allDefPoints]) {
+      if (!isPointWalkable(map, pt, 4)) {
+        issues.push(`prep/spawn point (${pt.x}, ${pt.y}) not walkable`);
+      }
+    }
+
+    for (const atk of allAtkPoints) {
+      for (const def of allDefPoints) {
+        const los = checkLineOfSight(map, atk, def);
+        if (los !== 'wall') {
+          issues.push(
+            `direct LOS (${los}) between atk(${atk.x},${atk.y}) and def(${def.x},${def.y})`,
+          );
+        }
+      }
+    }
+
+    expect(issues).toEqual([]);
+  });
 });

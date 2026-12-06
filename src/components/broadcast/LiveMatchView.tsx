@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { TEAMS_2026, TEAMS_BY_ID } from '../../data';
 import {
+  BUY_PHASE_DURATION_SEC,
   MatchSimulator,
   sharedAudioEngine,
   type SimulationSnapshot,
@@ -38,7 +39,12 @@ import { BroadcastHeader } from './BroadcastHeader';
 import { KillFeedOverlay } from './KillFeedOverlay';
 import { PostMatchSummaryModal } from './PostMatchSummaryModal';
 import { PovFocusCard } from './PovFocusCard';
-import { ClutchOverlay, RoundBannerOverlay, SideSwapBannerOverlay } from './RoundAndClutchOverlays';
+import {
+  BarrierDropBannerOverlay,
+  ClutchOverlay,
+  RoundBannerOverlay,
+  SideSwapBannerOverlay,
+} from './RoundAndClutchOverlays';
 import { TeamRosterSidebar } from './TeamRosterSidebar';
 
 export interface LiveMatchViewProps {
@@ -159,7 +165,7 @@ export function LiveMatchView({
         teamA: cfg.teamA,
         teamB: cfg.teamB,
         bestOf: cfg.bestOf,
-        buyPhaseDurationSec: 1.8,
+        buyPhaseDurationSec: BUY_PHASE_DURATION_SEC,
         roundEndDurationSec: 2.8,
       });
       simRef.current = sim;
@@ -235,6 +241,9 @@ export function LiveMatchView({
               break;
             case 'FAKE_DEFUSE':
               sharedAudioEngine.playFakeDefuseTap();
+              break;
+            case 'BARRIERS_DOWN':
+              sharedAudioEngine.playBarriersDrop();
               break;
             case 'CLUTCH_START':
               sharedAudioEngine.playClutchHeartbeat();
@@ -343,6 +352,19 @@ export function LiveMatchView({
     if (!sim) return;
     sim.setPovPlayer(sim.getSnapshot().povPlayerId, false);
     // Clear manual override by calling setPovPlayer with non-manual flag
+    setSnapshot(sim.getSnapshot());
+  };
+
+  const handleSkipBuyPhase = () => {
+    handleUnlockAudio();
+    const sim = simRef.current;
+    if (!sim) return;
+    sim.skipBuyPhase();
+    for (const cue of sim.consumeAudioCues()) {
+      if (cue.type === 'BARRIERS_DOWN') {
+        sharedAudioEngine.playBarriersDrop();
+      }
+    }
     setSnapshot(sim.getSnapshot());
   };
 
@@ -634,6 +656,7 @@ export function LiveMatchView({
                 spikePosition={snapshot.round.spikePosition}
                 defuseProgress={snapshot.round.defuseProgress ?? 0}
                 isFakeDefuse={snapshot.round.isFakeDefuse ?? false}
+                isBuyPhase={snapshot.phase === 'BUY_PHASE'}
                 showTelestrator={showTelestrator}
                 telestratorRoutes={snapshot.telestratorRoutes}
                 onMapClick={handleMapClick}
@@ -659,7 +682,8 @@ export function LiveMatchView({
                 />
               </div>
 
-              {/* Round End & Halftime Side-Swap Banners */}
+              {/* Round End, Barrier Drop & Halftime Side-Swap Banners */}
+              <BarrierDropBannerOverlay banner={snapshot.round.barrierDropBanner} />
               <SideSwapBannerOverlay banner={snapshot.round.sideSwapBanner} />
               <RoundBannerOverlay banner={snapshot.lastRoundBanner} />
             </div>
@@ -859,6 +883,18 @@ export function LiveMatchView({
                   aria-label="音效音量"
                 />
               </div>
+
+              {snapshot.phase === 'BUY_PHASE' && (
+                <button
+                  type="button"
+                  onClick={handleSkipBuyPhase}
+                  data-testid="skip-buy-btn"
+                  className="flex items-center gap-1.5 rounded-lg border border-cyan-400/50 bg-cyan-500/20 px-3 py-1.5 text-xs font-bold text-cyan-200 hover:bg-cyan-500/30"
+                >
+                  <SkipForward className="h-3.5 w-3.5" />
+                  <span>跳过备战</span>
+                </button>
+              )}
 
               <button
                 type="button"

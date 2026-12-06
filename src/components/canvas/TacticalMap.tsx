@@ -69,6 +69,7 @@ export interface TacticalMapProps {
   spikePosition?: Point2D | null;
   defuseProgress?: number;
   isFakeDefuse?: boolean;
+  isBuyPhase?: boolean;
   showTelestrator?: boolean;
   telestratorRoutes?: TelestratorRoute[];
   showNavGraph?: boolean;
@@ -255,8 +256,9 @@ function drawStaticBlueprint(
 
   // 1. Dark architectural base & coordinate grid
   if (!hasBaseImage) {
-    bg.rect(0, 0, 1000, 1000).fill({ color: 0x090e15, alpha: 1 });
-    bg.rect(45, 45, 910, 910).fill({ color: 0x0f1722, alpha: 0.92 });
+    bg.rect(0, 0, 1000, 1000).fill({ color: 0x070b11, alpha: 1 });
+    // Playable tactical floor base (clean dark navy-charcoal distinct from slate-blue solid buildings)
+    bg.rect(45, 45, 910, 910).fill({ color: 0x0d1520, alpha: 1 });
   }
 
   for (let i = 50; i < 1000; i += 50) {
@@ -265,8 +267,8 @@ function drawStaticBlueprint(
     grid.moveTo(0, i).lineTo(1000, i);
     grid.stroke({
       width: isMajor ? 1.2 : 0.7,
-      color: isMajor ? 0x1e2d40 : 0x131e2c,
-      alpha: hasBaseImage ? (isMajor ? 0.22 : 0.08) : isMajor ? 0.7 : 0.45,
+      color: isMajor ? 0x1d2d42 : 0x132030,
+      alpha: hasBaseImage ? (isMajor ? 0.22 : 0.08) : isMajor ? 0.78 : 0.45,
     });
   }
 
@@ -333,48 +335,56 @@ function drawStaticBlueprint(
       .stroke({ width: 1.5, color: 0xfacc15, alpha: 0.9 });
   }
 
-  // 4. Collision Walls & Half-Cover Boxes
+  // 4. Collision Walls & Half-Cover Boxes (High-Contrast Valorant Architectural Mass)
   for (const poly of map.collisionPolygons) {
     const blocksSight = poly.blocksSight ?? poly.blocksVision;
-    const shadowOffset = poly.points.map((p) => ({ x: p.x + 3.5, y: p.y + 4.5 }));
+    const shadowOffset = poly.points.map((p) => ({ x: p.x + 4, y: p.y + 5 }));
 
     if (!hasBaseImage) {
-      wallsGfx.poly(shadowOffset).fill({ color: 0x02050a, alpha: 0.55 });
+      wallsGfx.poly(shadowOffset).fill({ color: 0x030509, alpha: 0.68 });
     }
 
     if (blocksSight) {
-      const fillColor = poly.kind === 'high_wall' ? 0x1e2c3d : 0x141e2b;
-      const strokeColor = poly.kind === 'high_wall' ? 0x4b6584 : 0x324760;
+      const isHighCover = poly.kind === 'high_wall';
+      const fillColor = isHighCover ? 0x2b4159 : 0x1f3044;
+      const strokeColor = isHighCover ? 0x7aa3cc : 0x567799;
       wallsGfx
         .poly(poly.points)
-        .fill({ color: fillColor, alpha: hasBaseImage ? 0.25 : 0.96 })
-        .stroke({ width: 1.6, color: strokeColor, alpha: hasBaseImage ? 0.5 : 0.95 });
+        .fill({ color: fillColor, alpha: hasBaseImage ? 0.26 : 0.98 })
+        .stroke({ width: isHighCover ? 2 : 1.8, color: strokeColor, alpha: hasBaseImage ? 0.52 : 0.96 });
+
+      // Subtle architectural hatch texture inside solid walls so corridors & rooms pop immediately
+      if (!hasBaseImage && !isHighCover) {
+        const hatches = clipDiagonalStripesInPolygon(poly.points, 24);
+        for (const [h1, h2] of hatches) {
+          wallsGfx.moveTo(h1.x, h1.y).lineTo(h2.x, h2.y);
+        }
+        wallsGfx.stroke({ width: 0.9, color: 0x2c435c, alpha: 0.55 });
+      }
 
       // Cross brace on high cover boxes
-      if (poly.kind === 'high_wall' && poly.points.length === 4) {
+      if (isHighCover && poly.points.length === 4) {
         const [p0, p1, p2, p3] = poly.points;
         wallsGfx
           .moveTo(p0!.x, p0!.y)
           .lineTo(p2!.x, p2!.y)
           .moveTo(p1!.x, p1!.y)
           .lineTo(p3!.x, p3!.y)
-          .stroke({ width: 1, color: 0x647f9e, alpha: hasBaseImage ? 0.3 : 0.45 });
+          .stroke({ width: 1.2, color: 0x9ec0e0, alpha: hasBaseImage ? 0.35 : 0.58 });
       }
     } else {
       // Low / Half cover box (blocks movement, sight clear over)
       wallsGfx
         .poly(poly.points)
-        .fill({ color: 0x24313f, alpha: hasBaseImage ? 0.25 : 0.88 })
-        .stroke({ width: 1.8, color: 0xf59e0b, alpha: 0.8 });
+        .fill({ color: 0x263547, alpha: hasBaseImage ? 0.25 : 0.92 })
+        .stroke({ width: 1.8, color: 0xf59e0b, alpha: 0.88 });
 
       if (poly.points.length === 4) {
-        const cx =
-          (poly.points[0]!.x + poly.points[2]!.x) / 2;
-        const cy =
-          (poly.points[0]!.y + poly.points[2]!.y) / 2;
+        const cx = (poly.points[0]!.x + poly.points[2]!.x) / 2;
+        const cy = (poly.points[0]!.y + poly.points[2]!.y) / 2;
         wallsGfx
           .rect(cx - 5, cy - 5, 10, 10)
-          .stroke({ width: 1.2, color: 0xf59e0b, alpha: 0.7 });
+          .stroke({ width: 1.2, color: 0xfbbf24, alpha: 0.78 });
       }
     }
   }
@@ -462,34 +472,71 @@ function drawStaticBlueprint(
     layer.addChild(label);
   }
 
-  // Callout labels (selected major nodes so labels remain uncluttered)
-  const skipPrefixes = ['atk-spawn', 'def-spawn'];
-  const placed: Point2D[] = [];
-  for (const node of map.navNodes) {
-    if (skipPrefixes.includes(node.id)) continue;
-    if (node.id.endsWith('-north') || node.id.endsWith('-south') || node.id.endsWith('-east') || node.id.endsWith('-west') || node.id.endsWith('-front') || node.id.endsWith('-entry') || node.id.endsWith('-start') || node.id.endsWith('-ne') || node.id.endsWith('-link')) {
-      continue;
-    }
-    const tooClose = placed.some(
-      (p) => Math.hypot(p.x - node.position.x, p.y - node.position.y) < 62,
-    );
-    if (tooClose) continue;
-    placed.push(node.position);
+  // Callout labels (Curated semi-transparent English + Chinese broadcast callouts)
+  if (map.calloutLabels && map.calloutLabels.length > 0) {
+    for (const lbl of map.calloutLabels) {
+      const enText = new Text({
+        text: lbl.text,
+        style: {
+          fontFamily: 'JetBrains Mono, Inter, sans-serif',
+          fontSize: 10.5,
+          fontWeight: '800',
+          fill: 0x94a3b8,
+          letterSpacing: 0.9,
+          stroke: { color: 0x05080d, width: 3 },
+        },
+      });
+      enText.anchor.set(0.5);
+      enText.alpha = 0.76;
+      enText.position.set(lbl.position.x, lbl.position.y);
+      layer.addChild(enText);
 
-    const calloutLabel = new Text({
-      text: node.calloutZh,
-      style: {
-        fontFamily: 'Inter, Microsoft YaHei, sans-serif',
-        fontSize: 11,
-        fontWeight: '600',
-        fill: 0x94a3b8,
-        stroke: { color: 0x06090e, width: 3 },
-      },
-    });
-    calloutLabel.anchor.set(0.5);
-    calloutLabel.alpha = 0.85;
-    calloutLabel.position.set(node.position.x, node.position.y + 16);
-    layer.addChild(calloutLabel);
+      if (lbl.textZh) {
+        const zhText = new Text({
+          text: lbl.textZh,
+          style: {
+            fontFamily: 'Inter, Microsoft YaHei, sans-serif',
+            fontSize: 8.5,
+            fontWeight: '600',
+            fill: 0x64748b,
+            stroke: { color: 0x05080d, width: 2.5 },
+          },
+        });
+        zhText.anchor.set(0.5);
+        zhText.alpha = 0.72;
+        zhText.position.set(lbl.position.x, lbl.position.y + 11);
+        layer.addChild(zhText);
+      }
+    }
+  } else {
+    const skipPrefixes = ['atk-spawn', 'def-spawn'];
+    const placed: Point2D[] = [];
+    for (const node of map.navNodes) {
+      if (skipPrefixes.includes(node.id)) continue;
+      if (node.id.endsWith('-north') || node.id.endsWith('-south') || node.id.endsWith('-east') || node.id.endsWith('-west') || node.id.endsWith('-front') || node.id.endsWith('-entry') || node.id.endsWith('-start') || node.id.endsWith('-ne') || node.id.endsWith('-link')) {
+        continue;
+      }
+      const tooClose = placed.some(
+        (p) => Math.hypot(p.x - node.position.x, p.y - node.position.y) < 62,
+      );
+      if (tooClose) continue;
+      placed.push(node.position);
+
+      const calloutLabel = new Text({
+        text: node.callout.toUpperCase(),
+        style: {
+          fontFamily: 'JetBrains Mono, Inter, sans-serif',
+          fontSize: 10,
+          fontWeight: '700',
+          fill: 0x94a3b8,
+          stroke: { color: 0x06090e, width: 3 },
+        },
+      });
+      calloutLabel.anchor.set(0.5);
+      calloutLabel.alpha = 0.74;
+      calloutLabel.position.set(node.position.x, node.position.y + 14);
+      layer.addChild(calloutLabel);
+    }
   }
 
   // Feature labels (TP, Revolving Doors)
@@ -635,6 +682,7 @@ export function TacticalMap({
   spikePosition = null,
   defuseProgress = 0,
   isFakeDefuse = false,
+  isBuyPhase = false,
   showTelestrator = false,
   telestratorRoutes = [],
   showNavGraph = false,
@@ -665,6 +713,7 @@ export function TacticalMap({
     spikePosition,
     defuseProgress,
     isFakeDefuse,
+    isBuyPhase,
     showTelestrator,
     telestratorRoutes,
     showNavGraph,
@@ -691,6 +740,7 @@ export function TacticalMap({
     spikePosition,
     defuseProgress,
     isFakeDefuse,
+    isBuyPhase,
     showTelestrator,
     telestratorRoutes,
     showNavGraph,
@@ -730,6 +780,7 @@ export function TacticalMap({
     const worldContainer = new Container();
     const baseImageLayer = new Container();
     const blueprintLayer = new Container();
+    const barrierLayer = new Graphics();
     const debugLayer = new Graphics();
     const telestratorLayer = new Graphics();
     const utilityLayer = new Graphics();
@@ -757,6 +808,16 @@ export function TacticalMap({
       transformRef.current = { offsetX, offsetY, scale };
     };
 
+    let availableMapAssetsPromise: Promise<Record<string, string>> | null = null;
+    const getAvailableMapAssets = () => {
+      if (!availableMapAssetsPromise) {
+        availableMapAssetsPromise = fetch('/assets/maps/manifest.json')
+          .then((r) => (r.ok ? (r.json() as Promise<Record<string, string>>) : {}))
+          .catch(() => ({}));
+      }
+      return availableMapAssetsPromise;
+    };
+
     const loadMapBaseAndBlueprint = async (targetMap: TacticalMapData) => {
       const reqId = ++mapAssetRequestId;
       let hasImage = false;
@@ -768,22 +829,26 @@ export function TacticalMap({
       }
 
       try {
-        const res = await fetch(targetMap.assetPath);
-        const contentType = res.headers.get('content-type') ?? '';
-        if (res.ok && contentType.startsWith('image/')) {
-          const blob = await res.blob();
-          const bitmap = await createImageBitmap(blob);
-          if (cancelled || reqId !== mapAssetRequestId) {
-            bitmap.close();
-            return;
+        const manifest = await getAvailableMapAssets();
+        const customUrl = manifest[targetMap.id];
+        if (customUrl) {
+          const res = await fetch(customUrl);
+          const contentType = res.headers.get('content-type') ?? '';
+          if (res.ok && contentType.startsWith('image/')) {
+            const blob = await res.blob();
+            const bitmap = await createImageBitmap(blob);
+            if (cancelled || reqId !== mapAssetRequestId) {
+              bitmap.close();
+              return;
+            }
+            loadedBaseTexture = Texture.from(bitmap);
+            const sprite = new Sprite(loadedBaseTexture);
+            sprite.width = 1000;
+            sprite.height = 1000;
+            sprite.alpha = 0.92;
+            baseImageLayer.addChild(sprite);
+            hasImage = true;
           }
-          loadedBaseTexture = Texture.from(bitmap);
-          const sprite = new Sprite(loadedBaseTexture);
-          sprite.width = 1000;
-          sprite.height = 1000;
-          sprite.alpha = 0.92;
-          baseImageLayer.addChild(sprite);
-          hasImage = true;
         }
       } catch {
         hasImage = false;
@@ -840,6 +905,7 @@ export function TacticalMap({
       worldContainer.addChild(
         baseImageLayer,
         blueprintLayer,
+        barrierLayer,
         debugLayer,
         telestratorLayer,
         utilityLayer,
@@ -875,6 +941,42 @@ export function TacticalMap({
         elapsedSec += dtSec;
         const nowMs = Date.now();
         const state = latestPropsRef.current;
+
+        // 0.5 Glowing Cyan Buy Phase Barriers
+        barrierLayer.clear();
+        if (state.isBuyPhase && state.map.buyBarriers) {
+          const pulse = 0.72 + 0.28 * Math.sin(elapsedSec * 5.8);
+          const allBarriers = [
+            ...state.map.buyBarriers.attack,
+            ...state.map.buyBarriers.defense,
+          ];
+          for (const seg of allBarriers) {
+            // Outer cyan aura
+            barrierLayer
+              .moveTo(seg.from.x, seg.from.y)
+              .lineTo(seg.to.x, seg.to.y)
+              .stroke({ width: 11, color: 0x00e5cc, alpha: 0.2 * pulse });
+            // Mid glowing cyan beam
+            barrierLayer
+              .moveTo(seg.from.x, seg.from.y)
+              .lineTo(seg.to.x, seg.to.y)
+              .stroke({ width: 5, color: 0x22d3ee, alpha: 0.62 * pulse });
+            // Crisp bright energy core
+            barrierLayer
+              .moveTo(seg.from.x, seg.from.y)
+              .lineTo(seg.to.x, seg.to.y)
+              .stroke({ width: 2.1, color: 0xcffafe, alpha: 0.96 });
+            // Anchor pylons
+            barrierLayer
+              .circle(seg.from.x, seg.from.y, 4)
+              .fill({ color: 0x67e8f9, alpha: 0.95 })
+              .stroke({ width: 1.2, color: 0x083344, alpha: 1 });
+            barrierLayer
+              .circle(seg.to.x, seg.to.y, 4)
+              .fill({ color: 0x67e8f9, alpha: 0.95 })
+              .stroke({ width: 1.2, color: 0x083344, alpha: 1 });
+          }
+        }
 
         // 1. Telestrator Layer (animated marching tactical lines + smoke arcs)
         telestratorLayer.clear();
@@ -1597,6 +1699,14 @@ export function TacticalMap({
         <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[9px] text-slate-300 uppercase">
           {assetStatus === 'image' ? 'HD MAP' : 'BLUEPRINT'}
         </span>
+        {isBuyPhase && (
+          <span
+            data-testid="buy-barriers-badge"
+            className="animate-pulse rounded border border-cyan-400/60 bg-cyan-400/20 px-1.5 py-0.5 font-mono text-[9px] font-black text-cyan-200 uppercase"
+          >
+            BUY BARRIERS
+          </span>
+        )}
       </div>
 
       {/* PixiJS Host */}

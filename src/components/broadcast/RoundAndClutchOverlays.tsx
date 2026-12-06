@@ -176,3 +176,32 @@ export function SideSwapBannerOverlay({
     </AnimatePresence>
   );
 }
+
+export function BarrierDropBannerOverlay({
+  banner,
+}: {
+  banner: { roundNumber: number; remainingSec: number } | null | undefined;
+}) {
+  return (
+    <AnimatePresence>
+      {banner && banner.remainingSec > 0 && (
+        <motion.div
+          key={`barrier-drop-${banner.roundNumber}`}
+          initial={{ opacity: 0, scale: 0.9, y: -8 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.95, y: -8 }}
+          transition={{ duration: 0.2 }}
+          data-testid="barrier-drop-banner"
+          className="pointer-events-none absolute inset-x-0 top-12 z-30 flex justify-center px-4"
+        >
+          <div className="flex items-center gap-2.5 rounded-full border border-cyan-400/70 bg-[#0B1721]/92 px-5 py-1.5 shadow-[0_0_24px_rgba(34,211,238,0.35)] backdrop-blur-md">
+            <span className="h-2 w-2 animate-ping rounded-full bg-cyan-300" />
+            <span className="font-mono text-xs font-black tracking-widest text-cyan-200 uppercase">
+              ROUND START · 屏障已降下
+            </span>
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
