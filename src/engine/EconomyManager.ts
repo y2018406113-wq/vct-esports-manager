@@ -319,6 +319,8 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
 
   const isFreshResetRound =
     roundNumber === 1 || roundNumber === 13 || roundNumber >= 25;
+  const shouldClearUlt =
+    roundNumber === 1 || roundNumber === 13 || roundNumber === 25;
 
   // Normalize start-of-round retention / resets
   const prepared = players.map((p) => {
@@ -336,6 +338,7 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
       weaponId: retainedWeapon,
       armor: retainedArmor,
       maxArmor: retainedArmor > 25 ? 50 : retainedArmor > 0 ? 25 : 0,
+      ultPoints: shouldClearUlt ? 0 : p.ultPoints,
       utilityCharges: baseCharges,
       blindTimer: 0,
       revealedTimer: 0,

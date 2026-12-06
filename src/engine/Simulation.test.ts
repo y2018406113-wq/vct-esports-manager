@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MAPS_BY_ID, TEAMS_BY_ID } from '../data';
-import type { LivePlayerState, Point2D } from '../types';
+import { simulateSingleMapScore } from '../store';
+import type { LivePlayerState, Point2D, Team } from '../types';
 import {
   CombatResolver,
   FIXED_DT,
@@ -659,4 +660,322 @@ describe('Phase 3 TacticalAI Fake Defuse & Full Headless Map Simulation', () => 
     expect(Math.max(rec.teamAScore, rec.teamBScore)).toBeGreaterThanOrEqual(13);
     expect(snap.heatmapPoints.length).toBeGreaterThan(10);
   }, 15000);
+});
+
+describe('VCT 2026 Match Realism: 12-Round Swap, OT Swap, Map Side Bias & Map Mastery', () => {
+  it('enforces strict Round 13 halftime reset (side swap, 800 credits, ultPoints=0) and round-by-round OT side swaps', () => {
+    const xlg = TEAMS_BY_ID.xlg!;
+    const edg = TEAMS_BY_ID.edg!;
+    const rosterById = Object.fromEntries(xlg.roster.map((p) => [p.id, p]));
+
+    // 1. Direct EconomyManager Round 13 full reset check
+    const carriedRichPlayers = xlg.roster.map((p) =>
+      makeLivePlayer({
+        playerId: p.id,
+        handle: p.handle,
+        agentId: p.agentPool[0]!,
+        credits: 9000,
+        weaponId: 'operator',
+        armor: 50,
+        ultPoints: 7,
+        alive: true,
+      }),
+    );
+    const r13Buy = executeTeamBuyPhase({
+      players: carriedRichPlayers,
+      rosterById,
+      side: 'A',
+      roundNumber: 13,
+      ownScore: 8,
+      oppScore: 4,
+      lossStreak: 2,
+      wonPreviousRound: false,
+    });
+    expect(r13Buy.economy.buyStrategy).toBe('PISTOL');
+    for (const p of r13Buy.players) {
+      expect(p.ultPoints).toBe(0);
+      expect(p.credits).toBeLessThanOrEqual(800);
+      expect(['classic', 'ghost']).toContain(p.weaponId);
+      expect(p.armor).toBeLessThanOrEqual(25);
+    }
+
+    // 2. Full MatchSimulator Round 12 -> Round 13 transition check
+    const sim = new MatchSimulator({
+      matchId: 'test-halftime-swap',
+      teamA: xlg,
+      teamB: edg,
+      bestOf: 3,
+      mapOrder: ['ascent', 'bind', 'lotus'],
+      buyPhaseDurationSec: 0,
+      roundEndDurationSec: 0,
+      rng: createSeededRng(20260405),
+    });
+
+    const roundAtkSides = new Map<number, 'A' | 'B'>();
+    let r13Checked = false;
+    let ticks = 0;
+
+    while (
+      ticks < 350000 &&
+      sim.getSnapshot().bo3.currentMapIndex === 0 &&
+      sim.getSnapshot().phase !== 'MATCH_END'
+    ) {
+      const snap = sim.getSnapshot();
+      roundAtkSides.set(snap.round.roundNumber, snap.round.attackingSide);
+
+      if (snap.round.roundNumber === 13 && !r13Checked) {
+        r13Checked = true;
+        expect(snap.round.attackingSide).toBe('B');
+        expect(snap.round.half).toBe(2);
+        expect(snap.round.sideSwapBanner?.kind).toBe('HALFTIME');
+        for (const p of snap.players) {
+          expect(p.ultPoints).toBe(0);
+          expect(p.credits).toBeLessThanOrEqual(800);
+          expect(['classic', 'ghost', 'sheriff']).toContain(p.weaponId);
+        }
+        // Spawn positions swapped: Team B (now ATK) is near attackerSpawn (y > 700 on Ascent)
+        const teamBAvgY =
+          snap.players
+            .filter((p) => p.teamSide === 'B')
+            .reduce((s, p) => s + p.position.y, 0) / 5;
+        const teamAAvgY =
+          snap.players
+            .filter((p) => p.teamSide === 'A')
+            .reduce((s, p) => s + p.position.y, 0) / 5;
+        expect(teamBAvgY).toBeGreaterThan(teamAAvgY);
+      }
+
+      sim.stepFixedTick(FIXED_DT);
+      ticks += 1;
+    }
+
+    expect(r13Checked).toBe(true);
+    for (let r = 1; r <= 12; r += 1) {
+      expect(roundAtkSides.get(r)).toBe('A');
+    }
+
+    // 3. Overtime (12-12) round-by-round side swap & $5000 economy check
+    const otSim = new MatchSimulator({
+      matchId: 'test-ot-swap',
+      teamA: xlg,
+      teamB: edg,
+      bestOf: 3,
+      mapOrder: ['ascent', 'bind', 'lotus'],
+      buyPhaseDurationSec: 0,
+      roundEndDurationSec: 0,
+      initialScore: { teamARounds: 12, teamBRounds: 12, roundNumber: 25 },
+      rng: createSeededRng(77),
+    });
+
+    const otAtkSides = new Map<number, 'A' | 'B'>();
+    let otGuard = 0;
+    const startSnap = otSim.getSnapshot();
+    expect(startSnap.round.roundNumber).toBe(25);
+    expect(startSnap.round.half).toBe('OT');
+    expect(startSnap.round.attackingSide).toBe('A');
+    expect(startSnap.round.sideSwapBanner?.kind).toBe('OVERTIME');
+    expect(startSnap.round.teamAEconomy?.buyStrategy).toBe('OVERTIME');
+    expect(startSnap.round.teamBEconomy?.buyStrategy).toBe('OVERTIME');
+
+    while (
+      otGuard < 200000 &&
+      otSim.getSnapshot().bo3.currentMapIndex === 0 &&
+      otSim.getSnapshot().phase !== 'MATCH_END'
+    ) {
+      const s = otSim.getSnapshot();
+      otAtkSides.set(s.round.roundNumber, s.round.attackingSide);
+      otSim.stepFixedTick(FIXED_DT);
+      otGuard += 1;
+    }
+
+    expect(otAtkSides.get(25)).toBe('A');
+    expect(otAtkSides.get(26)).toBe('B');
+    if (otAtkSides.has(27)) {
+      expect(otAtkSides.get(27)).toBe('A');
+    }
+    const otMapRec = otSim.getSnapshot().mapScoreRecords[0]!;
+    expect(Math.abs(otMapRec.teamAScore - otMapRec.teamBScore)).toBe(2);
+    expect(Math.max(otMapRec.teamAScore, otMapRec.teamBScore)).toBeGreaterThanOrEqual(14);
+  }, 20000);
+
+  it('statistically verifies authentic Ascent DEF bias, Lotus ATK bias, and mapMastery impact in round-by-round map simulation', () => {
+    const baseTemplate = TEAMS_BY_ID.blg!;
+    const makeClone = (
+      id: string,
+      overrides?: Partial<Team>,
+    ): Team => ({
+      ...baseTemplate,
+      id,
+      shortName: id.toUpperCase(),
+      attackRating: 85,
+      defenseRating: 85,
+      mapMastery: { ascent: 80, bind: 80, haven: 80, lotus: 80 },
+      roster: baseTemplate.roster.map((p) => ({
+        ...p,
+        id: `${id}-${p.handle}`,
+        teamId: id,
+        aim: 85,
+        gameSense: 85,
+        clutch: 85,
+        utility: 85,
+        composure: 85,
+        rating: 85,
+      })),
+      ...overrides,
+    });
+
+    const eqA = makeClone('eq-a');
+    const eqB = makeClone('eq-b');
+    const rng = createSeededRng(20261206);
+
+    // 1. Ascent (defenseWinBias = 0.55): defender rounds > attacker rounds
+    let ascentAtkWins = 0;
+    let ascentDefWins = 0;
+    for (let i = 0; i < 800; i += 1) {
+      const rec = simulateSingleMapScore(eqA, eqB, 'ascent', rng);
+      ascentAtkWins += rec.attackerRoundsWon ?? 0;
+      ascentDefWins += rec.defenderRoundsWon ?? 0;
+      expect(rec.half1Score).toBeDefined();
+      expect(rec.half2Score).toBeDefined();
+      expect(
+        (rec.half1Score!.teamA + rec.half2Score!.teamA + (rec.overtimeScore?.teamA ?? 0)),
+      ).toBe(rec.teamAScore);
+    }
+    const ascentDefRate = ascentDefWins / (ascentAtkWins + ascentDefWins);
+    expect(ascentDefRate).toBeGreaterThan(0.525);
+
+    // 2. Lotus (attackWinBias = 0.55): attacker rounds > defender rounds
+    let lotusAtkWins = 0;
+    let lotusDefWins = 0;
+    for (let i = 0; i < 800; i += 1) {
+      const rec = simulateSingleMapScore(eqA, eqB, 'lotus', rng);
+      lotusAtkWins += rec.attackerRoundsWon ?? 0;
+      lotusDefWins += rec.defenderRoundsWon ?? 0;
+    }
+    const lotusAtkRate = lotusAtkWins / (lotusAtkWins + lotusDefWins);
+    expect(lotusAtkRate).toBeGreaterThan(0.525);
+
+    // 3. Strong Map Mastery (95) vs Weak Map Mastery (65) on identical OVR teams
+    const strongAscentTeam = makeClone('strong-a', {
+      mapMastery: { ascent: 95, bind: 80, haven: 80, lotus: 80 },
+    });
+    const weakAscentTeam = makeClone('weak-b', {
+      mapMastery: { ascent: 65, bind: 80, haven: 80, lotus: 80 },
+    });
+    let strongWins = 0;
+    for (let i = 0; i < 400; i += 1) {
+      const rec = simulateSingleMapScore(strongAscentTeam, weakAscentTeam, 'ascent', rng);
+      if (rec.winnerId === strongAscentTeam.id) strongWins += 1;
+    }
+    expect(strongWins / 400).toBeGreaterThan(0.75);
+  });
+
+  it('applies map side bias and mapMastery in 60fps computeShotModifiers', () => {
+    const xlg = TEAMS_BY_ID.xlg!;
+    const rosterById = Object.fromEntries(xlg.roster.map((p) => [p.id, p]));
+    const shooter = makeLivePlayer({
+      playerId: xlg.roster[0]!.id,
+      handle: 'ZmjjKK',
+      teamSide: 'A',
+      agentId: 'jett',
+      weaponId: 'vandal',
+    });
+    const target = makeLivePlayer({
+      playerId: 'def-target',
+      teamSide: 'B',
+      agentId: 'omen',
+      weaponId: 'phantom',
+    });
+
+    const ascentDef = computeShotModifiers({
+      shooter,
+      target,
+      shooterProfile: rosterById[shooter.playerId],
+      distanceUnits: 150,
+      los: 'clear',
+      shooterMoving: false,
+      targetMoving: false,
+      isRefragOpportunity: false,
+      isClutchPlayer: false,
+      shooterIsDefender: true,
+      mapDefenseBias: MAPS_BY_ID.ascent.defenseWinBias,
+      shooterMapMastery: 80,
+      shooterStyleRating: 82,
+    });
+    const ascentAtk = computeShotModifiers({
+      shooter,
+      target,
+      shooterProfile: rosterById[shooter.playerId],
+      distanceUnits: 150,
+      los: 'clear',
+      shooterMoving: false,
+      targetMoving: false,
+      isRefragOpportunity: false,
+      isClutchPlayer: false,
+      shooterIsDefender: false,
+      mapDefenseBias: MAPS_BY_ID.ascent.defenseWinBias,
+      shooterMapMastery: 80,
+      shooterStyleRating: 82,
+    });
+    expect(ascentDef.hitChance).toBeGreaterThan(ascentAtk.hitChance);
+
+    const lotusAtk = computeShotModifiers({
+      shooter,
+      target,
+      shooterProfile: rosterById[shooter.playerId],
+      distanceUnits: 150,
+      los: 'clear',
+      shooterMoving: false,
+      targetMoving: false,
+      isRefragOpportunity: false,
+      isClutchPlayer: false,
+      shooterIsDefender: false,
+      mapDefenseBias: MAPS_BY_ID.lotus.defenseWinBias,
+      shooterMapMastery: 80,
+      shooterStyleRating: 82,
+    });
+    const lotusDef = computeShotModifiers({
+      shooter,
+      target,
+      shooterProfile: rosterById[shooter.playerId],
+      distanceUnits: 150,
+      los: 'clear',
+      shooterMoving: false,
+      targetMoving: false,
+      isRefragOpportunity: false,
+      isClutchPlayer: false,
+      shooterIsDefender: true,
+      mapDefenseBias: MAPS_BY_ID.lotus.defenseWinBias,
+      shooterMapMastery: 80,
+      shooterStyleRating: 82,
+    });
+    expect(lotusAtk.hitChance).toBeGreaterThan(lotusDef.hitChance);
+
+    const strongMastery = computeShotModifiers({
+      shooter,
+      target,
+      shooterProfile: rosterById[shooter.playerId],
+      distanceUnits: 150,
+      los: 'clear',
+      shooterMoving: false,
+      targetMoving: false,
+      isRefragOpportunity: false,
+      isClutchPlayer: false,
+      shooterMapMastery: 95,
+    });
+    const weakMastery = computeShotModifiers({
+      shooter,
+      target,
+      shooterProfile: rosterById[shooter.playerId],
+      distanceUnits: 150,
+      los: 'clear',
+      shooterMoving: false,
+      targetMoving: false,
+      isRefragOpportunity: false,
+      isClutchPlayer: false,
+      shooterMapMastery: 65,
+    });
+    expect(strongMastery.hitChance).toBeGreaterThan(weakMastery.hitChance);
+    expect(strongMastery.headshotChance).toBeGreaterThan(weakMastery.headshotChance);
+  });
 });

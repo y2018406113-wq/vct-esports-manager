@@ -44,7 +44,7 @@ export function App() {
               VCT 2026 MANAGER
             </span>
             <span className="hidden rounded border border-white/10 bg-white/5 px-2 py-0.5 font-mono text-[10px] text-slate-400 sm:inline-block">
-              PHASE 3 · PRO AI & LIVE BROADCAST
+              OFFICIAL 2026 CIRCUIT · LIVE BROADCAST
             </span>
           </div>
 

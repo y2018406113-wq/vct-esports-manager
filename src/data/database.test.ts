@@ -36,7 +36,7 @@ describe('VCT 2026 Core Database Integrity', () => {
     expect(colorPairs.size).toBe(48);
 
     const expectedTeamsByRegion: Record<(typeof REGION_IDS)[number], string[]> = {
-      CN: ['XLG', 'EDG', 'FPX', 'TE', 'BLG', 'JDG', 'DRG', 'WOL', 'NOVA', 'TEC', 'AG', 'TYL'],
+      CN: ['XLG', 'EDG', 'FPX', 'TE', 'BLG', 'JDG', 'DRG', 'WOL', 'NOVA', 'WBG', 'AG', 'TYL'],
       Pacific: ['PRX', 'GEN', 'DRX', 'T1', 'RRQ', 'TS', 'TLN', 'ZETA', 'DFM', 'GE', 'NS', 'BME'],
       Americas: ['SEN', 'G2', 'NRG', 'LEV', 'KRU', 'LOUD', 'C9', '100T', 'EG', 'FUR', 'MIBR', '2G'],
       EMEA: ['FNC', 'TH', 'VIT', 'TL', 'FUT', 'NAVI', 'KC', 'BBL', 'GX', 'M8', 'KOI', 'APK'],
@@ -76,16 +76,93 @@ describe('VCT 2026 Core Database Integrity', () => {
     }
   });
 
-  it('strictly enforces CN XLG starting 5 roster handles', () => {
-    const xlg = TEAMS_BY_ID['xlg'];
-    expect(xlg).toBeDefined();
-    expect(xlg?.region).toBe('CN');
-    expect(xlg?.shortName).toBe('XLG');
+  it('strictly enforces 2026 Nov-Dec real VCT transfer shuffle across CN and international teams', () => {
+    const handlesOf = (teamId: string) =>
+      TEAMS_BY_ID[teamId]?.roster.map((p) => p.handle) ?? [];
 
-    const xlgHandles = xlg?.roster.map((p) => p.handle).sort();
-    expect(xlgHandles).toEqual(
+    // CN transfers
+    expect(handlesOf('xlg').sort()).toEqual(
       ['ZmjjKK', 'Zeus', 'd4v41', 'happywei', 'WsLeo'].sort(),
     );
+    expect(handlesOf('blg')).toEqual(
+      expect.arrayContaining(['whzy', 'Smoggy', 'nephh', 'Knight', 'rushia']),
+    );
+    expect(handlesOf('te')).toEqual(
+      expect.arrayContaining(['CHICHOO', 'nobody', 'Nicc', 'Kai', 'deLb']),
+    );
+    expect(handlesOf('ag')).toEqual(
+      expect.arrayContaining(['Jinggg', 'Spring', 'Shr1mp', 'K1ra', 'f4ngeer']),
+    );
+    expect(handlesOf('wbg')).toEqual(
+      expect.arrayContaining(['Lysoar', 'Erv', 'Satoshi']),
+    );
+    expect(TEAMS_BY_ID['wbg']?.region).toBe('CN');
+    expect(TEAMS_BY_ID['tec']).toBeUndefined();
+
+    expect(handlesOf('edg')).toEqual(expect.arrayContaining(['stew', 'Jieni7']));
+    for (const departed of ['ZmjjKK', 'Smoggy', 'CHICHOO', 'nobody']) {
+      expect(handlesOf('edg')).not.toContain(departed);
+    }
+    expect(handlesOf('jdg')).toContain('glacier');
+    expect(handlesOf('jdg')).not.toContain('stew');
+    expect(handlesOf('tyl')).toContain('slowly');
+    expect(handlesOf('tyl')).not.toContain('Erv');
+    expect(handlesOf('wol')).not.toContain('Spring');
+    expect(handlesOf('wol')).not.toContain('glacier');
+    expect(handlesOf('drg')).not.toContain('Nicc');
+
+    // Pacific transfers
+    expect(handlesOf('prx').sort()).toEqual(
+      ['f0rsakeN', 'something', 'invy', 'PatMen', 'Primmie'].sort(),
+    );
+    expect(handlesOf('prx')).not.toContain('d4v41');
+    expect(handlesOf('prx')).not.toContain('Jinggg');
+    expect(handlesOf('gen')).toEqual(
+      expect.arrayContaining(['t3xture', 'Karon', 'MaKo', 'Dambi']),
+    );
+    expect(handlesOf('drx').sort()).toEqual(
+      ['Flicker', 'yong', 'XoNs', 'apeX', 'NGen'].sort(),
+    );
+    expect(handlesOf('t1').sort()).toEqual(
+      ['stax', 'BuZz', 'iZu', 'crashies', 'TenZ'].sort(),
+    );
+
+    // Americas & EMEA transfers
+    expect(handlesOf('sen')).toEqual(
+      expect.arrayContaining(['OXY', 'brawk', 'keiko', 'Zellsis']),
+    );
+    expect(handlesOf('c9')).not.toContain('OXY');
+    expect(handlesOf('g2').sort()).toEqual(
+      ['trent', 'leaf', 'kiNgg', 'Sato', 'HYUNMIN'].sort(),
+    );
+    expect(handlesOf('nrg')).toContain('eeiu');
+    expect(handlesOf('nrg')).not.toContain('brawk');
+    expect(handlesOf('nrg')).not.toContain('keiko');
+    expect(handlesOf('fnc').sort()).toEqual(
+      ['kaajak', 'Cloud', 'valyn', 'marteen', 'Minny'].sort(),
+    );
+    expect(handlesOf('fnc')).not.toContain('Boaster');
+    expect(handlesOf('fnc')).not.toContain('Alfajer');
+    expect(handlesOf('m8')).not.toContain('marteen');
+    expect(handlesOf('m8')).not.toContain('Minny');
+  });
+
+  it('configures realistic map side bias and distinct strong/weak map mastery + attack/defense ratings', () => {
+    expect(MAPS.find((m) => m.id === 'ascent')?.defenseWinBias).toBe(0.55);
+    expect(MAPS.find((m) => m.id === 'ascent')?.attackWinBias).toBe(0.45);
+    expect(MAPS.find((m) => m.id === 'bind')?.defenseWinBias).toBe(0.52);
+    expect(MAPS.find((m) => m.id === 'haven')?.attackWinBias).toBe(0.52);
+    expect(MAPS.find((m) => m.id === 'lotus')?.attackWinBias).toBe(0.55);
+    expect(MAPS.find((m) => m.id === 'lotus')?.defenseWinBias).toBe(0.45);
+
+    for (const team of TEAMS_2026) {
+      const vals = Object.values(team.mapMastery);
+      expect(Math.max(...vals)).toBeGreaterThanOrEqual(88);
+      expect(Math.min(...vals)).toBeLessThanOrEqual(70);
+      expect(team.attackRating).toBeGreaterThanOrEqual(70);
+      expect(team.defenseRating).toBeGreaterThanOrEqual(70);
+      expect(team.transferNotes).toBeTruthy();
+    }
   });
 
   it('resolves every player and free agent agentPool in agents.ts and includes required agents', () => {

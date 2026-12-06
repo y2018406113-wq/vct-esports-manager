@@ -221,6 +221,7 @@ export interface TacticalMapData {
   sites: SiteId[];
   attackWinBias: number;
   defenseWinBias: number;
+  sideBiasLabel?: string;
   defaultAttackStyle: string;
   defaultDefenseStyle: string;
   assetPath: string;
@@ -269,6 +270,10 @@ export interface Team {
   primaryColor: string;
   secondaryColor: string;
   budget: number;
+  isPartner?: boolean;
+  transferNotes?: string;
+  attackRating: number;
+  defenseRating: number;
   roster: Player[];
   mapMastery: Record<MapId, number>;
 }

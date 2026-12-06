@@ -84,8 +84,18 @@ export function PostMatchSummaryModal({
                 className="flex items-center justify-between rounded-xl border border-white/10 bg-black/35 px-3.5 py-2.5"
               >
                 <div>
-                  <div className="font-mono text-[10px] text-slate-400">MAP {idx + 1}</div>
+                  <div className="font-mono text-[10px] text-slate-400">
+                    MAP {idx + 1} · {mapMeta.sideBiasLabel ?? ''}
+                  </div>
                   <div className="text-sm font-black text-white">{mapMeta.nameZh}</div>
+                  {rec.half1Score && rec.half2Score && (
+                    <div className="mt-0.5 font-mono text-[10px] text-slate-400">
+                      半场 {rec.half1Score.teamA}-{rec.half1Score.teamB} / {rec.half2Score.teamA}-{rec.half2Score.teamB}
+                      {rec.overtimeScore
+                        ? ` · OT ${rec.overtimeScore.teamA}-${rec.overtimeScore.teamB}`
+                        : ''}
+                    </div>
+                  )}
                 </div>
                 <div className="text-right">
                   <div className="font-mono text-base font-black text-white tabular-nums">

@@ -8,9 +8,10 @@ import {
   SkipForward,
   Swords,
   Trophy,
+  Zap,
 } from 'lucide-react';
 import { MAPS_BY_ID, MAP_IDS, REGIONS, REGIONS_BY_ID } from '../../data';
-import { useCareerStore } from '../../store';
+import { getTeamGroupForStage, useCareerStore } from '../../store';
 import type {
   MapId,
   MapScoreRecord,
@@ -23,6 +24,9 @@ import type {
 import { TeamBadge } from './TeamBadge';
 
 interface RegularSeasonPanelProps {
+  stageType?: 'STAGE_1_REGULAR' | 'STAGE_2_REGULAR';
+  scheduleOverride?: ScheduleMatch[];
+  readOnly?: boolean;
   onInspectTeam: (team: Team) => void;
   onGoToPlayoffs: () => void;
   onWatchMatch?: (match: ScheduleMatch) => void;
@@ -286,7 +290,7 @@ function GroupStandingsCard({
           )}
         </div>
         <span className="text-[11px] text-slate-400">
-          小组第 1 直接晋级 8 强世界赛
+          前 4 名晋级赛区季后赛 · 每胜 +1 冠军赛积分
         </span>
       </div>
 
@@ -383,6 +387,9 @@ function GroupStandingsCard({
 }
 
 export function RegularSeasonPanel({
+  stageType = 'STAGE_1_REGULAR',
+  scheduleOverride,
+  readOnly = false,
   onInspectTeam,
   onGoToPlayoffs,
   onWatchMatch,
@@ -391,7 +398,10 @@ export function RegularSeasonPanel({
   const seasonYear = useCareerStore((s) => s.seasonYear);
   const userTeamId = useCareerStore((s) => s.userTeamId);
   const teams = useCareerStore((s) => s.teams);
-  const regularSchedule = useCareerStore((s) => s.regularSchedule);
+  const stage1Regular = useCareerStore((s) => s.stage1Regular);
+  const stage2Regular = useCareerStore((s) => s.stage2Regular);
+  const stage2Overrides = useCareerStore((s) => s.stage2TeamsGroupOverrides);
+  const storeRegularSchedule = useCareerStore((s) => s.regularSchedule);
   const currentWeek = useCareerStore((s) => s.currentWeek);
   const getGroupStandings = useCareerStore((s) => s.getGroupStandings);
   const simulateMatch = useCareerStore((s) => s.simulateMatch);
@@ -399,8 +409,17 @@ export function RegularSeasonPanel({
     (s) => s.simulateNextUserRegularMatch,
   );
   const simulateRegularRound = useCareerStore((s) => s.simulateRegularRound);
+  const skipNonUserRegionMatches = useCareerStore((s) => s.skipNonUserRegionMatches);
   const simulateAllRegularSeason = useCareerStore((s) => s.simulateAllRegularSeason);
   const recordManualMatchResult = useCareerStore((s) => s.recordManualMatchResult);
+
+  const regularSchedule =
+    scheduleOverride ??
+    (stageType === 'STAGE_2_REGULAR'
+      ? stage2Regular
+      : stage1Regular.length > 0
+        ? stage1Regular
+        : storeRegularSchedule);
 
   const userTeam = userTeamId ? teams[userTeamId] : undefined;
   const userRegion: RegionId = userTeam?.region ?? 'CN';
@@ -410,12 +429,28 @@ export function RegularSeasonPanel({
   const [weekFilter, setWeekFilter] = useState<number | 'ALL'>('ALL');
   const [manualMatch, setManualMatch] = useState<ScheduleMatch | null>(null);
 
-  const alphaStandings = getGroupStandings(activeRegion, 'Alpha');
-  const omegaStandings = getGroupStandings(activeRegion, 'Omega');
+  const stageArg = stageType === 'STAGE_2_REGULAR' ? 'STAGE_2' : 'STAGE_1';
+  const alphaStandings = getGroupStandings(activeRegion, 'Alpha', stageArg);
+  const omegaStandings = getGroupStandings(activeRegion, 'Omega', stageArg);
+  const userEffectiveGroup = userTeam
+    ? getTeamGroupForStage(
+        userTeam,
+        stageType === 'STAGE_2_REGULAR' ? stage2Overrides : undefined,
+      )
+    : 'Alpha';
 
   const completedCount = regularSchedule.filter((m) => m.status === 'COMPLETED').length;
   const totalCount = regularSchedule.length;
   const allRegularDone = totalCount > 0 && completedCount === totalCount;
+  const hasOtherRegionPending = regularSchedule.some(
+    (m) => m.status === 'PENDING' && m.region !== userRegion,
+  );
+  const stageWeek = useMemo(() => {
+    const pending = regularSchedule.filter((m) => m.status === 'PENDING');
+    if (pending.length === 0) return 5;
+    return Math.min(...pending.map((m) => m.round));
+  }, [regularSchedule]);
+  const displayWeek = readOnly ? stageWeek : currentWeek;
 
   const nextUserMatch = useMemo(
     () =>
@@ -459,7 +494,7 @@ export function RegularSeasonPanel({
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-bold tracking-wider text-slate-400 uppercase">
-              {seasonYear} 常规赛进度 · 第 {currentWeek} / 5 周
+              {seasonYear} {stageType === 'STAGE_2_REGULAR' ? '第二赛段 Stage 2' : '第一赛段 Stage 1'} 常规赛 · 第 {displayWeek} / 5 周
             </span>
             <span className="rounded bg-white/10 px-2 py-0.5 font-mono text-xs font-bold text-[#00E5CC] tabular-nums">
               {completedCount} / {totalCount} 场已完成
@@ -476,7 +511,7 @@ export function RegularSeasonPanel({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {!allRegularDone ? (
+          {!allRegularDone && !readOnly ? (
             <>
               <button
                 type="button"
@@ -489,13 +524,23 @@ export function RegularSeasonPanel({
                   {nextUserMatch ? '模拟玩家下一场' : '我队常规赛已打完'}
                 </span>
               </button>
+              {hasOtherRegionPending && (
+                <button
+                  type="button"
+                  onClick={() => skipNonUserRegionMatches()}
+                  className="flex items-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-500/15 px-3 py-2 text-xs font-bold text-amber-200 transition hover:bg-amber-500/25"
+                >
+                  <Zap className="h-3.5 w-3.5" />
+                  <span>跳过非己方赛区</span>
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => simulateRegularRound(currentWeek)}
+                onClick={() => simulateRegularRound(displayWeek)}
                 className="flex items-center gap-1.5 rounded-lg border border-[#00E5CC]/40 bg-[#00E5CC]/15 px-3.5 py-2 text-xs font-bold text-[#00E5CC] transition hover:bg-[#00E5CC]/25"
               >
                 <SkipForward className="h-3.5 w-3.5" />
-                <span>推进第 {currentWeek} 周</span>
+                <span>推进第 {displayWeek} 周</span>
               </button>
               <button
                 type="button"
@@ -506,21 +551,21 @@ export function RegularSeasonPanel({
                 <span>一键完成常规赛</span>
               </button>
             </>
-          ) : (
+          ) : allRegularDone ? (
             <button
               type="button"
               onClick={onGoToPlayoffs}
               className="flex items-center gap-2 rounded-lg bg-gradient-to-r from-[#FF4655] to-amber-500 px-4 py-2 text-xs font-black text-white shadow-lg transition hover:brightness-110"
             >
               <Trophy className="h-4 w-4" />
-              <span>常规赛已完赛 · 进入 8 强双败对阵图</span>
+              <span>常规赛已完赛 · 查看赛区 8 强季后赛</span>
             </button>
-          )}
+          ) : null}
         </div>
       </div>
 
       {/* Highlight User Team's Next Match */}
-      {nextUserMatch && nextUserTeamA && nextUserTeamB && (
+      {!readOnly && nextUserMatch && nextUserTeamA && nextUserTeamB && (
         <div
           className={`flex flex-wrap items-center justify-between gap-4 rounded-xl border p-4 ${
             activeMatchId === nextUserMatch.id
@@ -634,7 +679,7 @@ export function RegularSeasonPanel({
           rows={alphaStandings}
           teams={teams}
           userTeamId={userTeamId}
-          isUserGroup={activeRegion === userRegion && userTeam?.group === 'Alpha'}
+          isUserGroup={activeRegion === userRegion && userEffectiveGroup === 'Alpha'}
           onInspectTeam={onInspectTeam}
         />
         <GroupStandingsCard
@@ -643,7 +688,7 @@ export function RegularSeasonPanel({
           rows={omegaStandings}
           teams={teams}
           userTeamId={userTeamId}
-          isUserGroup={activeRegion === userRegion && userTeam?.group === 'Omega'}
+          isUserGroup={activeRegion === userRegion && userEffectiveGroup === 'Omega'}
           onInspectTeam={onInspectTeam}
         />
       </div>
@@ -808,6 +853,8 @@ export function RegularSeasonPanel({
                       <CheckCircle2 className="h-3.5 w-3.5" />
                       <span>已完赛</span>
                     </span>
+                  ) : readOnly ? (
+                    <span className="text-[11px] text-slate-500">待赛</span>
                   ) : (
                     <div className="flex items-center gap-1.5">
                       {onWatchMatch && (

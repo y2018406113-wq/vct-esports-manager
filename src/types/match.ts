@@ -108,6 +108,15 @@ export interface RoundHistoryEntry {
   clutchPlayerHandle?: string;
 }
 
+export interface SideSwapBannerState {
+  kind: 'HALFTIME' | 'OVERTIME';
+  roundNumber: number;
+  half1ScoreA: number;
+  half1ScoreB: number;
+  newAttackingShortName: string;
+  newDefendingShortName: string;
+}
+
 export interface LiveRoundState {
   roundNumber: number;
   half: 1 | 2 | 'OT';
@@ -130,6 +139,7 @@ export interface LiveRoundState {
   teamAEconomy?: TeamEconomyState;
   teamBEconomy?: TeamEconomyState;
   clutchState?: ClutchState | null;
+  sideSwapBanner?: SideSwapBannerState | null;
 }
 
 export type PlayerAIState =

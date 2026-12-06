@@ -54,6 +54,10 @@ export interface RoundPlan {
   targetSite: SiteId;
   secondarySite: SiteId;
   defaultDurationSec: number;
+  attackingMastery: number;
+  defendingMastery: number;
+  attackingStyleRating: number;
+  defendingStyleRating: number;
   executeStartSec: number | null;
   executeSmokesThrown: boolean;
   executeFlashThrown: boolean;
@@ -199,9 +203,23 @@ export class TacticalAI {
     rosterById: Record<string, Player>;
     attackingSide: TeamSide;
     roundNumber: number;
+    attackingMastery?: number;
+    defendingMastery?: number;
+    attackingStyleRating?: number;
+    defendingStyleRating?: number;
     rng?: () => number;
   }): RoundPlan {
-    const { map, players, rosterById, attackingSide, rng = Math.random } = params;
+    const {
+      map,
+      players,
+      rosterById,
+      attackingSide,
+      attackingMastery = 80,
+      defendingMastery = 80,
+      attackingStyleRating = 82,
+      defendingStyleRating = 82,
+      rng = Math.random,
+    } = params;
     this.movements.clear();
     this.spikePlantProgress = 0;
     this.plantingPlayerId = null;
@@ -283,12 +301,19 @@ export class TacticalAI {
       defenderAssignedSites.set(d.playerId, siteAssignments[idx % siteAssignments.length]!);
     });
 
-    const defaultDurationSec = 10 + rng() * 5; // 10s - 15s pro Default setup
+    const defaultDurationSec = Math.max(
+      7.5,
+      10 + rng() * 5 - ((attackingMastery - 80) * 0.05 + (map.attackWinBias - 0.5) * 18),
+    ); // 7.5s - 15s pro Default setup scaled by mastery & map tempo
 
     this.plan = {
       targetSite,
       secondarySite,
       defaultDurationSec,
+      attackingMastery,
+      defendingMastery,
+      attackingStyleRating,
+      defendingStyleRating,
       executeStartSec: null,
       executeSmokesThrown: false,
       executeFlashThrown: false,
@@ -784,7 +809,35 @@ export class TacticalAI {
       }
     }
 
-    // Strict Pro Execute Timing: Smokes (0.0s) -> Flash + KAY/O Suppress (+0.8s) -> Entry (+1.0s) -> Trade (+1.6s)
+    const atkEdge = Math.max(
+      -0.22,
+      Math.min(
+        0.25,
+        ((this.plan.attackingMastery - 80) * 0.6 +
+          (this.plan.attackingStyleRating - 82) * 0.4 +
+          (map.attackWinBias - 0.5) * 80) /
+          100,
+      ),
+    );
+    const defEdge = Math.max(
+      -0.22,
+      Math.min(
+        0.25,
+        ((this.plan.defendingMastery - 80) * 0.6 +
+          (this.plan.defendingStyleRating - 82) * 0.4 +
+          (map.defenseWinBias - 0.5) * 80) /
+          100,
+      ),
+    );
+
+    // Strict Pro Execute Timing scaled by map mastery, attack style & map side bias
+    const flashDelay = Math.max(
+      0.4,
+      (utilitySyncBuffTeam === attackingSide ? 0.55 : 0.8) - atkEdge * 0.65,
+    );
+    const entryDelay = Math.max(0.7, 1.0 - atkEdge * 0.45);
+    const tradeDelay = Math.max(1.2, 1.6 - atkEdge * 0.65);
+
     if (!spikePlanted && this.plan.executeStartSec !== null) {
       const execElapsed = roundTimeSec - this.plan.executeStartSec;
 
@@ -825,9 +878,8 @@ export class TacticalAI {
         }
       }
 
-      // +0.8s: Initiator Flash & KAY/O Suppress (with optional UTILITY_SYNC buff reducing delay)
-      const flashTiming = utilitySyncBuffTeam === attackingSide ? 0.55 : 0.8;
-      if (!this.plan.executeFlashThrown && execElapsed >= flashTiming) {
+      // Initiator Flash & KAY/O Suppress
+      if (!this.plan.executeFlashThrown && execElapsed >= flashDelay) {
         this.plan.executeFlashThrown = true;
         const flasher =
           attackers.find((p) => this.plan.attackerRoles.get(p.playerId) === 'INITIATOR') ??
@@ -877,8 +929,8 @@ export class TacticalAI {
         }
       }
 
-      // +1.0s: Entry Duelist pops mobility and bursts in
-      if (!this.plan.executeEntryLaunched && execElapsed >= 1.0) {
+      // Entry Duelist pops mobility and bursts in
+      if (!this.plan.executeEntryLaunched && execElapsed >= entryDelay) {
         this.plan.executeEntryLaunched = true;
         const entry = attackers.find(
           (p) => this.plan.attackerRoles.get(p.playerId) === 'ENTRY',
@@ -896,8 +948,8 @@ export class TacticalAI {
         }
       }
 
-      // +1.6s (0.6s after Entry): Trade / Support follows tightly
-      if (!this.plan.executeTradeLaunched && execElapsed >= 1.6) {
+      // Trade / Support follows tightly
+      if (!this.plan.executeTradeLaunched && execElapsed >= tradeDelay) {
         this.plan.executeTradeLaunched = true;
       }
     }
@@ -1145,21 +1197,21 @@ export class TacticalAI {
           }
 
           if (role === 'ENTRY' || atk.microCommand === 'AGGRESSIVE_PEEK') {
-            if (execElapsed >= 1.0) {
+            if (execElapsed >= entryDelay) {
               atk.aiState = 'ENTRY';
               atk.intentLabel = `执行 ${activeTargetSite} 区第一身位突破`;
-              this.setGoal(map, atk, siteZone.center, map.defenderSpawn, 1.12);
+              this.setGoal(map, atk, siteZone.center, map.defenderSpawn, 1.12 + Math.max(-0.04, atkEdge * 0.16));
             } else {
               atk.aiState = 'EXECUTE';
               atk.intentLabel = `等待烟闪同步进点`;
               this.setGoal(map, atk, approachChoke, siteZone.center, 0.95);
             }
           } else if (role === 'SUPPORT') {
-            if (execElapsed >= 1.6) {
+            if (execElapsed >= tradeDelay) {
               atk.aiState = 'TRADE';
               atk.intentLabel = `紧随二号位跟进 Refrag 补枪`;
               const goal = atk.hasSpike ? siteZone.plantPoint : siteZone.center;
-              this.setGoal(map, atk, goal, map.defenderSpawn, 1.05);
+              this.setGoal(map, atk, goal, map.defenderSpawn, 1.05 + Math.max(-0.03, atkEdge * 0.12));
             } else {
               atk.aiState = 'EXECUTE';
               atk.intentLabel = `蓄势跟进补枪`;
@@ -1318,12 +1370,13 @@ export class TacticalAI {
           return r?.arrivedAtStagingSec !== null;
         }).length;
 
+        const retakeSyncWaitSec = Math.max(1.1, 1.8 - defEdge * 1.4);
         const readyToPushSite =
           defenders.length === 1 ||
           stagedCount >= Math.min(2, defenders.length) ||
           spikeTimerSec < 22 ||
           (retakeInfo.arrivedAtStagingSec !== null &&
-            roundTimeSec - retakeInfo.arrivedAtStagingSec >= 1.8) ||
+            roundTimeSec - retakeInfo.arrivedAtStagingSec >= retakeSyncWaitSec) ||
           distance(def.position, spikePosition) < 170;
 
         if (!readyToPushSite) {

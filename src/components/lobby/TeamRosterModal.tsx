@@ -5,6 +5,7 @@ import {
   MAPS_BY_ID,
   MAP_IDS,
   REGIONS_BY_ID,
+  getMapMasteryTier,
   getTeamAverageMapMastery,
   getTeamAverageRating,
 } from '../../data';
@@ -199,6 +200,16 @@ export function TeamRosterModal({
                       [{team.shortName}]
                     </span>
                   </h2>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                    {team.transferNotes && (
+                      <span className="rounded border border-amber-400/40 bg-amber-400/15 px-2 py-0.5 text-[11px] font-bold text-amber-200">
+                        {team.transferNotes}
+                      </span>
+                    )}
+                    <span className="rounded border border-white/10 bg-black/35 px-2 py-0.5 font-mono text-[11px] text-slate-300">
+                      进攻火力 {team.attackRating} · 防守韧性 {team.defenseRating}
+                    </span>
+                  </div>
                 </div>
               </div>
 
@@ -259,6 +270,7 @@ export function TeamRosterModal({
                   {MAP_IDS.map((mapId) => {
                     const mapMeta = MAPS_BY_ID[mapId];
                     const score = team.mapMastery[mapId];
+                    const tier = getMapMasteryTier(score);
                     return (
                       <div
                         key={mapId}
@@ -266,11 +278,24 @@ export function TeamRosterModal({
                       >
                         <div className="flex items-center justify-between">
                           <div>
-                            <div className="text-sm font-bold text-white">
-                              {mapMeta.nameZh}
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-sm font-bold text-white">
+                                {mapMeta.nameZh}
+                              </span>
+                              <span
+                                className={`rounded px-1 py-0.5 text-[9px] font-bold ${
+                                  tier === 'STRONG'
+                                    ? 'bg-emerald-500/20 text-emerald-300'
+                                    : tier === 'WEAK'
+                                      ? 'bg-rose-500/20 text-rose-300'
+                                      : 'bg-white/10 text-slate-400'
+                                }`}
+                              >
+                                {tier === 'STRONG' ? '强图' : tier === 'WEAK' ? '弱图' : '均衡'}
+                              </span>
                             </div>
-                            <div className="text-[11px] text-slate-500 uppercase">
-                              {mapMeta.name}
+                            <div className="text-[11px] text-slate-500">
+                              {mapMeta.name} · {mapMeta.sideBiasLabel ?? ''}
                             </div>
                           </div>
                           <span className="font-mono text-lg font-black text-[#00E5CC] tabular-nums">
@@ -279,7 +304,13 @@ export function TeamRosterModal({
                         </div>
                         <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-white/10">
                           <div
-                            className="h-full rounded-full bg-gradient-to-r from-[#FF4655] to-[#00E5CC]"
+                            className={`h-full rounded-full ${
+                              tier === 'STRONG'
+                                ? 'bg-emerald-400'
+                                : tier === 'WEAK'
+                                  ? 'bg-rose-400'
+                                  : 'bg-gradient-to-r from-[#FF4655] to-[#00E5CC]'
+                            }`}
                             style={{ width: `${score}%` }}
                           />
                         </div>

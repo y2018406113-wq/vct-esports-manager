@@ -38,7 +38,7 @@ import { BroadcastHeader } from './BroadcastHeader';
 import { KillFeedOverlay } from './KillFeedOverlay';
 import { PostMatchSummaryModal } from './PostMatchSummaryModal';
 import { PovFocusCard } from './PovFocusCard';
-import { ClutchOverlay, RoundBannerOverlay } from './RoundAndClutchOverlays';
+import { ClutchOverlay, RoundBannerOverlay, SideSwapBannerOverlay } from './RoundAndClutchOverlays';
 import { TeamRosterSidebar } from './TeamRosterSidebar';
 
 export interface LiveMatchViewProps {
@@ -480,6 +480,16 @@ export function LiveMatchView({
                     ))}
                   </select>
                 </div>
+                <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[10px] text-slate-400">
+                  {previewA.transferNotes && (
+                    <span className="rounded bg-[#FF4655]/15 px-1.5 py-0.5 text-[#FF7A85]">
+                      {previewA.transferNotes}
+                    </span>
+                  )}
+                  <span className="font-mono text-slate-300">
+                    攻 {previewA.attackRating} / 防 {previewA.defenseRating}
+                  </span>
+                </div>
               </div>
 
               <div className="flex flex-col items-center justify-center gap-2 md:col-span-1">
@@ -508,6 +518,16 @@ export function LiveMatchView({
                       </option>
                     ))}
                   </select>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[10px] text-slate-400">
+                  {previewB.transferNotes && (
+                    <span className="rounded bg-[#00E5CC]/15 px-1.5 py-0.5 text-[#00E5CC]">
+                      {previewB.transferNotes}
+                    </span>
+                  )}
+                  <span className="font-mono text-slate-300">
+                    攻 {previewB.attackRating} / 防 {previewB.defenseRating}
+                  </span>
                 </div>
               </div>
             </div>
@@ -639,7 +659,8 @@ export function LiveMatchView({
                 />
               </div>
 
-              {/* Round End Settlement Banner */}
+              {/* Round End & Halftime Side-Swap Banners */}
+              <SideSwapBannerOverlay banner={snapshot.round.sideSwapBanner} />
               <RoundBannerOverlay banner={snapshot.lastRoundBanner} />
             </div>
           </div>

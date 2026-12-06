@@ -1,19 +1,34 @@
-import { MAP_IDS, REGION_IDS, getTeamAverageRating } from '../data';
+import {
+  MAPS_BY_ID,
+  MAP_IDS,
+  REGION_IDS,
+  REGIONS_BY_ID,
+  getTeamAverageRating,
+} from '../data';
 import type {
   BracketSide,
   BracketSlotId,
+  ChampionsQualifierEntry,
+  ChampionsTournamentState,
+  ChampionshipPointsRow,
   MapId,
   MapScoreRecord,
+  MastersTournamentState,
+  MatchStageKind,
   RegionId,
   ScheduleMatch,
   SeasonGroup,
   StandingRow,
+  SwissTeamRecord,
   Team,
+  TournamentStageId,
 } from '../types';
 
 export type RandomFn = () => number;
 
 export const SEASON_GROUPS: SeasonGroup[] = ['Alpha', 'Omega'];
+export const GSL_GROUPS = ['A', 'B', 'C', 'D'] as const;
+export type GslGroupId = (typeof GSL_GROUPS)[number];
 
 export const DOUBLE_ELIM_SLOTS: ReadonlySet<BracketSlotId> = new Set<BracketSlotId>([
   'UB_QF1',
@@ -32,9 +47,52 @@ export const DOUBLE_ELIM_SLOTS: ReadonlySet<BracketSlotId> = new Set<BracketSlot
   'GF',
 ]);
 
+export const KICKOFF_12_SLOTS: ReadonlySet<BracketSlotId> = new Set<BracketSlotId>([
+  'UB_R1_1',
+  'UB_R1_2',
+  'UB_R1_3',
+  'UB_R1_4',
+  'UB_QF1',
+  'UB_QF2',
+  'UB_QF3',
+  'UB_QF4',
+  'UB_SF1',
+  'UB_SF2',
+  'UB_F',
+  'LB_R1_1',
+  'LB_R1_2',
+  'LB_R1_3',
+  'LB_R1_4',
+  'LB_R2_1',
+  'LB_R2_2',
+  'LB_QF1',
+  'LB_QF2',
+  'LB_SF',
+  'LB_F',
+  'GF',
+]);
+
+export const KICKOFF_POINTS = { 1: 4, 2: 3, 3: 2, 4: 1 } as const;
+export const MASTERS_SANTIAGO_POINTS = { 1: 6, 2: 4, 3: 3, 4: 2, 5: 1 } as const;
+export const STAGE_1_PLAYOFF_POINTS = { 1: 6, 2: 4, 3: 3, 4: 2 } as const;
+export const MASTERS_LONDON_POINTS = { 1: 8, 2: 6, 3: 5, 4: 4, 5: 3 } as const;
+export const STAGE_2_PLAYOFF_POINTS = { 1: 8, 2: 6, 3: 5, 4: 4 } as const;
+
 function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val));
 }
+
+export function getMatchLoserId(match: ScheduleMatch | undefined): string | null {
+  if (!match || match.status !== 'COMPLETED' || !match.winnerId) return null;
+  if (match.loserId) return match.loserId;
+  if (match.teamAId && match.winnerId === match.teamAId) return match.teamBId;
+  if (match.teamBId && match.winnerId === match.teamBId) return match.teamAId;
+  return null;
+}
+
+// ============================================================================
+// Group Round-Robin Schedule & Standings (Stage 1 / Stage 2)
+// ============================================================================
 
 function buildSixTeamRoundRobin(groupTeams: Team[]): Array<Array<[Team, Team]>> {
   const [fixed, ...rest] = groupTeams;
@@ -58,9 +116,24 @@ function buildSixTeamRoundRobin(groupTeams: Team[]): Array<Array<[Team, Team]>> 
   return rounds;
 }
 
+export function getTeamGroupForStage(
+  team: Team,
+  groupOverrides?: Record<string, SeasonGroup>,
+): SeasonGroup {
+  return groupOverrides?.[team.id] ?? team.group;
+}
+
 export function generateRegularSeasonSchedule(
   teams: Record<string, Team>,
+  options?: {
+    tournamentId?: TournamentStageId;
+    idPrefix?: string;
+    groupOverrides?: Record<string, SeasonGroup>;
+  },
 ): ScheduleMatch[] {
+  const tournamentId = options?.tournamentId ?? 'STAGE_1_REGULAR';
+  const idPrefix = options?.idPrefix ?? 'reg';
+  const groupOverrides = options?.groupOverrides;
   const perRegionRounds: ScheduleMatch[] = [];
 
   for (const region of REGION_IDS) {
@@ -73,7 +146,7 @@ export function generateRegularSeasonSchedule(
 
     for (const group of SEASON_GROUPS) {
       const groupTeams = regionTeams
-        .filter((team) => team.group === group)
+        .filter((team) => getTeamGroupForStage(team, groupOverrides) === group)
         .sort((a, b) => a.id.localeCompare(b.id));
 
       if (groupTeams.length !== 6) {
@@ -87,8 +160,9 @@ export function generateRegularSeasonSchedule(
         const round = idx + 1;
         roundPairings.forEach(([teamA, teamB], matchIdx) => {
           perRegionRounds.push({
-            id: `reg-${region.toLowerCase()}-${group.toLowerCase()}-w${round}-m${matchIdx + 1}`,
+            id: `${idPrefix}-${region.toLowerCase()}-${group.toLowerCase()}-w${round}-m${matchIdx + 1}`,
             stage: 'REGULAR_SEASON',
+            tournamentId,
             region,
             group,
             round,
@@ -107,7 +181,6 @@ export function generateRegularSeasonSchedule(
     }
   }
 
-  // Order chronologically by week (1..5), then region, then group
   return perRegionRounds.sort((a, b) => {
     if (a.round !== b.round) return a.round - b.round;
     const regDiff =
@@ -118,11 +191,31 @@ export function generateRegularSeasonSchedule(
   });
 }
 
+function compareStandingRows(
+  a: StandingRow,
+  b: StandingRow,
+  completedMatches: ScheduleMatch[],
+): number {
+  if (b.wins !== a.wins) return b.wins - a.wins;
+  if (b.mapDiff !== a.mapDiff) return b.mapDiff - a.mapDiff;
+  if (b.roundDiff !== a.roundDiff) return b.roundDiff - a.roundDiff;
+  const h2h = completedMatches.find(
+    (m) =>
+      (m.teamAId === a.teamId && m.teamBId === b.teamId) ||
+      (m.teamAId === b.teamId && m.teamBId === a.teamId),
+  );
+  if (h2h?.winnerId === a.teamId) return -1;
+  if (h2h?.winnerId === b.teamId) return 1;
+  if (b.roundsWon !== a.roundsWon) return b.roundsWon - a.roundsWon;
+  return a.teamId.localeCompare(b.teamId);
+}
+
 function tallyAndSortStandings(
   region: RegionId,
   group: SeasonGroup,
   groupTeams: Team[],
   completedMatches: ScheduleMatch[],
+  qualifyCount: number,
 ): StandingRow[] {
   const rowsById: Record<string, StandingRow> = {};
 
@@ -185,27 +278,8 @@ function tallyAndSortStandings(
   return rows.map((row, idx) => ({
     ...row,
     rank: idx + 1,
-    qualified: idx === 0,
+    qualified: idx < qualifyCount,
   }));
-}
-
-function compareStandingRows(
-  a: StandingRow,
-  b: StandingRow,
-  completedMatches: ScheduleMatch[],
-): number {
-  if (b.wins !== a.wins) return b.wins - a.wins;
-  if (b.mapDiff !== a.mapDiff) return b.mapDiff - a.mapDiff;
-  if (b.roundDiff !== a.roundDiff) return b.roundDiff - a.roundDiff;
-  const h2h = completedMatches.find(
-    (m) =>
-      (m.teamAId === a.teamId && m.teamBId === b.teamId) ||
-      (m.teamAId === b.teamId && m.teamBId === a.teamId),
-  );
-  if (h2h?.winnerId === a.teamId) return -1;
-  if (h2h?.winnerId === b.teamId) return 1;
-  if (b.roundsWon !== a.roundsWon) return b.roundsWon - a.roundsWon;
-  return a.teamId.localeCompare(b.teamId);
 }
 
 export function computeGroupStandings(
@@ -213,9 +287,16 @@ export function computeGroupStandings(
   group: SeasonGroup,
   teams: Record<string, Team>,
   regularSchedule: ScheduleMatch[],
+  options?: {
+    qualifyCount?: number;
+    groupOverrides?: Record<string, SeasonGroup>;
+  },
 ): StandingRow[] {
+  const qualifyCount = options?.qualifyCount ?? 4;
+  const groupOverrides = options?.groupOverrides;
   const groupTeams = Object.values(teams).filter(
-    (team) => team.region === region && team.group === group,
+    (team) =>
+      team.region === region && getTeamGroupForStage(team, groupOverrides) === group,
   );
   const groupTeamIds = new Set(groupTeams.map((t) => t.id));
   const completedMatches = regularSchedule.filter(
@@ -228,16 +309,33 @@ export function computeGroupStandings(
       groupTeamIds.has(m.teamBId),
   );
 
-  return tallyAndSortStandings(region, group, groupTeams, completedMatches);
+  return tallyAndSortStandings(
+    region,
+    group,
+    groupTeams,
+    completedMatches,
+    qualifyCount,
+  );
 }
 
 export function computeRegionStandings(
   region: RegionId,
   teams: Record<string, Team>,
   regularSchedule: ScheduleMatch[],
+  options?: {
+    qualifyCountPerGroup?: number;
+    groupOverrides?: Record<string, SeasonGroup>;
+  },
 ): StandingRow[] {
-  const alphaRows = computeGroupStandings(region, 'Alpha', teams, regularSchedule);
-  const omegaRows = computeGroupStandings(region, 'Omega', teams, regularSchedule);
+  const qualifyCount = options?.qualifyCountPerGroup ?? 4;
+  const alphaRows = computeGroupStandings(region, 'Alpha', teams, regularSchedule, {
+    qualifyCount,
+    groupOverrides: options?.groupOverrides,
+  });
+  const omegaRows = computeGroupStandings(region, 'Omega', teams, regularSchedule, {
+    qualifyCount,
+    groupOverrides: options?.groupOverrides,
+  });
 
   const completedRegionMatches = regularSchedule.filter(
     (m) => m.region === region && m.status === 'COMPLETED' && m.teamAId && m.teamBId,
@@ -256,6 +354,28 @@ export function computeRegionStandings(
     rank: idx + 1,
   }));
 }
+
+export function buildStage2GroupOverrides(
+  teams: Record<string, Team>,
+  stage1Regular: ScheduleMatch[],
+): Record<string, SeasonGroup> {
+  const overrides: Record<string, SeasonGroup> = {};
+  for (const region of REGION_IDS) {
+    const ranked = computeRegionStandings(region, teams, stage1Regular, {
+      qualifyCountPerGroup: 4,
+    });
+    // Balanced snake re-draw: [0, 3, 4, 7, 8, 11] -> Alpha, [1, 2, 5, 6, 9, 10] -> Omega
+    ranked.forEach((row, idx) => {
+      const mod = idx % 4;
+      overrides[row.teamId] = mod === 0 || mod === 3 ? 'Alpha' : 'Omega';
+    });
+  }
+  return overrides;
+}
+
+// ============================================================================
+// Round-by-Round Authentic Map Simulation (Side Bias + Mastery + Attack/Def Style)
+// ============================================================================
 
 function selectSeriesMaps(
   teamA: Team,
@@ -293,7 +413,6 @@ function selectSeriesMaps(
     return [pickA, pickB, decider];
   }
 
-  // BO5 uses 4 unique maps plus a decider
   const picked = new Set<MapId>();
   const map1 = byTeamAMastery[0]!;
   picked.add(map1);
@@ -325,55 +444,128 @@ function pickSeriesMvp(team: Team, rng: RandomFn): string {
   return (sorted[2] ?? sorted[0])?.id ?? '';
 }
 
-function simulateSingleMapScore(
+function hasMapFinished(scoreA: number, scoreB: number): boolean {
+  const maxR = Math.max(scoreA, scoreB);
+  const minR = Math.min(scoreA, scoreB);
+  if (maxR < 13) return false;
+  if (maxR === 13 && minR <= 11) return true;
+  return maxR - minR >= 2;
+}
+
+export function simulateSingleMapScore(
   teamA: Team,
   teamB: Team,
   mapId: MapId,
   rng: RandomFn,
   upperBracketAdvantageTeamA = false,
+  options?: { forceStartingAttackSide?: 'A' | 'B' },
 ): MapScoreRecord {
+  const mapData = MAPS_BY_ID[mapId];
   const ratingA = getTeamAverageRating(teamA);
   const ratingB = getTeamAverageRating(teamB);
-  const masteryA = teamA.mapMastery[mapId];
-  const masteryB = teamB.mapMastery[mapId];
+  const masteryA = teamA.mapMastery[mapId] ?? 75;
+  const masteryB = teamB.mapMastery[mapId] ?? 75;
+  const bpBonusA = upperBracketAdvantageTeamA ? 1.5 : 0;
 
-  const bpBonus = upperBracketAdvantageTeamA ? 2.0 : 0;
-  const powerDiff = (ratingA - ratingB) * 0.65 + (masteryA - masteryB) * 0.35 + bpBonus;
-  // Logistic win probability clamped to realistic upset bounds [0.16, 0.84]
-  const winProbA = clamp(1 / (1 + Math.exp(-powerDiff / 5.5)), 0.16, 0.84);
+  const startingAttackSide: 'A' | 'B' =
+    options?.forceStartingAttackSide ?? (rng() < 0.5 ? 'A' : 'B');
+  const oppositeSide: 'A' | 'B' = startingAttackSide === 'A' ? 'B' : 'A';
 
-  const aWins = rng() < winProbA;
-  const winnerTeam = aWins ? teamA : teamB;
+  // Log-odds from map's authentic pro side bias (Ascent: 45% ATK / 55% DEF; Lotus: 55% ATK / 45% DEF)
+  const biasLogit = Math.log(
+    Math.max(0.1, mapData.attackWinBias) / Math.max(0.1, mapData.defenseWinBias),
+  );
 
-  const closeness = clamp(1 - Math.abs(powerDiff) / 14, 0.25, 1.0);
-  const otThreshold = 0.18 * closeness;
-  const roll = rng();
+  let scoreA = 0;
+  let scoreB = 0;
+  let half1A = 0;
+  let half1B = 0;
+  let half2A = 0;
+  let half2B = 0;
+  let otA = 0;
+  let otB = 0;
+  let attackerRoundsWon = 0;
+  let defenderRoundsWon = 0;
+  let prevRoundWinner: 'A' | 'B' | null = null;
+  let round = 1;
 
-  let winnerRounds = 13;
-  let loserRounds: number;
+  while (!hasMapFinished(scoreA, scoreB) && round <= 60) {
+    const atkSide: 'A' | 'B' =
+      round <= 12
+        ? startingAttackSide
+        : round <= 24
+          ? oppositeSide
+          : (round - 25) % 2 === 0
+            ? startingAttackSide
+            : oppositeSide;
 
-  if (roll < otThreshold * 0.45) {
-    winnerRounds = 15;
-    loserRounds = 13;
-  } else if (roll < otThreshold) {
-    winnerRounds = 14;
-    loserRounds = 12;
-  } else {
-    const expectedLoser = clamp(
-      Math.round(7.5 + closeness * 3.2 - Math.abs(powerDiff) * 0.22),
-      3,
-      11,
-    );
-    const jitter = Math.floor(rng() * 5) - 2; // -2..+2
-    loserRounds = clamp(expectedLoser + jitter, 3, 11);
+    const atkIsA = atkSide === 'A';
+    const atkPower = atkIsA
+      ? ratingA * 0.48 + masteryA * 0.34 + teamA.attackRating * 0.18 + bpBonusA
+      : ratingB * 0.48 + masteryB * 0.34 + teamB.attackRating * 0.18;
+    const defPower = atkIsA
+      ? ratingB * 0.48 + masteryB * 0.34 + teamB.defenseRating * 0.18
+      : ratingA * 0.48 + masteryA * 0.34 + teamA.defenseRating * 0.18 + bpBonusA;
+
+    // Slight pistol-round carryover bonus in R2 / R14 (symmetric across both halves)
+    let momentumLogit = 0;
+    if ((round === 2 || round === 14) && prevRoundWinner) {
+      momentumLogit = prevRoundWinner === atkSide ? 0.18 : -0.18;
+    }
+
+    const logit = biasLogit + (atkPower - defPower) / 15 + momentumLogit;
+    const atkWinProb = clamp(1 / (1 + Math.exp(-logit)), 0.12, 0.88);
+    const atkWon = rng() < atkWinProb;
+
+    if (atkWon) {
+      attackerRoundsWon += 1;
+    } else {
+      defenderRoundsWon += 1;
+    }
+
+    const roundWinner: 'A' | 'B' = atkWon ? atkSide : atkIsA ? 'B' : 'A';
+    prevRoundWinner = roundWinner;
+
+    if (roundWinner === 'A') {
+      scoreA += 1;
+      if (round <= 12) half1A += 1;
+      else if (round <= 24) half2A += 1;
+      else otA += 1;
+    } else {
+      scoreB += 1;
+      if (round <= 12) half1B += 1;
+      else if (round <= 24) half2B += 1;
+      else otB += 1;
+    }
+
+    round += 1;
   }
+
+  if (scoreA === scoreB) {
+    if (rng() < 0.5) {
+      scoreA += 1;
+      otA += 1;
+    } else {
+      scoreB += 1;
+      otB += 1;
+    }
+  }
+
+  const aWins = scoreA > scoreB;
+  const winnerTeam = aWins ? teamA : teamB;
 
   return {
     mapId,
-    teamAScore: aWins ? winnerRounds : loserRounds,
-    teamBScore: aWins ? loserRounds : winnerRounds,
+    teamAScore: scoreA,
+    teamBScore: scoreB,
     winnerId: winnerTeam.id,
     mvpPlayerId: pickSeriesMvp(winnerTeam, rng),
+    startingAttackTeamId: startingAttackSide === 'A' ? teamA.id : teamB.id,
+    half1Score: { teamA: half1A, teamB: half1B },
+    half2Score: { teamA: half2A, teamB: half2B },
+    ...(otA + otB > 0 ? { overtimeScore: { teamA: otA, teamB: otB } } : {}),
+    attackerRoundsWon,
+    defenderRoundsWon,
   };
 }
 
@@ -426,20 +618,32 @@ export function simulateSeriesResult(
   };
 }
 
+// ============================================================================
+// Bracket Builders & Propagation (12-Team Kickoff + 8-Team Double Elimination)
+// ============================================================================
+
 function makeBracketMatch(params: {
+  idPrefix: string;
+  stage: MatchStageKind;
+  tournamentId?: TournamentStageId;
+  region?: RegionId;
+  gslGroup?: GslGroupId;
   slot: BracketSlotId;
   side: BracketSide;
   round: number;
   bestOf: 3 | 5;
   teamAId?: string | null;
   teamBId?: string | null;
-  teamASeedLabel: string;
-  teamBSeedLabel: string;
+  teamASeedLabel?: string;
+  teamBSeedLabel?: string;
   upperBracketAdvantage?: boolean;
 }): ScheduleMatch {
   return {
-    id: `po-${params.slot.toLowerCase()}`,
-    stage: 'PLAYOFFS',
+    id: `${params.idPrefix}-${params.slot.toLowerCase()}`,
+    stage: params.stage,
+    tournamentId: params.tournamentId,
+    region: params.region,
+    gslGroup: params.gslGroup,
     round: params.round,
     bracketSlot: params.slot,
     bracketSide: params.side,
@@ -458,75 +662,49 @@ function makeBracketMatch(params: {
   };
 }
 
-export function generateTop8PlayoffsBracket(
-  teams: Record<string, Team>,
-  regularSchedule: ScheduleMatch[],
-): ScheduleMatch[] {
-  const alphaChamp = (region: RegionId): string => {
-    const row = computeGroupStandings(region, 'Alpha', teams, regularSchedule)[0];
-    if (!row) {
-      throw new Error(`Missing Alpha #1 seed for region ${region}`);
-    }
-    return row.teamId;
+export interface DoubleElimSeedPairing {
+  slot: 'UB_QF1' | 'UB_QF2' | 'UB_QF3' | 'UB_QF4';
+  teamAId: string;
+  teamASeedLabel: string;
+  teamBId: string;
+  teamBSeedLabel: string;
+}
+
+export function build8TeamDoubleElimBracket(params: {
+  idPrefix: string;
+  stage: MatchStageKind;
+  tournamentId?: TournamentStageId;
+  region?: RegionId;
+  qfPairings: DoubleElimSeedPairing[];
+}): ScheduleMatch[] {
+  const qfMatches: ScheduleMatch[] = params.qfPairings.map((qf) =>
+    makeBracketMatch({
+      idPrefix: params.idPrefix,
+      stage: params.stage,
+      tournamentId: params.tournamentId,
+      region: params.region,
+      slot: qf.slot,
+      side: 'UPPER',
+      round: 1,
+      bestOf: 3,
+      teamAId: qf.teamAId,
+      teamASeedLabel: qf.teamASeedLabel,
+      teamBId: qf.teamBId,
+      teamBSeedLabel: qf.teamBSeedLabel,
+    }),
+  );
+
+  const common = {
+    idPrefix: params.idPrefix,
+    stage: params.stage,
+    tournamentId: params.tournamentId,
+    region: params.region,
   };
 
-  const omegaChamp = (region: RegionId): string => {
-    const row = computeGroupStandings(region, 'Omega', teams, regularSchedule)[0];
-    if (!row) {
-      throw new Error(`Missing Omega #1 seed for region ${region}`);
-    }
-    return row.teamId;
-  };
-
-  // Round 1: Upper Bracket Quarterfinals (4 BO3 matches)
-  // Cross-region seeding: #1 (Alpha #1) vs cross-region #2 (Omega #1),
-  // placing same-region qualifiers on opposite halves of the bracket.
-  const ubQfMatches: ScheduleMatch[] = [
+  return [
+    ...qfMatches,
     makeBracketMatch({
-      slot: 'UB_QF1',
-      side: 'UPPER',
-      round: 1,
-      bestOf: 3,
-      teamAId: alphaChamp('CN'),
-      teamASeedLabel: 'CN Alpha #1',
-      teamBId: omegaChamp('EMEA'),
-      teamBSeedLabel: 'EMEA Omega #1',
-    }),
-    makeBracketMatch({
-      slot: 'UB_QF2',
-      side: 'UPPER',
-      round: 1,
-      bestOf: 3,
-      teamAId: alphaChamp('Americas'),
-      teamASeedLabel: 'AMER Alpha #1',
-      teamBId: omegaChamp('Pacific'),
-      teamBSeedLabel: 'APAC Omega #1',
-    }),
-    makeBracketMatch({
-      slot: 'UB_QF3',
-      side: 'UPPER',
-      round: 1,
-      bestOf: 3,
-      teamAId: alphaChamp('Pacific'),
-      teamASeedLabel: 'APAC Alpha #1',
-      teamBId: omegaChamp('Americas'),
-      teamBSeedLabel: 'AMER Omega #1',
-    }),
-    makeBracketMatch({
-      slot: 'UB_QF4',
-      side: 'UPPER',
-      round: 1,
-      bestOf: 3,
-      teamAId: alphaChamp('EMEA'),
-      teamASeedLabel: 'EMEA Alpha #1',
-      teamBId: omegaChamp('CN'),
-      teamBSeedLabel: 'CN Omega #1',
-    }),
-  ];
-
-  // Round 2: UB Semifinals (2 BO3) + LB Round 1 (2 BO3)
-  const round2Matches: ScheduleMatch[] = [
-    makeBracketMatch({
+      ...common,
       slot: 'UB_SF1',
       side: 'UPPER',
       round: 2,
@@ -535,6 +713,7 @@ export function generateTop8PlayoffsBracket(
       teamBSeedLabel: 'UB QF2 胜者',
     }),
     makeBracketMatch({
+      ...common,
       slot: 'UB_SF2',
       side: 'UPPER',
       round: 2,
@@ -543,6 +722,7 @@ export function generateTop8PlayoffsBracket(
       teamBSeedLabel: 'UB QF4 胜者',
     }),
     makeBracketMatch({
+      ...common,
       slot: 'LB_R1_1',
       side: 'LOWER',
       round: 2,
@@ -551,6 +731,7 @@ export function generateTop8PlayoffsBracket(
       teamBSeedLabel: 'UB QF2 败者',
     }),
     makeBracketMatch({
+      ...common,
       slot: 'LB_R1_2',
       side: 'LOWER',
       round: 2,
@@ -558,11 +739,8 @@ export function generateTop8PlayoffsBracket(
       teamASeedLabel: 'UB QF3 败者',
       teamBSeedLabel: 'UB QF4 败者',
     }),
-  ];
-
-  // Round 3: UB Final (1 BO3) + LB Quarterfinals (2 BO3, cross-dropped from UB SF)
-  const round3Matches: ScheduleMatch[] = [
     makeBracketMatch({
+      ...common,
       slot: 'UB_F',
       side: 'UPPER',
       round: 3,
@@ -571,6 +749,7 @@ export function generateTop8PlayoffsBracket(
       teamBSeedLabel: 'UB SF2 胜者',
     }),
     makeBracketMatch({
+      ...common,
       slot: 'LB_QF1',
       side: 'LOWER',
       round: 3,
@@ -579,6 +758,7 @@ export function generateTop8PlayoffsBracket(
       teamBSeedLabel: 'UB SF2 败者 (交叉落位)',
     }),
     makeBracketMatch({
+      ...common,
       slot: 'LB_QF2',
       side: 'LOWER',
       round: 3,
@@ -586,55 +766,35 @@ export function generateTop8PlayoffsBracket(
       teamASeedLabel: 'LB R1-2 胜者',
       teamBSeedLabel: 'UB SF1 败者 (交叉落位)',
     }),
+    makeBracketMatch({
+      ...common,
+      slot: 'LB_SF',
+      side: 'LOWER',
+      round: 4,
+      bestOf: 3,
+      teamASeedLabel: 'LB QF1 胜者',
+      teamBSeedLabel: 'LB QF2 胜者',
+    }),
+    makeBracketMatch({
+      ...common,
+      slot: 'LB_F',
+      side: 'LOWER',
+      round: 5,
+      bestOf: 5,
+      teamASeedLabel: 'UB Final 败者',
+      teamBSeedLabel: 'LB SF 胜者',
+    }),
+    makeBracketMatch({
+      ...common,
+      slot: 'GF',
+      side: 'FINAL',
+      round: 6,
+      bestOf: 5,
+      teamASeedLabel: 'UB Final 胜者 · BP优先权',
+      teamBSeedLabel: 'LB Final 胜者',
+      upperBracketAdvantage: true,
+    }),
   ];
-
-  // Round 4: LB Semifinal (1 BO3)
-  const lbSf = makeBracketMatch({
-    slot: 'LB_SF',
-    side: 'LOWER',
-    round: 4,
-    bestOf: 3,
-    teamASeedLabel: 'LB QF1 胜者',
-    teamBSeedLabel: 'LB QF2 胜者',
-  });
-
-  // Round 5: LB Final (1 BO5)
-  const lbFinal = makeBracketMatch({
-    slot: 'LB_F',
-    side: 'LOWER',
-    round: 5,
-    bestOf: 5,
-    teamASeedLabel: 'UB Final 败者',
-    teamBSeedLabel: 'LB SF 胜者',
-  });
-
-  // Round 6: Grand Final (1 BO5, Upper Bracket Winner has BP Priority Advantage)
-  const grandFinal = makeBracketMatch({
-    slot: 'GF',
-    side: 'FINAL',
-    round: 6,
-    bestOf: 5,
-    teamASeedLabel: 'UB Final 胜者 · BP优先权',
-    teamBSeedLabel: 'LB Final 胜者',
-    upperBracketAdvantage: true,
-  });
-
-  return [
-    ...ubQfMatches,
-    ...round2Matches,
-    ...round3Matches,
-    lbSf,
-    lbFinal,
-    grandFinal,
-  ];
-}
-
-function getMatchLoserId(match: ScheduleMatch | undefined): string | null {
-  if (!match || match.status !== 'COMPLETED' || !match.winnerId) return null;
-  if (match.loserId) return match.loserId;
-  if (match.teamAId && match.winnerId === match.teamAId) return match.teamBId;
-  if (match.teamBId && match.winnerId === match.teamBId) return match.teamAId;
-  return null;
 }
 
 export function isDoubleEliminationBracket(bracket: ScheduleMatch[]): boolean {
@@ -644,19 +804,32 @@ export function isDoubleEliminationBracket(bracket: ScheduleMatch[]): boolean {
   );
 }
 
-export function propagateBracketWinners(
-  bracket: ScheduleMatch[],
-): ScheduleMatch[] {
+export function isKickoff12Bracket(bracket: ScheduleMatch[]): boolean {
+  return (
+    bracket.length === 22 &&
+    bracket.every((m) => m.bracketSlot !== undefined && KICKOFF_12_SLOTS.has(m.bracketSlot))
+  );
+}
+
+export function propagateBracketWinners(bracket: ScheduleMatch[]): ScheduleMatch[] {
   const cloned = bracket.map((m) => {
     const loserId = getMatchLoserId(m);
     return loserId !== null ? { ...m, loserId } : { ...m };
   });
+
   const bySlot = new Map<BracketSlotId, ScheduleMatch>();
   for (const m of cloned) {
     if (m.bracketSlot) {
       bySlot.set(m.bracketSlot, m);
     }
   }
+
+  const has12TeamSlots = bySlot.has('UB_R1_1') || bySlot.has('LB_R2_1');
+
+  const ubR1_1 = bySlot.get('UB_R1_1');
+  const ubR1_2 = bySlot.get('UB_R1_2');
+  const ubR1_3 = bySlot.get('UB_R1_3');
+  const ubR1_4 = bySlot.get('UB_R1_4');
 
   const ubQf1 = bySlot.get('UB_QF1');
   const ubQf2 = bySlot.get('UB_QF2');
@@ -668,13 +841,23 @@ export function propagateBracketWinners(
 
   const lbR1_1 = bySlot.get('LB_R1_1');
   const lbR1_2 = bySlot.get('LB_R1_2');
+  const lbR1_3 = bySlot.get('LB_R1_3');
+  const lbR1_4 = bySlot.get('LB_R1_4');
+  const lbR2_1 = bySlot.get('LB_R2_1');
+  const lbR2_2 = bySlot.get('LB_R2_2');
   const lbQf1 = bySlot.get('LB_QF1');
   const lbQf2 = bySlot.get('LB_QF2');
   const lbSf = bySlot.get('LB_SF');
   const lbF = bySlot.get('LB_F');
   const gf = bySlot.get('GF');
 
-  // Upper Bracket advancement
+  if (has12TeamSlots) {
+    if (ubQf1 && ubR1_1?.winnerId) ubQf1.teamBId = ubR1_1.winnerId;
+    if (ubQf2 && ubR1_2?.winnerId) ubQf2.teamBId = ubR1_2.winnerId;
+    if (ubQf3 && ubR1_3?.winnerId) ubQf3.teamBId = ubR1_3.winnerId;
+    if (ubQf4 && ubR1_4?.winnerId) ubQf4.teamBId = ubR1_4.winnerId;
+  }
+
   if (ubSf1) {
     if (ubQf1?.winnerId) ubSf1.teamAId = ubQf1.winnerId;
     if (ubQf2?.winnerId) ubSf1.teamBId = ubQf2.winnerId;
@@ -688,50 +871,1343 @@ export function propagateBracketWinners(
     if (ubSf2?.winnerId) ubF.teamBId = ubSf2.winnerId;
   }
 
-  // UB QF losers drop into LB R1
-  if (lbR1_1) {
-    const loser1 = getMatchLoserId(ubQf1);
-    const loser2 = getMatchLoserId(ubQf2);
-    if (loser1) lbR1_1.teamAId = loser1;
-    if (loser2) lbR1_1.teamBId = loser2;
-  }
-  if (lbR1_2) {
-    const loser3 = getMatchLoserId(ubQf3);
-    const loser4 = getMatchLoserId(ubQf4);
-    if (loser3) lbR1_2.teamAId = loser3;
-    if (loser4) lbR1_2.teamBId = loser4;
+  if (has12TeamSlots) {
+    if (lbR1_1) {
+      const qfL1 = getMatchLoserId(ubQf1);
+      const r1L3 = getMatchLoserId(ubR1_3);
+      if (qfL1) lbR1_1.teamAId = qfL1;
+      if (r1L3) lbR1_1.teamBId = r1L3;
+    }
+    if (lbR1_2) {
+      const qfL2 = getMatchLoserId(ubQf2);
+      const r1L4 = getMatchLoserId(ubR1_4);
+      if (qfL2) lbR1_2.teamAId = qfL2;
+      if (r1L4) lbR1_2.teamBId = r1L4;
+    }
+    if (lbR1_3) {
+      const qfL3 = getMatchLoserId(ubQf3);
+      const r1L1 = getMatchLoserId(ubR1_1);
+      if (qfL3) lbR1_3.teamAId = qfL3;
+      if (r1L1) lbR1_3.teamBId = r1L1;
+    }
+    if (lbR1_4) {
+      const qfL4 = getMatchLoserId(ubQf4);
+      const r1L2 = getMatchLoserId(ubR1_2);
+      if (qfL4) lbR1_4.teamAId = qfL4;
+      if (r1L2) lbR1_4.teamBId = r1L2;
+    }
+
+    if (lbR2_1) {
+      if (lbR1_1?.winnerId) lbR2_1.teamAId = lbR1_1.winnerId;
+      if (lbR1_2?.winnerId) lbR2_1.teamBId = lbR1_2.winnerId;
+    }
+    if (lbR2_2) {
+      if (lbR1_3?.winnerId) lbR2_2.teamAId = lbR1_3.winnerId;
+      if (lbR1_4?.winnerId) lbR2_2.teamBId = lbR1_4.winnerId;
+    }
+
+    if (lbQf1) {
+      if (lbR2_1?.winnerId) lbQf1.teamAId = lbR2_1.winnerId;
+      const drop = getMatchLoserId(ubSf2);
+      if (drop) lbQf1.teamBId = drop;
+    }
+    if (lbQf2) {
+      if (lbR2_2?.winnerId) lbQf2.teamAId = lbR2_2.winnerId;
+      const drop = getMatchLoserId(ubSf1);
+      if (drop) lbQf2.teamBId = drop;
+    }
+  } else {
+    if (lbR1_1) {
+      const loser1 = getMatchLoserId(ubQf1);
+      const loser2 = getMatchLoserId(ubQf2);
+      if (loser1) lbR1_1.teamAId = loser1;
+      if (loser2) lbR1_1.teamBId = loser2;
+    }
+    if (lbR1_2) {
+      const loser3 = getMatchLoserId(ubQf3);
+      const loser4 = getMatchLoserId(ubQf4);
+      if (loser3) lbR1_2.teamAId = loser3;
+      if (loser4) lbR1_2.teamBId = loser4;
+    }
+
+    if (lbQf1) {
+      if (lbR1_1?.winnerId) lbQf1.teamAId = lbR1_1.winnerId;
+      const crossDrop = getMatchLoserId(ubSf2);
+      if (crossDrop) lbQf1.teamBId = crossDrop;
+    }
+    if (lbQf2) {
+      if (lbR1_2?.winnerId) lbQf2.teamAId = lbR1_2.winnerId;
+      const crossDrop = getMatchLoserId(ubSf1);
+      if (crossDrop) lbQf2.teamBId = crossDrop;
+    }
   }
 
-  // LB QF: LB R1 winners vs cross-dropped UB SF losers (avoids immediate rematch)
-  if (lbQf1) {
-    if (lbR1_1?.winnerId) lbQf1.teamAId = lbR1_1.winnerId;
-    const crossDrop = getMatchLoserId(ubSf2);
-    if (crossDrop) lbQf1.teamBId = crossDrop;
-  }
-  if (lbQf2) {
-    if (lbR1_2?.winnerId) lbQf2.teamAId = lbR1_2.winnerId;
-    const crossDrop = getMatchLoserId(ubSf1);
-    if (crossDrop) lbQf2.teamBId = crossDrop;
-  }
-
-  // LB SF
   if (lbSf) {
     if (lbQf1?.winnerId) lbSf.teamAId = lbQf1.winnerId;
     if (lbQf2?.winnerId) lbSf.teamBId = lbQf2.winnerId;
   }
-
-  // LB Final: UB Final loser vs LB SF winner
   if (lbF) {
     const ubFLoser = getMatchLoserId(ubF);
     if (ubFLoser) lbF.teamAId = ubFLoser;
     if (lbSf?.winnerId) lbF.teamBId = lbSf.winnerId;
   }
-
-  // Grand Final: UB Final winner (BP Advantage) vs LB Final winner
   if (gf) {
     if (ubF?.winnerId) gf.teamAId = ubF.winnerId;
     if (lbF?.winnerId) gf.teamBId = lbF.winnerId;
   }
 
   return cloned;
+}
+
+// ============================================================================
+// Stage 1 (Official Calendar): Regional Kickoff (4 Regions × 12-Team Double Elim)
+// ============================================================================
+
+export function generateKickoffRegionBracket(
+  region: RegionId,
+  teams: Record<string, Team>,
+): ScheduleMatch[] {
+  const regionTeams = Object.values(teams)
+    .filter((t) => t.region === region)
+    .sort((a, b) => {
+      const ovrDiff = getTeamAverageRating(b) - getTeamAverageRating(a);
+      if (ovrDiff !== 0) return ovrDiff;
+      const pDiff = (b.isPartner ? 1 : 0) - (a.isPartner ? 1 : 0);
+      if (pDiff !== 0) return pDiff;
+      return a.id.localeCompare(b.id);
+    });
+
+  if (regionTeams.length !== 12) {
+    throw new Error(`Region ${region} expected 12 teams for Kickoff, found ${regionTeams.length}`);
+  }
+
+  const s = regionTeams;
+  const regTag = REGIONS_BY_ID[region].shortName;
+  const common = {
+    idPrefix: `ko-${region.toLowerCase()}`,
+    stage: 'KICKOFF' as const,
+    tournamentId: 'KICKOFF' as const,
+    region,
+  };
+
+  return [
+    makeBracketMatch({
+      ...common,
+      slot: 'UB_R1_1',
+      side: 'UPPER',
+      round: 1,
+      bestOf: 3,
+      teamAId: s[7]!.id,
+      teamASeedLabel: `${regTag} #8 种子`,
+      teamBId: s[8]!.id,
+      teamBSeedLabel: `${regTag} #9 种子`,
+    }),
+    makeBracketMatch({
+      ...common,
+      slot: 'UB_R1_2',
+      side: 'UPPER',
+      round: 1,
+      bestOf: 3,
+      teamAId: s[4]!.id,
+      teamASeedLabel: `${regTag} #5 种子`,
+      teamBId: s[11]!.id,
+      teamBSeedLabel: `${regTag} #12 种子`,
+    }),
+    makeBracketMatch({
+      ...common,
+      slot: 'UB_R1_3',
+      side: 'UPPER',
+      round: 1,
+      bestOf: 3,
+      teamAId: s[6]!.id,
+      teamASeedLabel: `${regTag} #7 种子`,
+      teamBId: s[9]!.id,
+      teamBSeedLabel: `${regTag} #10 种子`,
+    }),
+    makeBracketMatch({
+      ...common,
+      slot: 'UB_R1_4',
+      side: 'UPPER',
+      round: 1,
+      bestOf: 3,
+      teamAId: s[5]!.id,
+      teamASeedLabel: `${regTag} #6 种子`,
+      teamBId: s[10]!.id,
+      teamBSeedLabel: `${regTag} #11 种子`,
+    }),
+    makeBracketMatch({
+      ...common,
+      slot: 'UB_QF1',
+      side: 'UPPER',
+      round: 2,
+      bestOf: 3,
+      teamAId: s[0]!.id,
+      teamASeedLabel: `${regTag} #1 种子 (轮空)`,
+      teamBSeedLabel: 'UB R1-1 胜者',
+    }),
+    makeBracketMatch({
+      ...common,
+      slot: 'UB_QF2',
+      side: 'UPPER',
+      round: 2,
+      bestOf: 3,
+      teamAId: s[3]!.id,
+      teamASeedLabel: `${regTag} #4 种子 (轮空)`,
+      teamBSeedLabel: 'UB R1-2 胜者',
+    }),
+    makeBracketMatch({
+      ...common,
+      slot: 'UB_QF3',
+      side: 'UPPER',
+      round: 2,
+      bestOf: 3,
+      teamAId: s[1]!.id,
+      teamASeedLabel: `${regTag} #2 种子 (轮空)`,
+      teamBSeedLabel: 'UB R1-3 胜者',
+    }),
+    makeBracketMatch({
+      ...common,
+      slot: 'UB_QF4',
+      side: 'UPPER',
+      round: 2,
+      bestOf: 3,
+      teamAId: s[2]!.id,
+      teamASeedLabel: `${regTag} #3 种子 (轮空)`,
+      teamBSeedLabel: 'UB R1-4 胜者',
+    }),
+    makeBracketMatch({
+      ...common,
+      slot: 'UB_SF1',
+      side: 'UPPER',
+      round: 3,
+      bestOf: 3,
+      teamASeedLabel: 'UB QF1 胜者',
+      teamBSeedLabel: 'UB QF2 胜者',
+    }),
+    makeBracketMatch({
+      ...common,
+      slot: 'UB_SF2',
+      side: 'UPPER',
+      round: 3,
+      bestOf: 3,
+      teamASeedLabel: 'UB QF3 胜者',
+      teamBSeedLabel: 'UB QF4 胜者',
+    }),
+    makeBracketMatch({
+      ...common,
+      slot: 'LB_R1_1',
+      side: 'LOWER',
+      round: 3,
+      bestOf: 3,
+      teamASeedLabel: 'UB QF1 败者',
+      teamBSeedLabel: 'UB R1-3 败者',
+    }),
+    makeBracketMatch({
+      ...common,
+      slot: 'LB_R1_2',
+      side: 'LOWER',
+      round: 3,
+      bestOf: 3,
+      teamASeedLabel: 'UB QF2 败者',
+      teamBSeedLabel: 'UB R1-4 败者',
+    }),
+    makeBracketMatch({
+      ...common,
+      slot: 'LB_R1_3',
+      side: 'LOWER',
+      round: 3,
+      bestOf: 3,
+      teamASeedLabel: 'UB QF3 败者',
+      teamBSeedLabel: 'UB R1-1 败者',
+    }),
+    makeBracketMatch({
+      ...common,
+      slot: 'LB_R1_4',
+      side: 'LOWER',
+      round: 3,
+      bestOf: 3,
+      teamASeedLabel: 'UB QF4 败者',
+      teamBSeedLabel: 'UB R1-2 败者',
+    }),
+    makeBracketMatch({
+      ...common,
+      slot: 'UB_F',
+      side: 'UPPER',
+      round: 4,
+      bestOf: 3,
+      teamASeedLabel: 'UB SF1 胜者',
+      teamBSeedLabel: 'UB SF2 胜者',
+    }),
+    makeBracketMatch({
+      ...common,
+      slot: 'LB_R2_1',
+      side: 'LOWER',
+      round: 4,
+      bestOf: 3,
+      teamASeedLabel: 'LB R1-1 胜者',
+      teamBSeedLabel: 'LB R1-2 胜者',
+    }),
+    makeBracketMatch({
+      ...common,
+      slot: 'LB_R2_2',
+      side: 'LOWER',
+      round: 4,
+      bestOf: 3,
+      teamASeedLabel: 'LB R1-3 胜者',
+      teamBSeedLabel: 'LB R1-4 胜者',
+    }),
+    makeBracketMatch({
+      ...common,
+      slot: 'LB_QF1',
+      side: 'LOWER',
+      round: 5,
+      bestOf: 3,
+      teamASeedLabel: 'LB R2-1 胜者',
+      teamBSeedLabel: 'UB SF2 败者',
+    }),
+    makeBracketMatch({
+      ...common,
+      slot: 'LB_QF2',
+      side: 'LOWER',
+      round: 5,
+      bestOf: 3,
+      teamASeedLabel: 'LB R2-2 胜者',
+      teamBSeedLabel: 'UB SF1 败者',
+    }),
+    makeBracketMatch({
+      ...common,
+      slot: 'LB_SF',
+      side: 'LOWER',
+      round: 6,
+      bestOf: 3,
+      teamASeedLabel: 'LB QF1 胜者',
+      teamBSeedLabel: 'LB QF2 胜者',
+    }),
+    makeBracketMatch({
+      ...common,
+      slot: 'LB_F',
+      side: 'LOWER',
+      round: 7,
+      bestOf: 5,
+      teamASeedLabel: 'UB Final 败者',
+      teamBSeedLabel: 'LB SF 胜者',
+    }),
+    makeBracketMatch({
+      ...common,
+      slot: 'GF',
+      side: 'FINAL',
+      round: 8,
+      bestOf: 5,
+      teamASeedLabel: 'UB Final 胜者 · BP优先权',
+      teamBSeedLabel: 'LB Final 胜者',
+      upperBracketAdvantage: true,
+    }),
+  ];
+}
+
+export function generateAllKickoffBrackets(
+  teams: Record<string, Team>,
+): Record<RegionId, ScheduleMatch[]> {
+  return {
+    CN: generateKickoffRegionBracket('CN', teams),
+    Pacific: generateKickoffRegionBracket('Pacific', teams),
+    Americas: generateKickoffRegionBracket('Americas', teams),
+    EMEA: generateKickoffRegionBracket('EMEA', teams),
+  };
+}
+
+export function extractBracketTopPlacements(bracket: ScheduleMatch[]): {
+  first: string | null;
+  second: string | null;
+  third: string | null;
+  fourth: string | null;
+  fifthSixth: string[];
+} {
+  const bySlot = new Map<BracketSlotId, ScheduleMatch>();
+  for (const m of bracket) {
+    if (m.bracketSlot) bySlot.set(m.bracketSlot, m);
+  }
+  const gf = bySlot.get('GF');
+  const lbF = bySlot.get('LB_F');
+  const lbSf = bySlot.get('LB_SF');
+  const lbQf1 = bySlot.get('LB_QF1');
+  const lbQf2 = bySlot.get('LB_QF2');
+
+  const fifthSixth = [getMatchLoserId(lbQf1), getMatchLoserId(lbQf2)].filter(
+    (id): id is string => Boolean(id),
+  );
+
+  return {
+    first: gf?.status === 'COMPLETED' ? gf.winnerId : null,
+    second: gf?.status === 'COMPLETED' ? getMatchLoserId(gf) : null,
+    third: lbF?.status === 'COMPLETED' ? getMatchLoserId(lbF) : null,
+    fourth: lbSf?.status === 'COMPLETED' ? getMatchLoserId(lbSf) : null,
+    fifthSixth,
+  };
+}
+
+// ============================================================================
+// Masters Tournaments (Santiago & London: 4 #1 Seeds Bye + 8-Team Swiss -> 8-Team DE)
+// ============================================================================
+
+export function createMastersTournamentState(params: {
+  id: 'MASTERS_SANTIAGO' | 'MASTERS_LONDON';
+  nameZh: string;
+  qualifiersByRegion: Record<RegionId, [string, string, string]>;
+}): MastersTournamentState {
+  const { id, nameZh, qualifiersByRegion } = params;
+  const prefix = id === 'MASTERS_SANTIAGO' ? 'ms' : 'ml';
+
+  const topSeeds = REGION_IDS.map((region) => ({
+    teamId: qualifiersByRegion[region][0],
+    region,
+  }));
+
+  const swissRecords: Record<string, SwissTeamRecord> = {};
+  for (const region of REGION_IDS) {
+    const [, seed2, seed3] = qualifiersByRegion[region];
+    swissRecords[seed2] = {
+      teamId: seed2,
+      region,
+      seed: 2,
+      wins: 0,
+      losses: 0,
+      status: 'ACTIVE',
+      opponentsPlayed: [],
+    };
+    swissRecords[seed3] = {
+      teamId: seed3,
+      region,
+      seed: 3,
+      wins: 0,
+      losses: 0,
+      status: 'ACTIVE',
+      opponentsPlayed: [],
+    };
+  }
+
+  const r1Pairs: Array<[RegionId, RegionId]> = [
+    ['CN', 'EMEA'],
+    ['Pacific', 'Americas'],
+    ['Americas', 'Pacific'],
+    ['EMEA', 'CN'],
+  ];
+
+  const swissMatches: ScheduleMatch[] = r1Pairs.map(([regA, regB], idx) => ({
+    id: `${prefix}-swiss-r1-m${idx + 1}`,
+    stage: 'MASTERS_SWISS',
+    tournamentId: id,
+    swissPool: '0-0',
+    round: 1,
+    bracketSide: 'SWISS',
+    bestOf: 3,
+    teamAId: qualifiersByRegion[regA][1],
+    teamBId: qualifiersByRegion[regB][2],
+    teamASeedLabel: `${REGIONS_BY_ID[regA].shortName} #2`,
+    teamBSeedLabel: `${REGIONS_BY_ID[regB].shortName} #3`,
+    status: 'PENDING',
+    teamAMapsWon: 0,
+    teamBMapsWon: 0,
+    winnerId: null,
+    loserId: null,
+    mapResults: [],
+  }));
+
+  return {
+    id,
+    nameZh,
+    topSeeds,
+    swissRecords,
+    swissMatches,
+    playoffMatches: [],
+    championTeamId: null,
+  };
+}
+
+function pairFourTeamsSwiss(
+  poolTeams: SwissTeamRecord[],
+): Array<[SwissTeamRecord, SwissTeamRecord]> {
+  if (poolTeams.length !== 4) {
+    const pairs: Array<[SwissTeamRecord, SwissTeamRecord]> = [];
+    for (let i = 0; i + 1 < poolTeams.length; i += 2) {
+      pairs.push([poolTeams[i]!, poolTeams[i + 1]!]);
+    }
+    return pairs;
+  }
+
+  const candidateIndices: Array<[[number, number], [number, number]]> = [
+    [
+      [0, 1],
+      [2, 3],
+    ],
+    [
+      [0, 2],
+      [1, 3],
+    ],
+    [
+      [0, 3],
+      [1, 2],
+    ],
+  ];
+
+  let bestScore = -Infinity;
+  let bestPair = candidateIndices[0]!;
+
+  for (const [p1, p2] of candidateIndices) {
+    let score = 0;
+    for (const [ia, ib] of [p1, p2]) {
+      const a = poolTeams[ia]!;
+      const b = poolTeams[ib]!;
+      if (a.opponentsPlayed.includes(b.teamId)) score -= 1000;
+      if (a.region === b.region) score -= 25;
+      if (a.seed !== b.seed) score += 2;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      bestPair = [p1, p2];
+    }
+  }
+
+  return [
+    [poolTeams[bestPair[0][0]]!, poolTeams[bestPair[0][1]]!],
+    [poolTeams[bestPair[1][0]]!, poolTeams[bestPair[1][1]]!],
+  ];
+}
+
+function pairTopSeedsWithSwissQualifiers(
+  topSeeds: Array<{ teamId: string; region: RegionId }>,
+  swissQualifiers: SwissTeamRecord[],
+): Array<{ top: { teamId: string; region: RegionId }; swiss: SwissTeamRecord }> {
+  const order: RegionId[] = ['CN', 'Americas', 'Pacific', 'EMEA'];
+  const orderedTop = order
+    .map((r) => topSeeds.find((t) => t.region === r))
+    .filter((t): t is { teamId: string; region: RegionId } => Boolean(t));
+
+  const perms: number[][] = [];
+  const gen = (cur: number[]) => {
+    if (cur.length === 4) {
+      perms.push([...cur]);
+      return;
+    }
+    for (let i = 0; i < 4; i += 1) {
+      if (!cur.includes(i)) {
+        cur.push(i);
+        gen(cur);
+        cur.pop();
+      }
+    }
+  };
+  gen([]);
+
+  let bestScore = -Infinity;
+  let bestPerm = perms[0]!;
+  for (const perm of perms) {
+    let score = 0;
+    for (let i = 0; i < 4; i += 1) {
+      const top = orderedTop[i]!;
+      const sw = swissQualifiers[perm[i]!]!;
+      if (top.region === sw.region) score -= 100;
+      if (i % 2 === 0 && sw.losses === 0) score += 2;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      bestPerm = perm;
+    }
+  }
+
+  return orderedTop.map((top, idx) => ({
+    top,
+    swiss: swissQualifiers[bestPerm[idx]!]!,
+  }));
+}
+
+export function advanceMastersTournamentState(
+  masters: MastersTournamentState,
+): MastersTournamentState {
+  const prefix = masters.id === 'MASTERS_SANTIAGO' ? 'ms' : 'ml';
+
+  const nextRecords: Record<string, SwissTeamRecord> = {};
+  for (const [id, rec] of Object.entries(masters.swissRecords)) {
+    nextRecords[id] = {
+      ...rec,
+      wins: 0,
+      losses: 0,
+      status: 'ACTIVE',
+      opponentsPlayed: [],
+    };
+  }
+
+  const orderedSwiss = [...masters.swissMatches].sort((a, b) => a.round - b.round);
+  for (const m of orderedSwiss) {
+    if (m.status !== 'COMPLETED' || !m.winnerId || !m.teamAId || !m.teamBId) continue;
+    const loserId = getMatchLoserId(m);
+    const recA = nextRecords[m.teamAId];
+    const recB = nextRecords[m.teamBId];
+    if (recA && recB) {
+      if (!recA.opponentsPlayed.includes(m.teamBId)) recA.opponentsPlayed.push(m.teamBId);
+      if (!recB.opponentsPlayed.includes(m.teamAId)) recB.opponentsPlayed.push(m.teamAId);
+    }
+    if (nextRecords[m.winnerId]) {
+      nextRecords[m.winnerId]!.wins += 1;
+    }
+    if (loserId && nextRecords[loserId]) {
+      nextRecords[loserId]!.losses += 1;
+    }
+  }
+
+  for (const rec of Object.values(nextRecords)) {
+    rec.status =
+      rec.wins >= 2 ? 'QUALIFIED' : rec.losses >= 2 ? 'ELIMINATED' : 'ACTIVE';
+  }
+
+  const nextSwissMatches = [...masters.swissMatches];
+
+  const r1Matches = nextSwissMatches.filter((m) => m.round === 1);
+  const r2Matches = nextSwissMatches.filter((m) => m.round === 2);
+  if (r1Matches.length === 4 && r1Matches.every((m) => m.status === 'COMPLETED') && r2Matches.length === 0) {
+    const pool10 = Object.values(nextRecords)
+      .filter((r) => r.wins === 1 && r.losses === 0)
+      .sort((a, b) => a.teamId.localeCompare(b.teamId));
+    const pool01 = Object.values(nextRecords)
+      .filter((r) => r.wins === 0 && r.losses === 1)
+      .sort((a, b) => a.teamId.localeCompare(b.teamId));
+
+    const pairs10 = pairFourTeamsSwiss(pool10);
+    const pairs01 = pairFourTeamsSwiss(pool01);
+
+    pairs10.forEach(([a, b], idx) => {
+      nextSwissMatches.push({
+        id: `${prefix}-swiss-r2-hi${idx + 1}`,
+        stage: 'MASTERS_SWISS',
+        tournamentId: masters.id,
+        swissPool: '1-0',
+        round: 2,
+        bracketSide: 'SWISS',
+        bestOf: 3,
+        teamAId: a.teamId,
+        teamBId: b.teamId,
+        teamASeedLabel: `${REGIONS_BY_ID[a.region].shortName} #${a.seed} (1-0)`,
+        teamBSeedLabel: `${REGIONS_BY_ID[b.region].shortName} #${b.seed} (1-0)`,
+        status: 'PENDING',
+        teamAMapsWon: 0,
+        teamBMapsWon: 0,
+        winnerId: null,
+        loserId: null,
+        mapResults: [],
+      });
+    });
+
+    pairs01.forEach(([a, b], idx) => {
+      nextSwissMatches.push({
+        id: `${prefix}-swiss-r2-lo${idx + 1}`,
+        stage: 'MASTERS_SWISS',
+        tournamentId: masters.id,
+        swissPool: '0-1',
+        round: 2,
+        bracketSide: 'SWISS',
+        bestOf: 3,
+        teamAId: a.teamId,
+        teamBId: b.teamId,
+        teamASeedLabel: `${REGIONS_BY_ID[a.region].shortName} #${a.seed} (0-1)`,
+        teamBSeedLabel: `${REGIONS_BY_ID[b.region].shortName} #${b.seed} (0-1)`,
+        status: 'PENDING',
+        teamAMapsWon: 0,
+        teamBMapsWon: 0,
+        winnerId: null,
+        loserId: null,
+        mapResults: [],
+      });
+    });
+  }
+
+  const currentR2 = nextSwissMatches.filter((m) => m.round === 2);
+  const r3Matches = nextSwissMatches.filter((m) => m.round === 3);
+  if (currentR2.length === 4 && currentR2.every((m) => m.status === 'COMPLETED') && r3Matches.length === 0) {
+    const pool11 = Object.values(nextRecords)
+      .filter((r) => r.wins === 1 && r.losses === 1)
+      .sort((a, b) => a.teamId.localeCompare(b.teamId));
+
+    const pairs11 = pairFourTeamsSwiss(pool11);
+    pairs11.forEach(([a, b], idx) => {
+      nextSwissMatches.push({
+        id: `${prefix}-swiss-r3-m${idx + 1}`,
+        stage: 'MASTERS_SWISS',
+        tournamentId: masters.id,
+        swissPool: '1-1',
+        round: 3,
+        bracketSide: 'SWISS',
+        bestOf: 3,
+        teamAId: a.teamId,
+        teamBId: b.teamId,
+        teamASeedLabel: `${REGIONS_BY_ID[a.region].shortName} #${a.seed} (1-1)`,
+        teamBSeedLabel: `${REGIONS_BY_ID[b.region].shortName} #${b.seed} (1-1)`,
+        status: 'PENDING',
+        teamAMapsWon: 0,
+        teamBMapsWon: 0,
+        winnerId: null,
+        loserId: null,
+        mapResults: [],
+      });
+    });
+  }
+
+  let nextPlayoffs = masters.playoffMatches;
+  const swissQualified = Object.values(nextRecords)
+    .filter((r) => r.status === 'QUALIFIED')
+    .sort((a, b) => {
+      if (a.losses !== b.losses) return a.losses - b.losses;
+      return a.teamId.localeCompare(b.teamId);
+    });
+
+  if (swissQualified.length === 4 && nextPlayoffs.length === 0) {
+    const pairings = pairTopSeedsWithSwissQualifiers(masters.topSeeds, swissQualified);
+    const qfSlots = ['UB_QF1', 'UB_QF2', 'UB_QF3', 'UB_QF4'] as const;
+    nextPlayoffs = build8TeamDoubleElimBracket({
+      idPrefix: `${prefix}-po`,
+      stage: 'MASTERS_PLAYOFFS',
+      tournamentId: masters.id,
+      qfPairings: pairings.map((pair, idx) => ({
+        slot: qfSlots[idx]!,
+        teamAId: pair.top.teamId,
+        teamASeedLabel: `${REGIONS_BY_ID[pair.top.region].shortName} #1 (轮空种子)`,
+        teamBId: pair.swiss.teamId,
+        teamBSeedLabel: `${REGIONS_BY_ID[pair.swiss.region].shortName} #${pair.swiss.seed} (瑞士轮 ${pair.swiss.wins}-${pair.swiss.losses})`,
+      })),
+    });
+  } else if (nextPlayoffs.length > 0) {
+    nextPlayoffs = propagateBracketWinners(nextPlayoffs);
+  }
+
+  const gf = nextPlayoffs.find((m) => m.bracketSlot === 'GF');
+  const championTeamId = gf?.status === 'COMPLETED' ? gf.winnerId : null;
+
+  return {
+    ...masters,
+    swissRecords: nextRecords,
+    swissMatches: nextSwissMatches,
+    playoffMatches: nextPlayoffs,
+    championTeamId,
+  };
+}
+
+// ============================================================================
+// Stage 1 & Stage 2 Regional Playoffs (4 Regions × 8-Team Double Elimination)
+// ============================================================================
+
+export function generateStageRegionalPlayoffs(params: {
+  stageId: 'STAGE_1_PLAYOFFS' | 'STAGE_2_PLAYOFFS';
+  idPrefix: string;
+  teams: Record<string, Team>;
+  regularSchedule: ScheduleMatch[];
+  groupOverrides?: Record<string, SeasonGroup>;
+}): Record<RegionId, ScheduleMatch[]> {
+  const result = {} as Record<RegionId, ScheduleMatch[]>;
+
+  for (const region of REGION_IDS) {
+    const alpha = computeGroupStandings(region, 'Alpha', params.teams, params.regularSchedule, {
+      qualifyCount: 4,
+      groupOverrides: params.groupOverrides,
+    });
+    const omega = computeGroupStandings(region, 'Omega', params.teams, params.regularSchedule, {
+      qualifyCount: 4,
+      groupOverrides: params.groupOverrides,
+    });
+
+    if (alpha.length < 4 || omega.length < 4) {
+      throw new Error(`Region ${region} missing top 4 Alpha/Omega teams for playoffs`);
+    }
+
+    const qfPairings: DoubleElimSeedPairing[] = [
+      {
+        slot: 'UB_QF1',
+        teamAId: alpha[0]!.teamId,
+        teamASeedLabel: 'Alpha #1',
+        teamBId: omega[3]!.teamId,
+        teamBSeedLabel: 'Omega #4',
+      },
+      {
+        slot: 'UB_QF2',
+        teamAId: omega[1]!.teamId,
+        teamASeedLabel: 'Omega #2',
+        teamBId: alpha[2]!.teamId,
+        teamBSeedLabel: 'Alpha #3',
+      },
+      {
+        slot: 'UB_QF3',
+        teamAId: omega[0]!.teamId,
+        teamASeedLabel: 'Omega #1',
+        teamBId: alpha[3]!.teamId,
+        teamBSeedLabel: 'Alpha #4',
+      },
+      {
+        slot: 'UB_QF4',
+        teamAId: alpha[1]!.teamId,
+        teamASeedLabel: 'Alpha #2',
+        teamBId: omega[2]!.teamId,
+        teamBSeedLabel: 'Omega #3',
+      },
+    ];
+
+    result[region] = build8TeamDoubleElimBracket({
+      idPrefix: `${params.idPrefix}-${region.toLowerCase()}`,
+      stage: 'STAGE_PLAYOFFS',
+      tournamentId: params.stageId,
+      region,
+      qfPairings,
+    });
+  }
+
+  return result;
+}
+
+export function generateTop8PlayoffsBracket(
+  teams: Record<string, Team>,
+  regularSchedule: ScheduleMatch[],
+): ScheduleMatch[] {
+  const alphaChamp = (region: RegionId): string => {
+    const row = computeGroupStandings(region, 'Alpha', teams, regularSchedule, {
+      qualifyCount: 1,
+    })[0];
+    if (!row) throw new Error(`Missing Alpha #1 seed for region ${region}`);
+    return row.teamId;
+  };
+  const omegaChamp = (region: RegionId): string => {
+    const row = computeGroupStandings(region, 'Omega', teams, regularSchedule, {
+      qualifyCount: 1,
+    })[0];
+    if (!row) throw new Error(`Missing Omega #1 seed for region ${region}`);
+    return row.teamId;
+  };
+
+  return build8TeamDoubleElimBracket({
+    idPrefix: 'po',
+    stage: 'PLAYOFFS',
+    qfPairings: [
+      {
+        slot: 'UB_QF1',
+        teamAId: alphaChamp('CN'),
+        teamASeedLabel: 'CN Alpha #1',
+        teamBId: omegaChamp('EMEA'),
+        teamBSeedLabel: 'EMEA Omega #1',
+      },
+      {
+        slot: 'UB_QF2',
+        teamAId: alphaChamp('Americas'),
+        teamASeedLabel: 'AMER Alpha #1',
+        teamBId: omegaChamp('Pacific'),
+        teamBSeedLabel: 'APAC Omega #1',
+      },
+      {
+        slot: 'UB_QF3',
+        teamAId: alphaChamp('Pacific'),
+        teamASeedLabel: 'APAC Alpha #1',
+        teamBId: omegaChamp('Americas'),
+        teamBSeedLabel: 'AMER Omega #1',
+      },
+      {
+        slot: 'UB_QF4',
+        teamAId: alphaChamp('EMEA'),
+        teamASeedLabel: 'EMEA Alpha #1',
+        teamBId: omegaChamp('CN'),
+        teamBSeedLabel: 'CN Omega #1',
+      },
+    ],
+  });
+}
+
+// ============================================================================
+// Full-Year VCT 2026 Championship Points Board & Tiebreakers
+// ============================================================================
+
+export interface PointsComputationInput {
+  teams: Record<string, Team>;
+  kickoffBrackets?: Record<RegionId, ScheduleMatch[]>;
+  mastersSantiago?: MastersTournamentState | null;
+  stage1Regular?: ScheduleMatch[];
+  stage1Playoffs?: Record<RegionId, ScheduleMatch[]>;
+  mastersLondon?: MastersTournamentState | null;
+  stage2Regular?: ScheduleMatch[];
+  stage2Playoffs?: Record<RegionId, ScheduleMatch[]>;
+}
+
+export function computeChampionshipPointsBoard(
+  input: PointsComputationInput,
+  regionFilter?: RegionId,
+): ChampionshipPointsRow[] {
+  const rowsById: Record<string, ChampionshipPointsRow> = {};
+
+  for (const team of Object.values(input.teams)) {
+    if (regionFilter && team.region !== regionFilter) continue;
+    rowsById[team.id] = {
+      teamId: team.id,
+      region: team.region,
+      rank: 0,
+      kickoff: 0,
+      mastersSantiago: 0,
+      stage1Regular: 0,
+      stage1Playoffs: 0,
+      mastersLondon: 0,
+      stage2Regular: 0,
+      stage2Playoffs: 0,
+      totalPoints: 0,
+      seriesWins: 0,
+      seriesLosses: 0,
+      mapDiff: 0,
+      roundDiff: 0,
+      qualificationStatus: 'IN_POINTS_RACE',
+    };
+  }
+
+  const recordMatchStats = (matches: ScheduleMatch[] | undefined) => {
+    if (!matches) return;
+    for (const m of matches) {
+      if (m.status !== 'COMPLETED' || !m.teamAId || !m.teamBId) continue;
+      const rowA = rowsById[m.teamAId];
+      const rowB = rowsById[m.teamBId];
+
+      let roundsA = 0;
+      let roundsB = 0;
+      for (const mr of m.mapResults) {
+        roundsA += mr.teamAScore;
+        roundsB += mr.teamBScore;
+      }
+
+      if (rowA) {
+        if (m.winnerId === m.teamAId) rowA.seriesWins += 1;
+        else rowA.seriesLosses += 1;
+        rowA.mapDiff += m.teamAMapsWon - m.teamBMapsWon;
+        rowA.roundDiff += roundsA - roundsB;
+      }
+      if (rowB) {
+        if (m.winnerId === m.teamBId) rowB.seriesWins += 1;
+        else rowB.seriesLosses += 1;
+        rowB.mapDiff += m.teamBMapsWon - m.teamAMapsWon;
+        rowB.roundDiff += roundsB - roundsA;
+      }
+    }
+  };
+
+  for (const region of REGION_IDS) {
+    const bracket = input.kickoffBrackets?.[region];
+    if (!bracket) continue;
+    recordMatchStats(bracket);
+    const p = extractBracketTopPlacements(bracket);
+    if (p.first && rowsById[p.first]) rowsById[p.first]!.kickoff += KICKOFF_POINTS[1];
+    if (p.second && rowsById[p.second]) rowsById[p.second]!.kickoff += KICKOFF_POINTS[2];
+    if (p.third && rowsById[p.third]) rowsById[p.third]!.kickoff += KICKOFF_POINTS[3];
+    if (p.fourth && rowsById[p.fourth]) rowsById[p.fourth]!.kickoff += KICKOFF_POINTS[4];
+  }
+
+  if (input.mastersSantiago) {
+    recordMatchStats(input.mastersSantiago.swissMatches);
+    recordMatchStats(input.mastersSantiago.playoffMatches);
+    const p = extractBracketTopPlacements(input.mastersSantiago.playoffMatches);
+    if (p.first && rowsById[p.first]) rowsById[p.first]!.mastersSantiago += MASTERS_SANTIAGO_POINTS[1];
+    if (p.second && rowsById[p.second]) rowsById[p.second]!.mastersSantiago += MASTERS_SANTIAGO_POINTS[2];
+    if (p.third && rowsById[p.third]) rowsById[p.third]!.mastersSantiago += MASTERS_SANTIAGO_POINTS[3];
+    if (p.fourth && rowsById[p.fourth]) rowsById[p.fourth]!.mastersSantiago += MASTERS_SANTIAGO_POINTS[4];
+    for (const fId of p.fifthSixth) {
+      if (rowsById[fId]) rowsById[fId]!.mastersSantiago += MASTERS_SANTIAGO_POINTS[5];
+    }
+  }
+
+  if (input.stage1Regular) {
+    recordMatchStats(input.stage1Regular);
+    for (const m of input.stage1Regular) {
+      if (m.status === 'COMPLETED' && m.winnerId && rowsById[m.winnerId]) {
+        rowsById[m.winnerId]!.stage1Regular += 1;
+      }
+    }
+  }
+  for (const region of REGION_IDS) {
+    const bracket = input.stage1Playoffs?.[region];
+    if (!bracket) continue;
+    recordMatchStats(bracket);
+    const p = extractBracketTopPlacements(bracket);
+    if (p.first && rowsById[p.first]) rowsById[p.first]!.stage1Playoffs += STAGE_1_PLAYOFF_POINTS[1];
+    if (p.second && rowsById[p.second]) rowsById[p.second]!.stage1Playoffs += STAGE_1_PLAYOFF_POINTS[2];
+    if (p.third && rowsById[p.third]) rowsById[p.third]!.stage1Playoffs += STAGE_1_PLAYOFF_POINTS[3];
+    if (p.fourth && rowsById[p.fourth]) rowsById[p.fourth]!.stage1Playoffs += STAGE_1_PLAYOFF_POINTS[4];
+  }
+
+  if (input.mastersLondon) {
+    recordMatchStats(input.mastersLondon.swissMatches);
+    recordMatchStats(input.mastersLondon.playoffMatches);
+    const p = extractBracketTopPlacements(input.mastersLondon.playoffMatches);
+    if (p.first && rowsById[p.first]) rowsById[p.first]!.mastersLondon += MASTERS_LONDON_POINTS[1];
+    if (p.second && rowsById[p.second]) rowsById[p.second]!.mastersLondon += MASTERS_LONDON_POINTS[2];
+    if (p.third && rowsById[p.third]) rowsById[p.third]!.mastersLondon += MASTERS_LONDON_POINTS[3];
+    if (p.fourth && rowsById[p.fourth]) rowsById[p.fourth]!.mastersLondon += MASTERS_LONDON_POINTS[4];
+    for (const fId of p.fifthSixth) {
+      if (rowsById[fId]) rowsById[fId]!.mastersLondon += MASTERS_LONDON_POINTS[5];
+    }
+  }
+
+  if (input.stage2Regular) {
+    recordMatchStats(input.stage2Regular);
+    for (const m of input.stage2Regular) {
+      if (m.status === 'COMPLETED' && m.winnerId && rowsById[m.winnerId]) {
+        rowsById[m.winnerId]!.stage2Regular += 1;
+      }
+    }
+  }
+  const directTeamsByRegion = new Map<RegionId, Set<string>>();
+  const stage2DoneByRegion = new Map<RegionId, boolean>();
+  for (const region of REGION_IDS) {
+    const bracket = input.stage2Playoffs?.[region];
+    if (!bracket) continue;
+    recordMatchStats(bracket);
+    const p = extractBracketTopPlacements(bracket);
+    if (p.first && rowsById[p.first]) rowsById[p.first]!.stage2Playoffs += STAGE_2_PLAYOFF_POINTS[1];
+    if (p.second && rowsById[p.second]) rowsById[p.second]!.stage2Playoffs += STAGE_2_PLAYOFF_POINTS[2];
+    if (p.third && rowsById[p.third]) rowsById[p.third]!.stage2Playoffs += STAGE_2_PLAYOFF_POINTS[3];
+    if (p.fourth && rowsById[p.fourth]) rowsById[p.fourth]!.stage2Playoffs += STAGE_2_PLAYOFF_POINTS[4];
+
+    const gf = bracket.find((m) => m.bracketSlot === 'GF');
+    const directSet = new Set<string>();
+    if (gf?.teamAId) directSet.add(gf.teamAId);
+    if (gf?.teamBId) directSet.add(gf.teamBId);
+    directTeamsByRegion.set(region, directSet);
+    stage2DoneByRegion.set(
+      region,
+      bracket.length > 0 && bracket.every((m) => m.status === 'COMPLETED'),
+    );
+  }
+
+  for (const row of Object.values(rowsById)) {
+    row.totalPoints =
+      row.kickoff +
+      row.mastersSantiago +
+      row.stage1Regular +
+      row.stage1Playoffs +
+      row.mastersLondon +
+      row.stage2Regular +
+      row.stage2Playoffs;
+  }
+
+  const comparePoints = (a: ChampionshipPointsRow, b: ChampionshipPointsRow): number => {
+    if (b.totalPoints !== a.totalPoints) return b.totalPoints - a.totalPoints;
+    const netA = a.seriesWins - a.seriesLosses;
+    const netB = b.seriesWins - b.seriesLosses;
+    if (netB !== netA) return netB - netA;
+    if (b.seriesWins !== a.seriesWins) return b.seriesWins - a.seriesWins;
+    if (b.mapDiff !== a.mapDiff) return b.mapDiff - a.mapDiff;
+    if (b.roundDiff !== a.roundDiff) return b.roundDiff - a.roundDiff;
+    return a.teamId.localeCompare(b.teamId);
+  };
+
+  const regionsToEvaluate = regionFilter ? [regionFilter] : REGION_IDS;
+  const output: ChampionshipPointsRow[] = [];
+
+  for (const region of regionsToEvaluate) {
+    const regionRows = Object.values(rowsById)
+      .filter((r) => r.region === region)
+      .sort(comparePoints);
+
+    const directSet = directTeamsByRegion.get(region) ?? new Set<string>();
+    const s2Done = stage2DoneByRegion.get(region) ?? false;
+
+    if (s2Done && directSet.size >= 2) {
+      const remaining = regionRows.filter((r) => !directSet.has(r.teamId));
+      const pointsTop2 = new Set(remaining.slice(0, 2).map((r) => r.teamId));
+      regionRows.forEach((r, idx) => {
+        r.rank = idx + 1;
+        if (directSet.has(r.teamId)) {
+          r.qualificationStatus = 'STAGE_2_DIRECT';
+        } else if (pointsTop2.has(r.teamId)) {
+          r.qualificationStatus = 'POINTS_QUALIFIED';
+        } else {
+          r.qualificationStatus = 'ELIMINATED';
+        }
+      });
+    } else {
+      regionRows.forEach((r, idx) => {
+        r.rank = idx + 1;
+        if (directSet.has(r.teamId)) {
+          r.qualificationStatus = 'STAGE_2_DIRECT';
+        } else {
+          r.qualificationStatus = 'IN_POINTS_RACE';
+        }
+      });
+    }
+
+    output.push(...regionRows);
+  }
+
+  return regionFilter ? output : output.sort(comparePoints);
+}
+
+// ============================================================================
+// Stage 6: VALORANT Champions Shanghai (16 Teams -> 4×4 GSL -> 8-Team Double Elim)
+// ============================================================================
+
+export function createChampionsShanghaiState(
+  input: PointsComputationInput,
+): ChampionsTournamentState {
+  const qualifiersByRegion = {} as Record<RegionId, ChampionsQualifierEntry[]>;
+  const allQualifiers: ChampionsQualifierEntry[] = [];
+
+  for (const region of REGION_IDS) {
+    const s2Bracket = input.stage2Playoffs?.[region] ?? [];
+    const placements = extractBracketTopPlacements(s2Bracket);
+    const pointsBoard = computeChampionshipPointsBoard(input, region);
+    const pointsMap = new Map(pointsBoard.map((r) => [r.teamId, r.totalPoints]));
+
+    if (!placements.first || !placements.second) {
+      throw new Error(`Stage 2 Playoffs for ${region} must finish before Champions qualification`);
+    }
+
+    const direct1 = placements.first;
+    const direct2 = placements.second;
+    const remainingByPoints = pointsBoard.filter(
+      (r) => r.teamId !== direct1 && r.teamId !== direct2,
+    );
+
+    const pts1 = remainingByPoints[0]?.teamId;
+    const pts2 = remainingByPoints[1]?.teamId;
+    if (!pts1 || !pts2) {
+      throw new Error(`Region ${region} missing Championship Points qualifiers`);
+    }
+
+    const regionEntries: ChampionsQualifierEntry[] = [
+      {
+        teamId: direct1,
+        region,
+        seed: 1,
+        method: 'STAGE_2_DIRECT',
+        totalPoints: pointsMap.get(direct1) ?? 0,
+      },
+      {
+        teamId: direct2,
+        region,
+        seed: 2,
+        method: 'STAGE_2_DIRECT',
+        totalPoints: pointsMap.get(direct2) ?? 0,
+      },
+      {
+        teamId: pts1,
+        region,
+        seed: 3,
+        method: 'CHAMPIONSHIP_POINTS',
+        totalPoints: pointsMap.get(pts1) ?? 0,
+      },
+      {
+        teamId: pts2,
+        region,
+        seed: 4,
+        method: 'CHAMPIONSHIP_POINTS',
+        totalPoints: pointsMap.get(pts2) ?? 0,
+      },
+    ];
+
+    qualifiersByRegion[region] = regionEntries;
+    allQualifiers.push(...regionEntries);
+  }
+
+  const entryAt = (region: RegionId, seedIdx: number) =>
+    qualifiersByRegion[region][seedIdx]!;
+
+  const groupAssignments: Record<GslGroupId, ChampionsQualifierEntry[]> = {
+    A: [
+      entryAt('CN', 0),
+      entryAt('Pacific', 1),
+      entryAt('Americas', 2),
+      entryAt('EMEA', 3),
+    ],
+    B: [
+      entryAt('Pacific', 0),
+      entryAt('Americas', 1),
+      entryAt('EMEA', 2),
+      entryAt('CN', 3),
+    ],
+    C: [
+      entryAt('Americas', 0),
+      entryAt('EMEA', 1),
+      entryAt('CN', 2),
+      entryAt('Pacific', 3),
+    ],
+    D: [
+      entryAt('EMEA', 0),
+      entryAt('CN', 1),
+      entryAt('Pacific', 2),
+      entryAt('Americas', 3),
+    ],
+  };
+
+  const gslGroups: Record<GslGroupId, string[]> = {
+    A: groupAssignments.A.map((e) => e.teamId),
+    B: groupAssignments.B.map((e) => e.teamId),
+    C: groupAssignments.C.map((e) => e.teamId),
+    D: groupAssignments.D.map((e) => e.teamId),
+  };
+
+  const gslMatches: ScheduleMatch[] = [];
+  for (const grp of GSL_GROUPS) {
+    const entries = groupAssignments[grp];
+    const seedLabel = (e: ChampionsQualifierEntry) =>
+      `${REGIONS_BY_ID[e.region].shortName} #${e.seed} (${e.method === 'STAGE_2_DIRECT' ? 'Stage 2直通' : '积分晋级'})`;
+
+    const common = {
+      idPrefix: `ch-gsl-${grp.toLowerCase()}`,
+      stage: 'CHAMPIONS_GSL' as const,
+      tournamentId: 'CHAMPIONS_SHANGHAI' as const,
+      gslGroup: grp,
+    };
+
+    gslMatches.push(
+      makeBracketMatch({
+        ...common,
+        slot: 'GSL_OP1',
+        side: 'GSL',
+        round: 1,
+        bestOf: 3,
+        teamAId: entries[0]!.teamId,
+        teamASeedLabel: seedLabel(entries[0]!),
+        teamBId: entries[3]!.teamId,
+        teamBSeedLabel: seedLabel(entries[3]!),
+      }),
+      makeBracketMatch({
+        ...common,
+        slot: 'GSL_OP2',
+        side: 'GSL',
+        round: 1,
+        bestOf: 3,
+        teamAId: entries[1]!.teamId,
+        teamASeedLabel: seedLabel(entries[1]!),
+        teamBId: entries[2]!.teamId,
+        teamBSeedLabel: seedLabel(entries[2]!),
+      }),
+      makeBracketMatch({
+        ...common,
+        slot: 'GSL_WIN',
+        side: 'GSL',
+        round: 2,
+        bestOf: 3,
+        teamASeedLabel: `组 ${grp} 首战1 胜者`,
+        teamBSeedLabel: `组 ${grp} 首战2 胜者`,
+      }),
+      makeBracketMatch({
+        ...common,
+        slot: 'GSL_ELIM',
+        side: 'GSL',
+        round: 2,
+        bestOf: 3,
+        teamASeedLabel: `组 ${grp} 首战1 败者`,
+        teamBSeedLabel: `组 ${grp} 首战2 败者`,
+      }),
+      makeBracketMatch({
+        ...common,
+        slot: 'GSL_DEC',
+        side: 'GSL',
+        round: 3,
+        bestOf: 3,
+        teamASeedLabel: `组 ${grp} 胜者组 败者`,
+        teamBSeedLabel: `组 ${grp} 败者组 胜者`,
+      }),
+    );
+  }
+
+  return {
+    qualifiers: allQualifiers,
+    gslGroups,
+    gslMatches,
+    playoffMatches: [],
+    championTeamId: null,
+  };
+}
+
+export function advanceChampionsTournamentState(
+  champions: ChampionsTournamentState,
+): ChampionsTournamentState {
+  const nextGsl = champions.gslMatches.map((m) => {
+    const loserId = getMatchLoserId(m);
+    return loserId !== null ? { ...m, loserId } : { ...m };
+  });
+
+  const groupAdvancers: Partial<Record<GslGroupId, { first: string; second: string }>> = {};
+
+  for (const grp of GSL_GROUPS) {
+    const grpMatches = nextGsl.filter((m) => m.gslGroup === grp);
+    const op1 = grpMatches.find((m) => m.bracketSlot === 'GSL_OP1');
+    const op2 = grpMatches.find((m) => m.bracketSlot === 'GSL_OP2');
+    const win = grpMatches.find((m) => m.bracketSlot === 'GSL_WIN');
+    const elim = grpMatches.find((m) => m.bracketSlot === 'GSL_ELIM');
+    const dec = grpMatches.find((m) => m.bracketSlot === 'GSL_DEC');
+
+    if (win) {
+      if (op1?.winnerId) win.teamAId = op1.winnerId;
+      if (op2?.winnerId) win.teamBId = op2.winnerId;
+    }
+    if (elim) {
+      const l1 = getMatchLoserId(op1);
+      const l2 = getMatchLoserId(op2);
+      if (l1) elim.teamAId = l1;
+      if (l2) elim.teamBId = l2;
+    }
+    if (dec) {
+      const winLoser = getMatchLoserId(win);
+      if (winLoser) dec.teamAId = winLoser;
+      if (elim?.winnerId) dec.teamBId = elim.winnerId;
+    }
+
+    if (win?.status === 'COMPLETED' && win.winnerId && dec?.status === 'COMPLETED' && dec.winnerId) {
+      groupAdvancers[grp] = {
+        first: win.winnerId,
+        second: dec.winnerId,
+      };
+    }
+  }
+
+  const allGslDone = GSL_GROUPS.every((g) => Boolean(groupAdvancers[g]));
+  let nextPlayoffs = champions.playoffMatches;
+
+  if (allGslDone && nextPlayoffs.length === 0) {
+    nextPlayoffs = build8TeamDoubleElimBracket({
+      idPrefix: 'ch-po',
+      stage: 'CHAMPIONS_PLAYOFFS',
+      tournamentId: 'CHAMPIONS_SHANGHAI',
+      qfPairings: [
+        {
+          slot: 'UB_QF1',
+          teamAId: groupAdvancers.A!.first,
+          teamASeedLabel: 'Group A #1',
+          teamBId: groupAdvancers.B!.second,
+          teamBSeedLabel: 'Group B #2',
+        },
+        {
+          slot: 'UB_QF2',
+          teamAId: groupAdvancers.C!.first,
+          teamASeedLabel: 'Group C #1',
+          teamBId: groupAdvancers.D!.second,
+          teamBSeedLabel: 'Group D #2',
+        },
+        {
+          slot: 'UB_QF3',
+          teamAId: groupAdvancers.B!.first,
+          teamASeedLabel: 'Group B #1',
+          teamBId: groupAdvancers.A!.second,
+          teamBSeedLabel: 'Group A #2',
+        },
+        {
+          slot: 'UB_QF4',
+          teamAId: groupAdvancers.D!.first,
+          teamASeedLabel: 'Group D #1',
+          teamBId: groupAdvancers.C!.second,
+          teamBSeedLabel: 'Group C #2',
+        },
+      ],
+    });
+  } else if (nextPlayoffs.length > 0) {
+    nextPlayoffs = propagateBracketWinners(nextPlayoffs);
+  }
+
+  const gf = nextPlayoffs.find((m) => m.bracketSlot === 'GF');
+  const championTeamId = gf?.status === 'COMPLETED' ? gf.winnerId : null;
+
+  return {
+    ...champions,
+    gslMatches: nextGsl,
+    playoffMatches: nextPlayoffs,
+    championTeamId,
+  };
 }

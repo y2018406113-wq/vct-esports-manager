@@ -1,9 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { REGION_IDS, TEAMS_2026 } from '../data';
-import type { CareerSaveSnapshot } from '../types';
+import type { CareerSaveSnapshot, Team } from '../types';
 import {
+  computeChampionshipPointsBoard,
   computeGroupStandings,
   computeRegionStandings,
+  createMastersTournamentState,
+  advanceMastersTournamentState,
   saveCareerSnapshot,
   useCareerStore,
   useMatchStore,
@@ -17,221 +20,386 @@ function createSeededRng(seed = 2026): () => number {
   };
 }
 
-describe('useCareerStore Full Season Flow', () => {
+describe('useCareerStore Full 6-Stage VCT 2026 Circuit', () => {
   beforeEach(() => {
     useCareerStore.getState().resetStore();
     useMatchStore.getState().resetMatchSession();
   });
 
-  it('completes full VCT season: 48 teams -> 120 Alpha/Omega matches -> 14-match double elim -> champion -> Season + 1', async () => {
-    const rng = createSeededRng(42);
+  it('completes full 6-stage VCT 2026 circuit: Kickoff -> Masters Santiago -> Stage 1 -> Masters London -> Stage 2 -> Champions Shanghai -> Season + 1', async () => {
+    const rng = createSeededRng(20260405);
     const store = useCareerStore.getState();
 
-    // 1. Select XLG and start career
-    store.startNewCareer('xlg', 'test-slot-xlg-v2');
+    // 1. Start career with XLG -> Stage 1 (Kickoff)
+    store.startNewCareer('xlg', 'test-slot-vct-2026-full');
 
     let state = useCareerStore.getState();
     expect(state.seasonYear).toBe(2026);
-    expect(state.phase).toBe('REGULAR_SEASON');
+    expect(state.phase).toBe('KICKOFF');
     expect(state.userTeamId).toBe('xlg');
     expect(Object.keys(state.teams)).toHaveLength(48);
-    expect(state.regularSchedule).toHaveLength(120);
-    expect(state.playoffsBracket).toHaveLength(0);
-    expect(state.championTeamId).toBeNull();
-    expect(state.championshipHistory).toHaveLength(0);
-
-    // Verify each region has 30 BO3 matches (15 Alpha + 15 Omega across 5 weeks)
+    expect(state.kickoffBrackets).not.toBeNull();
     for (const region of REGION_IDS) {
-      const regionMatches = state.regularSchedule.filter((m) => m.region === region);
-      expect(regionMatches).toHaveLength(30);
-      expect(regionMatches.filter((m) => m.group === 'Alpha')).toHaveLength(15);
-      expect(regionMatches.filter((m) => m.group === 'Omega')).toHaveLength(15);
+      expect(state.kickoffBrackets![region]).toHaveLength(22);
     }
 
-    // Verify user next match simulation targets user's team
-    const firstUserMatch = store.simulateNextUserRegularMatch(rng);
-    expect(firstUserMatch).not.toBeNull();
-    expect(
-      firstUserMatch?.teamAId === 'xlg' || firstUserMatch?.teamBId === 'xlg',
-    ).toBe(true);
-
-    // 2. Simulate remaining Week 1 matches (23 remaining out of 24)
-    const week1Results = store.simulateRegularRound(1, rng);
-    expect(week1Results).toHaveLength(23);
-    expect(
-      useCareerStore
-        .getState()
-        .regularSchedule.filter((m) => m.status === 'COMPLETED'),
-    ).toHaveLength(24);
-    expect(useCareerStore.getState().currentWeek).toBe(2);
-
-    // Simulate remaining regular season (Weeks 2..5)
-    store.simulateAllRegularSeason(rng);
-
-    // 3. Verify all 120 regular matches completed & Top 8 Double Elimination (14 matches) auto-generated
+    // Verify skipNonUserRegionMatches completes the 3 AI regions while preserving CN for user
+    store.skipNonUserRegionMatches(rng);
     state = useCareerStore.getState();
-    expect(
-      state.regularSchedule.every((m) => m.status === 'COMPLETED'),
-    ).toBe(true);
-    expect(state.phase).toBe('INTERNATIONAL_PLAYOFFS');
-    expect(state.playoffsBracket).toHaveLength(14);
-
-    // Verify Alpha #1 and Omega #1 from each region qualified into UB_QF1..UB_QF4
-    const expectedQualifiers = new Set<string>();
-    for (const region of REGION_IDS) {
-      const alphaStandings = state.getGroupStandings(region, 'Alpha');
-      const omegaStandings = state.getGroupStandings(region, 'Omega');
-      expect(alphaStandings).toHaveLength(6);
-      expect(omegaStandings).toHaveLength(6);
-      expect(alphaStandings[0]?.qualified).toBe(true);
-      expect(omegaStandings[0]?.qualified).toBe(true);
-      expect(alphaStandings.slice(1).every((r) => !r.qualified)).toBe(true);
-      expect(omegaStandings.slice(1).every((r) => !r.qualified)).toBe(true);
-
-      expectedQualifiers.add(alphaStandings[0]!.teamId);
-      expectedQualifiers.add(omegaStandings[0]!.teamId);
-    }
-    expect(expectedQualifiers.size).toBe(8);
-
-    const ubQfMatches = state.playoffsBracket.filter((m) =>
-      m.bracketSlot?.startsWith('UB_QF'),
-    );
-    expect(ubQfMatches).toHaveLength(4);
-    const ubQfTeams = new Set<string>();
-    for (const qf of ubQfMatches) {
-      expect(qf.teamAId).toBeTruthy();
-      expect(qf.teamBId).toBeTruthy();
-      expect(qf.bestOf).toBe(3);
-      ubQfTeams.add(qf.teamAId!);
-      ubQfTeams.add(qf.teamBId!);
-      // Cross-region UB QF pairing
-      expect(state.teams[qf.teamAId!]?.region).not.toBe(
-        state.teams[qf.teamBId!]?.region,
+    expect(state.phase).toBe('KICKOFF');
+    for (const region of ['Pacific', 'Americas', 'EMEA'] as const) {
+      expect(state.kickoffBrackets![region].every((m) => m.status === 'COMPLETED')).toBe(
+        true,
       );
     }
-    expect(ubQfTeams).toEqual(expectedQualifiers);
+    expect(state.kickoffBrackets!.CN.some((m) => m.status === 'PENDING')).toBe(true);
 
-    // 4. Advance playoffs round-by-round to verify UB -> LB drop, cross-drop, BO5 LB_F & GF
-    const r1 = useCareerStore.getState().simulateCurrentPlayoffRound(rng);
-    expect(r1).toHaveLength(4); // UB_QF1..4
+    // XLG (#1 seed) has a Round 1 bye; advance Round 1 so XLG's UB_QF1 opponent is set
+    store.simulateCurrentRound(rng);
+    const nextUserKo = store.simulateNextUserMatch(rng);
+    expect(nextUserKo).not.toBeNull();
+    expect(
+      nextUserKo?.teamAId === 'xlg' || nextUserKo?.teamBId === 'xlg',
+    ).toBe(true);
 
+    store.simulateCurrentStage(rng);
     state = useCareerStore.getState();
-    const bySlot = new Map(state.playoffsBracket.map((m) => [m.bracketSlot, m]));
-    // Verify UB QF losers dropped into LB_R1_1 and LB_R1_2
-    expect(bySlot.get('LB_R1_1')?.teamAId).toBe(bySlot.get('UB_QF1')?.loserId);
-    expect(bySlot.get('LB_R1_1')?.teamBId).toBe(bySlot.get('UB_QF2')?.loserId);
-    expect(bySlot.get('LB_R1_2')?.teamAId).toBe(bySlot.get('UB_QF3')?.loserId);
-    expect(bySlot.get('LB_R1_2')?.teamBId).toBe(bySlot.get('UB_QF4')?.loserId);
+    expect(state.phase).toBe('MASTERS_SANTIAGO');
+    expect(state.mastersSantiago).not.toBeNull();
+    const santiago = state.mastersSantiago!;
+    expect(santiago.topSeeds).toHaveLength(4);
+    expect(Object.keys(santiago.swissRecords)).toHaveLength(8);
+    // Swiss Round 1 has 4 cross-region matches (#2 vs #3)
+    expect(santiago.swissMatches).toHaveLength(4);
+    for (const m of santiago.swissMatches) {
+      expect(state.teams[m.teamAId!]?.region).not.toBe(state.teams[m.teamBId!]?.region);
+    }
 
-    // Round 2: UB_SF1..2 + LB_R1_1..2
-    const r2 = useCareerStore.getState().simulateCurrentPlayoffRound(rng);
-    expect(r2).toHaveLength(4);
+    // Advance Masters Santiago Swiss Round 1 -> generates Round 2 -> Round 3 -> 8-team DE
+    store.simulateCurrentRound(rng); // R1 -> generates R2
+    expect(useCareerStore.getState().mastersSantiago?.swissMatches).toHaveLength(8);
+    store.simulateCurrentRound(rng); // R2 -> generates R3
+    expect(useCareerStore.getState().mastersSantiago?.swissMatches).toHaveLength(10);
+    store.simulateCurrentRound(rng); // R3 -> generates 14-match DE Playoffs
 
+    const santiagoPostSwiss = useCareerStore.getState().mastersSantiago!;
+    const swissQuals = Object.values(santiagoPostSwiss.swissRecords).filter(
+      (r) => r.status === 'QUALIFIED',
+    );
+    const swissElims = Object.values(santiagoPostSwiss.swissRecords).filter(
+      (r) => r.status === 'ELIMINATED',
+    );
+    expect(swissQuals).toHaveLength(4);
+    expect(swissElims).toHaveLength(4);
+    expect(santiagoPostSwiss.playoffMatches).toHaveLength(14);
+
+    // Finish Masters Santiago Playoffs -> auto-transitions to Stage 1 Regular Season
+    store.simulateCurrentStage(rng);
     state = useCareerStore.getState();
-    const r2BySlot = new Map(state.playoffsBracket.map((m) => [m.bracketSlot, m]));
-    // Verify UB SF losers cross-dropped into LB_QF1 (LB_R1_1 winner vs UB_SF2 loser)
-    // and LB_QF2 (LB_R1_2 winner vs UB_SF1 loser)
-    expect(r2BySlot.get('LB_QF1')?.teamAId).toBe(r2BySlot.get('LB_R1_1')?.winnerId);
-    expect(r2BySlot.get('LB_QF1')?.teamBId).toBe(r2BySlot.get('UB_SF2')?.loserId);
-    expect(r2BySlot.get('LB_QF2')?.teamAId).toBe(r2BySlot.get('LB_R1_2')?.winnerId);
-    expect(r2BySlot.get('LB_QF2')?.teamBId).toBe(r2BySlot.get('UB_SF1')?.loserId);
+    expect(state.mastersSantiago?.championTeamId).toBeTruthy();
+    expect(state.phase).toBe('STAGE_1_REGULAR');
+    expect(state.stage1Regular).toHaveLength(120);
 
-    // Round 3: UB_F + LB_QF1..2
-    const r3 = useCareerStore.getState().simulateCurrentPlayoffRound(rng);
-    expect(r3).toHaveLength(3);
+    // Advance Stage 1 Regular -> auto-transitions to Stage 1 Regional Playoffs (4 × 14 = 56 matches)
+    store.simulateCurrentStage(rng);
+    state = useCareerStore.getState();
+    expect(state.phase).toBe('STAGE_1_PLAYOFFS');
+    expect(state.stage1Playoffs).not.toBeNull();
+    for (const region of REGION_IDS) {
+      expect(state.stage1Playoffs![region]).toHaveLength(14);
+      const alpha = state.getGroupStandings(region, 'Alpha', 'STAGE_1');
+      const omega = state.getGroupStandings(region, 'Omega', 'STAGE_1');
+      expect(alpha.filter((r) => r.qualified)).toHaveLength(4);
+      expect(omega.filter((r) => r.qualified)).toHaveLength(4);
+    }
 
-    // Round 4: LB_SF
-    const r4 = useCareerStore.getState().simulateCurrentPlayoffRound(rng);
-    expect(r4).toHaveLength(1);
-    expect(r4[0]?.bracketSlot).toBe('LB_SF');
+    // Finish Stage 1 Playoffs -> auto-transitions to Masters London
+    store.simulateCurrentStage(rng);
+    state = useCareerStore.getState();
+    expect(state.phase).toBe('MASTERS_LONDON');
+    expect(state.mastersLondon).not.toBeNull();
+    expect(state.mastersLondon!.topSeeds).toHaveLength(4);
+    expect(Object.keys(state.mastersLondon!.swissRecords)).toHaveLength(8);
 
-    // Round 5: LB_F (BO5: UB_F loser vs LB_SF winner)
-    const lbFBefore = useCareerStore
-      .getState()
-      .playoffsBracket.find((m) => m.bracketSlot === 'LB_F');
-    expect(lbFBefore?.bestOf).toBe(5);
-    const r5 = useCareerStore.getState().simulateCurrentPlayoffRound(rng);
-    expect(r5).toHaveLength(1);
-    expect(r5[0]?.bracketSlot).toBe('LB_F');
+    // Finish Masters London -> auto-transitions to Stage 2 Regular (with re-grouped Alpha/Omega!)
+    store.simulateCurrentStage(rng);
+    state = useCareerStore.getState();
+    expect(state.mastersLondon?.championTeamId).toBeTruthy();
+    expect(state.phase).toBe('STAGE_2_REGULAR');
+    expect(state.stage2Regular).toHaveLength(120);
+    expect(Object.keys(state.stage2TeamsGroupOverrides)).toHaveLength(48);
+    for (const region of REGION_IDS) {
+      const alphaS2 = state.getGroupStandings(region, 'Alpha', 'STAGE_2');
+      const omegaS2 = state.getGroupStandings(region, 'Omega', 'STAGE_2');
+      expect(alphaS2).toHaveLength(6);
+      expect(omegaS2).toHaveLength(6);
+    }
 
-    // Round 6: GF (BO5 with Upper Bracket advantage)
-    const gfBefore = useCareerStore
-      .getState()
-      .playoffsBracket.find((m) => m.bracketSlot === 'GF');
-    expect(gfBefore?.bestOf).toBe(5);
-    expect(gfBefore?.upperBracketAdvantage).toBe(true);
-    const r6 = useCareerStore.getState().simulateCurrentPlayoffRound(rng);
-    expect(r6).toHaveLength(1);
-    expect(r6[0]?.bracketSlot).toBe('GF');
+    // Finish Stage 2 Regular -> Stage 2 Playoffs
+    store.simulateCurrentStage(rng);
+    state = useCareerStore.getState();
+    expect(state.phase).toBe('STAGE_2_PLAYOFFS');
+    expect(state.stage2Playoffs).not.toBeNull();
 
-    // 5. Verify champion is crowned & recorded in championshipHistory
+    // Finish Stage 2 Playoffs -> auto-transitions to Champions Shanghai (16 teams!)
+    store.simulateCurrentStage(rng);
+    state = useCareerStore.getState();
+    expect(state.phase).toBe('CHAMPIONS_SHANGHAI');
+    const champions = state.championsShanghai!;
+    expect(champions).not.toBeNull();
+    expect(champions.qualifiers).toHaveLength(16);
+
+    // Verify official Champions qualification per region: 2 STAGE_2_DIRECT + 2 CHAMPIONSHIP_POINTS
+    for (const region of REGION_IDS) {
+      const regQuals = champions.qualifiers.filter((q) => q.region === region);
+      expect(regQuals).toHaveLength(4);
+      expect(regQuals.filter((q) => q.method === 'STAGE_2_DIRECT')).toHaveLength(2);
+      expect(regQuals.filter((q) => q.method === 'CHAMPIONSHIP_POINTS')).toHaveLength(2);
+
+      // Verify Championship Points board matches the qualifiers strictly
+      const board = state.getChampionshipPointsBoard(region);
+      expect(board.filter((r) => r.qualificationStatus === 'STAGE_2_DIRECT')).toHaveLength(
+        2,
+      );
+      expect(board.filter((r) => r.qualificationStatus === 'POINTS_QUALIFIED')).toHaveLength(
+        2,
+      );
+      const ptsQualIds = board
+        .filter((r) => r.qualificationStatus === 'POINTS_QUALIFIED')
+        .map((r) => r.teamId)
+        .sort();
+      const chPtsQualIds = regQuals
+        .filter((q) => q.method === 'CHAMPIONSHIP_POINTS')
+        .map((q) => q.teamId)
+        .sort();
+      expect(chPtsQualIds).toEqual(ptsQualIds);
+    }
+
+    // Verify GSL Groups A/B/C/D each have 4 teams (1 from each region!) and 5 matches each (20 total)
+    expect(champions.gslMatches).toHaveLength(20);
+    for (const grp of ['A', 'B', 'C', 'D'] as const) {
+      const grpTeamIds = champions.gslGroups[grp];
+      expect(grpTeamIds).toHaveLength(4);
+      const regionsInGroup = new Set(grpTeamIds.map((id) => state.teams[id]!.region));
+      expect(regionsInGroup).toEqual(new Set(REGION_IDS));
+    }
+
+    // Finish Champions Shanghai (GSL -> 8-team Double Elim -> Grand Final)
+    store.simulateCurrentStage(rng);
     state = useCareerStore.getState();
     expect(state.phase).toBe('COMPLETED');
+    expect(state.championsShanghai?.playoffMatches).toHaveLength(14);
+    expect(state.championsShanghai?.playoffMatches.every((m) => m.status === 'COMPLETED')).toBe(
+      true,
+    );
     expect(state.championTeamId).toBeTruthy();
-    expect(state.teams[state.championTeamId!]).toBeDefined();
     expect(state.championshipHistory).toHaveLength(1);
-    expect(state.championshipHistory[0]?.seasonYear).toBe(2026);
-    expect(state.championshipHistory[0]?.championTeamId).toBe(state.championTeamId);
+    const history0 = state.championshipHistory[0]!;
+    expect(history0.seasonYear).toBe(2026);
+    expect(history0.championTeamId).toBe(state.championTeamId);
+    expect(history0.mastersSantiagoChampionId).toBe(state.mastersSantiago?.championTeamId);
+    expect(history0.mastersLondonChampionId).toBe(state.mastersLondon?.championTeamId);
 
-    const grandFinal = state.playoffsBracket.find((m) => m.bracketSlot === 'GF');
-    expect(grandFinal?.status).toBe('COMPLETED');
-    expect(grandFinal?.winnerId).toBe(state.championTeamId);
-
-    // 6. Verify save/load roundtrip preserves 48-team & double-elim history
+    // Save/Load v3 roundtrip preserves entire 6-stage state & history
     await store.saveCurrentCareer();
     const slots = await store.refreshSaveSlots();
-    expect(slots.some((s) => s.slotId === 'test-slot-xlg-v2')).toBe(true);
+    expect(slots.some((s) => s.slotId === 'test-slot-vct-2026-full')).toBe(true);
 
     store.resetStore();
     expect(useCareerStore.getState().phase).toBe('LOBBY');
 
     const loaded = await useCareerStore
       .getState()
-      .loadCareerFromSlot('test-slot-xlg-v2');
+      .loadCareerFromSlot('test-slot-vct-2026-full');
     expect(loaded).toBe(true);
+    expect(useCareerStore.getState().phase).toBe('COMPLETED');
     expect(useCareerStore.getState().championTeamId).toBe(state.championTeamId);
-    expect(useCareerStore.getState().championshipHistory).toHaveLength(1);
+    expect(useCareerStore.getState().championsShanghai?.qualifiers).toHaveLength(16);
 
-    // 7. Start Next Season (2027) and verify smooth reset with preserved championshipHistory
+    // Start Next Season (2027) -> resets to KICKOFF while preserving championshipHistory
     useCareerStore.getState().startNextSeason();
     const s2027 = useCareerStore.getState();
     expect(s2027.seasonYear).toBe(2027);
-    expect(s2027.phase).toBe('REGULAR_SEASON');
-    expect(s2027.currentWeek).toBe(1);
-    expect(s2027.regularSchedule).toHaveLength(120);
-    expect(s2027.playoffsBracket).toHaveLength(0);
+    expect(s2027.phase).toBe('KICKOFF');
+    expect(s2027.kickoffBrackets).not.toBeNull();
+    expect(s2027.mastersSantiago).toBeNull();
+    expect(s2027.stage1Regular).toHaveLength(0);
+    expect(s2027.championsShanghai).toBeNull();
     expect(s2027.championTeamId).toBeNull();
     expect(s2027.championshipHistory).toHaveLength(1);
 
-    await useCareerStore.getState().deleteSaveSlot('test-slot-xlg-v2');
+    await useCareerStore.getState().deleteSaveSlot('test-slot-vct-2026-full');
   });
 
-  it('supports simulateNextPlayoffMatch and simulateAllPlayoffs across all 14 matches', () => {
-    const rng = createSeededRng(777);
-    const store = useCareerStore.getState();
-    store.startNewCareer('edg');
-    store.simulateAllRegularSeason(rng);
-
-    const firstPlayoff = store.simulateNextPlayoffMatch(rng);
-    expect(firstPlayoff).not.toBeNull();
-
-    store.simulateAllPlayoffs(rng);
-    const state = useCareerStore.getState();
-    expect(state.phase).toBe('COMPLETED');
-    expect(state.playoffsBracket.every((m) => m.status === 'COMPLETED')).toBe(true);
-    expect(state.championTeamId).toBeTruthy();
-  });
-
-  it('sorts group & region standings strictly by wins -> mapDiff -> roundDiff and supports manual score recording', () => {
+  it('accumulates Championship Points strictly per official VCT 2026 rules and breaks ties via series record / mapDiff / roundDiff', () => {
+    const rng = createSeededRng(99);
     const store = useCareerStore.getState();
     store.startNewCareer('xlg');
 
+    // Run through Stage 1 Regular to accumulate Kickoff + Santiago + Stage 1 points
+    store.simulateCurrentStage(rng); // Kickoff
+    store.simulateCurrentStage(rng); // Santiago
+    store.simulateCurrentStage(rng); // Stage 1 Regular
+
+    const state = useCareerStore.getState();
+    const board = state.getChampionshipPointsBoard('CN');
+    expect(board).toHaveLength(12);
+
+    // Verify Stage 1 Regular points equal exact regular-season match wins for every CN team
+    for (const row of board) {
+      const s1Wins = state.stage1Regular.filter(
+        (m) => m.status === 'COMPLETED' && m.winnerId === row.teamId,
+      ).length;
+      expect(row.stage1Regular).toBe(s1Wins);
+      expect(row.totalPoints).toBe(
+        row.kickoff +
+          row.mastersSantiago +
+          row.stage1Regular +
+          row.stage1Playoffs +
+          row.mastersLondon +
+          row.stage2Regular +
+          row.stage2Playoffs,
+      );
+    }
+
+    // Verify tiebreaker logic directly on two tied teams in Stage 1 Regular
+    const teamA = state.teams.xlg!;
+    const teamB = state.teams.blg!;
+    const fakeTeams: Record<string, Team> = { xlg: teamA, blg: teamB };
+    const tiedBoard = computeChampionshipPointsBoard({
+      teams: fakeTeams,
+      stage1Regular: [
+        {
+          id: 'tie-1',
+          stage: 'REGULAR_SEASON',
+          region: 'CN',
+          round: 1,
+          bestOf: 3,
+          teamAId: 'xlg',
+          teamBId: 'edg',
+          status: 'COMPLETED',
+          teamAMapsWon: 2,
+          teamBMapsWon: 0,
+          winnerId: 'xlg',
+          loserId: 'edg',
+          mapResults: [
+            { mapId: 'ascent', teamAScore: 13, teamBScore: 5, winnerId: 'xlg', mvpPlayerId: 'p1' },
+            { mapId: 'lotus', teamAScore: 13, teamBScore: 6, winnerId: 'xlg', mvpPlayerId: 'p1' },
+          ],
+        },
+        {
+          id: 'tie-2',
+          stage: 'REGULAR_SEASON',
+          region: 'CN',
+          round: 1,
+          bestOf: 3,
+          teamAId: 'blg',
+          teamBId: 'te',
+          status: 'COMPLETED',
+          teamAMapsWon: 2,
+          teamBMapsWon: 1,
+          winnerId: 'blg',
+          loserId: 'te',
+          mapResults: [
+            { mapId: 'ascent', teamAScore: 13, teamBScore: 10, winnerId: 'blg', mvpPlayerId: 'p2' },
+            { mapId: 'bind', teamAScore: 9, teamBScore: 13, winnerId: 'te', mvpPlayerId: 'p3' },
+            { mapId: 'lotus', teamAScore: 13, teamBScore: 11, winnerId: 'blg', mvpPlayerId: 'p2' },
+          ],
+        },
+      ],
+    });
+    expect(tiedBoard[0]!.totalPoints).toBe(tiedBoard[1]!.totalPoints);
+    expect(tiedBoard[0]!.teamId).toBe('xlg'); // Better mapDiff (+2 vs +1) & roundDiff (+15 vs +1)
+  });
+
+  it('guarantees Swiss rematch-avoidance and generates 4 valid qualifiers', () => {
+    const ms = createMastersTournamentState({
+      id: 'MASTERS_SANTIAGO',
+      nameZh: '圣地亚哥大师赛',
+      qualifiersByRegion: {
+        CN: ['xlg', 'blg', 'te'],
+        Pacific: ['prx', 'gen', 't1'],
+        Americas: ['sen', 'g2', 'nrg'],
+        EMEA: ['fnc', 'th', 'vit'],
+      },
+    });
+    // Complete R1 deterministically
+    const r1Done = advanceMastersTournamentState({
+      ...ms,
+      swissMatches: ms.swissMatches.map((m) => ({
+        ...m,
+        status: 'COMPLETED',
+        teamAMapsWon: 2,
+        teamBMapsWon: 0,
+        winnerId: m.teamAId,
+        loserId: m.teamBId,
+      })),
+    });
+    expect(r1Done.swissMatches).toHaveLength(8);
+    // Complete R2 deterministically
+    const r2Done = advanceMastersTournamentState({
+      ...r1Done,
+      swissMatches: r1Done.swissMatches.map((m) =>
+        m.status === 'COMPLETED'
+          ? m
+          : {
+              ...m,
+              status: 'COMPLETED',
+              teamAMapsWon: 2,
+              teamBMapsWon: 1,
+              winnerId: m.teamAId,
+              loserId: m.teamBId,
+            },
+      ),
+    });
+    expect(r2Done.swissMatches).toHaveLength(10);
+    // Verify R3 matches have ZERO rematches
+    for (const m of r2Done.swissMatches.filter((x) => x.round === 3)) {
+      const priorMatch = r2Done.swissMatches.find(
+        (prev) =>
+          prev.round < 3 &&
+          ((prev.teamAId === m.teamAId && prev.teamBId === m.teamBId) ||
+            (prev.teamAId === m.teamBId && prev.teamBId === m.teamAId)),
+      );
+      expect(priorMatch).toBeUndefined();
+    }
+  });
+
+  it('sorts Stage 1 group & region standings strictly by wins -> mapDiff -> roundDiff and supports manual score recording', () => {
+    const rng = createSeededRng(101);
+    const store = useCareerStore.getState();
+    store.startNewCareer('xlg');
+
+    // Test manual score recording on first CN Kickoff match
+    const firstKo = useCareerStore.getState().kickoffBrackets!.CN[0]!;
+    const manualKo = store.recordManualMatchResult(firstKo.id, [
+      {
+        mapId: 'ascent',
+        teamAScore: 13,
+        teamBScore: 6,
+        winnerId: firstKo.teamAId!,
+        mvpPlayerId: 'mvp-ko-1',
+      },
+      {
+        mapId: 'lotus',
+        teamAScore: 13,
+        teamBScore: 8,
+        winnerId: firstKo.teamAId!,
+        mvpPlayerId: 'mvp-ko-1',
+      },
+    ]);
+    expect(manualKo?.status).toBe('COMPLETED');
+    expect(manualKo?.winnerId).toBe(firstKo.teamAId);
+
+    // Advance to Stage 1 Regular Season
+    store.simulateCurrentStage(rng); // Kickoff
+    store.simulateCurrentStage(rng); // Masters Santiago
+    expect(useCareerStore.getState().phase).toBe('STAGE_1_REGULAR');
+
     const cnAlphaMatches = useCareerStore
       .getState()
-      .regularSchedule.filter((m) => m.region === 'CN' && m.group === 'Alpha');
+      .stage1Regular.filter((m) => m.region === 'CN' && m.group === 'Alpha');
     const firstMatch = cnAlphaMatches[0]!;
-    expect(firstMatch.teamAId).toBeTruthy();
-    expect(firstMatch.teamBId).toBeTruthy();
 
     const recorded = store.recordManualMatchResult(firstMatch.id, [
       {
@@ -258,7 +426,7 @@ describe('useCareerStore Full Season Flow', () => {
       'CN',
       'Alpha',
       useCareerStore.getState().teams,
-      useCareerStore.getState().regularSchedule,
+      useCareerStore.getState().stage1Regular,
     );
     expect(groupStandings).toHaveLength(6);
     expect(groupStandings[0]?.teamId).toBe(firstMatch.teamAId);
@@ -270,7 +438,7 @@ describe('useCareerStore Full Season Flow', () => {
     const regionStandings = computeRegionStandings(
       'CN',
       useCareerStore.getState().teams,
-      useCareerStore.getState().regularSchedule,
+      useCareerStore.getState().stage1Regular,
     );
     expect(regionStandings).toHaveLength(12);
     expect(regionStandings[0]?.teamId).toBe(firstMatch.teamAId);
@@ -331,8 +499,9 @@ describe('useCareerStore Full Season Flow', () => {
 
     const state = useCareerStore.getState();
     expect(Object.keys(state.teams)).toHaveLength(48);
-    expect(state.regularSchedule).toHaveLength(120);
-    expect(state.phase).toBe('REGULAR_SEASON');
+    expect(state.phase).toBe('KICKOFF');
+    expect(state.kickoffBrackets).not.toBeNull();
+    expect(state.kickoffBrackets!.CN).toHaveLength(22);
     expect(state.seasonYear).toBe(2027);
     expect(state.championshipHistory).toHaveLength(1);
     expect(state.championshipHistory[0]?.championTeamId).toBe('xlg');

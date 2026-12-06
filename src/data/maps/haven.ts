@@ -280,6 +280,7 @@ export const HAVEN_MAP: TacticalMapData = {
   sites: ['A', 'B', 'C'],
   attackWinBias: 0.52,
   defenseWinBias: 0.48,
+  sideBiasLabel: '微偏进攻 ATK +2%',
   defaultAttackStyle: '三包点拉扯，默认控车库/A大与慢摸假打转点',
   defaultDefenseStyle: '1-1-1-2 机动补位，苏法/布史东/星礈远程支援 B 区',
   assetPath: '/assets/maps/haven.png',

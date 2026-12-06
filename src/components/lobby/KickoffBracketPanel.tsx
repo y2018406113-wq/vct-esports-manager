@@ -1,0 +1,210 @@
+import { useState } from 'react';
+import { FastForward, Play, Radio, SkipForward, Trophy, Zap } from 'lucide-react';
+import { REGIONS, REGION_IDS, REGIONS_BY_ID } from '../../data';
+import { extractBracketTopPlacements, useCareerStore } from '../../store';
+import type { RegionId, ScheduleMatch, Team } from '../../types';
+import { DoubleElim12View } from './BracketMatchCard';
+import { TeamBadge } from './TeamBadge';
+
+interface KickoffBracketPanelProps {
+  onInspectTeam: (team: Team) => void;
+  onWatchMatch?: (match: ScheduleMatch) => void;
+  activeMatchId?: string | null;
+  readOnly?: boolean;
+}
+
+export function KickoffBracketPanel({
+  onInspectTeam,
+  onWatchMatch,
+  activeMatchId,
+  readOnly = false,
+}: KickoffBracketPanelProps) {
+  const seasonYear = useCareerStore((s) => s.seasonYear);
+  const teams = useCareerStore((s) => s.teams);
+  const userTeamId = useCareerStore((s) => s.userTeamId);
+  const kickoffBrackets = useCareerStore((s) => s.kickoffBrackets);
+  const simulateMatch = useCareerStore((s) => s.simulateMatch);
+  const getNextUserMatch = useCareerStore((s) => s.getNextUserMatch);
+  const simulateNextUserMatch = useCareerStore((s) => s.simulateNextUserMatch);
+  const simulateCurrentRound = useCareerStore((s) => s.simulateCurrentRound);
+  const skipNonUserRegionMatches = useCareerStore((s) => s.skipNonUserRegionMatches);
+  const simulateCurrentStage = useCareerStore((s) => s.simulateCurrentStage);
+
+  const userRegion: RegionId =
+    (userTeamId && teams[userTeamId]?.region) || 'CN';
+  const [selectedRegion, setSelectedRegion] = useState<RegionId>(userRegion);
+
+  if (!kickoffBrackets) return null;
+
+  const regionMatches = kickoffBrackets[selectedRegion] ?? [];
+  const placements = extractBracketTopPlacements(regionMatches);
+  const totalCompleted = REGION_IDS.reduce(
+    (sum, r) => sum + kickoffBrackets[r].filter((m) => m.status === 'COMPLETED').length,
+    0,
+  );
+  const totalMatches = REGION_IDS.reduce(
+    (sum, r) => sum + kickoffBrackets[r].length,
+    0,
+  );
+  const nextUserMatch = !readOnly ? getNextUserMatch() : null;
+  const hasOtherRegionsPending = REGION_IDS.some(
+    (r) =>
+      r !== userRegion &&
+      kickoffBrackets[r].some((m) => m.status === 'PENDING'),
+  );
+
+  return (
+    <div className="space-y-5">
+      {/* Control Header */}
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-white/10 bg-[#10161F] p-4">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Trophy className="h-4 w-4 text-[#FF4655]" />
+            <h3 className="text-sm font-black text-white">
+              VCT {seasonYear} 阶段一：赛区启点赛 (Regional Kickoff · 4 赛区 × 12 队)
+            </h3>
+            <span className="rounded bg-white/10 px-2 py-0.5 font-mono text-xs font-bold text-[#00E5CC] tabular-nums">
+              {totalCompleted} / {totalMatches} 场已完成
+            </span>
+          </div>
+          <p className="mt-1 text-xs text-slate-400">
+            各赛区前 4 种子首轮轮空，12 队双败角逐前 3 名直通「圣地亚哥大师赛」并收获启点赛积分 (+4 / +3 / +2 / +1)
+          </p>
+        </div>
+
+        {!readOnly && (
+          <div className="flex flex-wrap items-center gap-2">
+            {nextUserMatch && onWatchMatch && (
+              <button
+                type="button"
+                onClick={() => onWatchMatch(nextUserMatch)}
+                className="flex items-center gap-1.5 rounded-lg bg-[#00E5CC] px-3.5 py-2 text-xs font-black text-[#080C12] hover:brightness-110"
+              >
+                <Radio className="h-3.5 w-3.5" />
+                <span>进入我队下场直播</span>
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={!nextUserMatch}
+              onClick={() => simulateNextUserMatch()}
+              className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-xs font-bold text-white hover:bg-white/10 disabled:opacity-45"
+            >
+              <Play className="h-3.5 w-3.5 text-[#00E5CC]" />
+              <span>模拟我队下场</span>
+            </button>
+            {hasOtherRegionsPending && (
+              <button
+                type="button"
+                onClick={() => skipNonUserRegionMatches()}
+                className="flex items-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-500/15 px-3 py-2 text-xs font-bold text-amber-200 hover:bg-amber-500/25"
+              >
+                <Zap className="h-3.5 w-3.5" />
+                <span>跳过非己方赛区</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => simulateCurrentRound()}
+              className="flex items-center gap-1.5 rounded-lg border border-[#00E5CC]/40 bg-[#00E5CC]/15 px-3 py-2 text-xs font-bold text-[#00E5CC] hover:bg-[#00E5CC]/25"
+            >
+              <SkipForward className="h-3.5 w-3.5" />
+              <span>推进当前轮次</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => simulateCurrentStage()}
+              className="flex items-center gap-1.5 rounded-lg bg-[#FF4655] px-4 py-2 text-xs font-black text-white shadow shadow-[#FF4655]/25 hover:bg-[#ff5c69]"
+            >
+              <FastForward className="h-3.5 w-3.5" />
+              <span>一键完成启点赛</span>
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Region Tabs */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-2">
+          {REGIONS.map((region) => {
+            const active = selectedRegion === region.id;
+            const regMatches = kickoffBrackets[region.id];
+            const done = regMatches.filter((m) => m.status === 'COMPLETED').length;
+            return (
+              <button
+                key={region.id}
+                type="button"
+                onClick={() => setSelectedRegion(region.id)}
+                className={`flex items-center gap-2 rounded-lg border px-4 py-2 text-xs font-bold transition ${
+                  active
+                    ? 'bg-white/10 text-white'
+                    : 'border-white/10 bg-[#10161F] text-slate-400 hover:text-white'
+                }`}
+                style={active ? { borderColor: region.themeColor } : undefined}
+              >
+                <span
+                  className="h-2 w-2 rounded-full"
+                  style={{ backgroundColor: region.themeColor }}
+                />
+                <span>{region.nameZh}</span>
+                <span className="font-mono text-[10px] text-slate-400">
+                  ({done}/{regMatches.length})
+                </span>
+                {region.id === userRegion && (
+                  <span className="rounded bg-[#FF4655] px-1.5 py-0.2 text-[9px] text-white">
+                    我队赛区
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Selected Region Masters Santiago Top 3 Slots */}
+        <div className="flex flex-wrap items-center gap-2">
+          {(
+            [
+              { label: '#1 (+4分)', teamId: placements.first, badge: '直通八强' },
+              { label: '#2 (+3分)', teamId: placements.second, badge: '瑞士轮' },
+              { label: '#3 (+2分)', teamId: placements.third, badge: '瑞士轮' },
+            ] as const
+          ).map((slot, idx) => {
+            const team = slot.teamId ? teams[slot.teamId] : undefined;
+            return (
+              <div
+                key={`ko-qual-${idx}`}
+                className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-black/35 px-2.5 py-1 text-[11px]"
+              >
+                <span className="font-mono font-bold text-amber-300">{slot.label}</span>
+                {team ? (
+                  <button
+                    type="button"
+                    onClick={() => onInspectTeam(team)}
+                    className="flex items-center gap-1 font-black text-white hover:underline"
+                  >
+                    <TeamBadge team={team} size="sm" />
+                    <span>{team.shortName}</span>
+                  </button>
+                ) : (
+                  <span className="text-slate-500">待定</span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 12-Team Double Elimination Bracket */}
+      <DoubleElim12View
+        matches={regionMatches}
+        teams={teams}
+        userTeamId={userTeamId}
+        activeMatchId={activeMatchId}
+        onSimulate={(id) => !readOnly && simulateMatch(id)}
+        onInspectTeam={onInspectTeam}
+        onWatchMatch={readOnly ? undefined : onWatchMatch}
+        championLabel={`${REGIONS_BY_ID[selectedRegion].shortName} 启点赛冠军`}
+      />
+    </div>
+  );
+}

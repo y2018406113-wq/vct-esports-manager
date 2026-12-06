@@ -1,6 +1,12 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { Award, Flame, HeartPulse, ShieldAlert } from 'lucide-react';
-import type { ClutchState, RoundHistoryEntry, RoundMedalBadge, TeamSide } from '../../types';
+import { ArrowLeftRight, Award, Flame, HeartPulse, ShieldAlert } from 'lucide-react';
+import type {
+  ClutchState,
+  RoundHistoryEntry,
+  RoundMedalBadge,
+  SideSwapBannerState,
+  TeamSide,
+} from '../../types';
 
 interface ClutchOverlayProps {
   clutchState: ClutchState | null | undefined;
@@ -117,6 +123,53 @@ export function RoundBannerOverlay({ banner }: RoundBannerOverlayProps) {
                 <span>{MEDAL_LABELS[banner.badge].text}</span>
               </div>
             )}
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
+export function SideSwapBannerOverlay({
+  banner,
+}: {
+  banner: SideSwapBannerState | null | undefined;
+}) {
+  return (
+    <AnimatePresence>
+      {banner && (
+        <motion.div
+          key={`sideswap-${banner.kind}-${banner.roundNumber}`}
+          initial={{ opacity: 0, scale: 0.92, y: -10 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.95, y: -8 }}
+          transition={{ duration: 0.25 }}
+          data-testid="halftime-side-swap-banner"
+          className="pointer-events-none absolute inset-x-0 top-14 z-30 flex justify-center px-4"
+        >
+          <div className="flex flex-col items-center rounded-2xl border border-amber-400/75 bg-gradient-to-r from-[#1E1217]/95 via-[#111826]/95 to-[#0D1E24]/95 px-7 py-3.5 text-center shadow-[0_0_32px_rgba(251,191,36,0.3)] backdrop-blur-md">
+            <div className="flex items-center gap-2 font-mono text-xs font-black tracking-widest text-amber-300 uppercase">
+              <ArrowLeftRight className="h-4 w-4 text-[#00E5CC]" />
+              <span>
+                {banner.kind === 'HALFTIME'
+                  ? 'HALFTIME · 攻防互换 / SIDE SWAP'
+                  : 'OVERTIME · 加时赛每回合换边'}
+              </span>
+            </div>
+            <div className="mt-1 flex flex-wrap items-center justify-center gap-2 text-xs font-bold text-white">
+              <span className="rounded bg-[#FF4655]/25 px-2 py-0.5 text-[#FF7A85]">
+                ATK {banner.newAttackingShortName}
+              </span>
+              <span className="text-slate-400">VS</span>
+              <span className="rounded bg-[#00E5CC]/20 px-2 py-0.5 text-[#00E5CC]">
+                DEF {banner.newDefendingShortName}
+              </span>
+            </div>
+            <div className="mt-1 font-mono text-[10px] text-slate-300">
+              {banner.kind === 'HALFTIME'
+                ? `上半场比分 ${banner.half1ScoreA} : ${banner.half1ScoreB} · 经济重置 $800 手枪局 · 大招清零`
+                : `12-12 加时开启 · 全员固定 $5000 · 净胜 2 分决胜`}
+            </div>
           </div>
         </motion.div>
       )}

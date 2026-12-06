@@ -17,6 +17,7 @@ import type {
   Point2D,
   RoundHistoryEntry,
   RoundMedalBadge,
+  SideSwapBannerState,
   SimSpeed,
   SiteId,
   TacticalMapData,
@@ -56,6 +57,7 @@ export interface MatchSimulatorOptions {
   mapOrder?: MapId[];
   buyPhaseDurationSec?: number;
   roundEndDurationSec?: number;
+  initialScore?: { teamARounds: number; teamBRounds: number; roundNumber: number };
   rng?: () => number;
 }
 
@@ -171,17 +173,46 @@ export function pickSeriesMaps(
   teamB: Team,
   bestOf: 3 | 5,
 ): MapId[] {
-  const sorted = [...MAP_IDS].sort((a, b) => {
-    const scoreA = (teamA.mapMastery[a] ?? 75) + (teamB.mapMastery[a] ?? 75);
-    const scoreB = (teamA.mapMastery[b] ?? 75) + (teamB.mapMastery[b] ?? 75);
-    return scoreB - scoreA;
-  });
+  const byMasteryA = [...MAP_IDS].sort(
+    (a, b) => (teamA.mapMastery[b] ?? 75) - (teamA.mapMastery[a] ?? 75),
+  );
+  const byMasteryB = [...MAP_IDS].sort(
+    (a, b) => (teamB.mapMastery[b] ?? 75) - (teamB.mapMastery[a] ?? 75),
+  );
+  const byBanA = [...MAP_IDS].sort(
+    (a, b) => (teamA.mapMastery[a] ?? 75) - (teamA.mapMastery[b] ?? 75),
+  );
+  const byBanB = [...MAP_IDS].sort(
+    (a, b) => (teamB.mapMastery[a] ?? 75) - (teamB.mapMastery[b] ?? 75),
+  );
 
   if (bestOf === 3) {
-    return sorted.slice(0, 3);
+    const banned = new Set<MapId>();
+    if (byBanA[0]) banned.add(byBanA[0]);
+    const banB = byBanB.find((m) => !banned.has(m)) ?? byBanB[0];
+    if (banB && banned.size < 2) banned.add(banB);
+
+    const remaining = MAP_IDS.filter((m) => !banned.has(m));
+    const pickA = byMasteryA.find((m) => remaining.includes(m)) ?? remaining[0]!;
+    const pickB =
+      byMasteryB.find((m) => remaining.includes(m) && m !== pickA) ??
+      remaining.find((m) => m !== pickA) ??
+      pickA;
+    const decider = remaining.find((m) => m !== pickA && m !== pickB) ?? MAP_IDS[0]!;
+    return [pickA, pickB, decider];
   }
+
   // BO5 uses all 4 maps + decider
-  return [sorted[0]!, sorted[1]!, sorted[2]!, sorted[3]!, sorted[0]!];
+  const picked = new Set<MapId>();
+  const m1 = byMasteryA[0]!;
+  picked.add(m1);
+  const m2 = byMasteryB.find((m) => !picked.has(m)) ?? MAP_IDS[1]!;
+  picked.add(m2);
+  const m3 = byMasteryA.find((m) => !picked.has(m)) ?? MAP_IDS[2]!;
+  picked.add(m3);
+  const m4 = MAP_IDS.find((m) => !picked.has(m)) ?? MAP_IDS[3]!;
+  const decider = byMasteryA[1] ?? MAP_IDS[0]!;
+  return [m1, m2, m3, m4, decider];
 }
 
 export class MatchSimulator {
@@ -245,6 +276,7 @@ export class MatchSimulator {
   private manualPovUntilSec = 0;
   private totalClockSec = 0;
   private lastRoundBanner: SimulationSnapshot['lastRoundBanner'] = null;
+  private sideSwapBanner: SideSwapBannerState | null = null;
   private pendingAudioCues: SimAudioCue[] = [];
   private uidCounter = 0;
   private cachedTelestratorKey = '';
@@ -286,8 +318,10 @@ export class MatchSimulator {
     };
 
     this.currentMap = MAPS_BY_ID[mapOrder[0]!] ?? MAPS_BY_ID.ascent;
+    this.teamARounds = options.initialScore?.teamARounds ?? 0;
+    this.teamBRounds = options.initialScore?.teamBRounds ?? 0;
     this.initMapPlayers();
-    this.setupRound(1);
+    this.setupRound(options.initialScore?.roundNumber ?? 1);
   }
 
   private nextId(prefix: string): string {
@@ -469,17 +503,60 @@ export class MatchSimulator {
     }
     this.players = merged;
 
+    const atkTeam = this.attackingSide === 'A' ? this.teamA : this.teamB;
+    const defTeam = this.attackingSide === 'A' ? this.teamB : this.teamA;
+
     this.tacticalAI.initRound({
       map: this.currentMap,
       players: this.players,
       rosterById: this.rosterById,
       attackingSide: this.attackingSide,
       roundNumber,
+      attackingMastery: atkTeam.mapMastery[this.currentMap.id] ?? 80,
+      defendingMastery: defTeam.mapMastery[this.currentMap.id] ?? 80,
+      attackingStyleRating: atkTeam.attackRating,
+      defendingStyleRating: defTeam.defenseRating,
       rng: this.rng,
     });
 
-    const atkTeam = this.attackingSide === 'A' ? this.teamA : this.teamB;
+    // Reset baseline live win probability based on map side bias & team mastery/style
+    this.winProbTeamA = this.computeBaselineWinProbA();
+
     const plan = this.tacticalAI.getPlan();
+    if (roundNumber === 13) {
+      const h1A = this.roundHistory.filter((r) => r.roundNumber <= 12 && r.winnerSide === 'A').length;
+      const h1B = this.roundHistory.filter((r) => r.roundNumber <= 12 && r.winnerSide === 'B').length;
+      this.sideSwapBanner = {
+        kind: 'HALFTIME',
+        roundNumber: 13,
+        half1ScoreA: h1A,
+        half1ScoreB: h1B,
+        newAttackingShortName: atkTeam.shortName,
+        newDefendingShortName: defTeam.shortName,
+      };
+      this.addCommentary(
+        `【HALFTIME · 攻防互换 / SIDE SWAP】上半场战罢 (${h1A} : ${h1B})！第 13 回合起 ${atkTeam.shortName} 转攻、${defTeam.shortName} 转守，双方经济重置 800 手枪局、大招清零！`,
+        'ROUND',
+        'highlight',
+      );
+    } else if (roundNumber === 25) {
+      this.sideSwapBanner = {
+        kind: 'OVERTIME',
+        roundNumber: 25,
+        half1ScoreA: this.teamARounds,
+        half1ScoreB: this.teamBRounds,
+        newAttackingShortName: atkTeam.shortName,
+        newDefendingShortName: defTeam.shortName,
+      };
+      this.addCommentary(
+        `【OVERTIME 加时赛】12-12 战平进入加时！全员固定 $5000 经济，每回合严格攻防互换（本局 ${atkTeam.shortName} 先攻）！`,
+        'ROUND',
+        'highlight',
+      );
+    } else {
+      this.sideSwapBanner = null;
+    }
+
     const roundLabel =
       roundNumber === 1
         ? '上半场手枪局'
@@ -496,7 +573,10 @@ export class MatchSimulator {
 
     if (this.buyPhaseDurationSec > 0) {
       this.phase = 'BUY_PHASE';
-      this.phaseTimerSec = this.buyPhaseDurationSec;
+      this.phaseTimerSec =
+        roundNumber === 13 || roundNumber === 25
+          ? Math.max(this.buyPhaseDurationSec, 2.8)
+          : this.buyPhaseDurationSec;
     } else {
       this.phase = 'LIVE_ROUND';
       this.phaseTimerSec = 0;
@@ -767,6 +847,23 @@ export class MatchSimulator {
     }
   }
 
+  private computeBaselineWinProbA(): number {
+    const masteryA = this.teamA.mapMastery[this.currentMap.id] ?? 80;
+    const masteryB = this.teamB.mapMastery[this.currentMap.id] ?? 80;
+    const styleA =
+      this.attackingSide === 'A' ? this.teamA.attackRating : this.teamA.defenseRating;
+    const styleB =
+      this.attackingSide === 'B' ? this.teamB.attackRating : this.teamB.defenseRating;
+
+    const mapSideEdgeA =
+      this.attackingSide === 'A'
+        ? this.currentMap.attackWinBias - 0.5
+        : this.currentMap.defenseWinBias - 0.5;
+    const logit =
+      mapSideEdgeA * 4 + (masteryA - masteryB) * 0.024 + (styleA - styleB) * 0.018;
+    return Math.max(0.25, Math.min(0.75, 1 / (1 + Math.exp(-logit))));
+  }
+
   private updateWinProbability(): void {
     const aliveA = this.players.filter((p) => p.teamSide === 'A' && p.alive);
     const aliveB = this.players.filter((p) => p.teamSide === 'B' && p.alive);
@@ -780,6 +877,20 @@ export class MatchSimulator {
 
     let scoreA = powerOf(aliveA);
     let scoreB = powerOf(aliveB);
+
+    // Map side bias & mastery baseline
+    const masteryA = this.teamA.mapMastery[this.currentMap.id] ?? 80;
+    const masteryB = this.teamB.mapMastery[this.currentMap.id] ?? 80;
+    const styleA =
+      this.attackingSide === 'A' ? this.teamA.attackRating : this.teamA.defenseRating;
+    const styleB =
+      this.attackingSide === 'B' ? this.teamB.attackRating : this.teamB.defenseRating;
+    const mapEdgeA =
+      (this.attackingSide === 'A'
+        ? this.currentMap.attackWinBias - 0.5
+        : this.currentMap.defenseWinBias - 0.5) * 40;
+
+    scoreA += mapEdgeA + (masteryA - masteryB) * 0.16 + (styleA - styleB) * 0.12;
 
     if (this.spikePlanted) {
       const urgency = this.spikeTimerSec < 12 ? 26 : 14;
@@ -826,6 +937,9 @@ export class MatchSimulator {
 
     // Active round tick (LIVE_ROUND or POST_PLANT)
     this.roundElapsedSec += dt;
+    if (this.sideSwapBanner && this.roundElapsedSec >= 2.6) {
+      this.sideSwapBanner = null;
+    }
 
     if (this.spikePlanted) {
       this.spikeTimerSec = Math.max(0, this.spikeTimerSec - dt);
@@ -946,7 +1060,14 @@ export class MatchSimulator {
       }
     }
 
-    // 4. Combat Resolution (strict Wall LOS, Holding Angle, Refrag, Smoke/Flash penalties)
+    // 4. Combat Resolution (strict Wall LOS, Holding Angle, Refrag, Smoke/Flash penalties, Side Bias, Mastery)
+    const teamAMastery = this.teamA.mapMastery[this.currentMap.id] ?? 80;
+    const teamBMastery = this.teamB.mapMastery[this.currentMap.id] ?? 80;
+    const teamAStyleRating =
+      this.attackingSide === 'A' ? this.teamA.attackRating : this.teamA.defenseRating;
+    const teamBStyleRating =
+      this.attackingSide === 'B' ? this.teamB.attackRating : this.teamB.defenseRating;
+
     const combatOut = this.combatResolver.step(
       dt,
       {
@@ -965,6 +1086,11 @@ export class MatchSimulator {
         clutchPlayerId: this.activeClutch?.playerId ?? null,
         timeoutBuffTeamA: this.timeoutBuffTeamA,
         timeoutBuffTeamB: this.timeoutBuffTeamB,
+        attackingSide: this.attackingSide,
+        teamAMastery,
+        teamBMastery,
+        teamAStyleRating,
+        teamBStyleRating,
       },
       (obsSide, enemyId, pos) => {
         this.tacticalAI.recordKnownEnemy(
@@ -1259,12 +1385,34 @@ export class MatchSimulator {
       .sort((a, b) => b.kills * 3 + (b.damageDealt ?? 0) * 0.02 - (a.kills * 3 + (a.damageDealt ?? 0) * 0.02));
     const mvpId = winnerPlayers[0]?.playerId ?? (mapWinner === 'A' ? this.teamA.roster[0]!.id : this.teamB.roster[0]!.id);
 
+    const half1A = this.roundHistory.filter((r) => r.roundNumber <= 12 && r.winnerSide === 'A').length;
+    const half1B = this.roundHistory.filter((r) => r.roundNumber <= 12 && r.winnerSide === 'B').length;
+    const half2A = this.roundHistory.filter(
+      (r) => r.roundNumber >= 13 && r.roundNumber <= 24 && r.winnerSide === 'A',
+    ).length;
+    const half2B = this.roundHistory.filter(
+      (r) => r.roundNumber >= 13 && r.roundNumber <= 24 && r.winnerSide === 'B',
+    ).length;
+    const otA = this.roundHistory.filter((r) => r.roundNumber >= 25 && r.winnerSide === 'A').length;
+    const otB = this.roundHistory.filter((r) => r.roundNumber >= 25 && r.winnerSide === 'B').length;
+    const attackerRoundsWon = this.roundHistory.filter(
+      (r) => r.winnerSide === r.attackingSide,
+    ).length;
+    const defenderRoundsWon = this.roundHistory.length - attackerRoundsWon;
+
     this.mapScoreRecords.push({
       mapId: this.currentMap.id,
       teamAScore: this.teamARounds,
       teamBScore: this.teamBRounds,
       winnerId: mapWinner === 'A' ? this.teamA.id : this.teamB.id,
       mvpPlayerId: mvpId,
+      startingAttackTeamId:
+        this.initialAttackingSide === 'A' ? this.teamA.id : this.teamB.id,
+      half1Score: { teamA: half1A, teamB: half1B },
+      half2Score: { teamA: half2A, teamB: half2B },
+      ...(otA + otB > 0 ? { overtimeScore: { teamA: otA, teamB: otB } } : {}),
+      attackerRoundsWon,
+      defenderRoundsWon,
     });
 
     // Roll current map stats into priorMapsTotalsById before transitioning to next map or MATCH_END
@@ -1404,6 +1552,7 @@ export class MatchSimulator {
         teamAEconomy: { ...this.teamAEconomy },
         teamBEconomy: { ...this.teamBEconomy },
         clutchState: this.activeClutch ? { ...this.activeClutch } : null,
+        sideSwapBanner: this.sideSwapBanner ? { ...this.sideSwapBanner } : null,
       },
       teamARounds: this.teamARounds,
       teamBRounds: this.teamBRounds,

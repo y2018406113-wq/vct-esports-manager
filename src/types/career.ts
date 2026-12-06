@@ -2,11 +2,33 @@ import type { MapId, Player, Point2D, RegionId, SeasonGroup, Team } from './vct'
 
 export type CareerPhase =
   | 'LOBBY'
+  | 'KICKOFF'
+  | 'MASTERS_SANTIAGO'
+  | 'STAGE_1_REGULAR'
+  | 'STAGE_1_PLAYOFFS'
+  | 'MASTERS_LONDON'
+  | 'STAGE_2_REGULAR'
+  | 'STAGE_2_PLAYOFFS'
+  | 'CHAMPIONS_SHANGHAI'
+  | 'COMPLETED'
   | 'REGULAR_SEASON'
-  | 'INTERNATIONAL_PLAYOFFS'
-  | 'COMPLETED';
+  | 'INTERNATIONAL_PLAYOFFS';
+
+export type TournamentStageId =
+  | 'KICKOFF'
+  | 'MASTERS_SANTIAGO'
+  | 'STAGE_1_REGULAR'
+  | 'STAGE_1_PLAYOFFS'
+  | 'MASTERS_LONDON'
+  | 'STAGE_2_REGULAR'
+  | 'STAGE_2_PLAYOFFS'
+  | 'CHAMPIONS_SHANGHAI';
 
 export type BracketSlotId =
+  | 'UB_R1_1'
+  | 'UB_R1_2'
+  | 'UB_R1_3'
+  | 'UB_R1_4'
   | 'UB_QF1'
   | 'UB_QF2'
   | 'UB_QF3'
@@ -16,13 +38,22 @@ export type BracketSlotId =
   | 'UB_F'
   | 'LB_R1_1'
   | 'LB_R1_2'
+  | 'LB_R1_3'
+  | 'LB_R1_4'
+  | 'LB_R2_1'
+  | 'LB_R2_2'
   | 'LB_QF1'
   | 'LB_QF2'
   | 'LB_SF'
   | 'LB_F'
-  | 'GF';
+  | 'GF'
+  | 'GSL_OP1'
+  | 'GSL_OP2'
+  | 'GSL_WIN'
+  | 'GSL_ELIM'
+  | 'GSL_DEC';
 
-export type BracketSide = 'UPPER' | 'LOWER' | 'FINAL';
+export type BracketSide = 'UPPER' | 'LOWER' | 'FINAL' | 'SWISS' | 'GSL';
 
 export interface MapScoreRecord {
   mapId: MapId;
@@ -30,13 +61,32 @@ export interface MapScoreRecord {
   teamBScore: number;
   winnerId: string;
   mvpPlayerId: string;
+  startingAttackTeamId?: string;
+  half1Score?: { teamA: number; teamB: number };
+  half2Score?: { teamA: number; teamB: number };
+  overtimeScore?: { teamA: number; teamB: number };
+  attackerRoundsWon?: number;
+  defenderRoundsWon?: number;
 }
+
+export type MatchStageKind =
+  | 'KICKOFF'
+  | 'MASTERS_SWISS'
+  | 'MASTERS_PLAYOFFS'
+  | 'REGULAR_SEASON'
+  | 'STAGE_PLAYOFFS'
+  | 'CHAMPIONS_GSL'
+  | 'CHAMPIONS_PLAYOFFS'
+  | 'PLAYOFFS';
 
 export interface ScheduleMatch {
   id: string;
-  stage: 'REGULAR_SEASON' | 'PLAYOFFS';
+  stage: MatchStageKind;
+  tournamentId?: TournamentStageId;
   region?: RegionId;
   group?: SeasonGroup;
+  gslGroup?: 'A' | 'B' | 'C' | 'D';
+  swissPool?: string;
   round: number;
   bracketSlot?: BracketSlotId;
   bracketSide?: BracketSide;
@@ -53,6 +103,67 @@ export interface ScheduleMatch {
   loserId?: string | null;
   mapResults: MapScoreRecord[];
   completedAt?: string;
+}
+
+export interface SwissTeamRecord {
+  teamId: string;
+  region: RegionId;
+  seed: 2 | 3;
+  wins: number;
+  losses: number;
+  status: 'ACTIVE' | 'QUALIFIED' | 'ELIMINATED';
+  opponentsPlayed: string[];
+}
+
+export interface MastersTournamentState {
+  id: 'MASTERS_SANTIAGO' | 'MASTERS_LONDON';
+  nameZh: string;
+  topSeeds: Array<{ teamId: string; region: RegionId }>;
+  swissRecords: Record<string, SwissTeamRecord>;
+  swissMatches: ScheduleMatch[];
+  playoffMatches: ScheduleMatch[];
+  championTeamId: string | null;
+}
+
+export type ChampionsQualificationMethod = 'STAGE_2_DIRECT' | 'CHAMPIONSHIP_POINTS';
+
+export interface ChampionsQualifierEntry {
+  teamId: string;
+  region: RegionId;
+  seed: 1 | 2 | 3 | 4;
+  method: ChampionsQualificationMethod;
+  totalPoints: number;
+}
+
+export interface ChampionsTournamentState {
+  qualifiers: ChampionsQualifierEntry[];
+  gslGroups: Record<'A' | 'B' | 'C' | 'D', string[]>;
+  gslMatches: ScheduleMatch[];
+  playoffMatches: ScheduleMatch[];
+  championTeamId: string | null;
+}
+
+export interface ChampionshipPointsRow {
+  teamId: string;
+  region: RegionId;
+  rank: number;
+  kickoff: number;
+  mastersSantiago: number;
+  stage1Regular: number;
+  stage1Playoffs: number;
+  mastersLondon: number;
+  stage2Regular: number;
+  stage2Playoffs: number;
+  totalPoints: number;
+  seriesWins: number;
+  seriesLosses: number;
+  mapDiff: number;
+  roundDiff: number;
+  qualificationStatus:
+    | 'STAGE_2_DIRECT'
+    | 'POINTS_QUALIFIED'
+    | 'IN_POINTS_RACE'
+    | 'ELIMINATED';
 }
 
 export interface StandingRow {
@@ -82,6 +193,12 @@ export interface ChampionshipRecord {
   mvpPlayerId: string | null;
   userTeamId: string | null;
   userPlacement: string;
+  kickoffChampions?: Partial<Record<RegionId, string | null>>;
+  mastersSantiagoChampionId?: string | null;
+  stage1Champions?: Partial<Record<RegionId, string | null>>;
+  mastersLondonChampionId?: string | null;
+  stage2Champions?: Partial<Record<RegionId, string | null>>;
+  userSeasonTrophies?: string[];
   recordedAt: string;
 }
 
@@ -154,13 +271,22 @@ export interface SaveSlotMeta {
 }
 
 export interface CareerSaveSnapshot {
-  version: 1 | 2;
+  version: 1 | 2 | 3;
   slotId: string;
   seasonYear: number;
   phase: CareerPhase;
   userTeamId: string | null;
   currentWeek: number;
   teams: Record<string, Team>;
+  kickoffBrackets?: Record<RegionId, ScheduleMatch[]>;
+  mastersSantiago?: MastersTournamentState | null;
+  stage1Regular?: ScheduleMatch[];
+  stage1Playoffs?: Record<RegionId, ScheduleMatch[]>;
+  mastersLondon?: MastersTournamentState | null;
+  stage2TeamsGroupOverrides?: Record<string, SeasonGroup>;
+  stage2Regular?: ScheduleMatch[];
+  stage2Playoffs?: Record<RegionId, ScheduleMatch[]>;
+  championsShanghai?: ChampionsTournamentState | null;
   regularSchedule: ScheduleMatch[];
   playoffsBracket: ScheduleMatch[];
   championTeamId: string | null;

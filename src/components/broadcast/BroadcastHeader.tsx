@@ -1,4 +1,5 @@
 import { Bomb, Clock, Shield, Skull, Swords, Wrench } from 'lucide-react';
+import { MAP_SIDE_BIAS, getMapMasteryTier } from '../../data';
 import type {
   Bo3ProgressState,
   BuyStrategy,
@@ -66,6 +67,29 @@ export function BroadcastHeader({
   const buyBadgeB = ecoB ? BUY_STRATEGY_LABELS[ecoB.buyStrategy] : BUY_STRATEGY_LABELS.PISTOL;
   const phaseMeta = TACTICAL_PHASE_LABELS[round.tacticalPhase ?? 'DEFAULT'];
 
+  const mapMasteryA = teamA.mapMastery[map.id] ?? 75;
+  const mapMasteryB = teamB.mapMastery[map.id] ?? 75;
+  const tierA = getMapMasteryTier(mapMasteryA);
+  const tierB = getMapMasteryTier(mapMasteryB);
+  const sideBiasLabel = map.sideBiasLabel ?? MAP_SIDE_BIAS[map.id].label;
+
+  const atkRoundsA = round.roundHistory.filter((r) => (r.attackingSide ?? 'A') === 'A');
+  const defRoundsA = round.roundHistory.filter((r) => r.attackingSide === 'B');
+  const aAtkWins = atkRoundsA.filter((r) => r.winnerSide === 'A').length;
+  const aAtkLoss = atkRoundsA.length - aAtkWins;
+  const aDefWins = defRoundsA.filter((r) => r.winnerSide === 'A').length;
+  const aDefLoss = defRoundsA.length - aDefWins;
+
+  const masteryBadgeCls = (tier: 'STRONG' | 'WEAK' | 'NEUTRAL') =>
+    tier === 'STRONG'
+      ? 'border-emerald-400/45 bg-emerald-500/15 text-emerald-300'
+      : tier === 'WEAK'
+        ? 'border-rose-400/40 bg-rose-500/15 text-rose-300'
+        : 'border-white/15 bg-white/5 text-slate-300';
+
+  const masteryBadgeLabel = (tier: 'STRONG' | 'WEAK' | 'NEUTRAL', val: number) =>
+    tier === 'STRONG' ? `强图 ${val}` : tier === 'WEAK' ? `弱图 ${val}` : `熟 ${val}`;
+
   return (
     <div className="space-y-2">
       {/* Main Broadcast Scoreboard Bar */}
@@ -88,6 +112,20 @@ export function BroadcastHeader({
                     }`}
                   >
                     {isTeamAAtk ? 'ATK' : 'DEF'}
+                  </span>
+                  <span
+                    className={`hidden rounded border px-1.5 py-0.5 font-mono text-[9px] font-bold sm:inline-block ${masteryBadgeCls(tierA)}`}
+                  >
+                    {masteryBadgeLabel(tierA, mapMasteryA)}
+                  </span>
+                </div>
+                <div className="mt-0.5 font-mono text-[9px] text-slate-400 tabular-nums">
+                  <span className="text-[#FF7A85]">
+                    ATK {aAtkWins}-{aAtkLoss}
+                  </span>
+                  <span className="mx-1 text-slate-600">|</span>
+                  <span className="text-[#00E5CC]">
+                    DEF {aDefWins}-{aDefLoss}
                   </span>
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-1.5">
@@ -131,6 +169,9 @@ export function BroadcastHeader({
             <div className="flex flex-wrap items-center justify-center gap-1.5 text-[10px] font-bold tracking-wider uppercase">
               <span className="font-mono text-slate-300">
                 MAP {bo3.currentMapIndex + 1}/{bo3.bestOf} · {map.nameZh}
+              </span>
+              <span className="rounded border border-white/15 bg-white/5 px-1.5 py-0.5 font-mono text-[9px] text-amber-300">
+                {sideBiasLabel}
               </span>
               <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-slate-200">
                 {round.roundNumber >= 25
@@ -211,6 +252,11 @@ export function BroadcastHeader({
               <div className="min-w-0">
                 <div className="flex items-center justify-end gap-1.5">
                   <span
+                    className={`hidden rounded border px-1.5 py-0.5 font-mono text-[9px] font-bold sm:inline-block ${masteryBadgeCls(tierB)}`}
+                  >
+                    {masteryBadgeLabel(tierB, mapMasteryB)}
+                  </span>
+                  <span
                     className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-black uppercase ${
                       !isTeamAAtk
                         ? 'bg-[#FF4655]/25 text-[#FF7A85]'
@@ -221,6 +267,15 @@ export function BroadcastHeader({
                   </span>
                   <span className="truncate text-base font-black tracking-wide text-white sm:text-lg">
                     {teamB.shortName}
+                  </span>
+                </div>
+                <div className="mt-0.5 font-mono text-[9px] text-slate-400 tabular-nums">
+                  <span className="text-[#FF7A85]">
+                    ATK {aDefLoss}-{aDefWins}
+                  </span>
+                  <span className="mx-1 text-slate-600">|</span>
+                  <span className="text-[#00E5CC]">
+                    DEF {aAtkLoss}-{aAtkWins}
                   </span>
                 </div>
                 <div className="mt-1 flex flex-wrap items-center justify-end gap-1.5">

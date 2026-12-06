@@ -65,6 +65,11 @@ export interface CombatStepContext {
   clutchPlayerId?: string | null;
   timeoutBuffTeamA?: string | null;
   timeoutBuffTeamB?: string | null;
+  attackingSide?: TeamSide;
+  teamAMastery?: number;
+  teamBMastery?: number;
+  teamAStyleRating?: number;
+  teamBStyleRating?: number;
 }
 
 export interface CombatModifiersResult {
@@ -111,6 +116,10 @@ export function computeShotModifiers(params: {
   isRefragOpportunity: boolean;
   isClutchPlayer: boolean;
   composureBuff?: boolean;
+  shooterIsDefender?: boolean;
+  mapDefenseBias?: number;
+  shooterMapMastery?: number;
+  shooterStyleRating?: number;
 }): CombatModifiersResult {
   const {
     shooter,
@@ -123,6 +132,10 @@ export function computeShotModifiers(params: {
     isRefragOpportunity,
     isClutchPlayer,
     composureBuff = false,
+    shooterIsDefender,
+    mapDefenseBias = 0.5,
+    shooterMapMastery = 80,
+    shooterStyleRating = 82,
   } = params;
 
   const weapon = WEAPONS_BY_ID[shooter.weaponId] ?? WEAPONS_BY_ID.vandal;
@@ -176,6 +189,26 @@ export function computeShotModifiers(params: {
     hitChance *= 1.08;
     headshotChance *= 1.08;
   }
+
+  // Map side-bias & team mapMastery / attack-defense style effects
+  if (shooterIsDefender !== undefined) {
+    const defBiasDelta = mapDefenseBias - 0.5; // +0.05 Ascent, +0.02 Bind, -0.02 Haven, -0.05 Lotus
+    if (shooterIsDefender) {
+      hitChance *= 1 + defBiasDelta * 1.4;
+      if (!shooterMoving) {
+        hitChance *= 1 + Math.max(0, defBiasDelta) * 0.5;
+      }
+    } else {
+      hitChance *= 1 - defBiasDelta * 1.4;
+    }
+  }
+
+  const masteryDelta = (shooterMapMastery - 80) / 100;
+  hitChance *= 1 + masteryDelta * 0.45;
+  headshotChance *= 1 + masteryDelta * 0.35;
+
+  const styleDelta = (shooterStyleRating - 82) / 100;
+  hitChance *= 1 + styleDelta * 0.35;
 
   const throughSmoke = los === 'smoke';
   if (throughSmoke) {
@@ -247,12 +280,13 @@ export class CombatResolver {
     shooterSide: TeamSide,
     targetId: string,
     roundTimeSec: number,
+    windowSec = REFRAG_WINDOW_SEC,
   ): boolean {
     return this.recentDeaths.some(
       (d) =>
         d.victimSide === shooterSide &&
         d.killerId === targetId &&
-        roundTimeSec - d.timeSec <= REFRAG_WINDOW_SEC,
+        roundTimeSec - d.timeSec <= windowSec,
     );
   }
 
@@ -340,6 +374,22 @@ export class CombatResolver {
       if (!shooter.alive) continue; // Could have died earlier in this tick
       if (ctx.isPlayerPlantingOrDefusing(shooter.playerId)) continue;
 
+      const shooterMastery =
+        shooter.teamSide === 'A'
+          ? (ctx.teamAMastery ?? 80)
+          : (ctx.teamBMastery ?? 80);
+      const shooterStyleRating =
+        shooter.teamSide === 'A'
+          ? (ctx.teamAStyleRating ?? 82)
+          : (ctx.teamBStyleRating ?? 82);
+      const shooterIsDefender =
+        ctx.attackingSide !== undefined
+          ? shooter.teamSide !== ctx.attackingSide
+          : undefined;
+      const refragWindow =
+        REFRAG_WINDOW_SEC +
+        Math.max(-0.35, Math.min(0.45, ((shooterMastery - 80) / 100) * 2.2));
+
       const enemies = alivePlayers.filter(
         (e) => e.alive && e.teamSide !== shooter.teamSide,
       );
@@ -364,6 +414,7 @@ export class CombatResolver {
           shooter.teamSide,
           enemy.playerId,
           ctx.roundTimeSec,
+          refragWindow,
         );
 
         // FOV awareness FIRST before expensive polygon raycast: ~145° cone unless close (< 85 units), revealed, or refrag alert
@@ -415,15 +466,21 @@ export class CombatResolver {
         shooter.teamSide,
         bestTarget.playerId,
         ctx.roundTimeSec,
+        refragWindow,
       );
 
-      // First-sight reaction gate (angle holders & refrag traders react faster!)
+      // First-sight reaction gate (angle holders & refrag traders react faster, scaled by side bias & mastery)
       if (!this.reactionDelaySec.has(shooter.playerId)) {
         const profile = ctx.rosterById[shooter.playerId];
         const aimNorm = ((profile?.aim ?? 80) - 65) / 35;
         let react = 0.24 - aimNorm * 0.1;
         if (!shooterMoving && targetMoving) react *= 0.55; // Holding angle advantage
         if (isRefragOpp) react *= 0.6; // Refrag quick-swing
+        if (shooterIsDefender !== undefined) {
+          const defBiasDelta = ctx.map.defenseWinBias - 0.5;
+          react *= shooterIsDefender ? 1 - defBiasDelta * 1.2 : 1 + defBiasDelta * 1.2;
+        }
+        react *= 1 - ((shooterMastery - 80) / 100) * 0.45;
         if ((shooter.blindTimer ?? 0) > 0) react += 0.25;
         this.reactionDelaySec.set(shooter.playerId, Math.max(0.05, react));
       }
@@ -464,6 +521,10 @@ export class CombatResolver {
         isRefragOpportunity: isRefragOpp,
         isClutchPlayer: ctx.clutchPlayerId === shooter.playerId,
         composureBuff: buffActive,
+        shooterIsDefender,
+        mapDefenseBias: ctx.map.defenseWinBias,
+        shooterMapMastery: shooterMastery,
+        shooterStyleRating,
       });
 
       const didHit = rng() <= mods.hitChance;

@@ -19,6 +19,7 @@ import {
   REGIONS,
   REGIONS_BY_ID,
   TEAMS_2026,
+  getMapMasteryTier,
   getTeamAverageMapMastery,
   getTeamAverageRating,
 } from '../../data';
@@ -61,6 +62,7 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
         team.name.toLowerCase().includes(query) ||
         team.shortName.toLowerCase().includes(query) ||
         team.id.toLowerCase().includes(query) ||
+        (team.transferNotes?.toLowerCase().includes(query) ?? false) ||
         team.roster.some((p) => p.handle.toLowerCase().includes(query))
       );
     });
@@ -102,8 +104,8 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                 VCT 2026 无畏契约电竞经理
               </h1>
               <p className="max-w-2xl text-sm leading-relaxed text-slate-300">
-                执教四大赛区 48 支官方合作俱乐部，统筹 240 位现役职业选手、Alpha/Omega 分组常规赛积分冲刺，
-                突围登顶 8 强双败淘汰赛世界冠军舞台。
+                执教四大赛区 48 支俱乐部与 240 名 2026 年底转会洗牌现役选手，征战「启点赛 → 圣地亚哥大师赛
+                → 第一赛段 → 伦敦大师赛 → 第二赛段 → 上海全球冠军赛」完整官方六阶段年度赛历！
               </p>
             </div>
 
@@ -122,11 +124,21 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                     <div className="text-base font-black text-white">
                       {selectedTeam.name}
                     </div>
+                    {selectedTeam.transferNotes && (
+                      <div className="mt-0.5 text-[11px] font-semibold text-amber-300">
+                        {selectedTeam.transferNotes}
+                      </div>
+                    )}
                   </div>
                 </div>
-                <span className="font-mono text-lg font-black text-[#00E5CC] tabular-nums">
-                  OVR {getTeamAverageRating(selectedTeam)}
-                </span>
+                <div className="text-right">
+                  <span className="font-mono text-lg font-black text-[#00E5CC] tabular-nums">
+                    OVR {getTeamAverageRating(selectedTeam)}
+                  </span>
+                  <div className="font-mono text-[10px] text-slate-400">
+                    攻 {selectedTeam.attackRating} / 防 {selectedTeam.defenseRating}
+                  </div>
+                </div>
               </div>
 
               <div className="flex gap-2">
@@ -154,19 +166,19 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
           <div className="relative mt-6 grid grid-cols-2 gap-3 border-t border-white/10 pt-5 sm:grid-cols-4">
             <div className="flex items-center gap-2.5 text-xs text-slate-300">
               <Globe2 className="h-4 w-4 text-[#FF4655]" />
-              <span>4 大赛区 · 每区 12 队 (Alpha/Omega 各 6 队)</span>
+              <span>4 大赛区 48 队 · 240 名唯一转会新阵</span>
             </div>
             <div className="flex items-center gap-2.5 text-xs text-slate-300">
               <Users className="h-4 w-4 text-[#00E5CC]" />
-              <span>48 支俱乐部 · 240 名首发职业选手</span>
+              <span>启点赛 + 圣地亚哥/伦敦 12 队大师赛</span>
             </div>
             <div className="flex items-center gap-2.5 text-xs text-slate-300">
               <Trophy className="h-4 w-4 text-amber-400" />
-              <span>120 场 5 周单循环 BO3 · 各组前 1 晋级</span>
+              <span>Stage 1 & 2 常规赛 + 冠军赛积分总榜</span>
             </div>
             <div className="flex items-center gap-2.5 text-xs text-slate-300">
               <ChevronRight className="h-4 w-4 text-indigo-400" />
-              <span>8 强正统双败淘汰赛 (14 场) 直至总冠军</span>
+              <span>上海全球冠军赛 16 队 GSL + 8 强双败</span>
             </div>
           </div>
         </header>
@@ -424,6 +436,27 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                       </div>
                     </div>
 
+                    {/* Transfer Notes & Attack/Defense Style */}
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      {team.transferNotes && (
+                        <span className="rounded border border-amber-400/35 bg-amber-400/10 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
+                          {team.transferNotes}
+                        </span>
+                      )}
+                      <span
+                        className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-bold ${
+                          team.isPartner
+                            ? 'bg-emerald-500/15 text-emerald-300'
+                            : 'bg-white/10 text-slate-400'
+                        }`}
+                      >
+                        {team.isPartner ? '合作席位' : '客座/晋升'}
+                      </span>
+                      <span className="ml-auto font-mono text-[10px] text-slate-400">
+                        攻{team.attackRating}/防{team.defenseRating}
+                      </span>
+                    </div>
+
                     {/* 5-Man Roster Handles */}
                     <div className="mt-3 flex flex-wrap gap-1">
                       {team.roster.map((player) => (
@@ -450,19 +483,35 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                       <div className="grid grid-cols-2 gap-x-3 gap-y-1">
                         {MAP_IDS.map((mapId) => {
                           const val = team.mapMastery[mapId];
+                          const tier = getMapMasteryTier(val);
                           return (
                             <div key={mapId} className="space-y-0.5">
                               <div className="flex justify-between text-[10px]">
                                 <span className="text-slate-400">
                                   {MAPS_BY_ID[mapId].nameZh}
                                 </span>
-                                <span className="font-mono text-slate-200 tabular-nums">
+                                <span
+                                  className={`font-mono tabular-nums ${
+                                    tier === 'STRONG'
+                                      ? 'font-bold text-emerald-400'
+                                      : tier === 'WEAK'
+                                        ? 'text-rose-400'
+                                        : 'text-slate-200'
+                                  }`}
+                                >
                                   {val}
+                                  {tier === 'STRONG' ? '★' : tier === 'WEAK' ? '!' : ''}
                                 </span>
                               </div>
                               <div className="h-1 w-full overflow-hidden rounded-full bg-white/10">
                                 <div
-                                  className="h-full rounded-full bg-[#00E5CC]"
+                                  className={`h-full rounded-full ${
+                                    tier === 'STRONG'
+                                      ? 'bg-emerald-400'
+                                      : tier === 'WEAK'
+                                        ? 'bg-rose-400'
+                                        : 'bg-[#00E5CC]'
+                                  }`}
                                   style={{ width: `${val}%` }}
                                 />
                               </div>

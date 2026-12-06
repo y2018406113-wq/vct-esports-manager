@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
+  Award,
   Briefcase,
   Calendar,
   Crown,
@@ -14,9 +15,17 @@ import {
 } from 'lucide-react';
 import { REGIONS_BY_ID, getTeamAverageRating } from '../../data';
 import { useCareerStore, useMatchStore } from '../../store';
-import type { ScheduleMatch, Team } from '../../types';
+import type { CareerPhase, ScheduleMatch, Team } from '../../types';
+import { ChampionshipPointsPanel } from './ChampionshipPointsPanel';
+import { ChampionsTournamentPanel } from './ChampionsTournamentPanel';
+import { KickoffBracketPanel } from './KickoffBracketPanel';
+import { MastersTournamentPanel } from './MastersTournamentPanel';
 import { PlayoffsBracketPanel } from './PlayoffsBracketPanel';
 import { RegularSeasonPanel } from './RegularSeasonPanel';
+import {
+  SeasonTimelineStepper,
+  type TimelineNodeId,
+} from './SeasonTimelineStepper';
 import { TeamBadge } from './TeamBadge';
 
 interface SeasonHubProps {
@@ -25,7 +34,54 @@ interface SeasonHubProps {
   activeMatchId?: string | null;
 }
 
-type HubTab = 'REGULAR' | 'PLAYOFFS' | 'CLUB_OPS';
+type HubTab = 'STAGE' | 'POINTS' | 'CLUB_OPS';
+
+function phaseToNodeId(phase: CareerPhase): TimelineNodeId {
+  switch (phase) {
+    case 'KICKOFF':
+      return 'KICKOFF';
+    case 'MASTERS_SANTIAGO':
+      return 'MASTERS_SANTIAGO';
+    case 'STAGE_1_REGULAR':
+    case 'STAGE_1_PLAYOFFS':
+      return 'STAGE_1';
+    case 'MASTERS_LONDON':
+      return 'MASTERS_LONDON';
+    case 'STAGE_2_REGULAR':
+    case 'STAGE_2_PLAYOFFS':
+      return 'STAGE_2';
+    case 'CHAMPIONS_SHANGHAI':
+    case 'COMPLETED':
+      return 'CHAMPIONS_SHANGHAI';
+    default:
+      return 'KICKOFF';
+  }
+}
+
+function getPhaseLabelZh(phase: CareerPhase, seasonYear: number): string {
+  switch (phase) {
+    case 'KICKOFF':
+      return '阶段一 · 赛区启点赛';
+    case 'MASTERS_SANTIAGO':
+      return '阶段二 · 圣地亚哥大师赛';
+    case 'STAGE_1_REGULAR':
+      return '阶段三 · Stage 1 常规赛';
+    case 'STAGE_1_PLAYOFFS':
+      return '阶段三 · Stage 1 赛区季后赛';
+    case 'MASTERS_LONDON':
+      return '阶段四 · 伦敦大师赛';
+    case 'STAGE_2_REGULAR':
+      return '阶段五 · Stage 2 常规赛';
+    case 'STAGE_2_PLAYOFFS':
+      return '阶段五 · Stage 2 赛区季后赛';
+    case 'CHAMPIONS_SHANGHAI':
+      return '阶段六 · 上海全球冠军赛';
+    case 'COMPLETED':
+      return `${seasonYear} 赛季圆满收官`;
+    default:
+      return '赛事进行中';
+  }
+}
 
 export function SeasonHub({
   onInspectTeam,
@@ -36,6 +92,14 @@ export function SeasonHub({
   const userTeamId = useCareerStore((s) => s.userTeamId);
   const teams = useCareerStore((s) => s.teams);
   const phase = useCareerStore((s) => s.phase);
+  const kickoffBrackets = useCareerStore((s) => s.kickoffBrackets);
+  const mastersSantiago = useCareerStore((s) => s.mastersSantiago);
+  const stage1Regular = useCareerStore((s) => s.stage1Regular);
+  const stage1Playoffs = useCareerStore((s) => s.stage1Playoffs);
+  const mastersLondon = useCareerStore((s) => s.mastersLondon);
+  const stage2Regular = useCareerStore((s) => s.stage2Regular);
+  const stage2Playoffs = useCareerStore((s) => s.stage2Playoffs);
+  const championsShanghai = useCareerStore((s) => s.championsShanghai);
   const championshipHistory = useCareerStore((s) => s.championshipHistory);
   const migrationNotice = useCareerStore((s) => s.migrationNotice);
   const clubFinance = useCareerStore((s) => s.clubFinance);
@@ -46,17 +110,93 @@ export function SeasonHub({
   const returnToLobby = useCareerStore((s) => s.returnToLobby);
   const saveCurrentCareer = useCareerStore((s) => s.saveCurrentCareer);
   const dismissMigrationNotice = useCareerStore((s) => s.dismissMigrationNotice);
+  const getChampionshipPointsBoard = useCareerStore(
+    (s) => s.getChampionshipPointsBoard,
+  );
   const liveMatchId = useMatchStore((s) => s.matchId);
 
-  const [activeTab, setActiveTab] = useState<HubTab>(
-    phase === 'INTERNATIONAL_PLAYOFFS' || phase === 'COMPLETED'
+  const [activeTab, setActiveTab] = useState<HubTab>('STAGE');
+  const [viewedStage, setViewedStage] = useState<TimelineNodeId>(() =>
+    phaseToNodeId(phase),
+  );
+  const [stageSubView, setStageSubView] = useState<'REGULAR' | 'PLAYOFFS'>(
+    phase === 'STAGE_1_PLAYOFFS' || phase === 'STAGE_2_PLAYOFFS'
       ? 'PLAYOFFS'
       : 'REGULAR',
   );
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
 
+  // Auto-follow live phase transitions
+  useEffect(() => {
+    setViewedStage(phaseToNodeId(phase));
+    if (phase === 'STAGE_1_PLAYOFFS' || phase === 'STAGE_2_PLAYOFFS') {
+      setStageSubView('PLAYOFFS');
+    } else if (phase === 'STAGE_1_REGULAR' || phase === 'STAGE_2_REGULAR') {
+      setStageSubView('REGULAR');
+    }
+  }, [phase]);
+
   const userTeam = userTeamId ? teams[userTeamId] : undefined;
   const resolvedActiveMatchId = activeMatchId ?? liveMatchId;
+
+  const userPointsRow = useMemo(() => {
+    if (!userTeam) return null;
+    return (
+      getChampionshipPointsBoard(userTeam.region).find(
+        (r) => r.teamId === userTeam.id,
+      ) ?? null
+    );
+  }, [
+    userTeam,
+    getChampionshipPointsBoard,
+    phase,
+    kickoffBrackets,
+    mastersSantiago,
+    stage1Regular,
+    stage1Playoffs,
+    mastersLondon,
+    stage2Regular,
+    stage2Playoffs,
+  ]);
+
+  const userStatusByStage = useMemo<Partial<Record<TimelineNodeId, string>>>(() => {
+    if (!userTeamId) return {};
+    const status: Partial<Record<TimelineNodeId, string>> = {};
+    if (mastersSantiago) {
+      const inTop = mastersSantiago.topSeeds.some((t) => t.teamId === userTeamId);
+      const inSwiss = Boolean(mastersSantiago.swissRecords[userTeamId]);
+      status.MASTERS_SANTIAGO =
+        mastersSantiago.championTeamId === userTeamId
+          ? '夺冠！'
+          : inTop || inSwiss
+            ? '已参赛'
+            : '未晋级';
+    }
+    if (mastersLondon) {
+      const inTop = mastersLondon.topSeeds.some((t) => t.teamId === userTeamId);
+      const inSwiss = Boolean(mastersLondon.swissRecords[userTeamId]);
+      status.MASTERS_LONDON =
+        mastersLondon.championTeamId === userTeamId
+          ? '夺冠！'
+          : inTop || inSwiss
+            ? '已参赛'
+            : '未晋级';
+    }
+    if (championsShanghai) {
+      const qual = championsShanghai.qualifiers.find(
+        (q) => q.teamId === userTeamId,
+      );
+      status.CHAMPIONS_SHANGHAI =
+        championsShanghai.championTeamId === userTeamId
+          ? '世界冠军！'
+          : qual
+            ? qual.method === 'STAGE_2_DIRECT'
+              ? 'S2直通晋级'
+              : '积分晋级'
+            : '未入围';
+    }
+    return status;
+  }, [userTeamId, mastersSantiago, mastersLondon, championsShanghai]);
 
   const handleSave = async () => {
     const backend = await saveCurrentCareer();
@@ -64,9 +204,13 @@ export function SeasonHub({
     setTimeout(() => setSaveFeedback(null), 2500);
   };
 
+  const activeNode = phaseToNodeId(phase);
+  const isViewingPastStage =
+    phase !== 'COMPLETED' && viewedStage !== activeNode;
+
   return (
     <div className="broadcast-grid-bg min-h-screen px-4 py-5 sm:px-8">
-      <div className="mx-auto max-w-7xl space-y-6">
+      <div className="mx-auto max-w-7xl space-y-5">
         {/* Legacy Save Migration Banner */}
         {migrationNotice && (
           <div className="flex items-start justify-between gap-3 rounded-xl border border-amber-400/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
@@ -91,7 +235,7 @@ export function SeasonHub({
             {userTeam && <TeamBadge team={userTeam} size="md" />}
             <div>
               <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold uppercase">
-                <span className="text-[#FF4655]">VCT {seasonYear} 赛事中心</span>
+                <span className="text-[#FF4655]">VCT {seasonYear} OFFICIAL CIRCUIT</span>
                 {userTeam && (
                   <>
                     <span
@@ -108,12 +252,8 @@ export function SeasonHub({
                     </span>
                   </>
                 )}
-                <span className="rounded bg-white/10 px-1.5 py-0.5 text-slate-300">
-                  {phase === 'REGULAR_SEASON'
-                    ? '赛区常规赛阶段'
-                    : phase === 'INTERNATIONAL_PLAYOFFS'
-                      ? '8 强双败世界赛阶段'
-                      : `${seasonYear} 赛季完结`}
+                <span className="rounded bg-white/10 px-1.5 py-0.5 text-slate-200">
+                  {getPhaseLabelZh(phase, seasonYear)}
                 </span>
               </div>
               <h1 className="mt-0.5 text-xl font-black text-white">
@@ -128,11 +268,21 @@ export function SeasonHub({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            {championshipHistory.length > 0 && (
-              <div className="flex items-center gap-1.5 rounded-lg border border-amber-400/25 bg-amber-400/10 px-3 py-1.5 text-xs text-amber-200">
-                <Crown className="h-3.5 w-3.5 text-amber-300" />
-                <span>已记录 {championshipHistory.length} 届冠军</span>
-              </div>
+            {userPointsRow && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('POINTS')}
+                className="flex items-center gap-1.5 rounded-lg border border-amber-400/35 bg-amber-400/10 px-3 py-1.5 text-xs text-amber-200 hover:bg-amber-400/20"
+              >
+                <Award className="h-3.5 w-3.5 text-amber-300" />
+                <span>冠军赛积分</span>
+                <span className="font-mono font-black text-white">
+                  {userPointsRow.totalPoints} 分
+                </span>
+                <span className="text-[10px] text-amber-300">
+                  (赛区 #{userPointsRow.rank})
+                </span>
+              </button>
             )}
 
             <div className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-black/30 px-3 py-1.5 text-xs">
@@ -150,7 +300,7 @@ export function SeasonHub({
                 className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-white/10"
               >
                 <Eye className="h-3.5 w-3.5 text-[#00E5CC]" />
-                <span>我队阵容详情</span>
+                <span>我队阵容</span>
               </button>
             )}
 
@@ -174,32 +324,48 @@ export function SeasonHub({
           </div>
         </header>
 
+        {/* 6-Stage Season Timeline Stepper */}
+        <SeasonTimelineStepper
+          currentPhase={phase}
+          viewedStage={viewedStage}
+          onSelectStage={(nodeId) => {
+            setViewedStage(nodeId);
+            setActiveTab('STAGE');
+            if (nodeId === 'STAGE_1') {
+              setStageSubView(stage1Playoffs ? 'PLAYOFFS' : 'REGULAR');
+            } else if (nodeId === 'STAGE_2') {
+              setStageSubView(stage2Playoffs ? 'PLAYOFFS' : 'REGULAR');
+            }
+          }}
+          userStatusByStage={userStatusByStage}
+        />
+
         {/* Sub Navigation */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => setActiveTab('REGULAR')}
+              onClick={() => setActiveTab('STAGE')}
               className={`flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold transition ${
-                activeTab === 'REGULAR'
+                activeTab === 'STAGE'
                   ? 'bg-[#FF4655] text-white'
                   : 'bg-[#10161F] text-slate-400 hover:text-white'
               }`}
             >
               <Calendar className="h-4 w-4" />
-              <span>Alpha/Omega 常规赛</span>
+              <span>赛事对阵与赛程</span>
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab('PLAYOFFS')}
+              onClick={() => setActiveTab('POINTS')}
               className={`flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold transition ${
-                activeTab === 'PLAYOFFS'
+                activeTab === 'POINTS'
                   ? 'bg-[#FF4655] text-white'
                   : 'bg-[#10161F] text-slate-400 hover:text-white'
               }`}
             >
-              <Trophy className="h-4 w-4" />
-              <span>8 强双败淘汰赛</span>
+              <Award className="h-4 w-4" />
+              <span>冠军赛积分总榜</span>
             </button>
             <button
               type="button"
@@ -211,80 +377,283 @@ export function SeasonHub({
               }`}
             >
               <Briefcase className="h-4 w-4" />
-              <span>俱乐部储备与自由人池</span>
+              <span>俱乐部与荣誉殿堂</span>
             </button>
           </div>
 
-          {lastSavedAt && (
-            <span className="text-[11px] text-slate-500">
-              存储后端: {storageBackend ?? 'indexeddb'} · 最近自动保存{' '}
-              {new Date(lastSavedAt).toLocaleTimeString()}
-            </span>
-          )}
+          <div className="flex items-center gap-3">
+            {isViewingPastStage && activeTab === 'STAGE' && (
+              <button
+                type="button"
+                onClick={() => setViewedStage(activeNode)}
+                className="rounded-lg border border-[#00E5CC]/40 bg-[#00E5CC]/15 px-3 py-1 text-[11px] font-bold text-[#00E5CC] hover:bg-[#00E5CC]/25"
+              >
+                正在回顾历史阶段 · 点击返回当前赛程
+              </button>
+            )}
+            {lastSavedAt && (
+              <span className="text-[11px] text-slate-500">
+                存储: {storageBackend ?? 'indexeddb'} ·{' '}
+                {new Date(lastSavedAt).toLocaleTimeString()}
+              </span>
+            )}
+          </div>
         </div>
 
         {/* Active View */}
-        {activeTab === 'REGULAR' && (
-          <RegularSeasonPanel
-            onInspectTeam={onInspectTeam}
-            onGoToPlayoffs={() => setActiveTab('PLAYOFFS')}
-            onWatchMatch={onWatchMatch}
-            activeMatchId={resolvedActiveMatchId}
-          />
+        {activeTab === 'STAGE' && (
+          <>
+            {viewedStage === 'KICKOFF' && (
+              <KickoffBracketPanel
+                onInspectTeam={onInspectTeam}
+                onWatchMatch={onWatchMatch}
+                activeMatchId={resolvedActiveMatchId}
+                readOnly={phase !== 'KICKOFF'}
+              />
+            )}
+
+            {viewedStage === 'MASTERS_SANTIAGO' && mastersSantiago && (
+              <MastersTournamentPanel
+                masters={mastersSantiago}
+                onInspectTeam={onInspectTeam}
+                onWatchMatch={onWatchMatch}
+                activeMatchId={resolvedActiveMatchId}
+                readOnly={phase !== 'MASTERS_SANTIAGO'}
+              />
+            )}
+
+            {viewedStage === 'STAGE_1' && (
+              <div className="space-y-4">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setStageSubView('REGULAR')}
+                    className={`rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
+                      stageSubView === 'REGULAR'
+                        ? 'bg-[#00E5CC] text-[#080C12]'
+                        : 'border border-white/10 bg-[#10161F] text-slate-300'
+                    }`}
+                  >
+                    Stage 1 常规赛 (120场)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStageSubView('PLAYOFFS')}
+                    className={`flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
+                      stageSubView === 'PLAYOFFS'
+                        ? 'bg-[#00E5CC] text-[#080C12]'
+                        : 'border border-white/10 bg-[#10161F] text-slate-300'
+                    }`}
+                  >
+                    <Trophy className="h-3.5 w-3.5" />
+                    <span>Stage 1 赛区 8 强季后赛</span>
+                  </button>
+                </div>
+
+                {stageSubView === 'REGULAR' ? (
+                  <RegularSeasonPanel
+                    stageType="STAGE_1_REGULAR"
+                    scheduleOverride={stage1Regular}
+                    readOnly={phase !== 'STAGE_1_REGULAR'}
+                    onInspectTeam={onInspectTeam}
+                    onGoToPlayoffs={() => setStageSubView('PLAYOFFS')}
+                    onWatchMatch={onWatchMatch}
+                    activeMatchId={resolvedActiveMatchId}
+                  />
+                ) : (
+                  <PlayoffsBracketPanel
+                    stageType="STAGE_1_PLAYOFFS"
+                    bracketsOverride={stage1Playoffs}
+                    readOnly={phase !== 'STAGE_1_PLAYOFFS'}
+                    onInspectTeam={onInspectTeam}
+                    onGoToRegular={() => setStageSubView('REGULAR')}
+                    onWatchMatch={onWatchMatch}
+                    activeMatchId={resolvedActiveMatchId}
+                  />
+                )}
+              </div>
+            )}
+
+            {viewedStage === 'MASTERS_LONDON' && mastersLondon && (
+              <MastersTournamentPanel
+                masters={mastersLondon}
+                onInspectTeam={onInspectTeam}
+                onWatchMatch={onWatchMatch}
+                activeMatchId={resolvedActiveMatchId}
+                readOnly={phase !== 'MASTERS_LONDON'}
+              />
+            )}
+
+            {viewedStage === 'STAGE_2' && (
+              <div className="space-y-4">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setStageSubView('REGULAR')}
+                    className={`rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
+                      stageSubView === 'REGULAR'
+                        ? 'bg-[#00E5CC] text-[#080C12]'
+                        : 'border border-white/10 bg-[#10161F] text-slate-300'
+                    }`}
+                  >
+                    Stage 2 常规赛 (重抽分组 · 120场)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStageSubView('PLAYOFFS')}
+                    className={`flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
+                      stageSubView === 'PLAYOFFS'
+                        ? 'bg-[#00E5CC] text-[#080C12]'
+                        : 'border border-white/10 bg-[#10161F] text-slate-300'
+                    }`}
+                  >
+                    <Trophy className="h-3.5 w-3.5" />
+                    <span>Stage 2 赛区 8 强季后赛</span>
+                  </button>
+                </div>
+
+                {stageSubView === 'REGULAR' ? (
+                  <RegularSeasonPanel
+                    stageType="STAGE_2_REGULAR"
+                    scheduleOverride={stage2Regular}
+                    readOnly={phase !== 'STAGE_2_REGULAR'}
+                    onInspectTeam={onInspectTeam}
+                    onGoToPlayoffs={() => setStageSubView('PLAYOFFS')}
+                    onWatchMatch={onWatchMatch}
+                    activeMatchId={resolvedActiveMatchId}
+                  />
+                ) : (
+                  <PlayoffsBracketPanel
+                    stageType="STAGE_2_PLAYOFFS"
+                    bracketsOverride={stage2Playoffs}
+                    readOnly={phase !== 'STAGE_2_PLAYOFFS'}
+                    onInspectTeam={onInspectTeam}
+                    onGoToRegular={() => setStageSubView('REGULAR')}
+                    onWatchMatch={onWatchMatch}
+                    activeMatchId={resolvedActiveMatchId}
+                  />
+                )}
+              </div>
+            )}
+
+            {viewedStage === 'CHAMPIONS_SHANGHAI' && championsShanghai && (
+              <ChampionsTournamentPanel
+                champions={championsShanghai}
+                onInspectTeam={onInspectTeam}
+                onWatchMatch={onWatchMatch}
+                onStartNextSeason={() => setViewedStage('KICKOFF')}
+                activeMatchId={resolvedActiveMatchId}
+                readOnly={
+                  phase !== 'CHAMPIONS_SHANGHAI' && phase !== 'COMPLETED'
+                }
+              />
+            )}
+          </>
         )}
 
-        {activeTab === 'PLAYOFFS' && (
-          <PlayoffsBracketPanel
-            onInspectTeam={onInspectTeam}
-            onGoToRegular={() => setActiveTab('REGULAR')}
-            onStartNextSeason={() => setActiveTab('REGULAR')}
-            onWatchMatch={onWatchMatch}
-            activeMatchId={resolvedActiveMatchId}
-          />
+        {activeTab === 'POINTS' && (
+          <ChampionshipPointsPanel onInspectTeam={onInspectTeam} />
         )}
 
         {activeTab === 'CLUB_OPS' && (
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-            <div className="rounded-xl border border-white/10 bg-[#10161F] p-5">
-              <div className="flex items-center gap-2 text-xs font-bold text-[#00E5CC] uppercase">
-                <Briefcase className="h-4 w-4" />
-                <span>赛间训练赛配额（Phase 5 扩展）</span>
-              </div>
-              <div className="mt-3 font-mono text-2xl font-black text-white tabular-nums">
-                {scrimQuota.remainingThisWeek} / {scrimQuota.maxPerWeek} 场可用
-              </div>
-              <p className="mt-2 text-xs text-slate-400">
-                已预留每周训练赛次数、历史记录与地图熟练度成长字段。
-              </p>
-            </div>
-
-            <div className="rounded-xl border border-white/10 bg-[#10161F] p-5 lg:col-span-2">
-              <div className="mb-3 flex items-center justify-between">
-                <div className="flex items-center gap-2 text-xs font-bold text-amber-400 uppercase">
-                  <Users className="h-4 w-4" />
-                  <span>{seasonYear} 自由人转会市场池 ({freeAgents.length})</span>
+          <div className="space-y-6">
+            {championshipHistory.length > 0 && (
+              <section className="rounded-xl border border-amber-400/25 bg-[#10161F] p-5">
+                <div className="mb-3 flex items-center gap-2 text-xs font-black tracking-wider text-amber-300 uppercase">
+                  <Crown className="h-4 w-4" />
+                  <span>生涯荣誉殿堂 Hall of Fame ({championshipHistory.length} 赛季)</span>
                 </div>
-                <span className="text-[11px] text-slate-500">
-                  Phase 5 支持奖金签约替换首发
-                </span>
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+                  {championshipHistory.map((rec) => {
+                    const champTeam = teams[rec.championTeamId];
+                    const santiagoTeam = rec.mastersSantiagoChampionId
+                      ? teams[rec.mastersSantiagoChampionId]
+                      : undefined;
+                    const londonTeam = rec.mastersLondonChampionId
+                      ? teams[rec.mastersLondonChampionId]
+                      : undefined;
+                    return (
+                      <div
+                        key={rec.seasonYear}
+                        className="space-y-2 rounded-xl border border-white/10 bg-black/30 p-4"
+                      >
+                        <div className="flex items-center gap-3">
+                          {champTeam && <TeamBadge team={champTeam} size="sm" />}
+                          <div>
+                            <div className="font-mono text-xs font-black text-amber-300">
+                              {rec.seasonYear} CHAMPIONS SHANGHAI
+                            </div>
+                            <div className="text-sm font-black text-white">
+                              总冠军：{rec.championName}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="space-y-0.5 border-t border-white/10 pt-2 text-[11px] text-slate-400">
+                          {santiagoTeam && (
+                            <div>圣地亚哥大师赛：{santiagoTeam.shortName}</div>
+                          )}
+                          {londonTeam && (
+                            <div>伦敦大师赛：{londonTeam.shortName}</div>
+                          )}
+                          <div className="text-[#00E5CC]">
+                            我队成绩：{rec.userPlacement}
+                          </div>
+                          {rec.userSeasonTrophies &&
+                            rec.userSeasonTrophies.length > 0 && (
+                              <div className="text-amber-300">
+                                赛季奖杯：{rec.userSeasonTrophies.join('、')}
+                              </div>
+                            )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+              <div className="rounded-xl border border-white/10 bg-[#10161F] p-5">
+                <div className="flex items-center gap-2 text-xs font-bold text-[#00E5CC] uppercase">
+                  <Briefcase className="h-4 w-4" />
+                  <span>赛间训练赛配额</span>
+                </div>
+                <div className="mt-3 font-mono text-2xl font-black text-white tabular-nums">
+                  {scrimQuota.remainingThisWeek} / {scrimQuota.maxPerWeek} 场可用
+                </div>
+                <p className="mt-2 text-xs text-slate-400">
+                  已配置每周训练赛次数、历史记录与地图熟练度成长字段。
+                </p>
               </div>
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-                {freeAgents.map((fa) => (
-                  <div
-                    key={fa.id}
-                    className="rounded-lg border border-white/10 bg-black/30 p-3"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm font-black text-white">{fa.handle}</span>
-                      <span className="font-mono text-xs font-bold text-[#00E5CC]">
-                        {fa.rating}
-                      </span>
-                    </div>
-                    <div className="mt-1 text-[11px] text-slate-400">
-                      {fa.role} · ${(Number(fa.marketValue ?? 0) / 1000).toFixed(0)}K
-                    </div>
+
+              <div className="rounded-xl border border-white/10 bg-[#10161F] p-5 lg:col-span-2">
+                <div className="mb-3 flex items-center justify-between">
+                  <div className="flex items-center gap-2 text-xs font-bold text-amber-400 uppercase">
+                    <Users className="h-4 w-4" />
+                    <span>{seasonYear} 自由人转会市场池 ({freeAgents.length})</span>
                   </div>
-                ))}
+                  <span className="text-[11px] text-slate-500">
+                    2026 年底转会期未签约明星自由人
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                  {freeAgents.map((fa) => (
+                    <div
+                      key={fa.id}
+                      className="rounded-lg border border-white/10 bg-black/30 p-3"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-sm font-black text-white">{fa.handle}</span>
+                        <span className="font-mono text-xs font-bold text-[#00E5CC]">
+                          {fa.rating}
+                        </span>
+                      </div>
+                      <div className="mt-1 text-[11px] text-slate-400">
+                        {fa.role} · ${(Number(fa.marketValue ?? 0) / 1000).toFixed(0)}K
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
             </div>
           </div>

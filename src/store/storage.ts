@@ -33,12 +33,39 @@ function toSlotMeta(snapshot: CareerSaveSnapshot): SaveSlotMeta {
     : undefined;
 
   let summaryLabel = `第 ${snapshot.currentWeek} 周常规赛`;
-  if (snapshot.phase === 'INTERNATIONAL_PLAYOFFS') {
-    summaryLabel = '8 强双败世界赛';
-  } else if (snapshot.phase === 'COMPLETED') {
-    summaryLabel = championTeam
-      ? `赛季完结 · 冠军 ${championTeam.shortName}`
-      : '赛季完结';
+  switch (snapshot.phase) {
+    case 'KICKOFF':
+      summaryLabel = '赛区启点赛 Kickoff';
+      break;
+    case 'MASTERS_SANTIAGO':
+      summaryLabel = '圣地亚哥大师赛';
+      break;
+    case 'STAGE_1_REGULAR':
+      summaryLabel = `Stage 1 第 ${snapshot.currentWeek} 周`;
+      break;
+    case 'STAGE_1_PLAYOFFS':
+      summaryLabel = 'Stage 1 赛区季后赛';
+      break;
+    case 'MASTERS_LONDON':
+      summaryLabel = '伦敦大师赛';
+      break;
+    case 'STAGE_2_REGULAR':
+      summaryLabel = `Stage 2 第 ${snapshot.currentWeek} 周`;
+      break;
+    case 'STAGE_2_PLAYOFFS':
+      summaryLabel = 'Stage 2 赛区季后赛';
+      break;
+    case 'CHAMPIONS_SHANGHAI':
+      summaryLabel = '上海全球冠军赛';
+      break;
+    case 'INTERNATIONAL_PLAYOFFS':
+      summaryLabel = '8 强双败世界赛';
+      break;
+    case 'COMPLETED':
+      summaryLabel = championTeam
+        ? `赛季完结 · 冠军 ${championTeam.shortName}`
+        : '赛季完结';
+      break;
   }
 
   return {
