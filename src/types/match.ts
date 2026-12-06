@@ -78,6 +78,8 @@ export interface ActiveUtilityInstance {
   agentId: string;
   utilityType: string;
   position: Point2D;
+  endPosition?: Point2D;
+  angleRad?: number;
   radius: number;
   remainingSec: number;
   totalSec: number;

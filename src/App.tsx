@@ -1,17 +1,66 @@
 import { useState } from 'react';
+import { Map, Trophy } from 'lucide-react';
+import { MapLabView } from './components/canvas';
 import { SeasonHub, TeamRosterModal, TeamSelectLobby } from './components/lobby';
 import { useCareerStore } from './store';
 import type { Team } from './types';
+
+type AppWorkspaceView = 'CAREER' | 'MAP_LAB';
 
 export function App() {
   const phase = useCareerStore((s) => s.phase);
   const userTeamId = useCareerStore((s) => s.userTeamId);
   const startNewCareer = useCareerStore((s) => s.startNewCareer);
   const [inspectedTeam, setInspectedTeam] = useState<Team | null>(null);
+  const [workspaceView, setWorkspaceView] = useState<AppWorkspaceView>('CAREER');
 
   return (
     <div className="min-h-screen bg-[#0B0F14] text-[#ECE8E1]">
-      {phase === 'LOBBY' ? (
+      {/* Global Broadcast Top Switcher */}
+      <nav className="sticky top-0 z-40 border-b border-white/10 bg-[#080C12]/90 px-4 py-2.5 backdrop-blur-md sm:px-8">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4">
+          <div className="flex items-center gap-2.5">
+            <span className="inline-block h-2.5 w-2.5 rounded-sm bg-[#FF4655]" />
+            <span className="font-mono text-xs font-black tracking-widest text-white uppercase">
+              VCT 2026 MANAGER
+            </span>
+            <span className="hidden rounded border border-white/10 bg-white/5 px-2 py-0.5 font-mono text-[10px] text-slate-400 sm:inline-block">
+              PHASE 2 · TACTICAL MAP ENGINE
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setWorkspaceView('CAREER')}
+              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                workspaceView === 'CAREER'
+                  ? 'bg-[#FF4655] text-white'
+                  : 'bg-white/5 text-slate-300 hover:bg-white/10 hover:text-white'
+              }`}
+            >
+              <Trophy className="h-3.5 w-3.5" />
+              <span>生涯大厅</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setWorkspaceView('MAP_LAB')}
+              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                workspaceView === 'MAP_LAB'
+                  ? 'bg-[#00E5CC] text-[#080C12]'
+                  : 'border border-[#00E5CC]/30 bg-[#00E5CC]/10 text-[#00E5CC] hover:bg-[#00E5CC]/20'
+              }`}
+            >
+              <Map className="h-3.5 w-3.5" />
+              <span>战术地图</span>
+            </button>
+          </div>
+        </div>
+      </nav>
+
+      {workspaceView === 'MAP_LAB' ? (
+        <MapLabView />
+      ) : phase === 'LOBBY' ? (
         <TeamSelectLobby onInspectTeam={(team) => setInspectedTeam(team)} />
       ) : (
         <SeasonHub onInspectTeam={(team) => setInspectedTeam(team)} />
@@ -22,7 +71,12 @@ export function App() {
         onClose={() => setInspectedTeam(null)}
         isUserTeam={inspectedTeam !== null && inspectedTeam.id === userTeamId}
         onSelectTeam={
-          phase === 'LOBBY' ? (teamId) => startNewCareer(teamId) : undefined
+          phase === 'LOBBY'
+            ? (teamId) => {
+                startNewCareer(teamId);
+                setWorkspaceView('CAREER');
+              }
+            : undefined
         }
       />
     </div>

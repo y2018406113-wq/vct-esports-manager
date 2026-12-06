@@ -123,9 +123,12 @@ export interface Point2D {
 export interface CollisionPolygon {
   id: string;
   label: string;
+  labelZh?: string;
   kind: 'wall' | 'box' | 'high_wall';
+  blocksSight: boolean;
   blocksVision: boolean;
   blocksBullets: boolean;
+  blocksMovement?: boolean;
   points: Point2D[];
 }
 
@@ -146,9 +149,23 @@ export interface NavNode {
   neighbors: string[];
 }
 
+export interface NavEdge {
+  from: string;
+  to: string;
+  weight: number;
+}
+
+export interface SpawnZone {
+  side: 'Attack' | 'Defense';
+  boundsPolygon: Point2D[];
+  defaultPositions: Point2D[];
+}
+
 export interface SiteZone {
   site: SiteId;
+  nameZh?: string;
   center: Point2D;
+  plantPoint: Point2D;
   plantPolygon: Point2D[];
   boundsPolygon: Point2D[];
   defaultPostPlantPositions: Point2D[];
@@ -175,6 +192,26 @@ export interface RetakeNode {
   waitSyncSec: number;
 }
 
+export interface PostPlantSpot {
+  id: string;
+  site: SiteId;
+  callout: string;
+  calloutZh: string;
+  position: Point2D;
+  watchPoint: Point2D;
+  role: 'anchor' | 'crossfire' | 'lurk';
+}
+
+export interface MapFeatureMarker {
+  id: string;
+  kind: 'teleporter' | 'revolving_door' | 'breakable_door' | 'ascender';
+  label: string;
+  labelZh: string;
+  position: Point2D;
+  targetPosition?: Point2D;
+  radius?: number;
+}
+
 export interface TacticalMapData {
   id: MapId;
   name: string;
@@ -188,11 +225,18 @@ export interface TacticalMapData {
   assetPath: string;
   attackerSpawn: Point2D;
   defenderSpawn: Point2D;
+  spawnZones: {
+    attack: SpawnZone;
+    defense: SpawnZone;
+  };
   collisionPolygons: CollisionPolygon[];
   navNodes: NavNode[];
+  navEdges: NavEdge[];
   siteZones: SiteZone[];
   smokeSpots: SmokeSpot[];
   retakeNodes: RetakeNode[];
+  postPlantSpots: PostPlantSpot[];
+  mapFeatures?: MapFeatureMarker[];
 }
 
 export interface PlayerAttributes {
