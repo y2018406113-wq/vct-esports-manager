@@ -153,12 +153,12 @@ export function computeShotModifiers(params: {
   // Base hit probability from aim & weapon type
   let hitChance = (0.34 + (aim - 65) * 0.0085) * rangeFactor;
   if (weapon?.category === 'Sniper') {
-    hitChance = shooterMoving ? 0.14 : (0.58 + (aim - 70) * 0.009) * rangeFactor;
+    hitChance = shooterMoving ? 0.16 : (0.58 + (aim - 70) * 0.009) * rangeFactor;
   } else if (weapon?.category === 'SMG' && meters > 24) {
     hitChance *= 0.72;
   }
 
-  // Movement inaccuracy (run-and-gun penalty except SMGs/pistols at close range)
+  // Movement inaccuracy (running targets suffer spread penalty vs counter-strafing)
   if (shooterMoving && weapon?.category !== 'SMG' && meters > 12) {
     hitChance *= 0.62;
   }
@@ -166,11 +166,13 @@ export function computeShotModifiers(params: {
   let headshotChance =
     (weapon?.baseHeadshotTendency ?? 0.3) * (0.78 + (aim - 70) * 0.009);
 
-  // Holding Angle Advantage: stationary shooter watching a swinging/moving target
-  const holdingAngleBonus = !shooterMoving && targetMoving;
+  // Holding Angle Advantage: anchored angle-holder watching a swinging/moving target (works evenly on both long Ascent and tight Bind/Lotus corridors)
+  const holdingAngleBonus =
+    (Boolean(shooter.holdingAngle) && !target.holdingAngle) ||
+    (!shooterMoving && targetMoving);
   if (holdingAngleBonus) {
-    hitChance *= 1.22;
-    headshotChance *= 1.16;
+    hitChance *= 1.16;
+    headshotChance *= 1.12;
   }
 
   // Refrag / Trade Bonus: teammate died within 2.2s
@@ -190,16 +192,14 @@ export function computeShotModifiers(params: {
     headshotChance *= 1.08;
   }
 
-  // Map side-bias & team mapMastery / attack-defense style effects
+  // Map side-bias subtle nudge (symmetric across defense-leaning and attack-leaning maps)
   if (shooterIsDefender !== undefined) {
-    const defBiasDelta = mapDefenseBias - 0.5; // +0.05 Ascent, +0.02 Bind, -0.02 Haven, -0.05 Lotus
+    const defBiasDelta = mapDefenseBias - 0.5;
+    const biasScale = 0.85;
     if (shooterIsDefender) {
-      hitChance *= 1 + defBiasDelta * 1.4;
-      if (!shooterMoving) {
-        hitChance *= 1 + Math.max(0, defBiasDelta) * 0.5;
-      }
+      hitChance *= 1 + defBiasDelta * biasScale;
     } else {
-      hitChance *= 1 - defBiasDelta * 1.4;
+      hitChance *= 1 - defBiasDelta * biasScale;
     }
   }
 
@@ -474,11 +474,15 @@ export class CombatResolver {
         const profile = ctx.rosterById[shooter.playerId];
         const aimNorm = ((profile?.aim ?? 80) - 65) / 35;
         let react = 0.24 - aimNorm * 0.1;
-        if (!shooterMoving && targetMoving) react *= 0.55; // Holding angle advantage
+        const holdingAngleReact =
+          (Boolean(shooter.holdingAngle) && !bestTarget.holdingAngle) ||
+          (!shooterMoving && targetMoving);
+        if (holdingAngleReact) react *= 0.71; // Holding angle advantage
         if (isRefragOpp) react *= 0.6; // Refrag quick-swing
         if (shooterIsDefender !== undefined) {
           const defBiasDelta = ctx.map.defenseWinBias - 0.5;
-          react *= shooterIsDefender ? 1 - defBiasDelta * 1.2 : 1 + defBiasDelta * 1.2;
+          const reactScale = 0.65;
+          react *= shooterIsDefender ? 1 - defBiasDelta * reactScale : 1 + defBiasDelta * reactScale;
         }
         react *= 1 - ((shooterMastery - 80) / 100) * 0.45;
         if ((shooter.blindTimer ?? 0) > 0) react += 0.25;

@@ -140,6 +140,7 @@ export function LiveMatchView({
   const [snapshot, setSnapshot] = useState<SimulationSnapshot | null>(null);
   const [simSpeed, setSimSpeed] = useState<SimSpeed>(1);
   const [paused, setPaused] = useState(false);
+  const [showCallouts, setShowCallouts] = useState(true);
   const [showTelestrator, setShowTelestrator] = useState(true);
   const [cameraDirectorEnabled, setCameraDirectorEnabled] = useState(true);
   const [muted, setMuted] = useState<boolean>(sharedAudioEngine.isMuted());
@@ -608,7 +609,7 @@ export function LiveMatchView({
 
   return (
     <div
-      className="broadcast-grid-bg min-h-[calc(100vh-52px)] px-3 py-3 sm:px-5"
+      className="broadcast-grid-bg min-h-[calc(100vh-52px)] px-3 pt-4 pb-3 sm:px-5"
       onMouseDown={handleUnlockAudio}
     >
       {/* 1vN Clutch Screen Edge Glow & Banner */}
@@ -677,6 +678,7 @@ export function LiveMatchView({
                 defuseProgress={snapshot.round.defuseProgress ?? 0}
                 isFakeDefuse={snapshot.round.isFakeDefuse ?? false}
                 isBuyPhase={snapshot.phase === 'BUY_PHASE'}
+                showCallouts={showCallouts}
                 showTelestrator={showTelestrator}
                 telestratorRoutes={snapshot.telestratorRoutes}
                 cameraDirectorEnabled={cameraDirectorEnabled}
@@ -855,6 +857,20 @@ export function LiveMatchView({
               >
                 <Route className="h-3.5 w-3.5" />
                 <span>战术线路 {showTelestrator ? 'ON' : 'OFF'}</span>
+              </button>
+
+              {/* Map Callouts Toggle */}
+              <button
+                type="button"
+                onClick={() => setShowCallouts((v) => !v)}
+                data-testid="callouts-toggle"
+                className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+                  showCallouts
+                    ? 'border-sky-400/50 bg-sky-400/15 text-sky-300'
+                    : 'border-white/10 bg-white/5 text-slate-400'
+                }`}
+              >
+                <span>报点 {showCallouts ? 'ON' : 'OFF'}</span>
               </button>
 
               {/* Camera Director Toggle */}

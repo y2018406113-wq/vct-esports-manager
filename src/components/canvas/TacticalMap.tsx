@@ -74,6 +74,7 @@ export interface TacticalMapProps {
   defuseProgress?: number;
   isFakeDefuse?: boolean;
   isBuyPhase?: boolean;
+  showCallouts?: boolean;
   showTelestrator?: boolean;
   telestratorRoutes?: TelestratorRoute[];
   showNavGraph?: boolean;
@@ -255,10 +256,12 @@ function clipDiagonalStripesInPolygon(
 
 function drawStaticBlueprint(
   layer: Container,
+  calloutsLayer: Container,
   map: TacticalMapData,
   hasBaseImage: boolean,
 ): void {
   layer.removeChildren().forEach((child) => child.destroy({ children: true }));
+  calloutsLayer.removeChildren().forEach((child) => child.destroy({ children: true }));
 
   const bg = new Graphics();
   const grid = new Graphics();
@@ -280,59 +283,61 @@ function drawStaticBlueprint(
     grid.stroke({
       width: isMajor ? 1.2 : 0.7,
       color: isMajor ? 0x1d2d42 : 0x132030,
-      alpha: hasBaseImage ? (isMajor ? 0.22 : 0.08) : isMajor ? 0.78 : 0.45,
+      alpha: hasBaseImage ? (isMajor ? 0.12 : 0.04) : isMajor ? 0.78 : 0.45,
     });
   }
 
   // Outer blueprint frame
   grid
     .rect(1, 1, 998, 998)
-    .stroke({ width: 2, color: 0x26384f, alpha: 0.85 });
+    .stroke({ width: 2, color: 0x26384f, alpha: hasBaseImage ? 0.55 : 0.85 });
 
-  // 2. Spawn Zones
+  // 2. Spawn Zones (subtle broadcast overlay over official PNG)
   const atkPoly = map.spawnZones.attack.boundsPolygon;
-  zonesGfx.poly(atkPoly).fill({ color: 0xff4655, alpha: hasBaseImage ? 0.06 : 0.1 });
+  zonesGfx.poly(atkPoly).fill({ color: 0xff4655, alpha: hasBaseImage ? 0.04 : 0.1 });
   for (let i = 0, j = atkPoly.length - 1; i < atkPoly.length; j = i++) {
     drawDashedLine(zonesGfx, atkPoly[j]!, atkPoly[i]!, 10, 6);
   }
-  zonesGfx.stroke({ width: 1.5, color: 0xff4655, alpha: 0.5 });
+  zonesGfx.stroke({ width: 1.4, color: 0xff4655, alpha: hasBaseImage ? 0.35 : 0.5 });
 
   const defPoly = map.spawnZones.defense.boundsPolygon;
-  zonesGfx.poly(defPoly).fill({ color: 0x00e5cc, alpha: hasBaseImage ? 0.06 : 0.1 });
+  zonesGfx.poly(defPoly).fill({ color: 0x00e5cc, alpha: hasBaseImage ? 0.04 : 0.1 });
   for (let i = 0, j = defPoly.length - 1; i < defPoly.length; j = i++) {
     drawDashedLine(zonesGfx, defPoly[j]!, defPoly[i]!, 10, 6);
   }
-  zonesGfx.stroke({ width: 1.5, color: 0x00e5cc, alpha: 0.5 });
+  zonesGfx.stroke({ width: 1.4, color: 0x00e5cc, alpha: hasBaseImage ? 0.35 : 0.5 });
 
-  for (const pos of map.spawnZones.attack.defaultPositions) {
-    zonesGfx.circle(pos.x, pos.y, 4).fill({ color: 0xff4655, alpha: 0.35 });
-  }
-  for (const pos of map.spawnZones.defense.defaultPositions) {
-    zonesGfx.circle(pos.x, pos.y, 4).fill({ color: 0x00e5cc, alpha: 0.35 });
+  if (!hasBaseImage) {
+    for (const pos of map.spawnZones.attack.defaultPositions) {
+      zonesGfx.circle(pos.x, pos.y, 4).fill({ color: 0xff4655, alpha: 0.35 });
+    }
+    for (const pos of map.spawnZones.defense.defaultPositions) {
+      zonesGfx.circle(pos.x, pos.y, 4).fill({ color: 0x00e5cc, alpha: 0.35 });
+    }
   }
 
   // 3. Site Zones + Diagonal Neon Plant Stripes
   for (const site of map.siteZones) {
     zonesGfx
       .poly(site.boundsPolygon)
-      .fill({ color: 0xf59e0b, alpha: hasBaseImage ? 0.04 : 0.07 });
+      .fill({ color: 0xf59e0b, alpha: hasBaseImage ? 0.03 : 0.07 });
     for (let i = 0, j = site.boundsPolygon.length - 1; i < site.boundsPolygon.length; j = i++) {
       drawDashedLine(zonesGfx, site.boundsPolygon[j]!, site.boundsPolygon[i]!, 12, 8);
     }
-    zonesGfx.stroke({ width: 1.4, color: 0xf59e0b, alpha: 0.45 });
+    zonesGfx.stroke({ width: 1.3, color: 0xf59e0b, alpha: hasBaseImage ? 0.35 : 0.45 });
 
     // Plant Polygon
     zonesGfx
       .poly(site.plantPolygon)
-      .fill({ color: 0xff4655, alpha: hasBaseImage ? 0.07 : 0.12 });
+      .fill({ color: 0xff4655, alpha: hasBaseImage ? 0.06 : 0.12 });
     const stripes = clipDiagonalStripesInPolygon(site.plantPolygon, 14);
     for (const [s1, s2] of stripes) {
       zonesGfx.moveTo(s1.x, s1.y).lineTo(s2.x, s2.y);
     }
-    zonesGfx.stroke({ width: 1.4, color: 0xfacc15, alpha: 0.32 });
+    zonesGfx.stroke({ width: 1.3, color: 0xfacc15, alpha: hasBaseImage ? 0.24 : 0.32 });
     zonesGfx
       .poly(site.plantPolygon)
-      .stroke({ width: 1.8, color: 0xff4655, alpha: 0.65 });
+      .stroke({ width: 1.6, color: 0xff4655, alpha: hasBaseImage ? 0.55 : 0.65 });
 
     // Plant point diamond crosshair
     const pp = site.plantPoint;
@@ -347,56 +352,52 @@ function drawStaticBlueprint(
       .stroke({ width: 1.5, color: 0xfacc15, alpha: 0.9 });
   }
 
-  // 4. Collision Walls & Half-Cover Boxes (High-Contrast Valorant Architectural Mass)
-  for (const poly of map.collisionPolygons) {
-    const blocksSight = poly.blocksSight ?? poly.blocksVision;
-    const shadowOffset = poly.points.map((p) => ({ x: p.x + 4, y: p.y + 5 }));
-
-    if (!hasBaseImage) {
+  // 4. Blueprint fallback walls: ONLY drawn when official PNG base image is absent!
+  if (!hasBaseImage) {
+    for (const poly of map.collisionPolygons) {
+      const blocksSight = poly.blocksSight ?? poly.blocksVision;
+      const shadowOffset = poly.points.map((p) => ({ x: p.x + 4, y: p.y + 5 }));
       wallsGfx.poly(shadowOffset).fill({ color: 0x030509, alpha: 0.68 });
-    }
 
-    if (blocksSight) {
-      const isHighCover = poly.kind === 'high_wall';
-      const fillColor = isHighCover ? 0x2b4159 : 0x1f3044;
-      const strokeColor = isHighCover ? 0x7aa3cc : 0x567799;
-      wallsGfx
-        .poly(poly.points)
-        .fill({ color: fillColor, alpha: hasBaseImage ? 0.26 : 0.98 })
-        .stroke({ width: isHighCover ? 2 : 1.8, color: strokeColor, alpha: hasBaseImage ? 0.52 : 0.96 });
+      if (blocksSight) {
+        const isHighCover = poly.kind === 'high_wall';
+        const fillColor = isHighCover ? 0x2b4159 : 0x1f3044;
+        const strokeColor = isHighCover ? 0x7aa3cc : 0x567799;
+        wallsGfx
+          .poly(poly.points)
+          .fill({ color: fillColor, alpha: 0.98 })
+          .stroke({ width: isHighCover ? 2 : 1.8, color: strokeColor, alpha: 0.96 });
 
-      // Subtle architectural hatch texture inside solid walls so corridors & rooms pop immediately
-      if (!hasBaseImage && !isHighCover) {
-        const hatches = clipDiagonalStripesInPolygon(poly.points, 24);
-        for (const [h1, h2] of hatches) {
-          wallsGfx.moveTo(h1.x, h1.y).lineTo(h2.x, h2.y);
+        if (!isHighCover) {
+          const hatches = clipDiagonalStripesInPolygon(poly.points, 24);
+          for (const [h1, h2] of hatches) {
+            wallsGfx.moveTo(h1.x, h1.y).lineTo(h2.x, h2.y);
+          }
+          wallsGfx.stroke({ width: 0.9, color: 0x2c435c, alpha: 0.55 });
         }
-        wallsGfx.stroke({ width: 0.9, color: 0x2c435c, alpha: 0.55 });
-      }
 
-      // Cross brace on high cover boxes
-      if (isHighCover && poly.points.length === 4) {
-        const [p0, p1, p2, p3] = poly.points;
+        if (isHighCover && poly.points.length === 4) {
+          const [p0, p1, p2, p3] = poly.points;
+          wallsGfx
+            .moveTo(p0!.x, p0!.y)
+            .lineTo(p2!.x, p2!.y)
+            .moveTo(p1!.x, p1!.y)
+            .lineTo(p3!.x, p3!.y)
+            .stroke({ width: 1.2, color: 0x9ec0e0, alpha: 0.58 });
+        }
+      } else {
         wallsGfx
-          .moveTo(p0!.x, p0!.y)
-          .lineTo(p2!.x, p2!.y)
-          .moveTo(p1!.x, p1!.y)
-          .lineTo(p3!.x, p3!.y)
-          .stroke({ width: 1.2, color: 0x9ec0e0, alpha: hasBaseImage ? 0.35 : 0.58 });
-      }
-    } else {
-      // Low / Half cover box (blocks movement, sight clear over)
-      wallsGfx
-        .poly(poly.points)
-        .fill({ color: 0x263547, alpha: hasBaseImage ? 0.25 : 0.92 })
-        .stroke({ width: 1.8, color: 0xf59e0b, alpha: 0.88 });
+          .poly(poly.points)
+          .fill({ color: 0x263547, alpha: 0.92 })
+          .stroke({ width: 1.8, color: 0xf59e0b, alpha: 0.88 });
 
-      if (poly.points.length === 4) {
-        const cx = (poly.points[0]!.x + poly.points[2]!.x) / 2;
-        const cy = (poly.points[0]!.y + poly.points[2]!.y) / 2;
-        wallsGfx
-          .rect(cx - 5, cy - 5, 10, 10)
-          .stroke({ width: 1.2, color: 0xfbbf24, alpha: 0.78 });
+        if (poly.points.length === 4) {
+          const cx = (poly.points[0]!.x + poly.points[2]!.x) / 2;
+          const cy = (poly.points[0]!.y + poly.points[2]!.y) / 2;
+          wallsGfx
+            .rect(cx - 5, cy - 5, 10, 10)
+            .stroke({ width: 1.2, color: 0xfbbf24, alpha: 0.78 });
+        }
       }
     }
   }
@@ -465,8 +466,22 @@ function drawStaticBlueprint(
   }
 
   const spawnTags: Array<{ text: string; pos: Point2D; color: number }> = [
-    { text: 'ATK SPAWN', pos: { x: 500, y: 922 }, color: 0xff7a85 },
-    { text: 'DEF SPAWN', pos: { x: 500, y: 74 }, color: 0x5eead4 },
+    {
+      text: 'ATK SPAWN',
+      pos: {
+        x: Math.max(70, Math.min(930, map.attackerSpawn.x)),
+        y: Math.min(972, map.attackerSpawn.y + 34),
+      },
+      color: 0xff7a85,
+    },
+    {
+      text: 'DEF SPAWN',
+      pos: {
+        x: Math.max(70, Math.min(930, map.defenderSpawn.x)),
+        y: Math.max(28, map.defenderSpawn.y - 34),
+      },
+      color: 0x5eead4,
+    },
   ];
   for (const tag of spawnTags) {
     const label = new Text({
@@ -477,6 +492,7 @@ function drawStaticBlueprint(
         fontWeight: '700',
         fill: tag.color,
         letterSpacing: 1.5,
+        stroke: { color: 0x05080d, width: 3 },
       },
     });
     label.anchor.set(0.5);
@@ -484,7 +500,7 @@ function drawStaticBlueprint(
     layer.addChild(label);
   }
 
-  // Callout labels (Curated semi-transparent English + Chinese broadcast callouts)
+  // Callout labels inside calloutsLayer (toggleable in broadcast controls)
   if (map.calloutLabels && map.calloutLabels.length > 0) {
     for (const lbl of map.calloutLabels) {
       const enText = new Text({
@@ -493,15 +509,15 @@ function drawStaticBlueprint(
           fontFamily: 'JetBrains Mono, Inter, sans-serif',
           fontSize: 10.5,
           fontWeight: '800',
-          fill: 0x94a3b8,
-          letterSpacing: 0.9,
-          stroke: { color: 0x05080d, width: 3 },
+          fill: 0xcbd5e1,
+          letterSpacing: 0.8,
+          stroke: { color: 0x05080d, width: 3.5 },
         },
       });
       enText.anchor.set(0.5);
-      enText.alpha = 0.76;
+      enText.alpha = 0.84;
       enText.position.set(lbl.position.x, lbl.position.y);
-      layer.addChild(enText);
+      calloutsLayer.addChild(enText);
 
       if (lbl.textZh) {
         const zhText = new Text({
@@ -510,14 +526,14 @@ function drawStaticBlueprint(
             fontFamily: 'Inter, Microsoft YaHei, sans-serif',
             fontSize: 8.5,
             fontWeight: '600',
-            fill: 0x64748b,
-            stroke: { color: 0x05080d, width: 2.5 },
+            fill: 0x94a3b8,
+            stroke: { color: 0x05080d, width: 2.8 },
           },
         });
         zhText.anchor.set(0.5);
-        zhText.alpha = 0.72;
+        zhText.alpha = 0.78;
         zhText.position.set(lbl.position.x, lbl.position.y + 11);
-        layer.addChild(zhText);
+        calloutsLayer.addChild(zhText);
       }
     }
   } else {
@@ -540,14 +556,14 @@ function drawStaticBlueprint(
           fontFamily: 'JetBrains Mono, Inter, sans-serif',
           fontSize: 10,
           fontWeight: '700',
-          fill: 0x94a3b8,
+          fill: 0xcbd5e1,
           stroke: { color: 0x06090e, width: 3 },
         },
       });
       calloutLabel.anchor.set(0.5);
-      calloutLabel.alpha = 0.74;
+      calloutLabel.alpha = 0.8;
       calloutLabel.position.set(node.position.x, node.position.y + 14);
-      layer.addChild(calloutLabel);
+      calloutsLayer.addChild(calloutLabel);
     }
   }
 
@@ -695,6 +711,7 @@ export function TacticalMap({
   defuseProgress = 0,
   isFakeDefuse = false,
   isBuyPhase = false,
+  showCallouts = true,
   showTelestrator = false,
   telestratorRoutes = [],
   showNavGraph = false,
@@ -735,6 +752,7 @@ export function TacticalMap({
     defuseProgress,
     isFakeDefuse,
     isBuyPhase,
+    showCallouts,
     showTelestrator,
     telestratorRoutes,
     showNavGraph,
@@ -770,6 +788,7 @@ export function TacticalMap({
     defuseProgress,
     isFakeDefuse,
     isBuyPhase,
+    showCallouts,
     showTelestrator,
     telestratorRoutes,
     showNavGraph,
@@ -795,11 +814,16 @@ export function TacticalMap({
   const localPulsesRef = useRef<LocalClickPulse[]>([]);
   const blueprintRebuildRef = useRef<((m: TacticalMapData) => void) | null>(null);
   const debugOverlayRebuildRef = useRef<(() => void) | null>(null);
+  const calloutVisibilityRef = useRef<((visible: boolean) => void) | null>(null);
 
   useEffect(() => {
     cameraDirectorRef.current?.reset();
     blueprintRebuildRef.current?.(map);
   }, [map]);
+
+  useEffect(() => {
+    calloutVisibilityRef.current?.(showCallouts);
+  }, [showCallouts]);
 
   useEffect(() => {
     debugOverlayRebuildRef.current?.();
@@ -820,6 +844,7 @@ export function TacticalMap({
     const worldContainer = new Container();
     const baseImageLayer = new Container();
     const blueprintLayer = new Container();
+    const calloutsLayer = new Container();
     const barrierLayer = new Graphics();
     const debugLayer = new Graphics();
     const telestratorLayer = new Graphics();
@@ -892,7 +917,7 @@ export function TacticalMap({
             const sprite = new Sprite(loadedBaseTexture);
             sprite.width = 1000;
             sprite.height = 1000;
-            sprite.alpha = 0.92;
+            sprite.alpha = 0.96;
             baseImageLayer.addChild(sprite);
             hasImage = true;
           }
@@ -903,7 +928,8 @@ export function TacticalMap({
 
       if (cancelled || reqId !== mapAssetRequestId) return;
       setAssetStatus(hasImage ? 'image' : 'blueprint');
-      drawStaticBlueprint(blueprintLayer, targetMap, hasImage);
+      drawStaticBlueprint(blueprintLayer, calloutsLayer, targetMap, hasImage);
+      calloutsLayer.visible = latestPropsRef.current.showCallouts;
     };
 
     const rebuildDebugOverlay = () => {
@@ -923,6 +949,9 @@ export function TacticalMap({
       void loadMapBaseAndBlueprint(m);
     };
     debugOverlayRebuildRef.current = rebuildDebugOverlay;
+    calloutVisibilityRef.current = (visible: boolean) => {
+      calloutsLayer.visible = visible;
+    };
 
     const initApp = async () => {
       const initialW = Math.max(320, host.clientWidth || 640);
@@ -952,6 +981,7 @@ export function TacticalMap({
       worldContainer.addChild(
         baseImageLayer,
         blueprintLayer,
+        calloutsLayer,
         barrierLayer,
         debugLayer,
         telestratorLayer,

@@ -548,11 +548,21 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
 
     // Buy essential utility charges (Q, C, E) within remaining safe credits
     if (agent) {
+      const hasPrimaryWeapon = !SIDEARM_WEAPON_IDS.has(weaponId);
       const slotOrder: Array<'E' | 'Q' | 'C'> = ['E', 'Q', 'C'];
       for (const slot of slotOrder) {
         const ab = agent.abilities.find((a) => a.slot === slot);
         if (!ab) continue;
-        while ((charges[slot] ?? 0) < ab.charges && ab.cost > 0 && canSpend(ab.cost)) {
+        // Chamber Headhunter has up to 8 bullets total; pro buys 2-4 bullets, not all 8 alongside a rifle.
+        const maxChargesToOwn =
+          ab.id === 'chamber-headhunter'
+            ? hasPrimaryWeapon
+              ? strategy === 'FULL_BUY' || strategy === 'OVERTIME'
+                ? 3
+                : 2
+              : 4
+            : ab.charges;
+        while ((charges[slot] ?? 0) < maxChargesToOwn && ab.cost > 0 && canSpend(ab.cost)) {
           charges[slot] = (charges[slot] ?? 0) + 1;
           utilityPurchased[slot] += 1;
           utilitySpent += ab.cost;

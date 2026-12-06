@@ -18,6 +18,84 @@ export interface FindPathOptions {
 
 const EPS = 1e-9;
 
+const floorGridCache = new WeakMap<TacticalMapData, { res: number; data: Uint8Array }>();
+
+function decodeBase64ToBytes(b64: string): Uint8Array {
+  if (typeof atob === 'function') {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    return bytes;
+  }
+  return Uint8Array.from(Buffer.from(b64, 'base64'));
+}
+
+function getFloorGrid(map: TacticalMapData): { res: number; data: Uint8Array } | null {
+  const wg = map.walkableGrid;
+  if (!wg) return null;
+  let cached = floorGridCache.get(map);
+  if (!cached) {
+    const bytes = decodeBase64ToBytes(wg.floorBitsBase64);
+    const total = wg.resolution * wg.resolution;
+    const data = new Uint8Array(total);
+    for (let i = 0; i < total; i++) {
+      data[i] = (bytes[i >> 3]! >> (i & 7)) & 1;
+    }
+    cached = { res: wg.resolution, data };
+    floorGridCache.set(map, cached);
+  }
+  return cached;
+}
+
+function isGridPointFloor(
+  grid: { res: number; data: Uint8Array },
+  coordSpace: number,
+  x: number,
+  y: number,
+): boolean {
+  const gx = Math.floor((x / coordSpace) * grid.res);
+  const gy = Math.floor((y / coordSpace) * grid.res);
+  if (gx < 0 || gx >= grid.res || gy < 0 || gy >= grid.res) return false;
+  return grid.data[gy * grid.res + gx] === 1;
+}
+
+function isGridPointWalkable(
+  grid: { res: number; data: Uint8Array },
+  coordSpace: number,
+  pt: Point2D,
+  margin: number,
+): boolean {
+  if (!isGridPointFloor(grid, coordSpace, pt.x, pt.y)) return false;
+  if (margin <= 0) return true;
+  const d = margin * 0.70710678;
+  if (
+    !isGridPointFloor(grid, coordSpace, pt.x + margin, pt.y) ||
+    !isGridPointFloor(grid, coordSpace, pt.x - margin, pt.y) ||
+    !isGridPointFloor(grid, coordSpace, pt.x, pt.y + margin) ||
+    !isGridPointFloor(grid, coordSpace, pt.x, pt.y - margin) ||
+    !isGridPointFloor(grid, coordSpace, pt.x + d, pt.y + d) ||
+    !isGridPointFloor(grid, coordSpace, pt.x - d, pt.y + d) ||
+    !isGridPointFloor(grid, coordSpace, pt.x + d, pt.y - d) ||
+    !isGridPointFloor(grid, coordSpace, pt.x - d, pt.y - d)
+  ) {
+    return false;
+  }
+  if (margin > 5) {
+    const m2 = margin * 0.5;
+    if (
+      !isGridPointFloor(grid, coordSpace, pt.x + m2, pt.y) ||
+      !isGridPointFloor(grid, coordSpace, pt.x - m2, pt.y) ||
+      !isGridPointFloor(grid, coordSpace, pt.x, pt.y + m2) ||
+      !isGridPointFloor(grid, coordSpace, pt.x, pt.y - m2)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function distance(a: Point2D, b: Point2D): number {
   return Math.hypot(b.x - a.x, b.y - a.y);
 }
@@ -204,6 +282,11 @@ export function isPointWalkable(
     return false;
   }
 
+  const grid = getFloorGrid(map);
+  if (grid && !isGridPointWalkable(grid, map.coordinateSpace, point, safeMargin)) {
+    return false;
+  }
+
   for (const poly of map.collisionPolygons) {
     if (!doesPolygonBlockMovement(poly)) continue;
     if (pointInPolygon(point, poly.points)) {
@@ -241,6 +324,19 @@ export function isSegmentWalkable(
     return false;
   }
 
+  const grid = getFloorGrid(map);
+  if (grid) {
+    const dist = distance(a, b);
+    const steps = Math.max(1, Math.ceil(dist / 2.2));
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const pt = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+      if (!isGridPointWalkable(grid, map.coordinateSpace, pt, safeMargin)) {
+        return false;
+      }
+    }
+  }
+
   for (const poly of map.collisionPolygons) {
     if (!doesPolygonBlockMovement(poly)) continue;
     if (segmentIntersectsPolygon(a, b, poly.points)) {
@@ -260,6 +356,20 @@ export function checkLineOfSight(
   to: Point2D,
   activeSmokes: SmokeVolume[] = [],
 ): LineOfSightResult {
+  const grid = getFloorGrid(map);
+  if (grid) {
+    const dist = distance(from, to);
+    const steps = Math.max(1, Math.ceil(dist / 2.5));
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const x = from.x + (to.x - from.x) * t;
+      const y = from.y + (to.y - from.y) * t;
+      if (!isGridPointFloor(grid, map.coordinateSpace, x, y)) {
+        return 'wall';
+      }
+    }
+  }
+
   for (const poly of map.collisionPolygons) {
     if (!doesPolygonBlockSight(poly)) continue;
     if (segmentIntersectsPolygon(from, to, poly.points)) {
@@ -678,10 +788,31 @@ export function raycastWalls(
   const dirY = Math.sin(angleRad);
   let minT = maxRange;
 
-  const minX = origin.x - maxRange;
-  const maxX = origin.x + maxRange;
-  const minY = origin.y - maxRange;
-  const maxY = origin.y + maxRange;
+  const grid = getFloorGrid(map);
+  if (grid && isGridPointFloor(grid, map.coordinateSpace, origin.x, origin.y)) {
+    const step = 2.5;
+    for (let t = step; t <= maxRange; t += step) {
+      if (!isGridPointFloor(grid, map.coordinateSpace, origin.x + dirX * t, origin.y + dirY * t)) {
+        let lo = t - step;
+        let hi = t;
+        for (let k = 0; k < 4; k++) {
+          const mid = (lo + hi) * 0.5;
+          if (isGridPointFloor(grid, map.coordinateSpace, origin.x + dirX * mid, origin.y + dirY * mid)) {
+            lo = mid;
+          } else {
+            hi = mid;
+          }
+        }
+        minT = hi;
+        break;
+      }
+    }
+  }
+
+  const minX = origin.x - minT;
+  const maxX = origin.x + minT;
+  const minY = origin.y - minT;
+  const maxY = origin.y + minT;
 
   for (const poly of map.collisionPolygons) {
     if (!doesPolygonBlockSight(poly)) continue;

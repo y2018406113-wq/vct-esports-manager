@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MAPS_BY_ID, TEAMS_BY_ID } from '../data';
 import { simulateSingleMapScore } from '../store';
-import type { LivePlayerState, Point2D, Team } from '../types';
+import type { LivePlayerState, MapId, Point2D, Team } from '../types';
 import {
   BUY_PHASE_DURATION_SEC,
   CombatResolver,
@@ -208,6 +208,28 @@ describe('Phase 3 EconomyManager (Valorant Authentic Rules)', () => {
     // Survivor kept Phantom without re-paying 2900
     expect(r4.players[1]!.weaponId).toBe('phantom');
     expect(r4.players[1]!.credits).toBeGreaterThan(2500);
+
+    // Chamber Headhunter Q bullets are capped realistically (<=3 with rifle, <=4 overall)
+    const chamber = makeLivePlayer({
+      playerId: 'chamber-1',
+      agentId: 'chamber',
+      credits: 6000,
+    });
+    const rChamber = executeTeamBuyPhase({
+      players: [chamber],
+      rosterById: { 'chamber-1': rosterById['p0']! },
+      side: 'A',
+      roundNumber: 4,
+      ownScore: 1,
+      oppScore: 2,
+      lossStreak: 1,
+      wonPreviousRound: false,
+    });
+    const detail = rChamber.players[0]!.buyDetail!;
+    expect(detail.utilityPurchased.Q).toBeLessThanOrEqual(3);
+    expect(detail.utilityTotalCharges.Q).toBeLessThanOrEqual(4);
+    const uiAbilityItems = detail.utilityPurchased.C + (detail.utilityPurchased.Q > 0 ? 1 : 0) + detail.utilityPurchased.E;
+    expect(uiAbilityItems).toBeLessThanOrEqual(4);
   });
 });
 
@@ -220,32 +242,32 @@ describe('Phase 3 UtilitySystem & KAY/O Suppression Counter', () => {
       playerId: 'atk-omen',
       teamSide: 'A',
       agentId: 'omen',
-      position: { x: 500, y: 740 },
+      position: { x: 855, y: 565 },
     });
     const kayo = makeLivePlayer({
       playerId: 'atk-kayo',
       teamSide: 'A',
       agentId: 'kayo',
-      position: { x: 640, y: 400 },
+      position: { x: 398, y: 294 },
     });
     const kj = makeLivePlayer({
       playerId: 'def-kj',
       teamSide: 'B',
       agentId: 'killjoy',
-      position: { x: 750, y: 360 },
+      position: { x: 350, y: 150 },
       ultPoints: 9,
       maxUltPoints: 9,
-      facingRad: Math.PI, // facing west toward A Tree / Mid
+      facingRad: Math.PI / 2, // facing south toward A entrance
     });
 
     const players = [omen, kayo, kj];
 
-    // 1. Omen throws smoke between (440, 890) and (560, 890)
+    // 1. Omen throws smoke between (805, 565) and (905, 565)
     expect(
       util.queueAbilityCast({
         caster: omen,
         slot: 'E',
-        targetPos: { x: 500, y: 890 },
+        targetPos: { x: 855, y: 565 },
         overrideRadius: 42,
         delaySec: 0.1,
       }),
@@ -256,7 +278,7 @@ describe('Phase 3 UtilitySystem & KAY/O Suppression Counter', () => {
       util.queueAbilityCast({
         caster: kj,
         slot: 'X',
-        targetPos: { x: 750, y: 360 },
+        targetPos: { x: 350, y: 150 },
         delaySec: 0.1,
       }),
     ).toBe(true);
@@ -266,7 +288,7 @@ describe('Phase 3 UtilitySystem & KAY/O Suppression Counter', () => {
     }
 
     expect(
-      checkLineOfSight(ascent, { x: 440, y: 890 }, { x: 560, y: 890 }, util.activeUtilities),
+      checkLineOfSight(ascent, { x: 805, y: 565 }, { x: 905, y: 565 }, util.activeUtilities),
     ).toBe('smoke');
     expect(util.activeUtilities.some((u) => u.utilityType === 'lockdown')).toBe(true);
 
@@ -275,7 +297,7 @@ describe('Phase 3 UtilitySystem & KAY/O Suppression Counter', () => {
       util.queueAbilityCast({
         caster: kayo,
         slot: 'E',
-        targetPos: { x: 740, y: 360 },
+        targetPos: { x: 355, y: 155 },
         delaySec: 0.1,
       }),
     ).toBe(true);
@@ -298,7 +320,7 @@ describe('Phase 3 UtilitySystem & KAY/O Suppression Counter', () => {
       util.queueAbilityCast({
         caster: kayo,
         slot: 'Q',
-        targetPos: { x: 690, y: 360 },
+        targetPos: { x: 365, y: 185 },
         delaySec: 0.1,
       }),
     ).toBe(true);
@@ -321,7 +343,7 @@ describe('Phase 3 CombatResolver (Refrag, Smoke/Flash Penalties, Holding Angle, 
       teamSide: 'A',
       agentId: 'jett',
       weaponId: 'vandal',
-      position: { x: 460, y: 890 },
+      position: { x: 815, y: 565 },
       facingRad: 0,
     });
     const target = makeLivePlayer({
@@ -329,7 +351,7 @@ describe('Phase 3 CombatResolver (Refrag, Smoke/Flash Penalties, Holding Angle, 
       teamSide: 'B',
       agentId: 'omen',
       weaponId: 'phantom',
-      position: { x: 540, y: 890 },
+      position: { x: 895, y: 565 },
       facingRad: Math.PI,
     });
 
@@ -413,7 +435,7 @@ describe('Phase 3 CombatResolver (Refrag, Smoke/Flash Penalties, Holding Angle, 
       victimSide: 'A',
       killerId: target.playerId,
       killerSide: 'B',
-      position: { x: 470, y: 890 },
+      position: { x: 830, y: 565 },
       timeSec: 10.0,
     });
     target.hp = 15;
@@ -446,7 +468,7 @@ describe('Phase 3 CombatResolver (Refrag, Smoke/Flash Penalties, Holding Angle, 
       teamSide: 'A',
       agentId: 'sova',
       weaponId: 'classic',
-      position: { x: 535, y: 890 },
+      position: { x: 890, y: 565 },
     });
     const pickups = combat.processWeaponPickups(
       [shooter, ecoAlly],
@@ -465,14 +487,14 @@ describe('Phase 3 CombatResolver (Refrag, Smoke/Flash Penalties, Holding Angle, 
       playerId: 'pA',
       teamSide: 'A',
       agentId: 'jett',
-      position: { x: 445, y: 530 },
+      position: { x: 500, y: 496 },
       facingRad: 0,
     });
     const pB = makeLivePlayer({
       playerId: 'pB',
       teamSide: 'B',
       agentId: 'omen',
-      position: { x: 555, y: 530 }, // Mid Courtyard Box sits between 445 and 555 at y=530
+      position: { x: 550, y: 496 }, // Mid Courtyard Box sits between 500 and 550 at y=496
       facingRad: Math.PI,
     });
 
@@ -507,7 +529,7 @@ describe('Phase 3 TacticalAI Fake Defuse & Full Headless Map Simulation', () => 
       handle: 'Smoggy',
       teamSide: 'A',
       agentId: 'omen',
-      position: { x: 495, y: 265 }, // Mid Pizza (walkable and wall-occluded from plantPoint 750,365)
+      position: { x: 469, y: 185 }, // A Main post-plant spot (walkable and wall-occluded from official A plantPoint)
     });
     const def = makeLivePlayer({
       playerId: 'def-1',
@@ -735,16 +757,16 @@ describe('VCT 2026 Match Realism: 12-Round Swap, OT Swap, Map Side Bias & Map Ma
           expect(p.credits).toBeLessThanOrEqual(800);
           expect(['classic', 'ghost', 'sheriff']).toContain(p.weaponId);
         }
-        // Spawn positions swapped: Team B (now ATK) is near attackerSpawn (y > 700 on Ascent)
-        const teamBAvgY =
+        // Spawn positions swapped: Team B (now ATK) is on the Attacker side (higher X on official Ascent)
+        const teamBAvgX =
           snap.players
             .filter((p) => p.teamSide === 'B')
-            .reduce((s, p) => s + p.position.y, 0) / 5;
-        const teamAAvgY =
+            .reduce((s, p) => s + p.position.x, 0) / 5;
+        const teamAAvgX =
           snap.players
             .filter((p) => p.teamSide === 'A')
-            .reduce((s, p) => s + p.position.y, 0) / 5;
-        expect(teamBAvgY).toBeGreaterThan(teamAAvgY);
+            .reduce((s, p) => s + p.position.x, 0) / 5;
+        expect(teamBAvgX).toBeGreaterThan(teamAAvgX);
       }
 
       sim.stepFixedTick(FIXED_DT);
@@ -1150,5 +1172,106 @@ describe('Buy Phase Barriers, Economy Receipts & Zero Spawn-Peek Combat (All 4 M
       }
     },
     20000,
+  );
+
+  it(
+    'achieves balanced 35%~65% attacker winrates, >=30% plant rate, and <=25% timeouts across all 4 official maps at 60fps',
+    () => {
+      const baseTeam = TEAMS_BY_ID.xlg!;
+      const makeBalanced = (tag: string): Team => ({
+        ...baseTeam,
+        id: `${baseTeam.id}-${tag}`,
+        shortName: `${baseTeam.shortName}${tag}`,
+        attackRating: 82,
+        defenseRating: 82,
+        mapMastery: { ascent: 82, bind: 82, haven: 82, lotus: 82 },
+        roster: baseTeam.roster.map((p, idx) => ({
+          ...p,
+          id: `${p.id}-${tag}-${idx}`,
+          aim: 82,
+          gameSense: 82,
+          clutch: 82,
+          composure: 82,
+          utility: 82,
+          entryPower: 82,
+        })),
+      });
+
+      const results: Record<MapId, { rounds: number; atkWinRate: number; plantRate: number; timeoutRate: number }> =
+        {} as Record<MapId, { rounds: number; atkWinRate: number; plantRate: number; timeoutRate: number }>;
+
+      for (const mapId of ['ascent', 'bind', 'haven', 'lotus'] as MapId[]) {
+        let rounds = 0;
+        let atkWins = 0;
+        let plants = 0;
+        let timeouts = 0;
+
+        for (let m = 0; m < 3; m++) {
+          const tA = makeBalanced(`${mapId}-m${m}A`);
+          const tB = makeBalanced(`${mapId}-m${m}B`);
+          const sim = new MatchSimulator({
+            matchId: `bal-${mapId}-${m}`,
+            teamA: tA,
+            teamB: tB,
+            bestOf: 3,
+            mapOrder: [mapId, mapId, mapId],
+            buyPhaseDurationSec: 0,
+            roundEndDurationSec: 0.1,
+            rng: createSeededRng(1000 + m * 97 + mapId.charCodeAt(0) * 13),
+          });
+
+          let seenRounds = 0;
+          let ticks = 0;
+          let plantedThisRound = false;
+          while (
+            ticks < 200000 &&
+            sim.getSnapshot().bo3.currentMapIndex === 0 &&
+            sim.getSnapshot().phase !== 'MATCH_END'
+          ) {
+            const snap = sim.getSnapshot();
+            if ((snap.phase === 'LIVE_ROUND' || snap.phase === 'POST_PLANT') && snap.round.spikePlanted) {
+              plantedThisRound = true;
+            }
+            if (snap.phase === 'LIVE_ROUND' && (snap.round.roundElapsedSec ?? 0) <= 2.0) {
+              expect(snap.players.every((p) => p.alive)).toBe(true);
+            }
+            if (snap.round.roundHistory.length > seenRounds) {
+              for (let r = seenRounds; r < snap.round.roundHistory.length; r++) {
+                const rec = snap.round.roundHistory[r]!;
+                rounds++;
+                if (rec.winnerSide === rec.attackingSide) atkWins++;
+                if (
+                  plantedThisRound ||
+                  rec.reason === 'SPIKE_DETONATED' ||
+                  rec.reason === 'SPIKE_DEFUSED'
+                ) {
+                  plants++;
+                }
+                if (rec.reason === 'TIME_EXPIRED') timeouts++;
+                plantedThisRound = false;
+              }
+              seenRounds = snap.round.roundHistory.length;
+            }
+            sim.stepFixedTick(FIXED_DT);
+            ticks++;
+          }
+        }
+
+        const atkWinRate = atkWins / Math.max(1, rounds);
+        const plantRate = plants / Math.max(1, rounds);
+        const timeoutRate = timeouts / Math.max(1, rounds);
+        results[mapId] = { rounds, atkWinRate, plantRate, timeoutRate };
+
+        expect(rounds, `${mapId} simulated rounds`).toBeGreaterThanOrEqual(45);
+        expect(atkWinRate, `${mapId} atkWinRate=${(atkWinRate * 100).toFixed(1)}%`).toBeGreaterThanOrEqual(0.35);
+        expect(atkWinRate, `${mapId} atkWinRate=${(atkWinRate * 100).toFixed(1)}%`).toBeLessThanOrEqual(0.65);
+        expect(plantRate, `${mapId} plantRate`).toBeGreaterThanOrEqual(0.3);
+        expect(timeoutRate, `${mapId} timeoutRate`).toBeLessThanOrEqual(0.25);
+      }
+
+      // Offense-leaning Lotus should remain more attack-favored than defense-leaning Ascent
+      expect(results.lotus.atkWinRate).toBeGreaterThan(results.ascent.atkWinRate);
+    },
+    120000,
   );
 });

@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { MAPS, MAPS_BY_ID } from '../data/maps';
 import type { Point2D } from '../types';
@@ -44,9 +46,9 @@ describe('Navigation Geometry Primitives', () => {
   it('distinguishes clear, smoke, and wall in checkLineOfSight and hasLineOfSight', () => {
     const ascent = MAPS_BY_ID.ascent;
 
-    // 1. Clear open corridor in Attacker Spawn / Mid Bottom
-    expect(checkLineOfSight(ascent, { x: 460, y: 890 }, { x: 540, y: 890 })).toBe('clear');
-    expect(hasLineOfSight(ascent, { x: 460, y: 890 }, { x: 540, y: 890 })).toBe(true);
+    // 1. Clear open corridor in Attacker Spawn
+    expect(checkLineOfSight(ascent, { x: 815, y: 565 }, { x: 895, y: 565 })).toBe('clear');
+    expect(hasLineOfSight(ascent, { x: 815, y: 565 }, { x: 895, y: 565 })).toBe(true);
 
     // 2. Blocked by smoke sphere placed on the open corridor
     const activeSmokes = [
@@ -55,40 +57,40 @@ describe('Navigation Geometry Primitives', () => {
         ownerPlayerId: 'p1',
         agentId: 'omen',
         utilityType: 'smoke',
-        position: { x: 500, y: 890 },
+        position: { x: 855, y: 565 },
         radius: 30,
         remainingSec: 12,
         totalSec: 15,
       },
     ];
-    expect(checkLineOfSight(ascent, { x: 440, y: 890 }, { x: 560, y: 890 }, activeSmokes)).toBe(
+    expect(checkLineOfSight(ascent, { x: 805, y: 565 }, { x: 905, y: 565 }, activeSmokes)).toBe(
       'smoke',
     );
-    expect(hasLineOfSight(ascent, { x: 440, y: 890 }, { x: 560, y: 890 }, activeSmokes)).toBe(
+    expect(hasLineOfSight(ascent, { x: 805, y: 565 }, { x: 905, y: 565 }, activeSmokes)).toBe(
       false,
     );
 
     // Expired smoke should no longer block LOS
     expect(
-      checkLineOfSight(ascent, { x: 440, y: 890 }, { x: 560, y: 890 }, [
+      checkLineOfSight(ascent, { x: 805, y: 565 }, { x: 905, y: 565 }, [
         { ...activeSmokes[0]!, remainingSec: 0 },
       ]),
     ).toBe('clear');
 
-    // 3. Blocked by solid wall (Mid Courtyard Box at x:470..530, y:500..560)
-    expect(checkLineOfSight(ascent, { x: 445, y: 530 }, { x: 555, y: 530 })).toBe('wall');
-    expect(hasLineOfSight(ascent, { x: 445, y: 530 }, { x: 555, y: 530 })).toBe(false);
+    // 3. Blocked by solid wall (Mid Courtyard Box at x:517..533, y:488..505)
+    expect(checkLineOfSight(ascent, { x: 500, y: 496 }, { x: 550, y: 496 })).toBe('wall');
+    expect(hasLineOfSight(ascent, { x: 500, y: 496 }, { x: 550, y: 496 })).toBe(false);
 
     // Wall still takes priority over smoke when both obstruct
     expect(
-      checkLineOfSight(ascent, { x: 445, y: 530 }, { x: 555, y: 530 }, [
-        { position: { x: 460, y: 530 }, radius: 15 },
+      checkLineOfSight(ascent, { x: 500, y: 496 }, { x: 550, y: 496 }, [
+        { position: { x: 508, y: 496 }, radius: 15 },
       ]),
     ).toBe('wall');
 
-    // 4. Low/half cover box blocks movement, NOT standing line of sight (Ascent A Dice x:820..860, y:355..395)
-    expect(isPointWalkable(ascent, { x: 840, y: 375 })).toBe(false);
-    expect(checkLineOfSight(ascent, { x: 800, y: 375 }, { x: 880, y: 375 })).toBe('clear');
+    // 4. Low/half cover box blocks movement, NOT standing line of sight (Ascent A Dice x:304..322, y:113..141)
+    expect(isPointWalkable(ascent, { x: 313, y: 127 })).toBe(false);
+    expect(checkLineOfSight(ascent, { x: 290, y: 127 }, { x: 336, y: 127 })).toBe('clear');
   });
 
   it('computes wall-clipped vision cone polygons within map bounds', () => {
@@ -293,5 +295,20 @@ describe('Phase 2 Map Physics & NavGraph Integrity (All 4 Maps)', () => {
     }
 
     expect(issues).toEqual([]);
+  });
+
+  it('has official Riot minimap PNG assets and manifest entries for every map', () => {
+    const publicDir = path.resolve(process.cwd(), 'public');
+    const manifestPath = path.join(publicDir, 'assets', 'maps', 'manifest.json');
+    expect(fs.existsSync(manifestPath)).toBe(true);
+
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8')) as Record<string, string>;
+    for (const map of MAPS) {
+      const relUrl = manifest[map.id];
+      expect(relUrl, `manifest entry missing for ${map.id}`).toBeTruthy();
+      const pngPath = path.join(publicDir, relUrl!.replace(/^\/+/, ''));
+      expect(fs.existsSync(pngPath), `official PNG missing for ${map.id}: ${pngPath}`).toBe(true);
+      expect(fs.statSync(pngPath).size).toBeGreaterThan(10000);
+    }
   });
 });

@@ -249,6 +249,11 @@ export interface MapCalloutLabel {
   zone?: SiteId | 'Mid' | 'Spawn';
 }
 
+export interface MapWalkableGrid {
+  resolution: number;
+  floorBitsBase64: string;
+}
+
 export interface TacticalMapData {
   id: MapId;
   name: string;
@@ -267,6 +272,7 @@ export interface TacticalMapData {
     attack: SpawnZone;
     defense: SpawnZone;
   };
+  walkableGrid?: MapWalkableGrid;
   collisionPolygons: CollisionPolygon[];
   navNodes: NavNode[];
   navEdges: NavEdge[];

@@ -105,11 +105,24 @@ describe('VCT 2026 Core Database Integrity', () => {
     }
     expect(handlesOf('jdg')).toContain('glacier');
     expect(handlesOf('jdg')).not.toContain('stew');
-    expect(handlesOf('tyl')).toContain('slowly');
+    expect(handlesOf('tyl')).toEqual(
+      expect.arrayContaining(['slowly', 'Splash', 'SiuFatBB', 'xihe']),
+    );
     expect(handlesOf('tyl')).not.toContain('Erv');
     expect(handlesOf('wol')).not.toContain('Spring');
     expect(handlesOf('wol')).not.toContain('glacier');
+    expect(handlesOf('wol')).not.toContain('aluba');
+    expect(handlesOf('wol')).not.toContain('SiuFatBB');
+    expect(handlesOf('drg')).toEqual(
+      expect.arrayContaining(['Life', 'AAAAY']),
+    );
     expect(handlesOf('drg')).not.toContain('Nicc');
+    for (const fpxOld of ['Life', 'AAAAY', 'BerLIN', 'autumn', 'yosemite']) {
+      expect(handlesOf('fpx')).not.toContain(fpxOld);
+    }
+    expect(handlesOf('nova')).toEqual(
+      expect.arrayContaining(['GuanG', 'Ezeir', 'Green', 'qiutiaN', 'cb']),
+    );
 
     // Pacific transfers
     expect(handlesOf('prx').sort()).toEqual(

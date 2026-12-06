@@ -251,18 +251,27 @@ function TeamBuyCard({
               const armorAmount = detail?.armorAmount ?? p.armor;
               const armorMeta = formatArmorTier(armorTier, armorAmount);
 
+              const headhunterQ = agent?.abilities.some(
+                (a) => a.slot === 'Q' && a.id === 'chamber-headhunter',
+              );
+              const qBoughtDisplay = detail
+                ? headhunterQ
+                  ? detail.utilityPurchased.Q > 0
+                    ? 1
+                    : 0
+                  : detail.utilityPurchased.Q
+                : 0;
+              const qTotalRaw = detail
+                ? detail.utilityTotalCharges.Q
+                : p.utilityCharges?.Q ?? 0;
+              const qTotalDisplay = headhunterQ ? (qTotalRaw > 0 ? 1 : 0) : qTotalRaw;
+
               const utilBought = detail
-                ? detail.utilityPurchased.C +
-                  detail.utilityPurchased.Q +
-                  detail.utilityPurchased.E
+                ? detail.utilityPurchased.C + qBoughtDisplay + detail.utilityPurchased.E
                 : 0;
               const utilTotal = detail
-                ? detail.utilityTotalCharges.C +
-                  detail.utilityTotalCharges.Q +
-                  detail.utilityTotalCharges.E
-                : (p.utilityCharges?.C ?? 0) +
-                  (p.utilityCharges?.Q ?? 0) +
-                  (p.utilityCharges?.E ?? 0);
+                ? detail.utilityTotalCharges.C + qTotalDisplay + detail.utilityTotalCharges.E
+                : (p.utilityCharges?.C ?? 0) + qTotalDisplay + (p.utilityCharges?.E ?? 0);
 
               const spent = detail?.creditsSpent ?? 0;
               const remaining = detail?.creditsRemaining ?? p.credits;
@@ -329,7 +338,7 @@ function TeamBuyCard({
                     className="px-1.5 py-1.5 text-center font-mono"
                     title={
                       detail
-                        ? `本回合购入 C:${detail.utilityPurchased.C} Q:${detail.utilityPurchased.Q} E:${detail.utilityPurchased.E} (总充能 ${utilTotal})`
+                        ? `本回合购入 C:${detail.utilityPurchased.C} Q:${detail.utilityPurchased.Q}${headhunterQ ? '发' : ''} E:${detail.utilityPurchased.E} (总充能 C:${detail.utilityTotalCharges.C} Q:${detail.utilityTotalCharges.Q}${headhunterQ ? '发' : ''} E:${detail.utilityTotalCharges.E})`
                         : undefined
                     }
                   >

@@ -1,1 +1,6 @@
-{}
+{
+  "ascent": "/assets/maps/ascent.png",
+  "bind": "/assets/maps/bind.png",
+  "lotus": "/assets/maps/lotus.png",
+  "haven": "/assets/maps/haven.png"
+}
