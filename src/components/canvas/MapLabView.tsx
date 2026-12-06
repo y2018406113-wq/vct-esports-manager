@@ -233,6 +233,7 @@ export function MapLabView() {
 
   const [demoRunning, setDemoRunning] = useState(true);
   const [demoSpeed, setDemoSpeed] = useState<1 | 2>(1);
+  const [mapRenderMode, setMapRenderMode] = useState<'hd' | 'blueprint'>('hd');
   const [povPlayerId, setPovPlayerId] = useState<string | null>('xlg-zmjjkk');
 
   const [showTelestrator, setShowTelestrator] = useState(true);
@@ -628,6 +629,7 @@ export function MapLabView() {
                   <button
                     key={m.id}
                     type="button"
+                    data-testid={`map-tab-${m.id}`}
                     onClick={() => handleSelectMap(m.id)}
                     className={`rounded-lg border px-3.5 py-1.5 text-xs font-bold transition ${
                       active
@@ -651,6 +653,21 @@ export function MapLabView() {
             </div>
 
             <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                data-testid="map-render-mode-toggle"
+                onClick={() =>
+                  setMapRenderMode((m) => (m === 'hd' ? 'blueprint' : 'hd'))
+                }
+                className={`rounded-lg border px-2.5 py-1.5 font-mono text-xs font-bold transition ${
+                  mapRenderMode === 'hd'
+                    ? 'border-[#00E5CC]/50 bg-[#00E5CC]/15 text-[#00E5CC] hover:bg-[#00E5CC]/25'
+                    : 'border-sky-400/50 bg-sky-400/15 text-sky-300 hover:bg-sky-400/25'
+                }`}
+                title="切换官方高清图 / 蓝图兜底模式"
+              >
+                {mapRenderMode === 'hd' ? 'HD MAP' : 'BLUEPRINT'}
+              </button>
               <button
                 type="button"
                 onClick={() => setDemoRunning((r) => !r)}
@@ -697,6 +714,7 @@ export function MapLabView() {
             spikePlanted={spikePlanted}
             spikePosition={siteA.plantPoint}
             isBuyPhase={showBuyBarriers}
+            renderMode={mapRenderMode}
             showTelestrator={showTelestrator}
             telestratorRoutes={telestratorRoutes}
             showNavGraph={showNavGraph}

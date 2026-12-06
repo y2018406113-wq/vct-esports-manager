@@ -2,7 +2,7 @@ import type { TeamTacticCommand } from '../types/match';
 import type { BuyTier, Player, Team } from '../types/vct';
 
 export const IGL_BASELINE_STAT = 80;
-export const IGL_STEP_FACTOR = 0.004; // ±2% per 5 points around baseline 80
+export const IGL_STEP_FACTOR = 0.0025; // Attenuated (~±1.25% per 5 pts around baseline 80) -> ~8-10pp diff (95 vs 78)
 
 export interface TeamIglStats {
   iglPlayer: Player | null;
@@ -58,8 +58,8 @@ export function getIglModifiersSummary(stats: Pick<TeamIglStats, 'reading' | 'ca
     pistolSynergy: clamp(callingDiff * IGL_STEP_FACTOR, -0.05, 0.05),
     comebackResilience: clamp(callingDiff * IGL_STEP_FACTOR, 0, 0.04),
     midGameAdaptation: clamp(readingDiff * IGL_STEP_FACTOR, -0.08, 0.08),
-    timeoutAmplifier: clamp(1 + callingDiff * 0.015, 0.8, 1.25),
-    tacticExecutionFactor: clamp(1 + callingDiff * 0.012, 0.85, 1.22),
+    timeoutAmplifier: clamp(1 + callingDiff * 0.008, 0.9, 1.13),
+    tacticExecutionFactor: clamp(1 + callingDiff * 0.0065, 0.92, 1.12),
   };
 }
 
@@ -73,9 +73,9 @@ export function getTacticExecutionMultiplier(
   tactic: TeamTacticCommand,
 ): number {
   if (tactic === 'DEFAULT') {
-    return clamp(1 + (calling - IGL_BASELINE_STAT) * 0.008, 0.9, 1.15);
+    return clamp(1 + (calling - IGL_BASELINE_STAT) * 0.0045, 0.95, 1.08);
   }
-  return clamp(1 + (calling - IGL_BASELINE_STAT) * 0.012, 0.85, 1.22);
+  return clamp(1 + (calling - IGL_BASELINE_STAT) * 0.0065, 0.92, 1.12);
 }
 
 export interface IglTeamCombatContext {

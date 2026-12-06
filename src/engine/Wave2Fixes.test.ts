@@ -378,10 +378,10 @@ describe('Wave 2 Fixes: Bug #1–#7 Exhaustive Verification', () => {
   it('Bug #7: checkLineOfSight smoke occlusion is strictly bidirectional symmetric across circle smokes and wall smokes', () => {
     const map = MAPS_BY_ID.abyss;
     // Pick guaranteed clear-floor attacker spawn coordinates on Abyss
-    const pInsideCircle = { x: 500, y: 880 };
-    const pOutsideCircle = { x: 500, y: 800 };
-    const wallA = { x: 460, y: 830 };
-    const wallB = { x: 540, y: 830 };
+    const pInsideCircle = { x: map.attackerSpawn.x, y: map.attackerSpawn.y };
+    const pOutsideCircle = { x: map.attackerSpawn.x - 50, y: map.attackerSpawn.y };
+    const wallA = { x: map.attackerSpawn.x - 25, y: map.attackerSpawn.y - 35 };
+    const wallB = { x: map.attackerSpawn.x - 25, y: map.attackerSpawn.y + 35 };
     expect(checkLineOfSight(map, pInsideCircle, pOutsideCircle, [])).toBe('clear');
 
     const circleOnly: ActiveUtilityInstance[] = [
@@ -390,7 +390,7 @@ describe('Wave 2 Fixes: Bug #1–#7 Exhaustive Verification', () => {
         ownerPlayerId: 'p1',
         agentId: 'omen',
         utilityType: 'smoke',
-        position: { x: 500, y: 880 },
+        position: { ...pInsideCircle },
         radius: 36,
         remainingSec: 12,
         totalSec: 15,

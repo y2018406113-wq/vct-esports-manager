@@ -304,16 +304,13 @@ describe('Phase 2 Map Physics & NavGraph Integrity (All 4 Maps)', () => {
 
     expect(MAPS).toHaveLength(7);
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8')) as Record<string, string>;
-    for (const id of ['ascent', 'bind', 'haven', 'lotus'] as const) {
-      const relUrl = manifest[id];
-      expect(relUrl, `manifest entry missing for ${id}`).toBeTruthy();
+    for (const map of ALL_MAPS) {
+      const relUrl = manifest[map.id];
+      expect(relUrl, `manifest entry missing for ${map.id}`).toBeTruthy();
+      expect(map.assetPath).toBe(relUrl);
       const pngPath = path.join(publicDir, relUrl!.replace(/^\/+/, ''));
-      expect(fs.existsSync(pngPath), `official PNG missing for ${id}: ${pngPath}`).toBe(true);
+      expect(fs.existsSync(pngPath), `official PNG missing for ${map.id}: ${pngPath}`).toBe(true);
       expect(fs.statSync(pngPath).size).toBeGreaterThan(10000);
-    }
-    for (const id of ['abyss', 'corrode', 'summit', 'sunset'] as const) {
-      expect(MAPS_BY_ID[id].assetPath).toBe('');
-      expect(MAPS_BY_ID[id].activeInPool).toBe(true);
     }
     expect(MAPS_BY_ID.ascent.activeInPool).toBe(false);
   });

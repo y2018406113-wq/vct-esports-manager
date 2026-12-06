@@ -35,9 +35,9 @@ export const SMOKE_COMBAT_CALIBRATION = {
   /** Rule 2 (Recon/trap reveal) hit multiplier through smoke */
   revealedSmokeHitScale: 0.13,
   /** Rule 2 (Teammate spot / refrag info) hit multiplier through smoke */
-  infoSmokeHitScale: 0.036,
+  infoSmokeHitScale: 0.031,
   /** Rule 3 (Return fire at tracer/sound) hit multiplier through smoke */
-  returnFireSmokeHitScale: 0.032,
+  returnFireSmokeHitScale: 0.031,
   /** Headshot tendency multiplier for informed through-smoke spray */
   infoSmokeHeadshotScale: 0.35,
 } as const;
@@ -48,11 +48,11 @@ export const ECONOMY_TIER_CALIBRATION = {
   /** Global SMG slight dampening so R2 Force-vs-Eco converts ~78-82% */
   smgHitScale: 0.945,
   /** Eco vs Full underdog focus multiplier (targets 8%-15% pure Eco upset) */
-  ecoVsFullHitScale: 1.12,
+  ecoVsFullHitScale: 1.095,
   /** Full vs Eco calm precision guard */
-  fullVsEcoHitScale: 0.98,
+  fullVsEcoHitScale: 1.0,
   /** Force vs Eco (including R2 conversion) scaling */
-  forceVsEcoHitScale: 0.935,
+  forceVsEcoHitScale: 0.955,
 } as const;
 
 export const DUEL_AND_SNOWBALL_CALIBRATION = {
@@ -63,8 +63,8 @@ export const DUEL_AND_SNOWBALL_CALIBRATION = {
   /** Outnumbered reaction acceleration (multiplier < 1 = faster react) */
   outnumberedReactScale: 0.87,
   /** Mild underdog trailing rounds boost (reduces blowouts while keeping OT in 8-15%) */
-  trailingRoundFocusScale: 0.002,
-  maxTrailingFocusBonus: 0.015,
+  trailingRoundFocusScale: 0.0028,
+  maxTrailingFocusBonus: 0.02,
 } as const;
 
 export const POST_PLANT_CALIBRATION = {
@@ -73,16 +73,16 @@ export const POST_PLANT_CALIBRATION = {
   /** Movement speed multiplier for defenders executing post-plant retake */
   retakeMoveSpeedMult: 1.22,
   /** Defender retake composure hit multiplier when spike is planted */
-  retakeDefenderHitScale: 1.21,
+  retakeDefenderHitScale: 1.145,
   /** Attacker post-plant crossfire hit multiplier */
-  postPlantAttackerHitScale: 0.89,
+  postPlantAttackerHitScale: 0.935,
 } as const;
 
 export const MAP_TACTICAL_CALIBRATION: Record<MapId, MapTacticalCalibration> = {
   abyss: {
-    attackerHitScale: 1.04,
-    defenderHitScale: 0.96,
-    defaultDurationBiasSec: -0.7,
+    attackerHitScale: 1.09,
+    defenderHitScale: 0.91,
+    defaultDurationBiasSec: -1.2,
     preferBackHoldAnchor: false,
   },
   bind: {
@@ -116,9 +116,9 @@ export const MAP_TACTICAL_CALIBRATION: Record<MapId, MapTacticalCalibration> = {
     preferBackHoldAnchor: false,
   },
   sunset: {
-    attackerHitScale: 1.065,
-    defenderHitScale: 0.935,
-    defaultDurationBiasSec: -1.8,
+    attackerHitScale: 1.015,
+    defenderHitScale: 0.985,
+    defaultDurationBiasSec: -0.7,
     preferBackHoldAnchor: false,
   },
   // Retired map keeps neutral default

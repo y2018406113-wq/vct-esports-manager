@@ -92,6 +92,7 @@ export interface TacticalMapProps {
   paused?: boolean;
   pingModeEnabled?: boolean;
   pingTargetLabel?: string;
+  renderMode?: 'auto' | 'blueprint' | 'hd';
   onMapClick?: (point: Point2D) => void;
   onPlayerClick?: (playerId: string) => void;
   className?: string;
@@ -731,6 +732,7 @@ export function TacticalMap({
   paused = false,
   pingModeEnabled = false,
   pingTargetLabel,
+  renderMode = 'auto',
   onMapClick,
   onPlayerClick,
   className = '',
@@ -773,6 +775,7 @@ export function TacticalMap({
     simSpeed,
     paused,
     pingModeEnabled,
+    renderMode,
     onMapClick,
     onPlayerClick,
   });
@@ -810,6 +813,7 @@ export function TacticalMap({
     simSpeed,
     paused,
     pingModeEnabled,
+    renderMode,
     onMapClick,
     onPlayerClick,
   };
@@ -825,7 +829,7 @@ export function TacticalMap({
   useEffect(() => {
     cameraDirectorRef.current?.reset();
     blueprintRebuildRef.current?.(map);
-  }, [map]);
+  }, [map, renderMode]);
 
   useEffect(() => {
     calloutVisibilityRef.current?.(showCallouts);
@@ -899,6 +903,7 @@ export function TacticalMap({
     const loadMapBaseAndBlueprint = async (targetMap: TacticalMapData) => {
       const reqId = ++mapAssetRequestId;
       let hasImage = false;
+      const requestedMode = latestPropsRef.current.renderMode;
 
       baseImageLayer.removeChildren().forEach((c) => c.destroy());
       if (loadedBaseTexture) {
@@ -906,36 +911,41 @@ export function TacticalMap({
         loadedBaseTexture = null;
       }
 
-      try {
-        const manifest = await getAvailableMapAssets();
-        const customUrl = manifest[targetMap.id];
-        if (customUrl) {
-          const res = await fetch(customUrl);
-          const contentType = res.headers.get('content-type') ?? '';
-          if (res.ok && contentType.startsWith('image/')) {
-            const blob = await res.blob();
-            const bitmap = await createImageBitmap(blob);
-            if (cancelled || reqId !== mapAssetRequestId) {
-              bitmap.close();
-              return;
+      if (requestedMode !== 'blueprint') {
+        try {
+          const manifest = await getAvailableMapAssets();
+          const customUrl = manifest[targetMap.id];
+          if (customUrl) {
+            const res = await fetch(customUrl);
+            const contentType = res.headers.get('content-type') ?? '';
+            if (res.ok && contentType.startsWith('image/')) {
+              const blob = await res.blob();
+              const bitmap = await createImageBitmap(blob);
+              if (cancelled || reqId !== mapAssetRequestId) {
+                bitmap.close();
+                return;
+              }
+              loadedBaseTexture = Texture.from(bitmap);
+              const sprite = new Sprite(loadedBaseTexture);
+              sprite.width = 1000;
+              sprite.height = 1000;
+              sprite.alpha = 0.96;
+              baseImageLayer.addChild(sprite);
+              hasImage = true;
             }
-            loadedBaseTexture = Texture.from(bitmap);
-            const sprite = new Sprite(loadedBaseTexture);
-            sprite.width = 1000;
-            sprite.height = 1000;
-            sprite.alpha = 0.96;
-            baseImageLayer.addChild(sprite);
-            hasImage = true;
           }
+        } catch {
+          hasImage = false;
         }
-      } catch {
-        hasImage = false;
       }
 
       if (cancelled || reqId !== mapAssetRequestId) return;
       setAssetStatus(hasImage ? 'image' : 'blueprint');
       drawStaticBlueprint(blueprintLayer, calloutsLayer, targetMap, hasImage);
       calloutsLayer.visible = latestPropsRef.current.showCallouts;
+      if (initialized) {
+        app.render();
+      }
     };
 
     const rebuildDebugOverlay = () => {
@@ -949,28 +959,55 @@ export function TacticalMap({
         state.debugPath,
         state.debugLosRay,
       );
+      if (initialized) {
+        app.render();
+      }
     };
 
-    blueprintRebuildRef.current = (m) => {
-      void loadMapBaseAndBlueprint(m);
+    const handleContextLost = (event: Event) => {
+      event.preventDefault();
     };
-    debugOverlayRebuildRef.current = rebuildDebugOverlay;
-    calloutVisibilityRef.current = (visible: boolean) => {
-      calloutsLayer.visible = visible;
+    const handleContextRestored = () => {
+      if (cancelled || !initialized) return;
+      void loadMapBaseAndBlueprint(latestPropsRef.current.map).then(() => {
+        if (!cancelled) {
+          rebuildDebugOverlay();
+          app.render();
+        }
+      });
     };
 
     const initApp = async () => {
       const initialW = Math.max(320, host.clientWidth || 640);
       const initialH = Math.max(320, host.clientHeight || 640);
 
-      await app.init({
+      // Preserve drawing buffer + explicit dark background ensure WebGL canvas pixels
+      // are never cleared to transparent/black after compositing; prefer WebGL -> Canvas2D
+      // to avoid experimental headless WebGPU swapchain issues.
+      const commonInitOptions = {
         width: initialW,
         height: initialH,
-        backgroundAlpha: 0,
+        backgroundColor: 0x080c12,
+        backgroundAlpha: 1,
         antialias: true,
+        preserveDrawingBuffer: true,
+        webgl: { preserveDrawingBuffer: true },
         resolution: typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
         autoDensity: true,
-      });
+      };
+
+      try {
+        await app.init({
+          ...commonInitOptions,
+          preference: ['webgl', 'canvas'],
+        });
+      } catch {
+        if (cancelled) return;
+        await app.init({
+          ...commonInitOptions,
+          preference: 'canvas',
+        });
+      }
 
       if (cancelled) {
         app.destroy({ removeView: true }, { children: true, texture: true });
@@ -981,6 +1018,8 @@ export function TacticalMap({
       app.canvas.style.width = '100%';
       app.canvas.style.height = '100%';
       app.canvas.style.display = 'block';
+      app.canvas.addEventListener('webglcontextlost', handleContextLost, false);
+      app.canvas.addEventListener('webglcontextrestored', handleContextRestored, false);
       host.innerHTML = '';
       host.appendChild(app.canvas);
 
@@ -1000,19 +1039,30 @@ export function TacticalMap({
       );
       app.stage.addChild(worldContainer);
 
+      blueprintRebuildRef.current = (m) => {
+        void loadMapBaseAndBlueprint(m);
+      };
+      debugOverlayRebuildRef.current = rebuildDebugOverlay;
+      calloutVisibilityRef.current = (visible: boolean) => {
+        calloutsLayer.visible = visible;
+        if (initialized) app.render();
+      };
+
       fitWorldToScreen(initialW, initialH);
       await loadMapBaseAndBlueprint(latestPropsRef.current.map);
       if (cancelled) return;
       rebuildDebugOverlay();
+      app.render();
 
       resizeObserver = new ResizeObserver((entries) => {
         if (cancelled) return;
         const entry = entries[0];
-        if (!entry) return;
+        if (!entry || entry.contentRect.width <= 0 || entry.contentRect.height <= 0) return;
         const w = Math.max(240, Math.floor(entry.contentRect.width));
         const h = Math.max(240, Math.floor(entry.contentRect.height));
         app.renderer.resize(w, h);
         fitWorldToScreen(w, h);
+        app.render();
       });
       resizeObserver.observe(host);
 
@@ -1534,6 +1584,13 @@ export function TacticalMap({
         const defColor = hexToPixi(state.teamBColor, 0x00e5cc);
 
         for (const p of state.players) {
+          if (
+            !Number.isFinite(p.position.x) ||
+            !Number.isFinite(p.position.y) ||
+            !Number.isFinite(p.facingRad)
+          ) {
+            continue;
+          }
           activePlayerIds.add(p.playerId);
           let node = playerNodes.get(p.playerId);
           if (!node) {
@@ -1827,12 +1884,15 @@ export function TacticalMap({
       cameraDirectorRef.current = null;
       blueprintRebuildRef.current = null;
       debugOverlayRebuildRef.current = null;
+      calloutVisibilityRef.current = null;
       if (loadedBaseTexture) {
         loadedBaseTexture.destroy(true);
         loadedBaseTexture = null;
       }
       if (initialized) {
-        app.destroy({ removeView: true }, { children: true, texture: true, textureSource: true });
+        app.canvas.removeEventListener('webglcontextlost', handleContextLost);
+        app.canvas.removeEventListener('webglcontextrestored', handleContextRestored);
+        app.destroy({ removeView: true }, { children: true, texture: true });
       }
     };
   }, []);
@@ -1886,7 +1946,10 @@ export function TacticalMap({
           {map.name}
         </span>
         <span className="text-slate-400">{map.nameZh}</span>
-        <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[9px] text-slate-300 uppercase">
+        <span
+          data-testid="map-asset-status"
+          className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[9px] text-slate-300 uppercase"
+        >
           {assetStatus === 'image' ? 'HD MAP' : 'BLUEPRINT'}
         </span>
         {cameraDirectorEnabled !== undefined && (
@@ -1926,6 +1989,8 @@ export function TacticalMap({
         onClick={handleContainerClick}
         className="h-full w-full cursor-crosshair"
         data-testid="tactical-map-canvas"
+        data-map-id={map.id}
+        data-asset-status={assetStatus}
       />
     </div>
   );

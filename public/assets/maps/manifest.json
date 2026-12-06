@@ -1,6 +1,10 @@
 {
+  "abyss": "/assets/maps/abyss.png",
   "ascent": "/assets/maps/ascent.png",
   "bind": "/assets/maps/bind.png",
+  "corrode": "/assets/maps/corrode.png",
+  "haven": "/assets/maps/haven.png",
   "lotus": "/assets/maps/lotus.png",
-  "haven": "/assets/maps/haven.png"
+  "summit": "/assets/maps/summit.png",
+  "sunset": "/assets/maps/sunset.png"
 }
