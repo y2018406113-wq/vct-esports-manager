@@ -25,6 +25,10 @@ import {
   getTraitMoveSpeedMultiplier,
   hasTrait,
 } from './TraitModifiers';
+import {
+  POST_PLANT_CALIBRATION,
+  getMapTacticalCalibration,
+} from './SimulationCalibration';
 import type { UtilitySystem } from './UtilitySystem';
 
 export const BASE_MOVE_SPEED = 62; // map units / sec (~5.4m/s)
@@ -202,7 +206,8 @@ function findDefenderHoldSpot(
   );
 
   const choke = findSiteApproachNode(map, targetSite, true);
-  if (slotIndex % 2 === 0 && retakeForSite.length > 0) {
+  const preferDeepBackAnchor = getMapTacticalCalibration(map.id).preferBackHoldAnchor;
+  if (slotIndex % 2 === 0 && retakeForSite.length > 0 && !preferDeepBackAnchor) {
     const ret = retakeForSite[Math.floor(slotIndex / 2) % retakeForSite.length]!;
     const preferOnSiteCover =
       map.sites.length >= 3 &&
@@ -249,6 +254,11 @@ export class TacticalAI {
     attackingStyleRating?: number;
     defendingStyleRating?: number;
     rng?: () => number;
+    overrideTargets?: {
+      targetSite: SiteId;
+      secondarySite: SiteId;
+      defaultDurationSec: number;
+    };
   }): RoundPlan {
     const {
       map,
@@ -260,6 +270,7 @@ export class TacticalAI {
       attackingStyleRating = 82,
       defendingStyleRating = 82,
       rng = Math.random,
+      overrideTargets,
     } = params;
     this.movements.clear();
     this.spikePlantProgress = 0;
@@ -274,8 +285,9 @@ export class TacticalAI {
 
     const sites = map.sites;
     const siteIdx = Math.floor(rng() * sites.length) % sites.length;
-    const targetSite = sites[siteIdx] ?? 'A';
-    const secondarySite = sites[(siteIdx + 1) % sites.length] ?? 'B';
+    const targetSite = overrideTargets?.targetSite ?? sites[siteIdx] ?? 'A';
+    const secondarySite =
+      overrideTargets?.secondarySite ?? sites[(siteIdx + 1) % sites.length] ?? 'B';
 
     const attackers = players.filter((p) => p.teamSide === attackingSide);
     const defenders = players.filter((p) => p.teamSide !== attackingSide);
@@ -349,10 +361,16 @@ export class TacticalAI {
       defenderAssignedSites.set(d.playerId, siteAssignments[idx % siteAssignments.length]!);
     });
 
-    const defaultDurationSec = Math.max(
-      5.5,
-      7.2 + rng() * 3.5 - ((attackingMastery - 80) * 0.04 + (map.attackWinBias - 0.5) * 6),
-    );
+    const mapCal = getMapTacticalCalibration(map.id);
+    const defaultDurationSec =
+      overrideTargets?.defaultDurationSec ??
+      Math.max(
+        4.5,
+        7.2 +
+          mapCal.defaultDurationBiasSec +
+          rng() * 3.5 -
+          ((attackingMastery - 80) * 0.04 + (map.attackWinBias - 0.5) * 6),
+      );
 
     this.plan = {
       targetSite,
@@ -601,6 +619,17 @@ export class TacticalAI {
       position: { ...pos },
       lastSeenRoundSec: roundSec,
     });
+  }
+
+  public isEnemyKnownRecently(
+    observingSide: TeamSide,
+    enemyId: string,
+    roundSec: number,
+    maxAgeSec = 1.9,
+  ): boolean {
+    const info = this.plan.knownEnemiesByTeam[observingSide].get(enemyId);
+    if (!info) return false;
+    return roundSec - info.lastSeenRoundSec <= maxAgeSec;
   }
 
   public getSnapshotState(
@@ -1165,7 +1194,9 @@ export class TacticalAI {
     const entryDelay = Math.max(0.45, 1.0 - syncBonus - atkEdge * 0.45);
     const tradeDelay = Math.max(0.95, 1.6 - syncBonus - atkEdge * 0.65);
     const atkExecSpeedBoost = utilitySyncBuffTeam === attackingSide ? 1.1 : 1.0;
-    const defRetakeSpeedBoost = retakeDisciplineBuffTeam === defendingSide ? 1.12 : 1.0;
+    const defRetakeSpeedBoost =
+      (retakeDisciplineBuffTeam === defendingSide ? 1.12 : 1.0) *
+      (spikePlanted ? POST_PLANT_CALIBRATION.retakeMoveSpeedMult / 1.12 : 1.0);
 
     if (!spikePlanted && this.plan.executeStartSec !== null) {
       const execElapsed = roundTimeSec - this.plan.executeStartSec;
@@ -1672,7 +1703,7 @@ export class TacticalAI {
               const dist = distance(d.position, atk.position);
               if (dist < 45) return true;
               return (
-                dist < 175 &&
+                dist < 112 &&
                 checkLineOfSight(map, atk.position, d.position, utilities.activeUtilities) ===
                   'clear'
               );
@@ -2065,7 +2096,10 @@ export class TacticalAI {
           return r?.arrivedAtStagingSec !== null;
         }).length;
 
-        const retakeSyncBase = Math.max(0.55, 0.85 - defEdge * 0.7);
+        const retakeSyncBase = Math.max(
+          0.4,
+          POST_PLANT_CALIBRATION.retakeSyncWaitBaseSec - defEdge * 0.65,
+        );
         const retakeSyncWaitSec =
           retakeDisciplineBuffTeam === defendingSide ? retakeSyncBase * 0.65 : retakeSyncBase;
         const readyToPushSite =

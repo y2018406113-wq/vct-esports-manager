@@ -1,4 +1,5 @@
 import { AGENTS, AGENTS_BY_ID, MAPS_BY_ID, MAP_IDS, WEAPONS_BY_ID } from '../data';
+import { getKillFeedDisplayLabelZh } from '../utils/killFeedLabels';
 import type {
   ActiveTimeoutBuffState,
   ActiveUtilityInstance,
@@ -20,6 +21,7 @@ import type {
   Point2D,
   RoundHistoryEntry,
   RoundMedalBadge,
+  SerializedLiveMatchState,
   SideSwapBannerState,
   SimSpeed,
   SiteId,
@@ -83,6 +85,7 @@ export interface MatchSimulatorOptions {
   isHighStakesMatch?: boolean;
   initialScore?: { teamARounds: number; teamBRounds: number; roundNumber: number };
   rng?: () => number;
+  restoreState?: SerializedLiveMatchState;
 }
 
 export type SimAudioCue =
@@ -276,6 +279,7 @@ export class MatchSimulator {
   public readonly matchId: string;
   public readonly teamA: Team;
   public readonly teamB: Team;
+  private internalPrngState = 0x13579bdf;
   private readonly rng: () => number;
   private readonly buyPhaseDurationSec: number;
   private readonly roundEndDurationSec: number;
@@ -322,6 +326,8 @@ export class MatchSimulator {
   private coachBuyOrderB: CoachBuyOrder = 'AUTO';
   private nextRoundBuyOrderA: CoachBuyOrder = 'AUTO';
   private nextRoundBuyOrderB: CoachBuyOrder = 'AUTO';
+  private pistolSeedA = 1;
+  private pistolSeedB = 2;
   private teamTacticA: TeamTacticCommand = 'DEFAULT';
   private teamTacticB: TeamTacticCommand = 'DEFAULT';
 
@@ -363,12 +369,36 @@ export class MatchSimulator {
   private streakyStates: Record<string, StreakyRollState> = {};
   private teamAIglStats!: TeamIglStats;
   private teamBIglStats!: TeamIglStats;
+  private roundStartCheckpoint: SerializedLiveMatchState | null = null;
+  private isCareerMatchFlag = false;
 
   constructor(options: MatchSimulatorOptions) {
     this.matchId = options.matchId;
     this.teamA = options.teamA;
     this.teamB = options.teamB;
-    this.rng = options.rng ?? Math.random;
+    if (options.rng) {
+      this.rng = options.rng;
+    } else {
+      let hash = 2166136261;
+      const seedKey = options.restoreState
+        ? `${options.matchId}`
+        : `${options.matchId}:${Date.now()}:${Math.floor(Math.random() * 0xffffffff)}`;
+      for (let i = 0; i < seedKey.length; i++) {
+        hash ^= seedKey.charCodeAt(i);
+        hash = Math.imul(hash, 16777619);
+      }
+      this.internalPrngState =
+        (options.restoreState?.prngState ?? hash) >>> 0 || 0x13579bdf;
+      this.rng = () => {
+        this.internalPrngState = (this.internalPrngState + 0x6d2b79f5) >>> 0;
+        let t = Math.imul(
+          this.internalPrngState ^ (this.internalPrngState >>> 15),
+          1 | this.internalPrngState,
+        );
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
     this.buyPhaseDurationSec = options.buyPhaseDurationSec ?? BUY_PHASE_DURATION_SEC;
     this.roundEndDurationSec = options.roundEndDurationSec ?? 3.0;
     this.mapDrafts = options.mapDrafts;
@@ -379,6 +409,19 @@ export class MatchSimulator {
 
     for (const p of [...options.teamA.roster, ...options.teamB.roster]) {
       this.rosterById[p.id] = p;
+    }
+
+    if (options.restoreState) {
+      this.bo3 = {
+        ...options.restoreState.bo3,
+        mapOrder: [...options.restoreState.bo3.mapOrder],
+        mapScores: options.restoreState.bo3.mapScores.map((s) => ({ ...s })),
+      };
+      const curMapId =
+        this.bo3.mapOrder[this.bo3.currentMapIndex] ?? 'abyss';
+      this.currentMap = MAPS_BY_ID[curMapId] ?? MAPS_BY_ID.abyss;
+      this.applyRestoredState(options.restoreState);
+      return;
     }
 
     const draftMaps =
@@ -411,6 +454,22 @@ export class MatchSimulator {
     this.teamBRounds = options.initialScore?.teamBRounds ?? 0;
     this.initMapPlayers();
     this.setupRound(options.initialScore?.roundNumber ?? 1);
+  }
+
+  public static restore(saved: SerializedLiveMatchState): MatchSimulator {
+    return new MatchSimulator({
+      matchId: saved.matchId,
+      teamA: saved.teamA,
+      teamB: saved.teamB,
+      bestOf: saved.bestOf,
+      mapOrder: saved.bo3.mapOrder,
+      mapDrafts: saved.mapDrafts,
+      controlledSide: saved.controlledSide,
+      buyPhaseDurationSec: saved.buyPhaseDurationSec,
+      roundEndDurationSec: saved.roundEndDurationSec,
+      isHighStakesMatch: saved.isHighStakesMatch,
+      restoreState: saved,
+    });
   }
 
   private nextId(prefix: string): string {
@@ -577,6 +636,22 @@ export class MatchSimulator {
     this.coachBuyOrderB = this.nextRoundBuyOrderB;
     this.nextRoundBuyOrderA = 'AUTO';
     this.nextRoundBuyOrderB = 'AUTO';
+    const hashStr = (str: string): number => {
+      let h = 2166136261;
+      for (let i = 0; i < str.length; i++) {
+        h ^= str.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      return h >>> 0;
+    };
+    this.pistolSeedA =
+      (this.internalPrngState ^
+        hashStr(`${this.matchId}:${this.currentMap.id}:A:${roundNumber}`)) >>>
+      0;
+    this.pistolSeedB =
+      (this.internalPrngState ^
+        hashStr(`${this.matchId}:${this.currentMap.id}:B:${roundNumber}`)) >>>
+      0;
 
     // Halftime & OT resets (loss streak & VCT timeout quota)
     if (roundNumber === 1 || roundNumber === 13 || roundNumber >= 25) {
@@ -611,6 +686,16 @@ export class MatchSimulator {
       utilityCharges: p.utilityCharges ? { ...p.utilityCharges } : undefined,
     }));
 
+    const makeRoundBuyRng = (seed: number) => {
+      let s = (seed ^ (roundNumber * 2654435761)) >>> 0;
+      return () => {
+        s = (s + 0x6d2b79f5) >>> 0;
+        let t = Math.imul(s ^ (s >>> 15), 1 | s);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    };
+
     const buyA = executeTeamBuyPhase({
       players: teamAPlayers,
       rosterById: this.rosterById,
@@ -622,6 +707,7 @@ export class MatchSimulator {
       wonPreviousRound: this.lastRoundWinner === 'A',
       antiEcoBoost: this.timeoutBuffStateA?.buff === 'ANTI_ECO_PROTOCOL',
       overrideOrder: this.coachBuyOrderA,
+      rng: makeRoundBuyRng(this.pistolSeedA),
     });
     const buyB = executeTeamBuyPhase({
       players: teamBPlayers,
@@ -634,6 +720,7 @@ export class MatchSimulator {
       wonPreviousRound: this.lastRoundWinner === 'B',
       antiEcoBoost: this.timeoutBuffStateB?.buff === 'ANTI_ECO_PROTOCOL',
       overrideOrder: this.coachBuyOrderB,
+      rng: makeRoundBuyRng(this.pistolSeedB),
     });
 
     this.teamAEconomy = buyA.economy;
@@ -836,6 +923,7 @@ export class MatchSimulator {
       this.buyPhaseTotalSec = 0;
       this.phaseTimerSec = 0;
     }
+    this.captureRoundStartCheckpoint();
   }
 
   public setSimSpeed(speed: SimSpeed): void {
@@ -893,6 +981,7 @@ export class MatchSimulator {
       if (side === 'A') this.coachBuyOrderA = order;
       else this.coachBuyOrderB = order;
 
+      const seedForSide = side === 'A' ? this.pistolSeedA : this.pistolSeedB;
       const rebuy = executeTeamBuyPhase({
         players: baseline.map((p) => ({
           ...p,
@@ -910,6 +999,15 @@ export class MatchSimulator {
           (side === 'A' ? this.timeoutBuffStateA : this.timeoutBuffStateB)?.buff ===
           'ANTI_ECO_PROTOCOL',
         overrideOrder: order,
+        rng: (() => {
+          let s = (seedForSide ^ (this.roundNumber * 2654435761)) >>> 0;
+          return () => {
+            s = (s + 0x6d2b79f5) >>> 0;
+            let t = Math.imul(s ^ (s >>> 15), 1 | s);
+            t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+          };
+        })(),
       });
 
       if (side === 'A') this.teamAEconomy = rebuy.economy;
@@ -935,6 +1033,7 @@ export class MatchSimulator {
         'TACTIC',
         'highlight',
       );
+      this.captureRoundStartCheckpoint();
       return true;
     }
 
@@ -982,6 +1081,9 @@ export class MatchSimulator {
       'TACTIC',
       'highlight',
     );
+    if (this.phase === 'BUY_PHASE') {
+      this.captureRoundStartCheckpoint();
+    }
   }
 
   public applyPlaybook(side: TeamSide, playbook: TacticalPlaybook): void {
@@ -1023,6 +1125,9 @@ export class MatchSimulator {
       'TACTIC',
       'highlight',
     );
+    if (this.phase === 'BUY_PHASE') {
+      this.captureRoundStartCheckpoint();
+    }
   }
 
   public addTacticalMarker(marker: TacticalMarker): void {
@@ -1057,6 +1162,9 @@ export class MatchSimulator {
       }
     }
     this.cachedTelestratorKey = '';
+    if (this.phase === 'BUY_PHASE') {
+      this.captureRoundStartCheckpoint();
+    }
   }
 
   public clearTacticalMarkers(side?: TeamSide): void {
@@ -1068,6 +1176,9 @@ export class MatchSimulator {
       );
     }
     this.cachedTelestratorKey = '';
+    if (this.phase === 'BUY_PHASE') {
+      this.captureRoundStartCheckpoint();
+    }
   }
 
   public requestTacticalTimeout(side: TeamSide): boolean {
@@ -1128,6 +1239,9 @@ export class MatchSimulator {
       'TACTIC',
       'highlight',
     );
+    if (this.phase === 'BUY_PHASE') {
+      this.captureRoundStartCheckpoint();
+    }
   }
 
   public consumeAudioCues(): SimAudioCue[] {
@@ -1181,6 +1295,11 @@ export class MatchSimulator {
 
   public fastForwardRound(): void {
     if (this.isMatchEnded()) return;
+    if (this.phase === 'TACTICAL_TIMEOUT') {
+      this.phase = this.phaseBeforeTimeout;
+      this.paused = false;
+      this.activeTimeoutTeam = null;
+    }
     const startMapIdx = this.bo3.currentMapIndex;
     const startRound = this.roundNumber;
     let guard = 0;
@@ -1201,6 +1320,11 @@ export class MatchSimulator {
 
   public fastForwardMap(): void {
     if (this.isMatchEnded()) return;
+    if (this.phase === 'TACTICAL_TIMEOUT') {
+      this.phase = this.phaseBeforeTimeout;
+      this.paused = false;
+      this.activeTimeoutTeam = null;
+    }
     const startMapIdx = this.bo3.currentMapIndex;
     let guard = 0;
 
@@ -1268,7 +1392,9 @@ export class MatchSimulator {
           victimId: p.playerId,
           victimHandle: p.handle,
           victimSide: p.teamSide,
-          weaponId: src?.utilityId ?? killer.weaponId,
+          weaponId: src?.abilityId ?? src?.utilityId ?? killer.weaponId,
+          abilityId: src?.abilityId,
+          abilityNameZh: src?.abilityNameZh,
           headshot: false,
           throughSmoke: false,
           killerAgentId: killer.agentId,
@@ -1374,6 +1500,17 @@ export class MatchSimulator {
   }
 
   private computeBaselineWinProbA(): number {
+    const avgOvrA =
+      this.teamA.roster.reduce((sum, p) => sum + p.rating, 0) /
+      Math.max(1, this.teamA.roster.length);
+    const avgOvrB =
+      this.teamB.roster.reduce((sum, p) => sum + p.rating, 0) /
+      Math.max(1, this.teamB.roster.length);
+    const iglEdgeA =
+      (this.teamAIglStats.reading +
+        this.teamAIglStats.calling -
+        (this.teamBIglStats.reading + this.teamBIglStats.calling)) *
+      0.008;
     const masteryA = this.teamA.mapMastery[this.currentMap.id] ?? 80;
     const masteryB = this.teamB.mapMastery[this.currentMap.id] ?? 80;
     const styleA =
@@ -1385,9 +1522,15 @@ export class MatchSimulator {
       this.attackingSide === 'A'
         ? this.currentMap.attackWinBias - 0.5
         : this.currentMap.defenseWinBias - 0.5;
+    const scoreMomentum = (this.teamARounds - this.teamBRounds) * 0.025;
     const logit =
-      mapSideEdgeA * 4 + (masteryA - masteryB) * 0.024 + (styleA - styleB) * 0.018;
-    return Math.max(0.25, Math.min(0.75, 1 / (1 + Math.exp(-logit))));
+      mapSideEdgeA * 4 +
+      (avgOvrA - avgOvrB) * 0.045 +
+      iglEdgeA +
+      (masteryA - masteryB) * 0.024 +
+      (styleA - styleB) * 0.018 +
+      scoreMomentum;
+    return Math.max(0.22, Math.min(0.78, 1 / (1 + Math.exp(-logit))));
   }
 
   private updateWinProbability(): void {
@@ -1648,6 +1791,14 @@ export class MatchSimulator {
         teamBTactic: this.teamTacticB,
         isPlayerLurking: (pid) => this.tacticalAI.isPlayerLurking(pid),
         isPlayerSaving: (pid) => this.tacticalAI.isPlayerSaving(pid),
+        spikePlanted: this.spikePlanted,
+        isEnemyKnownBySide: (side, enemyId, maxAgeSec) =>
+          this.tacticalAI.isEnemyKnownRecently(
+            side,
+            enemyId,
+            this.roundElapsedSec,
+            maxAgeSec,
+          ),
       },
       (obsSide, enemyId, pos) => {
         this.tacticalAI.recordKnownEnemy(
@@ -1706,7 +1857,12 @@ export class MatchSimulator {
         (this.killsInCurrentRoundByPlayer.get(ev.killerId) ?? 0) + 1;
       this.killsInCurrentRoundByPlayer.set(ev.killerId, rKills);
 
-      const weaponName = WEAPONS_BY_ID[ev.weaponId]?.name ?? ev.weaponId;
+      const weaponName = getKillFeedDisplayLabelZh(
+        ev.weaponId,
+        ev.killerAgentId,
+        ev.abilityId,
+        ev.abilityNameZh,
+      );
       const tags: string[] = [];
       if (ev.headshot) tags.push('爆头');
       if (ev.throughSmoke) tags.push('穿烟');
@@ -2091,6 +2247,271 @@ export class MatchSimulator {
 
   public getSeriesMapResults(): MapScoreRecord[] {
     return [...this.mapScoreRecords];
+  }
+
+  private clonePlayerList(list: LivePlayerState[]): LivePlayerState[] {
+    return list.map((p) => ({
+      ...p,
+      position: { ...p.position },
+      utilityCharges: p.utilityCharges ? { ...p.utilityCharges } : undefined,
+      buyDetail: p.buyDetail
+        ? {
+            ...p.buyDetail,
+            utilityPurchased: { ...p.buyDetail.utilityPurchased },
+            utilityTotalCharges: { ...p.buyDetail.utilityTotalCharges },
+          }
+        : undefined,
+    }));
+  }
+
+  private buildSerializedState(
+    isCareerMatch = this.isCareerMatchFlag,
+    pendingAdvanceAfterRoundEnd = false,
+  ): SerializedLiveMatchState {
+    const plan = this.tacticalAI.getPlan();
+    return {
+      version: 1,
+      matchId: this.matchId,
+      isCareerMatch,
+      teamAId: this.teamA.id,
+      teamBId: this.teamB.id,
+      teamA: this.teamA,
+      teamB: this.teamB,
+      bestOf: this.bo3.bestOf,
+      controlledSide: this.controlledSide,
+      isHighStakesMatch: this.isHighStakesMatch,
+      buyPhaseDurationSec: this.buyPhaseDurationSec,
+      roundEndDurationSec: this.roundEndDurationSec,
+      mapDrafts: this.mapDrafts,
+      prngState: this.internalPrngState >>> 0,
+      bo3: {
+        ...this.bo3,
+        mapOrder: [...this.bo3.mapOrder],
+        mapScores: this.bo3.mapScores.map((s) => ({ ...s })),
+      },
+      mapScoreRecords: this.mapScoreRecords.map((m) => ({
+        ...m,
+        half1Score: m.half1Score ? { ...m.half1Score } : undefined,
+        half2Score: m.half2Score ? { ...m.half2Score } : undefined,
+        overtimeScore: m.overtimeScore ? { ...m.overtimeScore } : undefined,
+      })),
+      initialAttackingSide: this.initialAttackingSide,
+      roundNumber: this.roundNumber,
+      teamARounds: this.teamARounds,
+      teamBRounds: this.teamBRounds,
+      attackingSide: this.attackingSide,
+      lossStreakA: this.lossStreakA,
+      lossStreakB: this.lossStreakB,
+      lastRoundWinner: this.lastRoundWinner,
+      roundHistory: [...this.roundHistory],
+      killFeed: [...this.killFeed],
+      commentaryFeed: [...this.commentaryFeed],
+      heatmapPoints: [...this.heatmapPoints],
+      priorMapsTotals: Array.from(this.priorMapsTotalsById.values()).map((t) => ({
+        ...t,
+      })),
+      players: this.clonePlayerList(this.players),
+      preBuyBaselineA: this.clonePlayerList(this.preBuyBaselineA),
+      preBuyBaselineB: this.clonePlayerList(this.preBuyBaselineB),
+      teamAEconomy: { ...this.teamAEconomy },
+      teamBEconomy: { ...this.teamBEconomy },
+      coachBuyOrderA: this.coachBuyOrderA,
+      coachBuyOrderB: this.coachBuyOrderB,
+      nextRoundBuyOrderA: this.nextRoundBuyOrderA,
+      nextRoundBuyOrderB: this.nextRoundBuyOrderB,
+      teamTacticA: this.teamTacticA,
+      teamTacticB: this.teamTacticB,
+      tacticalMarkers: this.tacticalMarkers.map((m) => ({
+        ...m,
+        position: { ...m.position },
+      })),
+      timeoutsLeftA: this.timeoutsLeftA,
+      timeoutsLeftB: this.timeoutsLeftB,
+      timeoutBuffStateA: this.timeoutBuffStateA
+        ? { ...this.timeoutBuffStateA }
+        : null,
+      timeoutBuffStateB: this.timeoutBuffStateB
+        ? { ...this.timeoutBuffStateB }
+        : null,
+      streakyStates: { ...this.streakyStates },
+      playerAgentFitBonus: { ...this.playerAgentFitBonus },
+      pistolSeedA: this.pistolSeedA,
+      pistolSeedB: this.pistolSeedB,
+      targetSite: plan.targetSite,
+      secondarySite: plan.secondarySite,
+      defaultDurationSec: plan.defaultDurationSec,
+      uidCounter: this.uidCounter,
+      totalClockSec: this.totalClockSec,
+      phaseTimerSec: this.phaseTimerSec,
+      buyPhaseTotalSec: this.buyPhaseTotalSec,
+      pendingAdvanceAfterRoundEnd,
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  private captureRoundStartCheckpoint(): void {
+    this.roundStartCheckpoint = this.buildSerializedState(this.isCareerMatchFlag, false);
+  }
+
+  public setCareerMatchFlag(isCareerMatch: boolean): void {
+    this.isCareerMatchFlag = isCareerMatch;
+    if (this.roundStartCheckpoint) {
+      this.roundStartCheckpoint.isCareerMatch = isCareerMatch;
+    }
+  }
+
+  public exportResumeState(
+    isCareerMatch = this.isCareerMatchFlag,
+  ): SerializedLiveMatchState | null {
+    this.isCareerMatchFlag = isCareerMatch;
+    if (this.phase === 'MATCH_END') return null;
+    if (this.phase === 'BUY_PHASE') {
+      return this.buildSerializedState(isCareerMatch, false);
+    }
+    if (this.phase === 'ROUND_END') {
+      return this.buildSerializedState(isCareerMatch, true);
+    }
+    if (this.roundStartCheckpoint) {
+      return {
+        ...this.roundStartCheckpoint,
+        isCareerMatch,
+        updatedAt: new Date().toISOString(),
+      };
+    }
+    return this.buildSerializedState(isCareerMatch, false);
+  }
+
+  private applyRestoredState(saved: SerializedLiveMatchState): void {
+    this.isCareerMatchFlag = saved.isCareerMatch;
+    this.initialAttackingSide = saved.initialAttackingSide;
+    this.roundNumber = saved.roundNumber;
+    this.teamARounds = saved.teamARounds;
+    this.teamBRounds = saved.teamBRounds;
+    this.attackingSide = saved.attackingSide;
+    this.lossStreakA = saved.lossStreakA;
+    this.lossStreakB = saved.lossStreakB;
+    this.lastRoundWinner = saved.lastRoundWinner;
+    this.roundHistory = [...saved.roundHistory];
+    this.killFeed = [...saved.killFeed];
+    this.commentaryFeed = [...saved.commentaryFeed];
+    this.heatmapPoints = [...saved.heatmapPoints];
+    this.mapScoreRecords = saved.mapScoreRecords.map((m) => ({
+      ...m,
+      half1Score: m.half1Score ? { ...m.half1Score } : undefined,
+      half2Score: m.half2Score ? { ...m.half2Score } : undefined,
+      overtimeScore: m.overtimeScore ? { ...m.overtimeScore } : undefined,
+    }));
+    this.priorMapsTotalsById.clear();
+    for (const row of saved.priorMapsTotals) {
+      this.priorMapsTotalsById.set(row.playerId, { ...row });
+    }
+    this.players = this.clonePlayerList(saved.players);
+    this.preBuyBaselineA = this.clonePlayerList(saved.preBuyBaselineA);
+    this.preBuyBaselineB = this.clonePlayerList(saved.preBuyBaselineB);
+    this.teamAEconomy = { ...saved.teamAEconomy };
+    this.teamBEconomy = { ...saved.teamBEconomy };
+    this.coachBuyOrderA = saved.coachBuyOrderA;
+    this.coachBuyOrderB = saved.coachBuyOrderB;
+    this.nextRoundBuyOrderA = saved.nextRoundBuyOrderA;
+    this.nextRoundBuyOrderB = saved.nextRoundBuyOrderB;
+    this.teamTacticA = saved.teamTacticA;
+    this.teamTacticB = saved.teamTacticB;
+    this.tacticalMarkers = saved.tacticalMarkers.map((m) => ({
+      ...m,
+      position: { ...m.position },
+    }));
+    this.timeoutsLeftA = saved.timeoutsLeftA;
+    this.timeoutsLeftB = saved.timeoutsLeftB;
+    this.timeoutBuffStateA = saved.timeoutBuffStateA
+      ? { ...saved.timeoutBuffStateA }
+      : null;
+    this.timeoutBuffStateB = saved.timeoutBuffStateB
+      ? { ...saved.timeoutBuffStateB }
+      : null;
+    this.streakyStates = { ...saved.streakyStates };
+    this.playerAgentFitBonus = { ...saved.playerAgentFitBonus };
+    this.pistolSeedA = saved.pistolSeedA;
+    this.pistolSeedB = saved.pistolSeedB;
+    this.uidCounter = saved.uidCounter;
+    this.totalClockSec = saved.totalClockSec;
+    this.povPlayerId = this.players[0]?.playerId ?? null;
+
+    if (saved.pendingAdvanceAfterRoundEnd) {
+      this.advanceAfterRoundEnd();
+      return;
+    }
+
+    this.roundElapsedSec = 0;
+    this.phaseTimeRemainingSec = ROUND_TIME_SEC;
+    this.spikePlanted = false;
+    this.spikeSite = null;
+    this.spikePosition = null;
+    this.spikeTimerSec = SPIKE_DURATION_SEC;
+    this.droppedWeapons = [];
+    this.firstBloodTakenInRound = false;
+    this.activeClutch = null;
+    this.clutchWasActiveInRound = false;
+    this.killsInCurrentRoundByPlayer.clear();
+    this.utilitySystem.resetRound();
+    this.combatResolver.resetRound();
+
+    const atkTeam = this.attackingSide === 'A' ? this.teamA : this.teamB;
+    const defTeam = this.attackingSide === 'A' ? this.teamB : this.teamA;
+    this.tacticalAI.initRound({
+      map: this.currentMap,
+      players: this.players,
+      rosterById: this.rosterById,
+      attackingSide: this.attackingSide,
+      roundNumber: this.roundNumber,
+      attackingMastery: atkTeam.mapMastery[this.currentMap.id] ?? 80,
+      defendingMastery: defTeam.mapMastery[this.currentMap.id] ?? 80,
+      attackingStyleRating: atkTeam.attackRating,
+      defendingStyleRating: defTeam.defenseRating,
+      rng: this.rng,
+      overrideTargets: {
+        targetSite: saved.targetSite,
+        secondarySite: saved.secondarySite,
+        defaultDurationSec: saved.defaultDurationSec,
+      },
+    });
+    if (this.teamTacticA !== 'DEFAULT') {
+      this.tacticalAI.setTeamTactic(
+        'A',
+        this.teamTacticA,
+        this.currentMap,
+        this.players,
+        this.attackingSide,
+        0,
+        false,
+        this.teamAIglStats.calling,
+      );
+    }
+    if (this.teamTacticB !== 'DEFAULT') {
+      this.tacticalAI.setTeamTactic(
+        'B',
+        this.teamTacticB,
+        this.currentMap,
+        this.players,
+        this.attackingSide,
+        0,
+        false,
+        this.teamBIglStats.calling,
+      );
+    }
+    this.tacticalAI.syncPositionsToCurrent(this.players);
+    this.winProbTeamA = this.computeBaselineWinProbA();
+
+    if (this.buyPhaseDurationSec > 0) {
+      this.phase = 'BUY_PHASE';
+      this.buyPhaseTotalSec = saved.buyPhaseTotalSec || this.buyPhaseDurationSec;
+      this.phaseTimerSec =
+        saved.phaseTimerSec > 0.2 ? saved.phaseTimerSec : this.buyPhaseDurationSec;
+    } else {
+      this.phase = 'LIVE_ROUND';
+      this.buyPhaseTotalSec = 0;
+      this.phaseTimerSec = 0;
+    }
+    this.captureRoundStartCheckpoint();
   }
 
   public getSnapshot(): SimulationSnapshot {

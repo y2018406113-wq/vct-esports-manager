@@ -1,0 +1,151 @@
+import { describe, expect, it } from 'vitest';
+import { renderToStaticMarkup } from 'react-dom/server';
+import {
+  ALL_19_WEAPON_IDS,
+  KillFeedWeaponOrAbilityIcon,
+} from './KillFeedIcons';
+import { KillFeedOverlay } from './KillFeedOverlay';
+import type { KillFeedEvent } from '../../types';
+
+describe('KillFeedIcons & KillFeedOverlay (Task 1 SVG Iconification)', () => {
+  it('renders offline inline SVG silhouettes for all 19 Valorant weapons with distinct paths for the 6 core guns', () => {
+    const core6Paths = new Set<string>();
+    const core6 = new Set([
+      'vandal',
+      'phantom',
+      'operator',
+      'ghost',
+      'classic',
+      'sheriff',
+    ]);
+
+    for (const weaponId of ALL_19_WEAPON_IDS) {
+      const html = renderToStaticMarkup(
+        <KillFeedWeaponOrAbilityIcon weaponId={weaponId} />,
+      );
+      expect(html).toContain('<svg');
+      expect(html).toContain(`data-weapon-svg="${weaponId}"`);
+      expect(html.toLowerCase()).not.toContain('ability');
+      if (core6.has(weaponId)) {
+        const match = html.match(/d="([^"]+)"/);
+        expect(match?.[1]).toBeTruthy();
+        core6Paths.add(match![1]!);
+      }
+    }
+
+    expect(core6Paths.size).toBe(6);
+  });
+
+  it('renders inline SVG icons and Chinese labels for ability/ult kills without any English Ability text', () => {
+    const cases: Array<{
+      weaponId: string;
+      killerAgentId?: string;
+      abilityId?: string;
+      abilityNameZh?: string;
+      expectedZh: string;
+    }> = [
+      {
+        weaponId: 'sova-huntersfury',
+        killerAgentId: 'sova',
+        abilityId: 'sova-huntersfury',
+        expectedZh: '狂猎之怒',
+      },
+      {
+        weaponId: 'hunters_fury',
+        killerAgentId: 'sova',
+        expectedZh: '狂猎之怒',
+      },
+      {
+        weaponId: 'molly',
+        killerAgentId: 'viper',
+        expectedZh: '蛇吻',
+      },
+      {
+        weaponId: 'raze-showstopper',
+        killerAgentId: 'raze',
+        expectedZh: '晚安焰火',
+      },
+      {
+        weaponId: 'killjoy-nanoswarm',
+        killerAgentId: 'killjoy',
+        expectedZh: '纳米蜂群',
+      },
+    ];
+
+    for (const c of cases) {
+      const html = renderToStaticMarkup(
+        <KillFeedWeaponOrAbilityIcon
+          weaponId={c.weaponId}
+          killerAgentId={c.killerAgentId}
+          abilityId={c.abilityId}
+          abilityNameZh={c.abilityNameZh}
+        />,
+      );
+      expect(html).toContain('<svg');
+      expect(html).toContain('data-ability-svg=');
+      expect(html).toContain(c.expectedZh);
+      expect(html).not.toContain('Ability');
+    }
+  });
+
+  it('falls back gracefully to Chinese text for unknown weapon IDs in KillFeedOverlay', () => {
+    const sampleEvents: KillFeedEvent[] = [
+      {
+        id: 'k1',
+        roundNumber: 1,
+        timestampSec: 12.4,
+        killerId: 'p1',
+        killerHandle: 'ZmjjKK',
+        killerSide: 'A',
+        victimId: 'p2',
+        victimHandle: 'TenZ',
+        victimSide: 'B',
+        weaponId: 'vandal',
+        headshot: true,
+        throughSmoke: false,
+        isFirstBlood: true,
+      },
+      {
+        id: 'k2',
+        roundNumber: 2,
+        timestampSec: 34.1,
+        killerId: 'p3',
+        killerHandle: 'Rarga',
+        killerSide: 'B',
+        victimId: 'p4',
+        victimHandle: 'nobody',
+        victimSide: 'A',
+        weaponId: 'molly',
+        killerAgentId: 'brimstone',
+        abilityId: 'brimstone-incendiary',
+        abilityNameZh: '燃烧榴弹',
+        headshot: false,
+        throughSmoke: false,
+      },
+      {
+        id: 'k3',
+        roundNumber: 3,
+        timestampSec: 45.0,
+        killerId: 'p5',
+        killerHandle: 'CHICHOO',
+        killerSide: 'A',
+        victimId: 'p6',
+        victimHandle: 'Chronicle',
+        victimSide: 'B',
+        weaponId: 'unknown_experimental_gun',
+        headshot: false,
+        throughSmoke: true,
+      },
+    ];
+
+    const html = renderToStaticMarkup(
+      <KillFeedOverlay killFeed={sampleEvents} attackingSide="A" />,
+    );
+    expect(html).toContain('data-weapon-svg="vandal"');
+    expect(html).toContain('燃烧榴弹');
+    expect(html).toContain('战术击杀');
+    expect(html).not.toContain('Vandal');
+    expect(html).not.toContain('Ability');
+    expect(html).not.toContain('unknown_experimental_gun');
+  });
+});

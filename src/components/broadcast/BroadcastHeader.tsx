@@ -163,8 +163,12 @@ export function BroadcastHeader({
                     {buyBadgeA.text}
                   </span>
                   {ecoA && (
-                    <span className="hidden font-mono text-[10px] text-slate-400 tabular-nums md:inline">
-                      ${ecoA.equipmentValue.toLocaleString()}
+                    <span
+                      data-testid="header-equip-value-A"
+                      title="全队当前持有的武器、护甲与剩余技能总估值（与下方购买面板「全队剩余」现金口径不同）"
+                      className="hidden rounded border border-white/10 bg-white/5 px-1.5 py-0.5 font-mono text-[10px] text-slate-300 tabular-nums sm:inline"
+                    >
+                      装备价值 ${ecoA.equipmentValue.toLocaleString()}
                     </span>
                   )}
                   {timeout?.teamABuff && (
@@ -350,8 +354,12 @@ export function BroadcastHeader({
                     </span>
                   )}
                   {ecoB && (
-                    <span className="hidden font-mono text-[10px] text-slate-400 tabular-nums md:inline">
-                      ${ecoB.equipmentValue.toLocaleString()}
+                    <span
+                      data-testid="header-equip-value-B"
+                      title="全队当前持有的武器、护甲与剩余技能总估值（与下方购买面板「全队剩余」现金口径不同）"
+                      className="hidden rounded border border-white/10 bg-white/5 px-1.5 py-0.5 font-mono text-[10px] text-slate-300 tabular-nums sm:inline"
+                    >
+                      装备价值 ${ecoB.equipmentValue.toLocaleString()}
                     </span>
                   )}
                   <span

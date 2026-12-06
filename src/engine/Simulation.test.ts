@@ -719,7 +719,7 @@ describe('VCT 2026 Match Realism: 12-Round Swap, OT Swap, Map Side Bias & Map Ma
     for (const p of r13Buy.players) {
       expect(p.ultPoints).toBe(0);
       expect(p.credits).toBeLessThanOrEqual(800);
-      expect(['classic', 'ghost']).toContain(p.weaponId);
+      expect(['classic', 'ghost', 'sheriff']).toContain(p.weaponId);
       expect(p.armor).toBeLessThanOrEqual(25);
     }
 

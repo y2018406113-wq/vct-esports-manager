@@ -276,6 +276,7 @@ function TeamBuyCard({
               <th className="px-1.5 py-1.5">副武器</th>
               <th className="px-1.5 py-1.5">护甲</th>
               <th className="px-1.5 py-1.5 text-center">技能购入</th>
+              <th className="px-1.5 py-1.5 text-right">回合初</th>
               <th className="px-1.5 py-1.5 text-right">花费</th>
               <th className="py-1.5 pl-1.5 text-right">剩余</th>
             </tr>
@@ -316,6 +317,7 @@ function TeamBuyCard({
                 ? detail.utilityTotalCharges.C + qTotalDisplay + detail.utilityTotalCharges.E
                 : (p.utilityCharges?.C ?? 0) + qTotalDisplay + (p.utilityCharges?.E ?? 0);
 
+              const starting = detail?.startingCredits ?? p.credits;
               const spent = detail?.creditsSpent ?? 0;
               const remaining = detail?.creditsRemaining ?? p.credits;
               const isPov = povPlayerId === p.playerId;
@@ -328,6 +330,7 @@ function TeamBuyCard({
                   data-primary-weapon-id={primaryId ?? ''}
                   data-sidearm-id={sidearmId}
                   data-armor={Math.round(armorAmount)}
+                  data-starting={starting}
                   data-credits={remaining}
                   data-spent={spent}
                   onClick={() => onSelectPov?.(p.playerId)}
@@ -398,6 +401,10 @@ function TeamBuyCard({
                         (共{utilTotal})
                       </span>
                     </span>
+                  </td>
+
+                  <td className="px-1.5 py-1.5 text-right font-mono text-slate-300 tabular-nums">
+                    ${starting.toLocaleString()}
                   </td>
 
                   <td className="px-1.5 py-1.5 text-right font-mono font-bold text-amber-300 tabular-nums">

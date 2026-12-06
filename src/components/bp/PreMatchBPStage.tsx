@@ -169,7 +169,7 @@ export function PreMatchBPStage({
   const aiTeam = userSide === 'A' ? teamB : teamA;
 
   const activeDraftEntry = veto.pickedMaps[activeDraftMapIdx];
-  const activeDraftMapId: MapId = activeDraftEntry?.mapId ?? 'ascent';
+  const activeDraftMapId: MapId = activeDraftEntry?.mapId ?? 'abyss';
   const activeDraftRow = draftsByMapIndex[activeDraftMapIdx] ?? {
     teamAAgents: draftAgentsForMap(teamA, activeDraftMapId),
     teamBAgents: draftAgentsForMap(teamB, activeDraftMapId),

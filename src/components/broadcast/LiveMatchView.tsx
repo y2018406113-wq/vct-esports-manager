@@ -32,6 +32,7 @@ import type {
   MicroCommandType,
   Point2D,
   ScheduleMatch,
+  SerializedLiveMatchState,
   SimSpeed,
   TacticalPlaybook,
   Team,
@@ -77,6 +78,7 @@ interface ActiveMatchConfig {
   bpCompleted: boolean;
   mapOrder?: MapId[];
   mapDrafts?: MatchMapDraftConfig[];
+  restoreState?: SerializedLiveMatchState;
 }
 
 const SIM_SPEEDS: SimSpeed[] = [0.5, 1, 2, 4];
@@ -94,11 +96,15 @@ export function LiveMatchView({
   const hydrateStandalonePlaybooks = useCareerStore(
     (s) => s.hydrateStandalonePlaybooks,
   );
+  const saveActiveLiveMatch = useCareerStore((s) => s.saveActiveLiveMatch);
+  const clearActiveLiveMatch = useCareerStore((s) => s.clearActiveLiveMatch);
+  const hydrateActiveLiveMatch = useCareerStore((s) => s.hydrateActiveLiveMatch);
   const allTeams = Object.keys(careerTeams).length > 0 ? careerTeams : TEAMS_BY_ID;
 
   useEffect(() => {
     hydrateStandalonePlaybooks();
-  }, [hydrateStandalonePlaybooks]);
+    hydrateActiveLiveMatch();
+  }, [hydrateStandalonePlaybooks, hydrateActiveLiveMatch]);
 
   const initMatchSession = useMatchStore((s) => s.initMatchSession);
   const applyTickSnapshot = useMatchStore((s) => s.applyTickSnapshot);
@@ -121,7 +127,27 @@ export function LiveMatchView({
 
   const [activeMatchConfig, setActiveMatchConfig] =
     useState<ActiveMatchConfig | null>(() => {
+      const savedLive =
+        useCareerStore.getState().activeLiveMatch ??
+        useCareerStore.getState().hydrateActiveLiveMatch();
       if (scheduleMatch && scheduleMatch.teamAId && scheduleMatch.teamBId) {
+        if (savedLive && savedLive.matchId === scheduleMatch.id) {
+          return {
+            matchId: savedLive.matchId,
+            teamA: savedLive.teamA,
+            teamB: savedLive.teamB,
+            bestOf: savedLive.bestOf,
+            isCareerMatch: true,
+            userSide: savedLive.controlledSide,
+            upperBracketAdvantageTeamA: Boolean(
+              scheduleMatch.upperBracketAdvantage,
+            ),
+            bpCompleted: true,
+            mapOrder: savedLive.bo3.mapOrder,
+            mapDrafts: savedLive.mapDrafts,
+            restoreState: savedLive,
+          };
+        }
         const tA = allTeams[scheduleMatch.teamAId];
         const tB = allTeams[scheduleMatch.teamBId];
         if (tA && tB) {
@@ -141,12 +167,57 @@ export function LiveMatchView({
           };
         }
       }
+      if (!scheduleMatch && savedLive) {
+        return {
+          matchId: savedLive.matchId,
+          teamA: savedLive.teamA,
+          teamB: savedLive.teamB,
+          bestOf: savedLive.bestOf,
+          isCareerMatch: savedLive.isCareerMatch,
+          userSide: savedLive.controlledSide,
+          upperBracketAdvantageTeamA: false,
+          bpCompleted: true,
+          mapOrder: savedLive.bo3.mapOrder,
+          mapDrafts: savedLive.mapDrafts,
+          restoreState: savedLive,
+        };
+      }
       return null;
     });
 
-  // Sync if user selects a different scheduleMatch from SeasonHub
+  // Sync if user selects a different scheduleMatch from SeasonHub or returns to active match
   useEffect(() => {
+    const savedLive =
+      useCareerStore.getState().activeLiveMatch ??
+      useCareerStore.getState().hydrateActiveLiveMatch();
     if (scheduleMatch && scheduleMatch.teamAId && scheduleMatch.teamBId) {
+      if (savedLive && savedLive.matchId === scheduleMatch.id) {
+        setActiveMatchConfig((prev) => {
+          if (
+            prev?.matchId === scheduleMatch.id &&
+            prev.bpCompleted &&
+            simRef.current
+          ) {
+            return prev;
+          }
+          return {
+            matchId: savedLive.matchId,
+            teamA: savedLive.teamA,
+            teamB: savedLive.teamB,
+            bestOf: savedLive.bestOf,
+            isCareerMatch: true,
+            userSide: savedLive.controlledSide,
+            upperBracketAdvantageTeamA: Boolean(
+              scheduleMatch.upperBracketAdvantage,
+            ),
+            bpCompleted: true,
+            mapOrder: savedLive.bo3.mapOrder,
+            mapDrafts: savedLive.mapDrafts,
+            restoreState: savedLive,
+          };
+        });
+        return;
+      }
       const tA = allTeams[scheduleMatch.teamAId];
       const tB = allTeams[scheduleMatch.teamBId];
       if (tA && tB) {
@@ -165,6 +236,23 @@ export function LiveMatchView({
           bpCompleted: false,
         });
       }
+    } else if (!scheduleMatch && savedLive) {
+      setActiveMatchConfig((prev) => {
+        if (prev?.matchId === savedLive.matchId && simRef.current) return prev;
+        return {
+          matchId: savedLive.matchId,
+          teamA: savedLive.teamA,
+          teamB: savedLive.teamB,
+          bestOf: savedLive.bestOf,
+          isCareerMatch: savedLive.isCareerMatch,
+          userSide: savedLive.controlledSide,
+          upperBracketAdvantageTeamA: false,
+          bpCompleted: true,
+          mapOrder: savedLive.bo3.mapOrder,
+          mapDrafts: savedLive.mapDrafts,
+          restoreState: savedLive,
+        };
+      });
     }
   }, [scheduleMatch, allTeams, userTeamId]);
 
@@ -199,25 +287,28 @@ export function LiveMatchView({
     sharedAudioEngine.unlock();
   }, []);
 
-  // Initialize MatchSimulator whenever activeMatchConfig completes BP
+  // Initialize MatchSimulator whenever activeMatchConfig completes BP (or restore mid-match checkpoint)
   const startSimulator = useCallback(
     (cfg: ActiveMatchConfig) => {
-      const sim = new MatchSimulator({
-        matchId: cfg.matchId,
-        teamA: cfg.teamA,
-        teamB: cfg.teamB,
-        bestOf: cfg.bestOf,
-        mapOrder: cfg.mapOrder,
-        mapDrafts: cfg.mapDrafts,
-        controlledSide: cfg.userSide,
-        buyPhaseDurationSec: BUY_PHASE_DURATION_SEC,
-        roundEndDurationSec: 2.8,
-      });
+      const sim = cfg.restoreState
+        ? MatchSimulator.restore(cfg.restoreState)
+        : new MatchSimulator({
+            matchId: cfg.matchId,
+            teamA: cfg.teamA,
+            teamB: cfg.teamB,
+            bestOf: cfg.bestOf,
+            mapOrder: cfg.mapOrder,
+            mapDrafts: cfg.mapDrafts,
+            controlledSide: cfg.userSide,
+            buyPhaseDurationSec: BUY_PHASE_DURATION_SEC,
+            roundEndDurationSec: 2.8,
+          });
+      sim.setCareerMatchFlag(cfg.isCareerMatch);
       simRef.current = sim;
       const snap = sim.getSnapshot();
       setSnapshot(snap);
-      setPaused(false);
-      setSimSpeed(1);
+      setPaused(snap.paused);
+      setSimSpeed(snap.simSpeed);
       setSelectedCoachPlayerId(null);
 
       initMatchSession({
@@ -240,8 +331,13 @@ export function LiveMatchView({
         povPlayerId: snap.povPlayerId,
         timeout: snap.timeout,
       });
+
+      const resumePayload = sim.exportResumeState(cfg.isCareerMatch);
+      if (resumePayload) {
+        saveActiveLiveMatch(resumePayload);
+      }
     },
-    [applyTickSnapshot, initMatchSession],
+    [applyTickSnapshot, initMatchSession, saveActiveLiveMatch],
   );
 
   useEffect(() => {
@@ -257,11 +353,28 @@ export function LiveMatchView({
   useEffect(() => {
     if (!activeMatchConfig || !activeMatchConfig.bpCompleted) return;
 
+    const flushCheckpoint = () => {
+      const sim = simRef.current;
+      if (!sim) return;
+      const exported = sim.exportResumeState(activeMatchConfig.isCareerMatch);
+      if (exported) {
+        saveActiveLiveMatch(exported);
+      } else {
+        clearActiveLiveMatch(activeMatchConfig.matchId);
+      }
+    };
+
+    const handleBeforeUnload = () => {
+      flushCheckpoint();
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+
     let rafId = 0;
     let lastPerf = performance.now();
     let lastStoreSyncPerf = 0;
-    let prevRoundNumber = 1;
-    let prevMapIndex = 0;
+    let prevRoundNumber = simRef.current?.getSnapshot().round.roundNumber ?? 1;
+    let prevMapIndex = simRef.current?.getSnapshot().bo3.currentMapIndex ?? 0;
+    let prevPhase = simRef.current?.getSnapshot().phase ?? 'BUY_PHASE';
 
     const frame = (nowPerf: number) => {
       const realDt = Math.min(0.05, Math.max(0, (nowPerf - lastPerf) / 1000));
@@ -317,15 +430,18 @@ export function LiveMatchView({
         // Sync Zustand store cleanly (~6Hz or on round/map transition)
         const roundChanged = snap.round.roundNumber !== prevRoundNumber;
         const mapChanged = snap.bo3.currentMapIndex !== prevMapIndex;
+        const phaseChanged = snap.phase !== prevPhase;
         if (
           nowPerf - lastStoreSyncPerf >= 160 ||
           roundChanged ||
           mapChanged ||
+          phaseChanged ||
           snap.phase === 'MATCH_END'
         ) {
           lastStoreSyncPerf = nowPerf;
           prevRoundNumber = snap.round.roundNumber;
           prevMapIndex = snap.bo3.currentMapIndex;
+          prevPhase = snap.phase;
           applyTickSnapshot({
             phase: snap.phase,
             bo3: snap.bo3,
@@ -338,14 +454,30 @@ export function LiveMatchView({
             timeout: snap.timeout,
           });
         }
+
+        if (roundChanged || mapChanged || (phaseChanged && snap.phase === 'ROUND_END')) {
+          flushCheckpoint();
+        }
+        if (snap.phase === 'MATCH_END') {
+          clearActiveLiveMatch(snap.bo3.seriesId ?? undefined);
+        }
       }
 
       rafId = requestAnimationFrame(frame);
     };
 
     rafId = requestAnimationFrame(frame);
-    return () => cancelAnimationFrame(rafId);
-  }, [activeMatchConfig, applyTickSnapshot]);
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      flushCheckpoint();
+    };
+  }, [
+    activeMatchConfig,
+    applyTickSnapshot,
+    saveActiveLiveMatch,
+    clearActiveLiveMatch,
+  ]);
 
   // Controls handlers
   const handleTogglePause = () => {
@@ -403,37 +535,6 @@ export function LiveMatchView({
     setSnapshot(sim.getSnapshot());
   };
 
-  const handleSkipBuyPhase = () => {
-    handleUnlockAudio();
-    const sim = simRef.current;
-    if (!sim) return;
-    sim.skipBuyPhase();
-    for (const cue of sim.consumeAudioCues()) {
-      if (cue.type === 'BARRIERS_DOWN') {
-        sharedAudioEngine.playBarriersDrop();
-      }
-    }
-    setSnapshot(sim.getSnapshot());
-  };
-
-  const handleFastForwardRound = () => {
-    handleUnlockAudio();
-    const sim = simRef.current;
-    if (!sim) return;
-    sim.fastForwardRound();
-    sim.consumeAudioCues();
-    setSnapshot(sim.getSnapshot());
-  };
-
-  const handleFastForwardMap = () => {
-    handleUnlockAudio();
-    const sim = simRef.current;
-    if (!sim) return;
-    sim.fastForwardMap();
-    sim.consumeAudioCues();
-    setSnapshot(sim.getSnapshot());
-  };
-
   const syncImmediate = useCallback(() => {
     const sim = simRef.current;
     if (!sim) return;
@@ -451,7 +552,51 @@ export function LiveMatchView({
       povPlayerId: snap.povPlayerId,
       timeout: snap.timeout,
     });
-  }, [applyTickSnapshot]);
+    const exported = sim.exportResumeState(
+      activeMatchConfig?.isCareerMatch ?? false,
+    );
+    if (exported) {
+      saveActiveLiveMatch(exported);
+    } else if (snap.phase === 'MATCH_END') {
+      clearActiveLiveMatch(snap.bo3.seriesId ?? undefined);
+    }
+  }, [
+    applyTickSnapshot,
+    activeMatchConfig,
+    saveActiveLiveMatch,
+    clearActiveLiveMatch,
+  ]);
+
+  const handleSkipBuyPhase = () => {
+    handleUnlockAudio();
+    const sim = simRef.current;
+    if (!sim) return;
+    sim.skipBuyPhase();
+    for (const cue of sim.consumeAudioCues()) {
+      if (cue.type === 'BARRIERS_DOWN') {
+        sharedAudioEngine.playBarriersDrop();
+      }
+    }
+    syncImmediate();
+  };
+
+  const handleFastForwardRound = () => {
+    handleUnlockAudio();
+    const sim = simRef.current;
+    if (!sim) return;
+    sim.fastForwardRound();
+    sim.consumeAudioCues();
+    syncImmediate();
+  };
+
+  const handleFastForwardMap = () => {
+    handleUnlockAudio();
+    const sim = simRef.current;
+    if (!sim) return;
+    sim.fastForwardMap();
+    sim.consumeAudioCues();
+    syncImmediate();
+  };
 
   const handleRequestTacticalTimeout = () => {
     handleUnlockAudio();
@@ -539,6 +684,7 @@ export function LiveMatchView({
 
   const handleLaunchExhibition = () => {
     handleUnlockAudio();
+    clearActiveLiveMatch();
     const tA = allTeams[exhibitionTeamAId] ?? TEAMS_2026[0]!;
     const tB =
       allTeams[exhibitionTeamBId] ??
@@ -574,6 +720,7 @@ export function LiveMatchView({
   const handleConfirmMatchEnd = () => {
     const sim = simRef.current;
     if (!sim || !activeMatchConfig) return;
+    clearActiveLiveMatch(activeMatchConfig.matchId);
     if (activeMatchConfig.isCareerMatch && onFinishCareerMatch) {
       const snap = sim.getSnapshot();
       onFinishCareerMatch(
@@ -1037,11 +1184,23 @@ export function LiveMatchView({
               {onExitToCareer && (
                 <button
                   type="button"
-                  onClick={onExitToCareer}
+                  data-testid="exit-to-career-btn"
+                  onClick={() => {
+                    const sim = simRef.current;
+                    if (sim && activeMatchConfig) {
+                      const exported = sim.exportResumeState(
+                        activeMatchConfig.isCareerMatch,
+                      );
+                      if (exported) {
+                        saveActiveLiveMatch(exported);
+                      }
+                    }
+                    onExitToCareer();
+                  }}
                   className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-white/10"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" />
-                  <span>返回</span>
+                  <span>回大厅</span>
                 </button>
               )}
 
@@ -1227,7 +1386,11 @@ export function LiveMatchView({
           onRematch={
             activeMatchConfig.isCareerMatch
               ? undefined
-              : () => startSimulator(activeMatchConfig)
+              : () =>
+                  startSimulator({
+                    ...activeMatchConfig,
+                    restoreState: undefined,
+                  })
           }
         />
       )}

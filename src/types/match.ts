@@ -277,6 +277,8 @@ export interface KillFeedEvent {
   victimHandle: string;
   victimSide: TeamSide;
   weaponId: string;
+  abilityId?: string;
+  abilityNameZh?: string;
   headshot: boolean;
   throughSmoke: boolean;
   killerAgentId?: string;

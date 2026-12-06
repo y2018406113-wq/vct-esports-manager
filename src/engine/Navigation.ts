@@ -4,6 +4,7 @@ export type LineOfSightResult = 'clear' | 'smoke' | 'wall';
 
 export interface SmokeVolume {
   position?: Point2D;
+  endPosition?: Point2D;
   center?: Point2D;
   radius: number;
   remainingSec?: number;
@@ -237,6 +238,48 @@ export function segmentIntersectsCircle(
   return pointToSegmentDistance(center, a, b) <= radius;
 }
 
+export function segmentToSegmentDistance(
+  a: Point2D,
+  b: Point2D,
+  c: Point2D,
+  d: Point2D,
+): number {
+  if (segmentsIntersect(a, b, c, d)) return 0;
+  return Math.min(
+    pointToSegmentDistance(a, c, d),
+    pointToSegmentDistance(b, c, d),
+    pointToSegmentDistance(c, a, b),
+    pointToSegmentDistance(d, a, b),
+  );
+}
+
+export function isPointInSmoke(
+  point: Point2D,
+  activeSmokes: SmokeVolume[] = [],
+): boolean {
+  for (const smoke of activeSmokes) {
+    if (smoke.remainingSec !== undefined && smoke.remainingSec <= 0) {
+      continue;
+    }
+    const kind = smoke.utilityType;
+    if (kind === undefined || kind === 'smoke') {
+      const center = smoke.position ?? smoke.center;
+      if (center && distance(point, center) <= smoke.radius) {
+        return true;
+      }
+    } else if (kind === 'wall' && smoke.position && smoke.endPosition) {
+      const halfWidth = Math.max(4, smoke.radius || 8);
+      if (
+        pointToSegmentDistance(point, smoke.position, smoke.endPosition) <=
+        halfWidth
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 export function segmentToPolygonDistance(
   a: Point2D,
   b: Point2D,
@@ -378,16 +421,24 @@ export function checkLineOfSight(
   }
 
   for (const smoke of activeSmokes) {
-    if (smoke.utilityType !== undefined && smoke.utilityType !== 'smoke') {
-      continue;
-    }
     if (smoke.remainingSec !== undefined && smoke.remainingSec <= 0) {
       continue;
     }
-    const center = smoke.position ?? smoke.center;
-    if (!center) continue;
-    if (segmentIntersectsCircle(from, to, center, smoke.radius)) {
-      return 'smoke';
+    const kind = smoke.utilityType;
+    if (kind === undefined || kind === 'smoke') {
+      const center = smoke.position ?? smoke.center;
+      if (!center) continue;
+      if (segmentIntersectsCircle(from, to, center, smoke.radius)) {
+        return 'smoke';
+      }
+    } else if (kind === 'wall' && smoke.position && smoke.endPosition) {
+      const halfWidth = Math.max(4, smoke.radius || 8);
+      if (
+        segmentToSegmentDistance(from, to, smoke.position, smoke.endPosition) <=
+        halfWidth
+      ) {
+        return 'smoke';
+      }
     }
   }
 

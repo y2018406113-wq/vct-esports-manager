@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { Cloud, Crosshair, EyeOff, Flame, Repeat } from 'lucide-react';
-import { WEAPONS_BY_ID } from '../../data';
 import type { KillFeedEvent, TeamSide } from '../../types';
+import { KillFeedWeaponOrAbilityIcon } from './KillFeedIcons';
 
 interface KillFeedOverlayProps {
   killFeed: KillFeedEvent[];
@@ -15,22 +15,19 @@ export function KillFeedOverlay({
   const recentKills = killFeed.slice(0, 6);
 
   return (
-    <div className="pointer-events-none flex flex-col items-end gap-1.5">
+    <div
+      className="pointer-events-none flex flex-col items-end gap-1.5"
+      data-testid="kill-feed-overlay"
+    >
       <AnimatePresence initial={false}>
         {recentKills.map((ev) => {
           const killerAtk = ev.killerSide === attackingSide;
           const victimAtk = ev.victimSide === attackingSide;
-          const weaponName =
-            WEAPONS_BY_ID[ev.weaponId]?.name ??
-            (ev.weaponId === 'hunters_fury'
-              ? "Hunter's Fury"
-              : ev.weaponId === 'molly'
-                ? 'Ability'
-                : ev.weaponId);
 
           return (
             <motion.div
               key={ev.id}
+              data-testid={`kill-feed-item-${ev.id}`}
               initial={{ opacity: 0, x: 36, scale: 0.95 }}
               animate={{ opacity: 1, x: 0, scale: 1 }}
               exit={{ opacity: 0, x: 24 }}
@@ -64,9 +61,15 @@ export function KillFeedOverlay({
                 {ev.killerHandle}
               </span>
 
-              {/* Weapon + Modifiers */}
-              <div className="flex items-center gap-1 rounded bg-black/40 px-1.5 py-0.5 font-mono text-[10px] text-slate-200">
-                <span>{weaponName}</span>
+              {/* Weapon / Ability Inline SVG + Modifiers */}
+              <div className="flex items-center gap-1 rounded bg-black/45 px-1.5 py-0.5 text-[10px] text-slate-100">
+                <KillFeedWeaponOrAbilityIcon
+                  weaponId={ev.weaponId}
+                  killerAgentId={ev.killerAgentId}
+                  abilityId={ev.abilityId}
+                  abilityNameZh={ev.abilityNameZh}
+                  className="text-white"
+                />
                 {ev.headshot && (
                   <Crosshair className="h-3 w-3 text-amber-400" aria-label="爆头" />
                 )}

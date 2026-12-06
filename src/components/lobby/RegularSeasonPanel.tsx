@@ -613,10 +613,17 @@ export function RegularSeasonPanel({
               <button
                 type="button"
                 onClick={() => onWatchMatch(nextUserMatch)}
+                data-testid={
+                  activeMatchId === nextUserMatch.id
+                    ? `resume-match-btn-${nextUserMatch.id}`
+                    : `watch-match-btn-${nextUserMatch.id}`
+                }
                 className="inline-flex items-center gap-1.5 rounded-lg bg-[#00E5CC] px-3 py-1.5 text-xs font-black text-[#080C12] transition hover:brightness-110"
               >
                 <Radio className="h-3.5 w-3.5" />
-                <span>进入直播观赛</span>
+                <span>
+                  {activeMatchId === nextUserMatch.id ? '返回观赛' : '进入直播观赛'}
+                </span>
               </button>
             )}
             <button
@@ -861,10 +868,15 @@ export function RegularSeasonPanel({
                         <button
                           type="button"
                           onClick={() => onWatchMatch(match)}
+                          data-testid={
+                            isActiveLive
+                              ? `resume-match-btn-${match.id}`
+                              : `watch-match-btn-${match.id}`
+                          }
                           className="inline-flex items-center gap-1 rounded bg-[#00E5CC] px-2 py-1 text-[11px] font-black text-[#080C12] hover:brightness-110"
                         >
                           <Radio className="h-3 w-3" />
-                          <span>观赛</span>
+                          <span>{isActiveLive ? '返回观赛' : '观赛'}</span>
                         </button>
                       )}
                       <button

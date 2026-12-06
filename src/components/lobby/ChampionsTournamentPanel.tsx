@@ -67,10 +67,17 @@ export function ChampionsTournamentPanel({
               <button
                 type="button"
                 onClick={() => onWatchMatch(nextUserMatch)}
+                data-testid={
+                  activeMatchId === nextUserMatch.id
+                    ? `resume-match-btn-${nextUserMatch.id}`
+                    : `watch-match-btn-${nextUserMatch.id}`
+                }
                 className="flex items-center gap-1.5 rounded-lg bg-[#00E5CC] px-3.5 py-2 text-xs font-black text-[#080C12] hover:brightness-110"
               >
                 <Radio className="h-3.5 w-3.5" />
-                <span>进入我队下场直播</span>
+                <span>
+                  {activeMatchId === nextUserMatch.id ? '返回观赛' : '进入我队下场直播'}
+                </span>
               </button>
             )}
             {nextUserMatch && (

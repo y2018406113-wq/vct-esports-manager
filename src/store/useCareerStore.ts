@@ -25,6 +25,7 @@ import type {
   ScheduleMatch,
   ScrimQuotaState,
   SeasonGroup,
+  SerializedLiveMatchState,
   StandingRow,
   TacticalPlaybook,
   Team,
@@ -89,6 +90,7 @@ export interface CareerState {
   freeAgents: Player[];
   customPlaybooks: TacticalPlaybook[];
   matchHeatmaps: Record<string, MatchHeatmapRecord>;
+  activeLiveMatch: SerializedLiveMatchState | null;
 
   // Persistence state
   saveSlots: SaveSlotMeta[];
@@ -144,6 +146,9 @@ export interface CareerActions {
   ) => TacticalPlaybook;
   deletePlaybook: (playbookId: string) => void;
   hydrateStandalonePlaybooks: () => void;
+  saveActiveLiveMatch: (live: SerializedLiveMatchState) => void;
+  clearActiveLiveMatch: (matchId?: string) => void;
+  hydrateActiveLiveMatch: () => SerializedLiveMatchState | null;
   resetStore: () => void;
 }
 
@@ -205,6 +210,7 @@ function createInitialState(): CareerState {
     })),
     customPlaybooks: [],
     matchHeatmaps: {},
+    activeLiveMatch: null,
     saveSlots: [],
     lastSavedAt: null,
     storageBackend: null,
@@ -239,6 +245,7 @@ function createSnapshotFromState(state: CareerState): CareerSaveSnapshot | null 
     freeAgents: state.freeAgents,
     customPlaybooks: state.customPlaybooks,
     matchHeatmaps: state.matchHeatmaps,
+    activeLiveMatch: state.activeLiveMatch,
     updatedAt: new Date().toISOString(),
   };
 }
@@ -1068,6 +1075,7 @@ function migrateLoadedSnapshot(snapshot: CareerSaveSnapshot): Partial<CareerStat
           : cloneFreeAgents(FREE_AGENTS_2026),
       customPlaybooks: snapshot.customPlaybooks ?? [],
       matchHeatmaps: snapshot.matchHeatmaps ?? {},
+      activeLiveMatch: snapshot.activeLiveMatch ?? null,
       lastSavedAt: snapshot.updatedAt,
     };
   }
@@ -1103,6 +1111,7 @@ function migrateLoadedSnapshot(snapshot: CareerSaveSnapshot): Partial<CareerStat
         : cloneFreeAgents(FREE_AGENTS_2026),
     customPlaybooks: snapshot.customPlaybooks ?? [],
     matchHeatmaps: snapshot.matchHeatmaps ?? {},
+    activeLiveMatch: snapshot.activeLiveMatch ?? null,
     lastSavedAt: snapshot.updatedAt,
   };
 }
@@ -1129,6 +1138,13 @@ export const useCareerStore = create<CareerStore>((set, get) => {
     ...createInitialState(),
 
     startNewCareer: (teamId, slotId) => {
+      if (typeof globalThis.localStorage !== 'undefined') {
+        try {
+          globalThis.localStorage.removeItem('vct2026_active_live_match_v1');
+        } catch {
+          // ignore
+        }
+      }
       const freshTeams = cloneTeamsMap(TEAMS_2026);
       const selectedTeam = freshTeams[teamId];
       if (!selectedTeam) {
@@ -1164,6 +1180,7 @@ export const useCareerStore = create<CareerStore>((set, get) => {
         freeAgents: cloneFreeAgents(FREE_AGENTS_2026),
         customPlaybooks: [],
         matchHeatmaps: {},
+        activeLiveMatch: null,
       });
 
       triggerAutoSave();
@@ -1172,6 +1189,13 @@ export const useCareerStore = create<CareerStore>((set, get) => {
     startNextSeason: () => {
       const state = get();
       if (!state.userTeamId) return;
+      if (typeof globalThis.localStorage !== 'undefined') {
+        try {
+          globalThis.localStorage.removeItem('vct2026_active_live_match_v1');
+        } catch {
+          // ignore
+        }
+      }
 
       const nextSeasonYear = state.seasonYear + 1;
       const kickoffBrackets = generateAllKickoffBrackets(state.teams);
@@ -1198,13 +1222,21 @@ export const useCareerStore = create<CareerStore>((set, get) => {
           ...state.scrimQuota,
           remainingThisWeek: state.scrimQuota.maxPerWeek,
         },
+        activeLiveMatch: null,
       });
 
       triggerAutoSave();
     },
 
     returnToLobby: () => {
-      set({ phase: 'LOBBY' });
+      if (typeof globalThis.localStorage !== 'undefined') {
+        try {
+          globalThis.localStorage.removeItem('vct2026_active_live_match_v1');
+        } catch {
+          // ignore
+        }
+      }
+      set({ phase: 'LOBBY', activeLiveMatch: null });
     },
 
     dismissMigrationNotice: () => {
@@ -1230,7 +1262,11 @@ export const useCareerStore = create<CareerStore>((set, get) => {
         simResult,
       );
 
-      set(nextState);
+      set({
+        ...nextState,
+        activeLiveMatch:
+          state.activeLiveMatch?.matchId === matchId ? null : state.activeLiveMatch,
+      });
       triggerAutoSave();
       return updatedMatch;
     },
@@ -1284,6 +1320,8 @@ export const useCareerStore = create<CareerStore>((set, get) => {
       set({
         ...nextState,
         matchHeatmaps: nextHeatmaps,
+        activeLiveMatch:
+          state.activeLiveMatch?.matchId === matchId ? null : state.activeLiveMatch,
       });
       triggerAutoSave();
       return updatedMatch;
@@ -1622,7 +1660,69 @@ export const useCareerStore = create<CareerStore>((set, get) => {
       }
     },
 
+    saveActiveLiveMatch: (live) => {
+      set({ activeLiveMatch: live });
+      if (typeof globalThis.localStorage !== 'undefined') {
+        try {
+          globalThis.localStorage.setItem(
+            'vct2026_active_live_match_v1',
+            JSON.stringify(live),
+          );
+        } catch {
+          // ignore storage quota errors
+        }
+      }
+      triggerAutoSave();
+    },
+
+    clearActiveLiveMatch: (matchId) => {
+      const current = get().activeLiveMatch;
+      if (matchId && current && current.matchId !== matchId) return;
+      set({ activeLiveMatch: null });
+      if (typeof globalThis.localStorage !== 'undefined') {
+        try {
+          const raw = globalThis.localStorage.getItem('vct2026_active_live_match_v1');
+          if (raw) {
+            const parsed = JSON.parse(raw) as { matchId?: string };
+            if (!matchId || parsed?.matchId === matchId) {
+              globalThis.localStorage.removeItem('vct2026_active_live_match_v1');
+            }
+          }
+        } catch {
+          // ignore
+        }
+      }
+      triggerAutoSave();
+    },
+
+    hydrateActiveLiveMatch: () => {
+      const state = get();
+      if (state.activeLiveMatch) return state.activeLiveMatch;
+      if (typeof globalThis.localStorage !== 'undefined') {
+        try {
+          const raw = globalThis.localStorage.getItem('vct2026_active_live_match_v1');
+          if (raw) {
+            const parsed = JSON.parse(raw) as SerializedLiveMatchState;
+            if (parsed && parsed.version === 1 && parsed.matchId) {
+              set({ activeLiveMatch: parsed });
+              return parsed;
+            }
+          }
+        } catch {
+          // ignore invalid payload
+        }
+      }
+      return null;
+    },
+
     resetStore: () => {
+      if (typeof globalThis.localStorage !== 'undefined') {
+        try {
+          globalThis.localStorage.removeItem('vct2026_active_live_match_v1');
+        } catch {
+          // ignore
+        }
+      }
       set(createInitialState());
     },
   };

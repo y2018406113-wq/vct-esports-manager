@@ -185,10 +185,11 @@ export function BracketMatchCard({
               <button
                 type="button"
                 onClick={() => onWatchMatch(match)}
+                data-testid={isActiveLive ? `resume-match-btn-${match.id}` : `watch-match-btn-${match.id}`}
                 className="inline-flex items-center gap-1 rounded bg-[#00E5CC] px-2 py-0.5 text-[10px] font-black text-[#080C12] hover:brightness-110"
               >
                 <Radio className="h-2.5 w-2.5" />
-                <span>观赛</span>
+                <span>{isActiveLive ? '返回观赛' : '观赛'}</span>
               </button>
             )}
             <button

@@ -1,5 +1,19 @@
 import type { MapId, Player, Point2D, RegionId, SeasonGroup, SiteId, Team } from './vct';
-import type { MicroCommandType, TeamTacticCommand } from './match';
+import type {
+  ActiveTimeoutBuffState,
+  Bo3ProgressState,
+  CoachBuyOrder,
+  CommentaryEntry,
+  KillFeedEvent,
+  LivePlayerState,
+  MatchMapDraftConfig,
+  MicroCommandType,
+  RoundHistoryEntry,
+  TacticalMarker,
+  TeamEconomyState,
+  TeamSide,
+  TeamTacticCommand,
+} from './match';
 
 export type CareerPhase =
   | 'LOBBY'
@@ -278,6 +292,79 @@ export interface MatchHeatmapRecord {
   points: HeatmapKillPoint[];
 }
 
+export interface SerializedLiveMatchState {
+  version: 1;
+  matchId: string;
+  isCareerMatch: boolean;
+  teamAId: string;
+  teamBId: string;
+  teamA: Team;
+  teamB: Team;
+  bestOf: 3 | 5;
+  controlledSide: TeamSide;
+  isHighStakesMatch: boolean;
+  buyPhaseDurationSec: number;
+  roundEndDurationSec: number;
+  mapDrafts?: MatchMapDraftConfig[];
+  prngState: number;
+  bo3: Bo3ProgressState;
+  mapScoreRecords: MapScoreRecord[];
+  initialAttackingSide: TeamSide;
+  roundNumber: number;
+  teamARounds: number;
+  teamBRounds: number;
+  attackingSide: TeamSide;
+  lossStreakA: number;
+  lossStreakB: number;
+  lastRoundWinner: TeamSide | null;
+  roundHistory: RoundHistoryEntry[];
+  killFeed: KillFeedEvent[];
+  commentaryFeed: CommentaryEntry[];
+  heatmapPoints: HeatmapKillPoint[];
+  priorMapsTotals: Array<{
+    playerId: string;
+    handle: string;
+    teamSide: TeamSide;
+    agentId: string;
+    kills: number;
+    deaths: number;
+    assists: number;
+    damageDealt: number;
+    firstKills: number;
+    clutchesWon: number;
+    roundsPlayed: number;
+  }>;
+  players: LivePlayerState[];
+  preBuyBaselineA: LivePlayerState[];
+  preBuyBaselineB: LivePlayerState[];
+  teamAEconomy: TeamEconomyState;
+  teamBEconomy: TeamEconomyState;
+  coachBuyOrderA: CoachBuyOrder;
+  coachBuyOrderB: CoachBuyOrder;
+  nextRoundBuyOrderA: CoachBuyOrder;
+  nextRoundBuyOrderB: CoachBuyOrder;
+  teamTacticA: TeamTacticCommand;
+  teamTacticB: TeamTacticCommand;
+  tacticalMarkers: TacticalMarker[];
+  timeoutsLeftA: number;
+  timeoutsLeftB: number;
+  timeoutBuffStateA: ActiveTimeoutBuffState | null;
+  timeoutBuffStateB: ActiveTimeoutBuffState | null;
+  streakyStates: Record<string, 'hot' | 'cold' | 'normal'>;
+  playerAgentFitBonus: Record<string, number>;
+  pistolSeedA: number;
+  pistolSeedB: number;
+  targetSite: SiteId;
+  secondarySite: SiteId;
+  defaultDurationSec: number;
+  uidCounter: number;
+  totalClockSec: number;
+  phaseTimerSec: number;
+  buyPhaseTotalSec: number;
+  pendingAdvanceAfterRoundEnd?: boolean;
+  updatedAt: string;
+}
+
 export interface SaveSlotMeta {
   slotId: string;
   teamId: string;
@@ -315,5 +402,6 @@ export interface CareerSaveSnapshot {
   freeAgents: Player[];
   customPlaybooks: TacticalPlaybook[];
   matchHeatmaps: Record<string, MatchHeatmapRecord>;
+  activeLiveMatch?: SerializedLiveMatchState | null;
   updatedAt: string;
 }

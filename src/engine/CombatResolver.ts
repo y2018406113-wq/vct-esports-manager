@@ -25,6 +25,14 @@ import {
 } from './IglModifiers';
 import { checkLineOfSight, distance } from './Navigation';
 import {
+  DUEL_AND_SNOWBALL_CALIBRATION,
+  ECONOMY_TIER_CALIBRATION,
+  POST_PLANT_CALIBRATION,
+  SMOKE_COMBAT_CALIBRATION,
+  getEconomyMatchupHitScale,
+  getMapTacticalCalibration,
+} from './SimulationCalibration';
+import {
   computeTraitCombatAdjustments,
   getEffectivePlayerAttributes,
   hasTrait,
@@ -32,7 +40,7 @@ import {
 } from './TraitModifiers';
 
 export const MAP_UNITS_TO_METERS = 0.085;
-export const REFRAG_WINDOW_SEC = 2.2;
+export const REFRAG_WINDOW_SEC: number = DUEL_AND_SNOWBALL_CALIBRATION.refragWindowSec;
 export const WEAPON_PICKUP_RANGE = 28;
 
 export interface ShotVisualEvent {
@@ -100,6 +108,12 @@ export interface CombatStepContext {
   teamBTactic?: TeamTacticCommand;
   isPlayerLurking?: (playerId: string) => boolean;
   isPlayerSaving?: (playerId: string) => boolean;
+  spikePlanted?: boolean;
+  isEnemyKnownBySide?: (
+    side: TeamSide,
+    enemyId: string,
+    maxAgeSec?: number,
+  ) => boolean;
 }
 
 export interface CombatModifiersResult {
@@ -157,6 +171,13 @@ export function computeShotModifiers(params: {
   timeoutAmplifier?: number;
   traitAccuracyDelta?: number;
   iglAccuracyBonus?: number;
+  throughSmokeMode?: 'none' | 'blind' | 'info' | 'revealed' | 'return_fire';
+  ownBuyTier?: BuyTier;
+  opponentBuyTier?: BuyTier;
+  isPostPlant?: boolean;
+  isOutnumbered?: boolean;
+  trailingRounds?: number;
+  mapId?: string;
 }): CombatModifiersResult {
   const {
     shooter,
@@ -180,6 +201,19 @@ export function computeShotModifiers(params: {
     timeoutAmplifier = 1,
     traitAccuracyDelta = 0,
     iglAccuracyBonus = 0,
+    throughSmokeMode = los === 'smoke'
+      ? (target.revealedTimer ?? 0) > 0
+        ? 'revealed'
+        : isRefragOpportunity
+          ? 'info'
+          : 'blind'
+      : 'none',
+    ownBuyTier,
+    opponentBuyTier,
+    isPostPlant = false,
+    isOutnumbered = false,
+    trailingRounds = 0,
+    mapId,
   } = params;
 
   const weapon = WEAPONS_BY_ID[shooter.weaponId] ?? WEAPONS_BY_ID.vandal;
@@ -200,6 +234,11 @@ export function computeShotModifiers(params: {
     hitChance = shooterMoving ? 0.16 : (0.58 + (aim - 70) * 0.009) * rangeFactor;
   } else if (weapon?.category === 'SMG' && meters > 24) {
     hitChance *= 0.72;
+  }
+  if (weapon?.category === 'Sidearm') {
+    hitChance *= ECONOMY_TIER_CALIBRATION.pistolHitScale;
+  } else if (weapon?.category === 'SMG') {
+    hitChance *= ECONOMY_TIER_CALIBRATION.smgHitScale;
   }
 
   // Movement inaccuracy (running targets suffer spread penalty vs counter-strafing)
@@ -272,11 +311,46 @@ export function computeShotModifiers(params: {
   const styleDelta = (shooterStyleRating - 82) / 100;
   hitChance *= 1 + styleDelta * 0.35;
 
+  hitChance *= getEconomyMatchupHitScale(ownBuyTier, opponentBuyTier);
+  if (isOutnumbered) {
+    hitChance *= DUEL_AND_SNOWBALL_CALIBRATION.outnumberedHitScale;
+  }
+  if (trailingRounds > 0) {
+    hitChance *=
+      1 +
+      Math.min(
+        DUEL_AND_SNOWBALL_CALIBRATION.maxTrailingFocusBonus,
+        trailingRounds * DUEL_AND_SNOWBALL_CALIBRATION.trailingRoundFocusScale,
+      );
+  }
+  if (isPostPlant && shooterIsDefender !== undefined) {
+    hitChance *= shooterIsDefender
+      ? POST_PLANT_CALIBRATION.retakeDefenderHitScale
+      : POST_PLANT_CALIBRATION.postPlantAttackerHitScale;
+  }
+  if (mapId && shooterIsDefender !== undefined) {
+    const mapCal = getMapTacticalCalibration(mapId);
+    hitChance *= shooterIsDefender
+      ? mapCal.defenderHitScale
+      : mapCal.attackerHitScale;
+  }
+
   const throughSmoke = los === 'smoke';
   if (throughSmoke) {
-    const revealedBoost = (target.revealedTimer ?? 0) > 0 ? 0.52 : 0.22;
-    hitChance *= revealedBoost;
-    headshotChance *= 0.65;
+    if (throughSmokeMode === 'blind') {
+      // Rule 1 (Blind spam): symmetric flat ultra-low chance; ignores aim/angle modifiers
+      hitChance = SMOKE_COMBAT_CALIBRATION.blindSpamHitChance;
+      headshotChance = SMOKE_COMBAT_CALIBRATION.blindSpamHeadshotChance;
+    } else if (throughSmokeMode === 'revealed') {
+      hitChance *= SMOKE_COMBAT_CALIBRATION.revealedSmokeHitScale;
+      headshotChance *= SMOKE_COMBAT_CALIBRATION.infoSmokeHeadshotScale;
+    } else if (throughSmokeMode === 'info') {
+      hitChance *= SMOKE_COMBAT_CALIBRATION.infoSmokeHitScale;
+      headshotChance *= SMOKE_COMBAT_CALIBRATION.infoSmokeHeadshotScale;
+    } else {
+      hitChance *= SMOKE_COMBAT_CALIBRATION.returnFireSmokeHitScale;
+      headshotChance *= SMOKE_COMBAT_CALIBRATION.infoSmokeHeadshotScale;
+    }
   }
 
   const whileFlashed = (shooter.blindTimer ?? 0) > 0;
@@ -286,9 +360,9 @@ export function computeShotModifiers(params: {
   }
 
   return {
-    hitChance: Math.max(0.02, Math.min(0.92, hitChance)),
+    hitChance: Math.max(0.015, Math.min(0.92, hitChance)),
     headshotChance: Math.max(0.04, Math.min(0.75, headshotChance)),
-    holdingAngleBonus,
+    holdingAngleBonus: throughSmokeMode === 'blind' ? false : holdingAngleBonus,
     refragBonus: isRefragOpportunity,
     throughSmoke,
     whileFlashed,
@@ -460,7 +534,12 @@ export class CombatResolver {
       // Find best visible / actionable enemy
       let bestTarget: LivePlayerState | null = null;
       let bestLos: 'clear' | 'smoke' = 'clear';
+      let bestSmokeMode: 'none' | 'blind' | 'info' | 'revealed' | 'return_fire' = 'none';
       let bestScore = -Infinity;
+      const shooterWeapon = WEAPONS_BY_ID[shooter.weaponId] ?? WEAPONS_BY_ID.vandal;
+      const canBlindSpam =
+        shooterWeapon?.category !== 'Sniper' &&
+        (this.fireCooldownSec.get(shooter.playerId) ?? 0) <= 0;
 
       for (const enemy of enemies) {
         const dist = distance(shooter.position, enemy.position);
@@ -471,16 +550,30 @@ export class CombatResolver {
         const angleDiff = Math.abs(normalizeAngle(angleToEnemy - shooter.facingRad));
         const isRevealed = (enemy.revealedTimer ?? 0) > 0;
         const recentlyShot =
-          ctx.roundTimeSec - (this.recentGunfireTime.get(enemy.playerId) ?? -99) < 1.2;
+          ctx.roundTimeSec - (this.recentGunfireTime.get(enemy.playerId) ?? -99) <
+          SMOKE_COMBAT_CALIBRATION.returnFireWindowSec;
         const isRefrag = this.isRefragTarget(
           shooter.teamSide,
           enemy.playerId,
           ctx.roundTimeSec,
           refragWindow,
         );
+        const teammateSpotted = Boolean(
+          ctx.isEnemyKnownBySide?.(
+            shooter.teamSide,
+            enemy.playerId,
+            SMOKE_COMBAT_CALIBRATION.infoWindowSec,
+          ),
+        );
 
-        // FOV awareness FIRST before expensive polygon raycast: ~145° cone unless close (< 85 units), revealed, or refrag alert
-        if (angleDiff > Math.PI * 0.48 && dist > 85 && !isRevealed && !isRefrag) {
+        // FOV awareness FIRST before expensive polygon raycast
+        if (
+          angleDiff > Math.PI * 0.48 &&
+          dist > 85 &&
+          !isRevealed &&
+          !isRefrag &&
+          !recentlyShot
+        ) {
           continue;
         }
 
@@ -492,15 +585,36 @@ export class CombatResolver {
         );
         if (los === 'wall') continue;
 
-        // Smoke blocks awareness unless revealed, firing, or very close (< 75 units)
-        if (los === 'smoke' && !isRevealed && !recentlyShot && !isRefrag && dist > 75) {
-          continue;
+        let smokeMode: 'none' | 'blind' | 'info' | 'revealed' | 'return_fire' = 'none';
+        if (los === 'smoke') {
+          if (isRevealed) {
+            smokeMode = 'revealed';
+          } else if (isRefrag || teammateSpotted) {
+            smokeMode = 'info';
+          } else if (recentlyShot) {
+            smokeMode = 'return_fire';
+          } else if (
+            canBlindSpam &&
+            angleDiff <= SMOKE_COMBAT_CALIBRATION.blindSpamAngleRad &&
+            dist <= SMOKE_COMBAT_CALIBRATION.blindSpamMaxDistUnits &&
+            rng() < SMOKE_COMBAT_CALIBRATION.blindSpamAttemptChance
+          ) {
+            smokeMode = 'blind';
+          } else {
+            // Smoke blocks vision symmetrically for both inside-smoke and outside-smoke sides
+            continue;
+          }
+        } else {
+          // Only clear LOS produces team minimap/callout spotting info
+          onKnownEnemy?.(shooter.teamSide, enemy.playerId, enemy.position);
         }
 
-        onKnownEnemy?.(shooter.teamSide, enemy.playerId, enemy.position);
-
         let score = 1000 - dist;
-        if (los === 'clear') score += 350;
+        if (los === 'clear') score += 500;
+        else if (smokeMode === 'revealed') score += 260;
+        else if (smokeMode === 'info') score += 180;
+        else if (smokeMode === 'return_fire') score += 140;
+        else score -= 400; // Blind spam never beats real targets
         if (isRefrag) score += 260;
         if (isRevealed) score += 120;
         if (angleDiff < 0.35) score += 80;
@@ -509,6 +623,7 @@ export class CombatResolver {
           bestScore = score;
           bestTarget = enemy;
           bestLos = los;
+          bestSmokeMode = smokeMode;
         }
       }
 
@@ -517,7 +632,7 @@ export class CombatResolver {
         continue;
       }
 
-      // Smoothly snap aim toward engaged enemy
+      // Rotate aim toward seen/informed enemy, never snapping precision onto an unseen blind-smoke target
       const aimAngle = Math.atan2(
         bestTarget.position.y - shooter.position.y,
         bestTarget.position.x - shooter.position.x,
@@ -545,6 +660,7 @@ export class CombatResolver {
       );
       const isClutchSituation =
         aliveSameSide.length === 1 && aliveOppSide.length >= 1;
+      const isOutnumbered = aliveSameSide.length < aliveOppSide.length;
 
       // First-sight reaction gate (angle holders & refrag traders react faster, scaled by side bias & mastery)
       if (!this.reactionDelaySec.has(shooter.playerId)) {
@@ -579,16 +695,20 @@ export class CombatResolver {
           const reactScale = 0.65;
           react *= shooterIsDefender ? 1 - defBiasDelta * reactScale : 1 + defBiasDelta * reactScale;
         }
+        if (isOutnumbered) {
+          react *= DUEL_AND_SNOWBALL_CALIBRATION.outnumberedReactScale;
+        }
         react *= 1 - ((shooterMastery - 80) / 100) * 0.45;
         if ((shooter.blindTimer ?? 0) > 0) react += 0.25;
         this.reactionDelaySec.set(shooter.playerId, Math.max(0.05, react));
       }
 
-      const reactLeft = (this.reactionDelaySec.get(shooter.playerId) ?? 0) - dt;
-      this.reactionDelaySec.set(shooter.playerId, reactLeft);
-
-      // Rotate facing toward target
-      shooter.facingRad = aimAngle;
+      const reactLeft =
+        bestSmokeMode === 'blind' ? 0 : (this.reactionDelaySec.get(shooter.playerId) ?? 0) - dt;
+      if (bestSmokeMode !== 'blind') {
+        this.reactionDelaySec.set(shooter.playerId, reactLeft);
+        shooter.facingRad = aimAngle;
+      }
       if (reactLeft > 0) continue;
 
       if ((this.fireCooldownSec.get(shooter.playerId) ?? 0) > 0) continue;
@@ -599,8 +719,15 @@ export class CombatResolver {
         weapon?.category === 'Sniper'
           ? 1 / Math.max(0.5, weapon.fireRate)
           : Math.max(0.16, Math.min(0.32, 2.2 / Math.max(4, weapon?.fireRate ?? 10)));
-      this.fireCooldownSec.set(shooter.playerId, fireInterval);
-      this.recentGunfireTime.set(shooter.playerId, ctx.roundTimeSec);
+      const effectiveInterval =
+        bestLos === 'smoke'
+          ? fireInterval * SMOKE_COMBAT_CALIBRATION.smokeFireCooldownScale
+          : fireInterval;
+      this.fireCooldownSec.set(shooter.playerId, effectiveInterval);
+      // Avoid infinite return-fire ping-pong between players who only shoot back blindly through smoke
+      if (bestLos === 'clear' || bestSmokeMode !== 'return_fire') {
+        this.recentGunfireTime.set(shooter.playerId, ctx.roundTimeSec);
+      }
 
       const distUnits = distance(shooter.position, bestTarget.position);
       const shooterProfile = ctx.rosterById[shooter.playerId];
@@ -692,6 +819,13 @@ export class CombatResolver {
         timeoutAmplifier: timeoutAmp,
         traitAccuracyDelta: traitAdj.accuracyDelta,
         iglAccuracyBonus: iglBonus,
+        throughSmokeMode: bestSmokeMode,
+        ownBuyTier: shooterOwnBuyTier,
+        opponentBuyTier,
+        isPostPlant: Boolean(ctx.spikePlanted),
+        isOutnumbered,
+        trailingRounds: Math.max(0, shooterOppScore - shooterOwnScore),
+        mapId: ctx.map.id,
       });
 
       const didHit = rng() <= mods.hitChance;

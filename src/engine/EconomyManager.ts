@@ -361,6 +361,7 @@ export interface ExecuteBuyPhaseParams {
   wonPreviousRound: boolean;
   antiEcoBoost?: boolean;
   overrideOrder?: CoachBuyOrder;
+  rng?: () => number;
 }
 
 export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
@@ -378,6 +379,7 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
     wonPreviousRound,
     antiEcoBoost = false,
     overrideOrder = 'AUTO',
+    rng = Math.random,
   } = params;
 
   const isFreshResetRound =
@@ -493,23 +495,43 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
       const role = agent?.role ?? 'Flex';
       const aggressivePistol =
         overrideOrder === 'FULL_BUY' || overrideOrder === 'FORCE_BUY';
+      const rRoll = rng();
       if (aggressivePistol && credits >= 800) {
-        if (role === 'Duelist') {
+        if (role === 'Duelist' || rRoll < 0.35) {
           buyWeapon('sheriff', 800);
         } else {
           buyWeapon('ghost', 500);
         }
-      } else if (role === 'Duelist' && (profile?.aim ?? 80) >= 88 && credits >= 800) {
-        // Star duelist goes Ghost + utility or Sheriff
-        if (p.agentId === 'chamber' || (profile?.aim ?? 80) >= 94) {
+      } else if (role === 'Duelist') {
+        // Variety of legal <= $800 pistol builds: Ghost+Util, LightArmor+Classic+Util, or Sheriff glass cannon
+        if (rRoll < 0.45 && credits >= 500) {
           buyWeapon('ghost', 500);
-        } else {
+        } else if (rRoll < 0.72 && credits >= LIGHT_ARMOR_COST) {
+          buyArmor(25, LIGHT_ARMOR_COST);
+        } else if (rRoll < 0.9 && credits >= 800 && ((profile?.aim ?? 80) >= 84 || p.agentId === 'chamber')) {
+          buyWeapon('sheriff', 800);
+        } else if (credits >= 500) {
+          buyWeapon('ghost', 500);
+        }
+      } else if (role === 'Initiator' || role === 'Controller') {
+        // Controllers/Initiators mix Ghost+Util, LightArmor+Util, or Classic+FullUtil (spend $0 here -> utility loop fills)
+        if (rRoll < 0.38 && credits >= 500) {
+          buyWeapon('ghost', 500);
+        } else if (rRoll < 0.76 && credits >= LIGHT_ARMOR_COST) {
           buyArmor(25, LIGHT_ARMOR_COST);
         }
-      } else if (role === 'Duelist' && credits >= 500) {
-        buyWeapon('ghost', 500);
-      } else if (credits >= LIGHT_ARMOR_COST) {
-        buyArmor(25, LIGHT_ARMOR_COST);
+        // Remaining 24% keeps Classic + goes full C/Q/E utility loadout
+      } else {
+        // Sentinels & Flex: mix LightArmor+Classic, Ghost+Util, FullUtil, or occasional Sheriff/Chamber
+        if (p.agentId === 'chamber' && rRoll < 0.4 && credits >= 500) {
+          buyWeapon('ghost', 500);
+        } else if (rRoll < 0.45 && credits >= LIGHT_ARMOR_COST) {
+          buyArmor(25, LIGHT_ARMOR_COST);
+        } else if (rRoll < 0.78 && credits >= 500) {
+          buyWeapon('ghost', 500);
+        } else if (rRoll > 0.9 && credits >= 800 && (profile?.aim ?? 80) >= 85) {
+          buyWeapon('sheriff', 800);
+        }
       }
     } else if (strategy === 'FULL_BUY' || strategy === 'OVERTIME') {
       // Buy armor first or primary weapon first

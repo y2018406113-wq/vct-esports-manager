@@ -18,6 +18,7 @@ export interface PendingUtilityCast {
   ownerPlayerId: string;
   ownerSide: TeamSide;
   agentId: string;
+  abilityId: string;
   abilitySlot: 'C' | 'Q' | 'E' | 'X';
   utilityType: string;
   origin: Point2D;
@@ -80,7 +81,14 @@ export class UtilitySystem {
   public lockdownOwners: Map<string, string> = new Map(); // utilityId -> ownerPlayerId
   public lastUtilityDamageByVictim: Map<
     string,
-    { ownerPlayerId: string; ownerSide: TeamSide; agentId: string; utilityId: string }
+    {
+      ownerPlayerId: string;
+      ownerSide: TeamSide;
+      agentId: string;
+      utilityId: string;
+      abilityId?: string;
+      abilityNameZh?: string;
+    }
   > = new Map();
   private uidCounter = 0;
 
@@ -197,6 +205,7 @@ export class UtilitySystem {
       ownerPlayerId: caster.playerId,
       ownerSide: caster.teamSide,
       agentId: caster.agentId,
+      abilityId: ability.id,
       abilitySlot: slot,
       utilityType: utilType,
       origin: { ...caster.position },
@@ -486,6 +495,26 @@ export class UtilitySystem {
           radius: cast.radius,
           remainingSec: Math.max(2.5, Math.min(6.5, cast.durationSec)),
           totalSec: Math.max(2.5, Math.min(6.5, cast.durationSec)),
+          label: `${cast.abilityId}::${cast.label}`,
+        });
+      } else if (cast.utilityType === 'wall') {
+        const ang = cast.angleRad ?? 0;
+        const wallEnd = cast.endPos ?? {
+          x: cast.targetPos.x + Math.cos(ang + Math.PI / 2) * 140,
+          y: cast.targetPos.y + Math.sin(ang + Math.PI / 2) * 140,
+        };
+        this.activeUtilities.push({
+          id: cast.id,
+          ownerPlayerId: cast.ownerPlayerId,
+          ownerSide: cast.ownerSide,
+          agentId: cast.agentId,
+          utilityType: 'wall',
+          position: { ...cast.targetPos },
+          endPosition: wallEnd,
+          radius: Math.max(6, Math.min(14, cast.radius)),
+          remainingSec: Math.max(4, cast.durationSec),
+          totalSec: Math.max(4, cast.durationSec),
+          label: cast.label,
         });
       } else if (cast.utilityType === 'lockdown') {
         const channelTime = cast.agentId === 'killjoy' ? 8.5 : cast.durationSec;
@@ -540,6 +569,8 @@ export class UtilitySystem {
               ownerSide: cast.ownerSide,
               agentId: cast.agentId,
               utilityId: cast.utilityType,
+              abilityId: cast.abilityId,
+              abilityNameZh: AGENTS_BY_ID[cast.agentId]?.abilities.find((a) => a.id === cast.abilityId)?.nameZh ?? cast.label,
             });
             p.revealedTimer = Math.max(p.revealedTimer ?? 0, 2.0);
             onKnownEnemy?.(cast.ownerSide, p.playerId, p.position);
@@ -622,11 +653,15 @@ export class UtilitySystem {
             if (owner) {
               owner.damageDealt = (owner.damageDealt ?? 0) + dmg;
             }
+            const [rawAbId, rawAbLabel] = (util.label ?? '').split('::');
+            const agentAb = AGENTS_BY_ID[util.agentId]?.abilities.find((a) => a.id === rawAbId);
             this.lastUtilityDamageByVictim.set(p.playerId, {
               ownerPlayerId: util.ownerPlayerId,
               ownerSide: util.ownerSide ?? 'A',
               agentId: util.agentId,
               utilityId: util.utilityType,
+              abilityId: agentAb?.id ?? (rawAbId || undefined),
+              abilityNameZh: agentAb?.nameZh ?? (rawAbLabel || undefined),
             });
           }
         }
