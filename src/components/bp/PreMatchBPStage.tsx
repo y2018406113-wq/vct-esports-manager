@@ -602,7 +602,7 @@ export function PreMatchBPStage({
                     <div className="map-preview relative h-44 w-full overflow-hidden">
                       {map.assetPath ? (
                         <img
-                          src={map.assetPath}
+                          src={map.assetPath.startsWith('/') ? `${import.meta.env.BASE_URL}${map.assetPath.slice(1)}` : map.assetPath}
                           alt={map.nameZh}
                           className={`h-full w-full object-contain p-2 transition duration-300 ${
                             isRetired || isBanned || isDeciderBanned
