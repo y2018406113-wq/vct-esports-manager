@@ -59,7 +59,6 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
       if (regionFilter !== 'ALL' && team.region !== regionFilter) return false;
       if (groupFilter !== 'ALL' && team.group !== groupFilter) return false;
       if (!query) return true;
-
       return (
         team.name.toLowerCase().includes(query) ||
         team.shortName.toLowerCase().includes(query) ||
@@ -104,39 +103,38 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                 <span className="hero-name">无畏契约电竞经理</span>
               </h1>
               <p className="hero-summary max-w-xl text-xs leading-6 text-slate-300 sm:text-sm">
-                执教四大赛区 48 支俱乐部与 240 名 2026 年底转会洗牌现役选手，征战「启点赛 → 圣地亚哥大师赛
-                → 第一赛段 → 伦敦大师赛 → 第二赛段 → 上海全球冠军赛」完整官方六阶段年度赛历！
+                执教四大赛区 48 支俱乐部与 240 名 2026 年底转会洗牌现役选手，征战「启点赛 → 圣地亚哥大师赛 → 第一赛段 → 伦敦大师赛 → 第二赛段 → 上海全球冠军赛」完整官方六阶段年度赛历！
               </p>
             </div>
 
             {/* Selected Team Quick Launch Card */}
             <div className="launch-card">
               <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
+                <div className="flex min-w-0 items-center gap-3">
                   <TeamBadge team={selectedTeam} size="md" />
-                  <div>
+                  <div className="min-w-0">
                     <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-400">
                       <span>已选执教俱乐部</span>
-                      <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
+                      <span className="rounded border border-white/10 bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
                         {selectedTeam.group}
                       </span>
                     </div>
-                    <div className="text-base font-black text-white">
+                    <div className="club-name mt-0.5 truncate text-white">
                       {selectedTeam.name}
                     </div>
                     {selectedTeam.transferNotes && (
-                      <div className="mt-0.5 text-[11px] font-semibold text-amber-300">
+                      <div className="mt-0.5 truncate text-[11px] font-semibold text-amber-300">
                         {selectedTeam.transferNotes}
                       </div>
                     )}
                   </div>
                 </div>
-                <div className="text-right">
-                  <span className="font-mono text-lg font-black text-[#00E5CC] tabular-nums">
-                    OVR {getTeamAverageRating(selectedTeam)}
-                  </span>
-                  <div className="font-mono text-[10px] text-slate-400">
-                    攻 {selectedTeam.attackRating} / 防 {selectedTeam.defenseRating}
+                <div className="shrink-0 text-right">
+                  <div className="rating-number text-[#00E5CC]">
+                    {getTeamAverageRating(selectedTeam)}
+                  </div>
+                  <div className="mt-0.5 font-mono text-[10px] text-slate-400 tabular-nums">
+                    OVR · 攻{selectedTeam.attackRating}/防{selectedTeam.defenseRating}
                   </div>
                 </div>
               </div>
@@ -145,7 +143,7 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                 <button
                   type="button"
                   onClick={() => onInspectTeam(selectedTeam)}
-                  className="flex items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:bg-white/10"
+                  className="flex items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.04] px-3 py-2 text-xs font-semibold text-slate-200 transition hover:border-white/25 hover:bg-white/[0.08] hover:text-white"
                 >
                   <Eye className="h-3.5 w-3.5" />
                   <span>查看阵容</span>
@@ -177,7 +175,7 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
               <span>Stage 1 & 2 常规赛 + 冠军赛积分总榜</span>
             </div>
             <div className="flex items-center gap-2.5 text-xs text-slate-300">
-              <ChevronRight className="h-4 w-4 text-indigo-400" />
+              <ChevronRight className="h-4 w-4 text-sky-400" />
               <span>上海全球冠军赛 16 队 GSL + 8 强双败</span>
             </div>
           </div>
@@ -185,8 +183,8 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
 
         {/* Saved Careers Bar */}
         {saveSlots.length > 0 && (
-          <section className="rounded-xl border border-white/10 bg-[#10161F] p-4">
-            <div className="mb-3 flex items-center gap-2 text-xs font-bold tracking-wider text-slate-300 uppercase">
+          <section className="circuit-panel p-4">
+            <div className="vct-section-label mb-3 flex items-center gap-2 text-slate-300">
               <FolderOpen className="h-4 w-4 text-[#00E5CC]" />
               <span>本地历史生涯存档 ({saveSlots.length})</span>
             </div>
@@ -194,14 +192,14 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
               {saveSlots.slice(0, 6).map((slot) => (
                 <div
                   key={slot.slotId}
-                  className="flex items-center justify-between gap-3 rounded-lg border border-white/10 bg-black/30 px-3.5 py-2.5"
+                  className="vct-inset flex items-center justify-between gap-3 rounded-lg px-3.5 py-2.5 transition hover:border-white/20"
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className="font-mono text-sm font-black text-white">
+                      <span className="vct-display text-base text-white">
                         {slot.teamShortName}
                       </span>
-                      <span className="text-xs text-[#00E5CC]">
+                      <span className="text-xs font-semibold text-[#7CEEE0]">
                         {slot.seasonYear} · {slot.summaryLabel}
                       </span>
                     </div>
@@ -213,14 +211,14 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                     <button
                       type="button"
                       onClick={() => void loadCareerFromSlot(slot.slotId)}
-                      className="rounded bg-[#00E5CC]/15 px-2.5 py-1 text-xs font-bold text-[#00E5CC] transition hover:bg-[#00E5CC]/25"
+                      className="rounded-md border border-[#00E5CC]/35 bg-[#00E5CC]/12 px-2.5 py-1 text-xs font-bold text-[#7CEEE0] transition hover:bg-[#00E5CC]/22"
                     >
                       读取
                     </button>
                     <button
                       type="button"
                       onClick={() => void deleteSaveSlot(slot.slotId)}
-                      className="rounded p-1.5 text-slate-500 transition hover:bg-white/10 hover:text-rose-400"
+                      className="rounded-md p-1.5 text-slate-500 transition hover:bg-white/10 hover:text-rose-400"
                       title="删除存档"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -233,17 +231,17 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
         )}
 
         {/* Filter & Search Toolbar */}
-        <section className="circuit-panel space-y-4 p-4 sm:px-5">
+        <section className="circuit-panel space-y-3.5 p-4 sm:px-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             {/* Region Filter Tabs */}
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-1.5">
               <button
                 type="button"
                 onClick={() => setRegionFilter('ALL')}
-                className={`rounded-lg border px-3.5 py-2 text-xs font-bold tracking-wider uppercase transition ${
+                className={`rounded-lg border px-3 py-1.5 text-xs font-bold tracking-wider uppercase transition ${
                   regionFilter === 'ALL'
-                    ? 'border-[#FF4655] bg-[#FF4655]/20 text-white'
-                    : 'border-white/10 bg-[#111822] text-slate-400 hover:border-white/25 hover:text-white'
+                    ? 'border-[#FF4655]/70 bg-[#FF4655]/16 text-white'
+                    : 'border-white/10 bg-[#0D131C] text-slate-400 hover:border-white/20 hover:text-white'
                 }`}
               >
                 全部赛区 ({TEAMS_2026.length})
@@ -256,10 +254,10 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                     key={region.id}
                     type="button"
                     onClick={() => setRegionFilter(region.id)}
-                    className={`flex items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-bold tracking-wider uppercase transition ${
+                    className={`flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-bold tracking-wider uppercase transition ${
                       active
-                        ? 'bg-white/10 text-white'
-                        : 'border-white/10 bg-[#111822] text-slate-400 hover:border-white/25 hover:text-white'
+                        ? 'bg-white/[0.08] text-white'
+                        : 'border-white/10 bg-[#0D131C] text-slate-400 hover:border-white/20 hover:text-white'
                     }`}
                     style={active ? { borderColor: region.themeColor } : undefined}
                   >
@@ -281,7 +279,7 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
           </div>
 
           {/* Search, Group Pill, and Power Sort */}
-          <div className="flex flex-col gap-3 border-t border-white/10 pt-3 md:flex-row md:items-center md:justify-between">
+          <div className="flex flex-col gap-3 border-t border-white/[0.08] pt-3 md:flex-row md:items-center md:justify-between">
             <div className="relative flex-1 md:max-w-md">
               <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
@@ -289,7 +287,7 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="搜索战队名称、简称或选手 ID（如 XLG、ZmjjKK、aspas）..."
-                className="w-full rounded-lg border border-white/15 bg-[#0B0F15] py-2 pr-8 pl-9 text-xs text-white placeholder-slate-500 transition outline-none focus:border-[#00E5CC]/60"
+                className="w-full rounded-lg border border-white/12 bg-[#0A0E14] py-2 pr-8 pl-9 text-xs text-white placeholder-slate-500 transition outline-none focus:border-[#00E5CC]/60"
               />
               {searchQuery && (
                 <button
@@ -304,7 +302,7 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1 rounded-lg border border-white/10 bg-[#0B0F15] p-1">
+              <div className="vct-inset flex items-center gap-1 rounded-lg p-1">
                 {(
                   [
                     { id: 'ALL', label: '全部分组' },
@@ -316,9 +314,9 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                     key={g.id}
                     type="button"
                     onClick={() => setGroupFilter(g.id)}
-                    className={`rounded px-2.5 py-1 text-[11px] font-bold transition ${
+                    className={`rounded-md px-2.5 py-1 text-[11px] font-bold transition ${
                       groupFilter === g.id
-                        ? 'bg-white/15 text-white'
+                        ? 'bg-white/14 text-white'
                         : 'text-slate-400 hover:text-white'
                     }`}
                   >
@@ -327,7 +325,7 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                 ))}
               </div>
 
-              <div className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-[#0B0F15] px-2.5 py-1.5">
+              <div className="vct-inset flex items-center gap-1.5 rounded-lg px-2.5 py-1.5">
                 <ArrowDownUp className="h-3.5 w-3.5 text-[#00E5CC]" />
                 <select
                   value={sortMode}
@@ -355,7 +353,7 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
 
         {/* Teams Grid */}
         {filteredTeams.length === 0 ? (
-          <div className="flex flex-col items-center justify-center rounded-xl border border-white/10 bg-[#10161F] py-14 text-center">
+          <div className="circuit-panel flex flex-col items-center justify-center py-14 text-center">
             <p className="text-sm font-bold text-slate-300">
               未找到匹配「{searchQuery}」的战队或选手
             </p>
@@ -366,7 +364,7 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                 setGroupFilter('ALL');
                 setSearchQuery('');
               }}
-              className="mt-3 rounded-lg border border-white/15 bg-white/5 px-4 py-1.5 text-xs font-bold text-[#00E5CC] hover:bg-white/10"
+              className="mt-3 rounded-lg border border-white/15 bg-white/[0.04] px-4 py-1.5 text-xs font-bold text-[#7CEEE0] transition hover:bg-white/10"
             >
               重置筛选条件
             </button>
@@ -389,8 +387,8 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                   onClick={() => setSelectedTeamId(team.id)}
                   className={`team-card group flex cursor-pointer flex-col justify-between rounded-xl border p-4 transition-colors ${
                     isSelected
-                      ? 'border-[#FF4655] bg-[#161E2B] shadow-lg shadow-[#FF4655]/15'
-                      : 'border-white/10 bg-[#10161F] hover:border-white/25 hover:bg-[#131B26]'
+                      ? 'border-[#FF4655]/85 border-t-2 border-t-[#FF4655] bg-[#161F2D]'
+                      : 'border-white/[0.1] hover:border-white/25'
                   }`}
                 >
                   <div>
@@ -403,7 +401,7 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                             <span
                               className="rounded px-1.5 py-0.5 text-[10px] font-bold uppercase"
                               style={{
-                                backgroundColor: `${region.themeColor}22`,
+                                backgroundColor: `${region.themeColor}20`,
                                 color: region.themeColor,
                               }}
                             >
@@ -412,13 +410,13 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                             <span
                               className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-bold ${
                                 team.group === 'Alpha'
-                                  ? 'bg-[#00E5CC]/12 text-[#00E5CC]'
+                                  ? 'bg-[#00E5CC]/12 text-[#7CEEE0]'
                                   : 'bg-amber-400/12 text-amber-300'
                               }`}
                             >
                               {team.group}
                             </span>
-                            <span className="font-mono text-[10px] text-slate-400">
+                            <span className="font-mono text-[10px] text-slate-400 tabular-nums">
                               ${(team.budget / 1000).toFixed(0)}K
                             </span>
                           </div>
@@ -429,36 +427,38 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                       </div>
 
                       <div className="shrink-0 text-right">
-                        <div className="rating-number text-[#70e8d7]">
+                        <div className="rating-number text-[#00E5CC]">
                           {avgRating}
                         </div>
-                        <div className="text-[10px] text-slate-500">OVR</div>
+                        <div className="font-mono text-[9px] tracking-wider text-slate-500">
+                          OVR
+                        </div>
                       </div>
                     </div>
 
                     {/* Transfer Notes & Attack/Defense Style */}
-                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                    <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
                       {team.transferNotes && (
-                        <span className="rounded border border-amber-400/35 bg-amber-400/10 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
+                        <span className="rounded border border-amber-400/30 bg-amber-400/10 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">
                           {team.transferNotes}
                         </span>
                       )}
                       <span
                         className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-bold ${
                           team.isPartner
-                            ? 'bg-emerald-500/15 text-emerald-300'
-                            : 'bg-white/10 text-slate-400'
+                            ? 'bg-emerald-500/12 text-emerald-300'
+                            : 'bg-white/[0.08] text-slate-400'
                         }`}
                       >
                         {team.isPartner ? '合作席位' : '客座/晋升'}
                       </span>
-                      <span className="ml-auto font-mono text-[10px] text-slate-400">
+                      <span className="ml-auto font-mono text-[10px] text-slate-400 tabular-nums">
                         攻{team.attackRating}/防{team.defenseRating}
                       </span>
                     </div>
 
                     {/* 5-Man Roster Handles */}
-                    <div className="mt-3.5 flex flex-wrap gap-1.5">
+                    <div className="mt-3 flex flex-wrap gap-1.5">
                       {team.roster.map((player) => (
                         <span
                           key={player.id}
@@ -469,8 +469,8 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                           }
                           className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] font-semibold ${
                             player.isIgl
-                              ? 'border-amber-400/50 bg-amber-500/10 text-amber-100'
-                              : 'border-white/10 bg-black/35 text-slate-200'
+                              ? 'border-amber-400/45 bg-amber-500/10 text-amber-100'
+                              : 'border-white/[0.08] bg-[#0A0F17]/75 text-slate-200'
                           }`}
                         >
                           {player.isIgl && (
@@ -479,7 +479,7 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                             </span>
                           )}
                           <span>{player.handle}</span>
-                          <span className="font-mono text-[10px] text-[#00E5CC]">
+                          <span className="font-mono text-[10px] text-[#7CEEE0] tabular-nums">
                             {player.rating}
                           </span>
                         </span>
@@ -490,11 +490,11 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                     {(() => {
                       const iglStats = getTeamIglStats(team);
                       return (
-                        <div className="mt-2 flex items-center justify-between rounded border border-amber-400/20 bg-amber-500/5 px-2 py-1 text-[10px]">
+                        <div className="mt-2 flex items-center justify-between rounded border border-amber-400/20 bg-amber-500/[0.05] px-2 py-1 text-[10px]">
                           <span className="text-amber-300/90">
                             指挥 {iglStats.iglPlayer?.handle ?? '--'}
                           </span>
-                          <span className="font-mono text-amber-200">
+                          <span className="font-mono text-amber-200 tabular-nums">
                             阅读 {iglStats.reading} / 战术 {iglStats.calling}
                           </span>
                         </div>
@@ -502,10 +502,10 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                     })()}
 
                     {/* V26 7-Map Mastery Compact Bars */}
-                    <div className="mt-3 space-y-1.5 border-t border-white/10 pt-2.5">
+                    <div className="mt-3 space-y-1.5 border-t border-white/[0.08] pt-2.5">
                       <div className="flex items-center justify-between text-[10px] text-slate-400">
                         <span>V26 排位七图熟练度</span>
-                        <span className="font-mono text-amber-400 tabular-nums">
+                        <span className="font-mono text-amber-300 tabular-nums">
                           AVG {avgMastery}
                         </span>
                       </div>
@@ -537,7 +537,7 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                                   {activePool && (tier === 'STRONG' ? '★' : tier === 'WEAK' ? '!' : '')}
                                 </span>
                               </div>
-                              <div className="h-1 w-full overflow-hidden rounded-full bg-white/10">
+                              <div className="h-1 w-full overflow-hidden rounded-full bg-white/[0.08]">
                                 <div
                                   className={`h-full rounded-full ${
                                     tier === 'STRONG'
@@ -564,7 +564,7 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                         e.stopPropagation();
                         onInspectTeam(team);
                       }}
-                      className="flex flex-1 items-center justify-center gap-1 rounded border border-white/15 bg-white/5 py-1.5 text-xs font-semibold text-slate-200 transition hover:bg-white/10"
+                      className="flex flex-1 items-center justify-center gap-1 rounded-lg border border-white/12 bg-white/[0.04] py-1.5 text-xs font-semibold text-slate-200 transition hover:border-white/25 hover:bg-white/[0.08] hover:text-white"
                     >
                       <Eye className="h-3.5 w-3.5" />
                       <span>阵容详情</span>
@@ -575,7 +575,7 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                         e.stopPropagation();
                         startNewCareer(team.id);
                       }}
-                      className="flex flex-1 items-center justify-center gap-1 rounded bg-[#FF4655]/90 py-1.5 text-xs font-bold text-white transition hover:bg-[#FF4655]"
+                      className="flex flex-1 items-center justify-center gap-1 rounded-lg bg-[#FF4655] py-1.5 text-xs font-bold text-white transition hover:bg-[#FF5E6B] active:translate-y-px"
                     >
                       <Play className="h-3.5 w-3.5 fill-current" />
                       <span>选队开档</span>

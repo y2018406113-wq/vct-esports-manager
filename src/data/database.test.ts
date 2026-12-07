@@ -39,10 +39,10 @@ describe('VCT 2026 Core Database Integrity', () => {
     expect(colorPairs.size).toBe(48);
 
     const expectedTeamsByRegion: Record<(typeof REGION_IDS)[number], string[]> = {
-      CN: ['XLG', 'EDG', 'FPX', 'TE', 'BLG', 'JDG', 'DRG', 'WOL', 'NOVA', 'WBG', 'AG', 'TYL'],
-      Pacific: ['PRX', 'GEN', 'DRX', 'T1', 'RRQ', 'TS', 'TLN', 'ZETA', 'DFM', 'GE', 'NS', 'BME'],
-      Americas: ['SEN', 'G2', 'NRG', 'LEV', 'KRU', 'LOUD', 'C9', '100T', 'EG', 'FUR', 'MIBR', '2G'],
-      EMEA: ['FNC', 'TH', 'VIT', 'TL', 'FUT', 'NAVI', 'KC', 'BBL', 'GX', 'M8', 'KOI', 'APK'],
+      CN: ['XLG', 'BLG', 'TE', 'AG', 'EDG', 'WBG', 'JDG', 'TYL', 'DRG', 'NOVA', 'AQ', 'FPX'],
+      Pacific: ['PRX', 'GEN', 'T1', 'RRQ', 'ZETA', 'CR', 'FS', 'GAM', 'VARREL', 'DFM', 'BTS', 'NS'],
+      Americas: ['SEN', 'G2', 'NRG', 'LEV', 'KRU', 'LOUD', '100T', 'MIBR', 'SRB', '2G', '9Z', 'YFP'],
+      EMEA: ['FNC', 'TH', 'VIT', 'TL', 'FUT', 'KC', 'BBL', 'M8', 'BAR', 'MDR', 'GS', 'MMM'],
     };
 
     for (const regionId of REGION_IDS) {
@@ -79,7 +79,7 @@ describe('VCT 2026 Core Database Integrity', () => {
     }
   });
 
-  it('strictly enforces 2026 Nov-Dec real VCT transfer shuffle across CN and international teams', () => {
+  it('strictly enforces the 2027 VCT roster restructure (Dec 2026 audit vs vlr)', () => {
     const handlesOf = (teamId: string) =>
       TEAMS_BY_ID[teamId]?.roster.map((p) => p.handle) ?? [];
 
@@ -88,8 +88,9 @@ describe('VCT 2026 Core Database Integrity', () => {
       ['ZmjjKK', 'Zeus', 'd4v41', 'happywei', 'WsLeo'].sort(),
     );
     expect(handlesOf('blg')).toEqual(
-      expect.arrayContaining(['whzy', 'Smoggy', 'nephh', 'Knight', 'rushia']),
+      expect.arrayContaining(['whzy', 'Smoggy', 'nephh', 'Knight', 'alvinboy']),
     );
+    expect(handlesOf('blg')).not.toContain('rushia');
     expect(handlesOf('te')).toEqual(
       expect.arrayContaining(['CHICHOO', 'nobody', 'Nicc', 'Kai', 'deLb']),
     );
@@ -101,6 +102,7 @@ describe('VCT 2026 Core Database Integrity', () => {
     );
     expect(TEAMS_BY_ID['wbg']?.region).toBe('CN');
     expect(TEAMS_BY_ID['tec']).toBeUndefined();
+    expect(TEAMS_BY_ID['wol']).toBeUndefined();
 
     expect(handlesOf('edg')).toEqual(expect.arrayContaining(['stew', 'Jieni7']));
     for (const departed of ['ZmjjKK', 'Smoggy', 'CHICHOO', 'nobody']) {
@@ -112,10 +114,6 @@ describe('VCT 2026 Core Database Integrity', () => {
       expect.arrayContaining(['slowly', 'Splash', 'SiuFatBB', 'xihe']),
     );
     expect(handlesOf('tyl')).not.toContain('Erv');
-    expect(handlesOf('wol')).not.toContain('Spring');
-    expect(handlesOf('wol')).not.toContain('glacier');
-    expect(handlesOf('wol')).not.toContain('aluba');
-    expect(handlesOf('wol')).not.toContain('SiuFatBB');
     expect(handlesOf('drg')).toEqual(
       expect.arrayContaining(['Life', 'AAAAY']),
     );
@@ -124,7 +122,11 @@ describe('VCT 2026 Core Database Integrity', () => {
       expect(handlesOf('fpx')).not.toContain(fpxOld);
     }
     expect(handlesOf('nova')).toEqual(
-      expect.arrayContaining(['GuanG', 'Ezeir', 'Green', 'qiutiaN', 'cb']),
+      expect.arrayContaining(['GuanG', 'Ezeir', 'swagzor', 'qiutiaN', 'cb']),
+    );
+    expect(handlesOf('nova')).not.toContain('Green');
+    expect(handlesOf('aq')).toEqual(
+      expect.arrayContaining(['S1Mon', 'Juicy', '5CM', 'Yanggg', 'koalanoob']),
     );
 
     // Pacific transfers
@@ -136,31 +138,53 @@ describe('VCT 2026 Core Database Integrity', () => {
     expect(handlesOf('gen')).toEqual(
       expect.arrayContaining(['t3xture', 'Karon', 'MaKo', 'Dambi']),
     );
-    expect(handlesOf('drx').sort()).toEqual(
-      ['Flicker', 'yong', 'XoNs', 'apeX', 'NGen'].sort(),
-    );
+    expect(handlesOf('gen')).not.toContain('Munchkin');
     expect(handlesOf('t1').sort()).toEqual(
       ['stax', 'BuZz', 'iZu', 'crashies', 'TenZ'].sort(),
     );
+    expect(handlesOf('bts')).toEqual(
+      expect.arrayContaining(['NcSlasher', 'kellyS', 'naTz']),
+    );
+    expect(handlesOf('gam')).toContain('crazyguy');
+    for (const gone of ['drx', 'ts', 'tln', 'ge', 'bme']) {
+      expect(TEAMS_BY_ID[gone]).toBeUndefined();
+    }
 
     // Americas & EMEA transfers
     expect(handlesOf('sen')).toEqual(
-      expect.arrayContaining(['OXY', 'brawk', 'keiko', 'Zellsis']),
+      expect.arrayContaining(['OXY', 'brawk', 'keiko', 'johnqt', 'canezerra']),
     );
-    expect(handlesOf('c9')).not.toContain('OXY');
+    expect(handlesOf('sen')).not.toContain('Zellsis');
     expect(handlesOf('g2').sort()).toEqual(
       ['trent', 'leaf', 'kiNgg', 'Sato', 'HYUNMIN'].sort(),
     );
     expect(handlesOf('nrg')).toContain('eeiu');
+    expect(handlesOf('nrg')).toContain('zekken');
+    expect(handlesOf('nrg')).not.toContain('s0m');
     expect(handlesOf('nrg')).not.toContain('brawk');
     expect(handlesOf('nrg')).not.toContain('keiko');
+    expect(handlesOf('lev')).not.toContain('aspas');
+    expect(handlesOf('fut')).toEqual(
+      expect.arrayContaining(['aspas', 'Wo0t', 'yetujey']),
+    );
+    expect(handlesOf('th')).not.toContain('Wo0t');
     expect(handlesOf('fnc').sort()).toEqual(
       ['kaajak', 'Cloud', 'valyn', 'marteen', 'Minny'].sort(),
     );
     expect(handlesOf('fnc')).not.toContain('Boaster');
     expect(handlesOf('fnc')).not.toContain('Alfajer');
+    expect(handlesOf('m8')).toEqual(
+      expect.arrayContaining(['Boaster', 'Alfajer']),
+    );
     expect(handlesOf('m8')).not.toContain('marteen');
     expect(handlesOf('m8')).not.toContain('Minny');
+    for (const gone of ['c9', 'eg', 'fur', 'navi', 'gx', 'koi', 'apk']) {
+      expect(TEAMS_BY_ID[gone]).toBeUndefined();
+    }
+
+    // Free agents: only genuinely unsigned players remain
+    const faHandles = FREE_AGENTS_2026.map((p) => p.handle);
+    expect(faHandles.sort()).toEqual(['Marved', 'cNed', 'vo0kashu', 'yay'].sort());
   });
 
   it('configures realistic V26 7-map pool side bias, calibrated OVR tiers, IGLs, traits, and map mastery', () => {

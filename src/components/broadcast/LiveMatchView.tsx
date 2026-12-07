@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronUp,
   FastForward,
+  Film,
   MessageSquare,
   Pause,
   Play,
@@ -18,8 +19,11 @@ import {
 import { TEAMS_2026, TEAMS_BY_ID } from '../../data';
 import {
   BUY_PHASE_DURATION_SEC,
+  HighlightRecorder,
   MatchSimulator,
+  formatHighlightBadgeLabel,
   sharedAudioEngine,
+  type HighlightClip,
   type SimulationSnapshot,
 } from '../../engine';
 import { useCareerStore, useMatchStore } from '../../store';
@@ -46,7 +50,7 @@ import { CoachConsole, TacticalTimeoutModal } from '../coach';
 import { TeamBadge } from '../lobby/TeamBadge';
 import { BroadcastHeader } from './BroadcastHeader';
 import { BuyPhasePanel } from './BuyPhasePanel';
-import { KillFeedOverlay } from './KillFeedOverlay';
+import { HighlightReplayModal } from './HighlightReplayModal';
 import { PostMatchSummaryModal } from './PostMatchSummaryModal';
 import { PovFocusCard } from './PovFocusCard';
 import {
@@ -257,7 +261,11 @@ export function LiveMatchView({
   }, [scheduleMatch, allTeams, userTeamId]);
 
   const simRef = useRef<MatchSimulator | null>(null);
+  const highlightRecorderRef = useRef<HighlightRecorder>(new HighlightRecorder());
   const [snapshot, setSnapshot] = useState<SimulationSnapshot | null>(null);
+  const [highlights, setHighlights] = useState<HighlightClip[]>([]);
+  const [activeReplayClip, setActiveReplayClip] =
+    useState<HighlightClip | null>(null);
   const [simSpeed, setSimSpeed] = useState<SimSpeed>(1);
   const [paused, setPaused] = useState(false);
   const [showCallouts, setShowCallouts] = useState(true);
@@ -290,6 +298,10 @@ export function LiveMatchView({
   // Initialize MatchSimulator whenever activeMatchConfig completes BP (or restore mid-match checkpoint)
   const startSimulator = useCallback(
     (cfg: ActiveMatchConfig) => {
+      highlightRecorderRef.current.reset();
+      setHighlights([]);
+      setActiveReplayClip(null);
+
       const sim = cfg.restoreState
         ? MatchSimulator.restore(cfg.restoreState)
         : new MatchSimulator({
@@ -343,6 +355,9 @@ export function LiveMatchView({
   useEffect(() => {
     if (!activeMatchConfig || !activeMatchConfig.bpCompleted) {
       simRef.current = null;
+      highlightRecorderRef.current.reset();
+      setHighlights([]);
+      setActiveReplayClip(null);
       setSnapshot(null);
       return;
     }
@@ -385,6 +400,12 @@ export function LiveMatchView({
         sim.step(realDt);
         const snap = sim.getSnapshot();
         setSnapshot(snap);
+
+        // Read-only highlight observation (in-memory only, zero impact on simulation)
+        const newlyRecorded = highlightRecorderRef.current.observe(snap);
+        if (newlyRecorded.length > 0) {
+          setHighlights(highlightRecorderRef.current.getHighlights());
+        }
 
         // Play discrete audio cues
         const cues = sim.consumeAudioCues();
@@ -453,13 +474,13 @@ export function LiveMatchView({
             povPlayerId: snap.povPlayerId,
             timeout: snap.timeout,
           });
-        }
 
-        if (roundChanged || mapChanged || (phaseChanged && snap.phase === 'ROUND_END')) {
-          flushCheckpoint();
-        }
-        if (snap.phase === 'MATCH_END') {
-          clearActiveLiveMatch(snap.bo3.seriesId ?? undefined);
+          if (roundChanged || mapChanged || (phaseChanged && snap.phase === 'ROUND_END')) {
+            flushCheckpoint();
+          }
+          if (snap.phase === 'MATCH_END') {
+            clearActiveLiveMatch(snap.bo3.seriesId ?? undefined);
+          }
         }
       }
 
@@ -541,6 +562,10 @@ export function LiveMatchView({
     const snap = sim.getSnapshot();
     setSnapshot(snap);
     setPaused(snap.paused);
+    const newlyRecorded = highlightRecorderRef.current.observe(snap);
+    if (newlyRecorded.length > 0) {
+      setHighlights(highlightRecorderRef.current.getHighlights());
+    }
     applyTickSnapshot({
       phase: snap.phase,
       bo3: snap.bo3,
@@ -720,6 +745,9 @@ export function LiveMatchView({
   const handleConfirmMatchEnd = () => {
     const sim = simRef.current;
     if (!sim || !activeMatchConfig) return;
+    setActiveReplayClip(null);
+    highlightRecorderRef.current.reset();
+    setHighlights([]);
     clearActiveLiveMatch(activeMatchConfig.matchId);
     if (activeMatchConfig.isCareerMatch && onFinishCareerMatch) {
       const snap = sim.getSnapshot();
@@ -738,9 +766,23 @@ export function LiveMatchView({
     [allTeams],
   );
 
-  // ===========================================================================
+  const currentBannerHighlights = useMemo(() => {
+    if (!snapshot?.lastRoundBanner) return undefined;
+    const roundClips = highlights.filter(
+      (h) =>
+        h.mapIndex === snapshot.bo3.currentMapIndex &&
+        h.roundNumber === snapshot.lastRoundBanner!.roundNumber,
+    );
+    if (roundClips.length === 0) return undefined;
+    return roundClips.map((h) => ({
+      heroHandle: h.heroHandle,
+      label: formatHighlightBadgeLabel(h.type, h.clutchVsCount),
+    }));
+  }, [highlights, snapshot?.bo3.currentMapIndex, snapshot?.lastRoundBanner]);
+
+  // ============================================================================
   // Pre-Match BO3 / BO5 BP & Agent Draft Stage
-  // ===========================================================================
+  // ============================================================================
   if (activeMatchConfig && !activeMatchConfig.bpCompleted) {
     return (
       <PreMatchBPStage
@@ -764,9 +806,9 @@ export function LiveMatchView({
     );
   }
 
-  // ===========================================================================
+  // ============================================================================
   // Standalone Exhibition Match Picker (when opened directly without scheduleMatch)
-  // ===========================================================================
+  // ============================================================================
   if (!activeMatchConfig || !snapshot) {
     const previewA = allTeams[exhibitionTeamAId] ?? TEAMS_2026[0]!;
     const previewB = allTeams[exhibitionTeamBId] ?? TEAMS_2026[1]!;
@@ -774,25 +816,26 @@ export function LiveMatchView({
     return (
       <div className="broadcast-grid-bg min-h-[calc(100vh-52px)] px-4 py-8 sm:px-8">
         <div className="mx-auto max-w-4xl space-y-6">
-          <div className="circuit-banner p-5 sm:p-8">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
+          <div className="circuit-banner p-5 sm:p-7">
+            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-white/10 pb-5">
               <div>
-                <div className="flex items-center gap-2 font-mono text-[11px] font-black tracking-widest text-[#FF4655] uppercase">
-                  <Radio className="h-3.5 w-3.5 animate-pulse" />
+                <div className="circuit-eyebrow">
+                  <span aria-hidden="true" className="signal-line" />
+                  <Radio className="h-3.5 w-3.5 text-[#FF4655]" />
                   <span>VCT 2026 LIVE BROADCAST STUDIO</span>
                 </div>
-                <h1 className="mt-2 text-2xl font-black text-white sm:text-3xl">
+                <h1 className="vct-display mt-2 text-2xl tracking-wide text-white sm:text-3xl">
                   VCT 官方演播室 · 自由焦点战直播间
                 </h1>
-                <p className="mt-1 text-xs text-slate-400">
-                  无需等待赛程推进，任选 48 支 VCT 2026 现役战队立即开启 60fps 真实战术 AI 对决！
+                <p className="mt-1.5 text-xs leading-relaxed text-slate-400">
+                  无需等待赛程推进，任选 48 支 VCT 2026 现役战队立即开启 60fps 真实战术 AI 对决。
                 </p>
               </div>
               {onExitToCareer && (
                 <button
                   type="button"
                   onClick={onExitToCareer}
-                  className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-bold text-slate-300 hover:bg-white/10"
+                  className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.04] px-3 py-1.5 text-xs font-bold text-slate-300 transition hover:border-white/25 hover:bg-white/[0.08] hover:text-white"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" />
                   <span>返回赛事中心</span>
@@ -801,17 +844,17 @@ export function LiveMatchView({
             </div>
 
             {/* Matchup Configurator */}
-            <div className="mt-6 grid grid-cols-1 items-center gap-5 md:grid-cols-11">
-              <div className="space-y-2 rounded-xl border border-[#FF4655]/35 bg-black/30 p-4 md:col-span-5">
-                <label className="block font-mono text-[10px] font-bold text-[#FF7A85] uppercase">
-                  TEAM A (上半场先攻)
+            <div className="mt-6 grid grid-cols-1 items-center gap-4 md:grid-cols-11">
+              <div className="vct-inset space-y-2.5 rounded-xl border-t-2 border-t-[#FF4655] p-4 md:col-span-5">
+                <label className="vct-section-label block text-[#FF8A94]">
+                  TEAM A · 上半场先攻
                 </label>
                 <div className="flex items-center gap-3">
                   <TeamBadge team={previewA} size="md" />
                   <select
                     value={exhibitionTeamAId}
                     onChange={(e) => setExhibitionTeamAId(e.target.value)}
-                    className="min-w-0 w-full rounded-lg border border-white/15 bg-[#121A24] px-3 py-2 text-sm font-bold text-white"
+                    className="min-w-0 w-full rounded-lg border border-white/15 bg-[#111822] px-3 py-2 text-sm font-bold text-white transition hover:border-white/25"
                   >
                     {teamOptions.map((t) => (
                       <option key={`sel-a-${t.id}`} value={t.id}>
@@ -820,33 +863,35 @@ export function LiveMatchView({
                     ))}
                   </select>
                 </div>
-                <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[10px] text-slate-400">
-                  {previewA.transferNotes && (
-                    <span className="rounded bg-[#FF4655]/15 px-1.5 py-0.5 text-[#FF7A85]">
+                <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-white/[0.07] pt-2 text-[10px] text-slate-400">
+                  {previewA.transferNotes ? (
+                    <span className="rounded bg-[#FF4655]/15 px-1.5 py-0.5 font-medium text-[#FF8A94]">
                       {previewA.transferNotes}
                     </span>
+                  ) : (
+                    <span className="font-mono text-slate-500">{previewA.region}</span>
                   )}
-                  <span className="font-mono text-slate-300">
+                  <span className="font-mono text-slate-300 tabular-nums">
                     攻 {previewA.attackRating} / 防 {previewA.defenseRating}
                   </span>
                 </div>
               </div>
 
-              <div className="flex flex-col items-center justify-center gap-2 md:col-span-1">
-                <Swords className="h-6 w-6 text-amber-400" />
-                <span className="font-mono text-xs font-black text-slate-400">VS</span>
+              <div className="flex flex-col items-center justify-center gap-1.5 md:col-span-1">
+                <Swords className="h-5 w-5 text-slate-400" />
+                <span className="vct-display text-sm tracking-widest text-slate-400">VS</span>
               </div>
 
-              <div className="space-y-2 rounded-xl border border-[#00E5CC]/35 bg-black/30 p-4 md:col-span-5">
-                <label className="block font-mono text-[10px] font-bold text-[#00E5CC] uppercase">
-                  TEAM B (上半场先守)
+              <div className="vct-inset space-y-2.5 rounded-xl border-t-2 border-t-[#00E5CC] p-4 md:col-span-5">
+                <label className="vct-section-label block text-[#00E5CC]">
+                  TEAM B · 上半场先守
                 </label>
                 <div className="flex items-center gap-3">
                   <TeamBadge team={previewB} size="md" />
                   <select
                     value={exhibitionTeamBId}
                     onChange={(e) => setExhibitionTeamBId(e.target.value)}
-                    className="min-w-0 w-full rounded-lg border border-white/15 bg-[#121A24] px-3 py-2 text-sm font-bold text-white"
+                    className="min-w-0 w-full rounded-lg border border-white/15 bg-[#111822] px-3 py-2 text-sm font-bold text-white transition hover:border-white/25"
                   >
                     {teamOptions.map((t) => (
                       <option
@@ -859,13 +904,15 @@ export function LiveMatchView({
                     ))}
                   </select>
                 </div>
-                <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[10px] text-slate-400">
-                  {previewB.transferNotes && (
-                    <span className="rounded bg-[#00E5CC]/15 px-1.5 py-0.5 text-[#00E5CC]">
+                <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-white/[0.07] pt-2 text-[10px] text-slate-400">
+                  {previewB.transferNotes ? (
+                    <span className="rounded bg-[#00E5CC]/12 px-1.5 py-0.5 font-medium text-[#7CEEE0]">
                       {previewB.transferNotes}
                     </span>
+                  ) : (
+                    <span className="font-mono text-slate-500">{previewB.region}</span>
                   )}
-                  <span className="font-mono text-slate-300">
+                  <span className="font-mono text-slate-300 tabular-nums">
                     攻 {previewB.attackRating} / 防 {previewB.defenseRating}
                   </span>
                 </div>
@@ -874,29 +921,31 @@ export function LiveMatchView({
 
             {/* Best Of + Launch */}
             <div className="mt-6 flex flex-wrap items-center justify-between gap-4 border-t border-white/10 pt-5">
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-bold text-slate-400">赛制：</span>
-                {([3, 5] as const).map((bo) => (
-                  <button
-                    key={bo}
-                    type="button"
-                    onClick={() => setExhibitionBestOf(bo)}
-                    className={`rounded-lg px-3.5 py-1.5 font-mono text-xs font-black transition ${
-                      exhibitionBestOf === bo
-                        ? 'bg-[#FF4655] text-white'
-                        : 'border border-white/10 bg-black/30 text-slate-300 hover:bg-white/10'
-                    }`}
-                  >
-                    BO{bo}
-                  </button>
-                ))}
+              <div className="flex items-center gap-2.5">
+                <span className="vct-section-label text-slate-400">赛制 FORMAT</span>
+                <div className="vct-inset flex items-center gap-1 rounded-lg p-1">
+                  {([3, 5] as const).map((bo) => (
+                    <button
+                      key={bo}
+                      type="button"
+                      onClick={() => setExhibitionBestOf(bo)}
+                      className={`rounded-md px-3.5 py-1 font-mono text-xs font-black transition ${
+                        exhibitionBestOf === bo
+                          ? 'bg-[#FF4655] text-white'
+                          : 'text-slate-400 hover:bg-white/5 hover:text-white'
+                      }`}
+                    >
+                      BO{bo}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <button
                 type="button"
                 onClick={handleLaunchExhibition}
                 data-testid="launch-live-match-btn"
-                className="circuit-cta flex items-center gap-2 px-6 py-3 text-sm"
+                className="circuit-cta flex items-center gap-2 px-6 py-2.5 text-sm"
               >
                 <Radio className="h-4 w-4" />
                 <span>进入赛前 BP 舞台 · 开赛</span>
@@ -908,9 +957,9 @@ export function LiveMatchView({
     );
   }
 
-  // ===========================================================================
+  // ============================================================================
   // Active VCT Official Broadcast Screen
-  // ===========================================================================
+  // ============================================================================
   const teamAPlayers = snapshot.players.filter((p) => p.teamSide === 'A');
   const teamBPlayers = snapshot.players.filter((p) => p.teamSide === 'B');
   const controlledSide = snapshot.controlledSide;
@@ -939,7 +988,7 @@ export function LiveMatchView({
 
   return (
     <div
-      className="broadcast-grid-bg min-h-[calc(100vh-52px)] px-3 pt-4 pb-3 sm:px-5"
+      className="broadcast-grid-bg min-h-[calc(100vh-52px)] px-3 pt-3.5 pb-4 sm:px-5"
       onMouseDown={handleUnlockAudio}
     >
       {/* 1vN Clutch Screen Edge Glow & Banner */}
@@ -949,7 +998,7 @@ export function LiveMatchView({
       {tacticalNotice && (
         <div
           data-testid="tactical-board-toast"
-          className="pointer-events-none fixed top-16 right-6 z-40 rounded-xl border border-[#00E5CC]/60 bg-[#0B1722]/95 px-4 py-2 text-xs font-black text-[#00E5CC] shadow-[0_0_24px_rgba(0,229,204,0.3)] backdrop-blur-md"
+          className="pointer-events-none fixed top-16 right-6 z-40 rounded-lg border border-white/15 border-l-2 border-l-[#00E5CC] bg-[#0D141F]/95 px-4 py-2 text-xs font-bold text-[#7CEEE0] shadow-xl backdrop-blur-md"
         >
           {tacticalNotice}
         </div>
@@ -1042,14 +1091,6 @@ export function LiveMatchView({
                 onPlayerClick={handleSelectPov}
               />
 
-              {/* Top-Right Animated Kill Feed Overlay */}
-              <div className="pointer-events-none absolute top-3 right-3 z-20 max-w-[65%]">
-                <KillFeedOverlay
-                  killFeed={snapshot.killFeed}
-                  attackingSide={snapshot.round.attackingSide}
-                />
-              </div>
-
               {/* Bottom-Left POV Player Focus Card */}
               <div className="pointer-events-none absolute bottom-3 left-3 z-20 w-72 max-w-[85%] sm:w-80">
                 <PovFocusCard
@@ -1064,7 +1105,10 @@ export function LiveMatchView({
               {/* Round End, Barrier Drop & Halftime Side-Swap Banners */}
               <BarrierDropBannerOverlay banner={snapshot.round.barrierDropBanner} />
               <SideSwapBannerOverlay banner={snapshot.round.sideSwapBanner} />
-              <RoundBannerOverlay banner={snapshot.lastRoundBanner} />
+              <RoundBannerOverlay
+                banner={snapshot.lastRoundBanner}
+                highlightTags={currentBannerHighlights}
+              />
             </div>
           </div>
 
@@ -1124,11 +1168,11 @@ export function LiveMatchView({
         />
 
         {/* Bottom VCT Live Commentary Ticker & Broadcast Director Controls */}
-        <div className="rounded-xl border border-white/15 bg-[#0F151F] p-3 shadow-xl">
+        <div className="circuit-panel p-3.5">
           {/* Commentary Ticker Row */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-2.5">
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
-              <span className="inline-flex shrink-0 items-center gap-1.5 rounded bg-[#FF4655]/20 px-2 py-1 font-mono text-[10px] font-black text-[#FF7A85]">
+              <span className="inline-flex shrink-0 items-center gap-1.5 rounded border border-[#FF4655]/40 bg-[#FF4655]/15 px-2 py-0.5 font-mono text-[10px] font-black tracking-wider text-[#FF8A94]">
                 <MessageSquare className="h-3 w-3" />
                 <span>LIVE 解说</span>
               </span>
@@ -1140,14 +1184,14 @@ export function LiveMatchView({
                 }`}
                 data-testid="live-commentary-ticker"
               >
-                {latestComment?.text ?? '比赛准备就绪，等待导播信号…'}
+                {latestComment?.text ?? '比赛准备就绪，等待导播信号...'}
               </p>
             </div>
 
             <button
               type="button"
               onClick={() => setCommentaryExpanded((v) => !v)}
-              className="flex shrink-0 items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] font-semibold text-slate-300 hover:bg-white/10"
+              className="flex shrink-0 items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] font-semibold text-slate-300 transition hover:border-white/20 hover:bg-white/[0.08] hover:text-white"
             >
               <span>解说记录 ({snapshot.commentaryFeed.length})</span>
               {commentaryExpanded ? (
@@ -1159,7 +1203,7 @@ export function LiveMatchView({
           </div>
 
           {commentaryExpanded && (
-            <div className="my-2.5 max-h-40 space-y-1 overflow-y-auto rounded-lg border border-white/10 bg-black/35 p-2.5 text-xs">
+            <div className="vct-inset my-2.5 max-h-40 space-y-1.5 overflow-y-auto rounded-lg p-2.5 text-xs">
               {snapshot.commentaryFeed.map((item) => (
                 <div
                   key={item.id}
@@ -1169,7 +1213,7 @@ export function LiveMatchView({
                       : 'text-slate-300'
                   }`}
                 >
-                  <span className="shrink-0 font-mono text-[10px] text-slate-500">
+                  <span className="shrink-0 font-mono text-[10px] text-slate-500 tabular-nums">
                     [R{item.roundNumber} · {item.timestampSec.toFixed(0)}s]
                   </span>
                   <span>{item.text}</span>
@@ -1197,21 +1241,20 @@ export function LiveMatchView({
                     }
                     onExitToCareer();
                   }}
-                  className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-white/10"
+                  className="flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-3 py-1.5 text-xs font-semibold text-slate-300 transition hover:border-white/25 hover:bg-white/[0.08] hover:text-white"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" />
                   <span>回大厅</span>
                 </button>
               )}
-
               <button
                 type="button"
                 onClick={handleTogglePause}
                 data-testid="pause-toggle-btn"
                 className={`flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-black transition ${
                   paused
-                    ? 'bg-emerald-500 text-[#080C12]'
-                    : 'border border-amber-400/40 bg-amber-400/15 text-amber-300 hover:bg-amber-400/25'
+                    ? 'bg-emerald-500 text-[#080C12] hover:bg-emerald-400'
+                    : 'border border-amber-400/40 bg-amber-400/12 text-amber-200 hover:bg-amber-400/20'
                 }`}
               >
                 {paused ? (
@@ -1228,17 +1271,17 @@ export function LiveMatchView({
               </button>
 
               {/* Speed Controls */}
-              <div className="flex items-center gap-1 rounded-lg border border-white/10 bg-black/35 p-1">
+              <div className="vct-inset flex items-center gap-1 rounded-lg p-1">
                 {SIM_SPEEDS.map((spd) => (
                   <button
                     key={`spd-${spd}`}
                     type="button"
                     data-testid={`speed-btn-${spd}`}
                     onClick={() => handleSpeedChange(spd)}
-                    className={`rounded px-2 py-1 font-mono text-[11px] font-black transition ${
+                    className={`rounded px-2 py-0.5 font-mono text-[11px] font-black transition ${
                       simSpeed === spd
                         ? 'bg-[#00E5CC] text-[#080C12]'
-                        : 'text-slate-400 hover:text-white'
+                        : 'text-slate-400 hover:bg-white/5 hover:text-white'
                     }`}
                   >
                     {spd}x
@@ -1246,14 +1289,15 @@ export function LiveMatchView({
                 ))}
               </div>
 
+
               {/* Telestrator Toggle */}
               <button
                 type="button"
                 onClick={() => setShowTelestrator((v) => !v)}
-                className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+                className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
                   showTelestrator
-                    ? 'border-amber-400/50 bg-amber-400/15 text-amber-300'
-                    : 'border-white/10 bg-white/5 text-slate-400'
+                    ? 'border-amber-400/45 bg-amber-400/12 text-amber-200'
+                    : 'border-white/10 bg-white/[0.03] text-slate-400 hover:text-slate-200'
                 }`}
               >
                 <Route className="h-3.5 w-3.5" />
@@ -1265,10 +1309,10 @@ export function LiveMatchView({
                 type="button"
                 onClick={() => setShowCallouts((v) => !v)}
                 data-testid="callouts-toggle"
-                className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+                className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
                   showCallouts
-                    ? 'border-sky-400/50 bg-sky-400/15 text-sky-300'
-                    : 'border-white/10 bg-white/5 text-slate-400'
+                    ? 'border-sky-400/45 bg-sky-400/12 text-sky-200'
+                    : 'border-white/10 bg-white/[0.03] text-slate-400 hover:text-slate-200'
                 }`}
               >
                 <span>报点 {showCallouts ? 'ON' : 'OFF'}</span>
@@ -1279,24 +1323,34 @@ export function LiveMatchView({
                 type="button"
                 onClick={() => setCameraDirectorEnabled((v) => !v)}
                 data-testid="camera-director-toggle"
-                className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+                className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
                   cameraDirectorEnabled
-                    ? 'border-[#00E5CC]/50 bg-[#00E5CC]/15 text-[#00E5CC]'
-                    : 'border-white/10 bg-white/5 text-slate-400'
+                    ? 'border-[#00E5CC]/45 bg-[#00E5CC]/12 text-[#7CEEE0]'
+                    : 'border-white/10 bg-white/[0.03] text-slate-400 hover:text-slate-200'
                 }`}
               >
                 <Video className="h-3.5 w-3.5" />
                 <span>镜头导演 {cameraDirectorEnabled ? 'ON' : 'OFF'}</span>
               </button>
+
+              {highlights.length > 0 && (
+                <span
+                  data-testid="live-highlight-count-badge"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/45 bg-amber-400/15 px-2.5 py-1.5 font-mono text-[11px] font-black text-amber-300"
+                >
+                  <Film className="h-3.5 w-3.5" />
+                  <span>精彩回放 · {highlights.length}</span>
+                </span>
+              )}
             </div>
 
             {/* Right: Audio & Fast-Forward Controls */}
             <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-2 rounded-lg border border-white/10 bg-black/35 px-2.5 py-1">
+              <div className="vct-inset flex items-center gap-2 rounded-lg px-2.5 py-1">
                 <button
                   type="button"
                   onClick={handleToggleMute}
-                  className="text-slate-300 hover:text-white"
+                  className="text-slate-300 transition hover:text-white"
                   title={muted ? '开启直播音效' : '静音'}
                 >
                   {muted ? (
@@ -1322,7 +1376,7 @@ export function LiveMatchView({
                   type="button"
                   onClick={handleSkipBuyPhase}
                   data-testid="skip-buy-btn"
-                  className="flex items-center gap-1.5 rounded-lg border border-cyan-400/50 bg-cyan-500/20 px-3 py-1.5 text-xs font-bold text-cyan-200 hover:bg-cyan-500/30"
+                  className="flex items-center gap-1.5 rounded-lg border border-cyan-400/45 bg-cyan-500/15 px-3 py-1.5 text-xs font-bold text-cyan-200 transition hover:bg-cyan-500/25"
                 >
                   <SkipForward className="h-3.5 w-3.5" />
                   <span>跳过备战</span>
@@ -1333,7 +1387,7 @@ export function LiveMatchView({
                 type="button"
                 onClick={handleFastForwardRound}
                 data-testid="skip-round-btn"
-                className="flex items-center gap-1.5 rounded-lg border border-[#00E5CC]/40 bg-[#00E5CC]/15 px-3 py-1.5 text-xs font-bold text-[#00E5CC] hover:bg-[#00E5CC]/25"
+                className="flex items-center gap-1.5 rounded-lg border border-[#00E5CC]/35 bg-[#00E5CC]/12 px-3 py-1.5 text-xs font-bold text-[#7CEEE0] transition hover:bg-[#00E5CC]/22"
               >
                 <SkipForward className="h-3.5 w-3.5" />
                 <span>跳完本回合</span>
@@ -1343,7 +1397,7 @@ export function LiveMatchView({
                 type="button"
                 onClick={handleFastForwardMap}
                 data-testid="skip-map-btn"
-                className="flex items-center gap-1.5 rounded-lg bg-[#FF4655] px-3.5 py-1.5 text-xs font-black text-white shadow shadow-[#FF4655]/25 hover:bg-[#ff5c69]"
+                className="circuit-cta flex items-center gap-1.5 px-3.5 py-1.5 text-xs"
               >
                 <FastForward className="h-3.5 w-3.5" />
                 <span>跳完本图</span>
@@ -1351,27 +1405,26 @@ export function LiveMatchView({
             </div>
           </div>
         </div>
-      </div>
 
-      {/* Tactical Timeout 4-Choose-1 Broadcast Modal */}
-      {snapshot.phase === 'TACTICAL_TIMEOUT' &&
-        snapshot.timeout.activeTimeoutTeam && (
-          <TacticalTimeoutModal
-            team={
-              snapshot.timeout.activeTimeoutTeam === 'A'
-                ? snapshot.teamA
-                : snapshot.teamB
-            }
-            side={snapshot.timeout.activeTimeoutTeam}
-            timeoutsLeft={
-              snapshot.timeout.activeTimeoutTeam === 'A'
-                ? snapshot.timeout.teamATimeoutsLeft
-                : snapshot.timeout.teamBTimeoutsLeft
-            }
-            roundNumber={snapshot.round.roundNumber}
-            onSelectBuff={handleApplyTimeoutBuff}
-          />
-        )}
+        {/* Tactical Timeout 4-Choose-1 Broadcast Modal */}
+        {snapshot.phase === 'TACTICAL_TIMEOUT' &&
+          snapshot.timeout.activeTimeoutTeam && (
+            <TacticalTimeoutModal
+              team={
+                snapshot.timeout.activeTimeoutTeam === 'A'
+                  ? snapshot.teamA
+                  : snapshot.teamB
+              }
+              side={snapshot.timeout.activeTimeoutTeam}
+              timeoutsLeft={
+                snapshot.timeout.activeTimeoutTeam === 'A'
+                  ? snapshot.timeout.teamATimeoutsLeft
+                  : snapshot.timeout.teamBTimeoutsLeft
+              }
+              roundNumber={snapshot.round.roundNumber}
+              onSelectBuff={handleApplyTimeoutBuff}
+            />
+          )}
 
       {/* Post-Match MVP & Scoreboard Modal */}
       {snapshot.phase === 'MATCH_END' && (
@@ -1382,6 +1435,8 @@ export function LiveMatchView({
           mapScoreRecords={snapshot.mapScoreRecords}
           seriesTotals={snapshot.seriesTotals}
           isCareerMatch={activeMatchConfig.isCareerMatch}
+          highlights={highlights}
+          onWatchHighlight={setActiveReplayClip}
           onConfirmAndReturn={handleConfirmMatchEnd}
           onRematch={
             activeMatchConfig.isCareerMatch
@@ -1394,6 +1449,15 @@ export function LiveMatchView({
           }
         />
       )}
+
+      {/* Highlight Replay Player Modal (stacks above PostMatchSummaryModal) */}
+      {activeReplayClip && (
+        <HighlightReplayModal
+          clip={activeReplayClip}
+          onClose={() => setActiveReplayClip(null)}
+        />
+      )}
+      </div>
     </div>
   );
 }

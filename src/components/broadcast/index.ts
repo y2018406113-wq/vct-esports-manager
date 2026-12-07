@@ -6,4 +6,5 @@ export * from './KillFeedOverlay';
 export * from './PovFocusCard';
 export * from './RoundAndClutchOverlays';
 export * from './PostMatchSummaryModal';
+export * from './HighlightReplayModal';
 export * from './LiveMatchView';

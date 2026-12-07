@@ -10,3 +10,4 @@ export * from './CameraDirector';
 export * from './BPEngine';
 export * from './TraitModifiers';
 export * from './IglModifiers';
+export * from './HighlightRecorder';

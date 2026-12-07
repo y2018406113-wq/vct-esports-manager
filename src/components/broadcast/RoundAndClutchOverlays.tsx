@@ -1,5 +1,12 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowLeftRight, Award, Flame, HeartPulse, ShieldAlert } from 'lucide-react';
+import {
+  ArrowLeftRight,
+  Award,
+  Film,
+  Flame,
+  HeartPulse,
+  ShieldAlert,
+} from 'lucide-react';
 import type {
   ClutchState,
   RoundHistoryEntry,
@@ -64,6 +71,10 @@ interface RoundBannerOverlayProps {
     badge?: RoundMedalBadge;
     clutchPlayerHandle?: string;
   } | null;
+  highlightTags?: Array<{
+    heroHandle: string;
+    label: string;
+  }>;
 }
 
 const REASON_TEXT: Record<RoundHistoryEntry['reason'], string> = {
@@ -81,7 +92,10 @@ const MEDAL_LABELS: Record<RoundMedalBadge, { text: string; cls: string }> = {
   TEAM_ACE: { text: 'TEAM ACE 团队协同', cls: 'bg-emerald-500/25 text-emerald-200 border-emerald-400/50' },
 };
 
-export function RoundBannerOverlay({ banner }: RoundBannerOverlayProps) {
+export function RoundBannerOverlay({
+  banner,
+  highlightTags,
+}: RoundBannerOverlayProps) {
   return (
     <AnimatePresence>
       {banner && (
@@ -121,6 +135,24 @@ export function RoundBannerOverlay({ banner }: RoundBannerOverlayProps) {
                   <Award className="h-3 w-3" />
                 )}
                 <span>{MEDAL_LABELS[banner.badge].text}</span>
+              </div>
+            )}
+            {highlightTags && highlightTags.length > 0 && (
+              <div
+                data-testid="round-highlight-replay-badge"
+                className="mt-2 flex flex-wrap items-center justify-center gap-1.5"
+              >
+                {highlightTags.map((tag, idx) => (
+                  <span
+                    key={`hl-tag-${idx}-${tag.heroHandle}`}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/75 bg-amber-400/20 px-3 py-0.5 font-mono text-[10px] font-black text-amber-200 shadow-[0_0_12px_rgba(250,204,21,0.3)]"
+                  >
+                    <Film className="h-3 w-3 text-amber-300" />
+                    <span>
+                      精彩回放 · {tag.heroHandle} ({tag.label})
+                    </span>
+                  </span>
+                ))}
               </div>
             )}
           </div>

@@ -280,7 +280,7 @@ export function PreMatchBPStage({
                 <button
                   type="button"
                   onClick={onCancel}
-                  className="flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-xs font-bold text-slate-300 hover:bg-white/10"
+                  className="flex items-center gap-1 rounded-lg border border-white/12 bg-white/[0.04] px-2.5 py-1.5 text-xs font-bold text-slate-300 transition hover:border-white/25 hover:bg-white/[0.08] hover:text-white"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" />
                   <span>返回</span>
@@ -295,14 +295,14 @@ export function PreMatchBPStage({
                       {teamA.shortName}
                     </span>
                     {userSide === 'A' && (
-                      <span className="rounded bg-[#FF4655]/25 px-1.5 py-0.5 font-mono text-[9px] font-black text-[#FF7A85]">
+                      <span className="rounded bg-[#FF4655]/20 px-1.5 py-0.5 font-mono text-[9px] font-black text-[#FF8A94]">
                         我方执教
                       </span>
                     )}
                     {upperBracketAdvantageTeamA && (
                       <span
                         data-testid="bp-ub-advantage-badge"
-                        className="inline-flex items-center gap-1 rounded border border-amber-400/60 bg-amber-400/20 px-1.5 py-0.5 font-mono text-[9px] font-black text-amber-200"
+                        className="inline-flex items-center gap-1 rounded border border-amber-400/50 bg-amber-400/16 px-1.5 py-0.5 font-mono text-[9px] font-black text-amber-200"
                       >
                         <Crown className="h-2.5 w-2.5" />
                         胜者组冠军 · BP 优先权
@@ -314,10 +314,10 @@ export function PreMatchBPStage({
               </div>
 
               <div className="flex flex-col items-center px-2">
-                <span className="rounded border border-white/15 bg-white/10 px-2 py-0.5 font-mono text-[10px] font-black text-[#00E5CC]">
+                <span className="rounded border border-white/12 bg-white/[0.06] px-2.5 py-0.5 font-mono text-[10px] font-black tracking-wider text-[#7CEEE0]">
                   BO{bestOf} BP STAGE
                 </span>
-                <span className="mt-0.5 font-mono text-[10px] font-bold text-slate-400">
+                <span className="vct-display mt-0.5 text-xs tracking-widest text-slate-400">
                   VS
                 </span>
               </div>
@@ -330,7 +330,7 @@ export function PreMatchBPStage({
                       {teamB.shortName}
                     </span>
                     {userSide === 'B' && (
-                      <span className="rounded bg-[#00E5CC]/25 px-1.5 py-0.5 font-mono text-[9px] font-black text-[#00E5CC]">
+                      <span className="rounded bg-[#00E5CC]/18 px-1.5 py-0.5 font-mono text-[9px] font-black text-[#7CEEE0]">
                         我方执教
                       </span>
                     )}
@@ -342,15 +342,15 @@ export function PreMatchBPStage({
 
             {/* Stage Switcher & One-Click Auto BP */}
             <div className="flex flex-wrap items-center gap-2.5">
-              <div className="flex items-center gap-1 rounded-xl border border-white/10 bg-black/40 p-1">
+              <div className="vct-inset flex items-center gap-1 rounded-lg p-1">
                 <button
                   type="button"
                   onClick={() => setStageMode('VETO')}
                   data-testid="bp-tab-veto"
-                  className={`rounded-lg px-3 py-1.5 text-xs font-black transition ${
+                  className={`rounded-md px-3 py-1.5 text-xs font-black transition ${
                     stageMode === 'VETO'
                       ? 'bg-[#FF4655] text-white'
-                      : 'text-slate-300 hover:bg-white/5'
+                      : 'text-slate-300 hover:bg-white/5 hover:text-white'
                   }`}
                 >
                   1. Map Veto 选图选边
@@ -360,10 +360,10 @@ export function PreMatchBPStage({
                   disabled={!veto.completed}
                   onClick={() => setStageMode('AGENT_DRAFT')}
                   data-testid="bp-tab-agent-draft"
-                  className={`rounded-lg px-3 py-1.5 text-xs font-black transition ${
+                  className={`rounded-md px-3 py-1.5 text-xs font-black transition ${
                     stageMode === 'AGENT_DRAFT'
                       ? 'bg-[#00E5CC] text-[#080C12]'
-                      : 'text-slate-300 hover:bg-white/5 disabled:opacity-40'
+                      : 'text-slate-300 hover:bg-white/5 hover:text-white disabled:opacity-40'
                   }`}
                 >
                   2. 5 人特工配阵
@@ -374,7 +374,7 @@ export function PreMatchBPStage({
                 type="button"
                 onClick={handleQuickAutoBP}
                 data-testid="quick-auto-bp-btn"
-                className="flex items-center gap-1.5 rounded-xl border border-amber-400/50 bg-amber-400/15 px-3.5 py-2 text-xs font-black text-amber-200 transition hover:bg-amber-400/25"
+                className="flex items-center gap-1.5 rounded-lg border border-amber-400/45 bg-amber-400/12 px-3.5 py-2 text-xs font-black text-amber-200 transition hover:bg-amber-400/22"
               >
                 <Wand2 className="h-3.5 w-3.5" />
                 <span>一键自动 BP 快速进场</span>
@@ -383,8 +383,8 @@ export function PreMatchBPStage({
           </div>
 
           {/* Series Map Order Ribbon */}
-          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-white/10 pt-3">
-            <span className="font-mono text-[10px] font-bold text-slate-400 uppercase">
+          <div className="mt-3.5 flex flex-wrap items-center gap-2 border-t border-white/[0.08] pt-3">
+            <span className="vct-section-label text-slate-400">
               SERIES ORDER:
             </span>
             {Array.from({ length: bestOf }).map((_, idx) => {
@@ -402,23 +402,23 @@ export function PreMatchBPStage({
                   data-testid={`bp-series-slot-${idx}`}
                   className={`flex items-center gap-2 rounded-lg border px-2.5 py-1 text-xs ${
                     entry
-                      ? 'border-[#00E5CC]/40 bg-[#00E5CC]/10 text-white'
-                      : 'border-white/10 bg-black/30 text-slate-500'
+                      ? 'border-[#00E5CC]/35 bg-[#00E5CC]/10 text-white'
+                      : 'border-white/[0.08] bg-[#0B1017]/60 text-slate-500'
                   }`}
                 >
-                  <span className="font-mono text-[10px] font-black text-[#00E5CC]">
+                  <span className="font-mono text-[10px] font-black text-[#7CEEE0]">
                     G{idx + 1}
                   </span>
                   <span className="font-bold">
                     {mapMeta ? mapMeta.nameZh : '待定'}
                   </span>
                   {entry?.pickedBy === 'DECIDER' && (
-                    <span className="rounded bg-amber-400/20 px-1 font-mono text-[9px] font-bold text-amber-300">
+                    <span className="rounded bg-amber-400/18 px-1 font-mono text-[9px] font-bold text-amber-200">
                       DECIDER
                     </span>
                   )}
                   {atkTeam && (
-                    <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[9px] font-bold text-slate-200">
+                    <span className="rounded bg-white/[0.08] px-1.5 py-0.5 font-mono text-[9px] font-bold text-slate-200">
                       {atkTeam.shortName} 先攻
                     </span>
                   )}
@@ -428,15 +428,15 @@ export function PreMatchBPStage({
           </div>
         </div>
 
-        {/* ================================================================= */}
-        {/* STAGE 1: MAP VETO & SIDE PICK                                     */}
-        {/* ================================================================= */}
+        {/* ================================================================ */}
+        {/* STAGE 1: MAP VETO & SIDE PICK                                    */}
+        {/* ================================================================ */}
         {stageMode === 'VETO' && (
           <div className="space-y-4">
             {/* Stepper Guide */}
             <div className="circuit-panel p-4 sm:p-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <Layers className="h-4 w-4 text-[#FF4655]" />
                   <span className="text-sm font-black text-white">
                     {veto.completed
@@ -446,10 +446,10 @@ export function PreMatchBPStage({
                   {!veto.completed && currentStep && (
                     <span
                       data-testid="bp-turn-indicator"
-                      className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-black ${
+                      className={`rounded-md border px-2.5 py-0.5 font-mono text-[10px] font-black ${
                         isUserTurn
-                          ? 'animate-pulse bg-[#00E5CC]/20 text-[#00E5CC] ring-1 ring-[#00E5CC]/50'
-                          : 'bg-amber-400/20 text-amber-200'
+                          ? 'border-[#00E5CC]/50 bg-[#00E5CC]/15 text-[#7CEEE0]'
+                          : 'border-amber-400/40 bg-amber-400/15 text-amber-200'
                       }`}
                     >
                       {isUserTurn
@@ -464,14 +464,14 @@ export function PreMatchBPStage({
                     type="button"
                     onClick={() => setStageMode('AGENT_DRAFT')}
                     data-testid="goto-agent-draft-btn"
-                    className="rounded-lg bg-[#00E5CC] px-4 py-1.5 text-xs font-black text-[#080C12] hover:brightness-110"
+                    className="rounded-lg bg-[#00E5CC] px-4 py-1.5 text-xs font-black text-[#080C12] transition hover:bg-[#2CF0DA]"
                   >
                     进入 5 人特工选人 →
                   </button>
                 )}
               </div>
 
-              <div className="mt-2.5 flex flex-wrap gap-1.5">
+              <div className="mt-3 flex flex-wrap gap-1.5">
                 {veto.steps.map((st, idx) => {
                   const done = idx < veto.currentStepIndex;
                   const active = idx === veto.currentStepIndex && !veto.completed;
@@ -480,10 +480,10 @@ export function PreMatchBPStage({
                       key={`step-pill-${st.index}`}
                       className={`rounded border px-2 py-1 font-mono text-[10px] font-bold ${
                         done
-                          ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300'
+                          ? 'border-emerald-400/35 bg-emerald-500/12 text-emerald-300'
                           : active
-                            ? 'border-[#FF4655] bg-[#FF4655]/20 text-white'
-                            : 'border-white/10 bg-black/30 text-slate-500'
+                            ? 'border-[#FF4655] bg-[#FF4655]/18 text-white'
+                            : 'border-white/[0.08] bg-[#0B1017]/60 text-slate-500'
                       }`}
                     >
                       {idx + 1}. {st.labelZh}
@@ -497,7 +497,7 @@ export function PreMatchBPStage({
             {!veto.completed && currentStep?.kind === 'SIDE' && (
               <div
                 data-testid="bp-side-selection-bar"
-                className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-amber-400/50 bg-gradient-to-r from-[#1D1519] via-[#111925] to-[#0D1E23] p-4 shadow-xl"
+                className="circuit-panel flex flex-wrap items-center justify-between gap-4 border-l-2 border-l-amber-400 p-4"
               >
                 {(() => {
                   const slotIdx = currentStep.mapSlotIndex ?? veto.pickedMaps.length - 1;
@@ -508,32 +508,32 @@ export function PreMatchBPStage({
                   return (
                     <>
                       <div>
-                        <div className="font-mono text-[10px] font-black text-amber-300 uppercase">
+                        <div className="vct-section-label text-amber-300">
                           MAP {slotIdx + 1} SIDE SELECTION · {choosingTeam.shortName} 选边权
                         </div>
-                        <div className="mt-1 text-base font-black text-white">
+                        <div className="vct-display mt-1 text-lg text-white">
                           {targetMap.nameZh} ({targetMap.name}) ·{' '}
-                          <span className="text-[#00E5CC]">{bias}</span>
+                          <span className="text-[#7CEEE0]">{bias}</span>
                         </div>
                       </div>
                       {isUserTurn ? (
-                        <div className="flex items-center gap-3">
+                        <div className="flex items-center gap-2.5">
                           <button
                             type="button"
                             onClick={() => handleSelectSideAction('ATTACK')}
                             data-testid="bp-side-attack"
-                            className="flex items-center gap-1.5 rounded-xl border border-[#FF4655]/60 bg-[#FF4655]/25 px-5 py-2.5 text-xs font-black text-white hover:bg-[#FF4655]/40"
+                            className="flex items-center gap-1.5 rounded-lg border border-[#FF4655]/60 bg-[#FF4655]/20 px-4 py-2 text-xs font-black text-white transition hover:bg-[#FF4655]/35"
                           >
-                            <Swords className="h-4 w-4 text-[#FF7A85]" />
+                            <Swords className="h-4 w-4 text-[#FF8A94]" />
                             <span>选择先攻 ATTACK</span>
                           </button>
                           <button
                             type="button"
                             onClick={() => handleSelectSideAction('DEFEND')}
                             data-testid="bp-side-defend"
-                            className="flex items-center gap-1.5 rounded-xl border border-[#00E5CC]/60 bg-[#00E5CC]/20 px-5 py-2.5 text-xs font-black text-white hover:bg-[#00E5CC]/35"
+                            className="flex items-center gap-1.5 rounded-lg border border-[#00E5CC]/55 bg-[#00E5CC]/16 px-4 py-2 text-xs font-black text-white transition hover:bg-[#00E5CC]/30"
                           >
-                            <Shield className="h-4 w-4 text-[#00E5CC]" />
+                            <Shield className="h-4 w-4 text-[#7CEEE0]" />
                             <span>选择先守 DEFEND</span>
                           </button>
                         </div>
@@ -588,14 +588,14 @@ export function PreMatchBPStage({
                     data-testid={`bp-map-card-${mapId}`}
                     className={`veto-card group relative flex flex-col overflow-hidden rounded-xl border transition-colors ${
                       isRetired
-                        ? 'border-white/5 opacity-40 grayscale'
+                        ? 'border-white/[0.06] opacity-40 grayscale'
                         : isBanned || isDeciderBanned
-                          ? 'border-rose-500/35 opacity-55'
+                          ? 'border-rose-500/30 opacity-55'
                           : isSelectable
-                            ? 'border-[#00E5CC]/60 shadow-[0_0_24px_rgba(0,229,204,0.16)]'
+                            ? 'border-[#00E5CC]/70 border-t-2 border-t-[#00E5CC]'
                             : pickedSlotIdx !== -1 && !isDeciderPhase
-                              ? 'border-amber-400/50'
-                              : 'border-white/10'
+                              ? 'border-amber-400/55 border-t-2 border-t-amber-400'
+                              : 'border-white/[0.1]'
                     }`}
                   >
                     {/* Minimap Thumbnail (Official PNG or Offline SVG Blueprint) */}
@@ -665,17 +665,17 @@ export function PreMatchBPStage({
                           <circle cx={map.defenderSpawn.x} cy={map.defenderSpawn.y} r="22" fill="#00E5CC" opacity="0.85" />
                         </svg>
                       )}
-                      <div className="absolute inset-0 bg-gradient-to-t from-[#151d27] via-transparent to-black/40" />
+                      <div className="absolute inset-0 bg-gradient-to-t from-[#121923] via-transparent to-black/35" />
 
                       {/* Top Badges */}
                       <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-1.5">
                         <span
                           className={`rounded border px-2 py-0.5 font-mono text-[10px] font-black ${
                             isRetired
-                              ? 'border-slate-500/40 bg-slate-800/80 text-slate-300'
+                              ? 'border-slate-500/40 bg-slate-800/85 text-slate-300'
                               : map.attackWinBias > map.defenseWinBias
-                                ? 'border-[#FF4655]/50 bg-[#FF4655]/25 text-[#FF99A2]'
-                                : 'border-[#00E5CC]/50 bg-[#00E5CC]/20 text-[#00E5CC]'
+                                ? 'border-[#FF4655]/45 bg-[#FF4655]/20 text-[#FF99A2]'
+                                : 'border-[#00E5CC]/45 bg-[#00E5CC]/18 text-[#7CEEE0]'
                           }`}
                         >
                           {isRetired ? '已下架 (V26移除)' : sideBiasLabel}
@@ -688,7 +688,7 @@ export function PreMatchBPStage({
                       {/* Status Stamp */}
                       {isRetired && (
                         <div className="absolute inset-0 flex items-center justify-center bg-black/60">
-                          <span className="flex items-center gap-1 rounded-lg border border-slate-400/50 bg-slate-800/90 px-3 py-1 font-mono text-xs font-black text-slate-200">
+                          <span className="flex items-center gap-1 rounded-md border border-slate-400/50 bg-slate-800/90 px-3 py-1 font-mono text-xs font-black text-slate-200">
                             <Ban className="h-3.5 w-3.5" />
                             <span>已下架</span>
                           </span>
@@ -696,7 +696,7 @@ export function PreMatchBPStage({
                       )}
                       {(isBanned || isDeciderBanned) && !isRetired && (
                         <div className="absolute inset-0 flex items-center justify-center bg-black/55">
-                          <span className="flex items-center gap-1 rounded-lg border border-rose-400/70 bg-rose-600/35 px-3 py-1 font-mono text-xs font-black text-rose-100">
+                          <span className="flex items-center gap-1 rounded-md border border-rose-400/65 bg-rose-600/30 px-3 py-1 font-mono text-xs font-black text-rose-100">
                             <Ban className="h-3.5 w-3.5" />
                             <span>BANNED 禁用</span>
                           </span>
@@ -705,7 +705,7 @@ export function PreMatchBPStage({
 
                       {!isDeciderPhase && pickedSlotIdx !== -1 && (
                         <div className="absolute bottom-2 right-2.5">
-                          <span className="rounded-lg border border-amber-400/70 bg-amber-500/25 px-2 py-0.5 font-mono text-[10px] font-black text-amber-200">
+                          <span className="rounded-md border border-amber-400/65 bg-amber-500/25 px-2 py-0.5 font-mono text-[10px] font-black text-amber-200">
                             MAP {pickedSlotIdx + 1}
                             {veto.pickedMaps[pickedSlotIdx]?.pickedBy === 'DECIDER'
                               ? ' · DECIDER'
@@ -719,7 +719,7 @@ export function PreMatchBPStage({
                     <div className="flex flex-1 flex-col justify-between p-3.5">
                       <div>
                         <div className="flex flex-wrap items-baseline justify-between gap-1">
-                          <h3 className="text-lg font-black text-white">
+                          <h3 className="vct-display text-xl text-white">
                             {map.nameZh}
                           </h3>
                           <span className="map-name text-slate-400 uppercase">
@@ -728,19 +728,19 @@ export function PreMatchBPStage({
                         </div>
 
                         {/* Team Mastery Comparison */}
-                        <div className="mt-3 space-y-2 border-y border-white/10 py-3 text-xs">
+                        <div className="mt-2.5 space-y-2 border-y border-white/[0.08] py-2.5 text-xs">
                           <div className="flex items-center justify-between">
                             <div className="flex items-center gap-1.5">
-                              <span className="font-bold text-[#FF7A85]">
+                              <span className="font-bold text-[#FF8A94]">
                                 {teamA.shortName}
                               </span>
                               {tierA === 'STRONG' && (
-                                <span className="rounded bg-emerald-500/20 px-1 py-0.2 font-mono text-[9px] font-black text-emerald-300">
+                                <span className="rounded bg-emerald-500/18 px-1 py-0.2 font-mono text-[9px] font-black text-emerald-300">
                                   强图
                                 </span>
                               )}
                               {tierA === 'WEAK' && (
-                                <span className="rounded bg-rose-500/20 px-1 py-0.2 font-mono text-[9px] font-bold text-rose-300">
+                                <span className="rounded bg-rose-500/18 px-1 py-0.2 font-mono text-[9px] font-bold text-rose-300">
                                   弱图
                                 </span>
                               )}
@@ -749,7 +749,7 @@ export function PreMatchBPStage({
                               {masteryA}
                             </span>
                           </div>
-                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
                             <div
                               className="h-full bg-[#FF4655]"
                               style={{ width: `${masteryA}%` }}
@@ -758,16 +758,16 @@ export function PreMatchBPStage({
 
                           <div className="flex items-center justify-between pt-0.5">
                             <div className="flex items-center gap-1.5">
-                              <span className="font-bold text-[#00E5CC]">
+                              <span className="font-bold text-[#7CEEE0]">
                                 {teamB.shortName}
                               </span>
                               {tierB === 'STRONG' && (
-                                <span className="rounded bg-emerald-500/20 px-1 py-0.2 font-mono text-[9px] font-black text-emerald-300">
+                                <span className="rounded bg-emerald-500/18 px-1 py-0.2 font-mono text-[9px] font-black text-emerald-300">
                                   强图
                                 </span>
                               )}
                               {tierB === 'WEAK' && (
-                                <span className="rounded bg-rose-500/20 px-1 py-0.2 font-mono text-[9px] font-bold text-rose-300">
+                                <span className="rounded bg-rose-500/18 px-1 py-0.2 font-mono text-[9px] font-bold text-rose-300">
                                   弱图
                                 </span>
                               )}
@@ -776,7 +776,7 @@ export function PreMatchBPStage({
                               {masteryB}
                             </span>
                           </div>
-                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
                             <div
                               className="h-full bg-[#00E5CC]"
                               style={{ width: `${masteryB}%` }}
@@ -790,13 +790,13 @@ export function PreMatchBPStage({
                         disabled={!isSelectable}
                         onClick={() => handleSelectMapAction(mapId)}
                         data-testid={`bp-map-action-${mapId}`}
-                        className={`mt-3 w-full rounded-xl py-2 text-xs font-black transition ${
+                        className={`mt-3 w-full rounded-lg py-2 text-xs font-black transition ${
                           isSelectable
                             ? currentStep?.kind === 'BAN' ||
                               currentStep?.kind === 'DECIDER_BAN'
-                              ? 'bg-[#FF4655] text-white hover:brightness-110'
-                              : 'bg-[#00E5CC] text-[#080C12] hover:brightness-110'
-                            : 'border border-white/10 bg-white/5 text-slate-500 disabled:cursor-not-allowed'
+                              ? 'bg-[#FF4655] text-white hover:bg-[#FF5E6B] active:translate-y-px'
+                              : 'bg-[#00E5CC] text-[#080C12] hover:bg-[#2CF0DA] active:translate-y-px'
+                            : 'border border-white/[0.08] bg-white/[0.03] text-slate-500 disabled:cursor-not-allowed'
                         }`}
                       >
                         {isSelectable
@@ -817,7 +817,7 @@ export function PreMatchBPStage({
 
             {/* Live BP Feed Log */}
             <div className="circuit-panel p-4">
-              <div className="mb-1.5 font-mono text-[10px] font-bold text-slate-400 uppercase">
+              <div className="vct-section-label mb-2 text-slate-400">
                 LIVE VETO LOG · 教练 BP 博弈实录
               </div>
               {veto.vetoLog.length === 0 ? (
@@ -829,13 +829,13 @@ export function PreMatchBPStage({
                   {veto.vetoLog.map((log, i) => (
                     <div
                       key={`vlog-${i}`}
-                      className="flex items-center gap-2 rounded-lg border border-white/5 bg-black/30 px-2.5 py-1.5 text-xs"
+                      className="vct-inset flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs"
                     >
                       <span
                         className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-black ${
                           log.actor === 'A'
-                            ? 'bg-[#FF4655]/25 text-[#FF7A85]'
-                            : 'bg-[#00E5CC]/20 text-[#00E5CC]'
+                            ? 'bg-[#FF4655]/20 text-[#FF8A94]'
+                            : 'bg-[#00E5CC]/16 text-[#7CEEE0]'
                         }`}
                       >
                         {log.actor === 'A' ? teamA.shortName : teamB.shortName}
@@ -849,13 +849,13 @@ export function PreMatchBPStage({
           </div>
         )}
 
-        {/* ================================================================= */}
-        {/* STAGE 2: 5-PLAYER FREE AGENT DRAFT STAGE                          */}
-        {/* ================================================================= */}
+        {/* ================================================================ */}
+        {/* STAGE 2: 5-PLAYER FREE AGENT DRAFT STAGE                         */}
+        {/* ================================================================ */}
         {stageMode === 'AGENT_DRAFT' && (
           <div className="space-y-4" data-testid="bp-agent-draft-stage">
             {/* Map Tabs within Series */}
-            <div className="circuit-panel flex flex-wrap items-center justify-between gap-3 p-4">
+            <div className="circuit-panel flex flex-wrap items-center justify-between gap-3 p-3.5 sm:px-4">
               <div className="flex flex-wrap items-center gap-2">
                 {veto.pickedMaps.map((entry, idx) => {
                   const m = MAPS_BY_ID[entry.mapId];
@@ -866,21 +866,21 @@ export function PreMatchBPStage({
                       type="button"
                       onClick={() => setActiveDraftMapIdx(idx)}
                       data-testid={`draft-map-tab-${idx}`}
-                      className={`flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-black transition ${
+                      className={`flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-black transition ${
                         activeDraftMapIdx === idx
-                          ? 'border-[#00E5CC] bg-[#00E5CC]/15 text-white shadow'
-                          : 'border-white/10 bg-black/30 text-slate-400 hover:text-white'
+                          ? 'border-[#00E5CC]/70 bg-[#00E5CC]/14 text-white'
+                          : 'border-white/10 bg-[#0B1017]/60 text-slate-400 hover:border-white/20 hover:text-white'
                       }`}
                     >
-                      <span className="font-mono text-[10px] text-[#00E5CC]">
+                      <span className="font-mono text-[10px] text-[#7CEEE0]">
                         MAP {idx + 1}
                       </span>
                       <span>{m.nameZh}</span>
                       <span
                         className={`rounded px-1.5 py-0.5 font-mono text-[9px] ${
                           isUserAtk
-                            ? 'bg-[#FF4655]/25 text-[#FF7A85]'
-                            : 'bg-[#00E5CC]/20 text-[#00E5CC]'
+                            ? 'bg-[#FF4655]/20 text-[#FF8A94]'
+                            : 'bg-[#00E5CC]/16 text-[#7CEEE0]'
                         }`}
                       >
                         {isUserAtk ? '我方先攻' : '我方先守'}
@@ -893,7 +893,7 @@ export function PreMatchBPStage({
               <button
                 type="button"
                 onClick={handleResetRecommendedAgents}
-                className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-bold text-slate-200 hover:bg-white/10"
+                className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.04] px-3 py-1.5 text-xs font-bold text-slate-200 transition hover:border-white/25 hover:bg-white/[0.08]"
               >
                 <Sparkles className="h-3.5 w-3.5 text-amber-300" />
                 <span>本图一键绝活推荐</span>
@@ -903,7 +903,7 @@ export function PreMatchBPStage({
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
               {/* Left: User 5 Starting Players */}
               <div className="space-y-2 lg:col-span-4">
-                <div className="flex items-center justify-between rounded-lg border border-white/10 bg-[#10161F] px-3 py-2">
+                <div className="circuit-panel flex items-center justify-between px-3 py-2">
                   <div className="flex items-center gap-2">
                     <Users className="h-4 w-4 text-[#FF4655]" />
                     <span className="text-xs font-black text-white">
@@ -931,33 +931,33 @@ export function PreMatchBPStage({
                       type="button"
                       onClick={() => setSelectedSlotIdx(idx)}
                       data-testid={`draft-player-slot-${idx}`}
-                      className={`w-full rounded-xl border p-3 text-left transition ${
+                      className={`w-full rounded-lg border p-3 text-left transition ${
                         isSelected
-                          ? 'border-[#00E5CC] bg-[#13202B] shadow-[0_0_16px_rgba(0,229,204,0.2)]'
-                          : 'border-white/10 bg-[#0E141E] hover:border-white/25'
+                          ? 'border-[#00E5CC]/70 bg-[#131F2B] shadow-[inset_2px_0_0_#00E5CC]'
+                          : 'border-white/[0.09] bg-[#10161F] hover:border-white/22'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2.5">
                           <div
-                            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border font-mono text-[10px] font-black text-white"
+                            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border font-mono text-[10px] font-black text-white"
                             style={{
-                              borderColor: chosenAgent?.color ?? '#00E5CC',
-                              backgroundColor: `${chosenAgent?.color ?? '#00E5CC'}26`,
+                              borderColor: `${chosenAgent?.color ?? '#00E5CC'}99`,
+                              backgroundColor: `${chosenAgent?.color ?? '#00E5CC'}24`,
                             }}
                           >
                             {chosenAgent?.name.slice(0, 3).toUpperCase()}
                           </div>
                           <div>
                             <div className="flex items-center gap-1.5">
-                              <span className="text-sm font-black text-white">
+                              <span className="vct-display text-base leading-none text-white">
                                 {player.handle}
                               </span>
-                              <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[9px] text-slate-300">
+                              <span className="rounded bg-white/[0.08] px-1.5 py-0.5 font-mono text-[9px] text-slate-300">
                                 {player.role}
                               </span>
                             </div>
-                            <div className="text-[11px] font-bold text-[#00E5CC]">
+                            <div className="mt-0.5 text-[11px] font-bold text-[#7CEEE0]">
                               {chosenAgent?.nameZh} · {chosenAgent?.name}
                             </div>
                           </div>
@@ -966,10 +966,10 @@ export function PreMatchBPStage({
                         <span
                           className={`rounded-md border px-2 py-0.5 font-mono text-[10px] font-black ${
                             fit.isSignature
-                              ? 'border-amber-400/60 bg-amber-400/20 text-amber-200'
+                              ? 'border-amber-400/50 bg-amber-400/16 text-amber-200'
                               : fit.inPool
-                                ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300'
-                                : 'border-rose-400/60 bg-rose-500/20 text-rose-200'
+                                ? 'border-emerald-400/45 bg-emerald-500/14 text-emerald-300'
+                                : 'border-rose-400/50 bg-rose-500/16 text-rose-200'
                           }`}
                         >
                           {fit.badgeText}
@@ -989,8 +989,8 @@ export function PreMatchBPStage({
                                 active
                                   ? 'bg-[#00E5CC] font-black text-[#080C12]'
                                   : pRank === 0
-                                    ? 'border border-amber-400/40 bg-amber-400/10 text-amber-200'
-                                    : 'bg-white/5 text-slate-300'
+                                    ? 'border border-amber-400/35 bg-amber-400/10 text-amber-200'
+                                    : 'bg-white/[0.05] text-slate-300'
                               }`}
                             >
                               {ag?.nameZh ?? poolAgId}
@@ -1005,11 +1005,11 @@ export function PreMatchBPStage({
 
               {/* Center: 20-Agent Roster Selector */}
               <div className="circuit-panel space-y-4 p-4 lg:col-span-5">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] pb-2.5">
                   <div>
                     <div className="text-xs font-black text-white">
-                      为 <span className="text-[#00E5CC]">{selectedPlayer.handle}</span>{' '}
-                      指派特工（共 {AGENTS.length} 名）
+                      为 <span className="text-[#7CEEE0]">{selectedPlayer.handle}</span>{' '}
+                      指派特工 (共 {AGENTS.length} 名)
                     </div>
                     <div className="text-[10px] text-slate-400">
                       金色星标为选手擅长绝活池；若选队友已用特工将自动互换
@@ -1025,10 +1025,10 @@ export function PreMatchBPStage({
                         key={`filter-${role}`}
                         type="button"
                         onClick={() => setRoleFilter(role)}
-                        className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                        className={`rounded-md px-2.5 py-1 text-[11px] font-bold transition ${
                           roleFilter === role
                             ? 'bg-[#FF4655] text-white'
-                            : 'border border-white/10 bg-black/35 text-slate-300 hover:text-white'
+                            : 'border border-white/10 bg-[#0B1017]/70 text-slate-300 hover:border-white/20 hover:text-white'
                         }`}
                       >
                         {role === 'ALL' ? `全部 (${AGENTS.length})` : ROLE_SHORT_ZH[role]}
@@ -1055,12 +1055,12 @@ export function PreMatchBPStage({
                         type="button"
                         onClick={() => handleAssignAgent(agent.id)}
                         data-testid={`agent-pick-${agent.id}`}
-                        className={`relative flex flex-col justify-between rounded-xl border p-2.5 text-left transition ${
+                        className={`relative flex flex-col justify-between rounded-lg border p-2.5 text-left transition ${
                           isCurrent
-                            ? 'border-[#00E5CC] bg-[#00E5CC]/18 shadow-[0_0_14px_rgba(0,229,204,0.25)]'
+                            ? 'border-[#00E5CC] bg-[#00E5CC]/16'
                             : isInPool
-                              ? 'border-amber-400/45 bg-amber-400/8 hover:border-amber-300'
-                              : 'border-white/10 bg-black/35 hover:border-white/25'
+                              ? 'border-amber-400/40 bg-amber-400/[0.07] hover:border-amber-300/70'
+                              : 'border-white/[0.09] bg-[#0B1017]/65 hover:border-white/25'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-1">
@@ -1069,12 +1069,12 @@ export function PreMatchBPStage({
                             style={{ backgroundColor: agent.color }}
                           />
                           {isInPool && (
-                            <span className="rounded bg-amber-400/20 px-1 font-mono text-[8px] font-black text-amber-200">
+                            <span className="rounded bg-amber-400/18 px-1 font-mono text-[8px] font-black text-amber-200">
                               {poolRank === 0 ? '★绝活' : '擅长'}
                             </span>
                           )}
                           {!isInPool && isMeta && (
-                            <span className="rounded bg-sky-500/20 px-1 font-mono text-[8px] font-bold text-sky-300">
+                            <span className="rounded bg-sky-500/18 px-1 font-mono text-[8px] font-bold text-sky-300">
                               Meta
                             </span>
                           )}
@@ -1106,11 +1106,11 @@ export function PreMatchBPStage({
                   className="circuit-panel p-4"
                 >
                   <div className="flex items-center justify-between">
-                    <span className="font-mono text-[10px] font-black tracking-wider text-[#00E5CC] uppercase">
+                    <span className="vct-section-label text-[#7CEEE0]">
                       阵容协同诊断 · SYNERGY
                     </span>
                     <span
-                      className={`font-mono text-lg font-black tabular-nums ${
+                      className={`vct-display text-2xl tabular-nums ${
                         compDiag.score >= 85
                           ? 'text-emerald-400'
                           : compDiag.score >= 72
@@ -1134,10 +1134,10 @@ export function PreMatchBPStage({
                       return (
                         <div
                           key={`diag-role-${role}`}
-                          className={`flex items-center justify-between rounded-lg border px-2 py-1.5 text-[10px] font-bold ${
+                          className={`flex items-center justify-between rounded-md border px-2 py-1.5 text-[10px] font-bold ${
                             count > 0
-                              ? 'border-emerald-400/35 bg-emerald-500/12 text-emerald-200'
-                              : 'border-rose-400/45 bg-rose-500/15 text-rose-200'
+                              ? 'border-emerald-400/30 bg-emerald-500/10 text-emerald-200'
+                              : 'border-rose-400/40 bg-rose-500/12 text-rose-200'
                           }`}
                         >
                           <span>{ROLE_LABELS_ZH[role].split(' ')[0]}</span>
@@ -1162,7 +1162,7 @@ export function PreMatchBPStage({
                       {compDiag.warnings.map((w, idx) => (
                         <div
                           key={`warn-${idx}`}
-                          className="flex items-start gap-1.5 rounded-lg border border-rose-400/35 bg-rose-500/12 p-2 text-[11px] text-rose-200"
+                          className="flex items-start gap-1.5 rounded-lg border border-rose-400/30 bg-rose-500/10 p-2 text-[11px] text-rose-200"
                         >
                           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
                           <span>{w}</span>
@@ -1188,9 +1188,9 @@ export function PreMatchBPStage({
                 </div>
 
                 {/* AI Opponent Smart Draft Preview */}
-                <div className="rounded-xl border border-white/10 bg-[#0D131D] p-3.5">
+                <div className="circuit-panel p-3.5">
                   <div className="flex items-center justify-between">
-                    <span className="font-mono text-[10px] font-bold text-slate-400 uppercase">
+                    <span className="vct-section-label text-slate-400">
                       对手锁阵 · {aiTeam.shortName}
                     </span>
                     <span className="flex items-center gap-1 text-[10px] text-amber-300">
@@ -1204,10 +1204,10 @@ export function PreMatchBPStage({
                       return (
                         <div
                           key={`ai-draft-${p.id}`}
-                          className="flex items-center justify-between rounded-lg bg-black/35 px-2.5 py-1.5 text-xs"
+                          className="vct-inset flex items-center justify-between rounded-md px-2.5 py-1.5 text-xs"
                         >
                           <span className="font-bold text-slate-200">{p.handle}</span>
-                          <span className="font-semibold text-[#00E5CC]">
+                          <span className="font-semibold text-[#7CEEE0]">
                             {ag?.nameZh ?? p.agentPool[0]}
                           </span>
                         </div>
@@ -1221,7 +1221,7 @@ export function PreMatchBPStage({
                   type="button"
                   onClick={handleLockAndLaunch}
                   data-testid="lock-draft-enter-live-btn"
-                  className="circuit-cta flex w-full items-center justify-center gap-2 px-5 py-3.5 text-sm"
+                  className="circuit-cta flex w-full items-center justify-center gap-2 px-5 py-3 text-sm"
                 >
                   <Radio className="h-4 w-4" />
                   <span>锁定阵容 · 进入 VCT 直播间</span>

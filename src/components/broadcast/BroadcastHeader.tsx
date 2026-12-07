@@ -1,4 +1,4 @@
-import { Bomb, Clock, Shield, Skull, Swords, Wrench } from 'lucide-react';
+import { Bomb, Clock, Skull, Wrench } from 'lucide-react';
 import { MAP_SIDE_BIAS, getMapMasteryTier } from '../../data';
 import type {
   Bo3ProgressState,
@@ -31,23 +31,23 @@ const TIMEOUT_BUFF_LABELS: Record<TimeoutBuffType, string> = {
 };
 
 const BUY_STRATEGY_LABELS: Record<BuyStrategy, { text: string; color: string }> = {
-  PISTOL: { text: 'PISTOL 手枪局', color: 'border-sky-400/40 bg-sky-500/15 text-sky-300' },
-  ECO: { text: 'ECO', color: 'border-slate-400/30 bg-slate-500/15 text-slate-300' },
-  HALF_BUY: { text: '半起 SEMI', color: 'border-amber-400/35 bg-amber-500/15 text-amber-300' },
-  FORCE_BUY: { text: '强起 FORCE BUY', color: 'border-orange-400/40 bg-orange-500/15 text-orange-300' },
-  BONUS: { text: '奖励局 BONUS', color: 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300' },
-  FULL_BUY: { text: '全起 FULL BUY', color: 'border-[#00E5CC]/40 bg-[#00E5CC]/15 text-[#00E5CC]' },
-  OVERTIME: { text: '全起 FULL BUY · 加时', color: 'border-purple-400/45 bg-purple-500/15 text-purple-300' },
+  PISTOL: { text: 'PISTOL 手枪局', color: 'border-sky-400/35 bg-sky-500/12 text-sky-300' },
+  ECO: { text: 'ECO', color: 'border-slate-400/30 bg-slate-500/12 text-slate-300' },
+  HALF_BUY: { text: '半起 SEMI', color: 'border-amber-400/35 bg-amber-500/12 text-amber-300' },
+  FORCE_BUY: { text: '强起 FORCE BUY', color: 'border-orange-400/35 bg-orange-500/12 text-orange-300' },
+  BONUS: { text: '奖励局 BONUS', color: 'border-emerald-400/35 bg-emerald-500/12 text-emerald-300' },
+  FULL_BUY: { text: '全起 FULL BUY', color: 'border-[#00E5CC]/35 bg-[#00E5CC]/12 text-[#7CEEE0]' },
+  OVERTIME: { text: '全起 FULL BUY · 加时', color: 'border-purple-400/40 bg-purple-500/12 text-purple-300' },
 };
 
 const TACTICAL_PHASE_LABELS: Record<TacticalPhase, { text: string; cls: string }> = {
-  BUY: { text: 'BUY PHASE 备战期', cls: 'border-slate-500/40 bg-slate-700/30 text-slate-200' },
-  DEFAULT: { text: 'DEFAULT 控图期', cls: 'border-sky-400/40 bg-sky-500/15 text-sky-300' },
-  EXECUTE: { text: 'EXECUTE 爆弹同步', cls: 'border-[#FF4655]/50 bg-[#FF4655]/20 text-[#FF7A85]' },
-  POST_PLANT: { text: 'POST-PLANT 守包交叉', cls: 'border-amber-400/50 bg-amber-500/20 text-amber-300' },
-  RETAKE: { text: 'RETAKE 集结回防', cls: 'border-[#00E5CC]/50 bg-[#00E5CC]/20 text-[#00E5CC]' },
-  CLUTCH: { text: 'CLUTCH 残局博弈', cls: 'border-rose-400/60 bg-rose-500/25 text-rose-200 animate-pulse' },
-  SAVE: { text: 'SAVE 保枪撤离', cls: 'border-amber-500/40 bg-amber-900/30 text-amber-300' },
+  BUY: { text: 'BUY PHASE 备战期', cls: 'border-slate-500/35 bg-slate-700/25 text-slate-200' },
+  DEFAULT: { text: 'DEFAULT 控图期', cls: 'border-sky-400/35 bg-sky-500/12 text-sky-300' },
+  EXECUTE: { text: 'EXECUTE 爆弹同步', cls: 'border-[#FF4655]/45 bg-[#FF4655]/16 text-[#FF8A94]' },
+  POST_PLANT: { text: 'POST-PLANT 守包交叉', cls: 'border-amber-400/45 bg-amber-500/16 text-amber-200' },
+  RETAKE: { text: 'RETAKE 集结回防', cls: 'border-[#00E5CC]/45 bg-[#00E5CC]/16 text-[#7CEEE0]' },
+  CLUTCH: { text: 'CLUTCH 残局博弈', cls: 'border-rose-400/55 bg-rose-500/20 text-rose-200 animate-pulse' },
+  SAVE: { text: 'SAVE 保枪撤离', cls: 'border-amber-500/35 bg-amber-900/25 text-amber-300' },
 };
 
 function formatClock(sec: number): string {
@@ -89,7 +89,7 @@ export function BroadcastHeader({
   const sideBiasLabel = map.sideBiasLabel ?? MAP_SIDE_BIAS[map.id].label;
 
   const atkRoundsA = round.roundHistory.filter((r) => (r.attackingSide ?? 'A') === 'A');
-  const defRoundsA = round.roundHistory.filter((r) => r.attackingSide === 'B');
+  const defRoundsA = round.roundHistory.filter((r) => (r.attackingSide ?? 'A') === 'B');
   const aAtkWins = atkRoundsA.filter((r) => r.winnerSide === 'A').length;
   const aAtkLoss = atkRoundsA.length - aAtkWins;
   const aDefWins = defRoundsA.filter((r) => r.winnerSide === 'A').length;
@@ -97,10 +97,10 @@ export function BroadcastHeader({
 
   const masteryBadgeCls = (tier: 'STRONG' | 'WEAK' | 'NEUTRAL') =>
     tier === 'STRONG'
-      ? 'border-emerald-400/45 bg-emerald-500/15 text-emerald-300'
+      ? 'border-emerald-400/40 bg-emerald-500/12 text-emerald-300'
       : tier === 'WEAK'
-        ? 'border-rose-400/40 bg-rose-500/15 text-rose-300'
-        : 'border-white/15 bg-white/5 text-slate-300';
+        ? 'border-rose-400/35 bg-rose-500/12 text-rose-300'
+        : 'border-white/12 bg-white/[0.04] text-slate-300';
 
   const masteryBadgeLabel = (tier: 'STRONG' | 'WEAK' | 'NEUTRAL', val: number) =>
     tier === 'STRONG' ? `强图 ${val}` : tier === 'WEAK' ? `弱图 ${val}` : `熟 ${val}`;
@@ -108,11 +108,14 @@ export function BroadcastHeader({
   return (
     <div className="space-y-2">
       {/* Main Broadcast Scoreboard Bar */}
-      <div className="scoreboard circuit-panel relative" data-attacking-side={round.attackingSide}>
+      <div
+        className="scoreboard circuit-panel relative overflow-hidden"
+        data-attacking-side={round.attackingSide}
+      >
         <div className="score-grid">
           {/* Team A Side */}
-          <div className="score-team flex min-w-0 items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-2.5">
+          <div className="score-team flex min-w-0 items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-3">
               <TeamBadge team={teamA} size="md" />
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
@@ -120,10 +123,10 @@ export function BroadcastHeader({
                     {teamA.shortName}
                   </span>
                   <span
-                    className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-black uppercase ${
+                    className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-black tracking-wider uppercase ${
                       isTeamAAtk
-                        ? 'bg-[#FF4655]/25 text-[#FF7A85]'
-                        : 'bg-[#00E5CC]/20 text-[#00E5CC]'
+                        ? 'bg-[#FF4655]/20 text-[#FF8A94]'
+                        : 'bg-[#00E5CC]/16 text-[#7CEEE0]'
                     }`}
                   >
                     {isTeamAAtk ? 'ATK' : 'DEF'}
@@ -134,25 +137,23 @@ export function BroadcastHeader({
                     {masteryBadgeLabel(tierA, mapMasteryA)}
                   </span>
                 </div>
-                <div className="mt-0.5 font-mono text-[9px] text-slate-400 tabular-nums">
-                  <span className="text-[#FF7A85]">
+                <div className="mt-0.5 font-mono text-[10px] text-slate-400 tabular-nums">
+                  <span className="text-[#FF8A94]">
                     ATK {aAtkWins}-{aAtkLoss}
                   </span>
-                  <span className="mx-1 text-slate-600">|</span>
-                  <span className="text-[#00E5CC]">
+                  <span className="mx-1.5 text-slate-600">/</span>
+                  <span className="text-[#7CEEE0]">
                     DEF {aDefWins}-{aDefLoss}
                   </span>
                 </div>
-                <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                   {/* BO3/BO5 Map Pips */}
                   <div className="flex items-center gap-1" title={`大比分 ${bo3.teamAMapsWon}`}>
                     {Array.from({ length: mapsNeeded }).map((_, idx) => (
                       <span
                         key={`pip-a-${idx}`}
-                        className={`h-2 w-4 rounded-sm transition ${
-                          idx < bo3.teamAMapsWon
-                            ? 'bg-[#00E5CC] shadow-[0_0_8px_#00E5CC]'
-                            : 'bg-white/15'
+                        className={`h-1.5 w-4 rounded-xs transition ${
+                          idx < bo3.teamAMapsWon ? 'bg-[#00E5CC]' : 'bg-white/12'
                         }`}
                       />
                     ))}
@@ -166,7 +167,7 @@ export function BroadcastHeader({
                     <span
                       data-testid="header-equip-value-A"
                       title="全队当前持有的武器、护甲与剩余技能总估值（与下方购买面板「全队剩余」现金口径不同）"
-                      className="hidden rounded border border-white/10 bg-white/5 px-1.5 py-0.5 font-mono text-[10px] text-slate-300 tabular-nums sm:inline"
+                      className="hidden rounded border border-white/10 bg-white/[0.04] px-1.5 py-0.5 font-mono text-[10px] text-slate-300 tabular-nums sm:inline"
                     >
                       装备价值 ${ecoA.equipmentValue.toLocaleString()}
                     </span>
@@ -174,7 +175,7 @@ export function BroadcastHeader({
                   {timeout?.teamABuff && (
                     <span
                       data-testid="timeout-buff-badge-A"
-                      className="rounded border border-purple-400/60 bg-purple-500/25 px-1.5 py-0.5 font-mono text-[9px] font-black text-purple-200"
+                      className="rounded border border-purple-400/50 bg-purple-500/20 px-1.5 py-0.5 font-mono text-[9px] font-black text-purple-200"
                     >
                       ⏸ {TIMEOUT_BUFF_LABELS[timeout.teamABuff.buff]} · 剩{' '}
                       {timeout.teamABuff.remainingRounds} 回合
@@ -186,7 +187,7 @@ export function BroadcastHeader({
 
             <div
               data-testid="team-a-rounds"
-              className="round-score"
+              className="round-score pr-1"
               style={{ color: isTeamAAtk ? '#FF4655' : '#00E5CC' }}
             >
               {teamARounds}
@@ -199,12 +200,12 @@ export function BroadcastHeader({
               <span className="font-mono text-slate-300">
                 MAP {bo3.currentMapIndex + 1}/{bo3.bestOf} · {map.nameZh}
               </span>
-              <span className="rounded border border-white/15 bg-white/5 px-1.5 py-0.5 font-mono text-[9px] text-amber-300">
+              <span className="rounded border border-white/12 bg-white/[0.04] px-1.5 py-0.5 font-mono text-[9px] text-amber-300">
                 {sideBiasLabel}
               </span>
               <span
                 data-testid="round-badge"
-                className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-slate-200"
+                className="rounded border border-white/10 bg-white/[0.08] px-1.5 py-0.5 font-mono text-slate-100"
               >
                 {round.roundNumber >= 25
                   ? `OT ${round.roundNumber - 24}`
@@ -213,13 +214,13 @@ export function BroadcastHeader({
             </div>
 
             {round.spikePlanted ? (
-              <div className="mt-1 flex flex-col items-center">
+              <div className="mt-1.5 flex flex-col items-center">
                 <div
                   data-testid="spike-timer-badge"
-                  className="flex items-center gap-1.5 rounded-lg border border-[#FF4655]/70 bg-[#FF4655]/20 px-3 py-0.5 shadow-[0_0_16px_rgba(255,70,85,0.35)]"
+                  className="flex items-center gap-1.5 rounded-lg border border-[#FF4655]/65 bg-[#FF4655]/18 px-3 py-0.5"
                 >
                   <Bomb className="h-4 w-4 animate-pulse text-[#FF4655]" />
-                  <span className="font-mono text-xl font-black text-[#FF7A85] tabular-nums">
+                  <span className="font-mono text-xl font-black text-[#FF8A94] tabular-nums">
                     {round.spikeTimerSec.toFixed(1)}s
                   </span>
                   {round.spikeSite && (
@@ -239,14 +240,14 @@ export function BroadcastHeader({
                         }`}
                         style={{ width: `${Math.round((round.defuseProgress ?? 0) * 100)}%` }}
                       />
-                      <span className="absolute top-0 left-1/2 h-full w-0.5 -translate-x-1/2 bg-white/70" />
+                      <span className="absolute top-0 left-1/2 h-full w-0.5 -translate-x-1/2 bg-white/75" />
                     </div>
-                    <span className="font-mono text-[9px] font-bold text-[#00E5CC]">
+                    <span className="font-mono text-[9px] font-bold text-[#7CEEE0]">
                       {round.isFakeDefuse
-                        ? '假拆博弈中…'
+                        ? '假拆博弈中...'
                         : round.spikeHalfDefused
                           ? '已拆过半 · 拆除中'
-                          : '拆除爆能器中…'}
+                          : '拆除爆能器中...'}
                     </span>
                   </div>
                 )}
@@ -261,18 +262,18 @@ export function BroadcastHeader({
                   >
                     {formatClock(round.phaseTimeRemainingSec)}
                   </span>
-                  <span className="rounded border border-cyan-400/50 bg-cyan-500/20 px-2 py-0.5 font-mono text-xs font-black text-cyan-200 tabular-nums shadow-[0_0_12px_rgba(34,211,238,0.28)]">
+                  <span className="rounded border border-[#00E5CC]/45 bg-[#00E5CC]/14 px-2 py-0.5 font-mono text-xs font-black text-[#7CEEE0] tabular-nums">
                     BUY {buyRemaining.toFixed(1)}s
                   </span>
                 </div>
                 <div className="mt-1 flex w-48 flex-col items-center gap-0.5">
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                  <div className="h-1 w-full overflow-hidden rounded-full bg-white/10">
                     <div
-                      className="h-full bg-gradient-to-r from-[#00E5CC] via-cyan-300 to-sky-400 transition-all duration-75"
+                      className="h-full bg-[#00E5CC] transition-all duration-75"
                       style={{ width: `${buyProgressPct}%` }}
                     />
                   </div>
-                  <span className="font-mono text-[9px] font-bold tracking-wider text-cyan-300 uppercase">
+                  <span className="font-mono text-[9px] font-bold tracking-wider text-slate-400 uppercase">
                     购买阶段 BUY PHASE · 回合未计时
                   </span>
                 </div>
@@ -293,7 +294,7 @@ export function BroadcastHeader({
               </div>
             )}
 
-            <div className="mt-1 hidden sm:block">
+            <div className="mt-1.5 hidden sm:block">
               <span
                 className={`inline-block rounded border px-2 py-0.5 font-mono text-[9px] font-bold ${phaseMeta.cls}`}
               >
@@ -304,16 +305,16 @@ export function BroadcastHeader({
           </div>
 
           {/* Team B Side */}
-          <div className="score-team flex min-w-0 items-center justify-between gap-2">
+          <div className="score-team flex min-w-0 items-center justify-between gap-3">
             <div
               data-testid="team-b-rounds"
-              className="round-score"
+              className="round-score pl-1"
               style={{ color: !isTeamAAtk ? '#FF4655' : '#00E5CC' }}
             >
               {teamBRounds}
             </div>
 
-            <div className="flex min-w-0 items-center justify-end gap-2.5 text-right">
+            <div className="flex min-w-0 items-center justify-end gap-3 text-right">
               <div className="min-w-0">
                 <div className="flex items-center justify-end gap-1.5">
                   <span
@@ -322,10 +323,10 @@ export function BroadcastHeader({
                     {masteryBadgeLabel(tierB, mapMasteryB)}
                   </span>
                   <span
-                    className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-black uppercase ${
+                    className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-black tracking-wider uppercase ${
                       !isTeamAAtk
-                        ? 'bg-[#FF4655]/25 text-[#FF7A85]'
-                        : 'bg-[#00E5CC]/20 text-[#00E5CC]'
+                        ? 'bg-[#FF4655]/20 text-[#FF8A94]'
+                        : 'bg-[#00E5CC]/16 text-[#7CEEE0]'
                     }`}
                   >
                     {!isTeamAAtk ? 'ATK' : 'DEF'}
@@ -334,20 +335,20 @@ export function BroadcastHeader({
                     {teamB.shortName}
                   </span>
                 </div>
-                <div className="mt-0.5 font-mono text-[9px] text-slate-400 tabular-nums">
-                  <span className="text-[#FF7A85]">
+                <div className="mt-0.5 font-mono text-[10px] text-slate-400 tabular-nums">
+                  <span className="text-[#FF8A94]">
                     ATK {aDefLoss}-{aDefWins}
                   </span>
-                  <span className="mx-1 text-slate-600">|</span>
-                  <span className="text-[#00E5CC]">
+                  <span className="mx-1.5 text-slate-600">/</span>
+                  <span className="text-[#7CEEE0]">
                     DEF {aAtkLoss}-{aAtkWins}
                   </span>
                 </div>
-                <div className="mt-1 flex flex-wrap items-center justify-end gap-1.5">
+                <div className="mt-1.5 flex flex-wrap items-center justify-end gap-1.5">
                   {timeout?.teamBBuff && (
                     <span
                       data-testid="timeout-buff-badge-B"
-                      className="rounded border border-purple-400/60 bg-purple-500/25 px-1.5 py-0.5 font-mono text-[9px] font-black text-purple-200"
+                      className="rounded border border-purple-400/50 bg-purple-500/20 px-1.5 py-0.5 font-mono text-[9px] font-black text-purple-200"
                     >
                       ⏸ {TIMEOUT_BUFF_LABELS[timeout.teamBBuff.buff]} · 剩{' '}
                       {timeout.teamBBuff.remainingRounds} 回合
@@ -357,7 +358,7 @@ export function BroadcastHeader({
                     <span
                       data-testid="header-equip-value-B"
                       title="全队当前持有的武器、护甲与剩余技能总估值（与下方购买面板「全队剩余」现金口径不同）"
-                      className="hidden rounded border border-white/10 bg-white/5 px-1.5 py-0.5 font-mono text-[10px] text-slate-300 tabular-nums sm:inline"
+                      className="hidden rounded border border-white/10 bg-white/[0.04] px-1.5 py-0.5 font-mono text-[10px] text-slate-300 tabular-nums sm:inline"
                     >
                       装备价值 ${ecoB.equipmentValue.toLocaleString()}
                     </span>
@@ -371,10 +372,8 @@ export function BroadcastHeader({
                     {Array.from({ length: mapsNeeded }).map((_, idx) => (
                       <span
                         key={`pip-b-${idx}`}
-                        className={`h-2 w-4 rounded-sm transition ${
-                          idx < bo3.teamBMapsWon
-                            ? 'bg-[#00E5CC] shadow-[0_0_8px_#00E5CC]'
-                            : 'bg-white/15'
+                        className={`h-1.5 w-4 rounded-xs transition ${
+                          idx < bo3.teamBMapsWon ? 'bg-[#00E5CC]' : 'bg-white/12'
                         }`}
                       />
                     ))}
@@ -387,36 +386,40 @@ export function BroadcastHeader({
         </div>
 
         {/* Live Win Probability Bar */}
-        <div className="border-t border-white/10 bg-black/30 px-3 py-2 sm:px-5">
+        <div className="border-t border-white/[0.08] bg-[#0B1017]/80 px-3.5 py-2 sm:px-5">
           <div className="flex items-center justify-between text-[10px] font-bold">
-            <span className="font-mono text-white">
+            <span className="font-mono text-slate-200 tabular-nums">
               {teamA.shortName} 实时胜率{' '}
-              <span className="text-[#FF7A85]">{winProbA}%</span>
+              <span className="text-[#FF8A94]">{winProbA}%</span>
             </span>
-            <span className="font-mono text-[9px] tracking-widest text-slate-400 uppercase">
+            <span className="vct-section-label text-slate-500">
               LIVE WIN PROBABILITY
             </span>
-            <span className="font-mono text-white">
-              <span className="text-[#00E5CC]">{winProbB}%</span>{' '}
+            <span className="font-mono text-slate-200 tabular-nums">
+              <span className="text-[#7CEEE0]">{winProbB}%</span>{' '}
               {teamB.shortName} 实时胜率
             </span>
           </div>
-          <div className="mt-1 flex h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+          <div className="relative mt-1.5 flex h-1.5 w-full overflow-hidden rounded-full bg-white/10">
             <div
-              className="h-full bg-gradient-to-r from-[#FF4655] to-rose-400 transition-all duration-300"
+              className="h-full bg-[#FF4655] transition-all duration-300"
               style={{ width: `${winProbA}%` }}
             />
             <div
-              className="h-full bg-gradient-to-l from-[#00E5CC] to-cyan-400 transition-all duration-300"
+              className="h-full bg-[#00E5CC] transition-all duration-300"
               style={{ width: `${winProbB}%` }}
+            />
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute top-0 left-1/2 h-full w-px -translate-x-1/2 bg-white/40"
             />
           </div>
         </div>
       </div>
 
       {/* Round Win History Timeline */}
-      <div className="flex items-center gap-1 overflow-x-auto rounded-lg border border-white/10 bg-[#0D131C] px-2.5 py-1.5">
-        <span className="mr-1 shrink-0 font-mono text-[9px] font-bold tracking-wider text-slate-500 uppercase">
+      <div className="vct-inset flex items-center gap-1 overflow-x-auto rounded-lg px-3 py-1.5">
+        <span className="vct-section-label mr-1.5 shrink-0 text-slate-500">
           TIMELINE
         </span>
         {round.roundHistory.length === 0 ? (
@@ -439,21 +442,21 @@ export function BroadcastHeader({
             return (
               <div key={`rh-${rh.roundNumber}-${idx}`} className="flex items-center gap-1">
                 {isHalfSwap && (
-                  <span className="mx-1 rounded bg-white/10 px-1 py-0.5 font-mono text-[8px] font-bold text-slate-300">
+                  <span className="mx-1 rounded border border-white/12 bg-white/[0.06] px-1.5 py-0.5 font-mono text-[8px] font-bold text-slate-300">
                     {rh.roundNumber === 13 ? 'SWAP' : 'OT'}
                   </span>
                 )}
                 <div
                   title={`R${rh.roundNumber}: ${isWinA ? teamA.shortName : teamB.shortName} (${rh.reason})${rh.badge ? ` [${rh.badge}]` : ''}`}
-                  className={`relative flex h-6 w-6 shrink-0 items-center justify-center rounded border text-[10px] ${
+                  className={`relative flex h-6 w-6 shrink-0 items-center justify-center rounded border text-[10px] transition ${
                     isWinA
-                      ? 'border-[#FF4655]/50 bg-[#FF4655]/20 text-[#FF7A85]'
-                      : 'border-[#00E5CC]/50 bg-[#00E5CC]/20 text-[#00E5CC]'
+                      ? 'border-[#FF4655]/45 bg-[#FF4655]/16 text-[#FF8A94]'
+                      : 'border-[#00E5CC]/45 bg-[#00E5CC]/16 text-[#7CEEE0]'
                   }`}
                 >
                   <Icon className="h-3 w-3" />
                   {rh.badge && (
-                    <span className="absolute -top-1 -right-1 h-2 w-2 rounded-full bg-amber-400 ring-1 ring-[#0D131C]" />
+                    <span className="absolute -top-0.5 -right-0.5 h-1.5 w-1.5 rounded-full bg-amber-400 ring-1 ring-[#0A0E14]" />
                   )}
                 </div>
               </div>
@@ -466,10 +469,10 @@ export function BroadcastHeader({
           {bo3.mapScores.map((ms, idx) => (
             <span
               key={`bo3-m-${idx}`}
-              className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-bold ${
+              className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums ${
                 idx === bo3.currentMapIndex
-                  ? 'border border-[#00E5CC]/40 bg-[#00E5CC]/15 text-[#00E5CC]'
-                  : 'bg-white/5 text-slate-400'
+                  ? 'border border-[#00E5CC]/40 bg-[#00E5CC]/14 text-[#7CEEE0]'
+                  : 'bg-white/[0.04] text-slate-400'
               }`}
             >
               M{idx + 1}: {ms.teamARounds}-{ms.teamBRounds}
@@ -480,5 +483,3 @@ export function BroadcastHeader({
     </div>
   );
 }
-
-export { Swords, Shield };
