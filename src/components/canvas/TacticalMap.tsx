@@ -893,7 +893,7 @@ export function TacticalMap({
     let availableMapAssetsPromise: Promise<Record<string, string>> | null = null;
     const getAvailableMapAssets = () => {
       if (!availableMapAssetsPromise) {
-        availableMapAssetsPromise = fetch('/assets/maps/manifest.json')
+        availableMapAssetsPromise = fetch(`${import.meta.env.BASE_URL}assets/maps/manifest.json`)
           .then((r) => (r.ok ? (r.json() as Promise<Record<string, string>>) : {}))
           .catch(() => ({}));
       }
@@ -914,7 +914,8 @@ export function TacticalMap({
       if (requestedMode !== 'blueprint') {
         try {
           const manifest = await getAvailableMapAssets();
-          const customUrl = manifest[targetMap.id];
+          const rawUrl = manifest[targetMap.id];
+          const customUrl = rawUrl && rawUrl.startsWith('/') ? `${import.meta.env.BASE_URL}${rawUrl.slice(1)}` : rawUrl;
           if (customUrl) {
             const res = await fetch(customUrl);
             const contentType = res.headers.get('content-type') ?? '';
