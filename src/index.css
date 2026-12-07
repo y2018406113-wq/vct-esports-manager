@@ -98,6 +98,16 @@
   background: #311c25;
   color: #ff9aa4;
 }
+.circuit-link[data-live="true"] {
+  border-color: #70e8d759;
+  background: #102429;
+  color: #8cf1e2;
+}
+.circuit-link[data-live="true"]:hover {
+  border-color: #70e8d799;
+  background: #153036;
+  color: white;
+}
 .circuit-panel, .circuit-banner, .lobby-hero, .roster-sheet {
   border: 1px solid var(--circuit-line);
   border-radius: .75rem;
@@ -144,7 +154,7 @@
   display: block;
   margin-top: .55rem;
   font-size: clamp(1.35rem, 2.3vw, 2.15rem);
-  font-weight: 850;
+  font-weight: 800;
   letter-spacing: .04em;
 }
 .hero-summary { text-shadow: 0 1px 5px #000; }

@@ -100,7 +100,11 @@ export function SeasonTimelineStepper({
               }`}
             >
               <div className="flex items-center justify-between gap-1">
-                <span className="font-mono text-[10px] font-black text-slate-400">
+                <span
+                  className={`font-mono text-[10px] font-black ${
+                    isLocked ? 'text-slate-500' : 'text-slate-400'
+                  }`}
+                >
                   STAGE {node.order}
                 </span>
                 {isCompleted ? (
@@ -113,10 +117,20 @@ export function SeasonTimelineStepper({
               </div>
 
               <div className="mt-2.5">
-                <div className="truncate text-xs font-black text-white">
+                <div
+                  className={`truncate text-xs font-black ${
+                    isLocked ? 'text-slate-500' : 'text-white'
+                  }`}
+                >
                   {node.title}
                 </div>
-                <div className="truncate text-[10px] text-slate-400">{node.subtitle}</div>
+                <div
+                  className={`truncate text-[10px] ${
+                    isLocked ? 'text-slate-600' : 'text-slate-400'
+                  }`}
+                >
+                  {node.subtitle}
+                </div>
               </div>
 
               {userTag && (

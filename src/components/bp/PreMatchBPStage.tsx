@@ -665,7 +665,7 @@ export function PreMatchBPStage({
                           <circle cx={map.defenderSpawn.x} cy={map.defenderSpawn.y} r="22" fill="#00E5CC" opacity="0.85" />
                         </svg>
                       )}
-                      <div className="absolute inset-0 bg-gradient-to-t from-[#0E141E] via-transparent to-black/40" />
+                      <div className="absolute inset-0 bg-gradient-to-t from-[#151d27] via-transparent to-black/40" />
 
                       {/* Top Badges */}
                       <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-1.5">
@@ -1221,7 +1221,7 @@ export function PreMatchBPStage({
                   type="button"
                   onClick={handleLockAndLaunch}
                   data-testid="lock-draft-enter-live-btn"
-                  className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#FF4655] to-[#00E5CC] px-5 py-3.5 text-sm font-black text-white shadow-xl transition hover:brightness-110"
+                  className="circuit-cta flex w-full items-center justify-center gap-2 px-5 py-3.5 text-sm"
                 >
                   <Radio className="h-4 w-4" />
                   <span>锁定阵容 · 进入 VCT 直播间</span>
