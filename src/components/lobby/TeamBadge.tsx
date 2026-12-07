@@ -15,15 +15,15 @@ export function TeamBadge({ team, size = 'md' }: TeamBadgeProps) {
 
   return (
     <div
-      className={`relative flex shrink-0 items-center justify-center overflow-hidden rounded border border-white/15 font-black tracking-wider uppercase shadow-inner ${sizeClasses}`}
+      className={`team-badge relative flex shrink-0 items-center justify-center overflow-hidden border border-white/15 uppercase ${sizeClasses}`}
       style={{
-        background: `linear-gradient(135deg, ${team.primaryColor}33 0%, #111821 70%, ${team.secondaryColor}26 100%)`,
+        background: `linear-gradient(145deg, ${team.primaryColor}55, #131b26 68%, ${team.secondaryColor}33)`,
         boxShadow: `inset 0 0 0 1px ${team.primaryColor}55`,
       }}
       title={team.name}
     >
       <span
-        className="absolute top-0 left-0 h-1 w-full"
+        className="absolute inset-y-0 left-0 w-0.5"
         style={{ backgroundColor: team.primaryColor }}
       />
       <span className="relative z-10 text-white drop-shadow">{team.shortName}</span>

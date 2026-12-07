@@ -47,7 +47,7 @@ export function TeamRosterSidebar({
     <div className="space-y-2">
       {/* Team Sidebar Header */}
       <div
-        className={`flex items-center justify-between rounded-lg border border-white/10 bg-[#10161F] px-3 py-2 ${
+        className={`circuit-panel flex items-center justify-between px-3 py-2 ${
           alignRight ? 'flex-row-reverse' : ''
         }`}
       >
@@ -56,7 +56,7 @@ export function TeamRosterSidebar({
             className="h-2.5 w-2.5 rounded-sm"
             style={{ backgroundColor: accentColor }}
           />
-          <span className="text-xs font-black tracking-wider text-white uppercase">
+          <span className="map-name text-white uppercase">
             {team.shortName}
           </span>
           {(() => {

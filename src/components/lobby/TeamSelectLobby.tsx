@@ -92,27 +92,25 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
     <div className="broadcast-grid-bg min-h-screen px-4 py-6 sm:px-8">
       <div className="mx-auto max-w-7xl space-y-6">
         {/* Hero Broadcast Banner */}
-        <header className="relative overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-br from-[#131B26] via-[#0E141C] to-[#1A1016] p-6 sm:p-8">
-          <div className="pointer-events-none absolute -top-24 -right-24 h-64 w-64 rounded-full bg-[#FF4655]/15 blur-3xl" />
-          <div className="pointer-events-none absolute -bottom-24 left-1/3 h-56 w-56 rounded-full bg-[#00E5CC]/10 blur-3xl" />
-
-          <div className="relative flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
-            <div className="space-y-2.5">
-              <div className="inline-flex items-center gap-2 rounded-full border border-[#FF4655]/40 bg-[#FF4655]/15 px-3 py-1 text-xs font-bold tracking-widest text-[#FF7A85] uppercase">
-                <span className="h-2 w-2 animate-pulse rounded-full bg-[#FF4655]" />
-                <span>VALORANT CHAMPIONS TOUR 2026</span>
+        <header className="lobby-hero">
+          <div className="hero-layout">
+            <div className="hero-copy">
+              <div className="circuit-eyebrow">
+                <span aria-hidden="true" className="signal-line" />
+                VALORANT CHAMPIONS TOUR 2026
               </div>
-              <h1 className="text-3xl font-black tracking-tight text-white sm:text-4xl">
-                VCT 2026 无畏契约电竞经理
+              <h1 className="hero-title">
+                <span className="hero-season">VCT <em>2026</em></span>{' '}
+                <span className="hero-name">无畏契约电竞经理</span>
               </h1>
-              <p className="max-w-2xl text-sm leading-relaxed text-slate-300">
+              <p className="hero-summary max-w-xl text-xs leading-6 text-slate-300 sm:text-sm">
                 执教四大赛区 48 支俱乐部与 240 名 2026 年底转会洗牌现役选手，征战「启点赛 → 圣地亚哥大师赛
                 → 第一赛段 → 伦敦大师赛 → 第二赛段 → 上海全球冠军赛」完整官方六阶段年度赛历！
               </p>
             </div>
 
             {/* Selected Team Quick Launch Card */}
-            <div className="flex flex-col gap-3 rounded-xl border border-white/15 bg-black/40 p-4 backdrop-blur-sm sm:min-w-[340px]">
+            <div className="launch-card">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
                   <TeamBadge team={selectedTeam} size="md" />
@@ -155,7 +153,7 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                 <button
                   type="button"
                   onClick={() => startNewCareer(selectedTeam.id)}
-                  className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-[#FF4655] px-4 py-2 text-sm font-black tracking-wide text-white shadow-lg shadow-[#FF4655]/25 transition hover:bg-[#ff5c69]"
+                  className="circuit-cta flex flex-1 items-center justify-center gap-2 px-3 py-2.5 text-sm"
                 >
                   <Play className="h-4 w-4 fill-current" />
                   <span>开启 2026 执教生涯</span>
@@ -165,7 +163,7 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
           </div>
 
           {/* Season Stats Strip */}
-          <div className="relative mt-6 grid grid-cols-2 gap-3 border-t border-white/10 pt-5 sm:grid-cols-4">
+          <div className="hero-facts grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="flex items-center gap-2.5 text-xs text-slate-300">
               <Globe2 className="h-4 w-4 text-[#FF4655]" />
               <span>4 大赛区 48 队 · 240 名唯一转会新阵</span>
@@ -235,7 +233,7 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
         )}
 
         {/* Filter & Search Toolbar */}
-        <section className="space-y-3 rounded-xl border border-white/10 bg-[#10161F]/90 p-4">
+        <section className="circuit-panel space-y-4 p-4 sm:px-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             {/* Region Filter Tabs */}
             <div className="flex flex-wrap gap-2">
@@ -389,7 +387,7 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.16 }}
                   onClick={() => setSelectedTeamId(team.id)}
-                  className={`group flex cursor-pointer flex-col justify-between rounded-xl border p-4 transition-all ${
+                  className={`team-card group flex cursor-pointer flex-col justify-between rounded-xl border p-4 transition-colors ${
                     isSelected
                       ? 'border-[#FF4655] bg-[#161E2B] shadow-lg shadow-[#FF4655]/15'
                       : 'border-white/10 bg-[#10161F] hover:border-white/25 hover:bg-[#131B26]'
@@ -424,14 +422,14 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                               ${(team.budget / 1000).toFixed(0)}K
                             </span>
                           </div>
-                          <h3 className="mt-1 truncate text-sm font-black text-white">
+                          <h3 className="club-name mt-1 text-white">
                             {team.name}
                           </h3>
                         </div>
                       </div>
 
                       <div className="shrink-0 text-right">
-                        <div className="font-mono text-lg font-black text-[#00E5CC] tabular-nums">
+                        <div className="rating-number text-[#70e8d7]">
                           {avgRating}
                         </div>
                         <div className="text-[10px] text-slate-500">OVR</div>
@@ -460,7 +458,7 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                     </div>
 
                     {/* 5-Man Roster Handles */}
-                    <div className="mt-3 flex flex-wrap gap-1">
+                    <div className="mt-3.5 flex flex-wrap gap-1.5">
                       {team.roster.map((player) => (
                         <span
                           key={player.id}

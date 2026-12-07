@@ -273,7 +273,7 @@ export function PreMatchBPStage({
     >
       <div className="mx-auto max-w-[1400px] space-y-4">
         {/* Top Broadcast BP Header */}
-        <div className="rounded-2xl border border-white/15 bg-gradient-to-r from-[#171219] via-[#0F1622] to-[#0D1A21] p-4 shadow-2xl">
+        <div className="circuit-banner p-4 sm:px-6 sm:py-5">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-4">
               {onCancel && (
@@ -291,7 +291,7 @@ export function PreMatchBPStage({
                 <TeamBadge team={teamA} size="md" />
                 <div>
                   <div className="flex items-center gap-1.5">
-                    <span className="text-base font-black text-white">
+                    <span className="match-team-name text-white">
                       {teamA.shortName}
                     </span>
                     {userSide === 'A' && (
@@ -326,7 +326,7 @@ export function PreMatchBPStage({
                 <TeamBadge team={teamB} size="md" />
                 <div>
                   <div className="flex items-center gap-1.5">
-                    <span className="text-base font-black text-white">
+                    <span className="match-team-name text-white">
                       {teamB.shortName}
                     </span>
                     {userSide === 'B' && (
@@ -434,7 +434,7 @@ export function PreMatchBPStage({
         {stageMode === 'VETO' && (
           <div className="space-y-4">
             {/* Stepper Guide */}
-            <div className="rounded-xl border border-white/10 bg-[#101620] p-3.5">
+            <div className="circuit-panel p-4 sm:p-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
                   <Layers className="h-4 w-4 text-[#FF4655]" />
@@ -586,7 +586,7 @@ export function PreMatchBPStage({
                   <div
                     key={mapId}
                     data-testid={`bp-map-card-${mapId}`}
-                    className={`group relative flex flex-col overflow-hidden rounded-2xl border bg-[#0E141E] transition ${
+                    className={`veto-card group relative flex flex-col overflow-hidden rounded-xl border transition-colors ${
                       isRetired
                         ? 'border-white/5 opacity-40 grayscale'
                         : isBanned || isDeciderBanned
@@ -599,7 +599,7 @@ export function PreMatchBPStage({
                     }`}
                   >
                     {/* Minimap Thumbnail (Official PNG or Offline SVG Blueprint) */}
-                    <div className="relative h-44 w-full overflow-hidden bg-[#080C12]">
+                    <div className="map-preview relative h-44 w-full overflow-hidden">
                       {map.assetPath ? (
                         <img
                           src={map.assetPath}
@@ -718,17 +718,17 @@ export function PreMatchBPStage({
                     {/* Card Details */}
                     <div className="flex flex-1 flex-col justify-between p-3.5">
                       <div>
-                        <div className="flex items-baseline justify-between">
-                          <h3 className="text-base font-black text-white">
+                        <div className="flex flex-wrap items-baseline justify-between gap-1">
+                          <h3 className="text-lg font-black text-white">
                             {map.nameZh}
                           </h3>
-                          <span className="font-mono text-[10px] font-bold text-slate-400 uppercase">
+                          <span className="map-name text-slate-400 uppercase">
                             {map.name}
                           </span>
                         </div>
 
                         {/* Team Mastery Comparison */}
-                        <div className="mt-2.5 space-y-2 rounded-xl border border-white/10 bg-black/35 p-2.5 text-[11px]">
+                        <div className="mt-3 space-y-2 border-y border-white/10 py-3 text-xs">
                           <div className="flex items-center justify-between">
                             <div className="flex items-center gap-1.5">
                               <span className="font-bold text-[#FF7A85]">
@@ -816,7 +816,7 @@ export function PreMatchBPStage({
             </div>
 
             {/* Live BP Feed Log */}
-            <div className="rounded-xl border border-white/10 bg-[#0D131D] p-3">
+            <div className="circuit-panel p-4">
               <div className="mb-1.5 font-mono text-[10px] font-bold text-slate-400 uppercase">
                 LIVE VETO LOG · 教练 BP 博弈实录
               </div>
@@ -855,7 +855,7 @@ export function PreMatchBPStage({
         {stageMode === 'AGENT_DRAFT' && (
           <div className="space-y-4" data-testid="bp-agent-draft-stage">
             {/* Map Tabs within Series */}
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#101620] p-3">
+            <div className="circuit-panel flex flex-wrap items-center justify-between gap-3 p-4">
               <div className="flex flex-wrap items-center gap-2">
                 {veto.pickedMaps.map((entry, idx) => {
                   const m = MAPS_BY_ID[entry.mapId];
@@ -1004,7 +1004,7 @@ export function PreMatchBPStage({
               </div>
 
               {/* Center: 20-Agent Roster Selector */}
-              <div className="space-y-3 rounded-xl border border-white/10 bg-[#0F151F] p-4 lg:col-span-5">
+              <div className="circuit-panel space-y-4 p-4 lg:col-span-5">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
                   <div>
                     <div className="text-xs font-black text-white">
@@ -1103,7 +1103,7 @@ export function PreMatchBPStage({
                 {/* Team Synergy Diagnostic */}
                 <div
                   data-testid="comp-synergy-diagnostic"
-                  className="rounded-xl border border-white/15 bg-[#0F1622] p-4 shadow-xl"
+                  className="circuit-panel p-4"
                 >
                   <div className="flex items-center justify-between">
                     <span className="font-mono text-[10px] font-black tracking-wider text-[#00E5CC] uppercase">

@@ -56,11 +56,11 @@ export function KickoffBracketPanel({
   return (
     <div className="space-y-5">
       {/* Control Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-white/10 bg-[#10161F] p-4">
+      <div className="circuit-panel flex flex-wrap items-center justify-between gap-4 p-5">
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <Trophy className="h-4 w-4 text-[#FF4655]" />
-            <h3 className="text-sm font-black text-white">
+            <h3 className="text-base font-black text-white">
               VCT {seasonYear} 阶段一：赛区启点赛 (Regional Kickoff · 4 赛区 × 12 队)
             </h3>
             <span className="rounded bg-white/10 px-2 py-0.5 font-mono text-xs font-bold text-[#00E5CC] tabular-nums">

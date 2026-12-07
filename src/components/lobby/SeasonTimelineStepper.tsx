@@ -62,8 +62,8 @@ export function SeasonTimelineStepper({
   const currentIdx = phaseToTimelineIndex(currentPhase);
 
   return (
-    <section className="rounded-2xl border border-white/10 bg-[#10161F] p-3.5 sm:p-4">
-      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-slate-400">
+    <section className="circuit-panel p-4 sm:p-5">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-slate-400">
         <span className="tracking-wider uppercase">
           VCT 2026 官方六阶段年度赛历 · 点击节点可随时切换回顾
         </span>
@@ -74,7 +74,7 @@ export function SeasonTimelineStepper({
         </span>
       </div>
 
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+      <div className="stage-track grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
         {NODES.map((node, idx) => {
           const isCompleted = idx < currentIdx;
           const isCurrent = idx === currentIdx;
@@ -87,15 +87,16 @@ export function SeasonTimelineStepper({
               key={node.id}
               type="button"
               disabled={isLocked}
+              aria-pressed={isSelected}
               onClick={() => !isLocked && onSelectStage(node.id)}
-              className={`group relative flex flex-col justify-between rounded-xl border p-2.5 text-left transition ${
+              className={`group relative flex flex-col justify-between rounded-lg border px-3 py-3 text-left transition ${
                 isSelected
                   ? 'border-[#FF4655] bg-[#1C141D] ring-1 ring-[#FF4655]/50'
                   : isCurrent
                     ? 'border-[#00E5CC]/60 bg-[#0F1E26]'
                     : isCompleted
                       ? 'border-white/15 bg-black/30 hover:border-white/30'
-                      : 'cursor-not-allowed border-white/5 bg-black/20 opacity-45'
+                      : 'cursor-not-allowed border-white/5 bg-black/20 text-slate-400'
               }`}
             >
               <div className="flex items-center justify-between gap-1">
@@ -111,7 +112,7 @@ export function SeasonTimelineStepper({
                 )}
               </div>
 
-              <div className="mt-1">
+              <div className="mt-2.5">
                 <div className="truncate text-xs font-black text-white">
                   {node.title}
                 </div>
