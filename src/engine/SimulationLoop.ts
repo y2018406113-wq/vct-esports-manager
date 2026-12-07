@@ -64,6 +64,10 @@ import {
   rollMapTraitStates,
   type StreakyRollState,
 } from './TraitModifiers';
+import {
+  applyMoraleModifiersToPlayer,
+  resolveTeamMoraleModifiers,
+} from './MoraleModifiers';
 
 export const FIXED_DT = 1 / 60;
 export const REGULATION_WIN_ROUNDS = 13;
@@ -407,8 +411,16 @@ export class MatchSimulator {
     this.teamAIglStats = getTeamIglStats(options.teamA);
     this.teamBIglStats = getTeamIglStats(options.teamB);
 
-    for (const p of [...options.teamA.roster, ...options.teamB.roster]) {
-      this.rosterById[p.id] = p;
+    for (const team of [options.teamA, options.teamB]) {
+      // 士气 / 状态 / 化学反应只作用于本场运行时副本，绝不写回 Player 基础属性
+      const modifiers = resolveTeamMoraleModifiers({
+        matchId: options.matchId,
+        teamId: team.id,
+        playerIds: team.roster.map((p) => p.id),
+      });
+      for (const p of team.roster) {
+        this.rosterById[p.id] = applyMoraleModifiersToPlayer(p, modifiers[p.id]);
+      }
     }
 
     if (options.restoreState) {

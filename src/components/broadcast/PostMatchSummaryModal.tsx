@@ -2,6 +2,7 @@ import { Award, CheckCircle2, RotateCcw, Trophy } from 'lucide-react';
 import { AGENTS_BY_ID, MAPS_BY_ID } from '../../data';
 import type { Bo3ProgressState, MapScoreRecord, Team } from '../../types';
 import type { SeriesPlayerTotals } from '../../engine';
+import { LockerRoomPanel } from '../clubhouse';
 import { TeamBadge } from '../lobby/TeamBadge';
 
 interface PostMatchSummaryModalProps {
@@ -173,6 +174,17 @@ export function PostMatchSummaryModal({
             </tbody>
           </table>
         </div>
+
+        {/* Locker Room Dynamics */}
+        <LockerRoomPanel
+          matchId={bo3.seriesId ?? ''}
+          teamA={teamA}
+          teamB={teamB}
+          bo3={bo3}
+          mapScoreRecords={mapScoreRecords}
+          seriesTotals={seriesTotals}
+          isCareerMatch={isCareerMatch}
+        />
 
         {/* Footer Actions */}
         <div className="mt-5 flex flex-wrap items-center justify-end gap-3">
