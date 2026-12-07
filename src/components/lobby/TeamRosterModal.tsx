@@ -13,6 +13,7 @@ import {
 } from '../../data';
 import { getPlayerTraits, getTeamIglStats } from '../../engine';
 import type { Player, PlayerRole, Team } from '../../types';
+import { PlayerMoraleBadge, TeamChemistryPanel } from '../clubhouse';
 import { TeamBadge } from './TeamBadge';
 
 interface TeamRosterModalProps {
@@ -138,6 +139,8 @@ function PlayerCard({ player }: { player: Player }) {
             );
           })}
         </div>
+
+        <PlayerMoraleBadge playerId={player.id} />
 
         <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2.5">
           <StatBar label="枪法 Aim" value={player.aim} />
@@ -284,6 +287,7 @@ export function TeamRosterModal({
                       ${(team.budget / 1000).toFixed(0)}K
                     </div>
                   </div>
+                  <TeamChemistryPanel teamId={team.id} />
                 </div>
 
                 {onSelectTeam && (

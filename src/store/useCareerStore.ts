@@ -8,6 +8,11 @@ import {
   cloneTeamsMap,
   resolvePlayerTraits,
 } from '../data';
+import {
+  computeMoraleAttributeModifiers,
+  setMoraleModifierProvider,
+  type MoraleAttributeModifiers,
+} from '../engine/MoraleModifiers';
 import type {
   CareerPhase,
   CareerSaveSnapshot,
@@ -15,6 +20,7 @@ import type {
   ChampionshipRecord,
   ChampionsTournamentState,
   ClubFinanceState,
+  ClubhouseState,
   HeatmapKillPoint,
   MapScoreRecord,
   MastersTournamentState,
@@ -57,6 +63,16 @@ import {
   propagateBracketWinners,
   simulateSeriesResult,
 } from './tournamentEngine';
+import {
+  applyMoraleAfterMatch,
+  applyWeeklyMoraleRegression,
+  createClubhouseForRoster,
+  createEmptyClubhouse,
+  normalizeClubhouseState,
+  resetClubhouseForNewSeason,
+  type MoraleMatchPerformance,
+  type MoraleRosterMember,
+} from './moraleSystem';
 
 export interface CareerState {
   activeSlotId: string | null;
@@ -91,6 +107,8 @@ export interface CareerState {
   customPlaybooks: TacticalPlaybook[];
   matchHeatmaps: Record<string, MatchHeatmapRecord>;
   activeLiveMatch: SerializedLiveMatchState | null;
+  /** 选手士气 + 队内化学反应（更衣室），随自动存档一起保存 */
+  clubhouse: ClubhouseState;
 
   // Persistence state
   saveSlots: SaveSlotMeta[];
@@ -211,6 +229,7 @@ function createInitialState(): CareerState {
     customPlaybooks: [],
     matchHeatmaps: {},
     activeLiveMatch: null,
+    clubhouse: createEmptyClubhouse(),
     saveSlots: [],
     lastSavedAt: null,
     storageBackend: null,
@@ -246,6 +265,7 @@ function createSnapshotFromState(state: CareerState): CareerSaveSnapshot | null 
     customPlaybooks: state.customPlaybooks,
     matchHeatmaps: state.matchHeatmaps,
     activeLiveMatch: state.activeLiveMatch,
+    clubhouse: state.clubhouse,
     updatedAt: new Date().toISOString(),
   };
 }
@@ -258,7 +278,8 @@ function deriveCurrentWeek(regularSchedule: ScheduleMatch[]): number {
   return Math.min(...pending.map((m) => m.round));
 }
 
-function findMatchById(state: CareerState, matchId: string): ScheduleMatch | null {
+/** 按 id 查找赛程条目（生涯 UI 用于判定赛段类型） */
+export function findMatchById(state: CareerState, matchId: string): ScheduleMatch | null {
   if (state.kickoffBrackets) {
     for (const region of REGION_IDS) {
       const found = state.kickoffBrackets[region]?.find((m) => m.id === matchId);
@@ -387,6 +408,102 @@ function updateMatchInArray(
     return updatedMatch;
   });
   return { list, updatedMatch };
+}
+
+function buildMoraleRoster(team: Team): MoraleRosterMember[] {
+  return team.roster.map((player) => ({
+    id: player.id,
+    handle: player.handle,
+    rating: player.rating,
+    traits: player.traits ?? [],
+  }));
+}
+
+/** 季后赛 / 国际赛（Masters、Champions 阶段）判定，用于 big_game 特质联动 */
+export function isPlayoffOrInternationalMatch(match: ScheduleMatch): boolean {
+  return match.stage !== 'KICKOFF' && match.stage !== 'REGULAR_SEASON';
+}
+
+function countSeriesRounds(mapResults: MapScoreRecord[]): number {
+  return mapResults.reduce(
+    (sum, rec) => sum + (rec.teamAScore ?? 0) + (rec.teamBScore ?? 0),
+    0,
+  );
+}
+
+/** 由热力图击杀点还原每位选手的本场 K/D（实况赛果落账时使用） */
+function derivePerformancesFromHeatmap(
+  points: HeatmapKillPoint[],
+): MoraleMatchPerformance[] {
+  const tally = new Map<string, { kills: number; deaths: number }>();
+  const touch = (playerId: string) => {
+    const entry = tally.get(playerId) ?? { kills: 0, deaths: 0 };
+    tally.set(playerId, entry);
+    return entry;
+  };
+  for (const point of points) {
+    touch(point.killerId).kills += 1;
+    touch(point.victimId).deaths += 1;
+  }
+  return [...tally.entries()].map(([playerId, v]) => ({
+    playerId,
+    kills: v.kills,
+    deaths: v.deaths,
+  }));
+}
+
+/** currentWeek 推进（或赛段切换）时触发每周士气回归 */
+function computeWeeksAdvanced(
+  state: CareerState,
+  nextState: Partial<CareerState>,
+): number {
+  const nextWeek = nextState.currentWeek;
+  if (typeof nextWeek === 'number' && nextWeek > state.currentWeek) {
+    return nextWeek - state.currentWeek;
+  }
+  if (nextState.phase !== undefined && nextState.phase !== state.phase) {
+    return 1;
+  }
+  return 0;
+}
+
+/**
+ * 赛后统一结算用户队的士气 / 状态 / 化学反应。
+ * 仅在用户队参与的比赛上生效；AI 队伍不纳入本轮范围。
+ */
+function applyClubhouseAfterMatch(
+  state: CareerState,
+  nextState: Partial<CareerState>,
+  updatedMatch: ScheduleMatch,
+  mapResults: MapScoreRecord[],
+  performances: MoraleMatchPerformance[],
+): ClubhouseState {
+  const userTeamId = state.userTeamId;
+  if (!userTeamId) return state.clubhouse;
+  if (updatedMatch.teamAId !== userTeamId && updatedMatch.teamBId !== userTeamId) {
+    return state.clubhouse;
+  }
+  const team = state.teams[userTeamId];
+  if (!team) return state.clubhouse;
+
+  const { clubhouse } = applyMoraleAfterMatch(state.clubhouse, {
+    matchId: updatedMatch.id,
+    teamId: userTeamId,
+    roster: buildMoraleRoster(team),
+    // 引擎以整队名单构建 LivePlayerState，因此注册名单全员出场
+    playedPlayerIds: team.roster.map((p) => p.id),
+    won: updatedMatch.winnerId === userTeamId,
+    isPlayoffOrInternational: isPlayoffOrInternationalMatch(updatedMatch),
+    wentToDecider: mapResults.length >= updatedMatch.bestOf,
+    hadOvertime: mapResults.some((rec) => Boolean(rec.overtimeScore)),
+    rounds: countSeriesRounds(mapResults),
+    performances,
+  });
+
+  const weeksAdvanced = computeWeeksAdvanced(state, nextState);
+  return weeksAdvanced > 0
+    ? applyWeeklyMoraleRegression(clubhouse, weeksAdvanced)
+    : clubhouse;
 }
 
 function extractTop3ByRegion(
@@ -1076,6 +1193,7 @@ function migrateLoadedSnapshot(snapshot: CareerSaveSnapshot): Partial<CareerStat
       customPlaybooks: snapshot.customPlaybooks ?? [],
       matchHeatmaps: snapshot.matchHeatmaps ?? {},
       activeLiveMatch: snapshot.activeLiveMatch ?? null,
+      clubhouse: normalizeClubhouseState(snapshot.clubhouse),
       lastSavedAt: snapshot.updatedAt,
     };
   }
@@ -1112,6 +1230,7 @@ function migrateLoadedSnapshot(snapshot: CareerSaveSnapshot): Partial<CareerStat
     customPlaybooks: snapshot.customPlaybooks ?? [],
     matchHeatmaps: snapshot.matchHeatmaps ?? {},
     activeLiveMatch: snapshot.activeLiveMatch ?? null,
+    clubhouse: normalizeClubhouseState(snapshot.clubhouse),
     lastSavedAt: snapshot.updatedAt,
   };
 }
@@ -1181,6 +1300,7 @@ export const useCareerStore = create<CareerStore>((set, get) => {
         customPlaybooks: [],
         matchHeatmaps: {},
         activeLiveMatch: null,
+        clubhouse: createClubhouseForRoster(teamId, buildMoraleRoster(selectedTeam)),
       });
 
       triggerAutoSave();
@@ -1223,6 +1343,7 @@ export const useCareerStore = create<CareerStore>((set, get) => {
           remainingThisWeek: state.scrimQuota.maxPerWeek,
         },
         activeLiveMatch: null,
+        clubhouse: resetClubhouseForNewSeason(state.clubhouse),
       });
 
       triggerAutoSave();
@@ -1264,6 +1385,13 @@ export const useCareerStore = create<CareerStore>((set, get) => {
 
       set({
         ...nextState,
+        clubhouse: applyClubhouseAfterMatch(
+          state,
+          nextState,
+          updatedMatch,
+          simResult.mapResults,
+          [],
+        ),
         activeLiveMatch:
           state.activeLiveMatch?.matchId === matchId ? null : state.activeLiveMatch,
       });
@@ -1320,6 +1448,13 @@ export const useCareerStore = create<CareerStore>((set, get) => {
       set({
         ...nextState,
         matchHeatmaps: nextHeatmaps,
+        clubhouse: applyClubhouseAfterMatch(
+          state,
+          nextState,
+          updatedMatch,
+          mapResults,
+          derivePerformancesFromHeatmap(heatmapPoints ?? []),
+        ),
         activeLiveMatch:
           state.activeLiveMatch?.matchId === matchId ? null : state.activeLiveMatch,
       });
@@ -1726,4 +1861,26 @@ export const useCareerStore = create<CareerStore>((set, get) => {
       set(createInitialState());
     },
   };
+});
+
+/**
+ * 向引擎注入「本场运行时属性修正」来源。
+ * 引擎侧只读取修正值，不写回 Player 基础属性；未建立更衣室记录的队伍（如 AI 队）
+ * 返回空对象，引擎行为与现状完全一致。
+ */
+setMoraleModifierProvider(({ teamId, playerIds }) => {
+  const state = useCareerStore.getState();
+  const team = state.clubhouse.teams[teamId];
+  if (!team) return {};
+  const modifiers: Record<string, MoraleAttributeModifiers> = {};
+  for (const playerId of playerIds) {
+    const player = state.clubhouse.players[playerId];
+    if (!player) continue;
+    modifiers[playerId] = computeMoraleAttributeModifiers({
+      morale: player.morale,
+      form: player.form,
+      chemistry: team.chemistry,
+    });
+  }
+  return modifiers;
 });

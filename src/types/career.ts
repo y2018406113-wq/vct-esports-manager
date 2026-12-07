@@ -1,4 +1,5 @@
 import type { MapId, Player, Point2D, RegionId, SeasonGroup, SiteId, Team } from './vct';
+import type { ClubhouseState } from './morale';
 import type {
   ActiveTimeoutBuffState,
   Bo3ProgressState,
@@ -403,5 +404,10 @@ export interface CareerSaveSnapshot {
   customPlaybooks: TacticalPlaybook[];
   matchHeatmaps: Record<string, MatchHeatmapRecord>;
   activeLiveMatch?: SerializedLiveMatchState | null;
+  /**
+   * 选手士气 + 队内化学反应（更衣室）。
+   * 可选字段：老存档没有该字段时由 normalizeClubhouseState 默认初始化。
+   */
+  clubhouse?: ClubhouseState;
   updatedAt: string;
 }
