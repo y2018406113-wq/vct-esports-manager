@@ -3,8 +3,9 @@ import { Map, Radio, Trophy } from 'lucide-react';
 import { LiveMatchView } from './components/broadcast';
 import { MapLabView } from './components/canvas';
 import { SeasonHub, TeamRosterModal, TeamSelectLobby } from './components/lobby';
+import { CareerFoundingLobby } from './components/lobby/CareerFoundingLobby';
 import { useCareerStore } from './store';
-import type { HeatmapKillPoint, MapScoreRecord, ScheduleMatch, Team } from './types';
+import type { GameMode, HeatmapKillPoint, MapScoreRecord, ScheduleMatch, Team } from './types';
 
 type AppWorkspaceView = 'CAREER' | 'LIVE_MATCH' | 'MAP_LAB';
 
@@ -17,6 +18,7 @@ export function App() {
   const hydrateActiveLiveMatch = useCareerStore((s) => s.hydrateActiveLiveMatch);
   const clearActiveLiveMatch = useCareerStore((s) => s.clearActiveLiveMatch);
 
+  const [mode, setMode] = useState<GameMode>('season');
   const [inspectedTeam, setInspectedTeam] = useState<Team | null>(null);
   const [workspaceView, setWorkspaceView] = useState<AppWorkspaceView>('CAREER');
   const [watchedMatch, setWatchedMatch] = useState<ScheduleMatch | null>(null);
@@ -68,7 +70,7 @@ export function App() {
               className="circuit-link"
             >
               <Trophy className="h-4 w-4" />
-              <span>生涯大厅</span>
+              <span>模式大厅</span>
             </button>
 
             {activeLiveMatch && workspaceView !== 'LIVE_MATCH' ? (
@@ -122,7 +124,30 @@ export function App() {
           }}
         />
       ) : phase === 'LOBBY' ? (
-        <TeamSelectLobby onInspectTeam={(team) => setInspectedTeam(team)} />
+        <>
+          <div aria-label="游戏模式" role="group" className="mx-auto flex max-w-7xl flex-wrap gap-2 px-4 pt-4 sm:px-8">
+            {(['season', 'career'] as const).map((item) => (
+              <button
+                key={item}
+                type="button"
+                aria-pressed={mode === item}
+                onClick={() => {
+                  setMode(item);
+                  setInspectedTeam(null);
+                }}
+                className="circuit-link rounded-lg border border-white/10 px-3 py-2 aria-pressed:border-[#00E5CC] aria-pressed:bg-white/10"
+              >
+                {item === 'season' ? '赛季模式' : '生涯模式'}
+                {item === 'career' && (
+                  <span className="ml-2 rounded border border-amber-400/50 px-1.5 py-0.5 text-[10px] text-amber-200">测试版</span>
+                )}
+              </button>
+            ))}
+          </div>
+          {mode === 'season'
+            ? <TeamSelectLobby onInspectTeam={setInspectedTeam} />
+            : <CareerFoundingLobby />}
+        </>
       ) : (
         <SeasonHub
           onInspectTeam={(team) => setInspectedTeam(team)}
@@ -136,7 +161,7 @@ export function App() {
         onClose={() => setInspectedTeam(null)}
         isUserTeam={inspectedTeam !== null && inspectedTeam.id === userTeamId}
         onSelectTeam={
-          phase === 'LOBBY'
+          phase === 'LOBBY' && mode === 'season'
             ? (teamId) => {
                 startNewCareer(teamId);
                 setWorkspaceView('CAREER');

@@ -240,6 +240,7 @@ function createSnapshotFromState(state: CareerState): CareerSaveSnapshot | null 
   if (!state.activeSlotId) return null;
   return {
     version: 3,
+    mode: 'season',
     slotId: state.activeSlotId,
     seasonYear: state.seasonYear,
     phase: state.phase,

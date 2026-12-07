@@ -554,7 +554,7 @@ export function SeasonHub({
               <section className="rounded-xl border border-amber-400/25 bg-[#10161F] p-5">
                 <div className="mb-3 flex items-center gap-2 text-xs font-black tracking-wider text-amber-300 uppercase">
                   <Crown className="h-4 w-4" />
-                  <span>生涯荣誉殿堂 Hall of Fame ({championshipHistory.length} 赛季)</span>
+                  <span>赛季荣誉殿堂 Hall of Fame ({championshipHistory.length} 赛季)</span>
                 </div>
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
                   {championshipHistory.map((rec) => {

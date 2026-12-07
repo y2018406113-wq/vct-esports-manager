@@ -154,7 +154,7 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                   className="circuit-cta flex flex-1 items-center justify-center gap-2 px-3 py-2.5 text-sm"
                 >
                   <Play className="h-4 w-4 fill-current" />
-                  <span>开启 2026 执教生涯</span>
+                  <span>开启 2026 赛季</span>
                 </button>
               </div>
             </div>
@@ -186,7 +186,7 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
           <section className="circuit-panel p-4">
             <div className="vct-section-label mb-3 flex items-center gap-2 text-slate-300">
               <FolderOpen className="h-4 w-4 text-[#00E5CC]" />
-              <span>本地历史生涯存档 ({saveSlots.length})</span>
+              <span>本地赛季存档 ({saveSlots.length})</span>
             </div>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
               {saveSlots.slice(0, 6).map((slot) => (

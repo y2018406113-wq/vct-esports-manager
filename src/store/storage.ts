@@ -69,6 +69,7 @@ function toSlotMeta(snapshot: CareerSaveSnapshot): SaveSlotMeta {
   }
 
   return {
+    mode: 'season',
     slotId: snapshot.slotId,
     teamId: snapshot.userTeamId ?? '',
     teamShortName: userTeam?.shortName ?? 'N/A',
@@ -114,7 +115,9 @@ function listFromLocalStorage(): SaveSlotMeta[] {
   if (!raw) return [];
   try {
     const parsed = JSON.parse(raw) as SaveSlotMeta[];
-    return parsed.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    return parsed
+      .map((slot): SaveSlotMeta => ({ ...slot, mode: 'season' }))
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   } catch {
     return [];
   }

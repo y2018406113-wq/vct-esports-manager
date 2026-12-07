@@ -16,6 +16,8 @@ import type {
   TeamTacticCommand,
 } from './match';
 
+export type GameMode = 'season' | 'career';
+
 export type CareerPhase =
   | 'LOBBY'
   | 'KICKOFF'
@@ -367,6 +369,7 @@ export interface SerializedLiveMatchState {
 }
 
 export interface SaveSlotMeta {
+  mode: 'season';
   slotId: string;
   teamId: string;
   teamShortName: string;
@@ -378,6 +381,8 @@ export interface SaveSlotMeta {
 }
 
 export interface CareerSaveSnapshot {
+  /** Missing on legacy snapshots; those are always season slots. */
+  mode?: 'season';
   version: 1 | 2 | 3;
   slotId: string;
   seasonYear: number;
