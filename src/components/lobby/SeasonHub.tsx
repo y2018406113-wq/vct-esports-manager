@@ -232,7 +232,7 @@ export function SeasonHub({
         )}
 
         {/* Top Broadcast Club Header */}
-        <header className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/10 bg-[#10161F] px-5 py-4">
+        <header className="circuit-banner flex flex-wrap items-center justify-between gap-5 px-5 py-6 sm:px-7">
           <div className="flex items-center gap-4">
             {userTeam && <TeamBadge team={userTeam} size="md" />}
             <div>
@@ -258,7 +258,7 @@ export function SeasonHub({
                   {getPhaseLabelZh(phase, seasonYear)}
                 </span>
               </div>
-              <h1 className="mt-0.5 text-xl font-black text-white">
+              <h1 className="club-title mt-1 text-white">
                 {userTeam?.name ?? 'VCT Club'}{' '}
                 {userTeam && (
                   <span className="ml-2 font-mono text-sm font-semibold text-[#00E5CC]">
@@ -348,11 +348,8 @@ export function SeasonHub({
             <button
               type="button"
               onClick={() => setActiveTab('STAGE')}
-              className={`flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold transition ${
-                activeTab === 'STAGE'
-                  ? 'bg-[#FF4655] text-white'
-                  : 'bg-[#10161F] text-slate-400 hover:text-white'
-              }`}
+              aria-pressed={activeTab === 'STAGE'}
+              className="circuit-link"
             >
               <Calendar className="h-4 w-4" />
               <span>赛事对阵与赛程</span>
@@ -360,11 +357,8 @@ export function SeasonHub({
             <button
               type="button"
               onClick={() => setActiveTab('POINTS')}
-              className={`flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold transition ${
-                activeTab === 'POINTS'
-                  ? 'bg-[#FF4655] text-white'
-                  : 'bg-[#10161F] text-slate-400 hover:text-white'
-              }`}
+              aria-pressed={activeTab === 'POINTS'}
+              className="circuit-link"
             >
               <Award className="h-4 w-4" />
               <span>冠军赛积分总榜</span>
@@ -372,11 +366,8 @@ export function SeasonHub({
             <button
               type="button"
               onClick={() => setActiveTab('CLUB_OPS')}
-              className={`flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold transition ${
-                activeTab === 'CLUB_OPS'
-                  ? 'bg-[#FF4655] text-white'
-                  : 'bg-[#10161F] text-slate-400 hover:text-white'
-              }`}
+              aria-pressed={activeTab === 'CLUB_OPS'}
+              className="circuit-link"
             >
               <Briefcase className="h-4 w-4" />
               <span>俱乐部与荣誉殿堂</span>
@@ -614,9 +605,9 @@ export function SeasonHub({
               </section>
             )}
 
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-              <div className="rounded-xl border border-white/10 bg-[#10161F] p-5">
-                <div className="flex items-center gap-2 text-xs font-bold text-[#00E5CC] uppercase">
+            <div className="market-layout">
+              <div className="circuit-panel scrim-panel p-5">
+                <div className="flex items-center gap-2 text-sm font-bold text-[#77e5d7] uppercase">
                   <Briefcase className="h-4 w-4" />
                   <span>赛间训练赛配额</span>
                 </div>
@@ -628,17 +619,17 @@ export function SeasonHub({
                 </p>
               </div>
 
-              <div className="rounded-xl border border-white/10 bg-[#10161F] p-5 lg:col-span-2">
-                <div className="mb-3 flex items-center justify-between">
-                  <div className="flex items-center gap-2 text-xs font-bold text-amber-400 uppercase">
-                    <Users className="h-4 w-4" />
+              <div className="circuit-panel min-w-0 p-4 sm:p-5">
+                <div className="market-heading mb-4 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-base font-bold text-white">
+                    <Users className="h-4 w-4 text-[#FF6270]" />
                     <span>{seasonYear} 自由人转会市场池 ({freeAgents.length})</span>
                   </div>
                   <span className="text-[11px] text-slate-500">
                     点击卡片或悬停特质查看完整五维能力与特质效果
                   </span>
                 </div>
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
                   {freeAgents.map((fa) => {
                     const isExpanded = expandedFaId === fa.id;
                     const traits = getPlayerTraits(fa);
@@ -653,6 +644,7 @@ export function SeasonHub({
                       <div
                         key={fa.id}
                         role="button"
+                        aria-expanded={isExpanded}
                         tabIndex={0}
                         onClick={() => setExpandedFaId(isExpanded ? null : fa.id)}
                         onKeyDown={(e) => {
@@ -661,14 +653,14 @@ export function SeasonHub({
                             setExpandedFaId(isExpanded ? null : fa.id);
                           }
                         }}
-                        className={`rounded-lg border p-3 text-left transition ${
+                        className={`market-card rounded-lg border p-3.5 text-left transition-colors ${
                           isExpanded
                             ? 'border-[#00E5CC]/60 bg-[#141E2B]'
                             : 'border-white/10 bg-black/30 hover:border-white/30'
                         }`}
                       >
                         <div className="flex items-center justify-between">
-                          <span className="text-sm font-black text-white">{fa.handle}</span>
+                          <span className="player-handle text-white">{fa.handle}</span>
                           <span className="font-mono text-xs font-bold text-[#00E5CC]">
                             OVR {fa.rating}
                           </span>

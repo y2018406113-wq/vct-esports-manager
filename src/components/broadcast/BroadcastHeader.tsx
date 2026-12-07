@@ -108,15 +108,15 @@ export function BroadcastHeader({
   return (
     <div className="space-y-2">
       {/* Main Broadcast Scoreboard Bar */}
-      <div className="relative rounded-xl border border-white/15 bg-gradient-to-b from-[#131A26] to-[#0C1119] shadow-2xl">
-        <div className="grid grid-cols-12 items-center gap-2 px-3 py-3 sm:px-5">
+      <div className="scoreboard circuit-panel relative" data-attacking-side={round.attackingSide}>
+        <div className="score-grid">
           {/* Team A Side */}
-          <div className="col-span-5 flex items-center justify-between gap-2 sm:col-span-4">
+          <div className="score-team flex min-w-0 items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2.5">
               <TeamBadge team={teamA} size="md" />
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
-                  <span className="truncate text-base font-black tracking-wide text-white sm:text-lg">
+                  <span className="match-team-name truncate text-white">
                     {teamA.shortName}
                   </span>
                   <span
@@ -186,7 +186,7 @@ export function BroadcastHeader({
 
             <div
               data-testid="team-a-rounds"
-              className="font-mono text-3xl font-black tabular-nums sm:text-4xl"
+              className="round-score"
               style={{ color: isTeamAAtk ? '#FF4655' : '#00E5CC' }}
             >
               {teamARounds}
@@ -194,7 +194,7 @@ export function BroadcastHeader({
           </div>
 
           {/* Center Clock, Spike & Map Indicator */}
-          <div className="col-span-2 flex flex-col items-center justify-center sm:col-span-4">
+          <div className="score-clock flex flex-col items-center justify-center">
             <div className="flex flex-wrap items-center justify-center gap-1.5 text-[10px] font-bold tracking-wider uppercase">
               <span className="font-mono text-slate-300">
                 MAP {bo3.currentMapIndex + 1}/{bo3.bestOf} · {map.nameZh}
@@ -304,10 +304,10 @@ export function BroadcastHeader({
           </div>
 
           {/* Team B Side */}
-          <div className="col-span-5 flex items-center justify-between gap-2 sm:col-span-4">
+          <div className="score-team flex min-w-0 items-center justify-between gap-2">
             <div
               data-testid="team-b-rounds"
-              className="font-mono text-3xl font-black tabular-nums sm:text-4xl"
+              className="round-score"
               style={{ color: !isTeamAAtk ? '#FF4655' : '#00E5CC' }}
             >
               {teamBRounds}
@@ -330,7 +330,7 @@ export function BroadcastHeader({
                   >
                     {!isTeamAAtk ? 'ATK' : 'DEF'}
                   </span>
-                  <span className="truncate text-base font-black tracking-wide text-white sm:text-lg">
+                  <span className="match-team-name truncate text-white">
                     {teamB.shortName}
                   </span>
                 </div>
@@ -387,7 +387,7 @@ export function BroadcastHeader({
         </div>
 
         {/* Live Win Probability Bar */}
-        <div className="border-t border-white/10 bg-black/40 px-3 py-1.5 sm:px-5">
+        <div className="border-t border-white/10 bg-black/30 px-3 py-2 sm:px-5">
           <div className="flex items-center justify-between text-[10px] font-bold">
             <span className="font-mono text-white">
               {teamA.shortName} 实时胜率{' '}

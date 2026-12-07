@@ -774,14 +774,14 @@ export function LiveMatchView({
     return (
       <div className="broadcast-grid-bg min-h-[calc(100vh-52px)] px-4 py-8 sm:px-8">
         <div className="mx-auto max-w-4xl space-y-6">
-          <div className="rounded-2xl border border-white/15 bg-[#10161F] p-6 shadow-2xl">
+          <div className="circuit-banner p-5 sm:p-8">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
               <div>
                 <div className="flex items-center gap-2 font-mono text-[11px] font-black tracking-widest text-[#FF4655] uppercase">
                   <Radio className="h-3.5 w-3.5 animate-pulse" />
                   <span>VCT 2026 LIVE BROADCAST STUDIO</span>
                 </div>
-                <h1 className="mt-1 text-2xl font-black text-white">
+                <h1 className="mt-2 text-2xl font-black text-white sm:text-3xl">
                   VCT 官方演播室 · 自由焦点战直播间
                 </h1>
                 <p className="mt-1 text-xs text-slate-400">
@@ -811,7 +811,7 @@ export function LiveMatchView({
                   <select
                     value={exhibitionTeamAId}
                     onChange={(e) => setExhibitionTeamAId(e.target.value)}
-                    className="w-full rounded-lg border border-white/15 bg-[#121A24] px-3 py-2 text-sm font-bold text-white"
+                    className="min-w-0 w-full rounded-lg border border-white/15 bg-[#121A24] px-3 py-2 text-sm font-bold text-white"
                   >
                     {teamOptions.map((t) => (
                       <option key={`sel-a-${t.id}`} value={t.id}>
@@ -846,7 +846,7 @@ export function LiveMatchView({
                   <select
                     value={exhibitionTeamBId}
                     onChange={(e) => setExhibitionTeamBId(e.target.value)}
-                    className="w-full rounded-lg border border-white/15 bg-[#121A24] px-3 py-2 text-sm font-bold text-white"
+                    className="min-w-0 w-full rounded-lg border border-white/15 bg-[#121A24] px-3 py-2 text-sm font-bold text-white"
                   >
                     {teamOptions.map((t) => (
                       <option
@@ -896,7 +896,7 @@ export function LiveMatchView({
                 type="button"
                 onClick={handleLaunchExhibition}
                 data-testid="launch-live-match-btn"
-                className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#FF4655] to-[#00E5CC] px-6 py-3 text-sm font-black text-white shadow-lg transition hover:brightness-110"
+                className="circuit-cta flex items-center gap-2 px-6 py-3 text-sm"
               >
                 <Radio className="h-4 w-4" />
                 <span>进入赛前 BP 舞台 · 开赛</span>

@@ -74,12 +74,12 @@ function PlayerCard({ player }: { player: Player }) {
   const traits = getPlayerTraits(player);
 
   return (
-    <div className="flex flex-col justify-between rounded-lg border border-white/10 bg-[#121923] p-4 transition-colors hover:border-white/25">
+    <div className="circuit-panel player-card flex flex-col justify-between p-4">
       <div>
         <div className="flex items-start justify-between gap-3">
           <div>
             <div className="flex flex-wrap items-center gap-1.5">
-              <h4 className="text-lg font-black tracking-wide text-white">
+              <h4 className="player-handle text-white">
                 {player.handle}
               </h4>
               {player.isIgl && (
@@ -105,7 +105,7 @@ function PlayerCard({ player }: { player: Player }) {
             )}
           </div>
           <div className="flex flex-col items-end">
-            <div className="flex h-10 w-10 items-center justify-center rounded border border-[#FF4655]/50 bg-[#FF4655]/15 font-mono text-base font-black text-white tabular-nums">
+            <div className="rating-number rounded-md border border-[#FF4655]/35 bg-[#FF4655]/10 px-2 text-[#ff8992]">
               {player.rating}
             </div>
             <span className="mt-1 text-[10px] tracking-wider text-slate-500 uppercase">
@@ -195,7 +195,10 @@ export function TeamRosterModal({
           onClick={onClose}
         >
           <motion.div
-            className="max-h-[90vh] w-full max-w-6xl overflow-y-auto rounded-xl border border-white/15 bg-[#0D1219] shadow-2xl"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="roster-team-title"
+            className="roster-sheet max-h-[90dvh] w-full max-w-7xl overflow-y-auto"
             initial={{ opacity: 0, scale: 0.96, y: 12 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: 12 }}
@@ -231,7 +234,7 @@ export function TeamRosterModal({
                       </span>
                     )}
                   </div>
-                  <h2 className="mt-1 text-2xl font-black tracking-tight text-white">
+                  <h2 id="roster-team-title" className="club-title mt-1 text-white">
                     {team.name}{' '}
                     <span className="font-mono text-base font-semibold text-slate-400">
                       [{team.shortName}]
@@ -250,8 +253,8 @@ export function TeamRosterModal({
                 </div>
               </div>
 
-              <div className="flex items-center gap-4">
-                <div className="flex gap-4 text-right">
+              <div className="flex flex-wrap items-center gap-4">
+                <div className="flex flex-wrap gap-4 text-right">
                   {(() => {
                     const iglStats = getTeamIglStats(team);
                     return (
@@ -307,9 +310,28 @@ export function TeamRosterModal({
               </div>
             </div>
 
-            <div className="space-y-6 p-6">
+            <div className="space-y-6 p-4 sm:p-6">
+              {/* 5-Man Roster */}
+              <section>
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-bold tracking-wider text-slate-300 uppercase">
+                    <Shield className="h-4 w-4 text-[#00E5CC]" />
+                    <span>首发五人名单 Starting Roster ({team.roster.length}/5)</span>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-xs text-slate-400">
+                    <Award className="h-3.5 w-3.5 text-amber-400" />
+                    <span>数值范围 0-99 · 综合评分为五维加权派生</span>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+                  {team.roster.map((player) => (
+                    <PlayerCard key={player.id} player={player} />
+                  ))}
+                </div>
+              </section>
+
               {/* Map Pool */}
-              <section className="rounded-lg border border-white/10 bg-[#121923] p-4">
+              <section className="circuit-panel p-4 sm:p-5">
                 <div className="mb-3 flex items-center gap-2 text-xs font-bold tracking-wider text-slate-300 uppercase">
                   <MapPin className="h-4 w-4 text-[#FF4655]" />
                   <span>V26 Act 6 排位七图熟练度 Map Mastery</span>
@@ -376,25 +398,6 @@ export function TeamRosterModal({
                       </div>
                     );
                   })}
-                </div>
-              </section>
-
-              {/* 5-Man Roster */}
-              <section>
-                <div className="mb-3 flex items-center justify-between">
-                  <div className="flex items-center gap-2 text-xs font-bold tracking-wider text-slate-300 uppercase">
-                    <Shield className="h-4 w-4 text-[#00E5CC]" />
-                    <span>首发五人名单 Starting Roster ({team.roster.length}/5)</span>
-                  </div>
-                  <div className="flex items-center gap-1.5 text-xs text-slate-400">
-                    <Award className="h-3.5 w-3.5 text-amber-400" />
-                    <span>数值范围 0-99 · 综合评分为五维加权派生</span>
-                  </div>
-                </div>
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
-                  {team.roster.map((player) => (
-                    <PlayerCard key={player.id} player={player} />
-                  ))}
                 </div>
               </section>
             </div>
