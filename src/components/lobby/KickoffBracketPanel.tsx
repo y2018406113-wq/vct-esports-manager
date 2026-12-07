@@ -3,8 +3,14 @@ import { FastForward, Play, Radio, SkipForward, Trophy, Zap } from 'lucide-react
 import { REGIONS, REGION_IDS, REGIONS_BY_ID } from '../../data';
 import { extractBracketTopPlacements, useCareerStore } from '../../store';
 import type { RegionId, ScheduleMatch, Team } from '../../types';
-import { DoubleElim12View } from './BracketMatchCard';
+import { BracketMatchCard } from './BracketMatchCard';
 import { TeamBadge } from './TeamBadge';
+import {
+  CompletedStage,
+  getKickoffRoundSections,
+  getTeamStageRecord,
+  useScrollToTopOnStageChange,
+} from './TournamentStagePresentation';
 
 interface KickoffBracketPanelProps {
   onInspectTeam: (team: Team) => void;
@@ -34,9 +40,14 @@ export function KickoffBracketPanel({
     (userTeamId && teams[userTeamId]?.region) || 'CN';
   const [selectedRegion, setSelectedRegion] = useState<RegionId>(userRegion);
 
-  if (!kickoffBrackets) return null;
+  const regionMatches = kickoffBrackets?.[selectedRegion] ?? [];
+  const { active, upcoming, history } = getKickoffRoundSections(regionMatches);
+  useScrollToTopOnStageChange(
+    selectedRegion,
+    readOnly || !kickoffBrackets ? null : active ? String(active.round) : upcoming.length === 0 ? 'completed' : 'waiting',
+  );
 
-  const regionMatches = kickoffBrackets[selectedRegion] ?? [];
+  if (!kickoffBrackets) return null;
   const placements = extractBracketTopPlacements(regionMatches);
   const totalCompleted = REGION_IDS.reduce(
     (sum, r) => sum + kickoffBrackets[r].filter((m) => m.status === 'COMPLETED').length,
@@ -51,6 +62,24 @@ export function KickoffBracketPanel({
     (r) =>
       r !== userRegion &&
       kickoffBrackets[r].some((m) => m.status === 'PENDING'),
+  );
+
+  const renderMatches = (matches: ScheduleMatch[]) => (
+    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+      {matches.map((match) => (
+        <BracketMatchCard
+          key={match.id}
+          match={match}
+          teams={teams}
+          userTeamId={userTeamId}
+          activeMatchId={activeMatchId}
+          onSimulate={(id) => !readOnly && simulateMatch(id)}
+          onInspectTeam={onInspectTeam}
+          onWatchMatch={readOnly ? undefined : onWatchMatch}
+          championLabel={`${REGIONS_BY_ID[selectedRegion].shortName} 启点赛冠军`}
+        />
+      ))}
+    </div>
   );
 
   return (
@@ -201,17 +230,34 @@ export function KickoffBracketPanel({
         </div>
       </div>
 
-      {/* 12-Team Double Elimination Bracket */}
-      <DoubleElim12View
-        matches={regionMatches}
-        teams={teams}
-        userTeamId={userTeamId}
-        activeMatchId={activeMatchId}
-        onSimulate={(id) => !readOnly && simulateMatch(id)}
-        onInspectTeam={onInspectTeam}
-        onWatchMatch={readOnly ? undefined : onWatchMatch}
-        championLabel={`${REGIONS_BY_ID[selectedRegion].shortName} 启点赛冠军`}
-      />
+      {active && (
+        <section className="space-y-3 rounded-2xl border border-[#00E5CC]/20 bg-[#0D141D] p-4 sm:p-5">
+          <h4 className="text-xs font-black text-[#00E5CC]">
+            正在进行 · 第 {active.round} 轮（{active.completed}/{active.matches.length} 场）
+          </h4>
+          {renderMatches(active.matches)}
+        </section>
+      )}
+      {upcoming.length > 0 && (
+        <section className="space-y-4 rounded-2xl border border-white/10 bg-[#10161F] p-4 sm:p-5">
+          <h4 className="text-xs font-black text-slate-300">后续轮次</h4>
+          {upcoming.map(({ round, matches }) => (
+            <div key={round} className="space-y-2">
+              <h5 className="text-xs font-bold text-slate-400">第 {round} 轮</h5>
+              {renderMatches(matches)}
+            </div>
+          ))}
+        </section>
+      )}
+      {history.map(({ round, matches, completed }) => {
+        const roundRecord = [`${completed}/${matches.length} 场`, getTeamStageRecord(matches, userTeamId)]
+          .filter(Boolean).join(' · ');
+        return (
+          <CompletedStage key={`${selectedRegion}:${round}`} title={`第 ${round} 轮 · 已结束`} record={roundRecord}>
+            {renderMatches(matches)}
+          </CompletedStage>
+        );
+      })}
     </div>
   );
 }

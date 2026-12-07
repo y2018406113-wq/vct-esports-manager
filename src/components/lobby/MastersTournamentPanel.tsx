@@ -4,6 +4,11 @@ import { useCareerStore } from '../../store';
 import type { MastersTournamentState, ScheduleMatch, Team } from '../../types';
 import { BracketMatchCard, DoubleElim8View } from './BracketMatchCard';
 import { TeamBadge } from './TeamBadge';
+import {
+  CompletedStage,
+  getTeamStageRecord,
+  useScrollToTopOnStageChange,
+} from './TournamentStagePresentation';
 
 interface MastersTournamentPanelProps {
   masters: MastersTournamentState;
@@ -50,6 +55,189 @@ export function MastersTournamentPanel({
   const championTeam = masters.championTeamId
     ? teams[masters.championTeamId]
     : undefined;
+
+  const swissFinished = masters.playoffMatches.length > 0;
+  const playoffsFinished = Boolean(masters.championTeamId);
+  const swissRecord = [
+    `${swissCompleted}/${masters.swissMatches.length} 场 · ${swissRecords.filter((record) => record.status === 'QUALIFIED').length} 队晋级`,
+    getTeamStageRecord(masters.swissMatches, userTeamId),
+  ].filter(Boolean).join(' · ');
+  const playoffRecord = [
+    `${playoffCompleted}/${masters.playoffMatches.length} 场`,
+    championTeam && `冠军 ${championTeam.shortName}`,
+    getTeamStageRecord(masters.playoffMatches, userTeamId),
+  ].filter(Boolean).join(' · ');
+  useScrollToTopOnStageChange(
+    masters.id,
+    readOnly ? null : playoffsFinished ? 'completed' : swissFinished ? 'playoffs' : 'swiss',
+  );
+
+  const seedSection = (
+    <section className="rounded-xl border border-[#00E5CC]/25 bg-[#0E161F] p-4">
+      <div className="mb-3 flex items-center gap-2 text-xs font-black text-[#00E5CC] uppercase">
+        <ShieldCheck className="h-4 w-4" />
+        <span>4 支赛区 #1 种子（首阶段轮空 · 直入 8 强双败淘汰赛）</span>
+      </div>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {masters.topSeeds.map((entry) => {
+          const team = teams[entry.teamId];
+          if (!team) return null;
+          const regMeta = REGIONS_BY_ID[entry.region];
+          return (
+            <button
+              key={entry.teamId}
+              type="button"
+              onClick={() => onInspectTeam(team)}
+              className={`flex items-center gap-2.5 rounded-xl border p-3 text-left transition hover:bg-white/5 ${
+                team.id === userTeamId
+                  ? 'border-[#FF4655] bg-[#1C141D]'
+                  : 'border-white/10 bg-black/30'
+              }`}
+            >
+              <TeamBadge team={team} size="sm" />
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span className="truncate text-sm font-black text-white">
+                    {team.shortName}
+                  </span>
+                  {team.id === userTeamId && (
+                    <span className="rounded bg-[#FF4655] px-1 text-[9px] font-bold text-white">
+                      YOU
+                    </span>
+                  )}
+                </div>
+                <div className="text-[10px] font-bold" style={{ color: regMeta.themeColor }}>
+                  {regMeta.shortName} #1 种子
+                </div>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+  const swissSection = (
+    <section className="space-y-4 rounded-2xl border border-white/10 bg-[#10161F] p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
+        <h4 className="text-xs font-black tracking-widest text-white uppercase">
+          瑞士轮阶段 Swiss Stage (8 队抢 4 席 · 2 胜晋级 / 2 败淘汰)
+        </h4>
+        <span className="text-[11px] text-slate-400">
+          R1 为 #2 vs 异区 #3 · R2/R3 按同战绩分池抽签且全程避免重逢
+        </span>
+      </div>
+
+      {/* Swiss Live Standings Pills */}
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-8">
+        {swissRecords.map((rec) => {
+          const team = teams[rec.teamId];
+          if (!team) return null;
+          const statusCls =
+            rec.status === 'QUALIFIED'
+              ? 'border-emerald-400/50 bg-emerald-500/10'
+              : rec.status === 'ELIMINATED'
+                ? 'border-rose-500/30 bg-rose-950/20 opacity-60'
+                : 'border-white/15 bg-black/30';
+          return (
+            <button
+              key={rec.teamId}
+              type="button"
+              onClick={() => onInspectTeam(team)}
+              className={`flex flex-col items-center rounded-xl border p-2.5 text-center transition hover:brightness-110 ${statusCls} ${
+                team.id === userTeamId ? 'ring-1 ring-[#FF4655]' : ''
+              }`}
+            >
+              <TeamBadge team={team} size="sm" />
+              <div className="mt-1.5 text-xs font-black text-white">{team.shortName}</div>
+              <div className="font-mono text-xs font-black text-[#00E5CC]">
+                {rec.wins} - {rec.losses}
+              </div>
+              <div
+                className={`mt-1 rounded px-1.5 py-0.5 text-[9px] font-bold ${
+                  rec.status === 'QUALIFIED'
+                    ? 'bg-emerald-500/25 text-emerald-300'
+                    : rec.status === 'ELIMINATED'
+                      ? 'bg-rose-500/20 text-rose-300'
+                      : 'bg-white/10 text-slate-300'
+                }`}
+              >
+                {rec.status === 'QUALIFIED'
+                  ? '晋级八强'
+                  : rec.status === 'ELIMINATED'
+                    ? '淘汰'
+                    : '待赛'}
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Swiss Matches by Round */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        {([1, 2, 3] as const).map((r) => {
+          const roundMatches = masters.swissMatches.filter((m) => m.round === r);
+          return (
+            <div key={`swiss-r-${r}`} className="space-y-2.5">
+              <div className="flex items-center justify-between text-[11px] font-black tracking-wider text-slate-400 uppercase">
+                <span>
+                  瑞士轮第 {r} 轮{' '}
+                  {r === 1 ? '(0-0)' : r === 2 ? '(1-0 & 0-1)' : '(1-1 生死战)'}
+                </span>
+                <span className="font-mono text-[10px]">
+                  {roundMatches.length} 场
+                </span>
+              </div>
+              {roundMatches.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-white/10 bg-black/20 p-6 text-center text-xs text-slate-500">
+                  完成第 {r - 1} 轮后自动抽签生成
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {roundMatches.map((m) => (
+                    <div key={m.id} className="space-y-1">
+                      {m.swissPool && (
+                        <div className="font-mono text-[10px] font-bold text-amber-300">
+                          战绩池 {m.swissPool}
+                        </div>
+                      )}
+                      <BracketMatchCard
+                        match={m}
+                        teams={teams}
+                        userTeamId={userTeamId}
+                        activeMatchId={activeMatchId}
+                        onSimulate={(id) => !readOnly && simulateMatch(id)}
+                        onInspectTeam={onInspectTeam}
+                        onWatchMatch={readOnly ? undefined : onWatchMatch}
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+  const playoffSection = swissFinished ? (
+    <DoubleElim8View
+      matches={masters.playoffMatches}
+      teams={teams}
+      userTeamId={userTeamId}
+      activeMatchId={activeMatchId}
+      onSimulate={(id) => !readOnly && simulateMatch(id)}
+      onInspectTeam={onInspectTeam}
+      onWatchMatch={readOnly ? undefined : onWatchMatch}
+      championLabel={isSantiago ? '圣地亚哥大师赛冠军' : '伦敦大师赛冠军'}
+    />
+  ) : (
+    <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-white/15 bg-[#10161F] p-10 text-center">
+      <Lock className="h-6 w-6 text-slate-500" />
+      <p className="mt-2 text-xs font-bold text-slate-300">
+        8 强双败淘汰赛将在瑞士轮决出 4 支晋级战队后自动开启
+      </p>
+    </div>
+  );
 
   return (
     <div className="space-y-6">
@@ -148,172 +336,25 @@ export function MastersTournamentPanel({
         </div>
       )}
 
-      {/* Top 4 #1 Seeds (Bye to Playoffs) */}
-      <section className="rounded-xl border border-[#00E5CC]/25 bg-[#0E161F] p-4">
-        <div className="mb-3 flex items-center gap-2 text-xs font-black text-[#00E5CC] uppercase">
-          <ShieldCheck className="h-4 w-4" />
-          <span>4 支赛区 #1 种子（首阶段轮空 · 直入 8 强双败淘汰赛）</span>
-        </div>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {masters.topSeeds.map((entry) => {
-            const team = teams[entry.teamId];
-            if (!team) return null;
-            const regMeta = REGIONS_BY_ID[entry.region];
-            return (
-              <button
-                key={entry.teamId}
-                type="button"
-                onClick={() => onInspectTeam(team)}
-                className={`flex items-center gap-2.5 rounded-xl border p-3 text-left transition hover:bg-white/5 ${
-                  team.id === userTeamId
-                    ? 'border-[#FF4655] bg-[#1C141D]'
-                    : 'border-white/10 bg-black/30'
-                }`}
-              >
-                <TeamBadge team={team} size="sm" />
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <span className="truncate text-sm font-black text-white">
-                      {team.shortName}
-                    </span>
-                    {team.id === userTeamId && (
-                      <span className="rounded bg-[#FF4655] px-1 text-[9px] font-bold text-white">
-                        YOU
-                      </span>
-                    )}
-                  </div>
-                  <div className="text-[10px] font-bold" style={{ color: regMeta.themeColor }}>
-                    {regMeta.shortName} #1 种子
-                  </div>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* Swiss Stage View (Standings Pools + Round 1/2/3 Match Cards) */}
-      <section className="space-y-4 rounded-2xl border border-white/10 bg-[#10161F] p-4 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
-          <h4 className="text-xs font-black tracking-widest text-white uppercase">
-            瑞士轮阶段 Swiss Stage (8 队抢 4 席 · 2 胜晋级 / 2 败淘汰)
-          </h4>
-          <span className="text-[11px] text-slate-400">
-            R1 为 #2 vs 异区 #3 · R2/R3 按同战绩分池抽签且全程避免重逢
-          </span>
-        </div>
-
-        {/* Swiss Live Standings Pills */}
-        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-8">
-          {swissRecords.map((rec) => {
-            const team = teams[rec.teamId];
-            if (!team) return null;
-            const statusCls =
-              rec.status === 'QUALIFIED'
-                ? 'border-emerald-400/50 bg-emerald-500/10'
-                : rec.status === 'ELIMINATED'
-                  ? 'border-rose-500/30 bg-rose-950/20 opacity-60'
-                  : 'border-white/15 bg-black/30';
-            return (
-              <button
-                key={rec.teamId}
-                type="button"
-                onClick={() => onInspectTeam(team)}
-                className={`flex flex-col items-center rounded-xl border p-2.5 text-center transition hover:brightness-110 ${statusCls} ${
-                  team.id === userTeamId ? 'ring-1 ring-[#FF4655]' : ''
-                }`}
-              >
-                <TeamBadge team={team} size="sm" />
-                <div className="mt-1.5 text-xs font-black text-white">{team.shortName}</div>
-                <div className="font-mono text-xs font-black text-[#00E5CC]">
-                  {rec.wins} - {rec.losses}
-                </div>
-                <div
-                  className={`mt-1 rounded px-1.5 py-0.5 text-[9px] font-bold ${
-                    rec.status === 'QUALIFIED'
-                      ? 'bg-emerald-500/25 text-emerald-300'
-                      : rec.status === 'ELIMINATED'
-                        ? 'bg-rose-500/20 text-rose-300'
-                        : 'bg-white/10 text-slate-300'
-                  }`}
-                >
-                  {rec.status === 'QUALIFIED'
-                    ? '晋级八强'
-                    : rec.status === 'ELIMINATED'
-                      ? '淘汰'
-                      : '待赛'}
-                </div>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Swiss Matches by Round */}
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-          {([1, 2, 3] as const).map((r) => {
-            const roundMatches = masters.swissMatches.filter((m) => m.round === r);
-            return (
-              <div key={`swiss-r-${r}`} className="space-y-2.5">
-                <div className="flex items-center justify-between text-[11px] font-black tracking-wider text-slate-400 uppercase">
-                  <span>
-                    瑞士轮第 {r} 轮{' '}
-                    {r === 1 ? '(0-0)' : r === 2 ? '(1-0 & 0-1)' : '(1-1 生死战)'}
-                  </span>
-                  <span className="font-mono text-[10px]">
-                    {roundMatches.length} 场
-                  </span>
-                </div>
-                {roundMatches.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-white/10 bg-black/20 p-6 text-center text-xs text-slate-500">
-                    完成第 {r - 1} 轮后自动抽签生成
-                  </div>
-                ) : (
-                  <div className="space-y-2.5">
-                    {roundMatches.map((m) => (
-                      <div key={m.id} className="space-y-1">
-                        {m.swissPool && (
-                          <div className="font-mono text-[10px] font-bold text-amber-300">
-                            战绩池 {m.swissPool}
-                          </div>
-                        )}
-                        <BracketMatchCard
-                          match={m}
-                          teams={teams}
-                          userTeamId={userTeamId}
-                          activeMatchId={activeMatchId}
-                          onSimulate={(id) => !readOnly && simulateMatch(id)}
-                          onInspectTeam={onInspectTeam}
-                          onWatchMatch={readOnly ? undefined : onWatchMatch}
-                        />
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* 8-Team Double Elimination Playoffs */}
-      {masters.playoffMatches.length > 0 ? (
-        <DoubleElim8View
-          matches={masters.playoffMatches}
-          teams={teams}
-          userTeamId={userTeamId}
-          activeMatchId={activeMatchId}
-          onSimulate={(id) => !readOnly && simulateMatch(id)}
-          onInspectTeam={onInspectTeam}
-          onWatchMatch={readOnly ? undefined : onWatchMatch}
-          championLabel={isSantiago ? '圣地亚哥大师赛冠军' : '伦敦大师赛冠军'}
-        />
+      {!swissFinished ? (
+        <>
+          {seedSection}
+          {swissSection}
+          {playoffSection}
+        </>
       ) : (
-        <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-white/15 bg-[#10161F] p-10 text-center">
-          <Lock className="h-6 w-6 text-slate-500" />
-          <p className="mt-2 text-xs font-bold text-slate-300">
-            8 强双败淘汰赛将在瑞士轮决出 4 支晋级战队后自动开启
-          </p>
-        </div>
+        <>
+          {!playoffsFinished && playoffSection}
+          {seedSection}
+          {playoffsFinished && (
+            <CompletedStage title="淘汰赛 · 已结束" record={playoffRecord}>
+              {playoffSection}
+            </CompletedStage>
+          )}
+          <CompletedStage title="瑞士轮 · 已结束" record={swissRecord}>
+            {swissSection}
+          </CompletedStage>
+        </>
       )}
     </div>
   );

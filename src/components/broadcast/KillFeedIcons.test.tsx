@@ -4,7 +4,7 @@ import {
   ALL_19_WEAPON_IDS,
   KillFeedWeaponOrAbilityIcon,
 } from './KillFeedIcons';
-import { KillFeedOverlay } from './KillFeedOverlay';
+import { KillFeedOverlay, RoundKillFeedOverlay } from './KillFeedOverlay';
 import type { KillFeedEvent } from '../../types';
 
 describe('KillFeedIcons & KillFeedOverlay (Task 1 SVG Iconification)', () => {
@@ -147,5 +147,30 @@ describe('KillFeedIcons & KillFeedOverlay (Task 1 SVG Iconification)', () => {
     expect(html).not.toContain('Vandal');
     expect(html).not.toContain('Ability');
     expect(html).not.toContain('unknown_experimental_gun');
+  });
+
+  it('clears a prior round at the next buy phase and filters mixed events after fast-forward', () => {
+    const kill = (id: string, roundNumber: number): KillFeedEvent => ({
+      id, roundNumber, timestampSec: 12,
+      killerId: 'p1', killerHandle: 'killer', killerSide: 'A',
+      victimId: 'p2', victimHandle: 'victim', victimSide: 'B',
+      weaponId: 'vandal', headshot: false, throughSmoke: false,
+    });
+    const old = kill('old-round', 3);
+    const current = kill('new-round', 5);
+    const renderRound = (roundNumber: number, killFeed: KillFeedEvent[]) =>
+      renderToStaticMarkup(
+        <RoundKillFeedOverlay
+          killFeed={killFeed}
+          attackingSide="A"
+          mapIndex={0}
+          roundNumber={roundNumber}
+        />,
+      );
+
+    expect(renderRound(3, [old])).toContain('kill-feed-item-old-round');
+    expect(renderRound(4, [old])).not.toContain('kill-feed-item-');
+    expect(renderRound(5, [current, old])).toContain('kill-feed-item-new-round');
+    expect(renderRound(5, [current, old])).not.toContain('kill-feed-item-old-round');
   });
 });
