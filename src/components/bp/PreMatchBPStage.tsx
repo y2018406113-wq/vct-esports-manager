@@ -1224,7 +1224,7 @@ export function PreMatchBPStage({
                   className="circuit-cta flex w-full items-center justify-center gap-2 px-5 py-3 text-sm"
                 >
                   <Radio className="h-4 w-4" />
-                  <span>锁定阵容 · 进入 VCT 直播间</span>
+                  <span>锁定阵容 · 进入实况直播间</span>
                 </button>
               </div>
             </div>

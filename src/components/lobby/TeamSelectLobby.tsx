@@ -96,11 +96,10 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
             <div className="hero-copy">
               <div className="circuit-eyebrow">
                 <span aria-hidden="true" className="signal-line" />
-                VALORANT CHAMPIONS TOUR 2026
+                电竞赛事经营模拟
               </div>
               <h1 className="hero-title">
-                <span className="hero-season">VCT <em>2026</em></span>{' '}
-                <span className="hero-name">无畏契约电竞经理</span>
+                <span className="hero-season">电竞经理</span>
               </h1>
               <p className="hero-summary max-w-xl text-xs leading-6 text-slate-300 sm:text-sm">
                 执教四大赛区 48 支俱乐部与 240 名 2026 年底转会洗牌现役选手，征战「启点赛 → 圣地亚哥大师赛 → 第一赛段 → 伦敦大师赛 → 第二赛段 → 上海全球冠军赛」完整官方六阶段年度赛历！

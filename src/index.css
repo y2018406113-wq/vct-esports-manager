@@ -94,12 +94,6 @@
   margin-inline: auto;
   padding: 0.72rem clamp(1rem, 2.3vw, 2rem);
 }
-.circuit-mark {
-  width: 1.85rem;
-  height: 1.75rem;
-  background: var(--circuit-red);
-  clip-path: polygon(0 0, 56% 57%, 100% 7%, 100% 44%, 57% 94%, 0 37%);
-}
 .circuit-wordmark, .hero-season, .club-title, .club-name, .player-handle,
 .rating-number, .map-name, .match-team-name, .round-score, .team-badge {
   font-family: var(--font-display);
@@ -111,7 +105,6 @@
   line-height: 1.05;
   letter-spacing: 0.03em;
 }
-.circuit-wordmark span { color: #94A3B8; }
 .circuit-links { display: flex; flex-wrap: wrap; gap: 0.35rem; }
 .circuit-link {
   position: relative;
@@ -190,18 +183,9 @@
 .hero-title { margin-block: 0.65rem 0.8rem; line-height: 1; color: #F8FAFC; }
 .hero-season {
   display: block;
-  font-size: clamp(3.8rem, 6.2vw, 5.75rem);
-  line-height: 0.86;
+  font-size: clamp(2.5rem, 6.2vw, 5.75rem);
+  line-height: 1.05;
   letter-spacing: -0.02em;
-}
-.hero-season em { color: var(--circuit-red); font-style: normal; }
-.hero-name {
-  display: block;
-  margin-top: 0.55rem;
-  font-size: clamp(1.3rem, 2.2vw, 2rem);
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  color: #E2E8F0;
 }
 .hero-summary { text-shadow: 0 1px 6px rgba(0, 0, 0, 0.85); }
 .launch-card {

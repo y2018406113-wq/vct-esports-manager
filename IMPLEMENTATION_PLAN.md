@@ -1,4 +1,4 @@
-# VCT 2026 无畏契约电竞经理 — Google Antigravity 完整工程架构与开发指南
+# 电竞经理 — Google Antigravity 完整工程架构与开发指南
 
 这份文档专为 **Google Antigravity** 设计。你可以直接新建一个空项目文件夹，把本文件放进根目录（命名为 `IMPLEMENTATION_PLAN.md`），然后在 Antigravity 中按下面的 **5 个阶段 Prompt** 逐步推进，利用它的多文件重构、多 Agent 并行和本地 Chrome 自动试玩测试能力，做出真正达到“看 VCT 直播”质感的独立电竞经理游戏。
 
