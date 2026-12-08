@@ -823,10 +823,10 @@ export function LiveMatchView({
                 <div className="circuit-eyebrow">
                   <span aria-hidden="true" className="signal-line" />
                   <Radio className="h-3.5 w-3.5 text-[#FF4655]" />
-                  <span>VCT 2026 LIVE BROADCAST STUDIO</span>
+                  <span>模拟赛事转播</span>
                 </div>
                 <h1 className="vct-display mt-2 text-2xl tracking-wide text-white sm:text-3xl">
-                  VCT 官方演播室 · 自由焦点战直播间
+                  自由焦点战直播间
                 </h1>
                 <p className="mt-1.5 text-xs leading-relaxed text-slate-400">
                   无需等待赛程推进，任选 48 支 VCT 2026 现役战队立即开启 60fps 真实战术 AI 对决。

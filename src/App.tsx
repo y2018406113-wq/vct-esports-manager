@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Map, Radio, Trophy } from 'lucide-react';
+import { ChartNoAxesColumnIncreasing, Map, Radio, Trophy } from 'lucide-react';
 import { LiveMatchView } from './components/broadcast';
 import { MapLabView } from './components/canvas';
 import { SeasonHub, TeamRosterModal, TeamSelectLobby } from './components/lobby';
+import { FirstVisitFanNotice, FooterFanDisclaimer } from './components/lobby/FanWorkDisclaimer';
 import { useCareerStore } from './store';
 import type { HeatmapKillPoint, MapScoreRecord, ScheduleMatch, Team } from './types';
 
@@ -51,11 +52,11 @@ export function App() {
       <nav aria-label="主导航" className="circuit-nav">
         <div className="circuit-nav-inner">
           <div className="flex items-center gap-3">
-            <span aria-hidden="true" className="circuit-mark" />
+            <ChartNoAxesColumnIncreasing aria-hidden="true" className="h-7 w-7 shrink-0 text-[#FF4655]" />
             <div>
-              <div className="circuit-wordmark">VCT 2026 <span>MANAGER</span></div>
+              <div className="circuit-wordmark">电竞经理</div>
               <div className="hidden font-mono text-[9px] tracking-widest text-slate-400 sm:block">
-                OFFICIAL 2026 CIRCUIT · LIVE BROADCAST
+                赛事经营 · 模拟转播
               </div>
             </div>
           </div>
@@ -131,6 +132,12 @@ export function App() {
         />
       )}
 
+      {workspaceView === 'CAREER' && (
+        <footer aria-label="电竞经理">
+          <FooterFanDisclaimer />
+        </footer>
+      )}
+
       <TeamRosterModal
         team={inspectedTeam}
         onClose={() => setInspectedTeam(null)}
@@ -144,6 +151,7 @@ export function App() {
             : undefined
         }
       />
+      <FirstVisitFanNotice />
     </div>
   );
 }
