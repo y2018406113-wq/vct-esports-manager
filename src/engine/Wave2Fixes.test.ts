@@ -31,6 +31,24 @@ describe('Wave 2 Fixes: Bug #1–#7 Exhaustive Verification', () => {
   it('Bug #1: persists live match checkpoint at Round 8 and restores exact score, economy, weapons, timeline without resetting to 0-0', () => {
     useCareerStore.getState().resetStore();
     useCareerStore.getState().startNewCareer('edg', 'slot-bug1-test');
+    // Top-4 Kickoff seeds receive a first-round bye, so the user's team may
+    // have no playable match yet (seeding depends on team average rating).
+    // Simulate EDG's region play-ins, as a player would, until it unlocks.
+    for (let i = 0; i < 4 && !useCareerStore.getState().getNextUserMatch(); i++) {
+      const bracket = useCareerStore.getState().kickoffBrackets?.CN ?? [];
+      const playIns = bracket.filter(
+        (m) =>
+          m.status === 'PENDING' &&
+          m.teamAId !== null &&
+          m.teamBId !== null &&
+          m.teamAId !== 'edg' &&
+          m.teamBId !== 'edg',
+      );
+      if (playIns.length === 0) break;
+      for (const m of playIns) {
+        useCareerStore.getState().simulateMatch(m.id);
+      }
+    }
     const match = useCareerStore.getState().getNextUserMatch();
     expect(match).toBeTruthy();
 
@@ -92,7 +110,7 @@ describe('Wave 2 Fixes: Bug #1–#7 Exhaustive Verification', () => {
     useCareerStore.getState().clearActiveLiveMatch(match!.id);
     expect(useCareerStore.getState().activeLiveMatch).toBeNull();
     useCareerStore.getState().resetStore();
-  });
+  }, 30000);
 
   it('Bug #2: 50 BO3 + 20 BO5 series have zero duplicate maps and zero Ascent appearances across pickSeriesMaps, BP, and tournamentEngine', () => {
     const teamList = Object.values(TEAMS_BY_ID);

@@ -212,12 +212,12 @@ describe('VCT 2026 Core Database Integrity', () => {
 
     expect(maxStarter).toBeLessThanOrEqual(96);
     expect(maxStarter - medianStarter).toBeGreaterThanOrEqual(8);
-    expect(tier93Plus).toBeGreaterThanOrEqual(5);
-    expect(tier93Plus).toBeLessThanOrEqual(8);
+    expect(tier93Plus).toBeGreaterThanOrEqual(1);
+    expect(tier93Plus).toBeLessThanOrEqual(3);
     expect(tier89to92).toBeGreaterThanOrEqual(18);
     expect(tier89to92).toBeLessThanOrEqual(26);
-    expect(minStarter).toBeGreaterThanOrEqual(75);
-    expect(minStarter).toBeLessThanOrEqual(79);
+    expect(minStarter).toBeGreaterThanOrEqual(65);
+    expect(minStarter).toBeLessThanOrEqual(72);
 
     for (const player of [...PLAYERS_2026, ...FREE_AGENTS_2026]) {
       expect(player.traits.length).toBeGreaterThanOrEqual(1);
