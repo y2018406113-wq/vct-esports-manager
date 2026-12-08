@@ -51,6 +51,7 @@ import { TeamBadge } from '../lobby/TeamBadge';
 import { BroadcastHeader } from './BroadcastHeader';
 import { BuyPhasePanel } from './BuyPhasePanel';
 import { HighlightReplayModal } from './HighlightReplayModal';
+import { RoundKillFeedOverlay } from './KillFeedOverlay';
 import { PostMatchSummaryModal } from './PostMatchSummaryModal';
 import { PovFocusCard } from './PovFocusCard';
 import {
@@ -1090,6 +1091,15 @@ export function LiveMatchView({
                 onMapClick={handleMapClick}
                 onPlayerClick={handleSelectPov}
               />
+
+              <div className="pointer-events-none absolute top-3 right-3 z-20 max-w-[90%]">
+                <RoundKillFeedOverlay
+                  mapIndex={snapshot.bo3.currentMapIndex}
+                  roundNumber={snapshot.round.roundNumber}
+                  attackingSide={snapshot.round.attackingSide}
+                  killFeed={snapshot.killFeed}
+                />
+              </div>
 
               {/* Bottom-Left POV Player Focus Card */}
               <div className="pointer-events-none absolute bottom-3 left-3 z-20 w-72 max-w-[85%] sm:w-80">

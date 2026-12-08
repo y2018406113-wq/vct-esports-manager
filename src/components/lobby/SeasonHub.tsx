@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -21,6 +21,7 @@ import { ChampionshipPointsPanel } from './ChampionshipPointsPanel';
 import { ChampionsTournamentPanel } from './ChampionsTournamentPanel';
 import { KickoffBracketPanel } from './KickoffBracketPanel';
 import { MastersTournamentPanel } from './MastersTournamentPanel';
+import { useScrollToTopOnStageChange } from './TournamentStagePresentation';
 import { PlayoffsBracketPanel } from './PlayoffsBracketPanel';
 import { RegularSeasonPanel } from './RegularSeasonPanel';
 import {
@@ -128,8 +129,10 @@ export function SeasonHub({
   );
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
 
+  useScrollToTopOnStageChange('season-hub', phase, true);
+
   // Auto-follow live phase transitions
-  useEffect(() => {
+  useLayoutEffect(() => {
     setViewedStage(phaseToNodeId(phase));
     if (phase === 'STAGE_1_PLAYOFFS' || phase === 'STAGE_2_PLAYOFFS') {
       setStageSubView('PLAYOFFS');

@@ -8,6 +8,28 @@ interface KillFeedOverlayProps {
   attackingSide: TeamSide;
 }
 
+interface RoundKillFeedOverlayProps extends KillFeedOverlayProps {
+  mapIndex: number;
+  roundNumber: number;
+}
+
+/** Keep the live overlay in sync with the snapshot even if playback skips rounds. */
+export function RoundKillFeedOverlay({
+  killFeed,
+  attackingSide,
+  mapIndex,
+  roundNumber,
+}: RoundKillFeedOverlayProps) {
+  return (
+    <KillFeedOverlay
+      // Unmount the previous AnimatePresence so old items cannot linger on exit.
+      key={`${mapIndex}:${roundNumber}`}
+      killFeed={killFeed.filter((event) => event.roundNumber === roundNumber)}
+      attackingSide={attackingSide}
+    />
+  );
+}
+
 export function KillFeedOverlay({
   killFeed,
   attackingSide,
