@@ -218,7 +218,7 @@ export function ChampionsTournamentPanel({
                             : 'bg-[#00E5CC]/15 text-[#00E5CC]'
                         }`}
                       >
-                        {historicalSeoul ? '历史席位' : q.method === 'STAGE_2_DIRECT'
+                        {historicalSeoul && !champions.circuit2024 ? '历史席位' : q.method === 'STAGE_2_DIRECT'
                           ? 'S2直通'
                           : `积分(${q.totalPoints})`}
                       </span>

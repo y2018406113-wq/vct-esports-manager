@@ -603,7 +603,14 @@ export function PreMatchBPStage({
                   >
                     {/* Minimap Thumbnail (Official PNG or Offline SVG Blueprint) */}
                     <div className="map-preview relative h-44 w-full overflow-hidden">
-                      {map.assetPath ? (
+                      {map.scoreOnly ? (
+                        <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-[#0B131F] px-3 text-center">
+                          <span className="rounded border border-amber-400/45 bg-amber-500/15 px-2 py-0.5 font-mono text-[11px] font-bold text-amber-300">
+                            仅比分模拟
+                          </span>
+                          <span className="text-[11px] text-slate-400">无 2D 战术画面 · 不换图</span>
+                        </div>
+                      ) : map.assetPath ? (
                         <img
                           src={map.assetPath.startsWith('/') ? `${import.meta.env.BASE_URL}${map.assetPath.slice(1)}` : map.assetPath}
                           alt={map.nameZh}

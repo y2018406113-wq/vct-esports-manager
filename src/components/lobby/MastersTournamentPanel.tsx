@@ -256,7 +256,7 @@ export function MastersTournamentPanel({
               {masters.nameZh} ({madrid?'8 支启点赛冠亚军':'12 支赛区前三强'})
             </h3>
             <span className="rounded bg-white/10 px-2 py-0.5 font-mono text-xs font-bold text-[#00E5CC] tabular-nums">
-              瑞士轮 {swissCompleted}/{masters.swissMatches.length} · 淘汰赛 {playoffCompleted}/14
+              瑞士轮 {swissCompleted}/{masters.swissMatches.length} · 淘汰赛 {playoffCompleted}/{madrid ? 6 : 14}
             </span>
           </div>
           <p className="mt-1 text-xs text-slate-400">

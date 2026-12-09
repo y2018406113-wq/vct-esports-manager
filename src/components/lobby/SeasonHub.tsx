@@ -591,7 +591,7 @@ export function SeasonHub({
                           {champTeam && <TeamBadge team={champTeam} size="sm" />}
                           <div>
                             <div className="font-mono text-xs font-black text-amber-300">
-                              {rec.seasonYear} CHAMPIONS SHANGHAI
+                              {rec.seasonYear} CHAMPIONS {rec.seasonYear === 2024 ? 'SEOUL' : 'SHANGHAI'}
                             </div>
                             <div className="text-sm font-black text-white">
                               总冠军：{rec.championName}

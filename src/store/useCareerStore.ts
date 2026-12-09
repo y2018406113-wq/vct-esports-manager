@@ -1548,6 +1548,7 @@ export const useCareerStore = create<CareerStore>((set, get) => {
       const team = teams[userTeamId];
       if (!team || Object.values(teams).some((entry) => entry.roster.length !== 5)) return false;
       set({
+        historicalMapPools: {},
         historical: {...source.meta, dynasty:{openingYear:dynastyOpeningYear(history), offseason:true}},
         seasonYear:source.meta.year, userTeamId, teams, phase:'STAGE_1_REGULAR',
         currentWeek:deriveCurrentWeek(source.stage1), stage1Regular:source.stage1,
@@ -1643,13 +1644,6 @@ export const useCareerStore = create<CareerStore>((set, get) => {
         // The old browser slot is not touched. Historic checkpoints stay with their own slots.
         set({phase:'LOBBY', historical:null, activeSlotId:null, activeLiveMatch:null});
         return;
-      }
-      if (typeof globalThis.localStorage !== 'undefined') {
-        try {
-          globalThis.localStorage.removeItem('vct2026_active_live_match_v1');
-        } catch {
-          // ignore
-        }
       }
       set({ phase: 'LOBBY', activeLiveMatch: null });
     },
@@ -2028,7 +2022,7 @@ export const useCareerStore = create<CareerStore>((set, get) => {
         saveSlots: slots,
       });
       // Closing a tab can save a newer match checkpoint before the full career finishes writing.
-      if (migrated.historical) get().hydrateActiveLiveMatch();
+      get().hydrateActiveLiveMatch();
       return true;
     },
 
@@ -2151,19 +2145,19 @@ export const useCareerStore = create<CareerStore>((set, get) => {
     hydrateActiveLiveMatch: () => {
       const state = get();
       const current = state.activeLiveMatch;
-      if (current && !state.historical) return current;
       const lastCheckpointAt = current?.updatedAt ?? state.lastSavedAt;
       if (typeof globalThis.localStorage !== 'undefined') {
         try {
           const raw = globalThis.localStorage.getItem(activeMatchKey(state));
           if (raw) {
             const parsed = JSON.parse(raw) as SerializedLiveMatchState;
+            const matchesActivePending =
+              !state.activeSlotId ||
+              getActiveStageMatches(state).some((m) => m.id === parsed.matchId && m.status === 'PENDING');
             if (parsed && parsed.version === 1 && parsed.matchId && checkpointFitsPool(state, parsed)
-              && (!state.historical || (
-                Number.isFinite(Date.parse(parsed.updatedAt))
-                && (!lastCheckpointAt || Date.parse(parsed.updatedAt) > Date.parse(lastCheckpointAt))
-                && getActiveStageMatches(state).some((m) => m.id === parsed.matchId && m.status === 'PENDING')
-              ))) {
+              && matchesActivePending
+              && Number.isFinite(Date.parse(parsed.updatedAt))
+              && (!lastCheckpointAt || Date.parse(parsed.updatedAt) > Date.parse(lastCheckpointAt))) {
               set({ activeLiveMatch: parsed });
               return parsed;
             }
