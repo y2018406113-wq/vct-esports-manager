@@ -235,13 +235,13 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
 
         {/* Saved Careers Bar */}
         {saveSlots.length > 0 && (
-          <section className="circuit-panel p-4">
+          <section className="circuit-panel p-4" aria-labelledby="career-saves-title">
             <div className="vct-section-label mb-3 flex items-center gap-2 text-slate-300">
               <FolderOpen className="h-4 w-4 text-[#00E5CC]" />
-              <span>本地历史生涯存档 ({saveSlots.length})</span>
+              <h2 id="career-saves-title">本地生涯存档 ({saveSlots.length})</h2>
             </div>
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
-              {saveSlots.slice(0, 6).map((slot) => (
+            <div className="grid max-h-96 grid-cols-1 gap-3 overflow-y-auto pr-1 md:grid-cols-2 lg:grid-cols-3">
+              {saveSlots.map((slot) => (
                 <div
                   key={slot.slotId}
                   className="vct-inset flex items-center justify-between gap-3 rounded-lg px-3.5 py-2.5 transition hover:border-white/20"

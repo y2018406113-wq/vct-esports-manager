@@ -1,3 +1,4 @@
+import { captureHistoricalMatchPool, readHistoricalMatchPool } from '../../store/historicalMatchPool';
 import { describe, it, expect } from 'vitest';
 import { createChampionsSeoul2024State } from '../../store/tournamentEngine';
 import { useCareerStore } from '../../store/useCareerStore';
@@ -60,6 +61,15 @@ describe('Seoul as a historical invitation in the same career',()=>{
     expect(store().mastersLondon?.playoffMatches).toHaveLength(14);
     finish('STAGE_2_REGULAR','STAGE_2_PLAYOFFS');
     expect(store().stage2Regular).toHaveLength(100);
+    const cnPlayoff = store().stage2Playoffs!.CN[0]!;
+    const cnRegular = store().stage2Regular.find(m=>m.region==='CN')!;
+    const pacificPlayoff = store().stage2Playoffs!.Pacific[0]!;
+    const officialPool = captureHistoricalMatchPool(2024,cnPlayoff);
+    expect(officialPool.official).toMatchObject({id:'2024-cn-stage-2-playoffs-v1',competitionPatch:'9.00'});
+    expect(readHistoricalMatchPool(2024,cnPlayoff,JSON.parse(JSON.stringify(officialPool))))
+      .toEqual({kind:'ready',maps:['abyss','ascent','bind','haven','icebox','lotus','sunset']});
+    expect(captureHistoricalMatchPool(2024,cnRegular).official).toBeNull();
+    expect(captureHistoricalMatchPool(2024,pacificPlayoff).official).toBeNull();
     expect(store().championsShanghai).toBeNull();
     finish('STAGE_2_PLAYOFFS','CHAMPIONS_SHANGHAI');
     const ch=store().championsShanghai!;
@@ -81,6 +91,19 @@ describe('Seoul as a historical invitation in the same career',()=>{
     finish('CHAMPIONS_SHANGHAI','COMPLETED');
     expect(store().championsShanghai?.playoffMatches).toHaveLength(14);
     expect(store().championsShanghai?.playoffMatches.find(m=>m.bracketSlot==='GF')).toMatchObject({bestOf:5,status:'COMPLETED'});
+    const historic=store();
+    const all=[...Object.values(historic.kickoffBrackets!).flat(),...historic.stage1Regular,...historic.stage2Regular,
+      ...Object.values(historic.stage1Playoffs!).flat(),...Object.values(historic.stage2Playoffs!).flat(),
+      ...historic.mastersSantiago!.swissMatches,...historic.mastersSantiago!.playoffMatches,
+      ...historic.mastersLondon!.swissMatches,...historic.mastersLondon!.playoffMatches,
+      ...historic.championsShanghai!.gslMatches,...historic.championsShanghai!.playoffMatches];
+    const scored=all.flatMap(m=>m.mapResults.map(r=>r.mapId));
+    expect(all.length).toBeGreaterThan(300);
+    expect(scored).toContain('icebox');
+    expect(scored).not.toContain('summit');
+    expect(scored).not.toContain('corrode');
+    const seoul=historic.championsShanghai!.playoffMatches.flatMap(m=>m.mapResults.map(r=>r.mapId));
+    expect(seoul.every(id=>['abyss','ascent','bind','haven','icebox','lotus','sunset'].includes(id))).toBe(true);
     expect(store().championTeamId).toMatch(/^hist-2024:/);
     await store().saveCurrentCareer();
     const champion=store().championTeamId;

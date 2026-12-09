@@ -235,6 +235,8 @@ export function BracketMatchCard({
 
       {match.mapResults.length > 0 && (
         <div className="mt-2 flex flex-wrap gap-1 border-t border-white/5 pt-2">
+          {match.id.startsWith('hist-2024:') && match.mapResults.some(m=>m.mapId==='summit'||m.mapId==='corrode') &&
+            <span className="text-[10px] text-amber-300">旧版赛果 · 当时使用试玩图池</span>}
           {match.mapResults.map((mr, i) => (
             <span
               key={`${match.id}-pm-${i}`}

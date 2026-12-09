@@ -431,6 +431,7 @@ export class MatchSimulator {
       };
       const curMapId =
         this.bo3.mapOrder[this.bo3.currentMapIndex] ?? 'abyss';
+      if (this.bo3.mapOrder.some(id=>!MAPS_BY_ID[id] || MAPS_BY_ID[id].scoreOnly)) throw new Error('Cannot render a series with a score-only map');
       this.currentMap = MAPS_BY_ID[curMapId] ?? MAPS_BY_ID.abyss;
       this.applyRestoredState(options.restoreState);
       return;
@@ -446,6 +447,7 @@ export class MatchSimulator {
         ? options.mapOrder
         : pickSeriesMaps(options.teamA, options.teamB, options.bestOf));
 
+    if (mapOrder.some(id=>!MAPS_BY_ID[id] || MAPS_BY_ID[id].scoreOnly)) throw new Error('Cannot render a series with a score-only map');
     this.bo3 = {
       seriesId: options.matchId,
       bestOf: options.bestOf,

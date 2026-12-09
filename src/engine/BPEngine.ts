@@ -1,4 +1,5 @@
-import { AGENTS, AGENTS_BY_ID, MAPS_BY_ID, MAP_IDS, getMapMasteryTier } from '../data';
+import { validateSeriesMapPool } from '../data/maps/seriesPool';
+import { AGENTS, AGENTS_BY_ID, MAPS_BY_ID, getMapMasteryTier } from '../data';
 import type {
   AgentRole,
   MapId,
@@ -57,6 +58,7 @@ export interface BPVetoSessionState {
 }
 
 export const MAP_META_AGENTS: Record<MapId, string[]> = {
+  icebox: [], breeze: [], split: [],
   abyss: ['jett', 'astra', 'omen', 'sova', 'breach', 'cypher', 'yoru'],
   ascent: ['jett', 'omen', 'sova', 'kayo', 'killjoy', 'cypher', 'astra'],
   bind: ['raze', 'brimstone', 'viper', 'skye', 'fade', 'cypher', 'vyse'],
@@ -139,6 +141,7 @@ export function createInitialBPVetoState(params: {
   teamA: Team;
   teamB: Team;
   userSide?: TeamSide;
+  mapPool?: readonly MapId[];
   upperBracketAdvantageTeamA?: boolean;
 }): BPVetoSessionState {
   const {
@@ -149,6 +152,8 @@ export function createInitialBPVetoState(params: {
     upperBracketAdvantageTeamA = false,
   } = params;
 
+  const pool = validateSeriesMapPool(params.mapPool);
+
   return {
     bestOf,
     teamA,
@@ -157,9 +162,9 @@ export function createInitialBPVetoState(params: {
     upperBracketAdvantageTeamA,
     steps: buildBPSteps(bestOf, upperBracketAdvantageTeamA),
     currentStepIndex: 0,
-    availableMaps: [...MAP_IDS],
+    availableMaps: [...pool],
     bannedMaps: [],
-    deciderPool: [...MAP_IDS],
+    deciderPool: [...pool],
     deciderBannedMaps: [],
     pickedMaps: [],
     vetoLog: [],

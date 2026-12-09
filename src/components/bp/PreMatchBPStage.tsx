@@ -22,7 +22,7 @@ import {
   MAPS_BY_ID,
   MAP_SIDE_BIAS,
   getMapMasteryTier,
-  isMapActiveInPool,
+  MAP_IDS,
 } from '../../data';
 import {
   MAP_META_AGENTS,
@@ -58,6 +58,7 @@ export interface PreMatchBPStageProps {
   teamB: Team;
   bestOf: 3 | 5;
   userSide?: TeamSide;
+  mapPool?: readonly MapId[];
   upperBracketAdvantageTeamA?: boolean;
   onComplete: (result: PreMatchBPResult) => void;
   onCancel?: () => void;
@@ -82,6 +83,7 @@ export function PreMatchBPStage({
   teamB,
   bestOf,
   userSide = 'A',
+  mapPool,
   upperBracketAdvantageTeamA = false,
   onComplete,
   onCancel,
@@ -92,6 +94,7 @@ export function PreMatchBPStage({
       teamA,
       teamB,
       userSide,
+      mapPool,
       upperBracketAdvantageTeamA,
     }),
   );
@@ -548,11 +551,11 @@ export function PreMatchBPStage({
               </div>
             )}
 
-            {/* V26 7-Map Active Pool + Retired Map Grid */}
+            {/* Historical events show only their seven eligible maps. */}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {ALL_MAP_IDS.map((mapId) => {
+              {(mapPool ?? ALL_MAP_IDS).map((mapId) => {
                 const map = MAPS_BY_ID[mapId];
-                const isRetired = !isMapActiveInPool(mapId);
+                const isRetired = !(mapPool ?? (MAP_IDS as readonly MapId[])).includes(mapId);
                 const masteryA = teamA.mapMastery[mapId] ?? 75;
                 const masteryB = teamB.mapMastery[mapId] ?? 75;
                 const tierA = getMapMasteryTier(masteryA);

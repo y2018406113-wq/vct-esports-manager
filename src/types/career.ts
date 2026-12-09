@@ -1,3 +1,4 @@
+import type { HistoricalMatchPoolSnapshot } from '../store/historicalMatchPool';
 import type { MapId, Player, Point2D, RegionId, SeasonGroup, SiteId, Team } from './vct';
 import type { ClubhouseState } from './morale';
 import type {
@@ -391,6 +392,8 @@ export interface SaveSlotMeta {
 }
 
 export interface CareerSaveSnapshot {
+  /** Strict fixture bindings only. Absent in all classic and pre-feature preview slots. */
+  historicalMapPools?: Record<string, HistoricalMatchPoolSnapshot>;
   version: 1 | 2 | 3 | 4;
   historical?: HistoricalCareerMeta;
   slotId: string;

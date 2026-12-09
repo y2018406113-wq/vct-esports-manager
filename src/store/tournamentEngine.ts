@@ -1,7 +1,7 @@
+import { validateSeriesMapPool } from '../data/maps/seriesPool';
 import { advance2024FourTeamBracket, build2024FourTeamBracket, points2024, shuffled } from './format2024';
 import {
   MAPS_BY_ID,
-  MAP_IDS,
   REGION_IDS,
   REGIONS_BY_ID,
   getTeamAverageRating,
@@ -389,17 +389,19 @@ export function selectSeriesMaps(
   teamB: Team,
   bestOf: 3 | 5,
   upperBracketAdvantageTeamA = false,
+  mapPool?: readonly MapId[],
 ): MapId[] {
-  const byTeamAMastery = [...MAP_IDS].sort(
+  const eligible = validateSeriesMapPool(mapPool);
+  const byTeamAMastery = [...eligible].sort(
     (m1, m2) => (teamA.mapMastery[m2] ?? 75) - (teamA.mapMastery[m1] ?? 75),
   );
-  const byTeamBMastery = [...MAP_IDS].sort(
+  const byTeamBMastery = [...eligible].sort(
     (m1, m2) => (teamB.mapMastery[m2] ?? 75) - (teamB.mapMastery[m1] ?? 75),
   );
-  const byTeamABan = [...MAP_IDS].sort(
+  const byTeamABan = [...eligible].sort(
     (m1, m2) => (teamA.mapMastery[m1] ?? 75) - (teamA.mapMastery[m2] ?? 75),
   );
-  const byTeamBBan = [...MAP_IDS].sort(
+  const byTeamBBan = [...eligible].sort(
     (m1, m2) => (teamB.mapMastery[m1] ?? 75) - (teamB.mapMastery[m2] ?? 75),
   );
 
@@ -413,10 +415,10 @@ export function selectSeriesMaps(
 
     const pickA =
       byTeamAMastery.find((m) => !banned.has(m)) ??
-      MAP_IDS.find((m) => !banned.has(m))!;
+      eligible.find((m) => !banned.has(m))!;
     const pickB =
       byTeamBMastery.find((m) => !banned.has(m) && m !== pickA) ??
-      MAP_IDS.find((m) => !banned.has(m) && m !== pickA)!;
+      eligible.find((m) => !banned.has(m) && m !== pickA)!;
 
     const ban2A = byTeamABan.find((m) => !banned.has(m) && m !== pickA && m !== pickB);
     if (ban2A) banned.add(ban2A);
@@ -424,8 +426,8 @@ export function selectSeriesMaps(
     if (ban2B) banned.add(ban2B);
 
     const decider =
-      MAP_IDS.find((m) => !banned.has(m) && m !== pickA && m !== pickB) ??
-      MAP_IDS[0]!;
+      eligible.find((m) => !banned.has(m) && m !== pickA && m !== pickB) ??
+      eligible[0]!;
     return [pickA, pickB, decider];
   }
 
@@ -438,7 +440,7 @@ export function selectSeriesMaps(
   const bo5BanB = byTeamBBan.find((m) => !bannedBo5.has(m));
   if (bo5BanB) bannedBo5.add(bo5BanB);
 
-  const pool: MapId[] = MAP_IDS.filter((m) => !bannedBo5.has(m));
+  const pool: MapId[] = eligible.filter((m) => !bannedBo5.has(m));
   const pickedBo5: MapId[] = [];
   const takeMap = (ordered: MapId[]): MapId => {
     const pick = ordered.find((m) => pool.includes(m) && !pickedBo5.includes(m));
@@ -446,7 +448,7 @@ export function selectSeriesMaps(
       pickedBo5.push(pick);
       return pick;
     }
-    const fallback = pool.find((m) => !pickedBo5.includes(m)) ?? MAP_IDS[0]!;
+    const fallback = pool.find((m) => !pickedBo5.includes(m)) ?? eligible[0]!;
     pickedBo5.push(fallback);
     return fallback;
   };
@@ -656,7 +658,7 @@ export function simulateSeriesResult(
   teamB: Team,
   bestOf: 3 | 5,
   rng: RandomFn = Math.random,
-  options?: { upperBracketAdvantageTeamA?: boolean },
+  options?: { upperBracketAdvantageTeamA?: boolean; mapPool?: readonly MapId[]; mapDrafts?: readonly {mapId:MapId; startingAttackSide:'A'|'B'}[] },
 ): {
   teamAMapsWon: number;
   teamBMapsWon: number;
@@ -666,7 +668,12 @@ export function simulateSeriesResult(
 } {
   const upperBracketAdvantageTeamA = Boolean(options?.upperBracketAdvantageTeamA);
   const mapsToWin = Math.ceil(bestOf / 2);
-  const mapPool = selectSeriesMaps(teamA, teamB, bestOf, upperBracketAdvantageTeamA);
+  const mapPool = options?.mapDrafts?.map(draft=>draft.mapId) ??
+    selectSeriesMaps(teamA, teamB, bestOf, upperBracketAdvantageTeamA, options?.mapPool);
+  const allowed = validateSeriesMapPool(options?.mapPool);
+  if (mapPool.length !== bestOf || new Set(mapPool).size !== bestOf || mapPool.some(id=>!allowed.includes(id))) {
+    throw new Error('Series map order must match the tournament pool and format');
+  }
 
   let teamAMapsWon = 0;
   let teamBMapsWon = 0;
@@ -674,13 +681,15 @@ export function simulateSeriesResult(
 
   for (let i = 0; i < bestOf; i += 1) {
     if (teamAMapsWon >= mapsToWin || teamBMapsWon >= mapsToWin) break;
-    const mapId = mapPool[i] ?? MAP_IDS[i % MAP_IDS.length]!;
+    const mapId = mapPool[i];
+    if (!mapId) throw new Error('Series veto did not produce enough maps');
     const result = simulateSingleMapScore(
       teamA,
       teamB,
       mapId,
       rng,
       upperBracketAdvantageTeamA,
+      {forceStartingAttackSide:options?.mapDrafts?.[i]?.startingAttackSide},
     );
     mapResults.push(result);
     if (result.winnerId === teamA.id) {

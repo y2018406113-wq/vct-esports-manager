@@ -1,3 +1,7 @@
+import { matchPoolForCareer } from '../../store/useCareerStore';
+import { scopeForHistoricalFixture } from '../../store/historicalMatchPool';
+import { resolveVctMapPool } from '../../data/eras/vctMapPools';
+import type { ReactNode } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
@@ -17,6 +21,8 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { TEAMS_2026, TEAMS_BY_ID } from '../../data';
+import { hasTacticalLayout, MAPS_BY_ID } from '../../data/maps';
+import { simulateSeriesResult } from '../../store/tournamentEngine';
 import {
   BUY_PHASE_DURATION_SEC,
   HighlightRecorder,
@@ -88,12 +94,54 @@ interface ActiveMatchConfig {
 
 const SIM_SPEEDS: SimSpeed[] = [0.5, 1, 2, 4];
 
-export function LiveMatchView({
+export function LiveMatchView(props: LiveMatchViewProps) {
+  const checkpointId = useCareerStore(s => s.activeLiveMatch?.matchId);
+  const matchId = props.scheduleMatch?.id ?? checkpointId;
+  const binding = useCareerStore(s => matchId ? s.historicalMapPools[matchId] : undefined);
+  const slot = useCareerStore(s => s.activeSlotId);
+  const year = useCareerStore(s => s.historical?.year);
+  const pin = useCareerStore(s => s.pinHistoricalMatchPool);
+  const fixture = props.scheduleMatch;
+  const evidence = useMemo(() => {
+    const scope = year && fixture && scopeForHistoricalFixture(year, fixture);
+    return scope ? resolveVctMapPool(scope) : null;
+  }, [year, fixture]);
+  const pool = useMemo(() => matchId ? matchPoolForCareer(useCareerStore.getState(), matchId) : { kind: 'preview' as const }, [matchId, binding, slot]);
+  if (pool.kind === 'blocked') return (
+    <section role="status" className="p-6">
+      <h2>本场历史图池暂不能开赛</h2>
+      <p>{pool.reason === 'missing-maps' ? '尚未实现的比赛地图：' + pool.missing?.join('、') :
+        pool.reason === 'unverified' ? '尚无本届赛事、赛区和赛段的已核实图池。' : '比赛和存档的图池记录无法对应。'}</p>
+      <button type="button" className="mt-4 underline" onClick={props.onExitToCareer}>返回赛季</button>
+    </section>
+  );
+  const display = (map: string) => map.charAt(0).toUpperCase() + map.slice(1);
+  const info = year && fixture ? (
+    <details aria-label="本场历史图池" className="mx-auto my-2 w-[calc(100%-1rem)] max-w-6xl rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-200">
+      <summary className="cursor-pointer font-medium">本场图池 · {pool.kind === 'ready' ? pool.approximate ? '2024 同期参考图池' : '已锁定赛事七图' : '通用试玩图池'}</summary>
+      {pool.kind==='ready' && <p className="mt-2">{pool.maps.map(id=>MAPS_BY_ID[id].nameZh+(hasTacticalLayout(id)?'':'（仅比分）')).join('、')}</p>}
+      {evidence && evidence.status !== 'unverified' ? (
+        <div className="mt-2 space-y-1 break-words">
+          <p>{year} 赛事七图：{evidence.pool.maps.map(display).join('、')}</p>
+          {evidence.status === 'missing-maps' ? <p>引擎尚缺 {evidence.missing.map(display).join('、')}。本场仍可试玩，但选图不代表当年赛事。</p>
+            : pool.kind === 'preview' && <button className="underline" type="button" onClick={() => pin(fixture.id)}>锁定官方七图并重新开始本场 BP</button>}
+          <a className="underline" href={evidence.pool.source} target="_blank" rel="noreferrer">赛事方资料</a>
+          {evidence.pool.corroboratingSource && <> · <a className="underline" href={evidence.pool.corroboratingSource} target="_blank" rel="noreferrer">补充资料</a></>}
+        </div>
+      ) : <p className="mt-2">本赛区、本赛段的官方图池尚未核实；{pool.kind==='ready' ? '使用同期参考，不代表该赛事的逐场考证。' : '当前使用通用试玩图池。'}</p>}
+    </details>
+  ) : undefined;
+  return <NativeLiveMatchView {...props} mapPool={pool.kind === 'ready' ? pool.maps : undefined} poolInfo={info} />;
+}
+
+function NativeLiveMatchView({
   scheduleMatch = null,
   onFinishCareerMatch,
   onExitToCareer,
-}: LiveMatchViewProps) {
+  mapPool, poolInfo,
+}: LiveMatchViewProps & { mapPool?: readonly MapId[]; poolInfo?: ReactNode }) {
   const careerTeams = useCareerStore((s) => s.teams);
+  const [scoreOnlyDraft,setScoreOnlyDraft] = useState<{matchId:string; draft:PreMatchBPResult} | null>(null);
   const userTeamId = useCareerStore((s) => s.userTeamId);
   const customPlaybooks = useCareerStore((s) => s.customPlaybooks);
   const savePlaybook = useCareerStore((s) => s.savePlaybook);
@@ -736,6 +784,10 @@ export function LiveMatchView({
   };
 
   const handleCompleteBP = (bpRes: PreMatchBPResult) => {
+    if (activeMatchConfig && bpRes.mapOrder.some(id=>!hasTacticalLayout(id))) {
+      setScoreOnlyDraft({matchId:activeMatchConfig.matchId,draft:bpRes});
+      return;
+    }
     handleUnlockAudio();
     setActiveMatchConfig((prev) =>
       prev
@@ -791,9 +843,33 @@ export function LiveMatchView({
   // ============================================================================
   // Pre-Match BO3 / BO5 BP & Agent Draft Stage
   // ============================================================================
+  if (activeMatchConfig && !activeMatchConfig.bpCompleted && scoreOnlyDraft?.matchId === activeMatchConfig.matchId) {
+    const {draft}=scoreOnlyDraft;
+    const missing=draft.mapOrder.filter(id=>!hasTacticalLayout(id));
+    return <section className="mx-auto my-5 max-w-3xl space-y-3 p-4">
+      {poolInfo}
+      <div className="circuit-panel space-y-3 p-5">
+        <h2 className="vct-display text-xl">选图完成 · 比分模拟</h2>
+        <p>{missing.map(id=>MAPS_BY_ID[id].nameZh).join('、')}没有战术画面。不换图，按你选的顺序和先攻方模拟全场比分；特工选择不参与比分模型。</p>
+        <ol className="list-inside list-decimal">{draft.mapDrafts.map(d=><li key={d.mapId}>{MAPS_BY_ID[d.mapId].nameZh} · {d.startingAttackSide==='A'?activeMatchConfig.teamA.shortName:activeMatchConfig.teamB.shortName} 先攻</li>)}</ol>
+        <button type="button" className="circuit-cta mr-3 min-h-11 px-4" onClick={()=>{
+          const result=simulateSeriesResult(activeMatchConfig.teamA,activeMatchConfig.teamB,activeMatchConfig.bestOf,Math.random,{
+            mapPool, mapDrafts:draft.mapDrafts, upperBracketAdvantageTeamA:activeMatchConfig.upperBracketAdvantageTeamA,
+          });
+          onFinishCareerMatch?.(activeMatchConfig.matchId,result.mapResults,[]);
+        }}>按选图模拟比分</button>
+        <button type="button" className="circuit-link min-h-11" onClick={()=>setScoreOnlyDraft(null)}>重新选图</button>
+        <button type="button" className="circuit-link min-h-11" onClick={onExitToCareer}>返回赛季</button>
+      </div>
+    </section>;
+  }
   if (activeMatchConfig && !activeMatchConfig.bpCompleted) {
     return (
+      <>
+      {poolInfo}
       <PreMatchBPStage
+        key={activeMatchConfig.matchId + ':' + (mapPool?.join(',') ?? 'preview')}
+        mapPool={mapPool}
         matchId={activeMatchConfig.matchId}
         teamA={activeMatchConfig.teamA}
         teamB={activeMatchConfig.teamB}
@@ -811,6 +887,7 @@ export function LiveMatchView({
           }
         }}
       />
+      </>
     );
   }
 

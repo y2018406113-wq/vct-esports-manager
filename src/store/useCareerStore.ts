@@ -1,5 +1,7 @@
+import { captureHistoricalMatchPool, fitsStrictMapOrder, periodPool2024, readHistoricalMatchPool, type HistoricalMatchPoolSnapshot, type MatchPoolCheck } from './historicalMatchPool';
 import { advance2024FourTeamBracket, advanceKickoff2024, isCircuit2024, kickoff2024, make2024Playoffs, makeMadrid, points2024, standings2024 } from './format2024';
 import { create } from 'zustand';
+import { hasTacticalLayout } from '../data/maps';
 import { historicalStartData, parseHistoricalYear } from '../data/eras/historicalSeasons';
 import { carryDynastyRosters, clubKey, dynastyOpeningYear, moveDynastyPlayer, nextDynastySeason, transferFee } from './dynasty';
 import {
@@ -81,6 +83,7 @@ import {
 } from './moraleSystem';
 
 export interface CareerState {
+  historicalMapPools: Record<string, HistoricalMatchPoolSnapshot>;
   historical: HistoricalCareerMeta | null;
   activeSlotId: string | null;
   seasonYear: number;
@@ -124,6 +127,8 @@ export interface CareerState {
 }
 
 export interface CareerActions {
+  /** One-way opt-in for a pending fixture; missing evidence/layouts block only that fixture. */
+  pinHistoricalMatchPool: (matchId: string) => MatchPoolCheck;
   startNewCareer: (teamId: string, slotId?: string) => void;
   startNextSeason: () => void;
   openDynastyOffseason: () => boolean;
@@ -211,6 +216,7 @@ function buildInitialScrimQuota(): ScrimQuotaState {
 
 function createInitialState(): CareerState {
   return {
+    historicalMapPools: {},
     historical: null,
     activeSlotId: null,
     seasonYear: 2026,
@@ -253,7 +259,7 @@ function createSnapshotFromState(state: CareerState): CareerSaveSnapshot | null 
   if (!state.activeSlotId) return null;
   return {
     version: state.historical ? 4 : 3,
-    ...(state.historical ? { historical: state.historical } : {}),
+    ...(state.historical ? { historical: state.historical, ...(Object.keys(state.historicalMapPools).length ? { historicalMapPools: state.historicalMapPools } : {}) } : {}),
     slotId: state.activeSlotId,
     seasonYear: state.seasonYear,
     phase: state.phase,
@@ -1272,6 +1278,32 @@ function migrateLoadedSnapshot(snapshot: CareerSaveSnapshot): Partial<CareerStat
   };
 }
 
+/** Resolve every 2024 fixture, including pending matches in pre-fix saves. */
+export function matchPoolForCareer(state: CareerState, matchId: string): MatchPoolCheck {
+  if (!state.historical) return { kind: 'preview' };
+  const year=state.historical.year;
+  const saved=state.historicalMapPools[matchId];
+  if (year!==2024 && !saved) return { kind:'preview' };
+  const fixture=findMatchById(state,matchId);
+  if (!fixture) return { kind:'blocked',reason:'invalid-snapshot' };
+  const snapshot=saved??captureHistoricalMatchPool(year,fixture);
+  if (year===2024 && !snapshot.official) return periodPool2024(fixture);
+  return readHistoricalMatchPool(year,fixture,snapshot);
+}
+
+function checkpointFitsPool(state: CareerState, live: SerializedLiveMatchState): boolean {
+  const pool = matchPoolForCareer(state, live.matchId);
+  if (pool.kind === 'preview') return true;
+  const fixture = findMatchById(state, live.matchId);
+  if (!fixture || !live.isCareerMatch || fixture.teamAId !== live.teamA?.id || fixture.teamBId !== live.teamB?.id || fixture.bestOf !== live.bestOf || live.bo3?.seriesId !== fixture.id || live.bo3.bestOf !== live.bestOf ||
+    !fitsStrictMapOrder(pool, live.bo3?.mapOrder, live.bestOf, true)) return false;
+  const order = live.bo3.mapOrder;
+  if (!order.every(hasTacticalLayout)) return false;
+  if (!Number.isInteger(live.bo3.currentMapIndex) || live.bo3.currentMapIndex < 0 || live.bo3.currentMapIndex >= order.length) return false;
+  return (!live.mapDrafts || (Array.isArray(live.mapDrafts) && live.mapDrafts.length === order.length && live.mapDrafts.every((draft,i) => draft?.mapId === order[i]))) &&
+    [live.mapScoreRecords, live.bo3.mapScores].every(scores => Array.isArray(scores) && scores.length <= order.length && scores.every((score,i) => score?.mapId === order[i]));
+}
+
 function activeMatchKey(state: CareerState): string {
   return state.historical && state.activeSlotId
     ? `vct_history_v4_live_${state.activeSlotId}` : 'vct2026_active_live_match_v1';
@@ -1291,12 +1323,13 @@ function restoreHistorical(snapshot: CareerSaveSnapshot): CareerState | null {
     || !history.editionVersion || !snapshot.userTeamId || snapshot.teams[snapshot.userTeamId]?.region !== history.region
     || !Object.keys(snapshot.teams).every((teamId) => parseHistoricalYear(teamId) === history.year)
     ) return null;
+  if (snapshot.historicalMapPools !== undefined && (!snapshot.historicalMapPools || typeof snapshot.historicalMapPools !== 'object' || Array.isArray(snapshot.historicalMapPools))) return null;
   if (isCircuit2024(history)) {
     if(!['KICKOFF','MASTERS_SANTIAGO','STAGE_1_REGULAR','STAGE_1_PLAYOFFS','MASTERS_LONDON','STAGE_2_REGULAR','STAGE_2_PLAYOFFS','CHAMPIONS_SHANGHAI','COMPLETED'].includes(snapshot.phase)) return null;
     const first=snapshot.stage1Regular??[], second=snapshot.stage2Regular??[];
     const ch=snapshot.championsShanghai??null;
     const restored:CareerState={
-      ...createInitialState(),historical:history,activeSlotId:snapshot.slotId,seasonYear:history.year,userTeamId:snapshot.userTeamId,
+      ...createInitialState(),historicalMapPools:snapshot.historicalMapPools ?? {},historical:history,activeSlotId:snapshot.slotId,seasonYear:history.year,userTeamId:snapshot.userTeamId,
       phase:snapshot.phase,currentWeek:snapshot.currentWeek,teams:snapshot.teams,kickoffBrackets:snapshot.kickoffBrackets??null,
       stage1Regular:first,stage2Regular:second,stage1Playoffs:snapshot.stage1Playoffs??null,stage2Playoffs:snapshot.stage2Playoffs??null,
       mastersSantiago:snapshot.mastersSantiago??null,mastersLondon:snapshot.mastersLondon??null,
@@ -1340,7 +1373,7 @@ function restoreHistorical(snapshot: CareerSaveSnapshot): CareerState | null {
   const liveMatches = inChampions ? champsMatches : current;
   return {
     ...createInitialState(),
-    historical:history, activeSlotId:snapshot.slotId, seasonYear:history.year,
+    historicalMapPools:snapshot.historicalMapPools ?? {}, historical:history, activeSlotId:snapshot.slotId, seasonYear:history.year,
     phase:snapshot.phase, userTeamId:snapshot.userTeamId, currentWeek:snapshot.currentWeek,
     teams:snapshot.teams, stage1Regular:stage1, stage2Regular:stage2,
     regularSchedule:current, stage2TeamsGroupOverrides:snapshot.stage2TeamsGroupOverrides ?? {},
@@ -1389,6 +1422,19 @@ export const useCareerStore = create<CareerStore>((set, get) => {
   return {
     ...createInitialState(),
 
+    pinHistoricalMatchPool: (matchId) => {
+      const state = get();
+      const fixture = getActiveStageMatches(state).find(m => m.id === matchId && m.status === 'PENDING');
+      if (!state.historical || !fixture) return { kind: 'blocked', reason: 'invalid-snapshot' };
+      if (Object.hasOwn(state.historicalMapPools, matchId)) return matchPoolForCareer(state, matchId);
+      // Never reinterpret a legacy checkpoint that has already picked its maps.
+      if ((state.activeLiveMatch ?? get().hydrateActiveLiveMatch())?.matchId === matchId) return { kind: 'blocked', reason: 'invalid-snapshot' };
+      const saved = captureHistoricalMatchPool(state.historical.year, fixture);
+      set({ historicalMapPools: { ...state.historicalMapPools, [matchId]: saved } });
+      triggerAutoSave();
+      return matchPoolForCareer(get(), matchId);
+    },
+
     startNewCareer: (teamId, slotId) => {
       const year = parseHistoricalYear(teamId);
       if (year) {
@@ -1432,7 +1478,7 @@ export const useCareerStore = create<CareerStore>((set, get) => {
       const resolvedSlotId = slotId ?? `slot-${teamId}-${Date.now()}`;
 
       set({
-        historical: null,
+        historicalMapPools: {}, historical: null,
         activeSlotId: resolvedSlotId,
         seasonYear: 2026,
         phase: 'KICKOFF',
@@ -1624,7 +1670,10 @@ export const useCareerStore = create<CareerStore>((set, get) => {
       const teamB = state.teams[target.teamBId];
       if (!teamA || !teamB) return null;
 
+      const pool = matchPoolForCareer(state, matchId);
+      if (pool.kind === 'blocked') return null;
       const simResult = simulateSeriesResult(teamA, teamB, target.bestOf, rng, {
+        ...(pool.kind === 'ready' ? { mapPool: pool.maps } : {}),
         upperBracketAdvantageTeamA: Boolean(target.upperBracketAdvantage),
       });
       const { nextState, updatedMatch } = applyCompletedMatchResult(
@@ -1657,6 +1706,7 @@ export const useCareerStore = create<CareerStore>((set, get) => {
       if (!target || target.status === 'COMPLETED') return null;
       if (!target.teamAId || !target.teamBId) return null;
 
+      if (!fitsStrictMapOrder(matchPoolForCareer(state, matchId), mapResults.map(rec => rec.mapId), target.bestOf, false)) return null;
       const mapsNeeded = Math.ceil(target.bestOf / 2);
       let teamAMapsWon = 0;
       let teamBMapsWon = 0;
@@ -1774,10 +1824,12 @@ export const useCareerStore = create<CareerStore>((set, get) => {
         );
         if (readyOtherRegion.length === 0) break;
 
+        const before = completed.length;
         for (const match of readyOtherRegion) {
           const res = get().simulateMatch(match.id, rng);
           if (res) completed.push(res);
         }
+        if (before === completed.length) break;
       }
 
       return completed;
@@ -1803,9 +1855,11 @@ export const useCareerStore = create<CareerStore>((set, get) => {
           .filter((m) => m.round === minRound)
           .map((m) => m.id);
 
+        let advanced = false;
         for (const id of roundIds) {
-          get().simulateMatch(id, rng);
+          if (get().simulateMatch(id, rng)) advanced = true;
         }
+        if (!advanced) break;
       }
     },
 
@@ -1963,14 +2017,18 @@ export const useCareerStore = create<CareerStore>((set, get) => {
       const snapshot = await loadCareerSnapshot(slotId);
       if (!snapshot) return false;
       const slots = await listCareerSaveSlots();
-      const migrated = snapshot.version === 4 || parseHistoricalYear(slotId)
-        ? restoreHistorical(snapshot) : { ...migrateLoadedSnapshot(snapshot), historical:null };
-      if (!migrated) return false;
+      const isHistory = snapshot.version === 4 || parseHistoricalYear(slotId) !== null;
+      const restored = isHistory ? restoreHistorical(snapshot) : null;
+      if (isHistory && !restored) return false;
+      if (restored?.activeLiveMatch && !checkpointFitsPool(restored, restored.activeLiveMatch)) restored.activeLiveMatch = null;
+      const migrated = restored ?? { ...migrateLoadedSnapshot(snapshot), historicalMapPools:{}, historical:null };
 
       set({
         ...migrated,
         saveSlots: slots,
       });
+      // Closing a tab can save a newer match checkpoint before the full career finishes writing.
+      if (migrated.historical) get().hydrateActiveLiveMatch();
       return true;
     },
 
@@ -2052,7 +2110,7 @@ export const useCareerStore = create<CareerStore>((set, get) => {
 
     saveActiveLiveMatch: (live, scope) => {
       const state = get();
-      if (!allowCheckpoint(state, scope, live.matchId)) return;
+      if (!allowCheckpoint(state, scope, live.matchId) || !checkpointFitsPool(state, live)) return;
       set({ activeLiveMatch: live });
       if (typeof globalThis.localStorage !== 'undefined') {
         try {
@@ -2092,14 +2150,20 @@ export const useCareerStore = create<CareerStore>((set, get) => {
 
     hydrateActiveLiveMatch: () => {
       const state = get();
-      if (state.activeLiveMatch) return state.activeLiveMatch;
+      const current = state.activeLiveMatch;
+      if (current && !state.historical) return current;
+      const lastCheckpointAt = current?.updatedAt ?? state.lastSavedAt;
       if (typeof globalThis.localStorage !== 'undefined') {
         try {
           const raw = globalThis.localStorage.getItem(activeMatchKey(state));
           if (raw) {
             const parsed = JSON.parse(raw) as SerializedLiveMatchState;
-            if (parsed && parsed.version === 1 && parsed.matchId
-              && (!state.historical || getActiveStageMatches(state).some((m) => m.id === parsed.matchId && m.status === 'PENDING'))) {
+            if (parsed && parsed.version === 1 && parsed.matchId && checkpointFitsPool(state, parsed)
+              && (!state.historical || (
+                Number.isFinite(Date.parse(parsed.updatedAt))
+                && (!lastCheckpointAt || Date.parse(parsed.updatedAt) > Date.parse(lastCheckpointAt))
+                && getActiveStageMatches(state).some((m) => m.id === parsed.matchId && m.status === 'PENDING')
+              ))) {
               set({ activeLiveMatch: parsed });
               return parsed;
             }
@@ -2108,7 +2172,7 @@ export const useCareerStore = create<CareerStore>((set, get) => {
           // ignore invalid payload
         }
       }
-      return null;
+      return current;
     },
 
     resetStore: () => {
