@@ -562,7 +562,7 @@ export function RegularSeasonPanel({
               className="flex items-center gap-2 rounded-lg bg-gradient-to-r from-[#FF4655] to-amber-500 px-4 py-2 text-xs font-black text-white shadow-lg transition hover:brightness-110"
             >
               <Trophy className="h-4 w-4" />
-              <span>常规赛已完赛 · 查看赛区 8 强季后赛</span>
+              <span>常规赛已完赛 · 查看赛区季后赛</span>
             </button>
           ) : null}
         </div>

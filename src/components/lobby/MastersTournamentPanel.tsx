@@ -1,3 +1,4 @@
+import { Circuit2024Cards } from './Circuit2024Cards';
 import { Crown, FastForward, Lock, Play, Radio, ShieldCheck, SkipForward, Trophy } from 'lucide-react';
 import { REGIONS_BY_ID } from '../../data';
 import { useCareerStore } from '../../store';
@@ -34,7 +35,9 @@ export function MastersTournamentPanel({
   const simulateCurrentStage = useCareerStore((s) => s.simulateCurrentStage);
 
   const isSantiago = masters.id === 'MASTERS_SANTIAGO';
-  const pointsHint = isSantiago
+  const madrid=masters.format2024==='MADRID';
+  const city=masters.format2024 ? madrid?'马德里':'上海' : isSantiago?'圣地亚哥':'伦敦';
+  const pointsHint = masters.format2024 ? '冠军 +3' : isSantiago
     ? '冠军 +6 · 亚军 +4 · 季军 +3 · 殿军 +2 · 5-6名 +1'
     : '冠军 +8 · 亚军 +6 · 季军 +5 · 殿军 +4 · 5-6名 +3';
 
@@ -72,7 +75,7 @@ export function MastersTournamentPanel({
     readOnly ? null : playoffsFinished ? 'completed' : swissFinished ? 'playoffs' : 'swiss',
   );
 
-  const seedSection = (
+  const seedSection = madrid?null:(
     <section className="rounded-xl border border-[#00E5CC]/25 bg-[#0E161F] p-4">
       <div className="mb-3 flex items-center gap-2 text-xs font-black text-[#00E5CC] uppercase">
         <ShieldCheck className="h-4 w-4" />
@@ -219,7 +222,10 @@ export function MastersTournamentPanel({
       </div>
     </section>
   );
-  const playoffSection = swissFinished ? (
+  const playoffSection = swissFinished ? madrid ? (
+    <Circuit2024Cards matches={masters.playoffMatches} onInspectTeam={onInspectTeam}
+      onWatchMatch={onWatchMatch} activeMatchId={activeMatchId} readOnly={readOnly}/>
+  ) : (
     <DoubleElim8View
       matches={masters.playoffMatches}
       teams={teams}
@@ -228,13 +234,13 @@ export function MastersTournamentPanel({
       onSimulate={(id) => !readOnly && simulateMatch(id)}
       onInspectTeam={onInspectTeam}
       onWatchMatch={readOnly ? undefined : onWatchMatch}
-      championLabel={isSantiago ? '圣地亚哥大师赛冠军' : '伦敦大师赛冠军'}
+      championLabel={city+'大师赛冠军'}
     />
   ) : (
     <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-white/15 bg-[#10161F] p-10 text-center">
       <Lock className="h-6 w-6 text-slate-500" />
       <p className="mt-2 text-xs font-bold text-slate-300">
-        8 强双败淘汰赛将在瑞士轮决出 4 支晋级战队后自动开启
+        {madrid?4:8} 强双败淘汰赛将在瑞士轮决出 4 支晋级战队后自动开启
       </p>
     </div>
   );
@@ -247,7 +253,7 @@ export function MastersTournamentPanel({
           <div className="flex flex-wrap items-center gap-2">
             <Trophy className="h-4 w-4 text-amber-400" />
             <h3 className="text-sm font-black text-white">
-              {masters.nameZh} (12 支赛区前三强)
+              {masters.nameZh} ({madrid?'8 支启点赛冠亚军':'12 支赛区前三强'})
             </h3>
             <span className="rounded bg-white/10 px-2 py-0.5 font-mono text-xs font-bold text-[#00E5CC] tabular-nums">
               瑞士轮 {swissCompleted}/{masters.swissMatches.length} · 淘汰赛 {playoffCompleted}/14
@@ -321,7 +327,7 @@ export function MastersTournamentPanel({
               <div className="mt-1 flex items-center gap-2.5">
                 <TeamBadge team={championTeam} size="md" />
                 <span className="text-xl font-black text-white">
-                  {championTeam.name} 捧起{isSantiago ? '圣地亚哥' : '伦敦'}大师赛冠军奖杯！
+                  {championTeam.name} 捧起{city}大师赛冠军奖杯！
                 </span>
               </div>
             </div>

@@ -42,8 +42,8 @@ describe('real historical edition access from the same normal game', () => {
     ]) {
       useCareerStore.getState().startNewCareer(team!);
       const s=useCareerStore.getState();
-      expect(s.phase).toBe('STAGE_1_REGULAR');
-      expect(s.getNextUserMatch()).toMatchObject({teamAId:sideA,teamBId:sideB,originalFixture:{sourceId:source}});
+      expect(s.phase).toBe(s.seasonYear===2024?'KICKOFF':'STAGE_1_REGULAR');
+      expect(s.stage1Regular.find(m=>m.originalFixture?.sourceId===source)).toMatchObject({teamAId:sideA,teamBId:sideB,originalFixture:{sourceId:source}});
       expect(Object.keys(s.teams).every(t=>t.startsWith(`hist-${s.seasonYear}:`))).toBe(true);
     }
     const club=(year:2024|2025|2026)=>historicalEdition(year).playableTeams.find(t=>t.id===`hist-${year}:edg`)!;
@@ -87,7 +87,7 @@ describe('real historical edition access from the same normal game', () => {
     const ids=(await listCareerSaveSlots()).map(x=>x.slotId);
     expect(ids).toEqual(expect.arrayContaining(['year-proof-legacy','hist-2024:year-proof','hist-2025:year-proof']));
     await expect(store().loadCareerFromSlot('hist-2024:year-proof')).resolves.toBe(true);
-    expect(store()).toMatchObject({phase:'STAGE_1_REGULAR',seasonYear:2024,userTeamId:'hist-2024:edg'});
+    expect(store()).toMatchObject({phase:'KICKOFF',seasonYear:2024,userTeamId:'hist-2024:edg'});
     await expect(store().loadCareerFromSlot('hist-2025:year-proof')).resolves.toBe(true);
     expect(store()).toMatchObject({phase:'STAGE_1_REGULAR',seasonYear:2025,userTeamId:'hist-2025:wolves'});
     await expect(store().loadCareerFromSlot('year-proof-legacy')).resolves.toBe(true);
@@ -95,20 +95,4 @@ describe('real historical edition access from the same normal game', () => {
     expect(await loadCareerSnapshot('year-proof-legacy')).toEqual(legacy);
   });
 
-  it('completes 2024 Stage 1 but does not fabricate playoffs; then starts verified Stage 2', async () => {
-    const store=()=>useCareerStore.getState();
-    store().startNewCareer('hist-2024:edg');
-    expect(store().proceedHistoricalStage2()).toBe(false);
-    let i=0;
-    const random=()=> { i=(Math.imul(i,1664525)+1013904223)>>>0;return i/2**32; };
-    store().simulateAllRegularSeason(random);
-    expect(store().stage1Regular).toHaveLength(120);
-    expect(store().stage1Regular.every((m)=>m.status==='COMPLETED')).toBe(true);
-    expect(store().stage1Playoffs).toBeNull();
-    expect(store().championsShanghai).toBeNull();
-    expect(store().proceedHistoricalStage2()).toBe(true);
-    expect(store()).toMatchObject({phase:'STAGE_2_REGULAR',seasonYear:2024});
-    expect(store().regularSchedule).toHaveLength(100);
-    expect(store().regularSchedule.every((m)=>m.status==='PENDING')).toBe(true);
-  });
 });

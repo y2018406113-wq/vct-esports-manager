@@ -1,3 +1,4 @@
+import { isCircuit2024 } from './store/format2024';
 import { useEffect, useState } from 'react';
 import { ChartNoAxesColumnIncreasing, Map, Radio, Trophy } from 'lucide-react';
 import { LiveMatchView } from './components/broadcast';
@@ -139,7 +140,7 @@ export function App() {
         />
       ) : phase === 'LOBBY' ? (
         <TeamSelectLobby onInspectTeam={(team) => setInspectedTeam(team)} />
-      ) : historical ? (
+      ) : historical && !isCircuit2024(historical) ? (
         <HistoricalSeasonHub
           key={activeSlotId}
           onInspectTeam={(team) => setInspectedTeam(team)}

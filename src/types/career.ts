@@ -133,7 +133,7 @@ export interface ScheduleMatch {
 export interface SwissTeamRecord {
   teamId: string;
   region: RegionId;
-  seed: 2 | 3;
+  seed: 1 | 2 | 3;
   wins: number;
   losses: number;
   status: 'ACTIVE' | 'QUALIFIED' | 'ELIMINATED';
@@ -143,6 +143,7 @@ export interface SwissTeamRecord {
 export interface MastersTournamentState {
   id: 'MASTERS_SANTIAGO' | 'MASTERS_LONDON';
   nameZh: string;
+  format2024?: 'MADRID' | 'SHANGHAI';
   topSeeds: Array<{ teamId: string; region: RegionId }>;
   swissRecords: Record<string, SwissTeamRecord>;
   swissMatches: ScheduleMatch[];
@@ -161,6 +162,7 @@ export interface ChampionsQualifierEntry {
 }
 
 export interface ChampionsTournamentState {
+  circuit2024?: true;
   qualifiers: ChampionsQualifierEntry[];
   gslGroups: Record<'A' | 'B' | 'C' | 'D', string[]>;
   gslMatches: ScheduleMatch[];

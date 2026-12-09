@@ -1,3 +1,4 @@
+import { advance2024FourTeamBracket, build2024FourTeamBracket, points2024, shuffled } from './format2024';
 import {
   MAPS_BY_ID,
   MAP_IDS,
@@ -1335,9 +1336,10 @@ export function createMastersTournamentState(params: {
   id: 'MASTERS_SANTIAGO' | 'MASTERS_LONDON';
   nameZh: string;
   qualifiersByRegion: Record<RegionId, [string, string, string]>;
+  format2024?: 'SHANGHAI';
 }): MastersTournamentState {
   const { id, nameZh, qualifiersByRegion } = params;
-  const prefix = id === 'MASTERS_SANTIAGO' ? 'ms' : 'ml';
+  const prefix = params.format2024 ? 'hist-2024:shanghai' : id === 'MASTERS_SANTIAGO' ? 'ms' : 'ml';
 
   const topSeeds = REGION_IDS.map((region) => ({
     teamId: qualifiersByRegion[region][0],
@@ -1374,6 +1376,7 @@ export function createMastersTournamentState(params: {
     ['EMEA', 'CN'],
   ];
 
+  const historicalPool = params.format2024 ? shuffled(Object.values(swissRecords)) : null;
   const swissMatches: ScheduleMatch[] = r1Pairs.map(([regA, regB], idx) => ({
     id: `${prefix}-swiss-r1-m${idx + 1}`,
     stage: 'MASTERS_SWISS',
@@ -1382,10 +1385,10 @@ export function createMastersTournamentState(params: {
     round: 1,
     bracketSide: 'SWISS',
     bestOf: 3,
-    teamAId: qualifiersByRegion[regA][1],
-    teamBId: qualifiersByRegion[regB][2],
-    teamASeedLabel: `${REGIONS_BY_ID[regA].shortName} #2`,
-    teamBSeedLabel: `${REGIONS_BY_ID[regB].shortName} #3`,
+    teamAId: historicalPool?.[idx*2]?.teamId ?? qualifiersByRegion[regA][1],
+    teamBId: historicalPool?.[idx*2+1]?.teamId ?? qualifiersByRegion[regB][2],
+    teamASeedLabel: historicalPool ? undefined : `${REGIONS_BY_ID[regA].shortName} #2`,
+    teamBSeedLabel: historicalPool ? undefined : `${REGIONS_BY_ID[regB].shortName} #3`,
     status: 'PENDING',
     teamAMapsWon: 0,
     teamBMapsWon: 0,
@@ -1397,6 +1400,7 @@ export function createMastersTournamentState(params: {
   return {
     id,
     nameZh,
+    ...(params.format2024 ? {format2024:params.format2024} : {}),
     topSeeds,
     swissRecords,
     swissMatches,
@@ -1505,7 +1509,12 @@ function pairTopSeedsWithSwissQualifiers(
 export function advanceMastersTournamentState(
   masters: MastersTournamentState,
 ): MastersTournamentState {
-  const prefix = masters.id === 'MASTERS_SANTIAGO' ? 'ms' : 'ml';
+  const prefix = masters.format2024 ? `hist-2024:${masters.format2024.toLowerCase()}` : masters.id === 'MASTERS_SANTIAGO' ? 'ms' : 'ml';
+  const poolPairs = (pool:SwissTeamRecord[])=>{
+    if(!masters.format2024) return pairFourTeamsSwiss(pool);
+    const sorted=shuffled(pool);
+    return Array.from({length:sorted.length/2},(_,i)=>[sorted[i*2]!,sorted[i*2+1]!] as [SwissTeamRecord,SwissTeamRecord]);
+  };
 
   const nextRecords: Record<string, SwissTeamRecord> = {};
   for (const [id, rec] of Object.entries(masters.swissRecords)) {
@@ -1553,8 +1562,8 @@ export function advanceMastersTournamentState(
       .filter((r) => r.wins === 0 && r.losses === 1)
       .sort((a, b) => a.teamId.localeCompare(b.teamId));
 
-    const pairs10 = pairFourTeamsSwiss(pool10);
-    const pairs01 = pairFourTeamsSwiss(pool01);
+    const pairs10 = poolPairs(pool10);
+    const pairs01 = poolPairs(pool01);
 
     pairs10.forEach(([a, b], idx) => {
       nextSwissMatches.push({
@@ -1608,7 +1617,7 @@ export function advanceMastersTournamentState(
       .filter((r) => r.wins === 1 && r.losses === 1)
       .sort((a, b) => a.teamId.localeCompare(b.teamId));
 
-    const pairs11 = pairFourTeamsSwiss(pool11);
+    const pairs11 = poolPairs(pool11);
     pairs11.forEach(([a, b], idx) => {
       nextSwissMatches.push({
         id: `${prefix}-swiss-r3-m${idx + 1}`,
@@ -1640,7 +1649,11 @@ export function advanceMastersTournamentState(
       return a.teamId.localeCompare(b.teamId);
     });
 
-  if (swissQualified.length === 4 && nextPlayoffs.length === 0) {
+  if (swissQualified.length === 4 && nextPlayoffs.length === 0 && masters.format2024==='MADRID') {
+    const [a,b,c,d]=shuffled(swissQualified).map(r=>r.teamId);
+    nextPlayoffs=build2024FourTeamBracket('MASTERS_PLAYOFFS',masters.id,'madrid-playoffs',a!,b!).map(m=>
+      m.bracketSlot==='UB_SF2'?{...m,teamAId:c!,teamBId:d!}:m);
+  } else if (swissQualified.length === 4 && nextPlayoffs.length === 0) {
     const pairings = pairTopSeedsWithSwissQualifiers(masters.topSeeds, swissQualified);
     const qfSlots = ['UB_QF1', 'UB_QF2', 'UB_QF3', 'UB_QF4'] as const;
     nextPlayoffs = build8TeamDoubleElimBracket({
@@ -1656,7 +1669,7 @@ export function advanceMastersTournamentState(
       })),
     });
   } else if (nextPlayoffs.length > 0) {
-    nextPlayoffs = propagateBracketWinners(nextPlayoffs);
+    nextPlayoffs = masters.format2024==='MADRID' ? advance2024FourTeamBracket(nextPlayoffs) : propagateBracketWinners(nextPlayoffs);
   }
 
   const gf = nextPlayoffs.find((m) => m.bracketSlot === 'GF');
@@ -2118,6 +2131,24 @@ export function createChampionsShanghaiState(
   return createChampionsGroupState(allQualifiers, groupAssignments);
 }
 
+/** 2024 circuit: per-region 3 playoff places plus best remaining points team. */
+export function createDynamicSeoul2024(input:PointsComputationInput): ChampionsTournamentState {
+  const groups = {} as Record<GslGroupId,ChampionsQualifierEntry[]>;
+  const all = REGION_IDS.flatMap(region=>{
+    const bracket=input.stage2Playoffs?.[region]??[];
+    if(!bracket.length || bracket.some(m=>m.status!=='COMPLETED')) throw new Error('Stage 2 playoffs unfinished');
+    const p=extractBracketTopPlacements(bracket);
+    const board=points2024(input,region);
+    const selected=[p.first,p.second,p.third,board.find(r=>r.qualificationStatus==='POINTS_QUALIFIED')?.teamId];
+    if(selected.some(x=>!x) || new Set(selected).size!==4) throw new Error('Invalid Seoul qualifiers');
+    return selected.map((teamId,i)=>({teamId:teamId!,region,seed:(i+1) as ChampionsQualifierEntry['seed'],
+      method:(i<3?'STAGE_2_DIRECT':'CHAMPIONSHIP_POINTS') as ChampionsQualifierEntry['method'],totalPoints:board.find(r=>r.teamId===teamId)?.totalPoints??0}));
+  });
+  const regions=shuffled(REGION_IDS), order=shuffled(GSL_GROUPS), offsets=[0,...shuffled([1,2,3])];
+  for(const [i,g] of order.entries()) groups[g]=offsets.map((o,s)=>all.find(q=>q.region===regions[(i+o)%4]&&q.seed===s+1)!);
+  return {...createChampionsGroupState(all,groups,'hist-2024:'),circuit2024:true};
+}
+
 /**
  * Historical invitation replay: actual Seoul 2024 seeds and first pairings,
  * with game-generated outcomes. Sources: Riot's Champions Seoul overview
@@ -2287,7 +2318,14 @@ export function advanceChampionsTournamentState(
   const allGslDone = GSL_GROUPS.every((g) => Boolean(groupAdvancers[g]));
   let nextPlayoffs = champions.playoffMatches;
 
-  if (allGslDone && nextPlayoffs.length === 0) {
+  if (allGslDone && nextPlayoffs.length === 0 && champions.circuit2024) {
+    const firstGroups=shuffled(GSL_GROUPS);
+    const seconds=[...shuffled(firstGroups.slice(2)),...shuffled(firstGroups.slice(0,2))];
+    const qfSlots=['UB_QF1','UB_QF2','UB_QF3','UB_QF4'] as const;
+    nextPlayoffs=build8TeamDoubleElimBracket({idPrefix:'hist-2024:ch-po',stage:'CHAMPIONS_PLAYOFFS',tournamentId:'CHAMPIONS_SHANGHAI',
+      qfPairings:firstGroups.map((g,i)=>({slot:qfSlots[i]!,teamAId:groupAdvancers[g]!.first,teamASeedLabel:`Group ${g} #1`,
+        teamBId:groupAdvancers[seconds[i]!]!.second,teamBSeedLabel:`Group ${seconds[i]} #2`}))});
+  } else if (allGslDone && nextPlayoffs.length === 0) {
     nextPlayoffs = build8TeamDoubleElimBracket({
       idPrefix: champions.gslMatches[0]?.id.startsWith('hist-2024:') ? 'hist-2024:ch-po' : 'ch-po',
       stage: 'CHAMPIONS_PLAYOFFS',

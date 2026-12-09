@@ -44,6 +44,8 @@ export interface BracketMatchCardProps {
   onSimulate: (matchId: string) => void;
   onInspectTeam: (team: Team) => void;
   onWatchMatch?: (match: ScheduleMatch) => void;
+  labelOverride?: string;
+  locked?: boolean;
   championLabel?: string;
 }
 
@@ -55,14 +57,14 @@ export function BracketMatchCard({
   onSimulate,
   onInspectTeam,
   onWatchMatch,
-  championLabel,
+  championLabel, labelOverride, locked = false,
 }: BracketMatchCardProps) {
   const teamA = match.teamAId ? teams[match.teamAId] : undefined;
   const teamB = match.teamBId ? teams[match.teamBId] : undefined;
   const canSimulate =
-    match.status === 'PENDING' && teamA !== undefined && teamB !== undefined;
+    !locked && match.status === 'PENDING' && teamA !== undefined && teamB !== undefined;
   const isActiveLive = activeMatchId === match.id;
-  const meta = match.bracketSlot ? SLOT_LABELS[match.bracketSlot] : undefined;
+  const meta = match.bracketSlot && !labelOverride ? SLOT_LABELS[match.bracketSlot] : undefined;
   const isLowerElimination = match.bracketSide === 'LOWER';
   const isGrandFinal = match.bracketSlot === 'GF';
 
@@ -161,7 +163,7 @@ export function BracketMatchCard({
                   : 'text-[#00E5CC]'
             }
           >
-            {meta?.title ?? match.bracketSlot ?? `R${match.round}`}
+            {labelOverride ?? meta?.title ?? match.bracketSlot ?? `R${match.round}`}
           </span>
           <span
             className={`rounded px-1 py-0.5 text-[9px] ${

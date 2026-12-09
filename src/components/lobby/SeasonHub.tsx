@@ -1,3 +1,5 @@
+import { isCircuit2024 } from '../../store/format2024';
+import { Circuit2024Regional } from './Circuit2024Cards';
 import { useLayoutEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -65,19 +67,19 @@ function getPhaseLabelZh(phase: CareerPhase, seasonYear: number): string {
     case 'KICKOFF':
       return '阶段一 · 赛区启点赛';
     case 'MASTERS_SANTIAGO':
-      return '阶段二 · 圣地亚哥大师赛';
+      return seasonYear===2024?'阶段二 · 马德里大师赛':'阶段二 · 圣地亚哥大师赛';
     case 'STAGE_1_REGULAR':
       return '阶段三 · Stage 1 常规赛';
     case 'STAGE_1_PLAYOFFS':
       return '阶段三 · Stage 1 赛区季后赛';
     case 'MASTERS_LONDON':
-      return '阶段四 · 伦敦大师赛';
+      return seasonYear===2024?'阶段四 · 上海大师赛':'阶段四 · 伦敦大师赛';
     case 'STAGE_2_REGULAR':
       return '阶段五 · Stage 2 常规赛';
     case 'STAGE_2_PLAYOFFS':
       return '阶段五 · Stage 2 赛区季后赛';
     case 'CHAMPIONS_SHANGHAI':
-      return '阶段六 · 上海全球冠军赛';
+      return seasonYear===2024?'阶段六 · 首尔全球冠军赛':'阶段六 · 上海全球冠军赛';
     case 'COMPLETED':
       return `${seasonYear} 赛季圆满收官`;
     default:
@@ -90,6 +92,7 @@ export function SeasonHub({
   onWatchMatch,
   activeMatchId,
 }: SeasonHubProps) {
+  const circuit2024=useCareerStore(s=>isCircuit2024(s.historical));
   const seasonYear = useCareerStore((s) => s.seasonYear);
   const userTeamId = useCareerStore((s) => s.userTeamId);
   const teams = useCareerStore((s) => s.teams);
@@ -343,6 +346,7 @@ export function SeasonHub({
             }
           }}
           userStatusByStage={userStatusByStage}
+          circuit2024={circuit2024}
         />
 
         {/* Sub Navigation */}
@@ -399,14 +403,17 @@ export function SeasonHub({
         {/* Active View */}
         {activeTab === 'STAGE' && (
           <>
-            {viewedStage === 'KICKOFF' && (
+            {viewedStage === 'KICKOFF' && (circuit2024 ?
+              <Circuit2024Regional brackets={kickoffBrackets} kind="KICKOFF" onInspectTeam={onInspectTeam}
+                onWatchMatch={onWatchMatch} activeMatchId={resolvedActiveMatchId} readOnly={phase!=='KICKOFF'}/> :
+              (
               <KickoffBracketPanel
                 onInspectTeam={onInspectTeam}
                 onWatchMatch={onWatchMatch}
                 activeMatchId={resolvedActiveMatchId}
                 readOnly={phase !== 'KICKOFF'}
               />
-            )}
+            ))}
 
             {viewedStage === 'MASTERS_SANTIAGO' && mastersSantiago && (
               <MastersTournamentPanel
@@ -430,7 +437,7 @@ export function SeasonHub({
                         : 'border border-white/10 bg-[#10161F] text-slate-300'
                     }`}
                   >
-                    Stage 1 常规赛 (120场)
+                    {circuit2024?'Stage 1 常规赛（跨组 · 120 场）':'Stage 1 常规赛 (120场)'}
                   </button>
                   <button
                     type="button"
@@ -442,7 +449,7 @@ export function SeasonHub({
                     }`}
                   >
                     <Trophy className="h-3.5 w-3.5" />
-                    <span>Stage 1 赛区 8 强季后赛</span>
+                    <span>Stage 1 赛区 {circuit2024?6:8} 强季后赛</span>
                   </button>
                 </div>
 
@@ -456,6 +463,9 @@ export function SeasonHub({
                     onWatchMatch={onWatchMatch}
                     activeMatchId={resolvedActiveMatchId}
                   />
+                ) : circuit2024 ? (
+                  <Circuit2024Regional brackets={stage1Playoffs} kind="S1" onInspectTeam={onInspectTeam}
+                    onWatchMatch={onWatchMatch} activeMatchId={resolvedActiveMatchId} readOnly={phase!=='STAGE_1_PLAYOFFS'}/>
                 ) : (
                   <PlayoffsBracketPanel
                     stageType="STAGE_1_PLAYOFFS"
@@ -492,7 +502,7 @@ export function SeasonHub({
                         : 'border border-white/10 bg-[#10161F] text-slate-300'
                     }`}
                   >
-                    Stage 2 常规赛 (重抽分组 · 120场)
+                    {circuit2024?'Stage 2 常规赛（组内 · 100 场）':'Stage 2 常规赛 (重抽分组 · 120场)'}
                   </button>
                   <button
                     type="button"
@@ -504,7 +514,7 @@ export function SeasonHub({
                     }`}
                   >
                     <Trophy className="h-3.5 w-3.5" />
-                    <span>Stage 2 赛区 8 强季后赛</span>
+                    <span>Stage 2 赛区 {circuit2024?6:8} 强季后赛</span>
                   </button>
                 </div>
 
@@ -518,6 +528,9 @@ export function SeasonHub({
                     onWatchMatch={onWatchMatch}
                     activeMatchId={resolvedActiveMatchId}
                   />
+                ) : circuit2024 ? (
+                  <Circuit2024Regional brackets={stage2Playoffs} kind="S2" onInspectTeam={onInspectTeam}
+                    onWatchMatch={onWatchMatch} activeMatchId={resolvedActiveMatchId} readOnly={phase!=='STAGE_2_PLAYOFFS'}/>
                 ) : (
                   <PlayoffsBracketPanel
                     stageType="STAGE_2_PLAYOFFS"
@@ -535,6 +548,7 @@ export function SeasonHub({
             {viewedStage === 'CHAMPIONS_SHANGHAI' && championsShanghai && (
               <ChampionsTournamentPanel
                 champions={championsShanghai}
+                historicalSeoul={circuit2024}
                 onInspectTeam={onInspectTeam}
                 onWatchMatch={onWatchMatch}
                 onStartNextSeason={() => setViewedStage('KICKOFF')}
@@ -586,10 +600,10 @@ export function SeasonHub({
                         </div>
                         <div className="space-y-0.5 border-t border-white/10 pt-2 text-[11px] text-slate-400">
                           {santiagoTeam && (
-                            <div>圣地亚哥大师赛：{santiagoTeam.shortName}</div>
+                            <div>{circuit2024?'马德里':'圣地亚哥'}大师赛：{santiagoTeam.shortName}</div>
                           )}
                           {londonTeam && (
-                            <div>伦敦大师赛：{londonTeam.shortName}</div>
+                            <div>{circuit2024?'上海':'伦敦'}大师赛：{londonTeam.shortName}</div>
                           )}
                           <div className="text-[#00E5CC]">
                             我队成绩：{rec.userPlacement}

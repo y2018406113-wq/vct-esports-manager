@@ -1,3 +1,4 @@
+import { isCircuit2024 } from '../../store/format2024';
 import { useState } from 'react';
 import { Award, CheckCircle2, Sparkles } from 'lucide-react';
 import { REGIONS, REGIONS_BY_ID } from '../../data';
@@ -43,6 +44,7 @@ function QualificationPill({ row }: { row: ChampionshipPointsRow }) {
 export function ChampionshipPointsPanel({
   onInspectTeam,
 }: ChampionshipPointsPanelProps) {
+  const circuit2024=useCareerStore(s=>isCircuit2024(s.historical));
   const seasonYear = useCareerStore((s) => s.seasonYear);
   const teams = useCareerStore((s) => s.teams);
   const userTeamId = useCareerStore((s) => s.userTeamId);
@@ -67,8 +69,7 @@ export function ChampionshipPointsPanel({
             </h3>
           </div>
           <p className="mt-1 text-xs text-slate-400">
-            各赛区 4 张上海全球冠军赛门票 = Stage 2 季后赛冠亚军直通 (2 席) +
-            其余战队总积分前 2 名 (2 席)；同分依序比较大场净胜/净胜图/净胜小分
+            {circuit2024?'每赛区四席：Stage 2 季后赛前三直通首尔；第四席给未直通队伍中积分第一。':'各赛区 4 张上海全球冠军赛门票 = Stage 2 季后赛冠亚军直通 (2 席) + 其余战队总积分前 2 名 (2 席)；同分依序比较大场净胜/净胜图/净胜小分'}
           </p>
         </div>
 
@@ -111,16 +112,16 @@ export function ChampionshipPointsPanel({
               <th className="px-3 py-3">#</th>
               <th className="px-3 py-3">战队</th>
               <th className="px-2 py-3 text-center">启点赛</th>
-              <th className="px-2 py-3 text-center">圣地亚哥</th>
+              <th className="px-2 py-3 text-center">{circuit2024?'马德里':'圣地亚哥'}</th>
               <th className="px-2 py-3 text-center">S1常规</th>
               <th className="px-2 py-3 text-center">S1季后</th>
-              <th className="px-2 py-3 text-center">伦敦</th>
+              <th className="px-2 py-3 text-center">{circuit2024?'上海大师赛':'伦敦'}</th>
               <th className="px-2 py-3 text-center">S2常规</th>
               <th className="px-2 py-3 text-center">S2季后</th>
               <th className="px-3 py-3 text-center text-amber-300">总积分</th>
               <th className="px-2 py-3 text-center">胜负</th>
               <th className="px-2 py-3 text-center">图差/小分差</th>
-              <th className="px-3 py-3 text-right">上海冠军赛资格</th>
+              <th className="px-3 py-3 text-right">{circuit2024?'首尔':'上海'}冠军赛资格</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-white/5">
@@ -219,7 +220,7 @@ export function ChampionshipPointsPanel({
           当前显示：<strong className="text-white">{REGIONS_BY_ID[selectedRegion].nameZh}</strong> · 青色分割线以上为实时 Top 4 门票线参考区
         </span>
         <span className="font-mono">
-          启点(4/3/2/1) · 圣地亚哥(6/4/3/2/1) · S1(胜场+1, 季后6/4/3/2) · 伦敦(8/6/5/4/3) · S2(胜场+1, 季后8/6/5/4)
+          {circuit2024?'启点赛、两届大师赛和 S1 季后冠军各 +3；两段联赛胜场 +1；季后赛胜场或轮空 +1。':'启点(4/3/2/1) · 圣地亚哥(6/4/3/2/1) · S1(胜场+1, 季后6/4/3/2) · 伦敦(8/6/5/4/3) · S2(胜场+1, 季后8/6/5/4)'}
         </span>
       </div>
     </div>
