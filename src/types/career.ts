@@ -22,6 +22,7 @@ export interface HistoricalCareerMeta {
   year: HistoricalYear;
   editionVersion: string;
   region: RegionId;
+  dynasty?: { openingYear: HistoricalYear; offseason: boolean };
 }
 
 export type CareerPhase =

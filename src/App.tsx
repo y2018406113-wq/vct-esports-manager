@@ -7,6 +7,7 @@ import { SeasonHub, TeamRosterModal, TeamSelectLobby } from './components/lobby'
 import { FirstVisitFanNotice, FooterFanDisclaimer } from './components/lobby/FanWorkDisclaimer';
 import { useCareerStore } from './store';
 import { HistoricalSeasonHub } from './components/lobby/HistoricalSeasonHub';
+import { DynastyOffseason, DynastySeasonEnd } from './components/lobby/DynastyOffseason';
 import type { HeatmapKillPoint, MapScoreRecord, ScheduleMatch, Team } from './types';
 
 type AppWorkspaceView = 'CAREER' | 'LIVE_MATCH' | 'MAP_LAB';
@@ -140,19 +141,27 @@ export function App() {
         />
       ) : phase === 'LOBBY' ? (
         <TeamSelectLobby onInspectTeam={(team) => setInspectedTeam(team)} />
+      ) : historical?.dynasty?.offseason && userTeamId ? (
+        <DynastyOffseason onInspect={() => setInspectedTeam(useCareerStore.getState().teams[userTeamId] ?? null)} />
       ) : historical && !isCircuit2024(historical) ? (
+        <>
+        <DynastySeasonEnd key={historical.year} />
         <HistoricalSeasonHub
           key={activeSlotId}
           onInspectTeam={(team) => setInspectedTeam(team)}
           onWatchMatch={handleWatchMatch}
           activeMatchId={activeLiveMatch?.matchId ?? watchedMatch?.id ?? null}
         />
+        </>
       ) : (
+        <>
+        <DynastySeasonEnd />
         <SeasonHub
           onInspectTeam={(team) => setInspectedTeam(team)}
           onWatchMatch={handleWatchMatch}
           activeMatchId={activeLiveMatch?.matchId ?? watchedMatch?.id ?? null}
         />
+        </>
       )}
 
       {workspaceView === 'CAREER' && (

@@ -162,7 +162,7 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                   className="circuit-cta flex flex-1 items-center justify-center gap-2 px-3 py-2.5 text-sm"
                 >
                   <Play className="h-4 w-4 fill-current" />
-                  <span>{historical ? `开启 ${historical.year} 年度赛季` : '开启 2026 执教生涯'}</span>
+                  <span>{historical ? `从 ${historical.year} 开启执教生涯` : '开启 2026 执教生涯'}</span>
                 </button>
               </div>
             </div> : <div className="launch-card text-sm text-slate-300">当年资料尚未达到开档要求。下方可查看分赛区状态。</div>}
@@ -252,7 +252,7 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                         {slot.teamShortName}
                       </span>
                       <span className="text-xs font-semibold text-[#7CEEE0]">
-                        {slot.seasonYear} · {slot.historical ? "年度 " : ""}{slot.summaryLabel}
+                        {slot.seasonYear} · {slot.historical?.dynasty ? `王朝 · ${slot.historical.dynasty.openingYear} 开档 · ` : ''}{slot.summaryLabel}
                       </span>
                     </div>
                     <div className="truncate text-[11px] text-slate-500">

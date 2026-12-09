@@ -81,7 +81,7 @@ function toSlotMeta(snapshot: CareerSaveSnapshot): SaveSlotMeta {
     phase: snapshot.phase,
     updatedAt: snapshot.updatedAt,
     championTeamId: snapshot.championTeamId,
-    summaryLabel,
+    summaryLabel: snapshot.historical?.dynasty?.offseason ? '休赛期 · 转会窗口' : summaryLabel,
     ...(snapshot.historical ? { historical: snapshot.historical } : {}),
   };
 }

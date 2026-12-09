@@ -1,6 +1,7 @@
 import { advance2024FourTeamBracket, advanceKickoff2024, isCircuit2024, kickoff2024, make2024Playoffs, makeMadrid, points2024, standings2024 } from './format2024';
 import { create } from 'zustand';
 import { historicalStartData, parseHistoricalYear } from '../data/eras/historicalSeasons';
+import { carryDynastyRosters, clubKey, dynastyOpeningYear, moveDynastyPlayer, nextDynastySeason, transferFee } from './dynasty';
 import {
   FREE_AGENTS_2026,
   REGION_IDS,
@@ -125,6 +126,9 @@ export interface CareerState {
 export interface CareerActions {
   startNewCareer: (teamId: string, slotId?: string) => void;
   startNextSeason: () => void;
+  openDynastyOffseason: () => boolean;
+  completeDynastyOffseason: () => boolean;
+  tradeDynastyStarter: (outgoingId: string, partnerId: string, targetId: string) => boolean;
   proceedHistoricalStage2: () => boolean;
   proceedHistoricalChampions: () => boolean;
   returnToLobby: () => void;
@@ -340,6 +344,7 @@ export function findMatchById(state: CareerState, matchId: string): ScheduleMatc
 }
 
 function getActiveStageMatches(state: CareerState): ScheduleMatch[] {
+  if (state.historical?.dynasty?.offseason) return [];
   switch (state.phase) {
     case 'KICKOFF':
       return state.kickoffBrackets
@@ -1281,7 +1286,8 @@ function allowCheckpoint(state: CareerState, slotId: string | undefined, matchId
 function restoreHistorical(snapshot: CareerSaveSnapshot): CareerState | null {
   const history = snapshot.historical;
   if (!history || snapshot.version !== 4 || snapshot.seasonYear !== history.year
-    || parseHistoricalYear(snapshot.slotId) !== history.year || !REGION_IDS.includes(history.region)
+    || parseHistoricalYear(snapshot.slotId) !== dynastyOpeningYear(history) || !REGION_IDS.includes(history.region)
+    || dynastyOpeningYear(history) > history.year || (history.dynasty?.offseason && snapshot.phase !== 'STAGE_1_REGULAR')
     || !history.editionVersion || !snapshot.userTeamId || snapshot.teams[snapshot.userTeamId]?.region !== history.region
     || !Object.keys(snapshot.teams).every((teamId) => parseHistoricalYear(teamId) === history.year)
     ) return null;
@@ -1341,8 +1347,8 @@ function restoreHistorical(snapshot: CareerSaveSnapshot): CareerState | null {
     clubFinance:snapshot.clubFinance ?? buildInitialClubFinance(0), scrimQuota:snapshot.scrimQuota ?? buildInitialScrimQuota(),
     freeAgents:[], customPlaybooks:snapshot.customPlaybooks ?? [], matchHeatmaps:snapshot.matchHeatmaps ?? {},
     championsShanghai:ch, playoffsBracket:ch?.playoffMatches ?? [], championTeamId:ch?.championTeamId ?? null,
-    championshipHistory: inChampions ? snapshot.championshipHistory ?? [] : [],
-    activeLiveMatch:liveMatches.some((m)=>m.id===snapshot.activeLiveMatch?.matchId && m.status==='PENDING') ? snapshot.activeLiveMatch ?? null : null,
+    championshipHistory: snapshot.championshipHistory ?? [],
+    activeLiveMatch:!history.dynasty?.offseason && liveMatches.some((m)=>m.id===snapshot.activeLiveMatch?.matchId && m.status==='PENDING') ? snapshot.activeLiveMatch ?? null : null,
     clubhouse:normalizeClubhouseState(snapshot.clubhouse), lastSavedAt:snapshot.updatedAt,
   };
 }
@@ -1481,6 +1487,68 @@ export const useCareerStore = create<CareerStore>((set, get) => {
       return true;
     },
 
+    openDynastyOffseason: () => {
+      const state = get();
+      const history = state.historical;
+      if (!history || !state.userTeamId || history.dynasty?.offseason) return false;
+      const reachedEnd = history.year === 2024 ? state.phase === 'COMPLETED'
+        : state.phase === 'STAGE_2_REGULAR' && state.stage2Regular.length > 0
+          && state.stage2Regular.every((match) => match.status === 'COMPLETED');
+      if (!reachedEnd) return false;
+      const source = nextDynastySeason(state.userTeamId);
+      if (!source) return false;
+      const userTeamId = `hist-${source.meta.year}:${clubKey(state.userTeamId)}`;
+      const teams = carryDynastyRosters(state.teams, cloneTeamsMap(source.teams), userTeamId);
+      const team = teams[userTeamId];
+      if (!team || Object.values(teams).some((entry) => entry.roster.length !== 5)) return false;
+      set({
+        historical: {...source.meta, dynasty:{openingYear:dynastyOpeningYear(history), offseason:true}},
+        seasonYear:source.meta.year, userTeamId, teams, phase:'STAGE_1_REGULAR',
+        currentWeek:deriveCurrentWeek(source.stage1), stage1Regular:source.stage1,
+        stage2Regular:source.stage2, stage2TeamsGroupOverrides:source.stage2Groups,
+        regularSchedule:source.stage1, playoffsBracket:[], kickoffBrackets:null, mastersSantiago:null,
+        stage1Playoffs:null, mastersLondon:null, stage2Playoffs:null, championsShanghai:null, championTeamId:null,
+        activeLiveMatch:null, matchHeatmaps:{}, lastSavedAt:null,
+        scrimQuota:{...state.scrimQuota, remainingThisWeek:state.scrimQuota.maxPerWeek},
+        clubhouse:createClubhouseForRoster(userTeamId,buildMoraleRoster(team)),
+      });
+      triggerAutoSave();
+      return true;
+    },
+
+    tradeDynastyStarter: (outgoingId, partnerId, targetId) => {
+      const state = get();
+      if (!state.historical?.dynasty?.offseason || !state.userTeamId || partnerId === state.userTeamId) return false;
+      const user = state.teams[state.userTeamId], partner = state.teams[partnerId];
+      if (!user || !partner || user.region !== partner.region) return false;
+      const outgoing = user.roster.find((entry) => entry.id === outgoingId);
+      const target = partner.roster.find((entry) => entry.id === targetId);
+      if (!outgoing || !target) return false;
+      const fee = transferFee(target,outgoing);
+      if (fee > state.clubFinance.balance) return false;
+      const incomingTeam = {...user, roster:user.roster.map((entry) => entry.id === outgoingId ? moveDynastyPlayer(target,user.id) : entry)};
+      const partnerTeam = {...partner, roster:partner.roster.map((entry) => entry.id === targetId ? moveDynastyPlayer(outgoing,partner.id) : entry)};
+      const now = new Date().toISOString();
+      set({
+        teams:{...state.teams,[user.id]:incomingTeam,[partner.id]:partnerTeam},
+        clubhouse:createClubhouseForRoster(user.id,buildMoraleRoster(incomingTeam)),
+        clubFinance:{...state.clubFinance,balance:state.clubFinance.balance-fee,ledger:[...state.clubFinance.ledger,{
+          id:`dynasty-${state.seasonYear}-${state.clubFinance.ledger.length}`,date:now,category:'TRANSFER',
+          amount:-fee,note:`${partner.shortName}：${outgoing.handle} 换 ${target.handle}`,
+        }]},
+      });
+      triggerAutoSave();
+      return true;
+    },
+
+    completeDynastyOffseason: () => {
+      const history = get().historical;
+      if (!history?.dynasty?.offseason) return false;
+      set({historical:{...history,dynasty:{...history.dynasty,offseason:false}}});
+      triggerAutoSave();
+      return true;
+    },
+
     startNextSeason: () => {
       const state = get();
       if (state.historical || !state.userTeamId) return;
@@ -1546,6 +1614,7 @@ export const useCareerStore = create<CareerStore>((set, get) => {
 
     simulateMatch: (matchId, rng = Math.random) => {
       const state = get();
+      if(state.historical?.dynasty?.offseason) return null;
       if(isCircuit2024(state.historical)&&!getActiveStageMatches(state).some(m=>m.id===matchId)) return null;
       const target = findMatchById(state, matchId);
       if (!target || target.status === 'COMPLETED') return null;
@@ -1582,6 +1651,7 @@ export const useCareerStore = create<CareerStore>((set, get) => {
 
     recordManualMatchResult: (matchId, mapResults, heatmapPoints) => {
       const state = get();
+      if(state.historical?.dynasty?.offseason) return null;
       if(isCircuit2024(state.historical)&&!getActiveStageMatches(state).some(m=>m.id===matchId)) return null;
       const target = findMatchById(state, matchId);
       if (!target || target.status === 'COMPLETED') return null;
