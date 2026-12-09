@@ -1,4 +1,4 @@
-import { historicalStartData, parseHistoricalYear } from '../data/eras/historicalSeasons';
+import { historicalEdition, historicalStartData, parseHistoricalYear } from '../data/eras/historicalSeasons';
 import type { HistoricalYear, Player, Team } from '../types';
 
 export const clubKey = (id: string) => id.replace(/^hist-\d+:/, '');
@@ -7,6 +7,21 @@ const playerKey = (player: Player) => player.id.split(':p:').at(-1) ?? player.id
 export function nextDynastySeason(teamId: string) {
   const year = parseHistoricalYear(teamId);
   return year ? historicalStartData(`hist-${year + 1}:${clubKey(teamId)}`) : null;
+}
+
+/** Next year's dataset itself, regardless of whether the user's club survived into it. */
+export function nextDynastyYearSource(teamId: string) {
+  const year = parseHistoricalYear(teamId);
+  if (!year || year >= 2027) return null;
+  const probe = historicalEdition((year + 1) as HistoricalYear).playableTeams[0];
+  return probe ? historicalStartData(probe.id) : null;
+}
+
+/** Clubs a departed-club coach can take over for next year (empty when the club continues or no next year exists). */
+export function dynastyTakeoverClubs(teamId: string): Team[] {
+  if (nextDynastySeason(teamId)) return [];
+  const source = nextDynastyYearSource(teamId);
+  return source ? [...source.teams] : [];
 }
 
 export function moveDynastyPlayer(player: Player, teamId: string): Player {

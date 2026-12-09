@@ -84,6 +84,8 @@ export const MAPS_BY_ID: Record<MapId, TacticalMapData> = {
   icebox: scoreOnly('icebox','Icebox','森寒冬港'),
   breeze: scoreOnly('breeze','Breeze','微风岛屿'),
   split: scoreOnly('split','Split','霓虹町'),
+  fracture: scoreOnly('fracture','Fracture','裂变峡谷'),
+  pearl: scoreOnly('pearl','Pearl','深海明珠'),
 };
 
 export function hasTacticalLayout(mapId: MapId): boolean {
@@ -101,6 +103,8 @@ export const MAP_SIDE_BIAS: Record<MapId, MapSideBiasSpec> = {
   icebox: {mapId:'icebox',attackWinBias:0.5,defenseWinBias:0.5,label:'仅比分模拟 · 中性参数'},
   breeze: {mapId:'breeze',attackWinBias:0.5,defenseWinBias:0.5,label:'仅比分模拟 · 中性参数'},
   split: {mapId:'split',attackWinBias:0.5,defenseWinBias:0.5,label:'仅比分模拟 · 中性参数'},
+  fracture: {mapId:'fracture',attackWinBias:0.5,defenseWinBias:0.5,label:'仅比分模拟 · 中性参数'},
+  pearl: {mapId:'pearl',attackWinBias:0.5,defenseWinBias:0.5,label:'仅比分模拟 · 中性参数'},
   abyss: {
     mapId: 'abyss',
     attackWinBias: 0.515,

@@ -86,6 +86,19 @@ const verifiedPools: readonly VerifiedPool[] = [
     section: 'Patch and Map Pool',
   },
   {
+    id: '2025-cn-stage-1-v1', scope: { year: 2025, region: 'cn', event: 'stage-1' },
+    maps: ['ascent', 'fracture', 'haven', 'icebox', 'lotus', 'pearl', 'split'],
+    source: 'https://vct-reference.com/events/vct-2025-china-stage-1-2359',
+    corroboratingSource: 'https://www.vlr.gg/473244/xi-lai-gaming-vs-bilibili-gaming-champions-tour-2025-china-stage-1-gf/?pmt=1',
+    section: 'Full event map table (regular season and playoffs, Mar 13 - May 4): all 105 maps fall on exactly these seven - Fracture 20, Lotus 19, Pearl 16, Icebox 15, Haven 14, Split 13, Ascent 8; vlr.gg grand-final veto also lists Ascent as the fifth map',
+  },
+  {
+    id: '2025-cn-stage-2-v1', scope: { year: 2025, region: 'cn', event: 'stage-2' },
+    maps: ['corrode', 'lotus', 'icebox', 'haven', 'bind', 'ascent', 'sunset'],
+    source: 'https://vct-reference.com/events/vct-2025-china-stage-2-2499',
+    section: 'Full event map table (regular season and playoffs, Jul 3 - Aug 24): all 110 maps fall on exactly these seven - Lotus 23, Haven 20, Sunset 17, Ascent 15, Corrode 13, Icebox 11, Bind 11',
+  },
+  {
     id: '2026-masters-santiago-v1', scope: global(2026, 'masters-1'),
     maps: ['abyss', 'breeze', 'bind', 'corrode', 'haven', 'pearl', 'split'],
     source: pdf('3ea5d7549c28b15fac416c99c39f081f8c8404cf'), section: '6. Map Pool',

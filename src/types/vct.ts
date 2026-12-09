@@ -123,7 +123,7 @@ export type ActiveMapId =
   | 'sunset';
 
 export type LayoutMapId = ActiveMapId | 'ascent';
-export type MapId = LayoutMapId | 'icebox' | 'breeze' | 'split';
+export type MapId = LayoutMapId | 'icebox' | 'breeze' | 'split' | 'fracture' | 'pearl';
 export type SiteId = 'A' | 'B' | 'C';
 
 export interface Point2D {

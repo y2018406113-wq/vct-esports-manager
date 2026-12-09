@@ -56,4 +56,36 @@ describe('continuous era career', () => {
     expect(await get().loadCareerFromSlot(slot)).toBe(true);
     expect(get().historical?.dynasty).toEqual({openingYear:2024,offseason:true});
   });
+
+  it('hands a departed club over to a chosen next-year club instead of dead-ending the save', async () => {
+    // BLEED exists in the 2024 dataset but left the league for 2025.
+    get().startNewCareer('hist-2024:bleed','hist-2024:bleed:career:takeover-unit-test');
+    const slot = get().activeSlotId!;
+    for (let part=0; part<12 && get().phase !== 'COMPLETED';part++) get().simulateCurrentStage();
+    expect(get().phase).toBe('COMPLETED');
+    const balance = get().clubFinance.balance;
+    // No pick, a same-club pick and a wrong-year pick all refuse without touching the save.
+    expect(get().openDynastyOffseason()).toBe(false);
+    expect(get().openDynastyOffseason('hist-2025:bleed')).toBe(false);
+    expect(get().openDynastyOffseason('hist-2024:edg')).toBe(false);
+    expect(get().seasonYear).toBe(2024);
+    expect(get().userTeamId).toBe('hist-2024:bleed');
+    // A valid takeover enters the 2025 offseason in charge of the new club.
+    expect(get().openDynastyOffseason('hist-2025:edg')).toBe(true);
+    expect(get().seasonYear).toBe(2025);
+    expect(get().userTeamId).toBe('hist-2025:edg');
+    expect(get().historical?.dynasty?.offseason).toBe(true);
+    expect(get().historical?.region).toBe('CN');
+    expect(get().clubFinance.balance).toBe(balance);
+    expect(Object.values(get().teams).every(t=>t.roster.length===5)).toBe(true);
+    expect(get().teams['hist-2025:edg']!.roster).toHaveLength(5);
+    await get().saveCurrentCareer();
+    get().returnToLobby();
+    expect(await get().loadCareerFromSlot(slot)).toBe(true);
+    expect(get().userTeamId).toBe('hist-2025:edg');
+    expect(get().historical?.dynasty?.offseason).toBe(true);
+    expect(get().completeDynastyOffseason()).toBe(true);
+    expect(get().getNextUserMatch()?.id).toMatch(/^hist-2025:/);
+    expect(get().simulateNextUserMatch()?.status).toBe('COMPLETED');
+  });
 });

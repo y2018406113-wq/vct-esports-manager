@@ -85,30 +85,67 @@ describe('fixture-bound historical map pools', () => {
       expect(outcome.mapResults.every(r=>pool.kind==='ready' && pool.maps.includes(r.mapId))).toBe(true);
     } finally {stub.mockRestore();}
   });
-  it('persists one explicit fixture binding across real store save/load, blocks sim and leaves preview fixtures alone',async()=>{
+  it('persists one explicit fixture binding across real store save/load, sims on the locked pool and leaves preview fixtures alone',async()=>{
     const testSlot='hist-2025:test-pool-persistence';
     const s=useCareerStore.getState();
     s.startNewCareer('hist-2025:fnc',testSlot);
     const m=s.getNextUserMatch()!;
     expect(m.region).toBe('EMEA');
     expect(matchPoolForCareer(useCareerStore.getState(),m.id)).toEqual({kind:'preview'});
-    expect(s.pinHistoricalMatchPool(m.id)).toEqual({kind:'blocked',reason:'missing-maps',missing:['fracture','pearl']});
+    // Fracture and Pearl are registered (score-only), so the EMEA stage-1
+    // pool now pins ready instead of bricking the fixture as blocked.
+    const pinned=s.pinHistoricalMatchPool(m.id);
+    expect(pinned.kind).toBe('ready');
+    expect(pinned.kind==='ready' && pinned.maps).toEqual(expect.arrayContaining(['fracture','pearl']));
     const a=useCareerStore.getState().historicalMapPools[m.id];
-    expect(s.simulateMatch(m.id,()=>0.3)).toBeNull();
+    expect(a?.official?.id).toBe('2025-emea-stage-1-v1');
     expect(s.recordManualMatchResult(m.id,[])).toBeNull();
+    expect(s.simulateMatch(m.id,()=>0.3)).toBeTruthy();
     await s.saveCurrentCareer();
     const snapshot=await loadCareerSnapshot(testSlot);
     expect(snapshot?.historicalMapPools?.[m.id]).toEqual(a);
     s.startNewCareer('hist-2025:wolves','hist-2025:test-pool-other');
     expect(useCareerStore.getState().historicalMapPools).toEqual({});
     expect(await s.loadCareerFromSlot(testSlot)).toBe(true);
-    expect(s.pinHistoricalMatchPool(m.id)).toMatchObject({kind:'blocked',reason:'missing-maps'});
-    expect(s.simulateMatch(m.id,()=>0.3)).toBeNull();
+    expect(matchPoolForCareer(useCareerStore.getState(),m.id)).toMatchObject({kind:'ready'});
     const other=useCareerStore.getState().stage1Regular.find(x=>x.id!==m.id && x.teamAId && x.teamBId) as ScheduleMatch;
     expect(matchPoolForCareer(useCareerStore.getState(),other.id)).toEqual({kind:'preview'});
     expect(s.simulateMatch(other.id,()=>0.3)).toBeTruthy();
+    const next=s.getNextUserMatch()!;
+    expect(s.pinHistoricalMatchPool(next.id)).toMatchObject({kind:'ready'});
+    expect(s.simulateMatch(next.id,()=>0.3)).toBeTruthy();
     s.startNewCareer('edg','test-pool-classic');
     expect(useCareerStore.getState().historicalMapPools).toEqual({});
     expect(s.pinHistoricalMatchPool(m.id).kind).toBe('blocked');
+  });
+  it('never persists a pin that resolves blocked, and heals a poisoned saved snapshot back to preview',async()=>{
+    const testSlot='hist-2025:test-pool-heal';
+    const s=useCareerStore.getState();
+    // Pacific stage-1 2025 has no verified pool: pinning must report blocked
+    // yet leave the fixture on the playable preview pool.
+    s.startNewCareer('hist-2025:prx',testSlot);
+    const m=s.getNextUserMatch()!;
+    expect(m.region).toBe('Pacific');
+    expect(s.pinHistoricalMatchPool(m.id)).toEqual({kind:'blocked',reason:'unverified'});
+    expect(useCareerStore.getState().historicalMapPools[m.id]).toBeUndefined();
+    expect(matchPoolForCareer(useCareerStore.getState(),m.id)).toEqual({kind:'preview'});
+    expect(s.simulateMatch(m.id,()=>0.3)).toBeTruthy();
+    // A save written by the old build may already carry a poisoned snapshot
+    // (official: null). Loading it must heal back to preview, not stay blocked.
+    s.startNewCareer('hist-2025:fnc',testSlot);
+    const f=s.getNextUserMatch()!;
+    const poisoned=captureHistoricalMatchPool(2025,f,()=>({status:'unverified',scope:scopeForHistoricalFixture(2025,f)!}));
+    expect(poisoned.official).toBeNull();
+    useCareerStore.setState({historicalMapPools:{[f.id]:poisoned}});
+    expect(readHistoricalMatchPool(2025,f,poisoned)).toEqual({kind:'blocked',reason:'unverified'});
+    expect(matchPoolForCareer(useCareerStore.getState(),f.id)).toEqual({kind:'preview'});
+    expect(s.simulateMatch(f.id,()=>0.3)).toBeTruthy();
+    await s.saveCurrentCareer();
+    s.startNewCareer('hist-2025:wolves','hist-2025:test-pool-heal-other');
+    expect(await s.loadCareerFromSlot(testSlot)).toBe(true);
+    expect(useCareerStore.getState().historicalMapPools[f.id]).toEqual(poisoned);
+    expect(matchPoolForCareer(useCareerStore.getState(),f.id)).toEqual({kind:'preview'});
+    const fresh=useCareerStore.getState().getNextUserMatch()!;
+    expect(s.simulateMatch(fresh.id,()=>0.3)).toBeTruthy();
   });
 });

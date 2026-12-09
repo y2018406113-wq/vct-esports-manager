@@ -49,21 +49,37 @@ describe('official VCT event map pools', () => {
     expect(madrid.playable).toEqual(madrid.pool.maps);
   });
 
-  it('uses different pools for separate 2025 and 2026 Masters and EMEA stages', () => {
+  it('uses different pools for separate 2025 and 2026 Masters and EMEA/CN stages', () => {
     const scope = { year: 2025, region: 'global' } as const;
     const bangkok = resolveVctMapPool({ ...scope, event: 'masters-1' });
     const toronto = resolveVctMapPool({ ...scope, event: 'masters-2' });
-    expect(bangkok).toMatchObject({ status: 'missing-maps', missing: ['fracture', 'pearl'] });
-    expect(toronto).toMatchObject({ status: 'missing-maps', missing: ['pearl'] });
-    expect(resolveVctMapPool({ ...scope, year: 2026, event: 'masters-2' })).toMatchObject({
-      status: 'missing-maps', missing: ['fracture', 'pearl'],
-    });
+    // Fracture and Pearl are registered as score-only maps, so pools that
+    // include them now resolve ready instead of missing-maps.
+    expect(bangkok).toMatchObject({ status: 'ready', pool: { id: '2025-masters-bangkok-v1' } });
+    expect(bangkok.status === 'ready' && bangkok.playable).toEqual(
+      ['abyss', 'bind', 'haven', 'fracture', 'lotus', 'pearl', 'split']);
+    expect(toronto).toMatchObject({ status: 'ready', pool: { id: '2025-masters-toronto-v1' } });
+    expect(resolveVctMapPool({ ...scope, year: 2026, event: 'masters-2' }))
+      .toMatchObject({ status: 'ready', pool: { id: '2026-masters-london-v1' } });
     expect(resolveVctMapPool({ year: 2025, region: 'emea', event: 'stage-1', phase: 'playoffs' }))
-      .toMatchObject({ status: 'missing-maps', missing: ['fracture', 'pearl'] });
+      .toMatchObject({ status: 'ready', pool: { id: '2025-emea-stage-1-v1' } });
     expect(resolveVctMapPool({ year: 2025, region: 'emea', event: 'stage-2' }))
       .toMatchObject({ status: 'ready' });
-    expect(resolveVctMapPool({ year: 2025, region: 'cn', event: 'stage-2' }))
-      .toMatchObject({ status: 'unverified' });
+  });
+
+  it('resolves the sourced 2025 CN stage pools for regular season and playoffs', () => {
+    for (const phase of ['regular', 'playoffs'] as const) {
+      expect(resolveVctMapPool({ year: 2025, region: 'cn', event: 'stage-1', phase }))
+        .toMatchObject({ status: 'ready', pool: { id: '2025-cn-stage-1-v1',
+          maps: ['ascent', 'fracture', 'haven', 'icebox', 'lotus', 'pearl', 'split'] } });
+      expect(resolveVctMapPool({ year: 2025, region: 'cn', event: 'stage-2', phase }))
+        .toMatchObject({ status: 'ready', pool: { id: '2025-cn-stage-2-v1',
+          maps: ['corrode', 'lotus', 'icebox', 'haven', 'bind', 'ascent', 'sunset'] } });
+    }
+    // CN pools are not borrowed by other regions or adjacent events.
+    expect(resolveVctMapPool({ year: 2025, region: 'pacific', event: 'stage-1' }).status).toBe('unverified');
+    expect(resolveVctMapPool({ year: 2025, region: 'cn', event: 'kickoff' }).status).toBe('unverified');
+    expect(resolveVctMapPool({ year: 2026, region: 'cn', event: 'stage-1' }).status).toBe('unverified');
   });
 
   it('does not borrow a regular-season pool for playoffs or a future event', () => {

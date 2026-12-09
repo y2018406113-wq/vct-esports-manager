@@ -131,7 +131,7 @@ export interface CareerActions {
   pinHistoricalMatchPool: (matchId: string) => MatchPoolCheck;
   startNewCareer: (teamId: string, slotId?: string) => void;
   startNextSeason: () => void;
-  openDynastyOffseason: () => boolean;
+  openDynastyOffseason: (takeoverTeamId?: string) => boolean;
   completeDynastyOffseason: () => boolean;
   tradeDynastyStarter: (outgoingId: string, partnerId: string, targetId: string) => boolean;
   proceedHistoricalStage2: () => boolean;
@@ -1288,7 +1288,13 @@ export function matchPoolForCareer(state: CareerState, matchId: string): MatchPo
   if (!fixture) return { kind:'blocked',reason:'invalid-snapshot' };
   const snapshot=saved??captureHistoricalMatchPool(year,fixture);
   if (year===2024 && !snapshot.official) return periodPool2024(fixture);
-  return readHistoricalMatchPool(year,fixture,snapshot);
+  const result=readHistoricalMatchPool(year,fixture,snapshot);
+  // Self-heal: a snapshot persisted by an older build can resolve blocked
+  // (pinned for a then-unverified scope, or before its maps were playable)
+  // and would brick this fixture for the rest of the save. Ignore the
+  // poisoned snapshot and fall back to the generic preview pool.
+  if (result.kind==='blocked' && saved) return { kind:'preview' };
+  return result;
 }
 
 function checkpointFitsPool(state: CareerState, live: SerializedLiveMatchState): boolean {
@@ -1430,6 +1436,12 @@ export const useCareerStore = create<CareerStore>((set, get) => {
       // Never reinterpret a legacy checkpoint that has already picked its maps.
       if ((state.activeLiveMatch ?? get().hydrateActiveLiveMatch())?.matchId === matchId) return { kind: 'blocked', reason: 'invalid-snapshot' };
       const saved = captureHistoricalMatchPool(state.historical.year, fixture);
+      // Never persist a snapshot that resolves blocked: it would brick the
+      // fixture for the rest of the save. Report the outcome, keep preview.
+      const outcome = state.historical.year === 2024 && !saved.official
+        ? periodPool2024(fixture)
+        : readHistoricalMatchPool(state.historical.year, fixture, saved);
+      if (outcome.kind === 'blocked') return outcome;
       set({ historicalMapPools: { ...state.historicalMapPools, [matchId]: saved } });
       triggerAutoSave();
       return matchPoolForCareer(get(), matchId);
@@ -1533,7 +1545,7 @@ export const useCareerStore = create<CareerStore>((set, get) => {
       return true;
     },
 
-    openDynastyOffseason: () => {
+    openDynastyOffseason: (takeoverTeamId) => {
       const state = get();
       const history = state.historical;
       if (!history || !state.userTeamId || history.dynasty?.offseason) return false;
@@ -1541,9 +1553,18 @@ export const useCareerStore = create<CareerStore>((set, get) => {
         : state.phase === 'STAGE_2_REGULAR' && state.stage2Regular.length > 0
           && state.stage2Regular.every((match) => match.status === 'COMPLETED');
       if (!reachedEnd) return false;
-      const source = nextDynastySeason(state.userTeamId);
-      if (!source) return false;
-      const userTeamId = `hist-${source.meta.year}:${clubKey(state.userTeamId)}`;
+      let source = nextDynastySeason(state.userTeamId);
+      let userTeamId = source ? `hist-${source.meta.year}:${clubKey(state.userTeamId)}` : null;
+      if (!source) {
+        // The user's club left next year's league. Continuing is only possible
+        // by taking over a club that exists in next year's dataset; without an
+        // explicit pick the save stays untouched instead of failing silently.
+        if (!takeoverTeamId || parseHistoricalYear(takeoverTeamId) !== history.year + 1) return false;
+        source = historicalStartData(takeoverTeamId);
+        if (!source) return false;
+        userTeamId = takeoverTeamId;
+      }
+      if (!source || !userTeamId) return false;
       const teams = carryDynastyRosters(state.teams, cloneTeamsMap(source.teams), userTeamId);
       const team = teams[userTeamId];
       if (!team || Object.values(teams).some((entry) => entry.roster.length !== 5)) return false;

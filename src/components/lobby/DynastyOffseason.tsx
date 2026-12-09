@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { useCareerStore } from '../../store';
-import { dynastyOpeningYear, nextDynastySeason } from '../../store/dynasty';
+import { dynastyOpeningYear, dynastyTakeoverClubs, nextDynastySeason } from '../../store/dynasty';
 import { TransferMarketPanel } from './TransferMarket';
 
 const money = new Intl.NumberFormat('zh-CN');
+const selectStyle = 'mt-1 block w-full rounded border border-slate-600 bg-slate-900 p-2 text-white';
 
 export function DynastySeasonEnd() {
   const history = useCareerStore(s => s.historical);
@@ -12,16 +13,27 @@ export function DynastySeasonEnd() {
   const stage2 = useCareerStore(s => s.stage2Regular);
   const open = useCareerStore(s => s.openDynastyOffseason);
   const [error,setError] = useState(false);
+  const [takeoverId,setTakeoverId] = useState('');
   if (!history || !teamId || history.dynasty?.offseason) return null;
   if (history.year === 2024 ? phase !== 'COMPLETED' :
     phase !== 'STAGE_2_REGULAR' || stage2.length === 0 || stage2.some(m => m.status !== 'COMPLETED')) return null;
   const next = nextDynastySeason(teamId);
+  const takeoverClubs = next ? [] : dynastyTakeoverClubs(teamId);
   return <section className="circuit-panel mx-4 mt-5 p-4 sm:mx-8" aria-label="生涯续季">
     <h2 className="vct-display text-xl text-white">{history.year} {history.year === 2024 ? '赛季结束' : '已完成当前版本开放的赛程'}</h2>
-    <p className="my-2 text-sm text-slate-300">{next
-      ? '同一个存档继续执教：可随时转会，阵容、余额和已获荣誉不会重置。'
-      : '你的俱乐部暂无下一年可接续的赛程。当前进度可保存，不会替你换队。'}</p>
-    {next && <button type="button" className="circuit-cta px-4 py-2" onClick={() => setError(!open())}>进入休赛期 · 备战 {next.meta.year}</button>}
+    {next ? <>
+      <p className="my-2 text-sm text-slate-300">同一个存档继续执教：可随时转会，阵容、余额和已获荣誉不会重置。</p>
+      <button type="button" className="circuit-cta px-4 py-2" onClick={() => setError(!open())}>进入休赛期 · 备战 {next.meta.year}</button>
+    </> : takeoverClubs.length > 0 ? <>
+      <p className="my-2 text-sm text-slate-300">你的俱乐部已离开 {history.year + 1} 年联赛，无法以原俱乐部续季。选择一支 {history.year + 1} 年的俱乐部接管，继续这段执教生涯：你将执教新俱乐部的当年阵容，余额和已获荣誉保留。</p>
+      <label className="block max-w-md text-sm text-slate-300">接管俱乐部
+        <select className={selectStyle} value={takeoverId} onChange={e => setTakeoverId(e.target.value)}>
+          <option value="">请选择下一年俱乐部</option>
+          {takeoverClubs.map(team => <option key={team.id} value={team.id}>{team.name}（{team.region}）</option>)}
+        </select>
+      </label>
+      <button type="button" className="circuit-cta mt-3 px-4 py-2" disabled={!takeoverId} onClick={() => setError(!open(takeoverId))}>接管并进入休赛期 · 备战 {history.year + 1}</button>
+    </> : <p className="my-2 text-sm text-slate-300">你的俱乐部暂无下一年可接续的赛程。当前进度可保存，不会替你换队。</p>}
     {error && <p role="alert">下一年阵容暂未准备好，当前存档未改动。</p>}
   </section>;
 }
