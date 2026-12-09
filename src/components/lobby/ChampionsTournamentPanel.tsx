@@ -12,6 +12,7 @@ interface ChampionsTournamentPanelProps {
   onStartNextSeason?: () => void;
   activeMatchId?: string | null;
   readOnly?: boolean;
+  historicalSeoul?: boolean;
 }
 
 export function ChampionsTournamentPanel({
@@ -21,6 +22,7 @@ export function ChampionsTournamentPanel({
   onStartNextSeason,
   activeMatchId,
   readOnly = false,
+  historicalSeoul = false,
 }: ChampionsTournamentPanelProps) {
   const seasonYear = useCareerStore((s) => s.seasonYear);
   const teams = useCareerStore((s) => s.teams);
@@ -33,6 +35,7 @@ export function ChampionsTournamentPanel({
   const simulateCurrentStage = useCareerStore((s) => s.simulateCurrentStage);
   const startNextSeason = useCareerStore((s) => s.startNextSeason);
 
+  const city = historicalSeoul ? '首尔' : '上海';
   const nextUserMatch = !readOnly ? getNextUserMatch() : null;
   const gslDone = champions.gslMatches.filter((m) => m.status === 'COMPLETED').length;
   const poDone = champions.playoffMatches.filter((m) => m.status === 'COMPLETED').length;
@@ -50,7 +53,7 @@ export function ChampionsTournamentPanel({
           <div className="flex flex-wrap items-center gap-2">
             <Trophy className="h-4 w-4 text-amber-400" />
             <h3 className="text-sm font-black text-white">
-              VCT {seasonYear} 上海全球冠军赛 (VALORANT Champions Shanghai · 16 强)
+              VCT {seasonYear} {city}全球冠军赛 (VALORANT Champions {historicalSeoul ? 'Seoul' : 'Shanghai'} · 16 强)
             </h3>
             <span className="rounded bg-white/10 px-2 py-0.5 font-mono text-xs font-bold text-[#00E5CC] tabular-nums">
               GSL 小组赛 {gslDone}/20 · 8 强双败 {poDone}/14
@@ -120,12 +123,12 @@ export function ChampionsTournamentPanel({
               </div>
               <div>
                 <div className="font-mono text-xs font-black tracking-widest text-amber-300 uppercase">
-                  {seasonYear} VALORANT CHAMPIONS SHANGHAI WINNER
+                  {seasonYear} VALORANT CHAMPIONS {historicalSeoul ? 'SEOUL' : 'SHANGHAI'} WINNER
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-3">
                   <TeamBadge team={championTeam} size="md" />
                   <h2 className="text-2xl font-black text-white">
-                    {championTeam.name} 登顶 {seasonYear} 上海全球冠军赛总冠军！
+                    {championTeam.name} 登顶 {seasonYear} {city}全球冠军赛总冠军！
                   </h2>
                 </div>
                 {latestRecord && (
@@ -150,7 +153,7 @@ export function ChampionsTournamentPanel({
                 >
                   查看冠军阵容
                 </button>
-                <button
+                {!historicalSeoul && <button
                   type="button"
                   onClick={() => {
                     startNextSeason();
@@ -160,7 +163,7 @@ export function ChampionsTournamentPanel({
                 >
                   <ArrowRightCircle className="h-4 w-4" />
                   <span>开启下一赛季（{seasonYear + 1} 赛季）</span>
-                </button>
+                </button>}
               </div>
             )}
           </div>
@@ -170,7 +173,7 @@ export function ChampionsTournamentPanel({
       {/* 16 Qualified Teams by Region */}
       <section className="rounded-xl border border-white/10 bg-[#10161F] p-4">
         <h4 className="mb-3 text-xs font-black tracking-wider text-slate-300 uppercase">
-          16 强出征名单 (每赛区 Stage 2 前 2 直通 + 冠军赛积分前 2)
+          16 强出征名单 {historicalSeoul ? '（2024 实际参赛队）' : '(每赛区 Stage 2 前 2 直通 + 冠军赛积分前 2)'}
         </h4>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {REGION_IDS.map((region) => {
@@ -215,7 +218,7 @@ export function ChampionsTournamentPanel({
                             : 'bg-[#00E5CC]/15 text-[#00E5CC]'
                         }`}
                       >
-                        {q.method === 'STAGE_2_DIRECT'
+                        {historicalSeoul ? '历史席位' : q.method === 'STAGE_2_DIRECT'
                           ? 'S2直通'
                           : `积分(${q.totalPoints})`}
                       </span>
@@ -310,13 +313,13 @@ export function ChampionsTournamentPanel({
           onSimulate={(id) => !readOnly && simulateMatch(id)}
           onInspectTeam={onInspectTeam}
           onWatchMatch={readOnly ? undefined : onWatchMatch}
-          championLabel="上海全球冠军赛总冠军"
+          championLabel={`${city}全球冠军赛总冠军`}
         />
       ) : (
         <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-white/15 bg-[#10161F] p-10 text-center">
           <Lock className="h-6 w-6 text-slate-500" />
           <p className="mt-2 text-xs font-bold text-slate-300">
-            上海全球冠军赛 8 强双败淘汰赛将在 A/B/C/D 四组 GSL 全部完赛后自动生成
+            {city}全球冠军赛 8 强双败淘汰赛将在 A/B/C/D 四组 GSL 全部完赛后自动生成
           </p>
         </div>
       )}

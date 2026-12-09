@@ -21,6 +21,7 @@ export interface TraitMatchContext {
 
 export function getPlayerTraits(player?: Pick<Player, 'id' | 'role' | 'aim' | 'clutch' | 'utility' | 'agentPool' | 'traits'> | null): PlayerTraitId[] {
   if (!player) return [];
+  if ("allowInferredTraits" in player && player.allowInferredTraits === false && !player.traits?.length) return [];
   if (Array.isArray(player.traits) && player.traits.length > 0) {
     return player.traits.slice(0, 2);
   }

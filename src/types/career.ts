@@ -16,6 +16,14 @@ import type {
   TeamTacticCommand,
 } from './match';
 
+export type HistoricalYear = 2024 | 2025 | 2026 | 2027;
+
+export interface HistoricalCareerMeta {
+  year: HistoricalYear;
+  editionVersion: string;
+  region: RegionId;
+}
+
 export type CareerPhase =
   | 'LOBBY'
   | 'KICKOFF'
@@ -119,6 +127,7 @@ export interface ScheduleMatch {
   loserId?: string | null;
   mapResults: MapScoreRecord[];
   completedAt?: string;
+  originalFixture?: { sourceId: string; sourceUrl: string; date?: string };
 }
 
 export interface SwissTeamRecord {
@@ -375,10 +384,12 @@ export interface SaveSlotMeta {
   updatedAt: string;
   championTeamId: string | null;
   summaryLabel: string;
+  historical?: HistoricalCareerMeta;
 }
 
 export interface CareerSaveSnapshot {
-  version: 1 | 2 | 3;
+  version: 1 | 2 | 3 | 4;
+  historical?: HistoricalCareerMeta;
   slotId: string;
   seasonYear: number;
   phase: CareerPhase;

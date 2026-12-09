@@ -28,7 +28,8 @@ interface RegularSeasonPanelProps {
   scheduleOverride?: ScheduleMatch[];
   readOnly?: boolean;
   onInspectTeam: (team: Team) => void;
-  onGoToPlayoffs: () => void;
+  onGoToPlayoffs?: () => void;
+  historicalSchedule?: boolean;
   onWatchMatch?: (match: ScheduleMatch) => void;
   activeMatchId?: string | null;
 }
@@ -392,6 +393,7 @@ export function RegularSeasonPanel({
   readOnly = false,
   onInspectTeam,
   onGoToPlayoffs,
+  historicalSchedule = false,
   onWatchMatch,
   activeMatchId,
 }: RegularSeasonPanelProps) {
@@ -445,11 +447,13 @@ export function RegularSeasonPanel({
   const hasOtherRegionPending = regularSchedule.some(
     (m) => m.status === 'PENDING' && m.region !== userRegion,
   );
+  const verifiedWeeks = [...new Set(regularSchedule.map((m) => m.round))].sort((a,b)=>a-b);
+  const maxWeek = historicalSchedule ? (verifiedWeeks.at(-1) ?? 1) : 5;
   const stageWeek = useMemo(() => {
     const pending = regularSchedule.filter((m) => m.status === 'PENDING');
-    if (pending.length === 0) return 5;
+    if (pending.length === 0) return maxWeek;
     return Math.min(...pending.map((m) => m.round));
-  }, [regularSchedule]);
+  }, [regularSchedule, maxWeek]);
   const displayWeek = readOnly ? stageWeek : currentWeek;
 
   const nextUserMatch = useMemo(
@@ -494,13 +498,13 @@ export function RegularSeasonPanel({
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-bold tracking-wider text-slate-400 uppercase">
-              {seasonYear} {stageType === 'STAGE_2_REGULAR' ? '第二赛段 Stage 2' : '第一赛段 Stage 1'} 常规赛 · 第 {displayWeek} / 5 周
+              {seasonYear} {stageType === 'STAGE_2_REGULAR' ? '第二赛段 Stage 2' : '第一赛段 Stage 1'} 常规赛 · 第 {displayWeek} / {maxWeek} 周
             </span>
             <span className="rounded bg-white/10 px-2 py-0.5 font-mono text-xs font-bold text-[#00E5CC] tabular-nums">
               {completedCount} / {totalCount} 场已完成
             </span>
           </div>
-          <div className="h-1.5 w-72 overflow-hidden rounded-full bg-white/10">
+          <div className="h-1.5 w-72 max-w-full overflow-hidden rounded-full bg-white/10">
             <div
               className="h-full rounded-full bg-gradient-to-r from-[#FF4655] to-[#00E5CC] transition-all"
               style={{
@@ -551,7 +555,7 @@ export function RegularSeasonPanel({
                 <span>一键完成常规赛</span>
               </button>
             </>
-          ) : allRegularDone ? (
+          ) : allRegularDone && onGoToPlayoffs ? (
             <button
               type="button"
               onClick={onGoToPlayoffs}
@@ -578,6 +582,11 @@ export function RegularSeasonPanel({
               <Swords className="h-3.5 w-3.5" />
               <span>我队下一战 · 第 {nextUserMatch.round} 周</span>
             </div>
+            {nextUserMatch.originalFixture && (
+              <a href={nextUserMatch.originalFixture.sourceUrl} target="_blank" rel="noopener noreferrer" className="text-xs text-[#7CEEE0] underline">
+                查看原始赛程{nextUserMatch.originalFixture.date ? ` · ${nextUserMatch.originalFixture.date.slice(0,10)}` : ''}
+              </a>
+            )}
             {nextUserMatch.group && (
               <span className="rounded bg-white/10 px-2 py-0.5 font-mono text-[11px] font-bold text-[#00E5CC]">
                 {nextUserMatch.group} 组 · BO{nextUserMatch.bestOf}
@@ -648,7 +657,7 @@ export function RegularSeasonPanel({
 
       {/* Region Tabs */}
       <div className="flex flex-wrap gap-2">
-        {REGIONS.map((region) => {
+        {REGIONS.filter((r)=>!historicalSchedule || regularSchedule.some((m)=>m.region===r.id)).map((region) => {
           const active = activeRegion === region.id;
           const isUserReg = region.id === userRegion;
           return (
@@ -705,10 +714,10 @@ export function RegularSeasonPanel({
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="text-sm font-black text-white">
-              常规赛赛程对阵表 (5 周单循环 · BO3)
+              {historicalSchedule ? "已核对的历史常规赛程" : "常规赛赛程对阵表 (5 周单循环 · BO3)"}
             </h3>
             <p className="text-[11px] text-slate-400">
-              每组 6 队共 15 场 BO3 · 四大赛区共 120 场 · 当前显示 {visibleMatches.length} 场
+              {historicalSchedule ? `已开放赛程 ${totalCount} 场` : "每组 6 队共 15 场 BO3 · 四大赛区共 120 场"} · 当前显示 {visibleMatches.length} 场
             </p>
           </div>
 
@@ -774,7 +783,7 @@ export function RegularSeasonPanel({
               >
                 全周
               </button>
-              {[1, 2, 3, 4, 5].map((wk) => (
+              {(historicalSchedule ? verifiedWeeks : [1, 2, 3, 4, 5]).map((wk) => (
                 <button
                   key={wk}
                   type="button"

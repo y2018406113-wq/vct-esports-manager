@@ -5,12 +5,15 @@ import { MapLabView } from './components/canvas';
 import { SeasonHub, TeamRosterModal, TeamSelectLobby } from './components/lobby';
 import { FirstVisitFanNotice, FooterFanDisclaimer } from './components/lobby/FanWorkDisclaimer';
 import { useCareerStore } from './store';
+import { HistoricalSeasonHub } from './components/lobby/HistoricalSeasonHub';
 import type { HeatmapKillPoint, MapScoreRecord, ScheduleMatch, Team } from './types';
 
 type AppWorkspaceView = 'CAREER' | 'LIVE_MATCH' | 'MAP_LAB';
 
 export function App() {
   const phase = useCareerStore((s) => s.phase);
+  const historical = useCareerStore((s) => s.historical);
+  const activeSlotId = useCareerStore((s) => s.activeSlotId);
   const userTeamId = useCareerStore((s) => s.userTeamId);
   const activeLiveMatch = useCareerStore((s) => s.activeLiveMatch);
   const startNewCareer = useCareerStore((s) => s.startNewCareer);
@@ -32,6 +35,17 @@ export function App() {
   };
 
   const handleResumeLiveMatch = () => {
+    if (historical) setWatchedMatch(null);
+    setWorkspaceView('LIVE_MATCH');
+  };
+
+  const handleLiveTab = () => {
+    if (workspaceView === 'LIVE_MATCH') return;
+    if (historical) {
+      const match = useCareerStore.getState().getNextUserMatch();
+      if (match) handleWatchMatch(match);
+      return;
+    }
     setWorkspaceView('LIVE_MATCH');
   };
 
@@ -40,7 +54,7 @@ export function App() {
     mapResults: MapScoreRecord[],
     heatmapPoints: HeatmapKillPoint[],
   ) => {
-    clearActiveLiveMatch(matchId);
+    clearActiveLiveMatch(matchId, historical ? activeSlotId ?? undefined : undefined);
     recordManualMatchResult(matchId, mapResults, heatmapPoints);
     setWatchedMatch(null);
     setWorkspaceView('CAREER');
@@ -88,7 +102,7 @@ export function App() {
             ) : (
               <button
                 type="button"
-                onClick={() => setWorkspaceView('LIVE_MATCH')}
+                onClick={handleLiveTab}
                 data-testid="nav-live-match-tab"
                 aria-current={workspaceView === 'LIVE_MATCH' ? 'page' : undefined}
                 className="circuit-link"
@@ -115,6 +129,7 @@ export function App() {
         <MapLabView />
       ) : workspaceView === 'LIVE_MATCH' ? (
         <LiveMatchView
+          key={historical ? activeSlotId ?? "historical" : "classic"}
           scheduleMatch={watchedMatch}
           onFinishCareerMatch={handleFinishCareerMatch}
           onExitToCareer={() => {
@@ -124,6 +139,13 @@ export function App() {
         />
       ) : phase === 'LOBBY' ? (
         <TeamSelectLobby onInspectTeam={(team) => setInspectedTeam(team)} />
+      ) : historical ? (
+        <HistoricalSeasonHub
+          key={activeSlotId}
+          onInspectTeam={(team) => setInspectedTeam(team)}
+          onWatchMatch={handleWatchMatch}
+          activeMatchId={activeLiveMatch?.matchId ?? watchedMatch?.id ?? null}
+        />
       ) : (
         <SeasonHub
           onInspectTeam={(team) => setInspectedTeam(team)}
@@ -146,6 +168,7 @@ export function App() {
           phase === 'LOBBY'
             ? (teamId) => {
                 startNewCareer(teamId);
+                setInspectedTeam(null);
                 setWorkspaceView('CAREER');
               }
             : undefined

@@ -2115,6 +2115,51 @@ export function createChampionsShanghaiState(
     ],
   };
 
+  return createChampionsGroupState(allQualifiers, groupAssignments);
+}
+
+/**
+ * Historical invitation replay: actual Seoul 2024 seeds and first pairings,
+ * with game-generated outcomes. Sources: Riot's Champions Seoul overview
+ * and https://www.vlr.gg/event/2097/valorant-champions-2024/group-stage.
+ * A group's entries play indices (0 vs 3) and (1 vs 2).
+ */
+export function createChampionsSeoul2024State(teams: Record<string, Team>): ChampionsTournamentState | null {
+  const fixed: Record<GslGroupId, readonly string[]> = {
+    A: ['fnc', 'drx', 'kru', 'blg'],
+    B: ['gen', 'fpx', 'th', 'sen'],
+    C: ['lev', 'vit', 'te', 'talon'],
+    D: ['edg', 'g2', 'prx', 'fut'],
+  };
+  const regionSeeds: Record<RegionId, readonly string[]> = {
+    CN: ['edg', 'fpx', 'te', 'blg'],
+    Pacific: ['gen', 'drx', 'prx', 'talon'],
+    Americas: ['lev', 'g2', 'kru', 'sen'],
+    EMEA: ['fnc', 'vit', 'th', 'fut'],
+  };
+  const qualifiers: ChampionsQualifierEntry[] = [];
+  for (const region of REGION_IDS) {
+    for (const [i, slug] of regionSeeds[region].entries()) {
+      const teamId = 'hist-2024:' + slug;
+      if (teams[teamId]?.region !== region || teams[teamId]?.roster.length !== 5) return null;
+      qualifiers.push({
+        teamId, region, seed: (i + 1) as ChampionsQualifierEntry['seed'],
+        method: i < 3 ? 'STAGE_2_DIRECT' : 'CHAMPIONSHIP_POINTS', totalPoints: 0,
+      });
+    }
+  }
+  const assignments = Object.fromEntries(GSL_GROUPS.map((g) => [
+    g, fixed[g].map((slug) => qualifiers.find((q) => q.teamId === 'hist-2024:' + slug)!),
+  ])) as Record<GslGroupId, ChampionsQualifierEntry[]>;
+  if (new Set(Object.values(assignments).flat().map((q) => q.teamId)).size !== 16) return null;
+  return createChampionsGroupState(qualifiers, assignments, 'hist-2024:');
+}
+
+function createChampionsGroupState(
+  allQualifiers: ChampionsQualifierEntry[],
+  groupAssignments: Record<GslGroupId, ChampionsQualifierEntry[]>,
+  prefix = '',
+): ChampionsTournamentState {
   const gslGroups: Record<GslGroupId, string[]> = {
     A: groupAssignments.A.map((e) => e.teamId),
     B: groupAssignments.B.map((e) => e.teamId),
@@ -2129,7 +2174,7 @@ export function createChampionsShanghaiState(
       `${REGIONS_BY_ID[e.region].shortName} #${e.seed} (${e.method === 'STAGE_2_DIRECT' ? 'Stage 2直通' : '积分晋级'})`;
 
     const common = {
-      idPrefix: `ch-gsl-${grp.toLowerCase()}`,
+      idPrefix: `${prefix}ch-gsl-${grp.toLowerCase()}`,
       stage: 'CHAMPIONS_GSL' as const,
       tournamentId: 'CHAMPIONS_SHANGHAI' as const,
       gslGroup: grp,
@@ -2244,7 +2289,7 @@ export function advanceChampionsTournamentState(
 
   if (allGslDone && nextPlayoffs.length === 0) {
     nextPlayoffs = build8TeamDoubleElimBracket({
-      idPrefix: 'ch-po',
+      idPrefix: champions.gslMatches[0]?.id.startsWith('hist-2024:') ? 'hist-2024:ch-po' : 'ch-po',
       stage: 'CHAMPIONS_PLAYOFFS',
       tournamentId: 'CHAMPIONS_SHANGHAI',
       qfPairings: [

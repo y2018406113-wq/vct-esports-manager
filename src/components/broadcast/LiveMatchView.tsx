@@ -101,8 +101,15 @@ export function LiveMatchView({
   const hydrateStandalonePlaybooks = useCareerStore(
     (s) => s.hydrateStandalonePlaybooks,
   );
-  const saveActiveLiveMatch = useCareerStore((s) => s.saveActiveLiveMatch);
-  const clearActiveLiveMatch = useCareerStore((s) => s.clearActiveLiveMatch);
+  const historicalSlot = useCareerStore((s) => s.historical ? s.activeSlotId ?? undefined : undefined);
+  const persistLive = useCareerStore((s) => s.saveActiveLiveMatch);
+  const removeLive = useCareerStore((s) => s.clearActiveLiveMatch);
+  const saveActiveLiveMatch = useCallback((live: SerializedLiveMatchState) => {
+    persistLive(live, historicalSlot);
+  }, [historicalSlot, persistLive]);
+  const clearActiveLiveMatch = useCallback((id?: string) => {
+    removeLive(id, historicalSlot);
+  }, [historicalSlot, removeLive]);
   const hydrateActiveLiveMatch = useCareerStore((s) => s.hydrateActiveLiveMatch);
   const allTeams = Object.keys(careerTeams).length > 0 ? careerTeams : TEAMS_BY_ID;
 
