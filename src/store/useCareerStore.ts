@@ -1565,7 +1565,11 @@ export const useCareerStore = create<CareerStore>((set, get) => {
 
     tradeDynastyStarter: (outgoingId, partnerId, targetId) => {
       const state = get();
-      if (!state.historical?.dynasty?.offseason || !state.userTeamId || partnerId === state.userTeamId) return false;
+      // Trades are open at any point in a career (Tao, 2026-12-09): no dynasty-offseason
+      // gate. The one hard block is a live match in progress, whose roster snapshot
+      // must not change underneath it.
+      if (!state.userTeamId || partnerId === state.userTeamId) return false;
+      if (state.activeLiveMatch) return false;
       const user = state.teams[state.userTeamId], partner = state.teams[partnerId];
       if (!user || !partner || user.region !== partner.region) return false;
       const outgoing = user.roster.find((entry) => entry.id === outgoingId);

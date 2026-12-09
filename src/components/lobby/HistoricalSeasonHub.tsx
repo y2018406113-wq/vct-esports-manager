@@ -5,6 +5,7 @@ import type { ScheduleMatch, Team } from '../../types';
 import { RegularSeasonPanel } from './RegularSeasonPanel';
 import { ChampionsTournamentPanel } from './ChampionsTournamentPanel';
 import { TeamBadge } from './TeamBadge';
+import { TransferMarketPanel } from './TransferMarket';
 
 export function HistoricalSeasonHub({onInspectTeam,onWatchMatch,activeMatchId}:{
   onInspectTeam:(team:Team)=>void;
@@ -46,6 +47,7 @@ export function HistoricalSeasonHub({onInspectTeam,onWatchMatch,activeMatchId}:{
             <button type="button" className="circuit-link min-h-11" onClick={back}><ArrowLeft className="h-4 w-4"/>选队大厅</button>
           </div>
         </header>
+        <TransferMarketPanel />
         {history.dynasty && honors.length > 0 && <div className="circuit-panel p-4 text-sm text-slate-300">
           <h2 className="mb-2 font-semibold text-white">生涯荣誉</h2>
           {honors.map(record=><p key={record.seasonYear}>{record.seasonYear} · {record.userSeasonTrophies?.join(' / ') || `当年全球冠军：${record.championShortName}`}</p>)}

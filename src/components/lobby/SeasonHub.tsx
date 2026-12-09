@@ -26,6 +26,7 @@ import { MastersTournamentPanel } from './MastersTournamentPanel';
 import { useScrollToTopOnStageChange } from './TournamentStagePresentation';
 import { PlayoffsBracketPanel } from './PlayoffsBracketPanel';
 import { RegularSeasonPanel } from './RegularSeasonPanel';
+import { TransferMarketPanel } from './TransferMarket';
 import {
   SeasonTimelineStepper,
   type TimelineNodeId,
@@ -621,6 +622,8 @@ export function SeasonHub({
                 </div>
               </section>
             )}
+
+            <TransferMarketPanel />
 
             <div className="market-layout">
               <div className="circuit-panel scrim-panel p-5">
