@@ -223,6 +223,7 @@ function tallyAndSortStandings(
   groupTeams: Team[],
   completedMatches: ScheduleMatch[],
   qualifyCount: number,
+  headToHeadFirst = false,
 ): StandingRow[] {
   const rowsById: Record<string, StandingRow> = {};
 
@@ -282,7 +283,24 @@ function tallyAndSortStandings(
 
   rows.sort((a, b) => compareStandingRows(a, b, completedMatches));
 
-  return rows.map((row, idx) => ({
+  // A mini-table avoids a non-transitive pairwise sort in three-way ties.
+  const ranked = headToHeadFirst ? [...new Set(rows.map((row) => row.wins))].flatMap((wins) => {
+    const tied = rows.filter((row) => row.wins === wins);
+    if (tied.length < 2) return tied;
+    const ids = new Set(tied.map((row) => row.teamId));
+    const miniTable = tallyAndSortStandings(region, group,
+      groupTeams.filter((team) => ids.has(team.id)), completedMatches, 0);
+    const direct = new Map(miniTable.map((row) => [row.teamId, row]));
+    return tied.sort((a, b) => {
+      const first = direct.get(a.teamId)!;
+      const second = direct.get(b.teamId)!;
+      return second.wins - first.wins || second.mapDiff - first.mapDiff ||
+        second.roundDiff - first.roundDiff || b.mapDiff - a.mapDiff ||
+        b.roundDiff - a.roundDiff || a.teamId.localeCompare(b.teamId);
+    });
+  }) : rows;
+
+  return ranked.map((row, idx) => ({
     ...row,
     rank: idx + 1,
     qualified: idx < qualifyCount,
@@ -297,6 +315,7 @@ export function computeGroupStandings(
   options?: {
     qualifyCount?: number;
     groupOverrides?: Record<string, SeasonGroup>;
+    headToHeadFirst?: boolean;
   },
 ): StandingRow[] {
   const qualifyCount = options?.qualifyCount ?? 4;
@@ -322,6 +341,7 @@ export function computeGroupStandings(
     groupTeams,
     completedMatches,
     qualifyCount,
+    options?.headToHeadFirst,
   );
 }
 
@@ -332,16 +352,19 @@ export function computeRegionStandings(
   options?: {
     qualifyCountPerGroup?: number;
     groupOverrides?: Record<string, SeasonGroup>;
+    headToHeadFirst?: boolean;
   },
 ): StandingRow[] {
   const qualifyCount = options?.qualifyCountPerGroup ?? 4;
   const alphaRows = computeGroupStandings(region, 'Alpha', teams, regularSchedule, {
     qualifyCount,
     groupOverrides: options?.groupOverrides,
+    headToHeadFirst: options?.headToHeadFirst,
   });
   const omegaRows = computeGroupStandings(region, 'Omega', teams, regularSchedule, {
     qualifyCount,
     groupOverrides: options?.groupOverrides,
+    headToHeadFirst: options?.headToHeadFirst,
   });
 
   const completedRegionMatches = regularSchedule.filter(
@@ -767,7 +790,10 @@ export function build8TeamDoubleElimBracket(params: {
   tournamentId?: TournamentStageId;
   region?: RegionId;
   qfPairings: DoubleElimSeedPairing[];
+  // The #1 seed is fixed in each upper semifinal; #4 starts in the lower bracket.
+  groupSeeds?: { alphaFirst: string; omegaFirst: string; alphaFourth: string; omegaFourth: string };
 }): ScheduleMatch[] {
+  const seeds = params.groupSeeds;
   const qfMatches: ScheduleMatch[] = params.qfPairings.map((qf) =>
     makeBracketMatch({
       idPrefix: params.idPrefix,
@@ -800,8 +826,9 @@ export function build8TeamDoubleElimBracket(params: {
       side: 'UPPER',
       round: 2,
       bestOf: 3,
+      teamBId: seeds?.omegaFirst,
       teamASeedLabel: 'UB QF1 胜者',
-      teamBSeedLabel: 'UB QF2 胜者',
+      teamBSeedLabel: seeds ? 'Omega #1' : 'UB QF2 胜者',
     }),
     makeBracketMatch({
       ...common,
@@ -809,8 +836,9 @@ export function build8TeamDoubleElimBracket(params: {
       side: 'UPPER',
       round: 2,
       bestOf: 3,
+      teamBId: seeds?.alphaFirst,
       teamASeedLabel: 'UB QF3 胜者',
-      teamBSeedLabel: 'UB QF4 胜者',
+      teamBSeedLabel: seeds ? 'Alpha #1' : 'UB QF4 胜者',
     }),
     makeBracketMatch({
       ...common,
@@ -818,8 +846,9 @@ export function build8TeamDoubleElimBracket(params: {
       side: 'LOWER',
       round: 2,
       bestOf: 3,
+      teamBId: seeds?.alphaFourth,
       teamASeedLabel: 'UB QF1 败者',
-      teamBSeedLabel: 'UB QF2 败者',
+      teamBSeedLabel: seeds ? 'Alpha #4' : 'UB QF2 败者',
     }),
     makeBracketMatch({
       ...common,
@@ -827,8 +856,9 @@ export function build8TeamDoubleElimBracket(params: {
       side: 'LOWER',
       round: 2,
       bestOf: 3,
+      teamBId: seeds?.omegaFourth,
       teamASeedLabel: 'UB QF3 败者',
-      teamBSeedLabel: 'UB QF4 败者',
+      teamBSeedLabel: seeds ? 'Omega #4' : 'UB QF4 败者',
     }),
     makeBracketMatch({
       ...common,
@@ -889,10 +919,19 @@ export function build8TeamDoubleElimBracket(params: {
 }
 
 export function isDoubleEliminationBracket(bracket: ScheduleMatch[]): boolean {
+  const slots = new Set(bracket.map((m) => m.bracketSlot));
   return (
-    bracket.length === 14 &&
-    bracket.every((m) => m.bracketSlot !== undefined && DOUBLE_ELIM_SLOTS.has(m.bracketSlot))
+    slots.size === bracket.length &&
+    [...DOUBLE_ELIM_SLOTS].every((slot) =>
+      slots.has(slot) || (bracket.length === 12 && (slot === 'UB_QF2' || slot === 'UB_QF4'))) &&
+    (bracket.length === 14 || (bracket.length === 12 && !slots.has('UB_QF2') && !slots.has('UB_QF4')))
   );
+}
+
+export function regionalPlayoffsComplete(brackets: Record<RegionId, ScheduleMatch[]> | null): boolean {
+  if (!brackets) return false;
+  const matches = Object.values(brackets).flat();
+  return matches.length > 0 && matches.every((m) => m.status === 'COMPLETED');
 }
 
 export function isKickoff12Bracket(bracket: ScheduleMatch[]): boolean {
@@ -1703,17 +1742,24 @@ export function generateStageRegionalPlayoffs(params: {
   teams: Record<string, Team>;
   regularSchedule: ScheduleMatch[];
   groupOverrides?: Record<string, SeasonGroup>;
+  historicalYear?: 2025 | 2026 | 2027;
 }): Record<RegionId, ScheduleMatch[]> {
   const result = {} as Record<RegionId, ScheduleMatch[]>;
 
   for (const region of REGION_IDS) {
+    if (params.historicalYear && !params.regularSchedule.some((match) => match.region === region)) {
+      result[region] = [];
+      continue;
+    }
     const alpha = computeGroupStandings(region, 'Alpha', params.teams, params.regularSchedule, {
       qualifyCount: 4,
       groupOverrides: params.groupOverrides,
+      headToHeadFirst: !!params.historicalYear,
     });
     const omega = computeGroupStandings(region, 'Omega', params.teams, params.regularSchedule, {
       qualifyCount: 4,
       groupOverrides: params.groupOverrides,
+      headToHeadFirst: !!params.historicalYear,
     });
 
     if (alpha.length < 4 || omega.length < 4) {
@@ -1751,12 +1797,22 @@ export function generateStageRegionalPlayoffs(params: {
       },
     ];
 
+    // 2026 CN Stage 1 used a full upper bracket after extra seeding matches.
+    const groupStarts = params.historicalYear === 2025 ||
+      (params.historicalYear === 2026 && params.stageId === 'STAGE_1_PLAYOFFS' && region !== 'CN');
     result[region] = build8TeamDoubleElimBracket({
       idPrefix: `${params.idPrefix}-${region.toLowerCase()}`,
       stage: 'STAGE_PLAYOFFS',
       tournamentId: params.stageId,
       region,
-      qfPairings,
+      qfPairings: groupStarts ? [
+        { ...qfPairings[3]!, slot: 'UB_QF1' },
+        { ...qfPairings[1]!, slot: 'UB_QF3' },
+      ] : qfPairings,
+      groupSeeds: groupStarts ? {
+        alphaFirst: alpha[0]!.teamId, omegaFirst: omega[0]!.teamId,
+        alphaFourth: alpha[3]!.teamId, omegaFourth: omega[3]!.teamId,
+      } : undefined,
     });
   }
 

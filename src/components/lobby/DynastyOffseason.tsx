@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useCareerStore } from '../../store';
+import { regionalPlayoffsComplete, useCareerStore } from '../../store';
 import { dynastyOpeningYear, dynastyTakeoverClubs, nextDynastySeason } from '../../store/dynasty';
 import { TransferMarketPanel } from './TransferMarket';
 
@@ -10,13 +10,13 @@ export function DynastySeasonEnd() {
   const history = useCareerStore(s => s.historical);
   const teamId = useCareerStore(s => s.userTeamId);
   const phase = useCareerStore(s => s.phase);
-  const stage2 = useCareerStore(s => s.stage2Regular);
+  const stage2Playoffs = useCareerStore(s => s.stage2Playoffs);
   const open = useCareerStore(s => s.openDynastyOffseason);
   const [error,setError] = useState(false);
   const [takeoverId,setTakeoverId] = useState('');
   if (!history || !teamId || history.dynasty?.offseason) return null;
   if (history.year === 2024 ? phase !== 'COMPLETED' :
-    phase !== 'STAGE_2_REGULAR' || stage2.length === 0 || stage2.some(m => m.status !== 'COMPLETED')) return null;
+    phase !== 'STAGE_2_PLAYOFFS' || !regionalPlayoffsComplete(stage2Playoffs)) return null;
   const next = nextDynastySeason(teamId);
   const takeoverClubs = next ? [] : dynastyTakeoverClubs(teamId);
   return <section className="circuit-panel mx-4 mt-5 p-4 sm:mx-8" aria-label="生涯续季">

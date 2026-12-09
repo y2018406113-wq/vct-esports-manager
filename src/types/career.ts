@@ -19,11 +19,20 @@ import type {
 
 export type HistoricalYear = 2024 | 2025 | 2026 | 2027;
 
+export interface HistoricalPlayoffHonor {
+  year: HistoricalYear;
+  stage: 1 | 2;
+  region: RegionId;
+  teamId: string;
+  teamShortName: string;
+}
+
 export interface HistoricalCareerMeta {
   year: HistoricalYear;
   editionVersion: string;
   region: RegionId;
   dynasty?: { openingYear: HistoricalYear; offseason: boolean };
+  playoffHonors?: HistoricalPlayoffHonor[];
 }
 
 export type CareerPhase =
