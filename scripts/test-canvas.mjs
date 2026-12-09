@@ -399,6 +399,22 @@ async function main() {
       15000,
     );
 
+    // A fresh profile opens the first-visit notice above the canvas.
+    await waitUntil(
+      () => cdp.eval(`(() => {
+        const button = [...document.querySelectorAll('dialog[open] button')]
+          .find((candidate) => candidate.textContent?.trim() === '我知道了');
+        if (!button) return false;
+        button.click();
+        return true;
+      })()`),
+      'First-visit notice acknowledged',
+    );
+    await waitUntil(
+      () => cdp.eval(`document.querySelector('dialog[open]') === null`),
+      'First-visit notice closed',
+    );
+
     // 1) Navigate to MapLabView ("战术地图")
     await cdp.eval(`(() => {
       const btn = [...document.querySelectorAll('button')].find(b => b.textContent?.includes('战术地图'));
