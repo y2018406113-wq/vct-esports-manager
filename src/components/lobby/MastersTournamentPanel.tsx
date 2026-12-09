@@ -1,4 +1,4 @@
-import { Circuit2024Cards } from './Circuit2024Cards';
+import { Circuit2024Madrid } from './Circuit2024Cards';
 import { Crown, FastForward, Lock, Play, Radio, ShieldCheck, SkipForward, Trophy } from 'lucide-react';
 import { REGIONS_BY_ID } from '../../data';
 import { useCareerStore } from '../../store';
@@ -223,7 +223,7 @@ export function MastersTournamentPanel({
     </section>
   );
   const playoffSection = swissFinished ? madrid ? (
-    <Circuit2024Cards matches={masters.playoffMatches} onInspectTeam={onInspectTeam}
+    <Circuit2024Madrid matches={masters.playoffMatches} onInspectTeam={onInspectTeam}
       onWatchMatch={onWatchMatch} activeMatchId={activeMatchId} readOnly={readOnly}/>
   ) : (
     <DoubleElim8View

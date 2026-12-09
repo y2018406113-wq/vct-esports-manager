@@ -45,6 +45,7 @@ export interface BracketMatchCardProps {
   onInspectTeam: (team: Team) => void;
   onWatchMatch?: (match: ScheduleMatch) => void;
   labelOverride?: string;
+  watchLabel?: string;
   locked?: boolean;
   championLabel?: string;
 }
@@ -57,7 +58,7 @@ export function BracketMatchCard({
   onSimulate,
   onInspectTeam,
   onWatchMatch,
-  championLabel, labelOverride, locked = false,
+  championLabel, labelOverride, watchLabel, locked = false,
 }: BracketMatchCardProps) {
   const teamA = match.teamAId ? teams[match.teamAId] : undefined;
   const teamB = match.teamBId ? teams[match.teamBId] : undefined;
@@ -191,7 +192,7 @@ export function BracketMatchCard({
                 className="inline-flex items-center gap-1 rounded bg-[#00E5CC] px-2 py-0.5 text-[10px] font-black text-[#080C12] hover:brightness-110"
               >
                 <Radio className="h-2.5 w-2.5" />
-                <span>{isActiveLive ? '返回观赛' : '观赛'}</span>
+                <span>{isActiveLive ? '返回观赛' : watchLabel ?? '观赛'}</span>
               </button>
             )}
             <button
