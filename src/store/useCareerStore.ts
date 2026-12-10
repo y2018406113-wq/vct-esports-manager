@@ -353,7 +353,7 @@ export function findMatchById(state: CareerState, matchId: string): ScheduleMatc
   );
 }
 
-function getActiveStageMatches(state: CareerState): ScheduleMatch[] {
+export function getActiveStageMatches(state: CareerState): ScheduleMatch[] {
   if (state.historical?.dynasty?.offseason) return [];
   switch (state.phase) {
     case 'KICKOFF':

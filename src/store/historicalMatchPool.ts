@@ -7,13 +7,17 @@ const regions: Record<RegionId, PoolScope['region']> = {
   CN: 'cn', EMEA: 'emea', Pacific: 'pacific', Americas: 'americas',
 };
 
+export function historicalKickoffScope(year: HistoricalYear, region: RegionId): PoolScope {
+  return { year, region: regions[region], event: 'kickoff' };
+}
+
 /** These stage IDs are engine slots, NOT host cities: in 2024 they mean Madrid, Shanghai and Seoul. */
 export function scopeForHistoricalFixture(year: HistoricalYear, fixture: Fixture): PoolScope | null {
   if (!fixture.id.startsWith('hist-' + year + ':')) return null;
   const regional = fixture.region && regions[fixture.region];
   switch (fixture.tournamentId) {
     case 'KICKOFF':
-      return regional && fixture.stage === 'KICKOFF' ? { year, region: regional, event: 'kickoff' } : null;
+      return fixture.region && fixture.stage === 'KICKOFF' ? historicalKickoffScope(year, fixture.region) : null;
     case 'STAGE_1_REGULAR': case 'STAGE_2_REGULAR': {
       if (!regional || fixture.stage !== 'REGULAR_SEASON') return null;
       const event = fixture.tournamentId === 'STAGE_1_REGULAR' ? 'stage-1' : 'stage-2';

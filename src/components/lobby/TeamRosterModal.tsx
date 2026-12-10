@@ -2,19 +2,16 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Award, Crown, MapPin, Shield, Sparkles, X } from 'lucide-react';
 import {
   AGENTS_BY_ID,
-  ALL_MAP_IDS,
-  MAPS_BY_ID,
   REGIONS_BY_ID,
   TRAIT_DEFINITIONS,
-  getMapMasteryTier,
-  getTeamAverageMapMastery,
   getTeamAverageRating,
-  isMapActiveInPool,
 } from '../../data';
 import { getPlayerTraits, getTeamIglStats } from '../../engine';
+import { useCareerStore } from '../../store';
 import type { Player, PlayerRole, Team } from '../../types';
 import { PlayerMoraleBadge, TeamChemistryPanel } from '../clubhouse';
 import { TeamBadge } from './TeamBadge';
+import { getTeamMapMastery } from './teamMapMastery';
 
 interface TeamRosterModalProps {
   team: Team | null;
@@ -187,9 +184,11 @@ export function TeamRosterModal({
   onSelectTeam,
   isUserTeam,
 }: TeamRosterModalProps) {
+  const career = useCareerStore(state => team ? state : undefined);
+  const mastery = team && getTeamMapMastery(team, career);
   return (
     <AnimatePresence>
-      {team && (
+      {team && mastery && (
         <motion.div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
           initial={{ opacity: 0 }}
@@ -276,9 +275,9 @@ export function TeamRosterModal({
                     </div>
                   </div>
                   <div>
-                    <div className="text-[11px] text-slate-400">七图均熟</div>
+                    <div className="text-[11px] text-slate-400">{mastery.historical ? '图池均熟' : '七图均熟'}</div>
                     <div className="font-mono text-xl font-black text-amber-400 tabular-nums">
-                      {getTeamAverageMapMastery(team)}
+                      {mastery.average ?? '—'}
                     </div>
                   </div>
                   <div>
@@ -335,20 +334,21 @@ export function TeamRosterModal({
               </section>
 
               {/* Map Pool */}
-              <section className="circuit-panel p-4 sm:p-5">
+              <section className="circuit-panel p-4 sm:p-5" aria-label="地图熟练度">
                 <div className="mb-3 flex items-center gap-2 text-xs font-bold tracking-wider text-slate-300 uppercase">
                   <MapPin className="h-4 w-4 text-[#FF4655]" />
-                  <span>V26 Act 6 排位七图熟练度 Map Mastery</span>
+                  <span>{mastery.title}{!mastery.historical && ' Map Mastery'}</span>
                 </div>
+                {mastery.cards.length === 0 ? (
+                  <p className="text-sm text-slate-400">当前赛程没有可确认的历史图池。</p>
+                ) : mastery.historical && mastery.recordedCount < mastery.cards.length && (
+                  <p className="mb-3 text-xs text-slate-400">熟练度已记录 {mastery.recordedCount} / {mastery.cards.length} 图，均值按已有数值计算。</p>
+                )}
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                  {ALL_MAP_IDS.map((mapId) => {
-                    const mapMeta = MAPS_BY_ID[mapId];
-                    const score = team.mapMastery[mapId] ?? 75;
-                    const tier = getMapMasteryTier(score);
-                    const activePool = isMapActiveInPool(mapId);
+                  {mastery.cards.map(({ map: mapMeta, score, tier, active: activePool }) => {
                     return (
                       <div
-                        key={mapId}
+                        key={mapMeta.id}
                         className={`rounded border p-3 ${
                           activePool
                             ? 'border-white/10 bg-black/25'
@@ -371,7 +371,7 @@ export function TeamRosterModal({
                                         : 'bg-white/10 text-slate-400'
                                   }`}
                                 >
-                                  {tier === 'STRONG' ? '强图' : tier === 'WEAK' ? '弱图' : '均衡'}
+                                  {tier === undefined ? '暂无数值' : tier === 'STRONG' ? '强图' : tier === 'WEAK' ? '弱图' : '均衡'}
                                 </span>
                               ) : (
                                 <span className="rounded bg-slate-700/80 px-1.5 py-0.5 text-[9px] font-bold text-slate-300">
@@ -380,14 +380,14 @@ export function TeamRosterModal({
                               )}
                             </div>
                             <div className="text-[11px] text-slate-500">
-                              {mapMeta.name} · {mapMeta.sideBiasLabel ?? ''}
+                              {mapMeta.name}{mapMeta.scoreOnly ? ' · 比分模拟' : mapMeta.sideBiasLabel && ` · ${mapMeta.sideBiasLabel}`}
                             </div>
                           </div>
                           <span className="font-mono text-lg font-black text-[#00E5CC] tabular-nums">
-                            {score}
+                            {score ?? '—'}
                           </span>
                         </div>
-                        <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-white/10">
+                        {score !== undefined && <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-white/10">
                           <div
                             className={`h-full rounded-full ${
                               tier === 'STRONG'
@@ -398,7 +398,7 @@ export function TeamRosterModal({
                             }`}
                             style={{ width: `${score}%` }}
                           />
-                        </div>
+                        </div>}
                       </div>
                     );
                   })}

@@ -14,20 +14,16 @@ import {
   X,
 } from 'lucide-react';
 import {
-  ALL_MAP_IDS,
-  MAPS_BY_ID,
   REGIONS,
   REGIONS_BY_ID,
   TEAMS_2026,
-  getMapMasteryTier,
-  getTeamAverageMapMastery,
   getTeamAverageRating,
-  isMapActiveInPool,
 } from '../../data';
 import { getTeamIglStats } from '../../engine';
 import { useCareerStore } from '../../store';
 import type { RegionId, SeasonGroup, Team } from '../../types';
 import { TeamBadge } from './TeamBadge';
+import { getTeamMapMastery } from './teamMapMastery';
 import { historicalEdition, SEASON_YEARS, type CoachingEdition } from '../../data/eras/historicalSeasons';
 
 interface TeamSelectLobbyProps {
@@ -40,6 +36,7 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
   const [edition, setEdition] = useState<CoachingEdition>('classic');
   const historical = edition === 'classic' ? null : historicalEdition(edition);
   const eraTeams = historical ? historical.playableTeams : TEAMS_2026;
+  const masteryByTeam = useMemo(() => new Map(eraTeams.map(team => [team.id, getTeamMapMastery(team)])), [eraTeams]);
   const changeEdition = (next: CoachingEdition) => {
     setEdition(next); setRegionFilter('ALL'); setGroupFilter('ALL'); setSearchQuery(''); setSelectedTeamId(next==='classic'?'xlg':'');
   };
@@ -86,10 +83,10 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
         const diff = getTeamAverageRating(a) - getTeamAverageRating(b);
         return diff !== 0 ? diff : a.budget - b.budget;
       }
-      const diff = getTeamAverageMapMastery(b) - getTeamAverageMapMastery(a);
+      const diff = (masteryByTeam.get(b.id)?.average ?? -1) - (masteryByTeam.get(a.id)?.average ?? -1);
       return diff !== 0 ? diff : getTeamAverageRating(b) - getTeamAverageRating(a);
     });
-  }, [eraTeams, regionFilter, groupFilter, searchQuery, sortMode]);
+  }, [eraTeams, masteryByTeam, regionFilter, groupFilter, searchQuery, sortMode]);
 
   const selectedTeam =
     eraTeams.find((t) => t.id === selectedTeamId) ?? eraTeams[0];
@@ -428,7 +425,7 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
               const region = REGIONS_BY_ID[team.region];
               const isSelected = team.id === selectedTeam?.id;
               const avgRating = getTeamAverageRating(team);
-              const avgMastery = getTeamAverageMapMastery(team);
+              const mastery = masteryByTeam.get(team.id)!;
 
               return (
                 <motion.div
@@ -555,27 +552,24 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                       );
                     })()}
 
-                    {/* V26 7-Map Mastery Compact Bars */}
+                    {/* Map Mastery Compact Bars */}
                     <div className="mt-3 space-y-1.5 border-t border-white/[0.08] pt-2.5">
                       <div className="flex items-center justify-between text-[10px] text-slate-400">
-                        <span>{historical ? '现行七图参考熟练度（模拟值）' : 'V26 排位七图熟练度'}</span>
+                        <span>{historical ? mastery.title : 'V26 排位七图熟练度'}</span>
                         <span className="font-mono text-amber-300 tabular-nums">
-                          AVG {avgMastery}
+                          AVG {mastery.average ?? '—'}
                         </span>
                       </div>
                       <div className="grid grid-cols-2 gap-x-3 gap-y-1">
-                        {ALL_MAP_IDS.map((mapId) => {
-                          const val = team.mapMastery[mapId] ?? 75;
-                          const tier = getMapMasteryTier(val);
-                          const activePool = isMapActiveInPool(mapId);
+                        {mastery.cards.map(({ map, score, tier, active: activePool }) => {
                           return (
                             <div
-                              key={mapId}
+                              key={map.id}
                               className={`space-y-0.5 ${activePool ? '' : 'opacity-40 grayscale'}`}
                             >
                               <div className="flex justify-between text-[10px]">
                                 <span className="text-slate-400">
-                                  {MAPS_BY_ID[mapId].nameZh}
+                                  {map.nameZh}
                                   {!activePool && ' (下架)'}
                                 </span>
                                 <span
@@ -587,11 +581,11 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                                         : 'text-slate-200'
                                   }`}
                                 >
-                                  {val}
+                                  {score ?? '—'}
                                   {activePool && (tier === 'STRONG' ? '★' : tier === 'WEAK' ? '!' : '')}
                                 </span>
                               </div>
-                              <div className="h-1 w-full overflow-hidden rounded-full bg-white/[0.08]">
+                              {score !== undefined && <div className="h-1 w-full overflow-hidden rounded-full bg-white/[0.08]">
                                 <div
                                   className={`h-full rounded-full ${
                                     tier === 'STRONG'
@@ -600,9 +594,9 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                                         ? 'bg-rose-400'
                                         : 'bg-[#00E5CC]'
                                   }`}
-                                  style={{ width: `${val}%` }}
+                                  style={{ width: `${score}%` }}
                                 />
-                              </div>
+                              </div>}
                             </div>
                           );
                         })}
