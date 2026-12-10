@@ -43,7 +43,7 @@ function toSlotMeta(snapshot: CareerSaveSnapshot): SaveSlotMeta {
       summaryLabel = '赛区启点赛 Kickoff';
       break;
     case 'MASTERS_SANTIAGO':
-      summaryLabel = snapshot.historical?.year === 2024 ? '马德里大师赛' : '圣地亚哥大师赛';
+      summaryLabel = snapshot.mastersSantiago?.nameZh ?? '圣地亚哥大师赛';
       break;
     case 'STAGE_1_REGULAR':
       summaryLabel = `Stage 1 第 ${snapshot.currentWeek} 周`;
@@ -52,7 +52,7 @@ function toSlotMeta(snapshot: CareerSaveSnapshot): SaveSlotMeta {
       summaryLabel = 'Stage 1 赛区季后赛';
       break;
     case 'MASTERS_LONDON':
-      summaryLabel = snapshot.historical?.year === 2024 ? '上海大师赛' : '伦敦大师赛';
+      summaryLabel = snapshot.mastersLondon?.nameZh ?? '伦敦大师赛';
       break;
     case 'STAGE_2_REGULAR':
       summaryLabel = `Stage 2 第 ${snapshot.currentWeek} 周`;

@@ -30,9 +30,9 @@ export function Circuit2024Cards({matches,...p}:CardProps&{matches:ScheduleMatch
       onSimulate={id=>!p.readOnly && sim(id)} onWatchMatch={p.readOnly?undefined:p.onWatchMatch}/>)}
   </div>;
 }
-export function Circuit2024Madrid({matches,...p}:CardProps&{matches:ScheduleMatch[]}) {
+export function FourTeamMastersBracket({matches,title,...p}:CardProps&{matches:ScheduleMatch[];title:string}) {
   const teams=useCareerStore(s=>s.teams), user=useCareerStore(s=>s.userTeamId), simulate=useCareerStore(s=>s.simulateMatch);
-  return <CircuitBracketTree {...p} title="马德里淘汰赛" layout={circuitPlayoffLayout(matches,false)} teams={teams} userTeamId={user} onSimulate={id=>!p.readOnly&&simulate(id)}/>;
+  return <CircuitBracketTree {...p} title={title} layout={circuitPlayoffLayout(matches,false)} teams={teams} userTeamId={user} onSimulate={id=>!p.readOnly&&simulate(id)}/>;
 }
 export function Circuit2024Regional({brackets,kind,...p}:CardProps&{
   brackets:Record<RegionId,ScheduleMatch[]>|null;kind:'KICKOFF'|'S1'|'S2';

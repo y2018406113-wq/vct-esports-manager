@@ -17,6 +17,7 @@ function startRegularSeason(teamId: string, slot: string) {
   const store = useCareerStore.getState();
   store.startNewCareer(teamId, slot);
   store.simulateCurrentStage();
+  store.simulateCurrentStage();
   expect(useCareerStore.getState().phase).toBe('STAGE_1_REGULAR');
 }
 

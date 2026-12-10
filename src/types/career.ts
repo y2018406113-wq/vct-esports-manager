@@ -162,6 +162,7 @@ export interface MastersTournamentState {
   id: 'MASTERS_SANTIAGO' | 'MASTERS_LONDON';
   nameZh: string;
   format2024?: 'MADRID' | 'SHANGHAI';
+  historicalYear?: HistoricalYear;
   topSeeds: Array<{ teamId: string; region: RegionId }>;
   swissRecords: Record<string, SwissTeamRecord>;
   swissMatches: ScheduleMatch[];

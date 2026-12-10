@@ -33,7 +33,7 @@ describe('Seoul as a historical invitation in the same career',()=>{
     store().startNewCareer(eid('edg'),slot);
     expect(store().phase).toBe('KICKOFF');
     expect(store().proceedHistoricalChampions()).toBe(false);
-    expect(store().proceedHistoricalStage2()).toBe(false);
+    expect(store().proceedHistoricalMasters()).toBe(false);
     const rng=seeded();
     const finish=(from:string,to:string)=>{
       expect(store().phase).toBe(from);

@@ -1,8 +1,9 @@
 import { captureHistoricalMatchPool, fitsStrictMapOrder, periodPool2024, readHistoricalMatchPool, type HistoricalMatchPoolSnapshot, type MatchPoolCheck } from './historicalMatchPool';
-import { advance2024FourTeamBracket, advanceKickoff2024, isCircuit2024, kickoff2024, make2024Playoffs, makeMadrid, points2024, standings2024 } from './format2024';
+import { advance2024FourTeamBracket, advanceKickoff2024, isCircuit2024, kickoff2024, make2024Playoffs, makeEightTeamMasters, points2024, standings2024 } from './format2024';
 import { create } from 'zustand';
 import { hasTacticalLayout } from '../data/maps';
 import { historicalStartData, parseHistoricalYear } from '../data/eras/historicalSeasons';
+import { historicalMastersRule } from '../data/eras/historicalTournamentRules';
 import { carryDynastyRosters, clubKey, dynastyOpeningYear, moveDynastyPlayer, nextDynastySeason, transferFee } from './dynasty';
 import { historicalKickoff } from './historicalKickoff';
 import {
@@ -136,7 +137,7 @@ export interface CareerActions {
   openDynastyOffseason: (takeoverTeamId?: string) => boolean;
   completeDynastyOffseason: () => boolean;
   tradeDynastyStarter: (outgoingId: string, partnerId: string, targetId: string) => boolean;
-  proceedHistoricalStage2: () => boolean;
+  proceedHistoricalMasters: () => boolean;
   proceedHistoricalChampions: () => boolean;
   returnToLobby: () => void;
   dismissMigrationNotice: () => void;
@@ -543,6 +544,30 @@ function extractTop3ByRegion(
   return result;
 }
 
+function mastersFromRegionalResults(
+  state: CareerState,
+  id: MastersTournamentState['id'],
+  brackets: Record<RegionId, ScheduleMatch[]>,
+): MastersTournamentState {
+  const year = state.historical?.year;
+  const rule = historicalMastersRule(year, id);
+  if (id === 'MASTERS_SANTIAGO' && (year === 2024 || year === 2025)) {
+    const finalists = Object.fromEntries(REGION_IDS.map((region) => {
+      const { first, second } = extractBracketTopPlacements(brackets[region]);
+      if (!first || !second) throw new Error(`Region ${region} has incomplete Kickoff finalists`);
+      return [region, [first, second]];
+    })) as Record<RegionId, [string, string]>;
+    return makeEightTeamMasters(finalists, year);
+  }
+  return createMastersTournamentState({
+    id,
+    nameZh: rule ? `${rule.city}大师赛 Masters ${rule.name}` :
+      id === 'MASTERS_SANTIAGO' ? '圣地亚哥大师赛 Masters Santiago' : '伦敦大师赛 Masters London',
+    ...(year === 2024 ? { format2024: 'SHANGHAI' as const } : { historicalYear: year }),
+    qualifiersByRegion: extractTop3ByRegion(brackets),
+  });
+}
+
 function resolveUserChampionsPlacement(
   userTeamId: string | null,
   champions: ChampionsTournamentState,
@@ -627,11 +652,13 @@ function buildSeasonChampionshipRecord(
 
   const santiagoChamp = state.mastersSantiago?.championTeamId ?? null;
   if (santiagoChamp && santiagoChamp === state.userTeamId) {
-    userSeasonTrophies.push(isCircuit2024(state.historical)?'马德里大师赛冠军':'圣地亚哥大师赛冠军');
+    const city = historicalMastersRule(state.historical?.year, 'MASTERS_SANTIAGO')?.city ?? '圣地亚哥';
+    userSeasonTrophies.push(`${city}大师赛冠军`);
   }
   const londonChamp = state.mastersLondon?.championTeamId ?? null;
   if (londonChamp && londonChamp === state.userTeamId) {
-    userSeasonTrophies.push(isCircuit2024(state.historical)?'上海大师赛冠军':'伦敦大师赛冠军');
+    const city = historicalMastersRule(state.historical?.year, 'MASTERS_LONDON')?.city ?? '伦敦';
+    userSeasonTrophies.push(`${city}大师赛冠军`);
   }
   if (championTeamId === state.userTeamId) {
     userSeasonTrophies.push(isCircuit2024(state.historical)?'首尔全球冠军赛总冠军':'上海全球冠军赛总冠军');
@@ -737,27 +764,7 @@ function applyCompletedMatchResult(
       );
 
       if (allKickoffDone) {
-        if (state.historical && !is2024) {
-          return {
-            updatedMatch,
-            nextState: {
-              kickoffBrackets: nextKickoff,
-              phase: 'STAGE_1_REGULAR',
-              regularSchedule: state.stage1Regular,
-              currentWeek: deriveCurrentWeek(state.stage1Regular),
-              playoffsBracket: [],
-            },
-          };
-        }
-        const mastersSantiago = is2024 ? makeMadrid(Object.fromEntries(REGION_IDS.map(r=>{
-          const p=extractBracketTopPlacements(nextKickoff[r]);
-          if(!p.first||!p.second) throw new Error('2024 Kickoff not completed');
-          return [r,[p.first,p.second]];
-        })) as Record<RegionId,[string,string]>) : createMastersTournamentState({
-          id: 'MASTERS_SANTIAGO',
-          nameZh: '圣地亚哥大师赛 Masters Santiago',
-          qualifiersByRegion:extractTop3ByRegion(nextKickoff),
-        });
+        const mastersSantiago = mastersFromRegionalResults(state, 'MASTERS_SANTIAGO', nextKickoff);
         return {
           updatedMatch,
           nextState: {
@@ -802,8 +809,8 @@ function applyCompletedMatchResult(
         playoffMatches: poUpdate.list,
       });
 
-      if (nextMasters.championTeamId && (is2024 || state.stage1Regular.length === 0)) {
-        const stage1Regular = is2024 ? state.stage1Regular : generateRegularSeasonSchedule(state.teams, {
+      if (nextMasters.championTeamId && (state.historical || state.stage1Regular.length === 0)) {
+        const stage1Regular = state.historical ? state.stage1Regular : generateRegularSeasonSchedule(state.teams, {
           tournamentId: 'STAGE_1_REGULAR',
           idPrefix: 's1-reg',
         });
@@ -814,7 +821,7 @@ function applyCompletedMatchResult(
             stage1Regular,
             regularSchedule: stage1Regular,
             playoffsBracket: [],
-            currentWeek: 1,
+            currentWeek: deriveCurrentWeek(stage1Regular),
             phase: 'STAGE_1_REGULAR',
           },
         };
@@ -887,14 +894,8 @@ function applyCompletedMatchResult(
       };
       const historical = recordHistoricalPlayoffChampion(state, updatedMatch, region, 1);
 
-      if ((!historical || is2024) && regionalPlayoffsComplete(nextS1Playoffs)) {
-        const qualifiersByRegion = extractTop3ByRegion(nextS1Playoffs);
-        const mastersLondon = createMastersTournamentState({
-          id: 'MASTERS_LONDON',
-          nameZh: is2024?'上海大师赛 Masters Shanghai':'伦敦大师赛 Masters London',
-          ...(is2024 ? {format2024:'SHANGHAI' as const} : {}),
-          qualifiersByRegion,
-        });
+      if (regionalPlayoffsComplete(nextS1Playoffs)) {
+        const mastersLondon = mastersFromRegionalResults(state, 'MASTERS_LONDON', nextS1Playoffs);
         return {
           updatedMatch,
           nextState: {
@@ -941,12 +942,12 @@ function applyCompletedMatchResult(
         playoffMatches: poUpdate.list,
       });
 
-      if (nextMasters.championTeamId && (is2024 || state.stage2Regular.length === 0)) {
-        const stage2TeamsGroupOverrides = is2024 ? state.stage2TeamsGroupOverrides : buildStage2GroupOverrides(
+      if (nextMasters.championTeamId && (state.historical || state.stage2Regular.length === 0)) {
+        const stage2TeamsGroupOverrides = state.historical ? state.stage2TeamsGroupOverrides : buildStage2GroupOverrides(
           state.teams,
           state.stage1Regular,
         );
-        const stage2Regular = is2024 ? state.stage2Regular : generateRegularSeasonSchedule(state.teams, {
+        const stage2Regular = state.historical ? state.stage2Regular : generateRegularSeasonSchedule(state.teams, {
           tournamentId: 'STAGE_2_REGULAR',
           idPrefix: 's2-reg',
           groupOverrides: stage2TeamsGroupOverrides,
@@ -959,7 +960,7 @@ function applyCompletedMatchResult(
             stage2Regular,
             regularSchedule: stage2Regular,
             playoffsBracket: [],
-            currentWeek: 1,
+            currentWeek: deriveCurrentWeek(stage2Regular),
             phase: 'STAGE_2_REGULAR',
           },
         };
@@ -1380,18 +1381,24 @@ function restoreHistorical(snapshot: CareerSaveSnapshot): CareerState | null {
     if(live.some(m=>m.id===snapshot.activeLiveMatch?.matchId&&m.status==='PENDING')) restored.activeLiveMatch=snapshot.activeLiveMatch??null;
     return restored;
   }
-  if(!['KICKOFF','STAGE_1_REGULAR','STAGE_1_PLAYOFFS','STAGE_2_REGULAR','STAGE_2_PLAYOFFS','CHAMPIONS_SHANGHAI','COMPLETED'].includes(snapshot.phase)) return null;
+  if(!['KICKOFF','MASTERS_SANTIAGO','STAGE_1_REGULAR','STAGE_1_PLAYOFFS','MASTERS_LONDON','STAGE_2_REGULAR','STAGE_2_PLAYOFFS','CHAMPIONS_SHANGHAI','COMPLETED'].includes(snapshot.phase)) return null;
   const stage1 = snapshot.stage1Regular ?? [], stage2 = snapshot.stage2Regular ?? [];
   const inChampions = snapshot.phase === 'CHAMPIONS_SHANGHAI' || snapshot.phase === 'COMPLETED';
   const ch = inChampions ? snapshot.championsShanghai ?? null : null;
   const reference = inChampions && history.year === 2024 ? createChampionsSeoul2024State(snapshot.teams) : null;
   const inKickoff = snapshot.phase === 'KICKOFF';
-  const first = inKickoff || snapshot.phase === 'STAGE_1_REGULAR' || snapshot.phase === 'STAGE_1_PLAYOFFS';
+  const inMasters = snapshot.phase === 'MASTERS_SANTIAGO' || snapshot.phase === 'MASTERS_LONDON';
+  const first = inKickoff || inMasters || snapshot.phase === 'STAGE_1_REGULAR' || snapshot.phase === 'STAGE_1_PLAYOFFS';
   const current = first ? stage1 : stage2;
   const kickoffBrackets = snapshot.kickoffBrackets ?? null;
   const stage1Playoffs = snapshot.stage1Playoffs ?? null;
   const stage2Playoffs = snapshot.stage2Playoffs ?? null;
-  const playoffMatches = [kickoffBrackets, stage1Playoffs, stage2Playoffs].flatMap((brackets) => brackets ? Object.values(brackets).flat() : []);
+  const mastersSantiago = snapshot.mastersSantiago ?? null;
+  const mastersLondon = snapshot.mastersLondon ?? null;
+  const playoffMatches = [
+    ...[kickoffBrackets, stage1Playoffs, stage2Playoffs].flatMap((brackets) => brackets ? Object.values(brackets).flat() : []),
+    ...[mastersSantiago, mastersLondon].flatMap((master) => master ? [...master.swissMatches, ...master.playoffMatches] : []),
+  ];
   if (!current.length || [...stage1,...stage2].some((m) =>
     parseHistoricalYear(m.id) !== history.year || !m.teamAId || !m.teamBId ||
     !snapshot.teams[m.teamAId] || !snapshot.teams[m.teamBId])) return null;
@@ -1412,16 +1419,17 @@ function restoreHistorical(snapshot: CareerSaveSnapshot): CareerState | null {
     historicalMapPools:snapshot.historicalMapPools ?? {}, historical:history, activeSlotId:snapshot.slotId, seasonYear:history.year,
     phase:snapshot.phase, userTeamId:snapshot.userTeamId, currentWeek:snapshot.currentWeek,
     teams:snapshot.teams, stage1Regular:stage1, stage2Regular:stage2,
-    kickoffBrackets, stage1Playoffs, stage2Playoffs,
-    regularSchedule:inKickoff ? [] : current, stage2TeamsGroupOverrides:snapshot.stage2TeamsGroupOverrides ?? {},
+    kickoffBrackets, mastersSantiago, stage1Playoffs, mastersLondon, stage2Playoffs,
+    regularSchedule:inKickoff || snapshot.phase === 'MASTERS_SANTIAGO' ? [] : current,
+    stage2TeamsGroupOverrides:snapshot.stage2TeamsGroupOverrides ?? {},
     clubFinance:snapshot.clubFinance ?? buildInitialClubFinance(0), scrimQuota:snapshot.scrimQuota ?? buildInitialScrimQuota(),
     freeAgents:[], customPlaybooks:snapshot.customPlaybooks ?? [], matchHeatmaps:snapshot.matchHeatmaps ?? {},
-    championsShanghai:ch, playoffsBracket:ch?.playoffMatches ?? (inKickoff ? kickoffBrackets?.[history.region] ?? [] : []), championTeamId:ch?.championTeamId ?? null,
+    championsShanghai:ch, playoffsBracket:ch?.playoffMatches ?? snapshot.playoffsBracket ?? [], championTeamId:ch?.championTeamId ?? null,
     championshipHistory: snapshot.championshipHistory ?? [],
     clubhouse:normalizeClubhouseState(snapshot.clubhouse), lastSavedAt:snapshot.updatedAt,
   };
   const playoffPhase = first ? 'STAGE_1_PLAYOFFS' : 'STAGE_2_PLAYOFFS';
-  if (!inChampions && !inKickoff && !history.dynasty?.offseason && current.every((m) => m.status === 'COMPLETED')) {
+  if (!inChampions && !inKickoff && !inMasters && !history.dynasty?.offseason && current.every((m) => m.status === 'COMPLETED')) {
     const brackets = (first ? stage1Playoffs : stage2Playoffs) ?? buildRegionalPlayoffs(restored, playoffPhase, current);
     if (first) restored.stage1Playoffs = brackets;
     else restored.stage2Playoffs = brackets;
@@ -1567,13 +1575,12 @@ export const useCareerStore = create<CareerStore>((set, get) => {
       triggerAutoSave();
     },
 
-    proceedHistoricalStage2: () => {
+    proceedHistoricalMasters: () => {
       const state=get();
       if (!state.historical || isCircuit2024(state.historical) || state.phase !== 'STAGE_1_PLAYOFFS'
-        || !regionalPlayoffsComplete(state.stage1Playoffs)
-        || !state.stage2Regular.some((m)=>m.region === state.historical?.region)) return false;
-      set({phase:'STAGE_2_REGULAR', regularSchedule:state.stage2Regular,
-        playoffsBracket:[], currentWeek:deriveCurrentWeek(state.stage2Regular), activeLiveMatch:null});
+        || !state.stage1Playoffs || !regionalPlayoffsComplete(state.stage1Playoffs)) return false;
+      const mastersLondon = mastersFromRegionalResults(state, 'MASTERS_LONDON', state.stage1Playoffs);
+      set({phase:'MASTERS_LONDON', mastersLondon, playoffsBracket:[], activeLiveMatch:null});
       triggerAutoSave();
       return true;
     },

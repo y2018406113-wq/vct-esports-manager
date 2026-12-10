@@ -1,4 +1,5 @@
 import { validateSeriesMapPool } from '../data/maps/seriesPool';
+import { historicalMastersRule } from '../data/eras/historicalTournamentRules';
 import { advance2024FourTeamBracket, build2024FourTeamBracket, points2024, shuffled } from './format2024';
 import {
   MAPS_BY_ID,
@@ -18,6 +19,7 @@ import type {
   ChampionsQualifierEntry,
   ChampionsTournamentState,
   ChampionshipPointsRow,
+  HistoricalYear,
   MapId,
   MapScoreRecord,
   MastersTournamentState,
@@ -1413,9 +1415,12 @@ export function createMastersTournamentState(params: {
   nameZh: string;
   qualifiersByRegion: Record<RegionId, [string, string, string]>;
   format2024?: 'SHANGHAI';
+  historicalYear?: HistoricalYear;
 }): MastersTournamentState {
   const { id, nameZh, qualifiersByRegion } = params;
-  const prefix = params.format2024 ? 'hist-2024:shanghai' : id === 'MASTERS_SANTIAGO' ? 'ms' : 'ml';
+  const year = params.historicalYear ?? (params.format2024 ? 2024 : undefined);
+  const rule = historicalMastersRule(year, id);
+  const prefix = rule ? `hist-${year}:${rule.slug}` : id === 'MASTERS_SANTIAGO' ? 'ms' : 'ml';
 
   const topSeeds = REGION_IDS.map((region) => ({
     teamId: qualifiersByRegion[region][0],
@@ -1477,6 +1482,7 @@ export function createMastersTournamentState(params: {
     id,
     nameZh,
     ...(params.format2024 ? {format2024:params.format2024} : {}),
+    ...(params.historicalYear ? { historicalYear: params.historicalYear } : {}),
     topSeeds,
     swissRecords,
     swissMatches,
@@ -1585,9 +1591,12 @@ function pairTopSeedsWithSwissQualifiers(
 export function advanceMastersTournamentState(
   masters: MastersTournamentState,
 ): MastersTournamentState {
-  const prefix = masters.format2024 ? `hist-2024:${masters.format2024.toLowerCase()}` : masters.id === 'MASTERS_SANTIAGO' ? 'ms' : 'ml';
+  const year = masters.historicalYear ?? (masters.format2024 ? 2024 : undefined);
+  const rule = historicalMastersRule(year, masters.id);
+  const prefix = rule ? `hist-${year}:${rule.slug}` : masters.id === 'MASTERS_SANTIAGO' ? 'ms' : 'ml';
+  const fourTeamPlayoffs = masters.topSeeds.length === 0;
   const poolPairs = (pool:SwissTeamRecord[])=>{
-    if(!masters.format2024) return pairFourTeamsSwiss(pool);
+    if(!masters.format2024 && !fourTeamPlayoffs) return pairFourTeamsSwiss(pool);
     const sorted=shuffled(pool);
     return Array.from({length:sorted.length/2},(_,i)=>[sorted[i*2]!,sorted[i*2+1]!] as [SwissTeamRecord,SwissTeamRecord]);
   };
@@ -1725,9 +1734,9 @@ export function advanceMastersTournamentState(
       return a.teamId.localeCompare(b.teamId);
     });
 
-  if (swissQualified.length === 4 && nextPlayoffs.length === 0 && masters.format2024==='MADRID') {
+  if (swissQualified.length === 4 && nextPlayoffs.length === 0 && fourTeamPlayoffs) {
     const [a,b,c,d]=shuffled(swissQualified).map(r=>r.teamId);
-    nextPlayoffs=build2024FourTeamBracket('MASTERS_PLAYOFFS',masters.id,'madrid-playoffs',a!,b!).map(m=>
+    nextPlayoffs=build2024FourTeamBracket('MASTERS_PLAYOFFS',masters.id,`${rule!.slug}-playoffs`,a!,b!,undefined,year).map(m=>
       m.bracketSlot==='UB_SF2'?{...m,teamAId:c!,teamBId:d!}:m);
   } else if (swissQualified.length === 4 && nextPlayoffs.length === 0) {
     const pairings = pairTopSeedsWithSwissQualifiers(masters.topSeeds, swissQualified);
@@ -1745,7 +1754,7 @@ export function advanceMastersTournamentState(
       })),
     });
   } else if (nextPlayoffs.length > 0) {
-    nextPlayoffs = masters.format2024==='MADRID' ? advance2024FourTeamBracket(nextPlayoffs) : propagateBracketWinners(nextPlayoffs);
+    nextPlayoffs = fourTeamPlayoffs ? advance2024FourTeamBracket(nextPlayoffs) : propagateBracketWinners(nextPlayoffs);
   }
 
   const gf = nextPlayoffs.find((m) => m.bracketSlot === 'GF');

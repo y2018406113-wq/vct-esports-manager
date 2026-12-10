@@ -30,7 +30,22 @@ describe('historical calendar', () => {
     expect(career().getNextUserMatch()).toEqual(next);
     expect(career().kickoffBrackets).toEqual(opens);
     career().simulateCurrentStage(rng);
+    expect(career().phase).toBe('MASTERS_SANTIAGO');
+    const masters = career().mastersSantiago!;
+    expect(masters.nameZh).toContain(year === 2025 ? '曼谷' : '圣地亚哥');
+    expect(masters.topSeeds).toHaveLength(year === 2025 ? 0 : 4);
+    expect(Object.keys(masters.swissRecords)).toHaveLength(8);
+    const seeds = [...masters.topSeeds, ...Object.values(masters.swissRecords)];
+    for (const region of REGION_IDS) {
+      const result = extractBracketTopPlacements(career().kickoffBrackets![region]);
+      const expected = [result.first, result.second, result.third].slice(0, year === 2025 ? 2 : 3);
+      expect(seeds.filter(s => s.region === region).map(s => s.teamId).sort()).toEqual(expected.sort());
+    }
+    career().simulateCurrentStage(rng);
     expect(career().phase).toBe('STAGE_1_REGULAR');
+    expect(career().mastersSantiago?.swissMatches).toHaveLength(10);
+    expect(career().mastersSantiago?.playoffMatches).toHaveLength(year === 2025 ? 6 : 14);
+    expect(career().mastersSantiago?.championTeamId).toBeTruthy();
     expect(career().getNextUserMatch()?.originalFixture?.sourceId).toBeDefined();
     for (const region of REGION_IDS) {
       const matches = career().kickoffBrackets![region];
@@ -58,6 +73,7 @@ describe('historical calendar', () => {
     const rng = seeded();
     career().simulateCurrentStage(rng);
     career().simulateCurrentStage(rng);
+    career().simulateCurrentStage(rng);
     const state = career();
     expect(state.phase).toBe('STAGE_1_PLAYOFFS');
     expect(state.stage1Regular.filter(m => m.status === 'COMPLETED')).toHaveLength(120);
@@ -76,7 +92,10 @@ describe('historical calendar', () => {
       expect(bySlot('LB_R1_2')?.teamBId).toBe(omega[3]!.teamId);
     }
     career().simulateCurrentStage(rng);
+    expect(career().phase).toBe('MASTERS_LONDON');
     const finished = career().stage1Playoffs!;
+    const toronto = career().mastersLondon!;
+    expect(toronto.nameZh).toContain('多伦多');
     const honors = career().historical?.playoffHonors;
     expect(honors).toHaveLength(4);
     for (const region of REGION_IDS) {
@@ -84,13 +103,27 @@ describe('historical calendar', () => {
       expect(final).toMatchObject({ status: 'COMPLETED', bestOf: 5 });
       expect(honors?.find(h => h.region === region)).toMatchObject({ year: 2025, stage: 1, teamId: final.winnerId });
       expect(career().simulateMatch(final.id, rng)).toBeNull();
+      const seed = toronto.topSeeds.find(s => s.region === region);
+      const { second, third } = extractBracketTopPlacements(finished[region]);
+      expect(seed?.teamId).toBe(final.winnerId);
+      expect(Object.values(toronto.swissRecords).filter(r => r.region === region).map(r => r.teamId)).toEqual([second, third]);
     }
     await career().saveCurrentCareer();
     career().returnToLobby();
     expect(await career().loadCareerFromSlot(slot)).toBe(true);
     expect(career().stage1Playoffs).toEqual(finished);
     expect(career().historical?.playoffHonors).toEqual(honors);
-    expect(career().proceedHistoricalStage2()).toBe(true);
+    expect(career().mastersLondon).toEqual(toronto);
+    career().simulateCurrentStage(rng);
+    expect(career().phase).toBe('STAGE_2_REGULAR');
+    const playedToronto = career().mastersLondon!;
+    expect(playedToronto.championTeamId).toBeTruthy();
+    expect(playedToronto.playoffMatches).toHaveLength(14);
+    expect(playedToronto.swissMatches).toHaveLength(10);
+    await career().saveCurrentCareer();
+    career().returnToLobby();
+    expect(await career().loadCareerFromSlot(slot)).toBe(true);
+    expect(career().mastersLondon).toEqual(playedToronto);
     expect(career().getNextUserMatch()?.originalFixture?.sourceId).toBeDefined();
   });
 
@@ -101,11 +134,16 @@ describe('historical calendar', () => {
     career().simulateCurrentStage(rng);
     career().simulateCurrentStage(rng);
     career().simulateCurrentStage(rng);
-    expect(career().proceedHistoricalStage2()).toBe(true);
+    career().simulateCurrentStage(rng);
+    career().simulateCurrentStage(rng);
+    expect(career().phase).toBe('STAGE_2_REGULAR');
     const played = career().simulateNextUserMatch(rng)!;
     await career().saveCurrentCareer();
     const old = structuredClone((await loadCareerSnapshot(slot))!);
     delete old.historical!.playoffHonors;
+    delete old.kickoffBrackets;
+    delete old.mastersSantiago;
+    delete old.mastersLondon;
     delete old.stage1Playoffs;
     delete old.stage2Playoffs;
     await saveCareerSnapshot(old);

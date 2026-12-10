@@ -46,12 +46,16 @@ describe('continuous era career', () => {
     expect(get().getNextUserMatch()?.id).toMatch(/^hist-2025:/);
     expect(get().simulateNextUserMatch()?.status).toBe('COMPLETED');
     get().simulateCurrentStage();
+    expect(get().phase).toBe('MASTERS_SANTIAGO');
+    get().simulateCurrentStage();
     expect(get().phase).toBe('STAGE_1_REGULAR');
     get().simulateCurrentStage();
     expect(get().phase).toBe('STAGE_1_PLAYOFFS');
-    expect(get().proceedHistoricalStage2()).toBe(false);
+    expect(get().proceedHistoricalMasters()).toBe(false);
     get().simulateCurrentStage();
-    expect(get().proceedHistoricalStage2()).toBe(true);
+    expect(get().phase).toBe('MASTERS_LONDON');
+    get().simulateCurrentStage();
+    expect(get().phase).toBe('STAGE_2_REGULAR');
     get().simulateCurrentStage();
     expect(get().phase).toBe('STAGE_2_PLAYOFFS');
     expect(get().openDynastyOffseason()).toBe(false);

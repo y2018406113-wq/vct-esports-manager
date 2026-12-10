@@ -1,4 +1,5 @@
 import { REGION_IDS } from '../data';
+import { historicalMastersRule } from '../data/eras/historicalTournamentRules';
 import type { ChampionshipPointsRow, HistoricalCareerMeta, MatchStageKind, MastersTournamentState, RegionId, ScheduleMatch, Team, TournamentStageId } from '../types';
 import { computeRegionStandings, extractBracketTopPlacements, getMatchLoserId, type PointsComputationInput } from './tournamentEngine';
 
@@ -93,9 +94,10 @@ function rank(ids:string[], fixtures:ScheduleMatch[]) {
 }
 
 export function build2024FourTeamBracket(stage:MatchStageKind, tournamentId:TournamentStageId, tag:string,
-  seed1:string,seed2:string,opening?: readonly [string,string,string,string]):ScheduleMatch[] {
+  seed1:string,seed2:string,opening?: readonly [string,string,string,string], year = 2024):ScheduleMatch[] {
   const make=(slot:NonNullable<ScheduleMatch['bracketSlot']>,r:number,a?:string|null,b?:string|null,best:3|5=3)=>
-    match(`${tag}-${slot.toLowerCase()}`,stage,tournamentId,r,a,b,slot,best);
+    ({...match(`${tag}-${slot.toLowerCase()}`,stage,tournamentId,r,a,b,slot,best),
+      id:`hist-${year}:${tag}-${slot.toLowerCase()}`});
   const r=opening?1:0;
   return [
     ...(opening?[make('UB_QF1',1,opening[0],opening[1]),make('UB_QF2',1,opening[2],opening[3])]:[]),
@@ -146,7 +148,8 @@ export function make2024Playoffs(teams:Record<string,Team>,s1:ScheduleMatch[],s2
   });
 }
 
-export function makeMadrid(qualifiers:Record<RegionId,[string,string]>):MastersTournamentState {
+export function makeEightTeamMasters(qualifiers:Record<RegionId,[string,string]>, year: 2024 | 2025):MastersTournamentState {
+  const rule = historicalMastersRule(year, 'MASTERS_SANTIAGO')!;
   const home=shuffled(REGION_IDS);
   let away:RegionId[];
   do {away=shuffled(REGION_IDS);} while(away.some((r,i)=>r===home[i]));
@@ -154,8 +157,10 @@ export function makeMadrid(qualifiers:Record<RegionId,[string,string]>):MastersT
   for(const region of REGION_IDS) for (const [i,teamId] of qualifiers[region].entries()) {
     swissRecords[teamId]={teamId,region,seed:(i+1) as 1|2,wins:0,losses:0,status:'ACTIVE',opponentsPlayed:[]};
   }
-  return {id:'MASTERS_SANTIAGO',nameZh:'马德里大师赛 Masters Madrid',format2024:'MADRID',topSeeds:[],swissRecords,
-    swissMatches:home.map((r,i)=>({...match(`madrid-swiss-r1-m${i+1}`,'MASTERS_SWISS','MASTERS_SANTIAGO',1,qualifiers[r][0],qualifiers[away[i]!]![1]),
+  return {id:'MASTERS_SANTIAGO',nameZh:`${rule.city}大师赛 Masters ${rule.name}`,
+    ...(year === 2024 ? { format2024:'MADRID' as const } : { historicalYear: year }), topSeeds:[],swissRecords,
+    swissMatches:home.map((r,i)=>({...match(`${rule.slug}-swiss-r1-m${i+1}`,'MASTERS_SWISS','MASTERS_SANTIAGO',1,qualifiers[r][0],qualifiers[away[i]!]![1]),
+      id:`hist-${year}:${rule.slug}-swiss-r1-m${i+1}`,
       swissPool:'0-0',bracketSide:'SWISS'})),playoffMatches:[],championTeamId:null};
 }
 
