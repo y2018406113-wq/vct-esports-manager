@@ -1,17 +1,26 @@
 import { ALL_MAP_IDS, MAPS_BY_ID, REGIONS_BY_ID, getMapMasteryTier, getTeamAverageMapMastery, isMapActiveInPool } from '../../data';
+import historicalMastery from '../../data/eras/historical-map-mastery.json';
 import { parseHistoricalYear } from '../../data/eras/historicalSeasons';
 import { historicalChampionsRule, historicalMastersRule } from '../../data/eras/historicalTournamentRules';
 import { resolveVctMapPool } from '../../data/eras/vctMapPools';
-import { historicalKickoffScope } from '../../store/historicalMatchPool';
+import { historicalKickoffScope, scopeForHistoricalFixture } from '../../store/historicalMatchPool';
 import { getActiveStageMatches, matchPoolForCareer, type CareerState } from '../../store/useCareerStore';
-import type { HistoricalYear, Team } from '../../types';
+import type { HistoricalYear, MapId, Team } from '../../types';
 
-function kickoffMaps(year: HistoricalYear, team: Team) {
-  const result = resolveVctMapPool(historicalKickoffScope(year, team.region));
-  return result.status === 'ready' ? result.playable : [];
+interface HistoricalMasteryEntry {
+  score: number;
+  samples: number;
+  source: string;
 }
 
-function careerMaps(career: CareerState, team: Team, week: number | undefined, regional: boolean) {
+const masteryByTeam: Partial<Record<string, Partial<Record<MapId, HistoricalMasteryEntry>>>> = historicalMastery.teams;
+
+function kickoffPool(year: HistoricalYear, team: Team) {
+  const result = resolveVctMapPool(historicalKickoffScope(year, team.region));
+  return result.status === 'ready' ? { maps: result.playable, patch: result.pool.competitionPatch } : null;
+}
+
+function careerPool(career: CareerState, year: HistoricalYear, team: Team, week: number | undefined, regional: boolean) {
   const fixtures = career.phase === 'COMPLETED' && career.championsShanghai
     ? [...career.championsShanghai.gslMatches, ...career.championsShanghai.playoffMatches]
     : getActiveStageMatches(career);
@@ -21,23 +30,27 @@ function careerMaps(career: CareerState, team: Team, week: number | undefined, r
   const teamMatches = relevant.filter(match => match.teamAId === team.id || match.teamBId === team.id);
   const fixture = teamMatches.find(match => match.id === career.activeLiveMatch?.matchId)
     ?? teamMatches.find(match => match.status === 'PENDING') ?? teamMatches[0];
-  if (fixture) {
-    const pool = matchPoolForCareer(career, fixture.id);
-    return pool.kind === 'ready' ? pool.maps : [];
-  }
-  if (career.phase === 'KICKOFF' && career.historical) return kickoffMaps(career.historical.year, team);
+  if (!fixture && career.phase === 'KICKOFF') return kickoffPool(year, team);
 
-  // Without a team fixture, the region and week must agree on a pool.
-  const pools = relevant.map(match => matchPoolForCareer(career, match.id));
+  // Without a team fixture, use the pool only when the relevant fixtures agree.
+  const pools = (fixture ? [fixture] : relevant).map(match => {
+    const pool = matchPoolForCareer(career, match.id);
+    if (pool.kind !== 'ready') return null;
+    const scope = scopeForHistoricalFixture(year, match);
+    const resolved = scope && resolveVctMapPool(scope);
+    return {
+      maps: pool.maps,
+      patch: resolved?.status === 'ready' ? scope?.patch ?? resolved.pool.competitionPatch : undefined,
+    };
+  });
   const first = pools[0];
-  return first?.kind === 'ready' && pools.every(pool =>
-    pool.kind === 'ready' && first.maps.every(map => pool.maps.includes(map)),
-  ) ? first.maps : [];
+  if (!first || !pools.every(pool => pool && first.maps.every(map => pool.maps.includes(map)))) return null;
+  return { maps: first.maps, patch: pools.every(pool => pool?.patch === first.patch) ? first.patch : undefined };
 }
 
 export function getTeamMapMastery(team: Team, activeCareer?: CareerState) {
   const year = parseHistoricalYear(team.id);
-  const career = activeCareer?.historical?.year === year && !activeCareer?.historical?.dynasty?.offseason
+  const career = activeCareer?.historical?.year === year && activeCareer.phase !== 'LOBBY' && !activeCareer.historical.dynasty?.offseason
     ? activeCareer : undefined;
   const phase = career?.phase ?? 'KICKOFF';
   const masters = phase === 'MASTERS_SANTIAGO' || phase === 'MASTERS_LONDON';
@@ -52,13 +65,18 @@ export function getTeamMapMastery(team: Team, activeCareer?: CareerState) {
     : phase === 'KICKOFF' ? `${region} 启点赛`
     : `${region} 第${second ? '二' : '一'}赛段${regular ? `常规赛 · 第 ${week} 周` : '季后赛'}`;
 
-  const mapIds = !year ? ALL_MAP_IDS : career ? careerMaps(career, team, week, regional) : kickoffMaps(year, team);
+  const pool = year && (career ? careerPool(career, year, team, week, regional) : kickoffPool(year, team));
+  const mapIds = year ? (pool ? pool.maps : []) : ALL_MAP_IDS;
+  const recorded = masteryByTeam[team.id];
   const cards = mapIds.map(id => {
-    const recorded = team.mapMastery[id];
-    const score = typeof recorded === 'number' && Number.isFinite(recorded) ? recorded : year ? undefined : 75;
+    const entry = recorded?.[id];
+    const classicScore = year ? undefined : team.mapMastery[id];
+    const score = year ? entry?.score : typeof classicScore === 'number' && Number.isFinite(classicScore) ? classicScore : 75;
     return {
       map: MAPS_BY_ID[id],
       score,
+      samples: entry?.samples,
+      source: entry?.source,
       tier: score === undefined ? undefined : getMapMasteryTier(score),
       active: Boolean(year) || isMapActiveInPool(id),
     };
@@ -72,6 +90,8 @@ export function getTeamMapMastery(team: Team, activeCareer?: CareerState) {
     average,
     recordedCount: recordedScores.length,
     historical: Boolean(year),
-    title: year ? `${year} ${event} · ${cards.length ? '地图熟练度' : '历史图池待核'}` : 'V26 Act 6 排位七图熟练度',
+    version: recorded ? historicalMastery.version : undefined,
+    title: year ? `${year} ${event} · ${pool ? '地图熟练度' : '历史图池待核'}` : 'V26 Act 6 排位七图熟练度',
+    patch: pool ? pool.patch : undefined,
   };
 }

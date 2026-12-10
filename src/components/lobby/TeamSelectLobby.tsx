@@ -557,15 +557,16 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                       <div className="flex items-center justify-between text-[10px] text-slate-400">
                         <span>{historical ? mastery.title : 'V26 排位七图熟练度'}</span>
                         <span className="font-mono text-amber-300 tabular-nums">
-                          AVG {mastery.average ?? '—'}
+                          {historical ? '图池均熟' : 'AVG'} {mastery.average ?? '—'}
                         </span>
                       </div>
                       <div className="grid grid-cols-2 gap-x-3 gap-y-1">
-                        {mastery.cards.map(({ map, score, tier, active: activePool }) => {
+                        {mastery.cards.map(({ map, score, samples, tier, active: activePool }) => {
                           return (
                             <div
                               key={map.id}
                               className={`space-y-0.5 ${activePool ? '' : 'opacity-40 grayscale'}`}
+                              title={samples === undefined ? undefined : `${samples} 张实战图`}
                             >
                               <div className="flex justify-between text-[10px]">
                                 <span className="text-slate-400">
@@ -581,10 +582,11 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                                         : 'text-slate-200'
                                   }`}
                                 >
-                                  {score ?? '—'}
+                                  {score ?? (historical ? '暂无数值' : '—')}
                                   {activePool && (tier === 'STRONG' ? '★' : tier === 'WEAK' ? '!' : '')}
                                 </span>
                               </div>
+                              {samples !== undefined && samples < 5 && <div className="text-[10px] text-amber-300">小样本</div>}
                               {score !== undefined && <div className="h-1 w-full overflow-hidden rounded-full bg-white/[0.08]">
                                 <div
                                   className={`h-full rounded-full ${

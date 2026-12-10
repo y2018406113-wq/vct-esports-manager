@@ -337,15 +337,19 @@ export function TeamRosterModal({
               <section className="circuit-panel p-4 sm:p-5" aria-label="地图熟练度">
                 <div className="mb-3 flex items-center gap-2 text-xs font-bold tracking-wider text-slate-300 uppercase">
                   <MapPin className="h-4 w-4 text-[#FF4655]" />
-                  <span>{mastery.title}{!mastery.historical && ' Map Mastery'}</span>
+                  <span>{mastery.title}{mastery.patch && ` · 补丁 ${mastery.patch}`}{!mastery.historical && ' Map Mastery'}</span>
                 </div>
                 {mastery.cards.length === 0 ? (
                   <p className="text-sm text-slate-400">当前赛程没有可确认的历史图池。</p>
-                ) : mastery.historical && mastery.recordedCount < mastery.cards.length && (
-                  <p className="mb-3 text-xs text-slate-400">熟练度已记录 {mastery.recordedCount} / {mastery.cards.length} 图，均值按已有数值计算。</p>
+                ) : mastery.historical && (
+                  <p className="mb-3 text-xs text-slate-400">
+                    年度实战熟练度 {mastery.recordedCount} / {mastery.cards.length} 图
+                    {mastery.recordedCount < mastery.cards.length && ' · 图池均熟按有实战数值的地图计算'}
+                    {mastery.version && ` · 数据版号 ${mastery.version}`}
+                  </p>
                 )}
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                  {mastery.cards.map(({ map: mapMeta, score, tier, active: activePool }) => {
+                  {mastery.cards.map(({ map: mapMeta, score, samples, source, tier, active: activePool }) => {
                     return (
                       <div
                         key={mapMeta.id}
@@ -387,6 +391,13 @@ export function TeamRosterModal({
                             {score ?? '—'}
                           </span>
                         </div>
+                        {samples !== undefined && source && (
+                          <div className="mt-1 flex flex-wrap items-center gap-x-2 text-[11px] text-slate-400">
+                            <span>{samples} 张实战图</span>
+                            {samples < 5 && <span className="text-amber-300">小样本</span>}
+                            <a href={source} target="_blank" rel="noopener noreferrer" className="text-[#7CEEE0] underline">样本示例</a>
+                          </div>
+                        )}
                         {score !== undefined && <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-white/10">
                           <div
                             className={`h-full rounded-full ${
