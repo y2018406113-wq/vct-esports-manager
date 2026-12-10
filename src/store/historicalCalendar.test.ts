@@ -157,5 +157,79 @@ describe('historical calendar', () => {
     expect(career().phase).toBe('STAGE_2_PLAYOFFS');
     expect(career().stage2Regular.find(m => m.id === played.id)).toEqual(played);
     expect(career().stage2Playoffs?.CN).toHaveLength(12);
+    career().simulateCurrentStage(rng);
+    expect(career().phase).toBe('CHAMPIONS_SHANGHAI');
+    expect(career().getChampionshipPointsBoard().every(row => row.kickoff === 0 && row.mastersSantiago === 0 && row.mastersLondon === 0)).toBe(true);
+    expect(career().stage2Regular.find(m => m.id === played.id)).toEqual(played);
+    expect(career().championsShanghai?.qualifiers).toHaveLength(16);
+  });
+
+  it.each([2025, 2026] as const)('uses %i points and completing the world championship archives them once', async (year) => {
+    const slot = `hist-${year}:champions-save`;
+    const rng = seeded();
+    career().startNewCareer(`hist-${year}:edg`, slot);
+    for (let stage = 0; stage < 7; stage++) career().simulateCurrentStage(rng);
+    expect(career().phase).toBe('CHAMPIONS_SHANGHAI');
+    const state = career();
+    const worlds = state.championsShanghai!;
+    const board = state.getChampionshipPointsBoard();
+    expect(worlds.qualifiers).toHaveLength(16);
+    expect(new Set(worlds.qualifiers.map(q => q.teamId)).size).toBe(16);
+    expect(worlds.gslMatches).toHaveLength(20);
+    expect(worlds.gslMatches.every(m => m.bestOf === 3 && m.status === 'PENDING')).toBe(true);
+    for (const region of REGION_IDS) {
+      const rows = board.filter(row => row.region === region);
+      const qualifiers = worlds.qualifiers.filter(q => q.region === region);
+      const {first, second, third, fourth} = extractBracketTopPlacements(state.stage2Playoffs![region]);
+      const finalFour = [first, second, third, fourth];
+      expect(qualifiers.map(q => q.teamId)).toEqual([
+        first, second, ...rows.filter(row => row.teamId !== first && row.teamId !== second).slice(0, 2).map(row => row.teamId),
+      ]);
+      expect(qualifiers.map(q => q.method)).toEqual(['STAGE_2_DIRECT', 'STAGE_2_DIRECT', 'CHAMPIONSHIP_POINTS', 'CHAMPIONSHIP_POINTS']);
+      expect(qualifiers.map(q => q.totalPoints)).toEqual(qualifiers.map(q => rows.find(row => row.teamId === q.teamId)?.totalPoints));
+      expect(finalFour.map(id => rows.find(row => row.teamId === id)?.stage2Playoffs)).toEqual(year === 2025 ? [7, 5, 4, 3] : [8, 6, 5, 4]);
+      const kickoff = extractBracketTopPlacements(state.kickoffBrackets![region]);
+      expect([kickoff.first, kickoff.second, kickoff.third, kickoff.fourth].map(id => rows.find(row => row.teamId === id)?.kickoff))
+        .toEqual(year === 2025 ? [3, 2, 1, 1] : [4, 3, 2, 1]);
+      const playoffs = extractBracketTopPlacements(state.stage1Playoffs![region]);
+      expect([playoffs.first, playoffs.second, playoffs.third, playoffs.fourth].map(id => rows.find(row => row.teamId === id)?.stage1Playoffs))
+        .toEqual(year === 2025 ? [5, 3, 2, 1] : [6, 4, 3, 2]);
+      for (const row of rows) {
+        expect(row.stage1Regular).toBe(state.stage1Regular.filter(m => m.winnerId === row.teamId).length);
+        expect(row.stage2Regular).toBe(state.stage2Regular.filter(m => m.winnerId === row.teamId).length);
+        expect(row.totalPoints).toBe(row.kickoff + row.mastersSantiago + row.stage1Regular + row.stage1Playoffs + row.mastersLondon + row.stage2Regular + row.stage2Playoffs);
+      }
+    }
+    const firstMasters = extractBracketTopPlacements(state.mastersSantiago!.playoffMatches);
+    expect([firstMasters.first, firstMasters.second, firstMasters.third, firstMasters.fourth, ...firstMasters.fifthSixth]
+      .map(id => board.find(row => row.teamId === id)?.mastersSantiago)).toEqual(year === 2025 ? [5, 3, 2, 1] : [6, 4, 3, 2, 1, 1]);
+    const secondMasters = extractBracketTopPlacements(state.mastersLondon!.playoffMatches);
+    expect([secondMasters.first, secondMasters.second, secondMasters.third, secondMasters.fourth, ...secondMasters.fifthSixth]
+      .map(id => board.find(row => row.teamId === id)?.mastersLondon)).toEqual(year === 2025 ? [7, 5, 4, 3, 2, 2] : [8, 6, 5, 4, 3, 3]);
+
+    career().simulateCurrentRound(rng);
+    const mid = career().championsShanghai;
+    expect(mid?.gslMatches.filter(m => m.status === 'COMPLETED')).toHaveLength(8);
+    await career().saveCurrentCareer();
+    career().returnToLobby();
+    expect(await career().loadCareerFromSlot(slot)).toBe(true);
+    expect(career().championsShanghai).toEqual(mid);
+    expect(career().getChampionshipPointsBoard()).toEqual(board);
+    career().simulateCurrentStage(rng);
+    expect(career().phase).toBe('COMPLETED');
+    const results = career().championsShanghai!;
+    expect(results.playoffMatches).toHaveLength(14);
+    expect(results.playoffMatches.filter(m => m.bestOf === 5).map(m => m.bracketSlot)).toEqual(['LB_F', 'GF']);
+    expect(results.playoffMatches.every(m => m.status === 'COMPLETED')).toBe(true);
+    expect(career().championshipHistory).toHaveLength(1);
+    const record = career().championshipHistory[0]!;
+    expect(record.championTeamId).toBe(results.playoffMatches.find(m => m.bracketSlot === 'GF')?.winnerId);
+    expect(record.finalPoints).toEqual(board.map(row => ({...row, teamName: state.teams[row.teamId]!.name, shortName: state.teams[row.teamId]!.shortName})));
+    career().simulateCurrentStage(rng);
+    await career().saveCurrentCareer();
+    career().returnToLobby();
+    expect(await career().loadCareerFromSlot(slot)).toBe(true);
+    expect(career().championshipHistory).toEqual([record]);
+    expect(career().championsShanghai).toEqual(results);
   });
 });

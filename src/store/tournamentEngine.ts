@@ -1,5 +1,5 @@
 import { validateSeriesMapPool } from '../data/maps/seriesPool';
-import { historicalMastersRule } from '../data/eras/historicalTournamentRules';
+import { historicalMastersRule, POINTS_2025 } from '../data/eras/historicalTournamentRules';
 import { advance2024FourTeamBracket, build2024FourTeamBracket, points2024, shuffled } from './format2024';
 import {
   MAPS_BY_ID,
@@ -1912,11 +1912,12 @@ export function generateTop8PlayoffsBracket(
 }
 
 // ============================================================================
-// Full-Year VCT 2026 Championship Points Board & Tiebreakers
+// Championship Points Board & Tiebreakers
 // ============================================================================
 
 export interface PointsComputationInput {
   teams: Record<string, Team>;
+  historicalYear?: HistoricalYear;
   kickoffBrackets?: Record<RegionId, ScheduleMatch[]>;
   mastersSantiago?: MastersTournamentState | null;
   stage1Regular?: ScheduleMatch[];
@@ -1926,10 +1927,94 @@ export interface PointsComputationInput {
   stage2Playoffs?: Record<RegionId, ScheduleMatch[]>;
 }
 
+const POINTS_2026 = {
+  kickoff: Object.values(KICKOFF_POINTS),
+  mastersSantiago: Object.values(MASTERS_SANTIAGO_POINTS),
+  stage1Playoffs: Object.values(STAGE_1_PLAYOFF_POINTS),
+  mastersLondon: Object.values(MASTERS_LONDON_POINTS),
+  stage2Playoffs: Object.values(STAGE_2_PLAYOFF_POINTS),
+};
+
+function eventFinish(bracket: ScheduleMatch[], swiss?: Record<string, SwissTeamRecord>): Map<string, number> {
+  const finish = new Map<string, number>();
+  for (const team of Object.values(swiss ?? {})) finish.set(team.teamId, 20 + team.losses - team.wins);
+  for (const match of bracket) {
+    const loser = getMatchLoserId(match);
+    if (loser && match.bracketSide === 'LOWER') {
+      finish.set(loser, Math.min(finish.get(loser) ?? 20, 20 - match.round));
+    }
+  }
+  const p = extractBracketTopPlacements(bracket);
+  [p.first, p.second, p.third, p.fourth, ...p.fifthSixth].forEach((teamId, i) => {
+    if (teamId) finish.set(teamId, Math.min(i + 1, 5));
+  });
+  return finish;
+}
+
+function rankHistoricalPoints(input: PointsComputationInput, region: RegionId, rows: ChampionshipPointsRow[]) {
+  const teams = rows.map((row) => input.teams[row.teamId]!);
+  const played = (matches: ScheduleMatch[]) => matches.filter((match) => match.status === 'COMPLETED');
+  const regular = played([...(input.stage1Regular ?? []), ...(input.stage2Regular ?? [])]);
+  const all = played([...regular, ...(input.kickoffBrackets?.[region] ?? []),
+    ...(input.stage1Playoffs?.[region] ?? []), ...(input.stage2Playoffs?.[region] ?? []),
+    ...[input.mastersSantiago, input.mastersLondon].flatMap((event) => event ? [...event.swissMatches, ...event.playoffMatches] : [])]);
+  const table = (members: Team[], matches: ScheduleMatch[]) => new Map(tallyAndSortStandings(region, 'Alpha', members, matches, 0)
+    .map((row) => [row.teamId, row]));
+  const season = table(teams, regular);
+  const finishes = [
+    eventFinish(input.stage2Playoffs?.[region] ?? []),
+    eventFinish(input.mastersLondon?.playoffMatches ?? [], input.mastersLondon?.swissRecords),
+    eventFinish(input.stage1Playoffs?.[region] ?? []),
+    eventFinish(input.mastersSantiago?.playoffMatches ?? [], input.mastersSantiago?.swissRecords),
+    eventFinish(input.kickoffBrackets?.[region] ?? []),
+  ];
+  const stage2 = table(teams, played(input.stage2Regular ?? []));
+  const americas = region === 'Americas' && input.historicalYear === 2025;
+  const byStats = (a: StandingRow, b: StandingRow) => b.wins - a.wins || b.mapDiff - a.mapDiff || b.roundDiff - a.roundDiff;
+  const totals = [...new Set(rows.map((row) => row.totalPoints))].sort((a, b) => b - a);
+  return totals.flatMap((points) => {
+    const tied = rows.filter((row) => row.totalPoints === points);
+    if (tied.length < 2) return tied;
+    const members = tied.map((row) => input.teams[row.teamId]!);
+    const mini = table(members, all);
+    if (americas) {
+      const stage2Order = (a: ChampionshipPointsRow, b: ChampionshipPointsRow) =>
+        stage2.get(a.teamId)!.rank - stage2.get(b.teamId)!.rank || a.teamId.localeCompare(b.teamId);
+      if (tied.length === 2) {
+        return tied.sort((a, b) => byStats(mini.get(a.teamId)!, mini.get(b.teamId)!) || stage2Order(a, b));
+      }
+      const leagueMeetings = table(members, regular);
+      if (tied.length === 3) {
+        const first = tied.find((row) => {
+          const stat = leagueMeetings.get(row.teamId)!;
+          return stat.wins >= 2 && stat.losses === 0;
+        });
+        if (first) {
+          const others = tied.filter((row) => row !== first);
+          const direct = table(others.map((row) => input.teams[row.teamId]!), all);
+          return [first, ...others.sort((a, b) => byStats(direct.get(a.teamId)!, direct.get(b.teamId)!) || stage2Order(a, b))];
+        }
+      }
+      return tied.sort((a, b) => season.get(b.teamId)!.mapDiff - season.get(a.teamId)!.mapDiff ||
+        season.get(b.teamId)!.roundDiff - season.get(a.teamId)!.roundDiff || stage2Order(a, b));
+    }
+    return tied.sort((a, b) => {
+      for (const positions of finishes) {
+        const placement = (positions.get(a.teamId) ?? 99) - (positions.get(b.teamId) ?? 99);
+        if (placement) return placement;
+      }
+      return byStats(season.get(a.teamId)!, season.get(b.teamId)!) ||
+        (tied.length === 2 ? byStats(mini.get(a.teamId)!, mini.get(b.teamId)!) : 0) || a.teamId.localeCompare(b.teamId);
+    });
+  });
+}
+
 export function computeChampionshipPointsBoard(
   input: PointsComputationInput,
   regionFilter?: RegionId,
 ): ChampionshipPointsRow[] {
+  if (input.historicalYear === 2024) return points2024(input, regionFilter);
+  const values = input.historicalYear === 2025 ? POINTS_2025 : POINTS_2026;
   const rowsById: Record<string, ChampionshipPointsRow> = {};
 
   for (const team of Object.values(input.teams)) {
@@ -1983,28 +2068,25 @@ export function computeChampionshipPointsBoard(
     }
   };
 
+  const award = (bracket: ScheduleMatch[], event: keyof typeof values) => {
+    const p = extractBracketTopPlacements(bracket);
+    [p.first, p.second, p.third, p.fourth, ...p.fifthSixth].forEach((teamId, i) => {
+      const row = teamId && rowsById[teamId];
+      if (row) row[event] += values[event][Math.min(i, 4)] ?? 0;
+    });
+  };
+
   for (const region of REGION_IDS) {
     const bracket = input.kickoffBrackets?.[region];
     if (!bracket) continue;
     recordMatchStats(bracket);
-    const p = extractBracketTopPlacements(bracket);
-    if (p.first && rowsById[p.first]) rowsById[p.first]!.kickoff += KICKOFF_POINTS[1];
-    if (p.second && rowsById[p.second]) rowsById[p.second]!.kickoff += KICKOFF_POINTS[2];
-    if (p.third && rowsById[p.third]) rowsById[p.third]!.kickoff += KICKOFF_POINTS[3];
-    if (p.fourth && rowsById[p.fourth]) rowsById[p.fourth]!.kickoff += KICKOFF_POINTS[4];
+    award(bracket, 'kickoff');
   }
 
   if (input.mastersSantiago) {
     recordMatchStats(input.mastersSantiago.swissMatches);
     recordMatchStats(input.mastersSantiago.playoffMatches);
-    const p = extractBracketTopPlacements(input.mastersSantiago.playoffMatches);
-    if (p.first && rowsById[p.first]) rowsById[p.first]!.mastersSantiago += MASTERS_SANTIAGO_POINTS[1];
-    if (p.second && rowsById[p.second]) rowsById[p.second]!.mastersSantiago += MASTERS_SANTIAGO_POINTS[2];
-    if (p.third && rowsById[p.third]) rowsById[p.third]!.mastersSantiago += MASTERS_SANTIAGO_POINTS[3];
-    if (p.fourth && rowsById[p.fourth]) rowsById[p.fourth]!.mastersSantiago += MASTERS_SANTIAGO_POINTS[4];
-    for (const fId of p.fifthSixth) {
-      if (rowsById[fId]) rowsById[fId]!.mastersSantiago += MASTERS_SANTIAGO_POINTS[5];
-    }
+    award(input.mastersSantiago.playoffMatches, 'mastersSantiago');
   }
 
   if (input.stage1Regular) {
@@ -2019,24 +2101,13 @@ export function computeChampionshipPointsBoard(
     const bracket = input.stage1Playoffs?.[region];
     if (!bracket) continue;
     recordMatchStats(bracket);
-    const p = extractBracketTopPlacements(bracket);
-    if (p.first && rowsById[p.first]) rowsById[p.first]!.stage1Playoffs += STAGE_1_PLAYOFF_POINTS[1];
-    if (p.second && rowsById[p.second]) rowsById[p.second]!.stage1Playoffs += STAGE_1_PLAYOFF_POINTS[2];
-    if (p.third && rowsById[p.third]) rowsById[p.third]!.stage1Playoffs += STAGE_1_PLAYOFF_POINTS[3];
-    if (p.fourth && rowsById[p.fourth]) rowsById[p.fourth]!.stage1Playoffs += STAGE_1_PLAYOFF_POINTS[4];
+    award(bracket, 'stage1Playoffs');
   }
 
   if (input.mastersLondon) {
     recordMatchStats(input.mastersLondon.swissMatches);
     recordMatchStats(input.mastersLondon.playoffMatches);
-    const p = extractBracketTopPlacements(input.mastersLondon.playoffMatches);
-    if (p.first && rowsById[p.first]) rowsById[p.first]!.mastersLondon += MASTERS_LONDON_POINTS[1];
-    if (p.second && rowsById[p.second]) rowsById[p.second]!.mastersLondon += MASTERS_LONDON_POINTS[2];
-    if (p.third && rowsById[p.third]) rowsById[p.third]!.mastersLondon += MASTERS_LONDON_POINTS[3];
-    if (p.fourth && rowsById[p.fourth]) rowsById[p.fourth]!.mastersLondon += MASTERS_LONDON_POINTS[4];
-    for (const fId of p.fifthSixth) {
-      if (rowsById[fId]) rowsById[fId]!.mastersLondon += MASTERS_LONDON_POINTS[5];
-    }
+    award(input.mastersLondon.playoffMatches, 'mastersLondon');
   }
 
   if (input.stage2Regular) {
@@ -2053,11 +2124,7 @@ export function computeChampionshipPointsBoard(
     const bracket = input.stage2Playoffs?.[region];
     if (!bracket) continue;
     recordMatchStats(bracket);
-    const p = extractBracketTopPlacements(bracket);
-    if (p.first && rowsById[p.first]) rowsById[p.first]!.stage2Playoffs += STAGE_2_PLAYOFF_POINTS[1];
-    if (p.second && rowsById[p.second]) rowsById[p.second]!.stage2Playoffs += STAGE_2_PLAYOFF_POINTS[2];
-    if (p.third && rowsById[p.third]) rowsById[p.third]!.stage2Playoffs += STAGE_2_PLAYOFF_POINTS[3];
-    if (p.fourth && rowsById[p.fourth]) rowsById[p.fourth]!.stage2Playoffs += STAGE_2_PLAYOFF_POINTS[4];
+    award(bracket, 'stage2Playoffs');
 
     const gf = bracket.find((m) => m.bracketSlot === 'GF');
     const directSet = new Set<string>();
@@ -2096,9 +2163,8 @@ export function computeChampionshipPointsBoard(
   const output: ChampionshipPointsRow[] = [];
 
   for (const region of regionsToEvaluate) {
-    const regionRows = Object.values(rowsById)
-      .filter((r) => r.region === region)
-      .sort(comparePoints);
+    const rows = Object.values(rowsById).filter((r) => r.region === region);
+    const regionRows = input.historicalYear ? rankHistoricalPoints(input, region, rows) : rows.sort(comparePoints);
 
     const directSet = directTeamsByRegion.get(region) ?? new Set<string>();
     const s2Done = stage2DoneByRegion.get(region) ?? false;
@@ -2130,7 +2196,9 @@ export function computeChampionshipPointsBoard(
     output.push(...regionRows);
   }
 
-  return regionFilter ? output : output.sort(comparePoints);
+  return regionFilter ? output : output.sort(input.historicalYear
+    ? (a, b) => b.totalPoints - a.totalPoints || a.rank - b.rank
+    : comparePoints);
 }
 
 // ============================================================================
@@ -2200,6 +2268,8 @@ export function createChampionsShanghaiState(
     allQualifiers.push(...regionEntries);
   }
 
+  if (input.historicalYear) return drawHistoricalChampionsGroups(allQualifiers, input.historicalYear);
+
   const entryAt = (region: RegionId, seedIdx: number) =>
     qualifiersByRegion[region][seedIdx]!;
 
@@ -2235,7 +2305,6 @@ export function createChampionsShanghaiState(
 
 /** 2024 circuit: per-region 3 playoff places plus best remaining points team. */
 export function createDynamicSeoul2024(input:PointsComputationInput): ChampionsTournamentState {
-  const groups = {} as Record<GslGroupId,ChampionsQualifierEntry[]>;
   const all = REGION_IDS.flatMap(region=>{
     const bracket=input.stage2Playoffs?.[region]??[];
     if(!bracket.length || bracket.some(m=>m.status!=='COMPLETED')) throw new Error('Stage 2 playoffs unfinished');
@@ -2246,9 +2315,16 @@ export function createDynamicSeoul2024(input:PointsComputationInput): ChampionsT
     return selected.map((teamId,i)=>({teamId:teamId!,region,seed:(i+1) as ChampionsQualifierEntry['seed'],
       method:(i<3?'STAGE_2_DIRECT':'CHAMPIONSHIP_POINTS') as ChampionsQualifierEntry['method'],totalPoints:board.find(r=>r.teamId===teamId)?.totalPoints??0}));
   });
-  const regions=shuffled(REGION_IDS), order=shuffled(GSL_GROUPS), offsets=[0,...shuffled([1,2,3])];
-  for(const [i,g] of order.entries()) groups[g]=offsets.map((o,s)=>all.find(q=>q.region===regions[(i+o)%4]&&q.seed===s+1)!);
-  return {...createChampionsGroupState(all,groups,'hist-2024:'),circuit2024:true};
+  return { ...drawHistoricalChampionsGroups(all, 2024), circuit2024: true };
+}
+
+function drawHistoricalChampionsGroups(all: ChampionsQualifierEntry[], year: HistoricalYear): ChampionsTournamentState {
+  const groups = {} as Record<GslGroupId, ChampionsQualifierEntry[]>;
+  const regions = shuffled(REGION_IDS), order = shuffled(GSL_GROUPS), offsets = [0, ...shuffled([1, 2, 3])];
+  for (const [i, group] of order.entries()) {
+    groups[group] = offsets.map((offset, seed) => all.find((q) => q.region === regions[(i + offset) % 4] && q.seed === seed + 1)!);
+  }
+  return { ...createChampionsGroupState(all, groups, `hist-${year}:`), historicalYear: year };
 }
 
 /**
@@ -2285,7 +2361,7 @@ export function createChampionsSeoul2024State(teams: Record<string, Team>): Cham
     g, fixed[g].map((slug) => qualifiers.find((q) => q.teamId === 'hist-2024:' + slug)!),
   ])) as Record<GslGroupId, ChampionsQualifierEntry[]>;
   if (new Set(Object.values(assignments).flat().map((q) => q.teamId)).size !== 16) return null;
-  return createChampionsGroupState(qualifiers, assignments, 'hist-2024:');
+  return { ...createChampionsGroupState(qualifiers, assignments, 'hist-2024:'), historicalYear: 2024 };
 }
 
 function createChampionsGroupState(
@@ -2420,16 +2496,17 @@ export function advanceChampionsTournamentState(
   const allGslDone = GSL_GROUPS.every((g) => Boolean(groupAdvancers[g]));
   let nextPlayoffs = champions.playoffMatches;
 
-  if (allGslDone && nextPlayoffs.length === 0 && champions.circuit2024) {
+  const year = champions.historicalYear ?? (champions.gslMatches[0]?.id.startsWith('hist-2024:') ? 2024 : undefined);
+  if (allGslDone && nextPlayoffs.length === 0 && year) {
     const firstGroups=shuffled(GSL_GROUPS);
     const seconds=[...shuffled(firstGroups.slice(2)),...shuffled(firstGroups.slice(0,2))];
     const qfSlots=['UB_QF1','UB_QF2','UB_QF3','UB_QF4'] as const;
-    nextPlayoffs=build8TeamDoubleElimBracket({idPrefix:'hist-2024:ch-po',stage:'CHAMPIONS_PLAYOFFS',tournamentId:'CHAMPIONS_SHANGHAI',
+    nextPlayoffs=build8TeamDoubleElimBracket({idPrefix:`hist-${year}:ch-po`,stage:'CHAMPIONS_PLAYOFFS',tournamentId:'CHAMPIONS_SHANGHAI',
       qfPairings:firstGroups.map((g,i)=>({slot:qfSlots[i]!,teamAId:groupAdvancers[g]!.first,teamASeedLabel:`Group ${g} #1`,
         teamBId:groupAdvancers[seconds[i]!]!.second,teamBSeedLabel:`Group ${seconds[i]} #2`}))});
   } else if (allGslDone && nextPlayoffs.length === 0) {
     nextPlayoffs = build8TeamDoubleElimBracket({
-      idPrefix: champions.gslMatches[0]?.id.startsWith('hist-2024:') ? 'hist-2024:ch-po' : 'ch-po',
+      idPrefix: 'ch-po',
       stage: 'CHAMPIONS_PLAYOFFS',
       tournamentId: 'CHAMPIONS_SHANGHAI',
       qfPairings: [

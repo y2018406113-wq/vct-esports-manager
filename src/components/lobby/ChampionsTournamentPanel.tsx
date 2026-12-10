@@ -1,5 +1,6 @@
 import { ArrowRightCircle, Crown, FastForward, Lock, Play, Radio, SkipForward, Trophy } from 'lucide-react';
 import { REGION_IDS, REGIONS_BY_ID } from '../../data';
+import { historicalChampionsRule } from '../../data/eras/historicalTournamentRules';
 import { GSL_GROUPS, useCareerStore } from '../../store';
 import type { ChampionsTournamentState, ScheduleMatch, Team } from '../../types';
 import { BracketMatchCard, DoubleElim8View } from './BracketMatchCard';
@@ -12,7 +13,6 @@ interface ChampionsTournamentPanelProps {
   onStartNextSeason?: () => void;
   activeMatchId?: string | null;
   readOnly?: boolean;
-  historicalSeoul?: boolean;
 }
 
 export function ChampionsTournamentPanel({
@@ -22,9 +22,9 @@ export function ChampionsTournamentPanel({
   onStartNextSeason,
   activeMatchId,
   readOnly = false,
-  historicalSeoul = false,
 }: ChampionsTournamentPanelProps) {
   const seasonYear = useCareerStore((s) => s.seasonYear);
+  const historicalYear = useCareerStore((s) => s.historical?.year);
   const teams = useCareerStore((s) => s.teams);
   const userTeamId = useCareerStore((s) => s.userTeamId);
   const championshipHistory = useCareerStore((s) => s.championshipHistory);
@@ -35,7 +35,10 @@ export function ChampionsTournamentPanel({
   const simulateCurrentStage = useCareerStore((s) => s.simulateCurrentStage);
   const startNextSeason = useCareerStore((s) => s.startNextSeason);
 
-  const city = historicalSeoul ? '首尔' : '上海';
+  const rule = historicalChampionsRule(historicalYear);
+  const city = rule?.city ?? '上海';
+  const cityName = rule?.name ?? 'Shanghai';
+  const invitationReplay = historicalYear === 2024 && !champions.circuit2024;
   const nextUserMatch = !readOnly ? getNextUserMatch() : null;
   const gslDone = champions.gslMatches.filter((m) => m.status === 'COMPLETED').length;
   const poDone = champions.playoffMatches.filter((m) => m.status === 'COMPLETED').length;
@@ -53,7 +56,7 @@ export function ChampionsTournamentPanel({
           <div className="flex flex-wrap items-center gap-2">
             <Trophy className="h-4 w-4 text-amber-400" />
             <h3 className="text-sm font-black text-white">
-              VCT {seasonYear} {city}全球冠军赛 (VALORANT Champions {historicalSeoul ? 'Seoul' : 'Shanghai'} · 16 强)
+              VCT {seasonYear} {city}全球冠军赛 (VALORANT Champions {cityName} · 16 强)
             </h3>
             <span className="rounded bg-white/10 px-2 py-0.5 font-mono text-xs font-bold text-[#00E5CC] tabular-nums">
               GSL 小组赛 {gslDone}/20 · 8 强双败 {poDone}/14
@@ -62,6 +65,10 @@ export function ChampionsTournamentPanel({
           <p className="mt-1 text-xs text-slate-400">
             四大赛区各 4 队分入 A/B/C/D 四组（每组含四区各 1 队），GSL 双败取前 2 进 8 强双败淘汰赛争夺年度全球总冠军！
           </p>
+          {rule && <p className="mt-1 text-xs text-slate-400">
+            败决与总决赛 BO5，其余 BO3。{invitationReplay ? '本档保留首尔实录席位和小组首战。' : '按本档资格生成分组，采用每组不同赛区及种子的抽签。'}
+            赛果由本档游玩或模拟产生。 <a href={rule.source} target="_blank" rel="noreferrer" className="underline">赛事规则</a>
+          </p>}
         </div>
 
         {!readOnly && !championTeam && (
@@ -123,7 +130,7 @@ export function ChampionsTournamentPanel({
               </div>
               <div>
                 <div className="font-mono text-xs font-black tracking-widest text-amber-300 uppercase">
-                  {seasonYear} VALORANT CHAMPIONS {historicalSeoul ? 'SEOUL' : 'SHANGHAI'} WINNER
+                  {seasonYear} VALORANT CHAMPIONS {cityName} WINNER
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-3">
                   <TeamBadge team={championTeam} size="md" />
@@ -153,7 +160,7 @@ export function ChampionsTournamentPanel({
                 >
                   查看冠军阵容
                 </button>
-                {!historicalSeoul && <button
+                {!historicalYear && <button
                   type="button"
                   onClick={() => {
                     startNextSeason();
@@ -173,7 +180,7 @@ export function ChampionsTournamentPanel({
       {/* 16 Qualified Teams by Region */}
       <section className="rounded-xl border border-white/10 bg-[#10161F] p-4">
         <h4 className="mb-3 text-xs font-black tracking-wider text-slate-300 uppercase">
-          16 强出征名单 {champions.circuit2024 ? '（每赛区 Stage 2 前三直通 + 未直通积分第一）' : historicalSeoul ? '（2024 实际参赛队）' : '(每赛区 Stage 2 前 2 直通 + 冠军赛积分前 2)'}
+          16 强出征名单 {champions.circuit2024 ? '（每赛区 Stage 2 前三直通 + 未直通积分第一）' : invitationReplay ? '（2024 实际参赛队）' : '（每赛区 Stage 2 前 2 直通 + 其余队伍积分前 2）'}
         </h4>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {REGION_IDS.map((region) => {
@@ -218,7 +225,7 @@ export function ChampionsTournamentPanel({
                             : 'bg-[#00E5CC]/15 text-[#00E5CC]'
                         }`}
                       >
-                        {historicalSeoul && !champions.circuit2024 ? '历史席位' : q.method === 'STAGE_2_DIRECT'
+                        {invitationReplay ? '历史席位' : q.method === 'STAGE_2_DIRECT'
                           ? 'S2直通'
                           : `积分(${q.totalPoints})`}
                       </span>

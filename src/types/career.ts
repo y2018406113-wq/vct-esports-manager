@@ -182,6 +182,7 @@ export interface ChampionsQualifierEntry {
 
 export interface ChampionsTournamentState {
   circuit2024?: true;
+  historicalYear?: HistoricalYear;
   qualifiers: ChampionsQualifierEntry[];
   gslGroups: Record<'A' | 'B' | 'C' | 'D', string[]>;
   gslMatches: ScheduleMatch[];
@@ -245,6 +246,8 @@ export interface ChampionshipRecord {
   mastersLondonChampionId?: string | null;
   stage2Champions?: Partial<Record<RegionId, string | null>>;
   userSeasonTrophies?: string[];
+  finalPoints?: (ChampionshipPointsRow & { teamName: string; shortName: string })[];
+  invitationReplay?: true;
   recordedAt: string;
 }
 

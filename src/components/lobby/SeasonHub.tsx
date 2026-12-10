@@ -549,7 +549,6 @@ export function SeasonHub({
             {viewedStage === 'CHAMPIONS_SHANGHAI' && championsShanghai && (
               <ChampionsTournamentPanel
                 champions={championsShanghai}
-                historicalSeoul={circuit2024}
                 onInspectTeam={onInspectTeam}
                 onWatchMatch={onWatchMatch}
                 onStartNextSeason={() => setViewedStage('KICKOFF')}

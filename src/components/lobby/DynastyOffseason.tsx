@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { regionalPlayoffsComplete, useCareerStore } from '../../store';
+import { useCareerStore } from '../../store';
 import { dynastyOpeningYear, dynastyTakeoverClubs, nextDynastySeason } from '../../store/dynasty';
 import { TransferMarketPanel } from './TransferMarket';
 
@@ -10,17 +10,15 @@ export function DynastySeasonEnd() {
   const history = useCareerStore(s => s.historical);
   const teamId = useCareerStore(s => s.userTeamId);
   const phase = useCareerStore(s => s.phase);
-  const stage2Playoffs = useCareerStore(s => s.stage2Playoffs);
   const open = useCareerStore(s => s.openDynastyOffseason);
   const [error,setError] = useState(false);
   const [takeoverId,setTakeoverId] = useState('');
   if (!history || !teamId || history.dynasty?.offseason) return null;
-  if (history.year === 2024 ? phase !== 'COMPLETED' :
-    phase !== 'STAGE_2_PLAYOFFS' || !regionalPlayoffsComplete(stage2Playoffs)) return null;
+  if (phase !== 'COMPLETED') return null;
   const next = nextDynastySeason(teamId);
   const takeoverClubs = next ? [] : dynastyTakeoverClubs(teamId);
   return <section className="circuit-panel mx-4 mt-5 p-4 sm:mx-8" aria-label="生涯续季">
-    <h2 className="vct-display text-xl text-white">{history.year} {history.year === 2024 ? '赛季结束' : '已完成当前版本开放的赛程'}</h2>
+    <h2 className="vct-display text-xl text-white">{history.year} 赛季结束</h2>
     {next ? <>
       <p className="my-2 text-sm text-slate-300">同一个存档继续执教：可随时转会，阵容、余额和已获荣誉不会重置。</p>
       <button type="button" className="circuit-cta px-4 py-2" onClick={() => setError(!open())}>进入休赛期 · 备战 {next.meta.year}</button>
@@ -61,7 +59,7 @@ export function DynastyOffseason({onInspect}: {onInspect: () => void}) {
       <TransferMarketPanel defaultOpen />
       <div className="circuit-panel p-5">
         <h2 className="vct-display text-xl">新赛季揭幕</h2>
-        <p className="my-2 text-sm text-slate-300">从 {history.year} 年实际第一赛段常规赛开打。赛历按当年，阵容按你的存档；未接入的赛事不会冒充官方赛制。</p>
+        <p className="my-2 text-sm text-slate-300">从 {history.year} 年赛区启点赛开打，使用存档阵容及当年的赛历和积分规则。</p>
         {confirmStart ? <div className="flex flex-wrap items-center gap-3">
           <span>开打后仍可在赛季大厅继续交易。</span>
           <button type="button" className="circuit-cta min-h-11 px-4" onClick={state.completeDynastyOffseason}>确认开打</button>
