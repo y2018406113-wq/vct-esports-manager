@@ -66,7 +66,7 @@ export function ChampionsTournamentPanel({
             四大赛区各 4 队分入 A/B/C/D 四组（每组含四区各 1 队），GSL 双败取前 2 进 8 强双败淘汰赛争夺年度全球总冠军！
           </p>
           {rule && <p className="mt-1 text-xs text-slate-400">
-            败决与总决赛 BO5，其余 BO3。{invitationReplay ? '本档保留首尔实录席位和小组首战。' : '按本档资格生成分组，采用每组不同赛区及种子的抽签。'}
+            败决与总决赛 BO5，其余 BO3。{invitationReplay ? '首尔沿用实录席位和小组首战。' : '按本档资格生成分组，采用每组不同赛区及种子的抽签。'}
             赛果由本档游玩或模拟产生。 <a href={rule.source} target="_blank" rel="noreferrer" className="underline">赛事规则</a>
           </p>}
         </div>
@@ -180,7 +180,7 @@ export function ChampionsTournamentPanel({
       {/* 16 Qualified Teams by Region */}
       <section className="rounded-xl border border-white/10 bg-[#10161F] p-4">
         <h4 className="mb-3 text-xs font-black tracking-wider text-slate-300 uppercase">
-          16 强出征名单 {champions.circuit2024 ? '（每赛区 Stage 2 前三直通 + 未直通积分第一）' : invitationReplay ? '（2024 实际参赛队）' : '（每赛区 Stage 2 前 2 直通 + 其余队伍积分前 2）'}
+          16 强出征名单 {champions.circuit2024 ? '（每赛区 Stage 2 前三直通 + 未直通积分第一）' : invitationReplay ? '（2024 实录席位）' : '（每赛区 Stage 2 前 2 直通 + 其余队伍积分前 2）'}
         </h4>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {REGION_IDS.map((region) => {
@@ -225,7 +225,7 @@ export function ChampionsTournamentPanel({
                             : 'bg-[#00E5CC]/15 text-[#00E5CC]'
                         }`}
                       >
-                        {invitationReplay ? '历史席位' : q.method === 'STAGE_2_DIRECT'
+                        {invitationReplay ? '实录席位' : q.method === 'STAGE_2_DIRECT'
                           ? 'S2直通'
                           : `积分(${q.totalPoints})`}
                       </span>
@@ -294,7 +294,9 @@ export function ChampionsTournamentPanel({
                   {grpMatches.map((m) => (
                     <BracketMatchCard
                       key={m.id}
-                      match={m}
+                      match={invitationReplay && m.round === 1
+                        ? { ...m, teamASeedLabel: undefined, teamBSeedLabel: undefined }
+                        : m}
                       teams={teams}
                       userTeamId={userTeamId}
                       activeMatchId={activeMatchId}

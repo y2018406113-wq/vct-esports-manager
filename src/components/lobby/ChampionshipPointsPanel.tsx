@@ -3,7 +3,6 @@ import { Award, CheckCircle2, Sparkles } from 'lucide-react';
 import { REGIONS, REGIONS_BY_ID } from '../../data';
 import { historicalChampionsRule, historicalMastersRule } from '../../data/eras/historicalTournamentRules';
 import { useCareerStore } from '../../store';
-import { isCircuit2024 } from '../../store/format2024';
 import type { ChampionshipPointsRow, ChampionshipRecord, RegionId, Team } from '../../types';
 import { TeamBadge } from './TeamBadge';
 
@@ -52,6 +51,7 @@ export function ChampionshipPointsPanel({
   const teams = useCareerStore((s) => s.teams);
   const currentUserTeam = useCareerStore((s) => s.userTeamId);
   const getChampionshipPointsBoard = useCareerStore((s) => s.getChampionshipPointsBoard);
+  const dynamicSeoul = useCareerStore((s) => s.championsShanghai?.circuit2024 === true);
 
   const seasonYear = archivedSeason?.seasonYear ?? currentYear;
   const historicalYear = archivedSeason?.seasonYear ?? historical?.year;
@@ -59,7 +59,7 @@ export function ChampionshipPointsPanel({
   const city = rule?.city ?? '上海';
   const firstMasters = historicalMastersRule(historicalYear, 'MASTERS_SANTIAGO')?.city ?? '圣地亚哥';
   const secondMasters = historicalMastersRule(historicalYear, 'MASTERS_LONDON')?.city ?? '伦敦';
-  const invitationReplay = archivedSeason?.invitationReplay || (!archivedSeason && historicalYear === 2024 && !isCircuit2024(historical));
+  const invitationReplay = historicalYear === 2024 && (archivedSeason ? archivedSeason.invitationReplay : !dynamicSeoul);
   const userTeamId = archivedSeason?.userTeamId ?? currentUserTeam;
   const userRegion = archivedSeason?.finalPoints?.find((row) => row.teamId === userTeamId)?.region || (userTeamId && teams[userTeamId]?.region) || 'CN';
   const [selectedRegion, setSelectedRegion] = useState<RegionId>(userRegion);
@@ -81,7 +81,7 @@ export function ChampionshipPointsPanel({
             </h3>
           </div>
           <p className="mt-1 text-xs text-slate-400">
-            {invitationReplay ? '本档记录了旧版已有的赛事积分，首尔席位采用实录名单。' :
+            {invitationReplay ? '积分与排名按本档赛果计算，首尔席位采用实录名单。' :
               `每赛区四席，Stage 2 季后赛前 ${rule?.direct ?? 2} 名直通${city}，剩余席位按积分顺延。`}
             {!rule && '同分依序比大场净胜、净胜图和净胜回合。'}
           </p>
@@ -150,11 +150,11 @@ export function ChampionshipPointsPanel({
               const title = archivedNames.get(row.teamId) ?? team;
               if (!title) return null;
               const isUser = row.teamId === userTeamId;
-              const isQualified =
+              const isQualified = !invitationReplay && (
                 row.qualificationStatus === 'STAGE_2_DIRECT' ||
-                row.qualificationStatus === 'POINTS_QUALIFIED';
-              const showTicketLine =
-                stage2DirectCount === 0 && idx === 3;
+                row.qualificationStatus === 'POINTS_QUALIFIED'
+              );
+              const showTicketLine = !invitationReplay && stage2DirectCount === 0 && idx === 3;
 
               return (
                 <tr
@@ -171,7 +171,7 @@ export function ChampionshipPointsPanel({
                   <td className="px-3 py-2.5">
                     <span
                       className={`inline-flex h-6 w-6 items-center justify-center rounded font-mono text-xs font-black ${
-                        row.rank <= 4
+                        !invitationReplay && row.rank <= 4
                           ? 'bg-[#00E5CC]/20 text-[#00E5CC]'
                           : 'bg-white/5 text-slate-400'
                       }`}
@@ -238,7 +238,8 @@ export function ChampionshipPointsPanel({
 
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-black/30 px-4 py-2 text-[11px] text-slate-400">
         <span>
-          当前显示：<strong className="text-white">{REGIONS_BY_ID[selectedRegion].nameZh}</strong> · 青色分割线以上为实时 Top 4 门票线参考区
+          当前显示：<strong className="text-white">{REGIONS_BY_ID[selectedRegion].nameZh}</strong>
+          {!invitationReplay && ' · 青色分割线以上为实时 Top 4 门票线参考区'}
         </span>
         <span className="font-mono">
           {rule?.points ?? '启点(4/3/2/1) · 圣地亚哥(6/4/3/2/1) · S1(胜场+1, 季后6/4/3/2) · 伦敦(8/6/5/4/3) · S2(胜场+1, 季后8/6/5/4)'}

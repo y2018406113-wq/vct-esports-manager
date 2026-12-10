@@ -199,13 +199,13 @@ export function SeasonHub({
         championsShanghai.championTeamId === userTeamId
           ? '世界冠军！'
           : qual
-            ? qual.method === 'STAGE_2_DIRECT'
-              ? 'S2直通晋级'
-              : '积分晋级'
+            ? circuit2024 && !championsShanghai.circuit2024
+              ? '实录席位'
+              : qual.method === 'STAGE_2_DIRECT' ? 'S2直通晋级' : '积分晋级'
             : '未入围';
     }
     return status;
-  }, [userTeamId, mastersSantiago, mastersLondon, championsShanghai]);
+  }, [userTeamId, circuit2024, mastersSantiago, mastersLondon, championsShanghai]);
 
   const handleSave = async () => {
     const backend = await saveCurrentCareer();

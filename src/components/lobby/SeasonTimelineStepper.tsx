@@ -30,7 +30,7 @@ const NODES_2024: TimelineNode[] = [
   {id:'MASTERS_SANTIAGO',order:2,title:'马德里大师赛',subtitle:'8 队瑞士轮 · 4 强双败'},
   {id:'STAGE_1',order:3,title:'第一赛段 Stage 1',subtitle:'跨组常规赛 · 前三进上海'},
   {id:'MASTERS_LONDON',order:4,title:'上海大师赛',subtitle:'12 队 · 8 强双败'},
-  {id:'STAGE_2',order:5,title:'第二赛段 Stage 2',subtitle:'直通前三 + 积分第一'},
+  {id:'STAGE_2',order:5,title:'第二赛段 Stage 2',subtitle:'组内常规赛 · 六队季后赛'},
   {id:'CHAMPIONS_SHANGHAI',order:6,title:'首尔全球冠军赛',subtitle:'16 队小组双败 · 8 强双败'},
 ];
 

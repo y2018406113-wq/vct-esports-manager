@@ -62,7 +62,6 @@ import {
   computeGroupStandings,
   computeRegionStandings,
   createChampionsShanghaiState,
-  createDynamicSeoul2024,
   createChampionsSeoul2024State,
   createMastersTournamentState,
   extractBracketTopPlacements,
@@ -621,9 +620,9 @@ function championshipPointsInput(state: CareerState, stage2Playoffs = state.stag
 }
 
 function championsForCareer(state: CareerState, stage2Playoffs: Record<RegionId, ScheduleMatch[]>) {
-  const input = championshipPointsInput(state, stage2Playoffs);
-  if (state.historical?.year !== 2024) return createChampionsShanghaiState(input);
-  return isCircuit2024(state.historical) ? createDynamicSeoul2024(input) : createChampionsSeoul2024State(state.teams);
+  return state.historical?.year === 2024
+    ? createChampionsSeoul2024State(state.teams)
+    : createChampionsShanghaiState(championshipPointsInput(state, stage2Playoffs));
 }
 
 function finalHistoricalPoints(state: CareerState) {
@@ -717,7 +716,7 @@ function buildSeasonChampionshipRecord(
     stage2Champions,
     userSeasonTrophies,
     ...(state.historical ? { finalPoints: finalHistoricalPoints(state) } : {}),
-    ...(state.historical?.year === 2024 && !isCircuit2024(state.historical) ? { invitationReplay: true } : {}),
+    ...(state.historical?.year === 2024 && !champions.circuit2024 ? { invitationReplay: true } : {}),
     recordedAt: completedAt,
   };
 }
@@ -1376,6 +1375,18 @@ function allowCheckpoint(state: CareerState, slotId: string | undefined, matchId
   return !matchId || getActiveStageMatches(state).some((m) => m.id === matchId);
 }
 
+function hasRecordedSeoulField(champions: ChampionsTournamentState, teams: Record<string, Team>): boolean {
+  const recorded = createChampionsSeoul2024State(teams);
+  return recorded !== null
+    && champions.qualifiers.length === recorded.qualifiers.length
+    && champions.qualifiers.every((q, i) => q.teamId === recorded.qualifiers[i]?.teamId)
+    && GSL_GROUPS.every((group) => {
+      const saved = champions.gslGroups?.[group];
+      const expected = recorded.gslGroups[group];
+      return saved?.length === expected.length && expected.every((id, i) => id === saved[i]);
+    });
+}
+
 function restoreHistorical(snapshot: CareerSaveSnapshot): CareerState | null {
   const history = snapshot.historical;
   if (!history || snapshot.version !== 4 || snapshot.seasonYear !== history.year
@@ -1407,8 +1418,9 @@ function restoreHistorical(snapshot: CareerSaveSnapshot): CareerState | null {
     if(first.length!==120 || second.length!==100 || !active.length || !restored.kickoffBrackets
       || new Set(active.map(m=>m.id)).size!==active.length
       || [...first,...second,...active].some(m=>parseHistoricalYear(m.id)!==2024 || [m.teamAId,m.teamBId,m.winnerId].some(x=>x!=null&&!snapshot.teams[x]))
-      || (end&&(!ch?.circuit2024 || qualifies.length!==16 || new Set(qualifies.map(q=>q.teamId)).size!==16
-      || REGION_IDS.some(r=>qualifies.filter(q=>q.region===r).length!==4)))
+      || (end && (!ch || qualifies.length !== 16 || new Set(qualifies.map(q=>q.teamId)).size !== 16
+        || REGION_IDS.some(r=>qualifies.filter(q=>q.region===r).length!==4)
+        || (!ch.circuit2024 && !hasRecordedSeoulField(ch, snapshot.teams))))
       || (snapshot.phase==='COMPLETED')!==Boolean(ch?.championTeamId)) return null;
     if(live.some(m=>m.id===snapshot.activeLiveMatch?.matchId&&m.status==='PENDING')) restored.activeLiveMatch=snapshot.activeLiveMatch??null;
     return restored;
@@ -1417,7 +1429,6 @@ function restoreHistorical(snapshot: CareerSaveSnapshot): CareerState | null {
   const stage1 = snapshot.stage1Regular ?? [], stage2 = snapshot.stage2Regular ?? [];
   const inChampions = snapshot.phase === 'CHAMPIONS_SHANGHAI' || snapshot.phase === 'COMPLETED';
   const ch = inChampions ? snapshot.championsShanghai ?? null : null;
-  const reference = inChampions && history.year === 2024 ? createChampionsSeoul2024State(snapshot.teams) : null;
   const inKickoff = snapshot.phase === 'KICKOFF';
   const inMasters = snapshot.phase === 'MASTERS_SANTIAGO' || snapshot.phase === 'MASTERS_LONDON';
   const first = inKickoff || inMasters || snapshot.phase === 'STAGE_1_REGULAR' || snapshot.phase === 'STAGE_1_PLAYOFFS';
@@ -1442,8 +1453,7 @@ function restoreHistorical(snapshot: CareerSaveSnapshot): CareerState | null {
   const groupIds = ch ? GSL_GROUPS.flatMap((g) => ch.gslGroups[g] ?? []) : [];
   if (inChampions && (!ch || ch.gslMatches.length !== 20
     || (ch.playoffMatches.length !== 0 && ch.playoffMatches.length !== 14)
-    || (history.year === 2024 ? !reference || JSON.stringify(ch.gslGroups) !== JSON.stringify(reference.gslGroups)
-      || ch.qualifiers.some((q, i) => q.teamId !== reference.qualifiers[i]?.teamId) : ch.historicalYear !== history.year)
+    || (history.year === 2024 ? !hasRecordedSeoulField(ch, snapshot.teams) : ch.historicalYear !== history.year)
     || ch.qualifiers.length !== 16 || qualifiedIds.size !== 16
     || new Set(groupIds).size !== 16 || groupIds.some((id) => !qualifiedIds.has(id))
     || GSL_GROUPS.some((g) => ch.gslGroups[g]?.length !== 4 || new Set(ch.gslGroups[g].map((id) => snapshot.teams[id]?.region)).size !== 4)
@@ -1656,7 +1666,7 @@ export const useCareerStore = create<CareerStore>((set, get) => {
       const championshipHistory = state.championshipHistory.map((record): ChampionshipRecord =>
         record.seasonYear === state.seasonYear && !record.finalPoints ? {
           ...record, finalPoints: finalHistoricalPoints(state),
-          ...(history.year === 2024 && !isCircuit2024(history) ? { invitationReplay: true } : {}),
+          ...(history.year === 2024 && !state.championsShanghai?.circuit2024 ? { invitationReplay: true } : {}),
         } : record);
       set({
         historicalMapPools: {},

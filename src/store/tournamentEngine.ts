@@ -2303,21 +2303,6 @@ export function createChampionsShanghaiState(
   return createChampionsGroupState(allQualifiers, groupAssignments);
 }
 
-/** 2024 circuit: per-region 3 playoff places plus best remaining points team. */
-export function createDynamicSeoul2024(input:PointsComputationInput): ChampionsTournamentState {
-  const all = REGION_IDS.flatMap(region=>{
-    const bracket=input.stage2Playoffs?.[region]??[];
-    if(!bracket.length || bracket.some(m=>m.status!=='COMPLETED')) throw new Error('Stage 2 playoffs unfinished');
-    const p=extractBracketTopPlacements(bracket);
-    const board=points2024(input,region);
-    const selected=[p.first,p.second,p.third,board.find(r=>r.qualificationStatus==='POINTS_QUALIFIED')?.teamId];
-    if(selected.some(x=>!x) || new Set(selected).size!==4) throw new Error('Invalid Seoul qualifiers');
-    return selected.map((teamId,i)=>({teamId:teamId!,region,seed:(i+1) as ChampionsQualifierEntry['seed'],
-      method:(i<3?'STAGE_2_DIRECT':'CHAMPIONSHIP_POINTS') as ChampionsQualifierEntry['method'],totalPoints:board.find(r=>r.teamId===teamId)?.totalPoints??0}));
-  });
-  return { ...drawHistoricalChampionsGroups(all, 2024), circuit2024: true };
-}
-
 function drawHistoricalChampionsGroups(all: ChampionsQualifierEntry[], year: HistoricalYear): ChampionsTournamentState {
   const groups = {} as Record<GslGroupId, ChampionsQualifierEntry[]>;
   const regions = shuffled(REGION_IDS), order = shuffled(GSL_GROUPS), offsets = [0, ...shuffled([1, 2, 3])];

@@ -45,7 +45,7 @@ export function Circuit2024Regional({brackets,kind,...p}:CardProps&{
   const titles={KICKOFF:'启点赛',S1:'第一赛段 · 赛区季后赛',S2:'第二赛段 · 赛区季后赛'};
   const rules={KICKOFF:'11 队分三组双败 → 小组第二打附加循环赛 → 四队单败 → 冠亚军晋级马德里。',
     S1:'六队季后赛：两队首轮轮空，首轮败者淘汰，之后双败，前三晋级上海大师赛。',
-    S2:'两赛段总战绩前六进入季后赛。前三直通首尔，另一个席位给未直通的积分第一。'};
+    S2:'两赛段总战绩前六进入季后赛，争夺赛区冠军。'};
   if(!brackets) return <p className="circuit-panel p-5">完成该赛段常规赛后解锁六队季后赛。</p>;
   const list=brackets[region];
   const treeProps={...p,teams,userTeamId:user,onSimulate:(id:string)=>{if(!p.readOnly)simulate(id);}};

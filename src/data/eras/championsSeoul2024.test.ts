@@ -15,7 +15,9 @@ describe('Seoul as a historical invitation in the same career',()=>{
   it('uses the sixteen actual seeds, all eight opening series and no real-world results',()=>{
     const teams = Object.fromEntries(historicalStartData(eid('edg'))!.teams.map(t => [t.id, t]));
     const ch = createChampionsSeoul2024State(teams)!;
-    expect(ch.qualifiers).toHaveLength(16);
+    expect(ch.qualifiers.map(q=>q.teamId)).toEqual([
+      'edg','fpx','te','blg','gen','drx','prx','talon','lev','g2','kru','sen','fnc','vit','th','fut'
+    ].map(eid));
     expect(ch.qualifiers.filter(q=>q.method==='CHAMPIONSHIP_POINTS').map(q=>q.teamId).sort()).toEqual(['blg','talon','sen','fut'].map(eid).sort());
     expect(ch.gslMatches).toHaveLength(20);
     expect(ch.gslMatches.filter(m=>m.round===1).map(m=>[m.teamAId,m.teamBId])).toEqual([
@@ -24,7 +26,7 @@ describe('Seoul as a historical invitation in the same career',()=>{
     expect(ch.gslMatches.every(m=>m.status==='PENDING'&&!m.winnerId)).toBe(true);
     expect(createChampionsSeoul2024State({...teams,[eid('edg')]:undefined!})).toBeNull();
   });
-  it('runs the six-event circuit, qualifies on simulated results, and restores independent saves', async ()=>{
+  it('runs the full circuit into the recorded Seoul field and restores independent saves', async ()=>{
     store().resetStore();
     store().startNewCareer('edg','worlds-classic-control');
     await store().saveCurrentCareer();
@@ -74,22 +76,29 @@ describe('Seoul as a historical invitation in the same career',()=>{
     expect(store().championsShanghai).toBeNull();
     finish('STAGE_2_PLAYOFFS','CHAMPIONS_SHANGHAI');
     const ch=store().championsShanghai!;
-    expect(ch).toMatchObject({circuit2024:true});
+    expect(ch).toEqual(createChampionsSeoul2024State(store().teams));
     expect(ch.gslMatches).toHaveLength(20);
     for(const region of ['CN','Pacific','Americas','EMEA'] as const) {
       const q=ch.qualifiers.filter(x=>x.region===region);
       expect(q.map(x=>x.method)).toEqual(['STAGE_2_DIRECT','STAGE_2_DIRECT','STAGE_2_DIRECT','CHAMPIONSHIP_POINTS']);
+      const points=store().getChampionshipPointsBoard(region);
       const stage2=store().stage2Playoffs![region];
       const gf=stage2.find(m=>m.bracketSlot==='GF')!;
       const lower=stage2.find(m=>m.bracketSlot==='LB_F')!;
-      expect(q.slice(0,3).map(x=>x.teamId)).toEqual([gf.winnerId,gf.loserId,lower.loserId]);
-      expect(q[3]?.teamId).toBe(store().getChampionshipPointsBoard(region).find(x=>x.qualificationStatus==='POINTS_QUALIFIED')?.teamId);
+      const topThree=[gf.winnerId,gf.loserId,lower.loserId];
+      expect(points.filter(row=>row.qualificationStatus==='STAGE_2_DIRECT').map(row=>row.teamId)).toEqual(expect.arrayContaining(topThree));
+      expect(points.find(row=>row.qualificationStatus==='POINTS_QUALIFIED')?.teamId).toBe(points.find(row=>!topThree.includes(row.teamId))?.teamId);
     }
     for(const group of Object.values(ch.gslGroups)) expect(new Set(group.map(t=>store().teams[t]?.region)).size).toBe(4);
+    store().simulateCurrentRound(rng);
+    const mid=structuredClone(store().championsShanghai!);
+    expect(mid.gslMatches.filter(m=>m.status==='COMPLETED')).toHaveLength(8);
     await store().saveCurrentCareer();
     store().returnToLobby();
     expect(await store().loadCareerFromSlot(slot)).toBe(true);
+    expect(store().championsShanghai).toEqual(mid);
     finish('CHAMPIONS_SHANGHAI','COMPLETED');
+    expect(store().championsShanghai?.gslMatches).toEqual(expect.arrayContaining(mid.gslMatches.filter(m=>m.status==='COMPLETED')));
     expect(store().championsShanghai?.playoffMatches).toHaveLength(14);
     expect(store().championsShanghai?.playoffMatches.find(m=>m.bracketSlot==='GF')).toMatchObject({bestOf:5,status:'COMPLETED'});
     const historic=store();
@@ -106,6 +115,9 @@ describe('Seoul as a historical invitation in the same career',()=>{
     const seoul=historic.championsShanghai!.playoffMatches.flatMap(m=>m.mapResults.map(r=>r.mapId));
     expect(seoul.every(id=>['abyss','ascent','bind','haven','icebox','lotus','sunset'].includes(id))).toBe(true);
     expect(store().championTeamId).toMatch(/^hist-2024:/);
+    expect(store().championshipHistory).toHaveLength(1);
+    expect(store().championshipHistory[0]).toMatchObject({seasonYear:2024,championTeamId:store().championTeamId,invitationReplay:true});
+    expect(store().championshipHistory[0]?.finalPoints?.some(row=>row.totalPoints>0)).toBe(true);
     await store().saveCurrentCareer();
     const champion=store().championTeamId;
     store().returnToLobby();
