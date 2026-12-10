@@ -4,6 +4,7 @@ import { getTeamAverageRating, REGIONS_BY_ID } from '../../data';
 import { regionalPlayoffsComplete, useCareerStore } from '../../store';
 import type { ScheduleMatch, Team } from '../../types';
 import { Circuit2024Regional } from './Circuit2024Cards';
+import { KickoffBracketPanel } from './KickoffBracketPanel';
 import { PlayoffsBracketPanel } from './PlayoffsBracketPanel';
 import { RegularSeasonPanel } from './RegularSeasonPanel';
 import { ChampionsTournamentPanel } from './ChampionsTournamentPanel';
@@ -31,6 +32,7 @@ export function HistoricalSeasonHub({onInspectTeam,onWatchMatch,activeMatchId}:{
   const back = useCareerStore((s)=>s.returnToLobby);
   const [regularReview, setRegularReview] = useState(false);
   if(!history || !team) return null;
+  const inKickoff = phase === 'KICKOFF';
   const isSecond=phase==='STAGE_2_REGULAR' || phase==='STAGE_2_PLAYOFFS';
   const inPlayoffs=phase==='STAGE_1_PLAYOFFS' || phase==='STAGE_2_PLAYOFFS';
   const inWorlds = history.year===2024 && worlds && (phase==='CHAMPIONS_SHANGHAI' || phase==='COMPLETED');
@@ -48,7 +50,7 @@ export function HistoricalSeasonHub({onInspectTeam,onWatchMatch,activeMatchId}:{
             <div className="min-w-0">
               <div className="circuit-eyebrow">{history.year} 年度赛季 · {REGIONS_BY_ID[history.region].nameZh}</div>
               <h1 className="vct-display text-2xl text-white">{team.name}</h1>
-              <p className="text-sm text-slate-300">同年估值 OVR {getTeamAverageRating(team)} · {inWorlds ? '首尔全球冠军赛' : stageName + (inPlayoffs ? '季后赛' : '常规赛')}</p>
+              <p className="text-sm text-slate-300">同年估值 OVR {getTeamAverageRating(team)} · {inKickoff ? '赛区启点赛' : inWorlds ? '首尔全球冠军赛' : stageName + (inPlayoffs ? '季后赛' : '常规赛')}</p>
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -65,7 +67,7 @@ export function HistoricalSeasonHub({onInspectTeam,onWatchMatch,activeMatchId}:{
             {honor.year} · {REGIONS_BY_ID[honor.region].nameZh} · Stage {honor.stage} 冠军 {honor.teamShortName}
           </p>)}
         </section>}
-        {inWorlds ? <>
+        {inKickoff ? <KickoffBracketPanel onInspectTeam={onInspectTeam} onWatchMatch={onWatchMatch} activeMatchId={activeMatchId}/> : inWorlds ? <>
           <div className="circuit-panel p-4 text-sm text-slate-300">
             历史席位：采用 2024 首尔赛真实 16 队和小组首战，赛果由当前模拟决定。
             该档使用历史邀请名单，赛区成绩与参赛名单独立记录。

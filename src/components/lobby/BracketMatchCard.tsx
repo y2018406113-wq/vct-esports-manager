@@ -18,6 +18,7 @@ export const SLOT_LABELS: Record<
   UB_SF1: { title: 'UB SF1', winHint: '胜者 → UB Final', loseHint: '败者交叉 → LB QF2' },
   UB_SF2: { title: 'UB SF2', winHint: '胜者 → UB Final', loseHint: '败者交叉 → LB QF1' },
   UB_F: { title: 'UB Final', winHint: '直通总决赛(BP优先)', loseHint: '败者 → LB Final' },
+  MB_F: { title: '中组决赛', winHint: '取得二号种子', loseHint: '败者 → 败者组决赛' },
   LB_R1_1: { title: 'LB R1-1', winHint: '胜者 → LB R2/QF', loseHint: '淘汰出局' },
   LB_R1_2: { title: 'LB R1-2', winHint: '胜者 → LB R2/QF', loseHint: '淘汰出局' },
   LB_R1_3: { title: 'LB R1-3', winHint: '胜者 → LB R2-2', loseHint: '淘汰 (9–12名)' },

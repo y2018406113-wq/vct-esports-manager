@@ -42,7 +42,7 @@ describe('real historical edition access from the same normal game', () => {
     ]) {
       useCareerStore.getState().startNewCareer(team!);
       const s=useCareerStore.getState();
-      expect(s.phase).toBe(s.seasonYear===2024?'KICKOFF':'STAGE_1_REGULAR');
+      expect(s.phase).toBe('KICKOFF');
       expect(s.stage1Regular.find(m=>m.originalFixture?.sourceId===source)).toMatchObject({teamAId:sideA,teamBId:sideB,originalFixture:{sourceId:source}});
       expect(Object.keys(s.teams).every(t=>t.startsWith(`hist-${s.seasonYear}:`))).toBe(true);
     }
@@ -89,7 +89,7 @@ describe('real historical edition access from the same normal game', () => {
     await expect(store().loadCareerFromSlot('hist-2024:year-proof')).resolves.toBe(true);
     expect(store()).toMatchObject({phase:'KICKOFF',seasonYear:2024,userTeamId:'hist-2024:edg'});
     await expect(store().loadCareerFromSlot('hist-2025:year-proof')).resolves.toBe(true);
-    expect(store()).toMatchObject({phase:'STAGE_1_REGULAR',seasonYear:2025,userTeamId:'hist-2025:wolves'});
+    expect(store()).toMatchObject({phase:'KICKOFF',seasonYear:2025,userTeamId:'hist-2025:wolves'});
     await expect(store().loadCareerFromSlot('year-proof-legacy')).resolves.toBe(true);
     expect(store()).toMatchObject({phase:'KICKOFF',seasonYear:2026,userTeamId:'edg',historical:null});
     expect(await loadCareerSnapshot('year-proof-legacy')).toEqual(legacy);

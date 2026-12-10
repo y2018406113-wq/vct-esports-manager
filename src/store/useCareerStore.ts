@@ -4,6 +4,7 @@ import { create } from 'zustand';
 import { hasTacticalLayout } from '../data/maps';
 import { historicalStartData, parseHistoricalYear } from '../data/eras/historicalSeasons';
 import { carryDynastyRosters, clubKey, dynastyOpeningYear, moveDynastyPlayer, nextDynastySeason, transferFee } from './dynasty';
+import { historicalKickoff } from './historicalKickoff';
 import {
   FREE_AGENTS_2026,
   REGION_IDS,
@@ -736,6 +737,18 @@ function applyCompletedMatchResult(
       );
 
       if (allKickoffDone) {
+        if (state.historical && !is2024) {
+          return {
+            updatedMatch,
+            nextState: {
+              kickoffBrackets: nextKickoff,
+              phase: 'STAGE_1_REGULAR',
+              regularSchedule: state.stage1Regular,
+              currentWeek: deriveCurrentWeek(state.stage1Regular),
+              playoffsBracket: [],
+            },
+          };
+        }
         const mastersSantiago = is2024 ? makeMadrid(Object.fromEntries(REGION_IDS.map(r=>{
           const p=extractBracketTopPlacements(nextKickoff[r]);
           if(!p.first||!p.second) throw new Error('2024 Kickoff not completed');
@@ -1367,16 +1380,18 @@ function restoreHistorical(snapshot: CareerSaveSnapshot): CareerState | null {
     if(live.some(m=>m.id===snapshot.activeLiveMatch?.matchId&&m.status==='PENDING')) restored.activeLiveMatch=snapshot.activeLiveMatch??null;
     return restored;
   }
-  if(!['STAGE_1_REGULAR','STAGE_1_PLAYOFFS','STAGE_2_REGULAR','STAGE_2_PLAYOFFS','CHAMPIONS_SHANGHAI','COMPLETED'].includes(snapshot.phase)) return null;
+  if(!['KICKOFF','STAGE_1_REGULAR','STAGE_1_PLAYOFFS','STAGE_2_REGULAR','STAGE_2_PLAYOFFS','CHAMPIONS_SHANGHAI','COMPLETED'].includes(snapshot.phase)) return null;
   const stage1 = snapshot.stage1Regular ?? [], stage2 = snapshot.stage2Regular ?? [];
   const inChampions = snapshot.phase === 'CHAMPIONS_SHANGHAI' || snapshot.phase === 'COMPLETED';
   const ch = inChampions ? snapshot.championsShanghai ?? null : null;
   const reference = inChampions && history.year === 2024 ? createChampionsSeoul2024State(snapshot.teams) : null;
-  const first = snapshot.phase === 'STAGE_1_REGULAR' || snapshot.phase === 'STAGE_1_PLAYOFFS';
+  const inKickoff = snapshot.phase === 'KICKOFF';
+  const first = inKickoff || snapshot.phase === 'STAGE_1_REGULAR' || snapshot.phase === 'STAGE_1_PLAYOFFS';
   const current = first ? stage1 : stage2;
+  const kickoffBrackets = snapshot.kickoffBrackets ?? null;
   const stage1Playoffs = snapshot.stage1Playoffs ?? null;
   const stage2Playoffs = snapshot.stage2Playoffs ?? null;
-  const playoffMatches = [stage1Playoffs, stage2Playoffs].flatMap((brackets) => brackets ? Object.values(brackets).flat() : []);
+  const playoffMatches = [kickoffBrackets, stage1Playoffs, stage2Playoffs].flatMap((brackets) => brackets ? Object.values(brackets).flat() : []);
   if (!current.length || [...stage1,...stage2].some((m) =>
     parseHistoricalYear(m.id) !== history.year || !m.teamAId || !m.teamBId ||
     !snapshot.teams[m.teamAId] || !snapshot.teams[m.teamBId])) return null;
@@ -1397,16 +1412,16 @@ function restoreHistorical(snapshot: CareerSaveSnapshot): CareerState | null {
     historicalMapPools:snapshot.historicalMapPools ?? {}, historical:history, activeSlotId:snapshot.slotId, seasonYear:history.year,
     phase:snapshot.phase, userTeamId:snapshot.userTeamId, currentWeek:snapshot.currentWeek,
     teams:snapshot.teams, stage1Regular:stage1, stage2Regular:stage2,
-    stage1Playoffs, stage2Playoffs,
-    regularSchedule:current, stage2TeamsGroupOverrides:snapshot.stage2TeamsGroupOverrides ?? {},
+    kickoffBrackets, stage1Playoffs, stage2Playoffs,
+    regularSchedule:inKickoff ? [] : current, stage2TeamsGroupOverrides:snapshot.stage2TeamsGroupOverrides ?? {},
     clubFinance:snapshot.clubFinance ?? buildInitialClubFinance(0), scrimQuota:snapshot.scrimQuota ?? buildInitialScrimQuota(),
     freeAgents:[], customPlaybooks:snapshot.customPlaybooks ?? [], matchHeatmaps:snapshot.matchHeatmaps ?? {},
-    championsShanghai:ch, playoffsBracket:ch?.playoffMatches ?? [], championTeamId:ch?.championTeamId ?? null,
+    championsShanghai:ch, playoffsBracket:ch?.playoffMatches ?? (inKickoff ? kickoffBrackets?.[history.region] ?? [] : []), championTeamId:ch?.championTeamId ?? null,
     championshipHistory: snapshot.championshipHistory ?? [],
     clubhouse:normalizeClubhouseState(snapshot.clubhouse), lastSavedAt:snapshot.updatedAt,
   };
   const playoffPhase = first ? 'STAGE_1_PLAYOFFS' : 'STAGE_2_PLAYOFFS';
-  if (!inChampions && !history.dynasty?.offseason && current.every((m) => m.status === 'COMPLETED')) {
+  if (!inChampions && !inKickoff && !history.dynasty?.offseason && current.every((m) => m.status === 'COMPLETED')) {
     const brackets = (first ? stage1Playoffs : stage2Playoffs) ?? buildRegionalPlayoffs(restored, playoffPhase, current);
     if (first) restored.stage1Playoffs = brackets;
     else restored.stage2Playoffs = brackets;
@@ -1486,10 +1501,10 @@ export const useCareerStore = create<CareerStore>((set, get) => {
         const id = slotId ?? `${teamId}:career:${globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
         const defaults = createInitialState();
         const teams=cloneTeamsMap(source.teams);
-        const kickoff = year===2024 ? kickoff2024(teams) : null;
+        const kickoff = year===2024 ? kickoff2024(teams) : historicalKickoff(year, teams);
         set({
           ...defaults, saveSlots:get().saveSlots,
-          historical:kickoff?{...source.meta,editionVersion:source.meta.editionVersion+':circuit-v1'}:source.meta,
+          historical:year===2024?{...source.meta,editionVersion:source.meta.editionVersion+':circuit-v1'}:source.meta,
           activeSlotId:id, seasonYear:year, phase:kickoff?'KICKOFF':'STAGE_1_REGULAR',
           userTeamId:teamId, currentWeek:kickoff?1:deriveCurrentWeek(source.stage1),
           teams, regularSchedule:kickoff?[]:source.stage1, stage1Regular:source.stage1,
@@ -1596,13 +1611,14 @@ export const useCareerStore = create<CareerStore>((set, get) => {
       const teams = carryDynastyRosters(state.teams, cloneTeamsMap(source.teams), userTeamId);
       const team = teams[userTeamId];
       if (!team || Object.values(teams).some((entry) => entry.roster.length !== 5)) return false;
+      const kickoffBrackets = historicalKickoff(source.meta.year, teams, state.championsShanghai?.qualifiers.map((q) => q.teamId));
       set({
         historicalMapPools: {},
         historical: {...source.meta, playoffHonors:history.playoffHonors, dynasty:{openingYear:dynastyOpeningYear(history), offseason:true}},
         seasonYear:source.meta.year, userTeamId, teams, phase:'STAGE_1_REGULAR',
         currentWeek:deriveCurrentWeek(source.stage1), stage1Regular:source.stage1,
         stage2Regular:source.stage2, stage2TeamsGroupOverrides:source.stage2Groups,
-        regularSchedule:source.stage1, playoffsBracket:[], kickoffBrackets:null, mastersSantiago:null,
+        regularSchedule:source.stage1, playoffsBracket:[], kickoffBrackets, mastersSantiago:null,
         stage1Playoffs:null, mastersLondon:null, stage2Playoffs:null, championsShanghai:null, championTeamId:null,
         activeLiveMatch:null, matchHeatmaps:{}, lastSavedAt:null,
         scrimQuota:{...state.scrimQuota, remainingThisWeek:state.scrimQuota.maxPerWeek},
@@ -1642,9 +1658,17 @@ export const useCareerStore = create<CareerStore>((set, get) => {
     },
 
     completeDynastyOffseason: () => {
-      const history = get().historical;
+      const state = get();
+      const history = state.historical;
       if (!history?.dynasty?.offseason) return false;
-      set({historical:{...history,dynasty:{...history.dynasty,offseason:false}}});
+      const kickoffBrackets = state.kickoffBrackets ?? historicalKickoff(history.year, state.teams);
+      set({
+        historical: {...history, dynasty: {...history.dynasty, offseason: false}},
+        ...(kickoffBrackets ? {
+          kickoffBrackets, phase: 'KICKOFF' as const, regularSchedule: [], currentWeek: 1,
+          playoffsBracket: kickoffBrackets[history.region],
+        } : {}),
+      });
       triggerAutoSave();
       return true;
     },

@@ -41,8 +41,12 @@ describe('continuous era career', () => {
     expect(get().championshipHistory).toEqual(honors);
     expect(get().completeDynastyOffseason()).toBe(true);
     expect(get().tradeDynastyStarter(outgoing.id,partner.id,incoming.id)).toBe(false);
+    expect(get().phase).toBe('KICKOFF');
+    get().simulateCurrentRound();
     expect(get().getNextUserMatch()?.id).toMatch(/^hist-2025:/);
     expect(get().simulateNextUserMatch()?.status).toBe('COMPLETED');
+    get().simulateCurrentStage();
+    expect(get().phase).toBe('STAGE_1_REGULAR');
     get().simulateCurrentStage();
     expect(get().phase).toBe('STAGE_1_PLAYOFFS');
     expect(get().proceedHistoricalStage2()).toBe(false);
@@ -93,6 +97,8 @@ describe('continuous era career', () => {
     expect(get().userTeamId).toBe('hist-2025:edg');
     expect(get().historical?.dynasty?.offseason).toBe(true);
     expect(get().completeDynastyOffseason()).toBe(true);
+    expect(get().phase).toBe('KICKOFF');
+    get().simulateCurrentRound();
     expect(get().getNextUserMatch()?.id).toMatch(/^hist-2025:/);
     expect(get().simulateNextUserMatch()?.status).toBe('COMPLETED');
   });

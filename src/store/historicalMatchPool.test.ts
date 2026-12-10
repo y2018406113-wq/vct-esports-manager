@@ -13,6 +13,13 @@ const readySyntheticLookup = (scope: PoolScope): MapPoolResolution => {
   return { status:'ready', playable:maps, pool:{ id:'test-only-v1', scope, source:'synthetic test fixture', section:'not tournament evidence', maps } };
 };
 
+function startRegularSeason(teamId: string, slot: string) {
+  const store = useCareerStore.getState();
+  store.startNewCareer(teamId, slot);
+  store.simulateCurrentStage();
+  expect(useCareerStore.getState().phase).toBe('STAGE_1_REGULAR');
+}
+
 describe('fixture-bound historical map pools', () => {
   it('maps year-relative engine slots to the right global competition, not the modern venue', () => {
     expect(captureHistoricalMatchPool(2024,globalFixture).official?.id).toBe('2024-champions-seoul-v1');
@@ -61,7 +68,7 @@ describe('fixture-bound historical map pools', () => {
     const stub=vi.spyOn(officialRegistry,'resolveVctMapPool').mockImplementation(readySyntheticLookup);
     try {
       const s=useCareerStore.getState(), slot='hist-2025:test-only-playable-pool';
-      s.startNewCareer('hist-2025:fnc',slot);
+      startRegularSeason('hist-2025:fnc',slot);
       const m=s.getNextUserMatch()!, {teams}=useCareerStore.getState();
       const pool=s.pinHistoricalMatchPool(m.id);
       expect(pool.kind).toBe('ready');
@@ -88,7 +95,7 @@ describe('fixture-bound historical map pools', () => {
   it('persists one explicit fixture binding across real store save/load, sims on the locked pool and leaves preview fixtures alone',async()=>{
     const testSlot='hist-2025:test-pool-persistence';
     const s=useCareerStore.getState();
-    s.startNewCareer('hist-2025:fnc',testSlot);
+    startRegularSeason('hist-2025:fnc',testSlot);
     const m=s.getNextUserMatch()!;
     expect(m.region).toBe('EMEA');
     expect(matchPoolForCareer(useCareerStore.getState(),m.id)).toEqual({kind:'preview'});
@@ -123,7 +130,7 @@ describe('fixture-bound historical map pools', () => {
     const s=useCareerStore.getState();
     // Pacific stage-1 2025 has no verified pool: pinning must report blocked
     // yet leave the fixture on the playable preview pool.
-    s.startNewCareer('hist-2025:prx',testSlot);
+    startRegularSeason('hist-2025:prx',testSlot);
     const m=s.getNextUserMatch()!;
     expect(m.region).toBe('Pacific');
     expect(s.pinHistoricalMatchPool(m.id)).toEqual({kind:'blocked',reason:'unverified'});
@@ -132,7 +139,7 @@ describe('fixture-bound historical map pools', () => {
     expect(s.simulateMatch(m.id,()=>0.3)).toBeTruthy();
     // A save written by the old build may already carry a poisoned snapshot
     // (official: null). Loading it must heal back to preview, not stay blocked.
-    s.startNewCareer('hist-2025:fnc',testSlot);
+    startRegularSeason('hist-2025:fnc',testSlot);
     const f=s.getNextUserMatch()!;
     const poisoned=captureHistoricalMatchPool(2025,f,()=>({status:'unverified',scope:scopeForHistoricalFixture(2025,f)!}));
     expect(poisoned.official).toBeNull();

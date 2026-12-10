@@ -71,6 +71,7 @@ export type BracketSlotId =
   | 'UB_SF1'
   | 'UB_SF2'
   | 'UB_F'
+  | 'MB_F'
   | 'LB_R1_1'
   | 'LB_R1_2'
   | 'LB_R1_3'
@@ -88,7 +89,12 @@ export type BracketSlotId =
   | 'GSL_ELIM'
   | 'GSL_DEC';
 
-export type BracketSide = 'UPPER' | 'LOWER' | 'FINAL' | 'SWISS' | 'GSL';
+export type BracketSide = 'UPPER' | 'MIDDLE' | 'LOWER' | 'FINAL' | 'SWISS' | 'GSL';
+
+export interface BracketFeed {
+  matchId: string;
+  result: 'winner' | 'loser';
+}
 
 export interface MapScoreRecord {
   mapId: MapId;
@@ -125,6 +131,7 @@ export interface ScheduleMatch {
   round: number;
   bracketSlot?: BracketSlotId;
   bracketSide?: BracketSide;
+  bracketFeeds?: [BracketFeed | null, BracketFeed | null];
   upperBracketAdvantage?: boolean;
   bestOf: 3 | 5;
   teamAId: string | null;

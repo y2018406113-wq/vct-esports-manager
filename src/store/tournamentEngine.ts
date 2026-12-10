@@ -736,13 +736,13 @@ export function simulateSeriesResult(
 // Bracket Builders & Propagation (12-Team Kickoff + 8-Team Double Elimination)
 // ============================================================================
 
-function makeBracketMatch(params: {
+export function makeBracketMatch(params: {
   idPrefix: string;
   stage: MatchStageKind;
   tournamentId?: TournamentStageId;
   region?: RegionId;
   gslGroup?: GslGroupId;
-  slot: BracketSlotId;
+  slot?: BracketSlotId;
   side: BracketSide;
   round: number;
   bestOf: 3 | 5;
@@ -753,7 +753,7 @@ function makeBracketMatch(params: {
   upperBracketAdvantage?: boolean;
 }): ScheduleMatch {
   return {
-    id: `${params.idPrefix}-${params.slot.toLowerCase()}`,
+    id: params.slot ? `${params.idPrefix}-${params.slot.toLowerCase()}` : params.idPrefix,
     stage: params.stage,
     tournamentId: params.tournamentId,
     region: params.region,
@@ -942,6 +942,21 @@ export function isKickoff12Bracket(bracket: ScheduleMatch[]): boolean {
 }
 
 export function propagateBracketWinners(bracket: ScheduleMatch[]): ScheduleMatch[] {
+  if (bracket.some((match) => match.bracketFeeds)) {
+    const byId = new Map(bracket.map((match) => [match.id, match]));
+    const resolve = (feed: NonNullable<ScheduleMatch['bracketFeeds']>[number], existing: string | null) => {
+      if (!feed) return existing;
+      const match = byId.get(feed.matchId);
+      if (match?.status !== 'COMPLETED') return null;
+      return feed.result === 'winner' ? match.winnerId : getMatchLoserId(match);
+    };
+    return bracket.map((match) => match.status === 'COMPLETED' || !match.bracketFeeds ? match : {
+      ...match,
+      teamAId: resolve(match.bracketFeeds[0], match.teamAId),
+      teamBId: resolve(match.bracketFeeds[1], match.teamBId),
+    });
+  }
+
   const cloned = bracket.map((m) => {
     const loserId = getMatchLoserId(m);
     return loserId !== null ? { ...m, loserId } : { ...m };
@@ -1096,6 +1111,7 @@ export function propagateBracketWinners(bracket: ScheduleMatch[]): ScheduleMatch
 export function generateKickoffRegionBracket(
   region: RegionId,
   teams: Record<string, Team>,
+  seedOrder?: readonly string[],
 ): ScheduleMatch[] {
   const regionTeams = Object.values(teams)
     .filter((t) => t.region === region)
@@ -1111,7 +1127,7 @@ export function generateKickoffRegionBracket(
     throw new Error(`Region ${region} expected 12 teams for Kickoff, found ${regionTeams.length}`);
   }
 
-  const s = regionTeams;
+  const s = seedOrder ? seedOrder.map((id) => teams[id]!) : regionTeams;
   const regTag = REGIONS_BY_ID[region].shortName;
   const common = {
     idPrefix: `ko-${region.toLowerCase()}`,
@@ -1360,8 +1376,20 @@ export function extractBracketTopPlacements(bracket: ScheduleMatch[]): {
   const gf = bySlot.get('GF');
   const lbF = bySlot.get('LB_F');
   const lbSf = bySlot.get('LB_SF');
+  const middleFinal = bySlot.get('MB_F');
   const lbQf1 = bySlot.get('LB_QF1');
   const lbQf2 = bySlot.get('LB_QF2');
+
+  if (middleFinal) {
+    const upperFinal = bySlot.get('UB_F');
+    return {
+      first: upperFinal?.status === 'COMPLETED' ? upperFinal.winnerId : null,
+      second: middleFinal.status === 'COMPLETED' ? middleFinal.winnerId : null,
+      third: lbF?.status === 'COMPLETED' ? lbF.winnerId : null,
+      fourth: getMatchLoserId(lbF),
+      fifthSixth: [],
+    };
+  }
 
   const fifthSixth = [getMatchLoserId(lbQf1), getMatchLoserId(lbQf2)].filter(
     (id): id is string => Boolean(id),

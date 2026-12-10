@@ -14,6 +14,8 @@ async function interruptionFixture(suffix: string, archiveHasCheckpoint: boolean
   });
   const slot = `hist-2025:edg:career:checkpoint-${suffix}`;
   career().startNewCareer('hist-2025:edg', slot);
+  career().simulateCurrentStage();
+  expect(career().phase).toBe('STAGE_1_REGULAR');
   const match = career().getNextUserMatch()!;
   const sim = new MatchSimulator({
     matchId: match.id,

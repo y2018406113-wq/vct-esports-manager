@@ -200,7 +200,7 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
             ))}
           </div>
           {historical ? <>
-            <p className="text-sm text-slate-300">可开档：{historical.playableTeams.length} 支队伍 / {historical.regions.filter((r)=>r.stage1).length} 个赛区。{edition===2024?'启点赛至首尔冠军赛，晋级按本档赛果计算。':historical.playableTeams.length>0?'按当年赛程打常规赛，本档成绩决定季后赛席位。':''}</p>
+            <p className="text-sm text-slate-300">可开档：{historical.playableTeams.length} 支队伍 / {historical.regions.filter((r)=>r.stage1).length} 个赛区。{edition===2024?'启点赛至首尔冠军赛，晋级按本档赛果计算。':historical.playableTeams.length>0?'从当年赛区启点赛开档，本档成绩决定晋级。':''}</p>
             <ul className="grid gap-2 text-sm sm:grid-cols-2">
               {historical.regions.map((r)=>(
                 <li key={r.region} className="vct-inset rounded-lg p-3">

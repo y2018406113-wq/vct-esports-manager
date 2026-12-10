@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { REGION_IDS } from '../data';
 import { loadCareerSnapshot, saveCareerSnapshot } from './storage';
+import { extractBracketTopPlacements } from './tournamentEngine';
 import { useCareerStore } from './useCareerStore';
 
 const career = useCareerStore.getState;
@@ -13,10 +14,49 @@ const seeded = () => {
 };
 
 describe('historical calendar', () => {
+  it.each([2025, 2026] as const)('opens %i with the regional Kickoff and keeps the earned seeds on reload', async (year) => {
+    const slot = `hist-${year}:kickoff-save`;
+    career().startNewCareer(`hist-${year}:edg`, slot);
+    const rng = seeded();
+    expect(career().phase).toBe('KICKOFF');
+    expect(career().getNextUserMatch()).toBeNull(); // EDG holds a sourced bye in both fresh seasons.
+    career().simulateCurrentRound(rng);
+    const next = career().getNextUserMatch();
+    expect(next?.tournamentId).toBe('KICKOFF');
+    const opens = structuredClone(career().kickoffBrackets);
+    await career().saveCurrentCareer();
+    career().returnToLobby();
+    expect(await career().loadCareerFromSlot(slot)).toBe(true);
+    expect(career().getNextUserMatch()).toEqual(next);
+    expect(career().kickoffBrackets).toEqual(opens);
+    career().simulateCurrentStage(rng);
+    expect(career().phase).toBe('STAGE_1_REGULAR');
+    expect(career().getNextUserMatch()?.originalFixture?.sourceId).toBeDefined();
+    for (const region of REGION_IDS) {
+      const matches = career().kickoffBrackets![region];
+      expect(matches).toHaveLength(year === 2025 ? 22 : region === 'EMEA' ? 27 : 30);
+      expect(matches.every(m => m.status === 'COMPLETED' && m.winnerId && m.teamAId !== m.teamBId)).toBe(true);
+      const { first, second, third, fourth } = extractBracketTopPlacements(matches);
+      expect(new Set([first, second, third, fourth]).size).toBe(4);
+      expect(matches.filter(m => m.bestOf === 5)).toHaveLength(year === 2025 ? 2 : 3);
+      if (year === 2026) {
+        expect([first, second, third]).toEqual(['UB_F', 'MB_F', 'LB_F'].map(s => matches.find(m => m.bracketSlot === s)?.winnerId));
+        const field = new Set(matches.flatMap(m => [m.teamAId, m.teamBId]));
+        expect(field.size).toBe(region === 'EMEA' ? 11 : 12);
+        expect(field.has('hist-2026:ef')).toBe(false);
+        for (const id of field) {
+          const losses = matches.filter(m => m.loserId === id).length;
+          expect(losses).toBe(id === first ? 0 : id === second ? 1 : id === third ? 2 : 3);
+        }
+      }
+    }
+  });
+
   it('seeds all four 2025 Stage 1 playoffs from played groups and persists final scores and honors once', async () => {
     const slot = 'hist-2025:playoffs-test';
     career().startNewCareer('hist-2025:edg', slot);
     const rng = seeded();
+    career().simulateCurrentStage(rng);
     career().simulateCurrentStage(rng);
     const state = career();
     expect(state.phase).toBe('STAGE_1_PLAYOFFS');
@@ -58,6 +98,7 @@ describe('historical calendar', () => {
     const slot = 'hist-2025:pre-playoffs-v4';
     career().startNewCareer('hist-2025:edg', slot);
     const rng = seeded();
+    career().simulateCurrentStage(rng);
     career().simulateCurrentStage(rng);
     career().simulateCurrentStage(rng);
     expect(career().proceedHistoricalStage2()).toBe(true);
