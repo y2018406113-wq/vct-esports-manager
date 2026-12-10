@@ -388,6 +388,19 @@ async function main() {
       }
     });
 
+    // Keep screenshot runs independent of the public visitor counter's availability.
+    cdp.on('Fetch.requestPaused', ({ requestId }) => {
+      void cdp.send('Fetch.fulfillRequest', {
+        requestId,
+        responseCode: 200,
+        responseHeaders: [{ name: 'Content-Type', value: 'application/javascript' }],
+        body: '',
+      }).catch((error) => consoleErrors.push(error.message));
+    });
+    await cdp.send('Fetch.enable', {
+      patterns: [{ urlPattern: 'https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js' }],
+    });
+
     await cdp.send('Page.navigate', { url: baseUrl });
     await waitUntil(
       () =>
