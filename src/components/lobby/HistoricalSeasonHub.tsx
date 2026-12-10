@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { ArrowLeft, Eye, Save } from 'lucide-react';
 import { getTeamAverageRating, REGIONS_BY_ID } from '../../data';
 import { historicalChampionsRule, historicalMastersRule } from '../../data/eras/historicalTournamentRules';
@@ -11,6 +11,7 @@ import { MastersTournamentPanel } from './MastersTournamentPanel';
 import { PlayoffsBracketPanel } from './PlayoffsBracketPanel';
 import { RegularSeasonPanel } from './RegularSeasonPanel';
 import { ChampionsTournamentPanel } from './ChampionsTournamentPanel';
+import { SeasonStageUnavailable, SeasonTimelineStepper, phaseToTimelineStage, type TimelineNodeId } from './SeasonTimelineStepper';
 import { TeamBadge } from './TeamBadge';
 import { TransferMarketPanel } from './TransferMarket';
 
@@ -47,7 +48,9 @@ export function HistoricalSeasonHub({onInspectTeam,onWatchMatch,activeMatchId}:{
   const history = useCareerStore((s)=>s.historical);
   const phase = useCareerStore((s)=>s.phase);
   const team = useCareerStore((s)=>s.userTeamId ? s.teams[s.userTeamId] : undefined);
-  const schedule = useCareerStore((s)=>s.regularSchedule);
+  const kickoffBrackets = useCareerStore((s)=>s.kickoffBrackets);
+  const stage1Schedule = useCareerStore((s)=>s.stage1Regular);
+  const stage2Schedule = useCareerStore((s)=>s.stage2Regular);
   const teams = useCareerStore((s)=>s.teams);
   const save = useCareerStore((s)=>s.saveCurrentCareer);
   const savedAt = useCareerStore((s)=>s.lastSavedAt);
@@ -60,22 +63,48 @@ export function HistoricalSeasonHub({onInspectTeam,onWatchMatch,activeMatchId}:{
   const worlds = useCareerStore((s)=>s.championsShanghai);
   const enterWorlds = useCareerStore((s)=>s.proceedHistoricalChampions);
   const back = useCareerStore((s)=>s.returnToLobby);
+  const activeStage = phaseToTimelineStage(phase);
+  const [viewedStage, setViewedStage] = useState(activeStage);
   const [regularReview, setRegularReview] = useState(false);
   const [showPoints, setShowPoints] = useState(false);
+
+  useLayoutEffect(() => {
+    setViewedStage(activeStage);
+    setRegularReview(false);
+  }, [activeStage, phase]);
+
+  function selectStage(stage: TimelineNodeId) {
+    setViewedStage(stage);
+    setRegularReview(false);
+    setShowPoints(false);
+  }
+
   if(!history || !team) return null;
-  const inKickoff = phase === 'KICKOFF';
-  const masters = phase === 'MASTERS_SANTIAGO' ? mastersSantiago : phase === 'MASTERS_LONDON' ? mastersLondon : null;
-  const isSecond=phase==='STAGE_2_REGULAR' || phase==='STAGE_2_PLAYOFFS';
-  const inPlayoffs=phase==='STAGE_1_PLAYOFFS' || phase==='STAGE_2_PLAYOFFS';
-  const inWorlds = worlds && (phase==='CHAMPIONS_SHANGHAI' || phase==='COMPLETED');
   const finals = historicalChampionsRule(history.year);
+  const activeMasters = phase === 'MASTERS_SANTIAGO' ? mastersSantiago : phase === 'MASTERS_LONDON' ? mastersLondon : null;
+  const activePlayoffs = phase === 'STAGE_1_PLAYOFFS' || phase === 'STAGE_2_PLAYOFFS';
+  const activeStageLabel = activeMasters?.nameZh ?? (activeStage === 'KICKOFF' ? '赛区启点赛'
+    : activeStage === 'CHAMPIONS_SHANGHAI' ? `${finals?.city ?? ''}全球冠军赛`
+    : (activeStage === 'STAGE_2' ? '第二赛段' : '第一赛段') + (activePlayoffs ? '季后赛' : '常规赛'));
+  const isReviewing = viewedStage !== activeStage;
+  const isSecond = viewedStage === 'STAGE_2';
   const bracket = isSecond ? stage2Playoffs : stage1Playoffs;
-  const playoffsDone = inPlayoffs && regionalPlayoffsComplete(bracket);
+  const schedule = isSecond ? stage2Schedule : stage1Schedule;
+  const inPlayoffs = isReviewing ? Boolean(bracket) : activePlayoffs;
+  const playoffsDone = !isReviewing && inPlayoffs && regionalPlayoffsComplete(bracket);
   const nextMasters = !isSecond && playoffsDone ? historicalMastersRule(history.year, 'MASTERS_LONDON') : undefined;
+  const masters = viewedStage === 'MASTERS_SANTIAGO' ? mastersSantiago : mastersLondon;
+  const viewData = {
+    KICKOFF: kickoffBrackets,
+    MASTERS_SANTIAGO: mastersSantiago,
+    STAGE_1: stage1Schedule.length || stage1Playoffs,
+    MASTERS_LONDON: mastersLondon,
+    STAGE_2: stage2Schedule.length || stage2Playoffs,
+    CHAMPIONS_SHANGHAI: worlds,
+  }[viewedStage];
   const yearArchived = honors.some(record => record.seasonYear === history.year);
   const mastersHonors = yearArchived ? [] : [mastersSantiago, mastersLondon].filter(event => event?.championTeamId);
   const playoffHonors = (history.playoffHonors ?? []).filter(honor => !honors.some(record => record.seasonYear === honor.year && record.stage2Champions));
-  const stageName = isSecond ? '第二赛段' : '第一赛段';
   return (
     <section className="broadcast-grid-bg min-h-screen px-4 py-6 sm:px-8" aria-label="历史赛季赛程">
       <div className="mx-auto max-w-7xl space-y-5">
@@ -85,7 +114,7 @@ export function HistoricalSeasonHub({onInspectTeam,onWatchMatch,activeMatchId}:{
             <div className="min-w-0">
               <div className="circuit-eyebrow">{history.year} 年度赛季 · {REGIONS_BY_ID[history.region].nameZh}</div>
               <h1 className="vct-display text-2xl text-white">{team.name}</h1>
-              <p className="text-sm text-slate-300">同年估值 OVR {getTeamAverageRating(team)} · {masters?.nameZh ?? (inKickoff ? '赛区启点赛' : inWorlds ? `${finals?.city}全球冠军赛` : stageName + (inPlayoffs ? '季后赛' : '常规赛'))}</p>
+              <p className="text-sm text-slate-300">同年估值 OVR {getTeamAverageRating(team)} · {activeStageLabel}</p>
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -94,6 +123,7 @@ export function HistoricalSeasonHub({onInspectTeam,onWatchMatch,activeMatchId}:{
             <button type="button" className="circuit-link min-h-11" onClick={back}><ArrowLeft className="h-4 w-4"/>选队大厅</button>
           </div>
         </header>
+        <SeasonTimelineStepper viewedStage={viewedStage} onSelectStage={selectStage} />
         <TransferMarketPanel />
         {(honors.length > 0 || playoffHonors.length > 0 || mastersHonors.length > 0) && <section className="circuit-panel p-4 text-sm text-slate-300" aria-label="生涯荣誉">
           <h2 className="mb-2 font-semibold text-white">生涯荣誉</h2>
@@ -108,11 +138,18 @@ export function HistoricalSeasonHub({onInspectTeam,onWatchMatch,activeMatchId}:{
         <nav className="flex flex-wrap gap-2" aria-label="历史赛季页面">
           <button type="button" className="circuit-link" aria-pressed={!showPoints} onClick={()=>setShowPoints(false)}>赛事赛程</button>
           <button type="button" className="circuit-link" aria-pressed={showPoints} onClick={()=>setShowPoints(true)}>全年积分</button>
+          {isReviewing && !showPoints && <button type="button" className="circuit-link" onClick={()=>selectStage(activeStage)}>
+            正在回顾历史阶段 · 点击返回当前赛程
+          </button>}
         </nav>
-        {showPoints ? <ChampionshipPointsPanel key={history.year} onInspectTeam={onInspectTeam}/> :
-          inKickoff ? <KickoffBracketPanel onInspectTeam={onInspectTeam} onWatchMatch={onWatchMatch} activeMatchId={activeMatchId}/> : masters
-          ? <MastersTournamentPanel masters={masters} onInspectTeam={onInspectTeam} onWatchMatch={onWatchMatch} activeMatchId={activeMatchId}/>
-          : inWorlds ? <>
+        {showPoints ? <ChampionshipPointsPanel onInspectTeam={onInspectTeam}/> :
+          !viewData ? <SeasonStageUnavailable /> :
+          viewedStage === 'KICKOFF' ? <KickoffBracketPanel onInspectTeam={onInspectTeam} onWatchMatch={onWatchMatch}
+            activeMatchId={activeMatchId} readOnly={isReviewing}/> :
+          (viewedStage === 'MASTERS_SANTIAGO' || viewedStage === 'MASTERS_LONDON') && masters
+          ? <MastersTournamentPanel key={viewedStage} masters={masters} onInspectTeam={onInspectTeam}
+              onWatchMatch={onWatchMatch} activeMatchId={activeMatchId} readOnly={isReviewing}/>
+          : viewedStage === 'CHAMPIONS_SHANGHAI' && worlds ? <>
           <div className="circuit-panel p-4 text-sm text-slate-300">
             {history.year === 2024 ? '此旧档保留 2024 首尔的真实 16 队和小组首战。' : '参赛席位由本档第二赛段季后赛及全年积分决定。'}
             {savedAt && <span className="ml-2 text-xs text-slate-400">已保存</span>}
@@ -134,13 +171,15 @@ export function HistoricalSeasonHub({onInspectTeam,onWatchMatch,activeMatchId}:{
           </div>}
         </div>
         {inPlayoffs && !regularReview ? history.year === 2024
-          ? <Circuit2024Regional key={phase} brackets={bracket} kind={isSecond ? 'S2' : 'S1'} onInspectTeam={onInspectTeam} onWatchMatch={onWatchMatch} activeMatchId={activeMatchId}/>
-          : <PlayoffsBracketPanel key={phase} stageType={isSecond ? 'STAGE_2_PLAYOFFS' : 'STAGE_1_PLAYOFFS'}
-              onGoToRegular={()=>setRegularReview(true)} onInspectTeam={onInspectTeam} onWatchMatch={onWatchMatch} activeMatchId={activeMatchId}/>
+          ? <Circuit2024Regional key={viewedStage} brackets={bracket} kind={isSecond ? 'S2' : 'S1'} onInspectTeam={onInspectTeam}
+              onWatchMatch={onWatchMatch} activeMatchId={activeMatchId} readOnly={isReviewing}/>
+          : <PlayoffsBracketPanel key={viewedStage} stageType={isSecond ? 'STAGE_2_PLAYOFFS' : 'STAGE_1_PLAYOFFS'}
+              onGoToRegular={()=>setRegularReview(true)} onInspectTeam={onInspectTeam} onWatchMatch={onWatchMatch}
+              activeMatchId={activeMatchId} readOnly={isReviewing}/>
           : <RegularSeasonPanel
-          key={phase} stageType={isSecond?'STAGE_2_REGULAR':'STAGE_1_REGULAR'}
+          key={viewedStage} stageType={isSecond?'STAGE_2_REGULAR':'STAGE_1_REGULAR'}
           onInspectTeam={onInspectTeam} onWatchMatch={onWatchMatch} activeMatchId={activeMatchId}
-          scheduleOverride={schedule} historicalSchedule readOnly={inPlayoffs}
+          scheduleOverride={schedule} historicalSchedule readOnly={isReviewing || inPlayoffs}
         />}
         </>}
       </div>

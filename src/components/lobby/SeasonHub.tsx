@@ -28,7 +28,9 @@ import { PlayoffsBracketPanel } from './PlayoffsBracketPanel';
 import { RegularSeasonPanel } from './RegularSeasonPanel';
 import { TransferMarketPanel } from './TransferMarket';
 import {
+  SeasonStageUnavailable,
   SeasonTimelineStepper,
+  phaseToTimelineStage,
   type TimelineNodeId,
 } from './SeasonTimelineStepper';
 import { TeamBadge } from './TeamBadge';
@@ -40,28 +42,6 @@ interface SeasonHubProps {
 }
 
 type HubTab = 'STAGE' | 'POINTS' | 'CLUB_OPS';
-
-function phaseToNodeId(phase: CareerPhase): TimelineNodeId {
-  switch (phase) {
-    case 'KICKOFF':
-      return 'KICKOFF';
-    case 'MASTERS_SANTIAGO':
-      return 'MASTERS_SANTIAGO';
-    case 'STAGE_1_REGULAR':
-    case 'STAGE_1_PLAYOFFS':
-      return 'STAGE_1';
-    case 'MASTERS_LONDON':
-      return 'MASTERS_LONDON';
-    case 'STAGE_2_REGULAR':
-    case 'STAGE_2_PLAYOFFS':
-      return 'STAGE_2';
-    case 'CHAMPIONS_SHANGHAI':
-    case 'COMPLETED':
-      return 'CHAMPIONS_SHANGHAI';
-    default:
-      return 'KICKOFF';
-  }
-}
 
 function getPhaseLabelZh(phase: CareerPhase, seasonYear: number): string {
   switch (phase) {
@@ -124,7 +104,7 @@ export function SeasonHub({
 
   const [activeTab, setActiveTab] = useState<HubTab>('STAGE');
   const [viewedStage, setViewedStage] = useState<TimelineNodeId>(() =>
-    phaseToNodeId(phase),
+    phaseToTimelineStage(phase),
   );
   const [stageSubView, setStageSubView] = useState<'REGULAR' | 'PLAYOFFS'>(
     phase === 'STAGE_1_PLAYOFFS' || phase === 'STAGE_2_PLAYOFFS'
@@ -137,7 +117,7 @@ export function SeasonHub({
 
   // Auto-follow live phase transitions
   useLayoutEffect(() => {
-    setViewedStage(phaseToNodeId(phase));
+    setViewedStage(phaseToTimelineStage(phase));
     if (phase === 'STAGE_1_PLAYOFFS' || phase === 'STAGE_2_PLAYOFFS') {
       setStageSubView('PLAYOFFS');
     } else if (phase === 'STAGE_1_REGULAR' || phase === 'STAGE_2_REGULAR') {
@@ -168,54 +148,32 @@ export function SeasonHub({
     stage2Playoffs,
   ]);
 
-  const userStatusByStage = useMemo<Partial<Record<TimelineNodeId, string>>>(() => {
-    if (!userTeamId) return {};
-    const status: Partial<Record<TimelineNodeId, string>> = {};
-    if (mastersSantiago) {
-      const inTop = mastersSantiago.topSeeds.some((t) => t.teamId === userTeamId);
-      const inSwiss = Boolean(mastersSantiago.swissRecords[userTeamId]);
-      status.MASTERS_SANTIAGO =
-        mastersSantiago.championTeamId === userTeamId
-          ? '夺冠！'
-          : inTop || inSwiss
-            ? '已参赛'
-            : '未晋级';
-    }
-    if (mastersLondon) {
-      const inTop = mastersLondon.topSeeds.some((t) => t.teamId === userTeamId);
-      const inSwiss = Boolean(mastersLondon.swissRecords[userTeamId]);
-      status.MASTERS_LONDON =
-        mastersLondon.championTeamId === userTeamId
-          ? '夺冠！'
-          : inTop || inSwiss
-            ? '已参赛'
-            : '未晋级';
-    }
-    if (championsShanghai) {
-      const qual = championsShanghai.qualifiers.find(
-        (q) => q.teamId === userTeamId,
-      );
-      status.CHAMPIONS_SHANGHAI =
-        championsShanghai.championTeamId === userTeamId
-          ? '世界冠军！'
-          : qual
-            ? circuit2024 && !championsShanghai.circuit2024
-              ? '实录席位'
-              : qual.method === 'STAGE_2_DIRECT' ? 'S2直通晋级' : '积分晋级'
-            : '未入围';
-    }
-    return status;
-  }, [userTeamId, circuit2024, mastersSantiago, mastersLondon, championsShanghai]);
-
   const handleSave = async () => {
     const backend = await saveCurrentCareer();
     setSaveFeedback(backend ? `已保存 (${backend})` : '已保存');
     setTimeout(() => setSaveFeedback(null), 2500);
   };
 
-  const activeNode = phaseToNodeId(phase);
-  const isViewingPastStage =
-    phase !== 'COMPLETED' && viewedStage !== activeNode;
+  const activeNode = phaseToTimelineStage(phase);
+  const isViewingPastStage = viewedStage !== activeNode;
+  const viewData = {
+    KICKOFF: kickoffBrackets,
+    MASTERS_SANTIAGO: mastersSantiago,
+    STAGE_1: stage1Regular.length || stage1Playoffs,
+    MASTERS_LONDON: mastersLondon,
+    STAGE_2: stage2Regular.length || stage2Playoffs,
+    CHAMPIONS_SHANGHAI: championsShanghai,
+  }[viewedStage];
+
+  function selectStage(nodeId: TimelineNodeId) {
+    setViewedStage(nodeId);
+    setActiveTab('STAGE');
+    if (nodeId === 'STAGE_1') {
+      setStageSubView(stage1Playoffs ? 'PLAYOFFS' : 'REGULAR');
+    } else if (nodeId === 'STAGE_2') {
+      setStageSubView(stage2Playoffs ? 'PLAYOFFS' : 'REGULAR');
+    }
+  }
 
   return (
     <div className="broadcast-grid-bg min-h-screen px-4 py-5 sm:px-8">
@@ -334,21 +292,7 @@ export function SeasonHub({
         </header>
 
         {/* 6-Stage Season Timeline Stepper */}
-        <SeasonTimelineStepper
-          currentPhase={phase}
-          viewedStage={viewedStage}
-          onSelectStage={(nodeId) => {
-            setViewedStage(nodeId);
-            setActiveTab('STAGE');
-            if (nodeId === 'STAGE_1') {
-              setStageSubView(stage1Playoffs ? 'PLAYOFFS' : 'REGULAR');
-            } else if (nodeId === 'STAGE_2') {
-              setStageSubView(stage2Playoffs ? 'PLAYOFFS' : 'REGULAR');
-            }
-          }}
-          userStatusByStage={userStatusByStage}
-          circuit2024={circuit2024}
-        />
+        <SeasonTimelineStepper viewedStage={viewedStage} onSelectStage={selectStage} />
 
         {/* Sub Navigation */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
@@ -386,7 +330,7 @@ export function SeasonHub({
             {isViewingPastStage && activeTab === 'STAGE' && (
               <button
                 type="button"
-                onClick={() => setViewedStage(activeNode)}
+                onClick={() => selectStage(activeNode)}
                 className="rounded-lg border border-[#00E5CC]/40 bg-[#00E5CC]/15 px-3 py-1 text-[11px] font-bold text-[#00E5CC] hover:bg-[#00E5CC]/25"
               >
                 正在回顾历史阶段 · 点击返回当前赛程
@@ -402,7 +346,8 @@ export function SeasonHub({
         </div>
 
         {/* Active View */}
-        {activeTab === 'STAGE' && (
+        {activeTab === 'STAGE' && !viewData && <SeasonStageUnavailable />}
+        {activeTab === 'STAGE' && Boolean(viewData) && (
           <>
             {viewedStage === 'KICKOFF' && (circuit2024 ?
               <Circuit2024Regional brackets={kickoffBrackets} kind="KICKOFF" onInspectTeam={onInspectTeam}

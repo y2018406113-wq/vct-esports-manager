@@ -14,6 +14,7 @@ type AppWorkspaceView = 'CAREER' | 'LIVE_MATCH' | 'MAP_LAB';
 
 export function App() {
   const phase = useCareerStore((s) => s.phase);
+  const seasonYear = useCareerStore((s) => s.seasonYear);
   const historical = useCareerStore((s) => s.historical);
   const activeSlotId = useCareerStore((s) => s.activeSlotId);
   const userTeamId = useCareerStore((s) => s.userTeamId);
@@ -147,7 +148,7 @@ export function App() {
         <>
         <DynastySeasonEnd key={historical.year} />
         <HistoricalSeasonHub
-          key={activeSlotId}
+          key={`${activeSlotId}:${seasonYear}`}
           onInspectTeam={(team) => setInspectedTeam(team)}
           onWatchMatch={handleWatchMatch}
           activeMatchId={activeLiveMatch?.matchId ?? watchedMatch?.id ?? null}
@@ -157,6 +158,7 @@ export function App() {
         <>
         <DynastySeasonEnd />
         <SeasonHub
+          key={`${activeSlotId}:${seasonYear}`}
           onInspectTeam={(team) => setInspectedTeam(team)}
           onWatchMatch={handleWatchMatch}
           activeMatchId={activeLiveMatch?.matchId ?? watchedMatch?.id ?? null}
