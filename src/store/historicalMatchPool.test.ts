@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { resolveVctMapPool, type MapPoolResolution, type PoolScope } from '../data/eras/vctMapPools';
 import * as officialRegistry from '../data/eras/vctMapPools';
+import { historicalStartData } from '../data/eras/historicalSeasons';
 import { MatchSimulator } from '../engine/SimulationLoop';
 import type { MapId, ScheduleMatch } from '../types';
 import { captureHistoricalMatchPool, fitsStrictMapOrder, readHistoricalMatchPool, scopeForHistoricalFixture } from './historicalMatchPool';
 import { matchPoolForCareer, useCareerStore } from './useCareerStore';
 import { loadCareerSnapshot } from './storage';
+import { simulateSingleMapScore } from './tournamentEngine';
 
 const globalFixture = {id:'hist-2024:official-final',stage:'CHAMPIONS_PLAYOFFS',tournamentId:'CHAMPIONS_SHANGHAI'} as const;
 const readySyntheticLookup = (scope: PoolScope): MapPoolResolution => {
@@ -35,6 +37,9 @@ describe('fixture-bound historical map pools', () => {
     const scope = scopeForHistoricalFixture(2026,regional);
     expect(scope).toEqual({year:2026,region:'pacific',event:'stage-2',phase:'regular'});
     expect(resolveVctMapPool(scope!).status).toBe('unverified');
+    const actual = {...regional, originalFixture: {sourceId: '698895', sourceUrl: 'https://www.vlr.gg/698895/'} };
+    expect(scopeForHistoricalFixture(2026, actual)).toMatchObject({patch: '13.01'});
+    expect(captureHistoricalMatchPool(2026, actual).official?.id).toBe('2026-pacific-stage-2-regular-13.01-v1');
     expect(scopeForHistoricalFixture(2026,{...regional,region:undefined})).toBeNull();
     expect(scopeForHistoricalFixture(2026,{...regional,tournamentId:'STAGE_2_PLAYOFFS'})).toBeNull();
   });
@@ -65,6 +70,15 @@ describe('fixture-bound historical map pools', () => {
     }
     expect(readHistoricalMatchPool(2024,globalFixture,saved)).toEqual({kind:'blocked',reason:'invalid-snapshot'});
   });
+  it.each([2024, 2025, 2026] as const)('matches every %i regular fixture to its own competition and records remaining gaps', (year) => {
+    const {stage1, stage2} = historicalStartData(`hist-${year}:edg`)!;
+    const pendingReview = [...stage1, ...stage2].filter(f => captureHistoricalMatchPool(year, f).official === null);
+    const expected = year === 2026 ? stage1.filter(f => f.region === 'CN') : year === 2025
+      ? stage2.filter(f => f.originalFixture?.sourceId === '511577') : [];
+    expect(pendingReview.map(f => f.id)).toEqual(expected.map(f => f.id));
+    if (year === 2025) expect(expected).toHaveLength(1);
+    if (year === 2026) expect(expected).toHaveLength(30);
+  });
   it('plumbs one synthetic approved pool into the real store simulator and isolates saved checkpoints from corrupt map orders',async()=>{
     const stub=vi.spyOn(officialRegistry,'resolveVctMapPool').mockImplementation(readySyntheticLookup);
     try {
@@ -93,13 +107,14 @@ describe('fixture-bound historical map pools', () => {
       expect(outcome.mapResults.every(r=>pool.kind==='ready' && pool.maps.includes(r.mapId))).toBe(true);
     } finally {stub.mockRestore();}
   });
-  it('persists one explicit fixture binding across real store save/load, sims on the locked pool and leaves preview fixtures alone',async()=>{
+  it('matches verified pools before pinning and persists the explicit binding only for its fixture',async()=>{
     const testSlot='hist-2025:test-pool-persistence';
     const s=useCareerStore.getState();
     startRegularSeason('hist-2025:fnc',testSlot);
     const m=s.getNextUserMatch()!;
     expect(m.region).toBe('EMEA');
-    expect(matchPoolForCareer(useCareerStore.getState(),m.id)).toEqual({kind:'preview'});
+    expect(matchPoolForCareer(useCareerStore.getState(),m.id)).toMatchObject({kind:'ready', maps:expect.arrayContaining(['fracture','pearl'])});
+    expect(useCareerStore.getState().historicalMapPools[m.id]).toBeUndefined();
     // Fracture and Pearl are registered (score-only), so the EMEA stage-1
     // pool now pins ready instead of bricking the fixture as blocked.
     const pinned=s.pinHistoricalMatchPool(m.id);
@@ -117,7 +132,8 @@ describe('fixture-bound historical map pools', () => {
     expect(await s.loadCareerFromSlot(testSlot)).toBe(true);
     expect(matchPoolForCareer(useCareerStore.getState(),m.id)).toMatchObject({kind:'ready'});
     const other=useCareerStore.getState().stage1Regular.find(x=>x.id!==m.id && x.teamAId && x.teamBId) as ScheduleMatch;
-    expect(matchPoolForCareer(useCareerStore.getState(),other.id)).toEqual({kind:'preview'});
+    expect(matchPoolForCareer(useCareerStore.getState(),other.id)).toMatchObject({kind:'ready'});
+    expect(useCareerStore.getState().historicalMapPools[other.id]).toBeUndefined();
     expect(s.simulateMatch(other.id,()=>0.3)).toBeTruthy();
     const next=s.getNextUserMatch()!;
     expect(s.pinHistoricalMatchPool(next.id)).toMatchObject({kind:'ready'});
@@ -126,34 +142,52 @@ describe('fixture-bound historical map pools', () => {
     expect(useCareerStore.getState().historicalMapPools).toEqual({});
     expect(s.pinHistoricalMatchPool(m.id).kind).toBe('blocked');
   });
-  it('never persists a pin that resolves blocked, and heals a poisoned saved snapshot back to preview',async()=>{
-    const testSlot='hist-2025:test-pool-heal';
+  it('keeps unverified games playable and recovers a poisoned pin using only verified evidence',async()=>{
+    const testSlot='hist-2026:test-pool-heal';
     const s=useCareerStore.getState();
-    // Pacific stage-1 2025 has no verified pool: pinning must report blocked
-    // yet leave the fixture on the playable preview pool.
-    startRegularSeason('hist-2025:prx',testSlot);
+    startRegularSeason('hist-2026:edg',testSlot);
     const m=s.getNextUserMatch()!;
-    expect(m.region).toBe('Pacific');
+    expect(m.region).toBe('CN');
     expect(s.pinHistoricalMatchPool(m.id)).toEqual({kind:'blocked',reason:'unverified'});
     expect(useCareerStore.getState().historicalMapPools[m.id]).toBeUndefined();
-    expect(matchPoolForCareer(useCareerStore.getState(),m.id)).toEqual({kind:'preview'});
-    expect(s.simulateMatch(m.id,()=>0.3)).toBeTruthy();
-    // A save written by the old build may already carry a poisoned snapshot
-    // (official: null). Loading it must heal back to preview, not stay blocked.
-    startRegularSeason('hist-2025:fnc',testSlot);
+    expect(matchPoolForCareer(useCareerStore.getState(),m.id)).toEqual({kind:'unverified'});
+    expect(s.simulateMatch(m.id,()=>0.3)).toMatchObject({status:'COMPLETED',historicalMapPoolId:null});
+    const knownSlot='hist-2025:test-pool-heal';
+    startRegularSeason('hist-2025:fnc',knownSlot);
     const f=s.getNextUserMatch()!;
     const poisoned=captureHistoricalMatchPool(2025,f,()=>({status:'unverified',scope:scopeForHistoricalFixture(2025,f)!}));
     expect(poisoned.official).toBeNull();
     useCareerStore.setState({historicalMapPools:{[f.id]:poisoned}});
     expect(readHistoricalMatchPool(2025,f,poisoned)).toEqual({kind:'blocked',reason:'unverified'});
-    expect(matchPoolForCareer(useCareerStore.getState(),f.id)).toEqual({kind:'preview'});
-    expect(s.simulateMatch(f.id,()=>0.3)).toBeTruthy();
+    expect(matchPoolForCareer(useCareerStore.getState(),f.id)).toMatchObject({kind:'ready'});
+    expect(s.simulateMatch(f.id,()=>0.3)?.mapResults.every(r=>['ascent','fracture','haven','icebox','lotus','pearl','split'].includes(r.mapId))).toBe(true);
     await s.saveCurrentCareer();
     s.startNewCareer('hist-2025:wolves','hist-2025:test-pool-heal-other');
-    expect(await s.loadCareerFromSlot(testSlot)).toBe(true);
+    expect(await s.loadCareerFromSlot(knownSlot)).toBe(true);
     expect(useCareerStore.getState().historicalMapPools[f.id]).toEqual(poisoned);
-    expect(matchPoolForCareer(useCareerStore.getState(),f.id)).toEqual({kind:'preview'});
+    expect(matchPoolForCareer(useCareerStore.getState(),f.id)).toMatchObject({kind:'ready'});
     const fresh=useCareerStore.getState().getNextUserMatch()!;
     expect(s.simulateMatch(fresh.id,()=>0.3)).toBeTruthy();
+  });
+
+  it('keeps a score-only map and the real next map in a mixed series checkpoint',async()=>{
+    const slot = 'hist-2025:mixed-checkpoint';
+    startRegularSeason('hist-2025:edg',slot);
+    const state = useCareerStore.getState();
+    const m = state.getNextUserMatch()!;
+    const teamA = state.teams[m.teamAId!]!, teamB = state.teams[m.teamBId!]!;
+    const scoreOnlyMap = (id: MapId) => simulateSingleMapScore(teamA, teamB, id, () => 0.35);
+    const sim = new MatchSimulator({matchId:m.id,teamA,teamB,bestOf:3,mapOrder:['icebox','ascent','lotus'],scoreOnlyMap});
+    expect(sim.getSnapshot().map.id).toBe('ascent');
+    expect(sim.getSeriesMapResults().map(map=>map.mapId)).toEqual(['icebox']);
+    state.saveActiveLiveMatch(sim.exportResumeState(true)!,slot);
+    await state.saveCurrentCareer();
+    state.returnToLobby();
+    expect(await state.loadCareerFromSlot(slot)).toBe(true);
+    const live = useCareerStore.getState().activeLiveMatch!;
+    expect(live.historicalMapPool?.official?.id).toBe('2025-cn-stage-1-v1');
+    const restored = MatchSimulator.restore(live, scoreOnlyMap);
+    expect(restored.getSnapshot().map.id).toBe('ascent');
+    expect(restored.getSeriesMapResults()).toEqual(sim.getSeriesMapResults());
   });
 });

@@ -2,6 +2,7 @@ import { captureHistoricalMatchPool, fitsStrictMapOrder, periodPool2024, readHis
 import { advance2024FourTeamBracket, advanceKickoff2024, isCircuit2024, kickoff2024, make2024Playoffs, makeEightTeamMasters, standings2024 } from './format2024';
 import { create } from 'zustand';
 import { hasTacticalLayout } from '../data/maps';
+import { isPlayableMapId } from '../data/maps/seriesPool';
 import { historicalStartData, parseHistoricalYear } from '../data/eras/historicalSeasons';
 import { historicalChampionsRule, historicalMastersRule } from '../data/eras/historicalTournamentRules';
 import { carryDynastyRosters, clubKey, dynastyOpeningYear, moveDynastyPlayer, nextDynastySeason, transferFee } from './dynasty';
@@ -131,7 +132,7 @@ export interface CareerState {
 }
 
 export interface CareerActions {
-  /** One-way opt-in for a pending fixture; missing evidence/layouts block only that fixture. */
+  /** Persists a verified pool for a pending fixture. Unverified fixtures still accept scores. */
   pinHistoricalMatchPool: (matchId: string) => MatchPoolCheck;
   startNewCareer: (teamId: string, slotId?: string) => void;
   startNextSeason: () => void;
@@ -411,6 +412,7 @@ function updateMatchInArray(
     winnerId: string;
     loserId?: string;
     mapResults: MapScoreRecord[];
+    historicalMapPoolId?: string | null;
   },
   completedAt: string,
 ): { list: ScheduleMatch[]; updatedMatch: ScheduleMatch | null } {
@@ -428,6 +430,7 @@ function updateMatchInArray(
       winnerId: outcome.winnerId,
       loserId: derivedLoserId,
       mapResults: outcome.mapResults,
+      ...(outcome.historicalMapPoolId !== undefined ? { historicalMapPoolId: outcome.historicalMapPoolId } : {}),
       completedAt,
     };
     return updatedMatch;
@@ -763,6 +766,7 @@ function applyCompletedMatchResult(
     winnerId: string;
     loserId?: string;
     mapResults: MapScoreRecord[];
+    historicalMapPoolId?: string | null;
   },
 ): { nextState: Partial<CareerState>; updatedMatch: ScheduleMatch } {
   const completedAt = new Date().toISOString();
@@ -1326,31 +1330,37 @@ function migrateLoadedSnapshot(snapshot: CareerSaveSnapshot): Partial<CareerStat
 /** Resolve every 2024 fixture, including pending matches in pre-fix saves. */
 export function matchPoolForCareer(state: CareerState, matchId: string): MatchPoolCheck {
   if (!state.historical) return { kind: 'preview' };
-  const year=state.historical.year;
-  const saved=state.historicalMapPools[matchId];
-  if (year!==2024 && !saved) return { kind:'preview' };
-  const fixture=findMatchById(state,matchId);
-  if (!fixture) return { kind:'blocked',reason:'invalid-snapshot' };
-  const snapshot=saved??captureHistoricalMatchPool(year,fixture);
-  if (year===2024 && !snapshot.official) return periodPool2024(fixture);
-  const result=readHistoricalMatchPool(year,fixture,snapshot);
-  // Self-heal: a snapshot persisted by an older build can resolve blocked
-  // (pinned for a then-unverified scope, or before its maps were playable)
-  // and would brick this fixture for the rest of the save. Ignore the
-  // poisoned snapshot and fall back to the generic preview pool.
-  if (result.kind==='blocked' && saved) return { kind:'preview' };
-  return result;
+  const year = state.historical.year;
+  const fixture = findMatchById(state, matchId);
+  if (!fixture) return { kind: 'blocked', reason: 'invalid-snapshot' };
+  const pin = state.historicalMapPools[matchId];
+  const bound = readHistoricalMatchPool(year, fixture, pin);
+  if (bound.kind === 'ready') return {...bound, poolId: pin?.official?.id};
+  // A checkpoint written before automatic pool binding already had its own BP.
+  if (state.activeLiveMatch?.matchId === matchId) {
+    const livePool = readHistoricalMatchPool(year, fixture, state.activeLiveMatch.historicalMapPool);
+    return livePool.kind === 'ready' ? {...livePool, poolId: state.activeLiveMatch.historicalMapPool?.official?.id} : { kind: 'legacy-live' };
+  }
+  const source = captureHistoricalMatchPool(year, fixture);
+  const official = readHistoricalMatchPool(year, fixture, source);
+  return official.kind === 'ready' ? {...official, poolId: source.official?.id} : { kind: 'unverified' };
+}
+
+function historicalMapResult(pool: MatchPoolCheck): ScheduleMatch['historicalMapPoolId'] {
+  if (pool.kind === 'ready') return pool.poolId;
+  return pool.kind === 'unverified' || pool.kind === 'legacy-live' ? null : undefined;
 }
 
 function checkpointFitsPool(state: CareerState, live: SerializedLiveMatchState): boolean {
   const pool = matchPoolForCareer(state, live.matchId);
   if (pool.kind === 'preview') return true;
   const fixture = findMatchById(state, live.matchId);
-  if (!fixture || !live.isCareerMatch || fixture.teamAId !== live.teamA?.id || fixture.teamBId !== live.teamB?.id || fixture.bestOf !== live.bestOf || live.bo3?.seriesId !== fixture.id || live.bo3.bestOf !== live.bestOf ||
+  if (!fixture || fixture.status !== 'PENDING' || pool.kind === 'unverified' || !live.isCareerMatch || fixture.teamAId !== live.teamA?.id || fixture.teamBId !== live.teamB?.id || fixture.bestOf !== live.bestOf || live.bo3?.seriesId !== fixture.id || live.bo3.bestOf !== live.bestOf ||
     !fitsStrictMapOrder(pool, live.bo3?.mapOrder, live.bestOf, true)) return false;
   const order = live.bo3.mapOrder;
-  if (!order.every(hasTacticalLayout)) return false;
+  if (!Array.isArray(order) || order.length !== live.bestOf || new Set(order).size !== order.length) return false;
   if (!Number.isInteger(live.bo3.currentMapIndex) || live.bo3.currentMapIndex < 0 || live.bo3.currentMapIndex >= order.length) return false;
+  if (!hasTacticalLayout(order[live.bo3.currentMapIndex]!) || (pool.kind === 'legacy-live' && !order.every(isPlayableMapId))) return false;
   return (!live.mapDrafts || (Array.isArray(live.mapDrafts) && live.mapDrafts.length === order.length && live.mapDrafts.every((draft,i) => draft?.mapId === order[i]))) &&
     [live.mapScoreRecords, live.bo3.mapScores].every(scores => Array.isArray(scores) && scores.length <= order.length && scores.every((score,i) => score?.mapId === order[i]));
 }
@@ -1511,15 +1521,14 @@ export const useCareerStore = create<CareerStore>((set, get) => {
       const state = get();
       const fixture = getActiveStageMatches(state).find(m => m.id === matchId && m.status === 'PENDING');
       if (!state.historical || !fixture) return { kind: 'blocked', reason: 'invalid-snapshot' };
-      if (Object.hasOwn(state.historicalMapPools, matchId)) return matchPoolForCareer(state, matchId);
+      const previous = readHistoricalMatchPool(state.historical.year, fixture, state.historicalMapPools[matchId]);
+      if (previous.kind === 'ready') return previous;
       // Never reinterpret a legacy checkpoint that has already picked its maps.
       if ((state.activeLiveMatch ?? get().hydrateActiveLiveMatch())?.matchId === matchId) return { kind: 'blocked', reason: 'invalid-snapshot' };
       const saved = captureHistoricalMatchPool(state.historical.year, fixture);
       // Never persist a snapshot that resolves blocked: it would brick the
       // fixture for the rest of the save. Report the outcome, keep preview.
-      const outcome = state.historical.year === 2024 && !saved.official
-        ? periodPool2024(fixture)
-        : readHistoricalMatchPool(state.historical.year, fixture, saved);
+      const outcome = readHistoricalMatchPool(state.historical.year, fixture, saved);
       if (outcome.kind === 'blocked') return outcome;
       set({ historicalMapPools: { ...state.historicalMapPools, [matchId]: saved } });
       triggerAutoSave();
@@ -1781,13 +1790,13 @@ export const useCareerStore = create<CareerStore>((set, get) => {
       const pool = matchPoolForCareer(state, matchId);
       if (pool.kind === 'blocked') return null;
       const simResult = simulateSeriesResult(teamA, teamB, target.bestOf, rng, {
-        ...(pool.kind === 'ready' ? { mapPool: pool.maps } : {}),
+        mapPool: pool.kind === 'ready' ? pool.maps : state.historical?.year === 2024 ? periodPool2024(target) : undefined,
         upperBracketAdvantageTeamA: Boolean(target.upperBracketAdvantage),
       });
       const { nextState, updatedMatch } = applyCompletedMatchResult(
         state,
         matchId,
-        simResult,
+        { ...simResult, historicalMapPoolId: historicalMapResult(pool) },
       );
 
       set({
@@ -1814,7 +1823,8 @@ export const useCareerStore = create<CareerStore>((set, get) => {
       if (!target || target.status === 'COMPLETED') return null;
       if (!target.teamAId || !target.teamBId) return null;
 
-      if (!fitsStrictMapOrder(matchPoolForCareer(state, matchId), mapResults.map(rec => rec.mapId), target.bestOf, false)) return null;
+      const pool = matchPoolForCareer(state, matchId);
+      if (!fitsStrictMapOrder(pool, mapResults.map(rec => rec.mapId), target.bestOf, false)) return null;
       const mapsNeeded = Math.ceil(target.bestOf / 2);
       let teamAMapsWon = 0;
       let teamBMapsWon = 0;
@@ -1841,6 +1851,7 @@ export const useCareerStore = create<CareerStore>((set, get) => {
         winnerId,
         loserId,
         mapResults,
+        historicalMapPoolId: historicalMapResult(pool),
       });
 
       const nextHeatmaps =
@@ -2212,12 +2223,18 @@ export const useCareerStore = create<CareerStore>((set, get) => {
     saveActiveLiveMatch: (live, scope) => {
       const state = get();
       if (!allowCheckpoint(state, scope, live.matchId) || !checkpointFitsPool(state, live)) return;
-      set({ activeLiveMatch: live });
+      const fixture = state.historical && findMatchById(state, live.matchId);
+      const binding = fixture && state.historical && matchPoolForCareer(state, live.matchId).kind === 'ready'
+        ? captureHistoricalMatchPool(state.historical.year, fixture) : null;
+      const checkpoint = binding?.official ? { ...live, historicalMapPool: binding } : live;
+      set({ activeLiveMatch: checkpoint, ...(binding?.official ? {
+        historicalMapPools: { ...state.historicalMapPools, [live.matchId]: binding },
+      } : {}) });
       if (typeof globalThis.localStorage !== 'undefined') {
         try {
           globalThis.localStorage.setItem(
             activeMatchKey(state),
-            JSON.stringify(live),
+            JSON.stringify(checkpoint),
           );
         } catch {
           // ignore storage quota errors
@@ -2228,7 +2245,7 @@ export const useCareerStore = create<CareerStore>((set, get) => {
 
     clearActiveLiveMatch: (matchId, scope) => {
       const state=get();
-      if (!allowCheckpoint(state, scope, matchId)) return;
+      if (!allowCheckpoint(state, scope) || (state.historical && matchId && !findMatchById(state, matchId))) return;
       const current = state.activeLiveMatch;
       if (matchId && current && current.matchId !== matchId) return;
       set({ activeLiveMatch: null });
@@ -2261,7 +2278,7 @@ export const useCareerStore = create<CareerStore>((set, get) => {
             const matchesActivePending =
               !state.activeSlotId ||
               getActiveStageMatches(state).some((m) => m.id === parsed.matchId && m.status === 'PENDING');
-            if (parsed && parsed.version === 1 && parsed.matchId && checkpointFitsPool(state, parsed)
+            if (parsed && parsed.version === 1 && parsed.matchId && checkpointFitsPool({ ...state, activeLiveMatch: parsed }, parsed)
               && matchesActivePending
               && Number.isFinite(Date.parse(parsed.updatedAt))
               && (!lastCheckpointAt || Date.parse(parsed.updatedAt) > Date.parse(lastCheckpointAt))) {

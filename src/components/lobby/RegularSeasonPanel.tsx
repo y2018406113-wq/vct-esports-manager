@@ -11,7 +11,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { MAPS_BY_ID, MAP_IDS, REGIONS, REGIONS_BY_ID } from '../../data';
-import { getTeamGroupForStage, useCareerStore } from '../../store';
+import { getTeamGroupForStage, matchPoolForCareer, useCareerStore } from '../../store';
 import type {
   MapId,
   MapScoreRecord,
@@ -45,16 +45,19 @@ function ManualResultModal({
   teamA: Team;
   teamB: Team;
   onClose: () => void;
-  onSubmit: (mapResults: MapScoreRecord[]) => void;
+  onSubmit: (mapResults: MapScoreRecord[]) => ScheduleMatch | null;
 }) {
-  const [map1, setMap1] = useState<MapId>('abyss');
-  const [map2, setMap2] = useState<MapId>('bind');
+  const pool = matchPoolForCareer(useCareerStore.getState(), match.id);
+  const choices = pool.kind === 'ready' ? pool.maps : MAP_IDS;
+  const namedMaps = pool.kind === 'ready' || pool.kind === 'preview';
+  const [map1, setMap1] = useState<MapId>(pool.kind === 'ready' ? choices[0]! : 'abyss');
+  const [map2, setMap2] = useState<MapId>(pool.kind === 'ready' ? choices[1]! : 'bind');
   const [score1A, setScore1A] = useState(13);
   const [score1B, setScore1B] = useState(8);
   const [score2A, setScore2A] = useState(13);
   const [score2B, setScore2B] = useState(10);
   const [includeMap3, setIncludeMap3] = useState(false);
-  const [map3, setMap3] = useState<MapId>('lotus');
+  const [map3, setMap3] = useState<MapId>(pool.kind === 'ready' ? choices[2]! : 'lotus');
   const [score3A, setScore3A] = useState(13);
   const [score3B, setScore3B] = useState(11);
   const [error, setError] = useState<string | null>(null);
@@ -79,7 +82,7 @@ function ManualResultModal({
       if (includeMap3) {
         records.push(buildMap(map3, score3A, score3B));
       }
-      onSubmit(records);
+      if (!onSubmit(records)) throw new Error('请检查选图和比分是否符合本场赛制');
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : '录入格式无效');
@@ -105,17 +108,17 @@ function ManualResultModal({
         <div className="mt-4 space-y-3">
           {/* Map 1 */}
           <div className="grid grid-cols-12 items-center gap-2 rounded border border-white/10 bg-black/30 p-2.5 text-xs">
-            <select
+            {namedMaps ? <select
               value={map1}
               onChange={(e) => setMap1(e.target.value as MapId)}
               className="col-span-4 rounded border border-white/15 bg-[#121A24] px-2 py-1 text-white"
             >
-              {MAP_IDS.map((m) => (
+              {choices.map((m) => (
                 <option key={m} value={m}>
                   {MAPS_BY_ID[m].nameZh}
                 </option>
               ))}
-            </select>
+            </select> : <span className="col-span-4">图 1</span>}
             <div className="col-span-3 text-right font-bold text-slate-200">
               {teamA.shortName}
             </div>
@@ -140,17 +143,17 @@ function ManualResultModal({
 
           {/* Map 2 */}
           <div className="grid grid-cols-12 items-center gap-2 rounded border border-white/10 bg-black/30 p-2.5 text-xs">
-            <select
+            {namedMaps ? <select
               value={map2}
               onChange={(e) => setMap2(e.target.value as MapId)}
               className="col-span-4 rounded border border-white/15 bg-[#121A24] px-2 py-1 text-white"
             >
-              {MAP_IDS.map((m) => (
+              {choices.map((m) => (
                 <option key={m} value={m}>
                   {MAPS_BY_ID[m].nameZh}
                 </option>
               ))}
-            </select>
+            </select> : <span className="col-span-4">图 2</span>}
             <div className="col-span-3 text-right font-bold text-slate-200">
               {teamA.shortName}
             </div>
@@ -185,17 +188,17 @@ function ManualResultModal({
 
           {includeMap3 && (
             <div className="grid grid-cols-12 items-center gap-2 rounded border border-white/10 bg-black/30 p-2.5 text-xs">
-              <select
+              {namedMaps ? <select
                 value={map3}
                 onChange={(e) => setMap3(e.target.value as MapId)}
                 className="col-span-4 rounded border border-white/15 bg-[#121A24] px-2 py-1 text-white"
               >
-                {MAP_IDS.map((m) => (
+                {choices.map((m) => (
                   <option key={m} value={m}>
                     {MAPS_BY_ID[m].nameZh}
                   </option>
                 ))}
-              </select>
+              </select> : <span className="col-span-4">图 3</span>}
               <div className="col-span-3 text-right font-bold text-slate-200">
                 {teamA.shortName}
               </div>
@@ -954,12 +957,15 @@ export function RegularSeasonPanel({
                 {/* Map Breakdown */}
                 {match.mapResults.length > 0 && (
                   <div className="mt-2.5 flex flex-wrap gap-1.5 border-t border-white/5 pt-2">
+                    {match.historicalMapPoolId === null && <span className="text-[10px] text-amber-300">图池待核 · 比分</span>}
+                    {match.historicalMapPoolId === undefined && match.id.startsWith('hist-') &&
+                      <span className="text-[10px] text-amber-300">旧档赛果 · 图池版本未记录</span>}
                     {match.mapResults.map((mr, i) => (
                       <span
                         key={`${match.id}-m${i}`}
                         className="rounded bg-black/35 px-2 py-0.5 font-mono text-[10px] text-slate-300 tabular-nums"
                       >
-                        {MAPS_BY_ID[mr.mapId].nameZh} {mr.teamAScore}-{mr.teamBScore}
+                        {match.historicalMapPoolId === null ? `图 ${i + 1}` : MAPS_BY_ID[mr.mapId].nameZh} {mr.teamAScore}-{mr.teamBScore}
                       </span>
                     ))}
                   </div>

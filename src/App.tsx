@@ -56,8 +56,8 @@ export function App() {
     mapResults: MapScoreRecord[],
     heatmapPoints: HeatmapKillPoint[],
   ) => {
+    if (!recordManualMatchResult(matchId, mapResults, heatmapPoints)) return;
     clearActiveLiveMatch(matchId, historical ? activeSlotId ?? undefined : undefined);
-    recordManualMatchResult(matchId, mapResults, heatmapPoints);
     setWatchedMatch(null);
     setWorkspaceView('CAREER');
   };

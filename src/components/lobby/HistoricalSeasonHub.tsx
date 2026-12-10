@@ -121,7 +121,7 @@ export function HistoricalSeasonHub({onInspectTeam,onWatchMatch,activeMatchId}:{
           <ChampionsTournamentPanel champions={worlds} onInspectTeam={onInspectTeam} onWatchMatch={onWatchMatch} activeMatchId={activeMatchId}/>
         </> : <>
         <div className="circuit-panel p-4 text-sm text-slate-300">
-          <p>{history.dynasty ? '王朝生涯' : '年度赛季回放'}使用当年分组和常规赛程，比赛使用存档阵容。历史图池可按对局锁定，待核图池沿用通用七图。</p>
+          <p>使用当年的赛程和存档阵容。已核对局按赛事图池选图，图池待核的对局仍可模拟比分。</p>
           {history.year > 2024 && <p className="mt-1">同分先比交手，再比较图差和回合差，完全同分按俱乐部编号排序。加赛简化为上述排序。</p>}
           {history.year === 2026 && inPlayoffs && <p className="mt-1">
             {isSecond ? '第二赛段缺少可用的挑战者阵容与附加赛结构。试玩由两组前四进入赛区季后赛。' : '中国赛区额外排位赛简化为直接按常规赛组内排名落位。'}

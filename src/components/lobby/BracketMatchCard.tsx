@@ -236,8 +236,9 @@ export function BracketMatchCard({
 
       {match.mapResults.length > 0 && (
         <div className="mt-2 flex flex-wrap gap-1 border-t border-white/5 pt-2">
-          {match.id.startsWith('hist-2024:') && match.mapResults.some(m=>m.mapId==='summit'||m.mapId==='corrode') &&
-            <span className="text-[10px] text-amber-300">旧版赛果 · 当时使用试玩图池</span>}
+          {match.historicalMapPoolId === null && <span className="text-[10px] text-amber-300">图池待核 · 比分</span>}
+          {match.historicalMapPoolId === undefined && match.id.startsWith('hist-') &&
+            <span className="text-[10px] text-amber-300">旧档赛果 · 图池版本未记录</span>}
           {match.mapResults.map((mr, i) => (
             <span
               key={`${match.id}-pm-${i}`}
@@ -248,7 +249,7 @@ export function BracketMatchCard({
                   : undefined
               }
             >
-              {MAPS_BY_ID[mr.mapId].nameZh} {mr.teamAScore}-{mr.teamBScore}
+              {match.historicalMapPoolId === null ? `图 ${i + 1}` : MAPS_BY_ID[mr.mapId].nameZh} {mr.teamAScore}-{mr.teamBScore}
             </span>
           ))}
         </div>

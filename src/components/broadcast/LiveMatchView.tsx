@@ -1,4 +1,4 @@
-import { matchPoolForCareer } from '../../store/useCareerStore';
+import { findMatchById, matchPoolForCareer } from '../../store/useCareerStore';
 import { scopeForHistoricalFixture } from '../../store/historicalMatchPool';
 import { resolveVctMapPool } from '../../data/eras/vctMapPools';
 import type { ReactNode } from 'react';
@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import { TEAMS_2026, TEAMS_BY_ID } from '../../data';
 import { hasTacticalLayout, MAPS_BY_ID } from '../../data/maps';
-import { simulateSeriesResult } from '../../store/tournamentEngine';
+import { simulateSeriesResult, simulateSingleMapScore } from '../../store/tournamentEngine';
 import {
   BUY_PHASE_DURATION_SEC,
   HighlightRecorder,
@@ -100,13 +100,13 @@ export function LiveMatchView(props: LiveMatchViewProps) {
   const binding = useCareerStore(s => matchId ? s.historicalMapPools[matchId] : undefined);
   const slot = useCareerStore(s => s.activeSlotId);
   const year = useCareerStore(s => s.historical?.year);
-  const pin = useCareerStore(s => s.pinHistoricalMatchPool);
-  const fixture = props.scheduleMatch;
+  const simulateMatch = useCareerStore(s => s.simulateMatch);
+  const fixture = props.scheduleMatch ?? (matchId ? findMatchById(useCareerStore.getState(), matchId) : null);
   const evidence = useMemo(() => {
     const scope = year && fixture && scopeForHistoricalFixture(year, fixture);
     return scope ? resolveVctMapPool(scope) : null;
   }, [year, fixture]);
-  const pool = useMemo(() => matchId ? matchPoolForCareer(useCareerStore.getState(), matchId) : { kind: 'preview' as const }, [matchId, binding, slot]);
+  const pool = useMemo(() => matchId ? matchPoolForCareer(useCareerStore.getState(), matchId) : { kind: 'preview' as const }, [matchId, binding, slot, checkpointId]);
   if (pool.kind === 'blocked') return (
     <section role="status" className="p-6">
       <h2>本场历史图池暂不能开赛</h2>
@@ -115,20 +115,27 @@ export function LiveMatchView(props: LiveMatchViewProps) {
       <button type="button" className="mt-4 underline" onClick={props.onExitToCareer}>返回赛季</button>
     </section>
   );
-  const display = (map: string) => map.charAt(0).toUpperCase() + map.slice(1);
+  if (pool.kind === 'unverified') return (
+    <section data-testid="historical-score-only" className="circuit-panel mx-auto my-5 max-w-3xl space-y-3 p-5">
+      <h2 className="vct-display text-xl">历史图池待核 · 仅模拟比分</h2>
+      <p>该赛区、赛段或比赛版本的图池未核齐。本场可计算比分并推进赛历。</p>
+      <button type="button" className="circuit-cta mr-3 min-h-11 px-4" onClick={() => {
+        if (matchId && simulateMatch(matchId)) props.onExitToCareer?.();
+      }}>模拟比分并返回赛事中心</button>
+      <button type="button" className="circuit-link min-h-11" onClick={props.onExitToCareer}>返回赛季</button>
+    </section>
+  );
   const info = year && fixture ? (
     <details aria-label="本场历史图池" className="mx-auto my-2 w-[calc(100%-1rem)] max-w-6xl rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-200">
-      <summary className="cursor-pointer font-medium">本场图池 · {pool.kind === 'ready' ? pool.approximate ? '2024 同期参考图池' : '已锁定赛事七图' : '通用试玩图池'}</summary>
+      <summary className="cursor-pointer font-medium">本场图池 · {pool.kind === 'ready' ? '已核赛事七图' : '旧档沿用原选图'}</summary>
       {pool.kind==='ready' && <p className="mt-2">{pool.maps.map(id=>MAPS_BY_ID[id].nameZh+(hasTacticalLayout(id)?'':'（仅比分）')).join('、')}</p>}
-      {evidence && evidence.status !== 'unverified' ? (
+      {pool.kind === 'ready' && evidence?.status === 'ready' && (
         <div className="mt-2 space-y-1 break-words">
-          <p>{year} 赛事七图：{evidence.pool.maps.map(display).join('、')}</p>
-          {evidence.status === 'missing-maps' ? <p>引擎尚缺 {evidence.missing.map(display).join('、')}。本场仍可试玩，但选图不代表当年赛事。</p>
-            : pool.kind === 'preview' && <button className="underline" type="button" onClick={() => pin(fixture.id)}>锁定官方七图并重新开始本场 BP</button>}
-          <a className="underline" href={evidence.pool.source} target="_blank" rel="noreferrer">赛事方资料</a>
+          {evidence.pool.competitionPatch && <p>比赛版本 {evidence.pool.competitionPatch}</p>}
+          <a className="underline" href={evidence.pool.source} target="_blank" rel="noreferrer">赛事图池来源</a>
           {evidence.pool.corroboratingSource && <> · <a className="underline" href={evidence.pool.corroboratingSource} target="_blank" rel="noreferrer">补充资料</a></>}
         </div>
-      ) : <p className="mt-2">本赛区、本赛段的官方图池尚未核实；{pool.kind==='ready' ? '使用同期参考，不代表该赛事的逐场考证。' : '当前使用通用试玩图池。'}</p>}
+      )}
     </details>
   ) : undefined;
   return <NativeLiveMatchView {...props} mapPool={pool.kind === 'ready' ? pool.maps : undefined} poolInfo={info} />;
@@ -235,7 +242,7 @@ function NativeLiveMatchView({
           bestOf: savedLive.bestOf,
           isCareerMatch: savedLive.isCareerMatch,
           userSide: savedLive.controlledSide,
-          upperBracketAdvantageTeamA: false,
+          upperBracketAdvantageTeamA: Boolean(findMatchById(useCareerStore.getState(), savedLive.matchId)?.upperBracketAdvantage),
           bpCompleted: true,
           mapOrder: savedLive.bo3.mapOrder,
           mapDrafts: savedLive.mapDrafts,
@@ -306,7 +313,7 @@ function NativeLiveMatchView({
           bestOf: savedLive.bestOf,
           isCareerMatch: savedLive.isCareerMatch,
           userSide: savedLive.controlledSide,
-          upperBracketAdvantageTeamA: false,
+          upperBracketAdvantageTeamA: Boolean(findMatchById(useCareerStore.getState(), savedLive.matchId)?.upperBracketAdvantage),
           bpCompleted: true,
           mapOrder: savedLive.bo3.mapOrder,
           mapDrafts: savedLive.mapDrafts,
@@ -358,8 +365,10 @@ function NativeLiveMatchView({
       setHighlights([]);
       setActiveReplayClip(null);
 
+      const scoreOnlyMap = cfg.isCareerMatch ? (mapId: MapId, side: TeamSide, rng: () => number) =>
+        simulateSingleMapScore(cfg.teamA, cfg.teamB, mapId, rng, cfg.upperBracketAdvantageTeamA, {forceStartingAttackSide: side}) : undefined;
       const sim = cfg.restoreState
-        ? MatchSimulator.restore(cfg.restoreState)
+        ? MatchSimulator.restore(cfg.restoreState, scoreOnlyMap)
         : new MatchSimulator({
             matchId: cfg.matchId,
             teamA: cfg.teamA,
@@ -367,6 +376,7 @@ function NativeLiveMatchView({
             bestOf: cfg.bestOf,
             mapOrder: cfg.mapOrder,
             mapDrafts: cfg.mapDrafts,
+            scoreOnlyMap,
             controlledSide: cfg.userSide,
             buyPhaseDurationSec: BUY_PHASE_DURATION_SEC,
             roundEndDurationSec: 2.8,
@@ -430,7 +440,7 @@ function NativeLiveMatchView({
       const exported = sim.exportResumeState(activeMatchConfig.isCareerMatch);
       if (exported) {
         saveActiveLiveMatch(exported);
-      } else {
+      } else if (!historicalSlot) {
         clearActiveLiveMatch(activeMatchConfig.matchId);
       }
     };
@@ -534,7 +544,7 @@ function NativeLiveMatchView({
           if (roundChanged || mapChanged || (phaseChanged && snap.phase === 'ROUND_END')) {
             flushCheckpoint();
           }
-          if (snap.phase === 'MATCH_END') {
+          if (snap.phase === 'MATCH_END' && !historicalSlot) {
             clearActiveLiveMatch(snap.bo3.seriesId ?? undefined);
           }
         }
@@ -551,6 +561,7 @@ function NativeLiveMatchView({
     };
   }, [
     activeMatchConfig,
+    historicalSlot,
     applyTickSnapshot,
     saveActiveLiveMatch,
     clearActiveLiveMatch,
@@ -638,12 +649,13 @@ function NativeLiveMatchView({
     );
     if (exported) {
       saveActiveLiveMatch(exported);
-    } else if (snap.phase === 'MATCH_END') {
+    } else if (snap.phase === 'MATCH_END' && !historicalSlot) {
       clearActiveLiveMatch(snap.bo3.seriesId ?? undefined);
     }
   }, [
     applyTickSnapshot,
     activeMatchConfig,
+    historicalSlot,
     saveActiveLiveMatch,
     clearActiveLiveMatch,
   ]);
@@ -784,7 +796,7 @@ function NativeLiveMatchView({
   };
 
   const handleCompleteBP = (bpRes: PreMatchBPResult) => {
-    if (activeMatchConfig && bpRes.mapOrder.some(id=>!hasTacticalLayout(id))) {
+    if (activeMatchConfig && bpRes.mapOrder.every(id=>!hasTacticalLayout(id))) {
       setScoreOnlyDraft({matchId:activeMatchConfig.matchId,draft:bpRes});
       return;
     }
@@ -808,7 +820,6 @@ function NativeLiveMatchView({
     setActiveReplayClip(null);
     highlightRecorderRef.current.reset();
     setHighlights([]);
-    clearActiveLiveMatch(activeMatchConfig.matchId);
     if (activeMatchConfig.isCareerMatch && onFinishCareerMatch) {
       const snap = sim.getSnapshot();
       onFinishCareerMatch(
@@ -818,6 +829,7 @@ function NativeLiveMatchView({
       );
       return;
     }
+    clearActiveLiveMatch(activeMatchConfig.matchId);
     setActiveMatchConfig(null);
   };
 
@@ -1101,6 +1113,7 @@ function NativeLiveMatchView({
           teamBRounds={snapshot.teamBRounds}
           timeout={snapshot.timeout}
         />
+        {poolInfo}
 
         {/* Buy Phase Detailed Purchase Manifest Panel */}
         {snapshot.phase === 'BUY_PHASE' && (
@@ -1142,7 +1155,7 @@ function NativeLiveMatchView({
           {/* Center PixiJS 2D Tactical Broadcast Feed + Overlays */}
           <div className="order-1 lg:order-2 lg:col-span-6">
             <div className="relative">
-              <TacticalMap
+              {snapshot.map.scoreOnly ? <p className="circuit-panel p-5">{snapshot.map.nameZh} · 仅比分模拟</p> : <TacticalMap
                 map={snapshot.map}
                 players={snapshot.players}
                 activeUtilities={snapshot.activeUtilities}
@@ -1174,7 +1187,7 @@ function NativeLiveMatchView({
                 pingTargetLabel={pingTargetLabel}
                 onMapClick={handleMapClick}
                 onPlayerClick={handleSelectPov}
-              />
+              />}
 
               <div className="pointer-events-none absolute top-3 right-3 z-20 max-w-[90%]">
                 <RoundKillFeedOverlay

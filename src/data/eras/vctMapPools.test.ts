@@ -30,11 +30,15 @@ describe('official VCT event map pools', () => {
     });
     expect(resolveVctMapPool({ ...cn, patch: '9.00' })).toMatchObject({ pool: { id: '2024-cn-stage-2-playoffs-v1' } });
     for (const scope of [
-      { ...cn, phase: 'regular' }, { ...cn, phase: undefined }, { ...cn, region: 'pacific' },
+      { ...cn, phase: 'regular' }, { ...cn, phase: undefined },
       { ...cn, patch: '8.11' }, { ...cn, patch: '9.02' },
     ] as const) {
       expect(resolveVctMapPool(scope).status).toBe('unverified');
     }
+    expect(resolveVctMapPool({ ...cn, region: 'pacific' })).toMatchObject({pool: {id: '2024-pacific-stage-2-playoffs-v1'}});
+    expect(resolveVctMapPool({ ...cn, region: 'pacific', patch: '8.11' }).status).toBe('unverified');
+    expect(resolveVctMapPool({ ...cn, phase: 'regular', week: 1 })).toMatchObject({pool: {maps: expect.arrayContaining(['breeze', 'split'])}});
+    expect(resolveVctMapPool({ ...cn, phase: 'regular', week: 2 })).toMatchObject({pool: {maps: expect.arrayContaining(['haven', 'split'])}});
   });
 
   it('keeps the sourced Madrid and Shanghai snapshots separate even when the lists match', () => {
@@ -77,9 +81,11 @@ describe('official VCT event map pools', () => {
           maps: ['corrode', 'lotus', 'icebox', 'haven', 'bind', 'ascent', 'sunset'] } });
     }
     // CN pools are not borrowed by other regions or adjacent events.
-    expect(resolveVctMapPool({ year: 2025, region: 'pacific', event: 'stage-1' }).status).toBe('unverified');
-    expect(resolveVctMapPool({ year: 2025, region: 'cn', event: 'kickoff' }).status).toBe('unverified');
-    expect(resolveVctMapPool({ year: 2026, region: 'cn', event: 'stage-1' }).status).toBe('unverified');
+    expect(resolveVctMapPool({ year: 2025, region: 'pacific', event: 'stage-1' })).toMatchObject({pool: {id: '2025-pacific-stage-1-v1'}});
+    expect(resolveVctMapPool({ year: 2025, region: 'cn', event: 'kickoff' })).toMatchObject({pool: {id: '2025-cn-kickoff-v1'}});
+    for (const phase of ['regular', 'playoffs'] as const) {
+      expect(resolveVctMapPool({ year: 2026, region: 'cn', event: 'stage-1', phase }).status).toBe('unverified');
+    }
   });
 
   it('does not borrow a regular-season pool for playoffs or a future event', () => {
@@ -89,8 +95,22 @@ describe('official VCT event map pools', () => {
     expect(resolveVctMapPool({ ...scope, phase: 'regular', patch: '13.02' }))
       .toMatchObject({ pool: { id: '2026-pacific-stage-2-regular-13.02-v1' } });
     expect(resolveVctMapPool({ ...scope, phase: 'regular' }).status).toBe('unverified');
-    expect(resolveVctMapPool({ ...scope, phase: 'playoffs', patch: '13.04' }).status).toBe('unverified');
+    expect(resolveVctMapPool({ ...scope, phase: 'regular', patch: '13.04' }).status).toBe('unverified');
+    const playoffs = resolveVctMapPool({ ...scope, phase: 'playoffs', patch: '13.04' });
+    expect(playoffs).toMatchObject({status: 'ready', pool: {id: '2026-pacific-stage-2-playoffs-v1'}});
+    expect(playoffs.status === 'ready' && playoffs.playable).toContain('abyss');
+    expect(playoffs.status === 'ready' && playoffs.playable).not.toContain('breeze');
+    expect(resolveVctMapPool({ ...scope, phase: 'playoffs', patch: '13.01' }).status).toBe('unverified');
     expect(resolveVctMapPool({ year: 2027, region: 'global', event: 'champions' }).status).toBe('unverified');
+  });
+
+  it('uses Paris on 11.05 and only withholds the disputed 2025 EMEA regional fixture', () => {
+    const paris = { year: 2025, region: 'global', event: 'champions' } as const;
+    expect(resolveVctMapPool({ ...paris, patch: '11.05' })).toMatchObject({status: 'ready', playable: ['abyss', 'ascent', 'bind', 'corrode', 'haven', 'lotus', 'sunset']});
+    expect(resolveVctMapPool({ ...paris, patch: '11.04' }).status).toBe('unverified');
+    const emea = { year: 2025, region: 'emea', event: 'stage-2', phase: 'regular' } as const;
+    expect(resolveVctMapPool({ ...emea, sourceId: '511577' }).status).toBe('unverified');
+    expect(resolveVctMapPool({ ...emea, sourceId: '511576' }).status).toBe('ready');
   });
 });
 

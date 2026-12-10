@@ -110,7 +110,7 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
               </h1>
               <p className="hero-summary max-w-xl text-xs leading-6 text-slate-300 sm:text-sm">
                 {historical
-                  ? `${historical.year} 年度赛季回放。使用实际赛程、同年最后一场阵容快照与赛季统计估值，比赛仍使用当前游戏七图。不是逐日还原或官方选手评分。`
+                  ? `从 ${historical.year} 年启点赛开始执教。使用同年阵容快照与赛季统计估值，按当年赛程和已核图池比赛，赛果由你的生涯产生。`
                   : '执教四大赛区 48 支俱乐部与 240 名 2026 年底转会洗牌现役选手，征战「启点赛 → 圣地亚哥大师赛 → 第一赛段 → 伦敦大师赛 → 第二赛段 → 上海全球冠军赛」完整官方六阶段年度赛历！'}
               </p>
             </div>
@@ -558,7 +558,7 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                     {/* V26 7-Map Mastery Compact Bars */}
                     <div className="mt-3 space-y-1.5 border-t border-white/[0.08] pt-2.5">
                       <div className="flex items-center justify-between text-[10px] text-slate-400">
-                        <span>{historical ? '通用七图模拟值' : 'V26 排位七图熟练度'}</span>
+                        <span>{historical ? '现行七图参考熟练度（模拟值）' : 'V26 排位七图熟练度'}</span>
                         <span className="font-mono text-amber-300 tabular-nums">
                           AVG {avgMastery}
                         </span>

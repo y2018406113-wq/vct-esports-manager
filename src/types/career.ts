@@ -146,6 +146,8 @@ export interface ScheduleMatch {
   mapResults: MapScoreRecord[];
   completedAt?: string;
   originalFixture?: { sourceId: string; sourceUrl: string; date?: string };
+  /** A null binding records anonymous scores. Older results omit the binding. */
+  historicalMapPoolId?: string | null;
 }
 
 export interface SwissTeamRecord {
@@ -329,6 +331,7 @@ export interface MatchHeatmapRecord {
 export interface SerializedLiveMatchState {
   version: 1;
   matchId: string;
+  historicalMapPool?: HistoricalMatchPoolSnapshot;
   isCareerMatch: boolean;
   teamAId: string;
   teamBId: string;

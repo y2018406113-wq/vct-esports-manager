@@ -1,7 +1,7 @@
 import { resolveVctMapPool, type MapPoolResolution, type OfficialMapId, type PoolScope } from '../data/eras/vctMapPools';
 import type { HistoricalYear, MapId, RegionId, ScheduleMatch } from '../types';
 
-type Fixture = Pick<ScheduleMatch, 'id' | 'tournamentId' | 'stage' | 'region'> & Partial<Pick<ScheduleMatch,'round'>>;
+type Fixture = Pick<ScheduleMatch, 'id' | 'tournamentId' | 'stage' | 'region'> & Partial<Pick<ScheduleMatch, 'round' | 'originalFixture'>>;
 
 const regions: Record<RegionId, PoolScope['region']> = {
   CN: 'cn', EMEA: 'emea', Pacific: 'pacific', Americas: 'americas',
@@ -14,9 +14,18 @@ export function scopeForHistoricalFixture(year: HistoricalYear, fixture: Fixture
   switch (fixture.tournamentId) {
     case 'KICKOFF':
       return regional && fixture.stage === 'KICKOFF' ? { year, region: regional, event: 'kickoff' } : null;
-    case 'STAGE_1_REGULAR': case 'STAGE_2_REGULAR':
-      return regional && fixture.stage === 'REGULAR_SEASON'
-        ? { year, region: regional, event: fixture.tournamentId === 'STAGE_1_REGULAR' ? 'stage-1' : 'stage-2', phase: 'regular' } : null;
+    case 'STAGE_1_REGULAR': case 'STAGE_2_REGULAR': {
+      if (!regional || fixture.stage !== 'REGULAR_SEASON') return null;
+      const event = fixture.tournamentId === 'STAGE_1_REGULAR' ? 'stage-1' : 'stage-2';
+      const scope: PoolScope = { year, region: regional, event, phase: 'regular' };
+      const sourceId = fixture.originalFixture?.sourceId;
+      if (event !== 'stage-2' || !sourceId) return scope;
+      if (year === 2024 && regional !== 'americas') scope.week = fixture.round;
+      // This is the recorded Pacific group-stage fixture block, confirmed on competition patch 13.01.
+      if (year === 2026 && regional === 'pacific' && Number(sourceId) >= 698884 && Number(sourceId) <= 698915) scope.patch = '13.01';
+      if (year === 2025 && regional === 'emea' && sourceId === '511577') scope.sourceId = sourceId;
+      return scope;
+    }
     case 'STAGE_1_PLAYOFFS': case 'STAGE_2_PLAYOFFS':
       return regional && fixture.stage === 'STAGE_PLAYOFFS'
         ? { year, region: regional, event: fixture.tournamentId === 'STAGE_1_PLAYOFFS' ? 'stage-1' : 'stage-2', phase: 'playoffs' } : null;
@@ -42,7 +51,9 @@ export interface HistoricalMatchPoolSnapshot {
 }
 export type MatchPoolCheck =
   | { kind: 'preview' }
-  | { kind: 'ready'; maps: readonly MapId[]; approximate?: true }
+  | { kind: 'unverified' }
+  | { kind: 'legacy-live' }
+  | { kind: 'ready'; maps: readonly MapId[]; poolId?: string }
   | { kind: 'blocked'; reason: 'unverified' | 'invalid-snapshot' | 'missing-maps'; missing?: readonly OfficialMapId[] };
 
 type Lookup = (scope: PoolScope) => MapPoolResolution;
@@ -51,13 +62,12 @@ const early2024 = ['ascent','bind','breeze','icebox','lotus','split','sunset'] a
 const mid2024 = ['ascent','bind','haven','icebox','lotus','split','sunset'] as const;
 const late2024 = ['abyss','ascent','bind','haven','icebox','lotus','sunset'] as const;
 
-/** An era-compatible forecast, never an official regional ruleset. */
-export function periodPool2024(fixture: Fixture): MatchPoolCheck {
+/** Internal estimate for anonymous scores in old campaigns. */
+export function periodPool2024(fixture: Fixture): readonly MapId[] | undefined {
   const scope = scopeForHistoricalFixture(2024,fixture);
-  if (!scope) return {kind:'blocked',reason:'unverified'};
-  const maps = scope.event === 'champions' || (scope.event==='stage-2' && scope.phase==='playoffs')
+  if (!scope) return undefined;
+  return scope.event === 'champions' || (scope.event==='stage-2' && scope.phase==='playoffs')
     ? late2024 : scope.event==='stage-2' && (fixture.round ?? 1) > 1 ? mid2024 : early2024;
-  return {kind:'ready',maps,approximate:true};
 }
 
 export function captureHistoricalMatchPool(year: HistoricalYear, fixture: Fixture, lookup: Lookup = resolveVctMapPool): HistoricalMatchPoolSnapshot {
@@ -71,7 +81,7 @@ export function captureHistoricalMatchPool(year: HistoricalYear, fixture: Fixtur
 
 function sameScope(a: PoolScope | null, b: PoolScope | null): boolean {
   return a === null || b === null ? a === b : a.year === b.year && a.region === b.region && a.event === b.event &&
-    a.phase === b.phase && a.patch === b.patch;
+    a.phase === b.phase && a.patch === b.patch && a.week === b.week && a.sourceId === b.sourceId;
 }
 
 /** A saved snapshot never silently switches revisions or substitutes a modern map. */
@@ -93,7 +103,7 @@ export function readHistoricalMatchPool(year: HistoricalYear, fixture: Fixture, 
 }
 
 export function fitsStrictMapOrder(pool: MatchPoolCheck, maps: readonly MapId[] | undefined, bestOf: 3 | 5, full: boolean): boolean {
-  if (pool.kind === 'preview') return true;
+  if (pool.kind === 'preview' || pool.kind === 'unverified' || pool.kind === 'legacy-live') return true;
   return pool.kind === 'ready' && Array.isArray(maps) && (full ? maps.length === bestOf : maps.length >= Math.ceil(bestOf / 2) && maps.length <= bestOf)
     && new Set(maps).size === maps.length && maps.every(m => pool.maps.includes(m));
 }

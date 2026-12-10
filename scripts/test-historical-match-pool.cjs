@@ -8,7 +8,7 @@ const assert = require('node:assert/strict');
   const local = 'http://127.0.0.1:' + vite.httpServer.address().port;
   let browser;
   try {
-  browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium',headless:true,
+  browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH,headless:true,
     args:['--disable-dev-shm-usage', '--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader'] });
     for (const width of [1440,390]) {
       const page = await browser.newPage({ viewport:{width,height:900} });
@@ -25,14 +25,23 @@ const assert = require('node:assert/strict');
       if(await notice.isVisible()) await notice.click();
       await page.evaluate(async () => {
         const {useCareerStore} = await import('/src/store/useCareerStore.ts');
-        useCareerStore.getState().startNewCareer('hist-2025:fnc','hist-2025:temporary-browser-test');
+        const career = useCareerStore.getState();
+        career.startNewCareer('hist-2025:fnc','hist-2025:temporary-browser-test');
+        career.simulateCurrentStage();
+        career.simulateCurrentStage();
+        if (useCareerStore.getState().phase !== 'STAGE_1_REGULAR') throw Error('not in Stage 1');
       });
       await page.getByTestId('nav-live-match-tab').click();
       const bp = page.getByTestId('pre-match-bp-stage'), evidence = page.locator('details[aria-label="本场历史图池"]');
       await bp.waitFor(); await evidence.locator('summary').click();
-      assert.match(await evidence.innerText(), /通用试玩图池/);
-      assert.match(await evidence.innerText(), /引擎尚缺 Fracture、Icebox、Pearl、Split/);
-      assert.equal(await evidence.getByRole('link',{name:'赛事方资料'}).count(),1);
+      assert.match(await evidence.innerText(), /已核赛事七图/);
+      assert.equal(await evidence.getByRole('link',{name:'赛事图池来源'}).count(),1);
+      for (const map of ['ascent', 'fracture', 'haven', 'icebox', 'lotus', 'pearl', 'split']) {
+        const card = bp.getByTestId('bp-map-card-' + map);
+        assert.equal(await card.count(), 1);
+        if (['fracture','icebox','pearl','split'].includes(map)) assert.match(await card.innerText(), /比分模拟/);
+      }
+      assert.equal(await bp.getByTestId('bp-map-card-summit').count(), 0);
       const overflow = await page.evaluate(() => ({page:document.documentElement.scrollWidth,viewport:window.innerWidth,
         card:document.querySelector('details[aria-label="本场历史图池"]').getBoundingClientRect().right}));
       assert.ok(overflow.page <= overflow.viewport && overflow.card <= overflow.viewport, JSON.stringify(overflow));
@@ -54,7 +63,7 @@ const assert = require('node:assert/strict');
       await page.locator('canvas').first().waitFor({timeout:20000});
       assert.deepEqual(errors,[]); assert.ok(external.every(origin => origin === 'https://busuanzi.ibruce.info'), 'unexpected off-site request: '+external.join(','));
       // The original app loads an optional visit counter. It is blocked above, never contacted.
-      console.log(width+'px: sourced EMEA seven-map evidence, explicit four missing, no horizontal scroll, native BP → live canvas → saved and restored live canvas.');
+      console.log(width+'px: EMEA 官方七图、四张比分模拟、页面无横向溢出，BP → 实况画布 → 存档读回。');
       await page.close();
     }
   } finally { await browser?.close(); await vite.close(); }

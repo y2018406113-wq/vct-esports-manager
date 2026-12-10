@@ -68,8 +68,9 @@ describe('Seoul as a historical invitation in the same career',()=>{
     expect(officialPool.official).toMatchObject({id:'2024-cn-stage-2-playoffs-v1',competitionPatch:'9.00'});
     expect(readHistoricalMatchPool(2024,cnPlayoff,JSON.parse(JSON.stringify(officialPool))))
       .toEqual({kind:'ready',maps:['abyss','ascent','bind','haven','icebox','lotus','sunset']});
-    expect(captureHistoricalMatchPool(2024,cnRegular).official).toBeNull();
-    expect(captureHistoricalMatchPool(2024,pacificPlayoff).official).toBeNull();
+    expect(captureHistoricalMatchPool(2024,cnRegular).official?.id).toMatch(/^2024-cn-stage-2-regular-w/);
+    expect(captureHistoricalMatchPool(2024,cnRegular).official?.maps).not.toContain('abyss');
+    expect(captureHistoricalMatchPool(2024,pacificPlayoff).official).toMatchObject({id:'2024-pacific-stage-2-playoffs-v1',competitionPatch:'9.00'});
     expect(store().championsShanghai).toBeNull();
     finish('STAGE_2_PLAYOFFS','CHAMPIONS_SHANGHAI');
     const ch=store().championsShanghai!;
