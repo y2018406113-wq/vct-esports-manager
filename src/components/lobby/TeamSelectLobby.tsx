@@ -19,7 +19,7 @@ import {
   TEAMS_2026,
   getTeamAverageRating,
 } from '../../data';
-import { getTeamIglStats } from '../../engine';
+import { getTeamIglStats } from '../../engine/IglModifiers';
 import { useCareerStore } from '../../store';
 import type { RegionId, SeasonGroup, Team } from '../../types';
 import { TeamBadge } from './TeamBadge';
@@ -94,6 +94,55 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
   return (
     <div className="broadcast-grid-bg min-h-screen px-4 py-6 sm:px-8">
       <div className="mx-auto max-w-7xl space-y-6">
+        {/* Saved Careers Bar */}
+        {saveSlots.length > 0 && (
+          <section className="circuit-panel p-4" aria-labelledby="career-saves-title">
+            <div className="vct-section-label mb-3 flex items-center gap-2 text-slate-300">
+              <FolderOpen className="h-4 w-4 text-[#00E5CC]" />
+              <h2 id="career-saves-title">本地生涯存档 ({saveSlots.length})</h2>
+            </div>
+            <div className="grid max-h-96 grid-cols-1 gap-3 overflow-y-auto pr-1 md:grid-cols-2 lg:grid-cols-3">
+              {saveSlots.map((slot) => (
+                <div
+                  key={slot.slotId}
+                  className="vct-inset flex items-center justify-between gap-3 rounded-lg px-3.5 py-2.5 transition hover:border-white/20"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="vct-display text-base text-white">
+                        {slot.teamShortName}
+                      </span>
+                      <span className="text-xs font-semibold text-[#7CEEE0]">
+                        {slot.seasonYear} · {slot.historical?.dynasty ? `王朝 · ${slot.historical.dynasty.openingYear} 开档 · ` : ''}{slot.summaryLabel}
+                      </span>
+                    </div>
+                    <div className="truncate text-[11px] text-slate-500">
+                      更新于 {new Date(slot.updatedAt).toLocaleString()}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => void loadCareerFromSlot(slot.slotId)}
+                      className="min-h-11 min-w-11 rounded-md border border-[#00E5CC]/35 bg-[#00E5CC]/12 px-2.5 py-1 text-xs font-bold text-[#7CEEE0] transition hover:bg-[#00E5CC]/22"
+                    >
+                      读取
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void deleteSaveSlot(slot.slotId)}
+                      className="grid min-h-11 min-w-11 place-items-center rounded-md p-1.5 text-slate-500 transition hover:bg-white/10 hover:text-rose-400"
+                      title="删除存档"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
         {/* Hero Broadcast Banner */}
         <header className="lobby-hero">
           <div className="hero-layout">
@@ -229,55 +278,6 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
             </ul>
           </> : <p className="text-sm text-slate-300">经典数据库保留原版内容和存档，原模拟年份不等于独立认证的历史年份。</p>}
         </section>
-
-        {/* Saved Careers Bar */}
-        {saveSlots.length > 0 && (
-          <section className="circuit-panel p-4" aria-labelledby="career-saves-title">
-            <div className="vct-section-label mb-3 flex items-center gap-2 text-slate-300">
-              <FolderOpen className="h-4 w-4 text-[#00E5CC]" />
-              <h2 id="career-saves-title">本地生涯存档 ({saveSlots.length})</h2>
-            </div>
-            <div className="grid max-h-96 grid-cols-1 gap-3 overflow-y-auto pr-1 md:grid-cols-2 lg:grid-cols-3">
-              {saveSlots.map((slot) => (
-                <div
-                  key={slot.slotId}
-                  className="vct-inset flex items-center justify-between gap-3 rounded-lg px-3.5 py-2.5 transition hover:border-white/20"
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="vct-display text-base text-white">
-                        {slot.teamShortName}
-                      </span>
-                      <span className="text-xs font-semibold text-[#7CEEE0]">
-                        {slot.seasonYear} · {slot.historical?.dynasty ? `王朝 · ${slot.historical.dynasty.openingYear} 开档 · ` : ''}{slot.summaryLabel}
-                      </span>
-                    </div>
-                    <div className="truncate text-[11px] text-slate-500">
-                      更新于 {new Date(slot.updatedAt).toLocaleString()}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => void loadCareerFromSlot(slot.slotId)}
-                      className="rounded-md border border-[#00E5CC]/35 bg-[#00E5CC]/12 px-2.5 py-1 text-xs font-bold text-[#7CEEE0] transition hover:bg-[#00E5CC]/22"
-                    >
-                      读取
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void deleteSaveSlot(slot.slotId)}
-                      className="rounded-md p-1.5 text-slate-500 transition hover:bg-white/10 hover:text-rose-400"
-                      title="删除存档"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
 
         {/* Filter & Search Toolbar */}
         {eraTeams.length > 0 && <>

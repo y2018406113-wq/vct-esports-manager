@@ -57,6 +57,10 @@ try {
   await click('我知道了');
   // Play the real full 2024 calendar quickly through store simulation; all transitions below are UI clicks.
   await evalJS(`(async()=>{const {useCareerStore:s}=await import('/src/store/useCareerStore.ts');s.getState().startNewCareer('hist-2024:edg');for(let i=0;i<12&&s.getState().phase!=='COMPLETED';i++)s.getState().simulateCurrentStage();if(s.getState().phase!=='COMPLETED')throw Error('2024 not completed')})()`);
+  const slotId = await evalJS(`(async () => {
+    const { useCareerStore } = await import('/src/store/useCareerStore.ts');
+    return useCareerStore.getState().activeSlotId;
+  })()`);
   await click('进入休赛期 · 备战 2025');
   await see('2025 赛季前休赛期');
   await select(0,1); await select(1,1);
@@ -72,9 +76,17 @@ try {
   await see(recruit);
   await click('开始 2025 赛季');
   await click('确认开打');
-  await see('第一赛段常规赛');
+  await see('VCT 2025 赛区启点赛 · 双败');
   await see('生涯荣誉');
-  assert.ok(await evalJS(`(async()=>{const {useCareerStore:s}=await import('/src/store/useCareerStore.ts');const a=s.getState();return a.activeSlotId.startsWith('hist-2024:')&&a.teams[a.userTeamId].roster.some(p=>p.handle===${JSON.stringify(recruit)})&&a.getNextUserMatch().id.startsWith('hist-2025:')})()`));
+  await click('推进当前轮次');
+  assert.ok(await evalJS(`(async () => {
+    const { useCareerStore } = await import('/src/store/useCareerStore.ts');
+    const state = useCareerStore.getState();
+    return state.activeSlotId === ${JSON.stringify(slotId)}
+      && state.phase === 'KICKOFF'
+      && state.teams[state.userTeamId].roster.some(player => player.handle === ${JSON.stringify(recruit)})
+      && state.getNextUserMatch()?.id.startsWith('hist-2025:');
+  })()`));
   assert.deepEqual(errors,[]);
   console.log('PASS: 2024 final -> offseason -> transfer -> save -> browser reload -> same slot / 2025 schedule / new lineup');
 } finally {

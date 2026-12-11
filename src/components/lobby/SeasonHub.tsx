@@ -16,7 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { AGENTS_BY_ID, REGIONS_BY_ID, TRAIT_DEFINITIONS, getTeamAverageRating } from '../../data';
-import { getPlayerTraits } from '../../engine';
+import { getPlayerTraits } from '../../engine/TraitModifiers';
 import { useCareerStore, useMatchStore } from '../../store';
 import type { CareerPhase, ScheduleMatch, Team } from '../../types';
 import { ChampionshipPointsPanel } from './ChampionshipPointsPanel';

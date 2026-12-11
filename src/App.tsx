@@ -1,8 +1,6 @@
 import { isCircuit2024 } from './store/format2024';
-import { useEffect, useState } from 'react';
+import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { ChartNoAxesColumnIncreasing, Map, Radio, Trophy } from 'lucide-react';
-import { LiveMatchView } from './components/broadcast';
-import { MapLabView } from './components/canvas';
 import { SeasonHub, TeamRosterModal, TeamSelectLobby } from './components/lobby';
 import { FirstVisitFanNotice, FooterFanDisclaimer } from './components/lobby/FanWorkDisclaimer';
 import { useCareerStore } from './store';
@@ -11,6 +9,32 @@ import { DynastyOffseason, DynastySeasonEnd } from './components/lobby/DynastyOf
 import type { HeatmapKillPoint, MapScoreRecord, ScheduleMatch, Team } from './types';
 
 type AppWorkspaceView = 'CAREER' | 'LIVE_MATCH' | 'MAP_LAB';
+
+const LiveMatchView = lazy(() =>
+  import('./components/broadcast/LiveMatchView').then(({ LiveMatchView }) => ({ default: LiveMatchView })),
+);
+const MapLabView = lazy(() =>
+  import('./components/canvas/MapLabView').then(({ MapLabView }) => ({ default: MapLabView })),
+);
+
+class WorkspaceErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  render() {
+    if (this.state.failed) {
+      return (
+        <p role="alert" className="mx-auto max-w-7xl p-6">
+          当前页面暂时无法打开。可从导航返回生涯大厅，或刷新后重试。
+        </p>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 export function App() {
   const phase = useCareerStore((s) => s.phase);
@@ -44,12 +68,13 @@ export function App() {
 
   const handleLiveTab = () => {
     if (workspaceView === 'LIVE_MATCH') return;
-    if (historical) {
-      const match = useCareerStore.getState().getNextUserMatch();
-      if (match) handleWatchMatch(match);
-      return;
-    }
+    if (historical) setWatchedMatch(useCareerStore.getState().getNextUserMatch());
     setWorkspaceView('LIVE_MATCH');
+  };
+
+  const handleExitToCareer = () => {
+    setWatchedMatch(null);
+    setWorkspaceView('CAREER');
   };
 
   const handleFinishCareerMatch = (
@@ -128,18 +153,28 @@ export function App() {
         </div>
       </nav>
 
-      {workspaceView === 'MAP_LAB' ? (
-        <MapLabView />
-      ) : workspaceView === 'LIVE_MATCH' ? (
-        <LiveMatchView
-          key={historical ? activeSlotId ?? "historical" : "classic"}
-          scheduleMatch={watchedMatch}
-          onFinishCareerMatch={handleFinishCareerMatch}
-          onExitToCareer={() => {
-            setWatchedMatch(null);
-            setWorkspaceView('CAREER');
-          }}
-        />
+      {workspaceView !== 'CAREER' ? (
+        <WorkspaceErrorBoundary key={workspaceView}>
+          <Suspense fallback={<p role="status" className="mx-auto max-w-7xl p-6">正在载入页面…</p>}>
+            {workspaceView === 'MAP_LAB' ? (
+              <MapLabView />
+            ) : historical && !watchedMatch && !activeLiveMatch ? (
+              <section className="mx-auto max-w-7xl space-y-3 p-6">
+                <p role="status">暂无已排定的我队比赛。可返回生涯大厅推进赛程或观赛其他对局。</p>
+                <button type="button" className="circuit-link min-h-11" onClick={handleExitToCareer}>
+                  返回生涯大厅
+                </button>
+              </section>
+            ) : (
+              <LiveMatchView
+                key={historical ? activeSlotId ?? 'historical' : 'classic'}
+                scheduleMatch={watchedMatch}
+                onFinishCareerMatch={handleFinishCareerMatch}
+                onExitToCareer={handleExitToCareer}
+              />
+            )}
+          </Suspense>
+        </WorkspaceErrorBoundary>
       ) : phase === 'LOBBY' ? (
         <TeamSelectLobby onInspectTeam={(team) => setInspectedTeam(team)} />
       ) : historical?.dynasty?.offseason && userTeamId ? (

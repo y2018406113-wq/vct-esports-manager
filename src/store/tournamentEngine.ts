@@ -7,12 +7,8 @@ import {
   REGIONS_BY_ID,
   getTeamAverageRating,
 } from '../data';
-import {
-  computeTournamentIglRoundEdge,
-  computeTournamentRoundTraitDelta,
-  getTeamIglStats,
-  rollMapTraitStates,
-} from '../engine';
+import { computeTournamentIglRoundEdge, getTeamIglStats } from '../engine/IglModifiers';
+import { computeTournamentRoundTraitDelta, rollMapTraitStates } from '../engine/TraitModifiers';
 import type {
   BracketSide,
   BracketSlotId,

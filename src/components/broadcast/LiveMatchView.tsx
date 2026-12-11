@@ -1115,6 +1115,75 @@ function NativeLiveMatchView({
         />
         {poolInfo}
 
+        <div role="group" aria-label="比赛快捷操作" className="circuit-panel flex flex-wrap items-center gap-2 p-2.5">
+          {onExitToCareer && (
+            <button
+              type="button"
+              data-testid="exit-to-career-btn"
+              onClick={() => {
+                const sim = simRef.current;
+                if (sim && activeMatchConfig) {
+                  const exported = sim.exportResumeState(
+                    activeMatchConfig.isCareerMatch,
+                  );
+                  if (exported) {
+                    saveActiveLiveMatch(exported);
+                  }
+                }
+                onExitToCareer();
+              }}
+              className="flex min-h-11 items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-3 py-1.5 text-xs font-semibold text-slate-300 transition hover:border-white/25 hover:bg-white/[0.08] hover:text-white"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>回大厅</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleTogglePause}
+            data-testid="pause-toggle-btn"
+            className={`flex min-h-11 items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-black transition ${
+              paused
+                ? 'bg-emerald-500 text-[#080C12] hover:bg-emerald-400'
+                : 'border border-amber-400/40 bg-amber-400/12 text-amber-200 hover:bg-amber-400/20'
+            }`}
+          >
+            {paused ? (
+              <>
+                <Play className="h-3.5 w-3.5 fill-current" />
+                <span>继续比赛</span>
+              </>
+            ) : (
+              <>
+                <Pause className="h-3.5 w-3.5" />
+                <span>暂停</span>
+              </>
+            )}
+          </button>
+
+          {snapshot.phase === 'BUY_PHASE' && (
+            <button
+              type="button"
+              onClick={handleSkipBuyPhase}
+              data-testid="skip-buy-btn"
+              className="flex min-h-11 items-center gap-1.5 rounded-lg border border-cyan-400/45 bg-cyan-500/15 px-3 py-1.5 text-xs font-bold text-cyan-200 transition hover:bg-cyan-500/25"
+            >
+              <SkipForward className="h-3.5 w-3.5" />
+              <span>跳过备战</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={handleFastForwardRound}
+            data-testid="skip-round-btn"
+            className="flex min-h-11 items-center gap-1.5 rounded-lg border border-[#00E5CC]/35 bg-[#00E5CC]/12 px-3 py-1.5 text-xs font-bold text-[#7CEEE0] transition hover:bg-[#00E5CC]/22"
+          >
+            <SkipForward className="h-3.5 w-3.5" />
+            <span>跳完本回合</span>
+          </button>
+        </div>
+
         {/* Buy Phase Detailed Purchase Manifest Panel */}
         {snapshot.phase === 'BUY_PHASE' && (
           <BuyPhasePanel
@@ -1332,51 +1401,6 @@ function NativeLiveMatchView({
           {/* Broadcast Controls Toolbar */}
           <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex flex-wrap items-center gap-2">
-              {onExitToCareer && (
-                <button
-                  type="button"
-                  data-testid="exit-to-career-btn"
-                  onClick={() => {
-                    const sim = simRef.current;
-                    if (sim && activeMatchConfig) {
-                      const exported = sim.exportResumeState(
-                        activeMatchConfig.isCareerMatch,
-                      );
-                      if (exported) {
-                        saveActiveLiveMatch(exported);
-                      }
-                    }
-                    onExitToCareer();
-                  }}
-                  className="flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-3 py-1.5 text-xs font-semibold text-slate-300 transition hover:border-white/25 hover:bg-white/[0.08] hover:text-white"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5" />
-                  <span>回大厅</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={handleTogglePause}
-                data-testid="pause-toggle-btn"
-                className={`flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-black transition ${
-                  paused
-                    ? 'bg-emerald-500 text-[#080C12] hover:bg-emerald-400'
-                    : 'border border-amber-400/40 bg-amber-400/12 text-amber-200 hover:bg-amber-400/20'
-                }`}
-              >
-                {paused ? (
-                  <>
-                    <Play className="h-3.5 w-3.5 fill-current" />
-                    <span>继续比赛</span>
-                  </>
-                ) : (
-                  <>
-                    <Pause className="h-3.5 w-3.5" />
-                    <span>暂停</span>
-                  </>
-                )}
-              </button>
-
               {/* Speed Controls */}
               <div className="vct-inset flex items-center gap-1 rounded-lg p-1">
                 {SIM_SPEEDS.map((spd) => (
@@ -1477,28 +1501,6 @@ function NativeLiveMatchView({
                   aria-label="音效音量"
                 />
               </div>
-
-              {snapshot.phase === 'BUY_PHASE' && (
-                <button
-                  type="button"
-                  onClick={handleSkipBuyPhase}
-                  data-testid="skip-buy-btn"
-                  className="flex items-center gap-1.5 rounded-lg border border-cyan-400/45 bg-cyan-500/15 px-3 py-1.5 text-xs font-bold text-cyan-200 transition hover:bg-cyan-500/25"
-                >
-                  <SkipForward className="h-3.5 w-3.5" />
-                  <span>跳过备战</span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={handleFastForwardRound}
-                data-testid="skip-round-btn"
-                className="flex items-center gap-1.5 rounded-lg border border-[#00E5CC]/35 bg-[#00E5CC]/12 px-3 py-1.5 text-xs font-bold text-[#7CEEE0] transition hover:bg-[#00E5CC]/22"
-              >
-                <SkipForward className="h-3.5 w-3.5" />
-                <span>跳完本回合</span>
-              </button>
 
               <button
                 type="button"

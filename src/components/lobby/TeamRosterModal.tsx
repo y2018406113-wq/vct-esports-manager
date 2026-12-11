@@ -6,7 +6,8 @@ import {
   TRAIT_DEFINITIONS,
   getTeamAverageRating,
 } from '../../data';
-import { getPlayerTraits, getTeamIglStats } from '../../engine';
+import { getTeamIglStats } from '../../engine/IglModifiers';
+import { getPlayerTraits } from '../../engine/TraitModifiers';
 import { useCareerStore } from '../../store';
 import type { Player, PlayerRole, Team } from '../../types';
 import { PlayerMoraleBadge, TeamChemistryPanel } from '../clubhouse';

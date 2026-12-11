@@ -67,6 +67,7 @@ export function HistoricalSeasonHub({onInspectTeam,onWatchMatch,activeMatchId}:{
   const [viewedStage, setViewedStage] = useState(activeStage);
   const [regularReview, setRegularReview] = useState(false);
   const [showPoints, setShowPoints] = useState(false);
+  const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
 
   useLayoutEffect(() => {
     setViewedStage(activeStage);
@@ -77,6 +78,16 @@ export function HistoricalSeasonHub({onInspectTeam,onWatchMatch,activeMatchId}:{
     setViewedStage(stage);
     setRegularReview(false);
     setShowPoints(false);
+  }
+
+  async function handleSave() {
+    setSaveFeedback('正在保存…');
+    const backend = await save();
+    if (backend === 'memory') {
+      setSaveFeedback('仅保存在当前页面');
+    } else {
+      setSaveFeedback(backend ? '已保存存档' : '保存失败，请重试');
+    }
   }
 
   if(!history || !team) return null;
@@ -119,8 +130,9 @@ export function HistoricalSeasonHub({onInspectTeam,onWatchMatch,activeMatchId}:{
           </div>
           <div className="flex flex-wrap gap-2">
             <button type="button" className="circuit-link min-h-11" onClick={()=>onInspectTeam(team)}><Eye className="h-4 w-4"/>我队阵容</button>
-            <button type="button" className="circuit-link min-h-11" onClick={()=>void save()}><Save className="h-4 w-4"/>保存存档</button>
+            <button type="button" className="circuit-link min-h-11" onClick={handleSave}><Save className="h-4 w-4"/>保存存档</button>
             <button type="button" className="circuit-link min-h-11" onClick={back}><ArrowLeft className="h-4 w-4"/>选队大厅</button>
+            <span role="status" className="self-center text-xs text-slate-300 empty:hidden">{saveFeedback ?? (savedAt ? '已保存' : '')}</span>
           </div>
         </header>
         <SeasonTimelineStepper viewedStage={viewedStage} onSelectStage={selectStage} />
@@ -152,7 +164,6 @@ export function HistoricalSeasonHub({onInspectTeam,onWatchMatch,activeMatchId}:{
           : viewedStage === 'CHAMPIONS_SHANGHAI' && worlds ? <>
           <div className="circuit-panel p-4 text-sm text-slate-300">
             {history.year === 2024 ? '此旧档保留 2024 首尔的真实 16 队和小组首战。' : '参赛席位由本档第二赛段季后赛及全年积分决定。'}
-            {savedAt && <span className="ml-2 text-xs text-slate-400">已保存</span>}
             {!worlds.qualifiers.some((q)=>q.teamId===team.id) && ' 你执教的队伍未获得参赛席位，可观战或模拟。'}
           </div>
           <ChampionsTournamentPanel champions={worlds} onInspectTeam={onInspectTeam} onWatchMatch={onWatchMatch} activeMatchId={activeMatchId}/>
@@ -163,7 +174,6 @@ export function HistoricalSeasonHub({onInspectTeam,onWatchMatch,activeMatchId}:{
           {history.year === 2026 && inPlayoffs && <p className="mt-1">
             {isSecond ? '第二赛段缺少可用的挑战者阵容与附加赛结构。试玩由两组前四进入赛区季后赛。' : '中国赛区额外排位赛简化为直接按常规赛组内排名落位。'}
           </p>}
-          {savedAt && <span className="ml-2 text-xs text-slate-400">已保存</span>}
           {inPlayoffs && <div className="mt-3 flex flex-wrap gap-2">
             <button type="button" className="circuit-link" onClick={()=>setRegularReview(!regularReview)}>{regularReview ? '返回季后赛' : '回顾常规赛'}</button>
             {nextMasters && <button type="button" className="circuit-cta px-3 py-2" onClick={()=>{if (next()) setRegularReview(false);}}>进入{nextMasters.city}大师赛</button>}
