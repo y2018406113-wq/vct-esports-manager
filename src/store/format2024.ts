@@ -112,6 +112,27 @@ function regularResults(teams: Record<string, Team>, region: RegionId, schedule:
   });
 }
 
+function stage2Qualification(teams: Record<string, Team>, region: RegionId, stage1: ScheduleMatch[], stage2: ScheduleMatch[]) {
+  const games = [
+    ...regularResults(teams, region, stage1, 'STAGE_1_REGULAR'),
+    ...regularResults(teams, region, stage2, 'STAGE_2_REGULAR'),
+  ];
+  const ids = Object.values(teams).filter(team => team.region === region).map(team => team.id);
+  return { games, ranked: rank(ids, games) };
+}
+
+export function cumulativeStandings2024(teams: Record<string, Team>, region: RegionId,
+  stage1: ScheduleMatch[], stage2: ScheduleMatch[], bracket?: ScheduleMatch[]) {
+  const { games, ranked } = stage2Qualification(teams, region, stage1, stage2);
+  const rows = computeRegionStandings(region, teams, games, { includeCrossGroup: true });
+  const rowsById = new Map(rows.map(row => [row.teamId, row]));
+  const entrants = new Set(bracket?.flatMap(match => [match.teamAId, match.teamBId]));
+  return ranked.map((teamId, i) => ({
+    ...rowsById.get(teamId)!, rank: i + 1,
+    qualified: bracket ? entrants.has(teamId) : games.length > 0 && i < 6,
+  }));
+}
+
 export function build2024FourTeamBracket(stage:MatchStageKind, tournamentId:TournamentStageId, tag:string,
   seed1:string,seed2:string,opening?: readonly [string,string,string,string], year = 2024):ScheduleMatch[] {
   const make=(slot:NonNullable<ScheduleMatch['bracketSlot']>,r:number,a?:string|null,b?:string|null,best:3|5=3)=>
@@ -147,15 +168,15 @@ export function advance2024FourTeamBracket(bracket:ScheduleMatch[]) {
 export function make2024Playoffs(teams:Record<string,Team>,s1:ScheduleMatch[],s2?:ScheduleMatch[]) {
   return byRegion(region=>{
     const stage=s2?'STAGE_2_PLAYOFFS':'STAGE_1_PLAYOFFS';
-    const first = regularResults(teams, region, s1, 'STAGE_1_REGULAR');
-    const ids=Object.values(teams).filter(t=>t.region===region).map(t=>t.id);
-    const group=(g:string)=>rank(ids.filter(t=>teams[t]?.group===g),first);
-    const [a,b]=[group('Alpha'),group('Omega')];
     let seed1:string,seed2:string, opening:[string,string,string,string];
     if(s2) {
-      const [one,two,three,four,five,six]=rank(ids,[...first,...regularResults(teams, region, s2, 'STAGE_2_REGULAR')]);
+      const [one,two,three,four,five,six]=stage2Qualification(teams, region, s1, s2).ranked;
       seed1=one!; seed2=two!; opening=[four!,five!,three!,six!];
     } else {
+      const first = regularResults(teams, region, s1, 'STAGE_1_REGULAR');
+      const ids=Object.values(teams).filter(t=>t.region===region).map(t=>t.id);
+      const group=(g:string)=>rank(ids.filter(t=>teams[t]?.group===g),first);
+      const [a,b]=[group('Alpha'),group('Omega')];
       seed1=a[0]!; seed2=b[0]!;
       const primary=[a.slice(0,3),b.slice(0,3)];
       const overflow=[a.slice(3),b.slice(3)];

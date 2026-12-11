@@ -6,6 +6,7 @@ import type { RegionId, ScheduleMatch, Team } from '../../types';
 import { BracketMatchCard } from './BracketMatchCard';
 import { CircuitBracketTree, circuitPlayoffLayout, kickoffFinalLayout, kickoffGroupLayout } from './Circuit2024Bracket';
 import { TeamBadge } from './TeamBadge';
+import { isWaitingForKickoffByeOpponent } from './TournamentStagePresentation';
 
 type CardProps={onInspectTeam:(t:Team)=>void;onWatchMatch?:(m:ScheduleMatch)=>void;activeMatchId?:string|null;readOnly?:boolean};
 const slotNames:Partial<Record<NonNullable<ScheduleMatch['bracketSlot']>,string>>={
@@ -48,6 +49,7 @@ export function Circuit2024Regional({brackets,kind,...p}:CardProps&{
     S2:'两赛段总战绩前六进入季后赛，争夺赛区冠军。'};
   if(!brackets) return <p className="circuit-panel p-5">完成该赛段常规赛后解锁六队季后赛。</p>;
   const list=brackets[region];
+  const waitingForByeOpponent = kind === 'KICKOFF' && !next && mine && isWaitingForKickoffByeOpponent(brackets[mine], user);
   const treeProps={...p,teams,userTeamId:user,onSimulate:(id:string)=>{if(!p.readOnly)simulate(id);}};
   const playoff=kind==='KICKOFF'?kickoffFinalLayout(list):circuitPlayoffLayout(list,true);
   const playIn=kind==='KICKOFF'?list.filter(m=>/-playin[0-2]$/.test(m.id)):[];
@@ -92,7 +94,9 @@ export function Circuit2024Regional({brackets,kind,...p}:CardProps&{
           </div>
         ) : (
           <p className="rounded-xl border border-white/10 bg-[#151c28] px-4 py-3 text-sm text-slate-300">
-            暂无已排定的我队比赛。可模拟当前轮，推进其他队伍的赛程。
+            {waitingForByeOpponent
+              ? '我队首轮轮空，已进入小组胜者战。对手待定，点击「模拟当前轮」推进。'
+              : '暂无已排定的我队比赛。可模拟当前轮，推进其他队伍的赛程。'}
           </p>
         )}
         <div className="flex flex-wrap gap-2">

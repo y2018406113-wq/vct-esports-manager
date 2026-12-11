@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MatchSimulator } from '../engine';
-import { loadCareerSnapshot } from './storage';
-import { useCareerStore } from './useCareerStore';
+import { loadCareerSnapshot, saveCareerSnapshot } from './storage';
+import { liveMatchScope, useCareerStore } from './useCareerStore';
 
 const career = useCareerStore.getState;
 
@@ -29,13 +29,14 @@ async function interruptionFixture(suffix: string, archiveHasCheckpoint: boolean
   });
   sim.setCareerMatchFlag(true);
   if (archiveHasCheckpoint) {
-    career().saveActiveLiveMatch(sim.exportResumeState(true)!, slot);
+    career().saveActiveLiveMatch(sim.exportResumeState(true)!, liveMatchScope(career()));
   }
   await career().saveCurrentCareer();
   const archived = (await loadCareerSnapshot(slot))!;
 
   sim.fastForwardRound();
   const latest = sim.exportResumeState(true)!;
+  latest.scope = liveMatchScope(career());
   expect(latest.roundNumber).toBe(2);
   // The unload handler writes this checkpoint synchronously. Emulate closing
   // the tab before its queued full-career autosave reaches durable storage.
@@ -67,5 +68,16 @@ describe('historical live checkpoint after reload', () => {
 
     expect(await career().loadCareerFromSlot(slot)).toBe(true);
     expect(career().hydrateActiveLiveMatch()?.matchId).toBeUndefined();
+  });
+
+  it('recovers a legacy sidecar identified by its historical slot, year and fixture', async () => {
+    const { slot, archived, latest, key, entries } = await interruptionFixture('legacy', false);
+    await saveCareerSnapshot({ ...archived, careerId: undefined });
+    entries.set(key, JSON.stringify({ ...latest, scope: undefined,
+      updatedAt: new Date(Date.parse(archived.updatedAt) + 1000).toISOString() }));
+    career().returnToLobby();
+
+    expect(await career().loadCareerFromSlot(slot)).toBe(true);
+    expect(career().activeLiveMatch).toMatchObject({ matchId: latest.matchId, roundNumber: 2, scope: liveMatchScope(career()) });
   });
 });

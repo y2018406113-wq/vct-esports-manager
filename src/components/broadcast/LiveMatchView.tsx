@@ -1,4 +1,4 @@
-import { findMatchById, matchPoolForCareer } from '../../store/useCareerStore';
+import { checkpointMatchesFixture, findMatchById, liveMatchScope, matchPoolForCareer } from '../../store/useCareerStore';
 import { scopeForHistoricalFixture } from '../../store/historicalMatchPool';
 import { resolveVctMapPool } from '../../data/eras/vctMapPools';
 import type { ReactNode } from 'react';
@@ -138,7 +138,9 @@ export function LiveMatchView(props: LiveMatchViewProps) {
       )}
     </details>
   ) : undefined;
-  return <NativeLiveMatchView {...props} mapPool={pool.kind === 'ready' ? pool.maps : undefined} poolInfo={info} />;
+  const requested = props.scheduleMatch;
+  const matchKey = requested ? `${requested.id}:${requested.teamAId}:${requested.teamBId}:${requested.bestOf}` : 'direct';
+  return <NativeLiveMatchView key={matchKey} {...props} mapPool={pool.kind === 'ready' ? pool.maps : undefined} poolInfo={info} />;
 }
 
 function NativeLiveMatchView({
@@ -157,21 +159,20 @@ function NativeLiveMatchView({
     (s) => s.hydrateStandalonePlaybooks,
   );
   const historicalSlot = useCareerStore((s) => s.historical ? s.activeSlotId ?? undefined : undefined);
+  const scope = useCareerStore(liveMatchScope);
   const persistLive = useCareerStore((s) => s.saveActiveLiveMatch);
   const removeLive = useCareerStore((s) => s.clearActiveLiveMatch);
   const saveActiveLiveMatch = useCallback((live: SerializedLiveMatchState) => {
-    persistLive(live, historicalSlot);
-  }, [historicalSlot, persistLive]);
-  const clearActiveLiveMatch = useCallback((id?: string) => {
-    removeLive(id, historicalSlot);
-  }, [historicalSlot, removeLive]);
-  const hydrateActiveLiveMatch = useCareerStore((s) => s.hydrateActiveLiveMatch);
+    persistLive(live, scope);
+  }, [scope, persistLive]);
+  const clearActiveLiveMatch = useCallback((id: string) => {
+    removeLive(id, scope);
+  }, [scope, removeLive]);
   const allTeams = Object.keys(careerTeams).length > 0 ? careerTeams : TEAMS_BY_ID;
 
   useEffect(() => {
     hydrateStandalonePlaybooks();
-    hydrateActiveLiveMatch();
-  }, [hydrateStandalonePlaybooks, hydrateActiveLiveMatch]);
+  }, [hydrateStandalonePlaybooks]);
 
   const initMatchSession = useMatchStore((s) => s.initMatchSession);
   const applyTickSnapshot = useMatchStore((s) => s.applyTickSnapshot);
@@ -194,47 +195,10 @@ function NativeLiveMatchView({
 
   const [activeMatchConfig, setActiveMatchConfig] =
     useState<ActiveMatchConfig | null>(() => {
-      const savedLive =
-        useCareerStore.getState().activeLiveMatch ??
-        useCareerStore.getState().hydrateActiveLiveMatch();
-      if (scheduleMatch && scheduleMatch.teamAId && scheduleMatch.teamBId) {
-        if (savedLive && savedLive.matchId === scheduleMatch.id) {
-          return {
-            matchId: savedLive.matchId,
-            teamA: savedLive.teamA,
-            teamB: savedLive.teamB,
-            bestOf: savedLive.bestOf,
-            isCareerMatch: true,
-            userSide: savedLive.controlledSide,
-            upperBracketAdvantageTeamA: Boolean(
-              scheduleMatch.upperBracketAdvantage,
-            ),
-            bpCompleted: true,
-            mapOrder: savedLive.bo3.mapOrder,
-            mapDrafts: savedLive.mapDrafts,
-            restoreState: savedLive,
-          };
-        }
-        const tA = allTeams[scheduleMatch.teamAId];
-        const tB = allTeams[scheduleMatch.teamBId];
-        if (tA && tB) {
-          const userSide: TeamSide =
-            userTeamId && scheduleMatch.teamBId === userTeamId ? 'B' : 'A';
-          return {
-            matchId: scheduleMatch.id,
-            teamA: tA,
-            teamB: tB,
-            bestOf: scheduleMatch.bestOf,
-            isCareerMatch: true,
-            userSide,
-            upperBracketAdvantageTeamA: Boolean(
-              scheduleMatch.upperBracketAdvantage,
-            ),
-            bpCompleted: false,
-          };
-        }
-      }
-      if (!scheduleMatch && savedLive) {
+      const state = useCareerStore.getState();
+      const savedLive = state.activeLiveMatch;
+      if (savedLive?.scope === scope && (!scheduleMatch || checkpointMatchesFixture(savedLive, scheduleMatch))) {
+        const fixture = scheduleMatch ?? (savedLive.isCareerMatch ? findMatchById(state, savedLive.matchId) : null);
         return {
           matchId: savedLive.matchId,
           teamA: savedLive.teamA,
@@ -242,86 +206,28 @@ function NativeLiveMatchView({
           bestOf: savedLive.bestOf,
           isCareerMatch: savedLive.isCareerMatch,
           userSide: savedLive.controlledSide,
-          upperBracketAdvantageTeamA: Boolean(findMatchById(useCareerStore.getState(), savedLive.matchId)?.upperBracketAdvantage),
+          upperBracketAdvantageTeamA: Boolean(fixture?.upperBracketAdvantage),
           bpCompleted: true,
           mapOrder: savedLive.bo3.mapOrder,
           mapDrafts: savedLive.mapDrafts,
           restoreState: savedLive,
         };
       }
-      return null;
+      if (!scheduleMatch?.teamAId || !scheduleMatch.teamBId) return null;
+      const teamA = allTeams[scheduleMatch.teamAId];
+      const teamB = allTeams[scheduleMatch.teamBId];
+      if (!teamA || !teamB) return null;
+      return {
+        matchId: scheduleMatch.id,
+        teamA,
+        teamB,
+        bestOf: scheduleMatch.bestOf,
+        isCareerMatch: true,
+        userSide: scheduleMatch.teamBId === userTeamId ? 'B' : 'A',
+        upperBracketAdvantageTeamA: Boolean(scheduleMatch.upperBracketAdvantage),
+        bpCompleted: false,
+      };
     });
-
-  // Sync if user selects a different scheduleMatch from SeasonHub or returns to active match
-  useEffect(() => {
-    const savedLive =
-      useCareerStore.getState().activeLiveMatch ??
-      useCareerStore.getState().hydrateActiveLiveMatch();
-    if (scheduleMatch && scheduleMatch.teamAId && scheduleMatch.teamBId) {
-      if (savedLive && savedLive.matchId === scheduleMatch.id) {
-        setActiveMatchConfig((prev) => {
-          if (
-            prev?.matchId === scheduleMatch.id &&
-            prev.bpCompleted &&
-            simRef.current
-          ) {
-            return prev;
-          }
-          return {
-            matchId: savedLive.matchId,
-            teamA: savedLive.teamA,
-            teamB: savedLive.teamB,
-            bestOf: savedLive.bestOf,
-            isCareerMatch: true,
-            userSide: savedLive.controlledSide,
-            upperBracketAdvantageTeamA: Boolean(
-              scheduleMatch.upperBracketAdvantage,
-            ),
-            bpCompleted: true,
-            mapOrder: savedLive.bo3.mapOrder,
-            mapDrafts: savedLive.mapDrafts,
-            restoreState: savedLive,
-          };
-        });
-        return;
-      }
-      const tA = allTeams[scheduleMatch.teamAId];
-      const tB = allTeams[scheduleMatch.teamBId];
-      if (tA && tB) {
-        const userSide: TeamSide =
-          userTeamId && scheduleMatch.teamBId === userTeamId ? 'B' : 'A';
-        setActiveMatchConfig({
-          matchId: scheduleMatch.id,
-          teamA: tA,
-          teamB: tB,
-          bestOf: scheduleMatch.bestOf,
-          isCareerMatch: true,
-          userSide,
-          upperBracketAdvantageTeamA: Boolean(
-            scheduleMatch.upperBracketAdvantage,
-          ),
-          bpCompleted: false,
-        });
-      }
-    } else if (!scheduleMatch && savedLive) {
-      setActiveMatchConfig((prev) => {
-        if (prev?.matchId === savedLive.matchId && simRef.current) return prev;
-        return {
-          matchId: savedLive.matchId,
-          teamA: savedLive.teamA,
-          teamB: savedLive.teamB,
-          bestOf: savedLive.bestOf,
-          isCareerMatch: savedLive.isCareerMatch,
-          userSide: savedLive.controlledSide,
-          upperBracketAdvantageTeamA: Boolean(findMatchById(useCareerStore.getState(), savedLive.matchId)?.upperBracketAdvantage),
-          bpCompleted: true,
-          mapOrder: savedLive.bo3.mapOrder,
-          mapDrafts: savedLive.mapDrafts,
-          restoreState: savedLive,
-        };
-      });
-    }
-  }, [scheduleMatch, allTeams, userTeamId]);
 
   const simRef = useRef<MatchSimulator | null>(null);
   const highlightRecorderRef = useRef<HighlightRecorder>(new HighlightRecorder());
@@ -545,7 +451,7 @@ function NativeLiveMatchView({
             flushCheckpoint();
           }
           if (snap.phase === 'MATCH_END' && !historicalSlot) {
-            clearActiveLiveMatch(snap.bo3.seriesId ?? undefined);
+            clearActiveLiveMatch(activeMatchConfig.matchId);
           }
         }
       }
@@ -625,7 +531,7 @@ function NativeLiveMatchView({
 
   const syncImmediate = useCallback(() => {
     const sim = simRef.current;
-    if (!sim) return;
+    if (!sim || !activeMatchConfig) return;
     const snap = sim.getSnapshot();
     setSnapshot(snap);
     setPaused(snap.paused);
@@ -644,13 +550,11 @@ function NativeLiveMatchView({
       povPlayerId: snap.povPlayerId,
       timeout: snap.timeout,
     });
-    const exported = sim.exportResumeState(
-      activeMatchConfig?.isCareerMatch ?? false,
-    );
+    const exported = sim.exportResumeState(activeMatchConfig.isCareerMatch);
     if (exported) {
       saveActiveLiveMatch(exported);
     } else if (snap.phase === 'MATCH_END' && !historicalSlot) {
-      clearActiveLiveMatch(snap.bo3.seriesId ?? undefined);
+      clearActiveLiveMatch(activeMatchConfig.matchId);
     }
   }, [
     applyTickSnapshot,
@@ -777,7 +681,6 @@ function NativeLiveMatchView({
 
   const handleLaunchExhibition = () => {
     handleUnlockAudio();
-    clearActiveLiveMatch();
     const tA = allTeams[exhibitionTeamAId] ?? TEAMS_2026[0]!;
     const tB =
       allTeams[exhibitionTeamBId] ??
@@ -1182,6 +1085,16 @@ function NativeLiveMatchView({
             <SkipForward className="h-3.5 w-3.5" />
             <span>跳完本回合</span>
           </button>
+
+          <button
+            type="button"
+            onClick={handleFastForwardMap}
+            data-testid="skip-map-btn"
+            className="circuit-cta flex min-h-11 items-center gap-1.5 px-3.5 py-1.5 text-xs"
+          >
+            <FastForward className="h-3.5 w-3.5" />
+            <span>跳完本图</span>
+          </button>
         </div>
 
         {/* Buy Phase Detailed Purchase Manifest Panel */}
@@ -1502,15 +1415,6 @@ function NativeLiveMatchView({
                 />
               </div>
 
-              <button
-                type="button"
-                onClick={handleFastForwardMap}
-                data-testid="skip-map-btn"
-                className="circuit-cta flex items-center gap-1.5 px-3.5 py-1.5 text-xs"
-              >
-                <FastForward className="h-3.5 w-3.5" />
-                <span>跳完本图</span>
-              </button>
             </div>
           </div>
         </div>

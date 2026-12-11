@@ -330,6 +330,8 @@ export interface MatchHeatmapRecord {
 
 export interface SerializedLiveMatchState {
   version: 1;
+  /** Persistence scope for the career and season, or for a standalone preview. */
+  scope?: string;
   matchId: string;
   historicalMapPool?: HistoricalMatchPoolSnapshot;
   isCareerMatch: boolean;
@@ -420,6 +422,8 @@ export interface CareerSaveSnapshot {
   version: 1 | 2 | 3 | 4;
   historical?: HistoricalCareerMeta;
   slotId: string;
+  /** Changes when a new career replaces the contents of the same slot. */
+  careerId?: string;
   seasonYear: number;
   phase: CareerPhase;
   userTeamId: string | null;

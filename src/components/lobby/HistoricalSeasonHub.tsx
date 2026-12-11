@@ -1,5 +1,5 @@
-import { useLayoutEffect, useState } from 'react';
-import { ArrowLeft, Eye, Save } from 'lucide-react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { ArrowLeft, CalendarDays, Eye, Save } from 'lucide-react';
 import { getTeamAverageRating, REGIONS_BY_ID } from '../../data';
 import { historicalChampionsRule, historicalMastersRule } from '../../data/eras/historicalTournamentRules';
 import { regionalPlayoffsComplete, useCareerStore } from '../../store';
@@ -13,6 +13,7 @@ import { RegularSeasonPanel } from './RegularSeasonPanel';
 import { ChampionsTournamentPanel } from './ChampionsTournamentPanel';
 import { SeasonStageUnavailable, SeasonTimelineStepper, phaseToTimelineStage, type TimelineNodeId } from './SeasonTimelineStepper';
 import { TeamBadge } from './TeamBadge';
+import { useScrollToTopOnStageChange } from './TournamentStagePresentation';
 import { TransferMarketPanel } from './TransferMarket';
 
 function SeasonHonors({ record, onInspectTeam }: {record: ChampionshipRecord; onInspectTeam: (team: Team) => void}) {
@@ -68,6 +69,9 @@ export function HistoricalSeasonHub({onInspectTeam,onWatchMatch,activeMatchId}:{
   const [regularReview, setRegularReview] = useState(false);
   const [showPoints, setShowPoints] = useState(false);
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
+  const scheduleNav = useRef<HTMLElement>(null);
+
+  useScrollToTopOnStageChange('historical-season-hub', phase, true);
 
   useLayoutEffect(() => {
     setViewedStage(activeStage);
@@ -78,6 +82,12 @@ export function HistoricalSeasonHub({onInspectTeam,onWatchMatch,activeMatchId}:{
     setViewedStage(stage);
     setRegularReview(false);
     setShowPoints(false);
+  }
+
+  function openCurrentSchedule() {
+    setShowPoints(false);
+    scheduleNav.current?.focus({ preventScroll: true });
+    scheduleNav.current?.scrollIntoView({ block: 'start' });
   }
 
   async function handleSave() {
@@ -129,6 +139,11 @@ export function HistoricalSeasonHub({onInspectTeam,onWatchMatch,activeMatchId}:{
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
+            {!isReviewing && !regularReview && Boolean(viewData) && (
+              <button type="button" className="circuit-cta inline-flex min-h-11 items-center gap-2 px-3 text-sm" onClick={openCurrentSchedule}>
+                <CalendarDays className="h-4 w-4" aria-hidden="true" />查看当前赛程
+              </button>
+            )}
             <button type="button" className="circuit-link min-h-11" onClick={()=>onInspectTeam(team)}><Eye className="h-4 w-4"/>我队阵容</button>
             <button type="button" className="circuit-link min-h-11" onClick={handleSave}><Save className="h-4 w-4"/>保存存档</button>
             <button type="button" className="circuit-link min-h-11" onClick={back}><ArrowLeft className="h-4 w-4"/>选队大厅</button>
@@ -136,7 +151,7 @@ export function HistoricalSeasonHub({onInspectTeam,onWatchMatch,activeMatchId}:{
           </div>
         </header>
         <SeasonTimelineStepper viewedStage={viewedStage} onSelectStage={selectStage} />
-        <TransferMarketPanel />
+        {!isReviewing && !regularReview && <TransferMarketPanel />}
         {(honors.length > 0 || playoffHonors.length > 0 || mastersHonors.length > 0) && <section className="circuit-panel p-4 text-sm text-slate-300" aria-label="生涯荣誉">
           <h2 className="mb-2 font-semibold text-white">生涯荣誉</h2>
           {honors.map(record=><SeasonHonors key={record.seasonYear} record={record} onInspectTeam={onInspectTeam}/>)}
@@ -147,7 +162,7 @@ export function HistoricalSeasonHub({onInspectTeam,onWatchMatch,activeMatchId}:{
             {history.year} · {event.nameZh} 冠军 {teams[event.championTeamId]?.shortName}
           </p>)}
         </section>}
-        <nav className="flex flex-wrap gap-2" aria-label="历史赛季页面">
+        <nav ref={scheduleNav} tabIndex={-1} className="flex scroll-mt-36 flex-wrap gap-2 sm:scroll-mt-24" aria-label="历史赛季页面">
           <button type="button" className="circuit-link" aria-pressed={!showPoints} onClick={()=>setShowPoints(false)}>赛事赛程</button>
           <button type="button" className="circuit-link" aria-pressed={showPoints} onClick={()=>setShowPoints(true)}>全年积分</button>
           {isReviewing && !showPoints && <button type="button" className="circuit-link" onClick={()=>selectStage(activeStage)}>

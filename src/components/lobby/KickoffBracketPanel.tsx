@@ -9,6 +9,7 @@ import {
   CompletedStage,
   getKickoffRoundSections,
   getTeamStageRecord,
+  isWaitingForKickoffByeOpponent,
   useScrollToTopOnStageChange,
 } from './TournamentStagePresentation';
 
@@ -61,6 +62,10 @@ export function KickoffBracketPanel({
     0,
   );
   const nextUserMatch = !readOnly ? getNextUserMatch() : null;
+  const waitingForByeOpponent = historical && !readOnly && !nextUserMatch &&
+    isWaitingForKickoffByeOpponent(kickoffBrackets[userRegion], userTeamId);
+  const opponentId = nextUserMatch && (nextUserMatch.teamAId === userTeamId ? nextUserMatch.teamBId : nextUserMatch.teamAId);
+  const opponent = opponentId ? teams[opponentId] : undefined;
   const hasOtherRegionsPending = REGION_IDS.some(
     (r) =>
       r !== userRegion &&
@@ -111,6 +116,12 @@ export function KickoffBracketPanel({
           {historical && <p className="mt-1 text-xs text-slate-400">
             本档生成签表及赛果。首轮轮空按上季冠军赛席位安排，签位顺序简化。
             {triple && selectedRegion === 'EMEA' ? 'ULF 缺可用阵容，按 11 队实装。Eternal Fire 自常规赛起参加。' : ''}
+          </p>}
+          {waitingForByeOpponent && <p className="mt-2 text-sm text-slate-200">
+            我队首轮轮空，对手待定。点击「推进当前轮次」推进。
+          </p>}
+          {historical && nextUserMatch && opponent && <p className="mt-2 text-sm font-semibold text-slate-200">
+            我队下一场对阵 {opponent.shortName} · BO{nextUserMatch.bestOf}
           </p>}
         </div>
 

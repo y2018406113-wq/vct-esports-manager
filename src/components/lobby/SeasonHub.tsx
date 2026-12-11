@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { AGENTS_BY_ID, REGIONS_BY_ID, TRAIT_DEFINITIONS, getTeamAverageRating } from '../../data';
 import { getPlayerTraits } from '../../engine/TraitModifiers';
-import { useCareerStore, useMatchStore } from '../../store';
+import { useCareerStore } from '../../store';
 import type { CareerPhase, ScheduleMatch, Team } from '../../types';
 import { ChampionshipPointsPanel } from './ChampionshipPointsPanel';
 import { ChampionsTournamentPanel } from './ChampionsTournamentPanel';
@@ -100,7 +100,6 @@ export function SeasonHub({
   const getChampionshipPointsBoard = useCareerStore(
     (s) => s.getChampionshipPointsBoard,
   );
-  const liveMatchId = useMatchStore((s) => s.matchId);
 
   const [activeTab, setActiveTab] = useState<HubTab>('STAGE');
   const [viewedStage, setViewedStage] = useState<TimelineNodeId>(() =>
@@ -126,7 +125,6 @@ export function SeasonHub({
   }, [phase]);
 
   const userTeam = userTeamId ? teams[userTeamId] : undefined;
-  const resolvedActiveMatchId = activeMatchId ?? liveMatchId;
 
   const userPointsRow = useMemo(() => {
     if (!userTeam) return null;
@@ -351,12 +349,12 @@ export function SeasonHub({
           <>
             {viewedStage === 'KICKOFF' && (circuit2024 ?
               <Circuit2024Regional brackets={kickoffBrackets} kind="KICKOFF" onInspectTeam={onInspectTeam}
-                onWatchMatch={onWatchMatch} activeMatchId={resolvedActiveMatchId} readOnly={phase!=='KICKOFF'}/> :
+                onWatchMatch={onWatchMatch} activeMatchId={activeMatchId} readOnly={phase!=='KICKOFF'}/> :
               (
               <KickoffBracketPanel
                 onInspectTeam={onInspectTeam}
                 onWatchMatch={onWatchMatch}
-                activeMatchId={resolvedActiveMatchId}
+                activeMatchId={activeMatchId}
                 readOnly={phase !== 'KICKOFF'}
               />
             ))}
@@ -366,7 +364,7 @@ export function SeasonHub({
                 masters={mastersSantiago}
                 onInspectTeam={onInspectTeam}
                 onWatchMatch={onWatchMatch}
-                activeMatchId={resolvedActiveMatchId}
+                activeMatchId={activeMatchId}
                 readOnly={phase !== 'MASTERS_SANTIAGO'}
               />
             )}
@@ -407,11 +405,11 @@ export function SeasonHub({
                     onInspectTeam={onInspectTeam}
                     onGoToPlayoffs={() => setStageSubView('PLAYOFFS')}
                     onWatchMatch={onWatchMatch}
-                    activeMatchId={resolvedActiveMatchId}
+                    activeMatchId={activeMatchId}
                   />
                 ) : circuit2024 ? (
                   <Circuit2024Regional brackets={stage1Playoffs} kind="S1" onInspectTeam={onInspectTeam}
-                    onWatchMatch={onWatchMatch} activeMatchId={resolvedActiveMatchId} readOnly={phase!=='STAGE_1_PLAYOFFS'}/>
+                    onWatchMatch={onWatchMatch} activeMatchId={activeMatchId} readOnly={phase!=='STAGE_1_PLAYOFFS'}/>
                 ) : (
                   <PlayoffsBracketPanel
                     stageType="STAGE_1_PLAYOFFS"
@@ -420,7 +418,7 @@ export function SeasonHub({
                     onInspectTeam={onInspectTeam}
                     onGoToRegular={() => setStageSubView('REGULAR')}
                     onWatchMatch={onWatchMatch}
-                    activeMatchId={resolvedActiveMatchId}
+                    activeMatchId={activeMatchId}
                   />
                 )}
               </div>
@@ -431,7 +429,7 @@ export function SeasonHub({
                 masters={mastersLondon}
                 onInspectTeam={onInspectTeam}
                 onWatchMatch={onWatchMatch}
-                activeMatchId={resolvedActiveMatchId}
+                activeMatchId={activeMatchId}
                 readOnly={phase !== 'MASTERS_LONDON'}
               />
             )}
@@ -472,11 +470,11 @@ export function SeasonHub({
                     onInspectTeam={onInspectTeam}
                     onGoToPlayoffs={() => setStageSubView('PLAYOFFS')}
                     onWatchMatch={onWatchMatch}
-                    activeMatchId={resolvedActiveMatchId}
+                    activeMatchId={activeMatchId}
                   />
                 ) : circuit2024 ? (
                   <Circuit2024Regional brackets={stage2Playoffs} kind="S2" onInspectTeam={onInspectTeam}
-                    onWatchMatch={onWatchMatch} activeMatchId={resolvedActiveMatchId} readOnly={phase!=='STAGE_2_PLAYOFFS'}/>
+                    onWatchMatch={onWatchMatch} activeMatchId={activeMatchId} readOnly={phase!=='STAGE_2_PLAYOFFS'}/>
                 ) : (
                   <PlayoffsBracketPanel
                     stageType="STAGE_2_PLAYOFFS"
@@ -485,7 +483,7 @@ export function SeasonHub({
                     onInspectTeam={onInspectTeam}
                     onGoToRegular={() => setStageSubView('REGULAR')}
                     onWatchMatch={onWatchMatch}
-                    activeMatchId={resolvedActiveMatchId}
+                    activeMatchId={activeMatchId}
                   />
                 )}
               </div>
@@ -497,7 +495,7 @@ export function SeasonHub({
                 onInspectTeam={onInspectTeam}
                 onWatchMatch={onWatchMatch}
                 onStartNextSeason={() => setViewedStage('KICKOFF')}
-                activeMatchId={resolvedActiveMatchId}
+                activeMatchId={activeMatchId}
                 readOnly={
                   phase !== 'CHAMPIONS_SHANGHAI' && phase !== 'COMPLETED'
                 }

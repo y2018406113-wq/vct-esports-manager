@@ -26,6 +26,35 @@ describe('useCareerStore Full 6-Stage VCT 2026 Circuit', () => {
     useMatchStore.getState().resetMatchSession();
   });
 
+  it('preserves completed Kickoff matches and the next opponent on repeated classic v3 loads', async () => {
+    const slotId = 'test-slot-classic-kickoff-resume';
+    const store = useCareerStore.getState();
+    try {
+      store.startNewCareer('xlg', slotId);
+      store.simulateCurrentRound(() => 0.5);
+      const played = useCareerStore.getState();
+      expect(played.kickoffBrackets?.CN.filter((match) => match.status === 'COMPLETED')).toHaveLength(4);
+      expect(played.playoffsBracket).toEqual(played.kickoffBrackets?.CN);
+      const nextMatch = played.getNextUserMatch();
+      expect(nextMatch?.teamAId).toBe('xlg');
+      await store.saveCurrentCareer();
+
+      for (const leaveCareer of [store.returnToLobby, store.resetStore]) {
+        leaveCareer();
+        expect(await store.loadCareerFromSlot(slotId)).toBe(true);
+        const loaded = useCareerStore.getState();
+        expect(loaded.phase).toBe('KICKOFF');
+        expect(loaded.kickoffBrackets?.CN.filter((match) => match.status === 'COMPLETED')).toHaveLength(4);
+        expect(loaded.kickoffBrackets).toEqual(played.kickoffBrackets);
+        expect(loaded.playoffsBracket).toEqual(played.playoffsBracket);
+        expect(loaded.getNextUserMatch()).toEqual(nextMatch);
+        expect(loaded.migrationNotice).toBeNull();
+      }
+    } finally {
+      await store.deleteSaveSlot(slotId);
+    }
+  });
+
   it('completes full 6-stage VCT 2026 circuit: Kickoff -> Masters Santiago -> Stage 1 -> Masters London -> Stage 2 -> Champions Shanghai -> Season + 1', async () => {
     const rng = createSeededRng(20260405);
     const store = useCareerStore.getState();

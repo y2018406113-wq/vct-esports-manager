@@ -65,7 +65,7 @@ export function PostMatchSummaryModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#06090E]/84 p-4 backdrop-blur-md">
-      <div ref={scrollRef} className="circuit-panel max-h-[90vh] w-full max-w-4xl overflow-y-auto border-t-2 border-t-[#FF4655] p-5 sm:p-6">
+      <div ref={scrollRef} className="circuit-panel max-h-[90vh] w-full max-w-4xl overflow-y-auto border-t-2 border-t-[#FF4655] px-5 pt-5 sm:px-6 sm:pt-6">
         {/* Series Winner Banner */}
         <div className="vct-inset flex flex-wrap items-center justify-between gap-4 rounded-xl p-4 sm:p-5">
           <div className="flex items-center gap-4">
@@ -346,7 +346,7 @@ export function PostMatchSummaryModal({
         )}
 
         {/* Footer Actions */}
-        <div className="mt-5 flex flex-wrap items-center justify-end gap-3 border-t border-white/[0.08] pt-4">
+        <div className="sticky bottom-0 z-10 mt-5 flex flex-wrap items-center justify-end gap-3 border-t border-white/[0.08] bg-[var(--circuit-surface-1)] py-2">
           {onRematch && (
             <button
               type="button"
@@ -360,7 +360,7 @@ export function PostMatchSummaryModal({
           <button
             type="button"
             onClick={onConfirmAndReturn}
-            className="flex items-center gap-2 rounded-lg bg-[#00E5CC] px-5 py-2.5 text-xs font-black text-[#080C12] transition hover:bg-[#2CF0DA] active:translate-y-px"
+            className="flex min-h-11 items-center gap-2 rounded-lg bg-[#00E5CC] px-5 py-2.5 text-xs font-black text-[#080C12] transition hover:bg-[#2CF0DA] active:translate-y-px"
           >
             <CheckCircle2 className="h-4 w-4" />
             <span>
