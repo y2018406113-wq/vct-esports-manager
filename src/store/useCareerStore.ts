@@ -1252,16 +1252,17 @@ function migrateLoadedSnapshot(snapshot: CareerSaveSnapshot): Partial<CareerStat
   }
 
   const savedTeamCount = Object.keys(snapshot.teams ?? {}).length;
-  const legacyDoubleElimValid =
+  const activeBracketValid =
     snapshot.playoffsBracket.length === 0 ||
-    isDoubleEliminationBracket(snapshot.playoffsBracket);
+    isDoubleEliminationBracket(snapshot.playoffsBracket) ||
+    (snapshot.phase === 'KICKOFF' && isKickoff12Bracket(snapshot.playoffsBracket));
 
   const needsMigration =
     snapshot.version === 1 ||
     snapshot.version === 2 ||
     !isValidV3Snapshot(snapshot) ||
     savedTeamCount < 48 ||
-    !legacyDoubleElimValid;
+    !activeBracketValid;
 
   if (needsMigration) {
     const nextYear =
