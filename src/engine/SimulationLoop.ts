@@ -76,6 +76,8 @@ export const ROUND_TIME_SEC = 100;
 export const SPIKE_DURATION_SEC = 45;
 export const BUY_PHASE_DURATION_SEC = 10.0;
 
+type ScoreOnlyMap = (mapId: MapId, side: TeamSide, rng: () => number) => MapScoreRecord;
+
 export interface MatchSimulatorOptions {
   matchId: string;
   teamA: Team;
@@ -90,6 +92,7 @@ export interface MatchSimulatorOptions {
   initialScore?: { teamARounds: number; teamBRounds: number; roundNumber: number };
   rng?: () => number;
   restoreState?: SerializedLiveMatchState;
+  scoreOnlyMap?: ScoreOnlyMap;
 }
 
 export type SimAudioCue =
@@ -289,6 +292,7 @@ export class MatchSimulator {
   private readonly roundEndDurationSec: number;
   private readonly rosterById: Record<string, Player> = {};
   private readonly mapDrafts?: MatchMapDraftConfig[];
+  private readonly scoreOnlyMap?: ScoreOnlyMap;
   private readonly controlledSide: TeamSide;
 
   private readonly utilitySystem = new UtilitySystem();
@@ -406,6 +410,7 @@ export class MatchSimulator {
     this.buyPhaseDurationSec = options.buyPhaseDurationSec ?? BUY_PHASE_DURATION_SEC;
     this.roundEndDurationSec = options.roundEndDurationSec ?? 3.0;
     this.mapDrafts = options.mapDrafts;
+    this.scoreOnlyMap = options.scoreOnlyMap;
     this.controlledSide = options.controlledSide ?? 'A';
     this.isHighStakesMatch = Boolean(options.isHighStakesMatch);
     this.teamAIglStats = getTeamIglStats(options.teamA);
@@ -431,6 +436,7 @@ export class MatchSimulator {
       };
       const curMapId =
         this.bo3.mapOrder[this.bo3.currentMapIndex] ?? 'abyss';
+      this.validateMapOrder(this.bo3.mapOrder);
       this.currentMap = MAPS_BY_ID[curMapId] ?? MAPS_BY_ID.abyss;
       this.applyRestoredState(options.restoreState);
       return;
@@ -446,6 +452,7 @@ export class MatchSimulator {
         ? options.mapOrder
         : pickSeriesMaps(options.teamA, options.teamB, options.bestOf));
 
+    this.validateMapOrder(mapOrder);
     this.bo3 = {
       seriesId: options.matchId,
       bestOf: options.bestOf,
@@ -464,11 +471,10 @@ export class MatchSimulator {
     this.currentMap = MAPS_BY_ID[mapOrder[0]!] ?? MAPS_BY_ID.abyss;
     this.teamARounds = options.initialScore?.teamARounds ?? 0;
     this.teamBRounds = options.initialScore?.teamBRounds ?? 0;
-    this.initMapPlayers();
-    this.setupRound(options.initialScore?.roundNumber ?? 1);
+    this.startMap(options.initialScore?.roundNumber ?? 1);
   }
 
-  public static restore(saved: SerializedLiveMatchState): MatchSimulator {
+  public static restore(saved: SerializedLiveMatchState, scoreOnlyMap?: ScoreOnlyMap): MatchSimulator {
     return new MatchSimulator({
       matchId: saved.matchId,
       teamA: saved.teamA,
@@ -481,7 +487,29 @@ export class MatchSimulator {
       roundEndDurationSec: saved.roundEndDurationSec,
       isHighStakesMatch: saved.isHighStakesMatch,
       restoreState: saved,
+      scoreOnlyMap,
     });
+  }
+
+  private validateMapOrder(maps: MapId[]): void {
+    if (maps.some((id) => !MAPS_BY_ID[id] || (MAPS_BY_ID[id].scoreOnly && !this.scoreOnlyMap))) {
+      throw new Error('Cannot render a series with a score-only map');
+    }
+  }
+
+  private startMap(roundNumber: number): void {
+    if (this.currentMap.scoreOnly && this.scoreOnlyMap) {
+      const side = this.mapDrafts?.[this.bo3.currentMapIndex]?.startingAttackSide ?? 'A';
+      const score = this.scoreOnlyMap(this.currentMap.id, side, this.rng);
+      this.teamARounds = score.teamAScore;
+      this.teamBRounds = score.teamBScore;
+      this.addCommentary(`${this.currentMap.nameZh}比分模拟 ${score.teamAScore} : ${score.teamBScore}`, 'ROUND');
+      this.recordMapScore(score);
+      this.advanceSeries();
+      return;
+    }
+    this.initMapPlayers();
+    this.setupRound(roundNumber);
   }
 
   private nextId(prefix: string): string {
@@ -2163,19 +2191,6 @@ export class MatchSimulator {
       return;
     }
 
-    // Current map finished!
-    const currentSlot = this.bo3.mapScores[this.bo3.currentMapIndex];
-    if (currentSlot) {
-      currentSlot.teamARounds = this.teamARounds;
-      currentSlot.teamBRounds = this.teamBRounds;
-      currentSlot.winnerSide = mapWinner;
-    }
-    if (mapWinner === 'A') {
-      this.bo3.teamAMapsWon += 1;
-    } else {
-      this.bo3.teamBMapsWon += 1;
-    }
-
     // Compute map MVP
     const winnerPlayers = [...this.players]
       .filter((p) => p.teamSide === mapWinner)
@@ -2197,7 +2212,7 @@ export class MatchSimulator {
     ).length;
     const defenderRoundsWon = this.roundHistory.length - attackerRoundsWon;
 
-    this.mapScoreRecords.push({
+    this.recordMapScore({
       mapId: this.currentMap.id,
       teamAScore: this.teamARounds,
       teamBScore: this.teamBRounds,
@@ -2225,6 +2240,23 @@ export class MatchSimulator {
       }
     }
 
+    this.advanceSeries();
+  }
+
+  private recordMapScore(score: MapScoreRecord): void {
+    const winner = score.winnerId === this.teamA.id ? 'A' : 'B';
+    const slot = this.bo3.mapScores[this.bo3.currentMapIndex];
+    if (slot) {
+      slot.teamARounds = score.teamAScore;
+      slot.teamBRounds = score.teamBScore;
+      slot.winnerSide = winner;
+    }
+    this.bo3.teamAMapsWon += Number(winner === 'A');
+    this.bo3.teamBMapsWon += Number(winner === 'B');
+    this.mapScoreRecords.push(score);
+  }
+
+  private advanceSeries(): void {
     const mapsNeeded = Math.ceil(this.bo3.bestOf / 2);
     if (
       this.bo3.teamAMapsWon >= mapsNeeded ||
@@ -2253,8 +2285,7 @@ export class MatchSimulator {
     this.lossStreakA = 0;
     this.lossStreakB = 0;
     this.lastRoundWinner = null;
-    this.initMapPlayers();
-    this.setupRound(1);
+    this.startMap(1);
   }
 
   public getSeriesMapResults(): MapScoreRecord[] {
@@ -2576,7 +2607,7 @@ export class MatchSimulator {
     const telKey = `${this.currentMap.id}:${this.roundNumber}:${this.attackingSide}:${this.spikePlanted}:${aiSnap.targetSite}:${this.spikeSite ?? ''}:${this.teamTacticA}:${this.teamTacticB}:${this.tacticalMarkers.map((m) => m.id).join(',')}`;
     if (telKey !== this.cachedTelestratorKey) {
       this.cachedTelestratorKey = telKey;
-      this.cachedTelestratorRoutes = this.tacticalAI.buildTelestratorRoutes(
+      this.cachedTelestratorRoutes = this.currentMap.scoreOnly ? [] : this.tacticalAI.buildTelestratorRoutes(
         this.currentMap,
         this.attackingSide,
         this.spikePlanted,

@@ -22,7 +22,7 @@ import {
   MAPS_BY_ID,
   MAP_SIDE_BIAS,
   getMapMasteryTier,
-  isMapActiveInPool,
+  MAP_IDS,
 } from '../../data';
 import {
   MAP_META_AGENTS,
@@ -58,6 +58,7 @@ export interface PreMatchBPStageProps {
   teamB: Team;
   bestOf: 3 | 5;
   userSide?: TeamSide;
+  mapPool?: readonly MapId[];
   upperBracketAdvantageTeamA?: boolean;
   onComplete: (result: PreMatchBPResult) => void;
   onCancel?: () => void;
@@ -82,6 +83,7 @@ export function PreMatchBPStage({
   teamB,
   bestOf,
   userSide = 'A',
+  mapPool,
   upperBracketAdvantageTeamA = false,
   onComplete,
   onCancel,
@@ -92,6 +94,7 @@ export function PreMatchBPStage({
       teamA,
       teamB,
       userSide,
+      mapPool,
       upperBracketAdvantageTeamA,
     }),
   );
@@ -548,11 +551,11 @@ export function PreMatchBPStage({
               </div>
             )}
 
-            {/* V26 7-Map Active Pool + Retired Map Grid */}
+            {/* Historical events show only their seven eligible maps. */}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {ALL_MAP_IDS.map((mapId) => {
+              {(mapPool ?? ALL_MAP_IDS).map((mapId) => {
                 const map = MAPS_BY_ID[mapId];
-                const isRetired = !isMapActiveInPool(mapId);
+                const isRetired = !(mapPool ?? (MAP_IDS as readonly MapId[])).includes(mapId);
                 const masteryA = teamA.mapMastery[mapId] ?? 75;
                 const masteryB = teamB.mapMastery[mapId] ?? 75;
                 const tierA = getMapMasteryTier(masteryA);
@@ -600,7 +603,14 @@ export function PreMatchBPStage({
                   >
                     {/* Minimap Thumbnail (Official PNG or Offline SVG Blueprint) */}
                     <div className="map-preview relative h-44 w-full overflow-hidden">
-                      {map.assetPath ? (
+                      {map.scoreOnly ? (
+                        <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-[#0B131F] px-3 text-center">
+                          <span className="rounded border border-amber-400/45 bg-amber-500/15 px-2 py-0.5 font-mono text-[11px] font-bold text-amber-300">
+                            仅比分模拟
+                          </span>
+                          <span className="text-[11px] text-slate-400">无 2D 战术画面 · 不换图</span>
+                        </div>
+                      ) : map.assetPath ? (
                         <img
                           src={map.assetPath.startsWith('/') ? `${import.meta.env.BASE_URL}${map.assetPath.slice(1)}` : map.assetPath}
                           alt={map.nameZh}

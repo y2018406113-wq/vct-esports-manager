@@ -122,7 +122,8 @@ export type ActiveMapId =
   | 'summit'
   | 'sunset';
 
-export type MapId = ActiveMapId | 'ascent';
+export type LayoutMapId = ActiveMapId | 'ascent';
+export type MapId = LayoutMapId | 'icebox' | 'breeze' | 'split' | 'fracture' | 'pearl';
 export type SiteId = 'A' | 'B' | 'C';
 
 export interface Point2D {
@@ -268,6 +269,8 @@ export interface TacticalMapData {
   name: string;
   nameZh: string;
   activeInPool: boolean;
+  /** Score simulation may use this named map without a tactical layout. */
+  scoreOnly?: true;
   coordinateSpace: 1000;
   sites: SiteId[];
   attackWinBias: number;
@@ -345,5 +348,5 @@ export interface Team {
   attackRating: number;
   defenseRating: number;
   roster: Player[];
-  mapMastery: Record<MapId, number>;
+  mapMastery: Record<LayoutMapId, number> & Partial<Record<MapId, number>>;
 }

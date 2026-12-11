@@ -11,7 +11,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { MAPS_BY_ID, MAP_IDS, REGIONS, REGIONS_BY_ID } from '../../data';
-import { getTeamGroupForStage, useCareerStore } from '../../store';
+import { getTeamGroupForStage, matchPoolForCareer, useCareerStore } from '../../store';
 import type {
   MapId,
   MapScoreRecord,
@@ -28,7 +28,8 @@ interface RegularSeasonPanelProps {
   scheduleOverride?: ScheduleMatch[];
   readOnly?: boolean;
   onInspectTeam: (team: Team) => void;
-  onGoToPlayoffs: () => void;
+  onGoToPlayoffs?: () => void;
+  historicalSchedule?: boolean;
   onWatchMatch?: (match: ScheduleMatch) => void;
   activeMatchId?: string | null;
 }
@@ -44,16 +45,19 @@ function ManualResultModal({
   teamA: Team;
   teamB: Team;
   onClose: () => void;
-  onSubmit: (mapResults: MapScoreRecord[]) => void;
+  onSubmit: (mapResults: MapScoreRecord[]) => ScheduleMatch | null;
 }) {
-  const [map1, setMap1] = useState<MapId>('abyss');
-  const [map2, setMap2] = useState<MapId>('bind');
+  const pool = matchPoolForCareer(useCareerStore.getState(), match.id);
+  const choices = pool.kind === 'ready' ? pool.maps : MAP_IDS;
+  const namedMaps = pool.kind === 'ready' || pool.kind === 'preview';
+  const [map1, setMap1] = useState<MapId>(pool.kind === 'ready' ? choices[0]! : 'abyss');
+  const [map2, setMap2] = useState<MapId>(pool.kind === 'ready' ? choices[1]! : 'bind');
   const [score1A, setScore1A] = useState(13);
   const [score1B, setScore1B] = useState(8);
   const [score2A, setScore2A] = useState(13);
   const [score2B, setScore2B] = useState(10);
   const [includeMap3, setIncludeMap3] = useState(false);
-  const [map3, setMap3] = useState<MapId>('lotus');
+  const [map3, setMap3] = useState<MapId>(pool.kind === 'ready' ? choices[2]! : 'lotus');
   const [score3A, setScore3A] = useState(13);
   const [score3B, setScore3B] = useState(11);
   const [error, setError] = useState<string | null>(null);
@@ -78,7 +82,7 @@ function ManualResultModal({
       if (includeMap3) {
         records.push(buildMap(map3, score3A, score3B));
       }
-      onSubmit(records);
+      if (!onSubmit(records)) throw new Error('请检查选图和比分是否符合本场赛制');
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : '录入格式无效');
@@ -104,17 +108,17 @@ function ManualResultModal({
         <div className="mt-4 space-y-3">
           {/* Map 1 */}
           <div className="grid grid-cols-12 items-center gap-2 rounded border border-white/10 bg-black/30 p-2.5 text-xs">
-            <select
+            {namedMaps ? <select
               value={map1}
               onChange={(e) => setMap1(e.target.value as MapId)}
               className="col-span-4 rounded border border-white/15 bg-[#121A24] px-2 py-1 text-white"
             >
-              {MAP_IDS.map((m) => (
+              {choices.map((m) => (
                 <option key={m} value={m}>
                   {MAPS_BY_ID[m].nameZh}
                 </option>
               ))}
-            </select>
+            </select> : <span className="col-span-4">图 1</span>}
             <div className="col-span-3 text-right font-bold text-slate-200">
               {teamA.shortName}
             </div>
@@ -139,17 +143,17 @@ function ManualResultModal({
 
           {/* Map 2 */}
           <div className="grid grid-cols-12 items-center gap-2 rounded border border-white/10 bg-black/30 p-2.5 text-xs">
-            <select
+            {namedMaps ? <select
               value={map2}
               onChange={(e) => setMap2(e.target.value as MapId)}
               className="col-span-4 rounded border border-white/15 bg-[#121A24] px-2 py-1 text-white"
             >
-              {MAP_IDS.map((m) => (
+              {choices.map((m) => (
                 <option key={m} value={m}>
                   {MAPS_BY_ID[m].nameZh}
                 </option>
               ))}
-            </select>
+            </select> : <span className="col-span-4">图 2</span>}
             <div className="col-span-3 text-right font-bold text-slate-200">
               {teamA.shortName}
             </div>
@@ -184,17 +188,17 @@ function ManualResultModal({
 
           {includeMap3 && (
             <div className="grid grid-cols-12 items-center gap-2 rounded border border-white/10 bg-black/30 p-2.5 text-xs">
-              <select
+              {namedMaps ? <select
                 value={map3}
                 onChange={(e) => setMap3(e.target.value as MapId)}
                 className="col-span-4 rounded border border-white/15 bg-[#121A24] px-2 py-1 text-white"
               >
-                {MAP_IDS.map((m) => (
+                {choices.map((m) => (
                   <option key={m} value={m}>
                     {MAPS_BY_ID[m].nameZh}
                   </option>
                 ))}
-              </select>
+              </select> : <span className="col-span-4">图 3</span>}
               <div className="col-span-3 text-right font-bold text-slate-200">
                 {teamA.shortName}
               </div>
@@ -251,6 +255,8 @@ function GroupStandingsCard({
   teams,
   userTeamId,
   isUserGroup,
+  qualificationRule,
+  qualificationLabel,
   onInspectTeam,
 }: {
   regionName: string;
@@ -259,6 +265,8 @@ function GroupStandingsCard({
   teams: Record<string, Team>;
   userTeamId: string | null;
   isUserGroup: boolean;
+  qualificationRule: string;
+  qualificationLabel: string;
   onInspectTeam: (team: Team) => void;
 }) {
   return (
@@ -290,7 +298,7 @@ function GroupStandingsCard({
           )}
         </div>
         <span className="text-[11px] text-slate-400">
-          前 4 名晋级赛区季后赛 · 每胜 +1 冠军赛积分
+          {qualificationRule} · 每胜 +1 冠军赛积分
         </span>
       </div>
 
@@ -343,7 +351,7 @@ function GroupStandingsCard({
                           )}
                           {row.qualified && (
                             <span className="rounded bg-[#00E5CC]/15 px-1.5 py-0.5 text-[9px] font-bold text-[#00E5CC]">
-                              晋级席位
+                              {qualificationLabel}
                             </span>
                           )}
                         </div>
@@ -392,10 +400,12 @@ export function RegularSeasonPanel({
   readOnly = false,
   onInspectTeam,
   onGoToPlayoffs,
+  historicalSchedule = false,
   onWatchMatch,
   activeMatchId,
 }: RegularSeasonPanelProps) {
   const seasonYear = useCareerStore((s) => s.seasonYear);
+  const historical2024 = useCareerStore((s) => s.historical?.year === 2024);
   const userTeamId = useCareerStore((s) => s.userTeamId);
   const teams = useCareerStore((s) => s.teams);
   const stage1Regular = useCareerStore((s) => s.stage1Regular);
@@ -430,6 +440,10 @@ export function RegularSeasonPanel({
   const [manualMatch, setManualMatch] = useState<ScheduleMatch | null>(null);
 
   const stageArg = stageType === 'STAGE_2_REGULAR' ? 'STAGE_2' : 'STAGE_1';
+  const crossGroup = historical2024 && stageArg === 'STAGE_1';
+  const qualificationRule = !historical2024 ? '前 4 名晋级赛区季后赛'
+    : crossGroup ? '两组共 6 席 · 每组前 3，适用两胜门槛与递补' : '两赛段总战绩前 6 晋级赛区季后赛';
+  const qualificationLabel = historical2024 ? '已晋级' : '晋级席位';
   const alphaStandings = getGroupStandings(activeRegion, 'Alpha', stageArg);
   const omegaStandings = getGroupStandings(activeRegion, 'Omega', stageArg);
   const userEffectiveGroup = userTeam
@@ -441,15 +455,20 @@ export function RegularSeasonPanel({
 
   const completedCount = regularSchedule.filter((m) => m.status === 'COMPLETED').length;
   const totalCount = regularSchedule.length;
+  const regionCount = regularSchedule.filter((m) => m.region === activeRegion).length;
+  const userCount = regularSchedule.filter((m) => m.teamAId === userTeamId || m.teamBId === userTeamId).length;
   const allRegularDone = totalCount > 0 && completedCount === totalCount;
   const hasOtherRegionPending = regularSchedule.some(
     (m) => m.status === 'PENDING' && m.region !== userRegion,
   );
+  const weeks = [...new Set(regularSchedule.map((m) => m.round))].sort((a, b) => a - b);
+  const maxWeek = weeks.at(-1) ?? 1;
+  const formats = [...new Set(regularSchedule.map((m) => `BO${m.bestOf}`))].join(' / ');
   const stageWeek = useMemo(() => {
     const pending = regularSchedule.filter((m) => m.status === 'PENDING');
-    if (pending.length === 0) return 5;
+    if (pending.length === 0) return maxWeek;
     return Math.min(...pending.map((m) => m.round));
-  }, [regularSchedule]);
+  }, [regularSchedule, maxWeek]);
   const displayWeek = readOnly ? stageWeek : currentWeek;
 
   const nextUserMatch = useMemo(
@@ -475,11 +494,11 @@ export function RegularSeasonPanel({
         ) {
           return false;
         }
-        if (groupFilter !== 'ALL' && match.group !== groupFilter) return false;
+        if (!crossGroup && groupFilter !== 'ALL' && match.group !== groupFilter) return false;
         if (weekFilter !== 'ALL' && match.round !== weekFilter) return false;
         return true;
       }),
-    [regularSchedule, scheduleScope, activeRegion, userTeamId, groupFilter, weekFilter],
+    [regularSchedule, scheduleScope, activeRegion, userTeamId, crossGroup, groupFilter, weekFilter],
   );
 
   const nextUserTeamA =
@@ -494,13 +513,13 @@ export function RegularSeasonPanel({
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-bold tracking-wider text-slate-400 uppercase">
-              {seasonYear} {stageType === 'STAGE_2_REGULAR' ? '第二赛段 Stage 2' : '第一赛段 Stage 1'} 常规赛 · 第 {displayWeek} / 5 周
+              {seasonYear} {stageType === 'STAGE_2_REGULAR' ? '第二赛段 Stage 2' : '第一赛段 Stage 1'} 常规赛 · 第 {displayWeek} / {maxWeek} 周
             </span>
             <span className="rounded bg-white/10 px-2 py-0.5 font-mono text-xs font-bold text-[#00E5CC] tabular-nums">
               {completedCount} / {totalCount} 场已完成
             </span>
           </div>
-          <div className="h-1.5 w-72 overflow-hidden rounded-full bg-white/10">
+          <div className="h-1.5 w-72 max-w-full overflow-hidden rounded-full bg-white/10">
             <div
               className="h-full rounded-full bg-gradient-to-r from-[#FF4655] to-[#00E5CC] transition-all"
               style={{
@@ -551,14 +570,14 @@ export function RegularSeasonPanel({
                 <span>一键完成常规赛</span>
               </button>
             </>
-          ) : allRegularDone ? (
+          ) : allRegularDone && onGoToPlayoffs ? (
             <button
               type="button"
               onClick={onGoToPlayoffs}
               className="flex items-center gap-2 rounded-lg bg-gradient-to-r from-[#FF4655] to-amber-500 px-4 py-2 text-xs font-black text-white shadow-lg transition hover:brightness-110"
             >
               <Trophy className="h-4 w-4" />
-              <span>常规赛已完赛 · 查看赛区 8 强季后赛</span>
+              <span>常规赛已完赛 · 查看赛区季后赛</span>
             </button>
           ) : null}
         </div>
@@ -578,6 +597,11 @@ export function RegularSeasonPanel({
               <Swords className="h-3.5 w-3.5" />
               <span>我队下一战 · 第 {nextUserMatch.round} 周</span>
             </div>
+            {nextUserMatch.originalFixture && (
+              <a href={nextUserMatch.originalFixture.sourceUrl} target="_blank" rel="noopener noreferrer" className="text-xs text-[#7CEEE0] underline">
+                查看原始赛程{nextUserMatch.originalFixture.date ? ` · ${nextUserMatch.originalFixture.date.slice(0,10)}` : ''}
+              </a>
+            )}
             {nextUserMatch.group && (
               <span className="rounded bg-white/10 px-2 py-0.5 font-mono text-[11px] font-bold text-[#00E5CC]">
                 {nextUserMatch.group} 组 · BO{nextUserMatch.bestOf}
@@ -648,7 +672,7 @@ export function RegularSeasonPanel({
 
       {/* Region Tabs */}
       <div className="flex flex-wrap gap-2">
-        {REGIONS.map((region) => {
+        {REGIONS.filter((r)=>!historicalSchedule || regularSchedule.some((m)=>m.region===r.id)).map((region) => {
           const active = activeRegion === region.id;
           const isUserReg = region.id === userRegion;
           return (
@@ -687,6 +711,8 @@ export function RegularSeasonPanel({
           teams={teams}
           userTeamId={userTeamId}
           isUserGroup={activeRegion === userRegion && userEffectiveGroup === 'Alpha'}
+          qualificationRule={qualificationRule}
+          qualificationLabel={qualificationLabel}
           onInspectTeam={onInspectTeam}
         />
         <GroupStandingsCard
@@ -696,6 +722,8 @@ export function RegularSeasonPanel({
           teams={teams}
           userTeamId={userTeamId}
           isUserGroup={activeRegion === userRegion && userEffectiveGroup === 'Omega'}
+          qualificationRule={qualificationRule}
+          qualificationLabel={qualificationLabel}
           onInspectTeam={onInspectTeam}
         />
       </div>
@@ -705,10 +733,10 @@ export function RegularSeasonPanel({
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="text-sm font-black text-white">
-              常规赛赛程对阵表 (5 周单循环 · BO3)
+              常规赛赛程{crossGroup && ' · 跨组单循环'}{historical2024 && !crossGroup && ' · 组内单循环'}
             </h3>
             <p className="text-[11px] text-slate-400">
-              每组 6 队共 15 场 BO3 · 四大赛区共 120 场 · 当前显示 {visibleMatches.length} 场
+              Alpha {alphaStandings.length} 队、Omega {omegaStandings.length} 队 · 当前赛区 {regionCount} 场 · 全部 {totalCount} 场{formats && ` ${formats}`} · 当前显示 {visibleMatches.length} 场
             </p>
           </div>
 
@@ -717,8 +745,8 @@ export function RegularSeasonPanel({
             <div className="flex gap-1 rounded-lg border border-white/10 bg-black/30 p-1">
               {(
                 [
-                  { id: 'REGION', label: '当前赛区 (30)' },
-                  { id: 'USER', label: '仅看我队 (5)' },
+                  { id: 'REGION', label: `当前赛区 (${regionCount})` },
+                  { id: 'USER', label: `仅看我队 (${userCount})` },
                   { id: 'ALL', label: `全部 (${totalCount})` },
                 ] as const
               ).map((tab) => (
@@ -738,7 +766,7 @@ export function RegularSeasonPanel({
             </div>
 
             {/* Group Filter */}
-            <div className="flex gap-1 rounded-lg border border-white/10 bg-black/30 p-1">
+            {!crossGroup && <div className="flex gap-1 rounded-lg border border-white/10 bg-black/30 p-1">
               {(
                 [
                   { id: 'ALL', label: '全组' },
@@ -759,7 +787,7 @@ export function RegularSeasonPanel({
                   {g.label}
                 </button>
               ))}
-            </div>
+            </div>}
 
             {/* Week Filter */}
             <div className="flex gap-1 rounded-lg border border-white/10 bg-black/30 p-1">
@@ -774,7 +802,7 @@ export function RegularSeasonPanel({
               >
                 全周
               </button>
-              {[1, 2, 3, 4, 5].map((wk) => (
+              {weeks.map((wk) => (
                 <button
                   key={wk}
                   type="button"
@@ -945,12 +973,15 @@ export function RegularSeasonPanel({
                 {/* Map Breakdown */}
                 {match.mapResults.length > 0 && (
                   <div className="mt-2.5 flex flex-wrap gap-1.5 border-t border-white/5 pt-2">
+                    {match.historicalMapPoolId === null && <span className="text-[10px] text-amber-300">图池待核 · 比分</span>}
+                    {match.historicalMapPoolId === undefined && match.id.startsWith('hist-') &&
+                      <span className="text-[10px] text-amber-300">旧档赛果 · 图池版本未记录</span>}
                     {match.mapResults.map((mr, i) => (
                       <span
                         key={`${match.id}-m${i}`}
                         className="rounded bg-black/35 px-2 py-0.5 font-mono text-[10px] text-slate-300 tabular-nums"
                       >
-                        {MAPS_BY_ID[mr.mapId].nameZh} {mr.teamAScore}-{mr.teamBScore}
+                        {match.historicalMapPoolId === null ? `图 ${i + 1}` : MAPS_BY_ID[mr.mapId].nameZh} {mr.teamAScore}-{mr.teamBScore}
                       </span>
                     ))}
                   </div>

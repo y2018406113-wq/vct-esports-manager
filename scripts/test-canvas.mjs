@@ -388,6 +388,19 @@ async function main() {
       }
     });
 
+    // Keep screenshot runs independent of the public visitor counter's availability.
+    cdp.on('Fetch.requestPaused', ({ requestId }) => {
+      void cdp.send('Fetch.fulfillRequest', {
+        requestId,
+        responseCode: 200,
+        responseHeaders: [{ name: 'Content-Type', value: 'application/javascript' }],
+        body: '',
+      }).catch((error) => consoleErrors.push(error.message));
+    });
+    await cdp.send('Fetch.enable', {
+      patterns: [{ urlPattern: 'https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js' }],
+    });
+
     await cdp.send('Page.navigate', { url: baseUrl });
     await waitUntil(
       () =>
@@ -397,6 +410,22 @@ async function main() {
         })()`),
       'Career navbar ready',
       15000,
+    );
+
+    // A fresh profile opens the first-visit notice above the canvas.
+    await waitUntil(
+      () => cdp.eval(`(() => {
+        const button = [...document.querySelectorAll('dialog[open] button')]
+          .find((candidate) => candidate.textContent?.trim() === '我知道了');
+        if (!button) return false;
+        button.click();
+        return true;
+      })()`),
+      'First-visit notice acknowledged',
+    );
+    await waitUntil(
+      () => cdp.eval(`document.querySelector('dialog[open]') === null`),
+      'First-visit notice closed',
     );
 
     // 1) Navigate to MapLabView ("战术地图")

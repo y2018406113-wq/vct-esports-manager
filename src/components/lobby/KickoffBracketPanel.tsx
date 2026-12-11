@@ -26,6 +26,7 @@ export function KickoffBracketPanel({
   readOnly = false,
 }: KickoffBracketPanelProps) {
   const seasonYear = useCareerStore((s) => s.seasonYear);
+  const historical = useCareerStore((s) => s.historical);
   const teams = useCareerStore((s) => s.teams);
   const userTeamId = useCareerStore((s) => s.userTeamId);
   const kickoffBrackets = useCareerStore((s) => s.kickoffBrackets);
@@ -48,6 +49,8 @@ export function KickoffBracketPanel({
   );
 
   if (!kickoffBrackets) return null;
+  const triple = historical?.year === 2026;
+  const bangkok = historical?.year === 2025;
   const placements = extractBracketTopPlacements(regionMatches);
   const totalCompleted = REGION_IDS.reduce(
     (sum, r) => sum + kickoffBrackets[r].filter((m) => m.status === 'COMPLETED').length,
@@ -76,6 +79,8 @@ export function KickoffBracketPanel({
           onSimulate={(id) => !readOnly && simulateMatch(id)}
           onInspectTeam={onInspectTeam}
           onWatchMatch={readOnly ? undefined : onWatchMatch}
+          locked={readOnly}
+          labelOverride={triple ? `${match.bracketSide === 'UPPER' ? '胜者组' : match.bracketSide === 'MIDDLE' ? '中组' : '败者组'} · M${match.id.split('-m').at(-1)}${match.bestOf === 5 ? ' 决赛' : ''}` : undefined}
           championLabel={`${REGIONS_BY_ID[selectedRegion].shortName} 启点赛冠军`}
         />
       ))}
@@ -90,15 +95,23 @@ export function KickoffBracketPanel({
           <div className="flex flex-wrap items-center gap-2">
             <Trophy className="h-4 w-4 text-[#FF4655]" />
             <h3 className="text-base font-black text-white">
-              VCT {seasonYear} 阶段一：赛区启点赛 (Regional Kickoff · 4 赛区 × 12 队)
+              VCT {seasonYear} 赛区启点赛 · {triple ? '三败' : '双败'}
             </h3>
             <span className="rounded bg-white/10 px-2 py-0.5 font-mono text-xs font-bold text-[#00E5CC] tabular-nums">
               {totalCompleted} / {totalMatches} 场已完成
             </span>
           </div>
           <p className="mt-1 text-xs text-slate-400">
-            各赛区前 4 种子首轮轮空，12 队双败角逐前 3 名直通「圣地亚哥大师赛」并收获启点赛积分 (+4 / +3 / +2 / +1)
+            {triple
+              ? '前三号种子由胜者组、中组、败者组的 BO5 决赛胜者依次取得，直通圣地亚哥大师赛。'
+              : bangkok
+                ? '各赛区 12 队双败，败者组决赛和总决赛为 BO5，冠亚军晋级曼谷大师赛。'
+                : '各赛区前 4 种子首轮轮空，12 队双败角逐前 3 名直通圣地亚哥大师赛，启点赛积分 +4 / +3 / +2 / +1。'}
           </p>
+          {historical && <p className="mt-1 text-xs text-slate-400">
+            本档生成签表及赛果。首轮轮空按上季冠军赛席位安排，签位顺序简化。
+            {triple && selectedRegion === 'EMEA' ? 'ULF 缺可用阵容，按 11 队实装。Eternal Fire 自常规赛起参加。' : ''}
+          </p>}
         </div>
 
         {!readOnly && (
@@ -200,11 +213,11 @@ export function KickoffBracketPanel({
         <div className="flex flex-wrap items-center gap-2">
           {(
             [
-              { label: '#1 (+4分)', teamId: placements.first, badge: '直通八强' },
-              { label: '#2 (+3分)', teamId: placements.second, badge: '瑞士轮' },
-              { label: '#3 (+2分)', teamId: placements.third, badge: '瑞士轮' },
+              { label: bangkok ? '#1 曼谷' : '#1 (+4分)', teamId: placements.first },
+              { label: bangkok ? '#2 曼谷' : '#2 (+3分)', teamId: placements.second },
+              { label: '#3 (+2分)', teamId: placements.third },
             ] as const
-          ).map((slot, idx) => {
+          ).slice(0, bangkok ? 2 : 3).map((slot, idx) => {
             const team = slot.teamId ? teams[slot.teamId] : undefined;
             return (
               <div

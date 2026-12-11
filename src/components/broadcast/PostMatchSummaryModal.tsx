@@ -140,7 +140,7 @@ export function PostMatchSummaryModal({
                 >
                   <div>
                     <div className="font-mono text-[10px] text-slate-400">
-                      MAP {idx + 1} · {mapMeta.sideBiasLabel ?? ''}
+                      MAP {idx + 1} · {mapMeta.scoreOnly ? '比分模拟' : mapMeta.sideBiasLabel ?? ''}
                     </div>
                     <div className="vct-display mt-0.5 text-base text-white">
                       {mapMeta.nameZh}
@@ -166,6 +166,7 @@ export function PostMatchSummaryModal({
               );
             })}
           </div>
+          {mapScoreRecords.some((rec) => MAPS_BY_ID[rec.mapId].scoreOnly) && <p className="mt-2 text-xs text-slate-400">选手交战统计来自有战术画面的地图。</p>}
 
           {/* Highlight Replays Section */}
           <div

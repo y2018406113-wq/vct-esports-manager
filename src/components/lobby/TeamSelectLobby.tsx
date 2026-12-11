@@ -14,20 +14,17 @@ import {
   X,
 } from 'lucide-react';
 import {
-  ALL_MAP_IDS,
-  MAPS_BY_ID,
   REGIONS,
   REGIONS_BY_ID,
   TEAMS_2026,
-  getMapMasteryTier,
-  getTeamAverageMapMastery,
   getTeamAverageRating,
-  isMapActiveInPool,
 } from '../../data';
-import { getTeamIglStats } from '../../engine';
+import { getTeamIglStats } from '../../engine/IglModifiers';
 import { useCareerStore } from '../../store';
 import type { RegionId, SeasonGroup, Team } from '../../types';
 import { TeamBadge } from './TeamBadge';
+import { getTeamMapMastery } from './teamMapMastery';
+import { historicalEdition, SEASON_YEARS, type CoachingEdition } from '../../data/eras/historicalSeasons';
 
 interface TeamSelectLobbyProps {
   onInspectTeam: (team: Team) => void;
@@ -36,6 +33,13 @@ interface TeamSelectLobbyProps {
 type TeamSortMode = 'OVR_DESC' | 'OVR_ASC' | 'MASTERY_DESC' | 'DEFAULT';
 
 export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
+  const [edition, setEdition] = useState<CoachingEdition>('classic');
+  const historical = edition === 'classic' ? null : historicalEdition(edition);
+  const eraTeams = historical ? historical.playableTeams : TEAMS_2026;
+  const masteryByTeam = useMemo(() => new Map(eraTeams.map(team => [team.id, getTeamMapMastery(team)])), [eraTeams]);
+  const changeEdition = (next: CoachingEdition) => {
+    setEdition(next); setRegionFilter('ALL'); setGroupFilter('ALL'); setSearchQuery(''); setSelectedTeamId(next==='classic'?'xlg':'');
+  };
   const [regionFilter, setRegionFilter] = useState<RegionId | 'ALL'>('ALL');
   const [groupFilter, setGroupFilter] = useState<SeasonGroup | 'ALL'>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
@@ -55,7 +59,7 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
   const filteredTeams = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
 
-    const matched = TEAMS_2026.filter((team) => {
+    const matched = eraTeams.filter((team) => {
       if (regionFilter !== 'ALL' && team.region !== regionFilter) return false;
       if (groupFilter !== 'ALL' && team.group !== groupFilter) return false;
       if (!query) return true;
@@ -79,17 +83,66 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
         const diff = getTeamAverageRating(a) - getTeamAverageRating(b);
         return diff !== 0 ? diff : a.budget - b.budget;
       }
-      const diff = getTeamAverageMapMastery(b) - getTeamAverageMapMastery(a);
+      const diff = (masteryByTeam.get(b.id)?.average ?? -1) - (masteryByTeam.get(a.id)?.average ?? -1);
       return diff !== 0 ? diff : getTeamAverageRating(b) - getTeamAverageRating(a);
     });
-  }, [regionFilter, groupFilter, searchQuery, sortMode]);
+  }, [eraTeams, masteryByTeam, regionFilter, groupFilter, searchQuery, sortMode]);
 
   const selectedTeam =
-    TEAMS_2026.find((t) => t.id === selectedTeamId) ?? TEAMS_2026[0]!;
+    eraTeams.find((t) => t.id === selectedTeamId) ?? eraTeams[0];
 
   return (
     <div className="broadcast-grid-bg min-h-screen px-4 py-6 sm:px-8">
       <div className="mx-auto max-w-7xl space-y-6">
+        {/* Saved Careers Bar */}
+        {saveSlots.length > 0 && (
+          <section className="circuit-panel p-4" aria-labelledby="career-saves-title">
+            <div className="vct-section-label mb-3 flex items-center gap-2 text-slate-300">
+              <FolderOpen className="h-4 w-4 text-[#00E5CC]" />
+              <h2 id="career-saves-title">本地生涯存档 ({saveSlots.length})</h2>
+            </div>
+            <div className="grid max-h-96 grid-cols-1 gap-3 overflow-y-auto pr-1 md:grid-cols-2 lg:grid-cols-3">
+              {saveSlots.map((slot) => (
+                <div
+                  key={slot.slotId}
+                  className="vct-inset flex items-center justify-between gap-3 rounded-lg px-3.5 py-2.5 transition hover:border-white/20"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="vct-display text-base text-white">
+                        {slot.teamShortName}
+                      </span>
+                      <span className="text-xs font-semibold text-[#7CEEE0]">
+                        {slot.seasonYear} · {slot.historical?.dynasty ? `王朝 · ${slot.historical.dynasty.openingYear} 开档 · ` : ''}{slot.summaryLabel}
+                      </span>
+                    </div>
+                    <div className="truncate text-[11px] text-slate-500">
+                      更新于 {new Date(slot.updatedAt).toLocaleString()}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => void loadCareerFromSlot(slot.slotId)}
+                      className="min-h-11 min-w-11 rounded-md border border-[#00E5CC]/35 bg-[#00E5CC]/12 px-2.5 py-1 text-xs font-bold text-[#7CEEE0] transition hover:bg-[#00E5CC]/22"
+                    >
+                      读取
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void deleteSaveSlot(slot.slotId)}
+                      className="grid min-h-11 min-w-11 place-items-center rounded-md p-1.5 text-slate-500 transition hover:bg-white/10 hover:text-rose-400"
+                      title="删除存档"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
         {/* Hero Broadcast Banner */}
         <header className="lobby-hero">
           <div className="hero-layout">
@@ -102,12 +155,14 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                 <span className="hero-season">电竞经理</span>
               </h1>
               <p className="hero-summary max-w-xl text-xs leading-6 text-slate-300 sm:text-sm">
-                执教四大赛区 48 支俱乐部与 240 名 2026 年底转会洗牌现役选手，征战「启点赛 → 圣地亚哥大师赛 → 第一赛段 → 伦敦大师赛 → 第二赛段 → 上海全球冠军赛」完整官方六阶段年度赛历！
+                {historical
+                  ? `从 ${historical.year} 年启点赛开始执教。使用同年阵容快照与赛季统计估值，按当年赛程和已核图池比赛，赛果由你的生涯产生。`
+                  : '执教四大赛区 48 支俱乐部与 240 名 2026 年底转会洗牌现役选手，征战「启点赛 → 圣地亚哥大师赛 → 第一赛段 → 伦敦大师赛 → 第二赛段 → 上海全球冠军赛」完整官方六阶段年度赛历！'}
               </p>
             </div>
 
             {/* Selected Team Quick Launch Card */}
-            <div className="launch-card">
+            {selectedTeam ? <div className="launch-card">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex min-w-0 items-center gap-3">
                   <TeamBadge team={selectedTeam} size="md" />
@@ -153,14 +208,14 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                   className="circuit-cta flex flex-1 items-center justify-center gap-2 px-3 py-2.5 text-sm"
                 >
                   <Play className="h-4 w-4 fill-current" />
-                  <span>开启 2026 执教生涯</span>
+                  <span>{historical ? `从 ${historical.year} 开启执教生涯` : '开启 2026 执教生涯'}</span>
                 </button>
               </div>
-            </div>
+            </div> : <div className="launch-card text-sm text-slate-300">当年资料尚未达到开档要求。下方可查看分赛区状态。</div>}
           </div>
 
           {/* Season Stats Strip */}
-          <div className="hero-facts grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {!historical && <div className="hero-facts grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="flex items-center gap-2.5 text-xs text-slate-300">
               <Globe2 className="h-4 w-4 text-[#FF4655]" />
               <span>4 大赛区 48 队 · 240 名唯一转会新阵</span>
@@ -177,59 +232,55 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
               <ChevronRight className="h-4 w-4 text-sky-400" />
               <span>上海全球冠军赛 16 队 GSL + 8 强双败</span>
             </div>
-          </div>
+          </div>}
         </header>
 
-        {/* Saved Careers Bar */}
-        {saveSlots.length > 0 && (
-          <section className="circuit-panel p-4">
-            <div className="vct-section-label mb-3 flex items-center gap-2 text-slate-300">
-              <FolderOpen className="h-4 w-4 text-[#00E5CC]" />
-              <span>本地历史生涯存档 ({saveSlots.length})</span>
-            </div>
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
-              {saveSlots.slice(0, 6).map((slot) => (
-                <div
-                  key={slot.slotId}
-                  className="vct-inset flex items-center justify-between gap-3 rounded-lg px-3.5 py-2.5 transition hover:border-white/20"
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="vct-display text-base text-white">
-                        {slot.teamShortName}
-                      </span>
-                      <span className="text-xs font-semibold text-[#7CEEE0]">
-                        {slot.seasonYear} · {slot.summaryLabel}
-                      </span>
-                    </div>
-                    <div className="truncate text-[11px] text-slate-500">
-                      更新于 {new Date(slot.updatedAt).toLocaleString()}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => void loadCareerFromSlot(slot.slotId)}
-                      className="rounded-md border border-[#00E5CC]/35 bg-[#00E5CC]/12 px-2.5 py-1 text-xs font-bold text-[#7CEEE0] transition hover:bg-[#00E5CC]/22"
-                    >
-                      读取
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void deleteSaveSlot(slot.slotId)}
-                      className="rounded-md p-1.5 text-slate-500 transition hover:bg-white/10 hover:text-rose-400"
-                      title="删除存档"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
+        <section className="circuit-panel space-y-3 p-4 sm:px-5" aria-label="选择执教年份">
+          <h2 className="vct-display text-xl text-white">赛季模式 · 选择执教年份</h2>
+          <div className="flex flex-wrap gap-2" role="group" aria-label="执教年份">
+            {(['classic', ...SEASON_YEARS] as const).map((id) => (
+              <button key={id} type="button" aria-pressed={edition===id} onClick={()=>changeEdition(id)}
+                className={`min-h-11 rounded-lg border px-3 py-2 text-sm font-bold ${edition===id?'border-[#00E5CC] bg-[#00E5CC]/15 text-white':'border-white/15 text-slate-300 hover:border-white/40'}`}>
+                {id==='classic'?'经典数据库':id}
+              </button>
+            ))}
+          </div>
+          {historical ? <>
+            <p className="text-sm text-slate-300">可开档：{historical.playableTeams.length} 支队伍 / {historical.regions.filter((r)=>r.stage1).length} 个赛区。{edition===2024?'从当年启点赛开档。大师赛资格由本档成绩决定，首尔冠军赛沿用实录 16 席。':historical.playableTeams.length>0?'从当年赛区启点赛开档，本档成绩决定晋级。':''}</p>
+            <ul className="grid gap-2 text-sm sm:grid-cols-2">
+              {historical.regions.map((r)=>(
+                <li key={r.region} className="vct-inset rounded-lg p-3">
+                  <span className="font-semibold text-white">{REGIONS_BY_ID[r.region].nameZh}</span>
+                  <p className="mt-1 text-slate-300">
+                    {r.stage1 ? `可开档 · ${r.teams.length} 队 · 第一赛段 ${r.stage1.fixtures.length} 场${r.stage2 ? `，第二赛段 ${r.stage2.fixtures.length} 场` : '；第二赛段待核'}`
+                      : `${r.registration==='projected'?'赛前资料（非已完赛）':r.registration==='verified'?'已核参赛名单':'资料核验中'} · 已录 ${r.confirmedClubs.length || r.reportedTeamCount}${r.expectedTeamCount ? ` / ${r.expectedTeamCount}` : ''} 队 · ${r.reason}`}
+                  </p>
+                  {!r.stage1 && r.clubLabels.length > 0 && <p className="mt-1 text-xs text-slate-400">已录入：{r.clubLabels.join('、')}</p>}
+                  {r.confirmedClubs.length > 0 && (
+                    <details className="mt-2">
+                      <summary className="text-sm text-[#7CEEE0]">查看已确认资格 {r.confirmedClubs.length}{r.expectedTeamCount ? ` / ${r.expectedTeamCount}` : ''} 家</summary>
+                      <ul className="mt-2 space-y-1.5 text-xs text-slate-300">
+                        {r.confirmedClubs.map((club)=> <li key={club.id}>
+                          <strong>{club.name}</strong> · {club.qualification === 'partner' ? '合作/直邀' : '已确认资格'}
+                          {club.sourceUrl?.startsWith('https://') && <a href={club.sourceUrl} target="_blank" rel="noopener noreferrer" className="ml-1 text-[#7CEEE0] underline">资格来源</a>}
+                          {club.announcedRoster?.length && <div className="mt-0.5 text-slate-400">
+                            官宣名单（非首场锁定）：{club.announcedRoster.map((p)=>p.handle).join(' / ')}
+                            {club.rosterSourceUrls?.[0]?.startsWith('https://') && <a href={club.rosterSourceUrls[0]} target="_blank" rel="noopener noreferrer" className="ml-1 text-[#7CEEE0] underline">查看公告</a>}
+                            {club.announcedRoster.some((p)=>p.preseasonProjection) && <p>2026 数据的赛前参考（非 2027 实绩）：{club.announcedRoster.flatMap((p)=>p.preseasonProjection?.basedOnSeason===2026 ? [`${p.handle} ${p.preseasonProjection.estimateOVR}`] : []).join(' / ')}</p>}
+                          </div>}
+                        </li>)}
+                      </ul>
+                    </details>
+                  )}
+                  {r.label && <p className="mt-1 text-xs text-slate-400">{r.label}</p>}
+                </li>
               ))}
-            </div>
-          </section>
-        )}
+            </ul>
+          </> : <p className="text-sm text-slate-300">经典数据库保留原版内容和存档，原模拟年份不等于独立认证的历史年份。</p>}
+        </section>
 
         {/* Filter & Search Toolbar */}
+        {eraTeams.length > 0 && <>
         <section className="circuit-panel space-y-3.5 p-4 sm:px-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             {/* Region Filter Tabs */}
@@ -243,11 +294,11 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                     : 'border-white/10 bg-[#0D131C] text-slate-400 hover:border-white/20 hover:text-white'
                 }`}
               >
-                全部赛区 ({TEAMS_2026.length})
+                全部赛区 ({eraTeams.length})
               </button>
               {REGIONS.map((region) => {
                 const active = regionFilter === region.id;
-                const count = TEAMS_2026.filter((t) => t.region === region.id).length;
+                const count = eraTeams.filter((t) => t.region === region.id).length;
                 return (
                   <button
                     key={region.id}
@@ -273,7 +324,7 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
             </div>
 
             <span className="font-mono text-xs text-slate-400 tabular-nums">
-              显示 {filteredTeams.length} / {TEAMS_2026.length} 支战队
+              显示 {filteredTeams.length} / {eraTeams.length} 支战队
             </span>
           </div>
 
@@ -372,13 +423,14 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {filteredTeams.map((team) => {
               const region = REGIONS_BY_ID[team.region];
-              const isSelected = team.id === selectedTeamId;
+              const isSelected = team.id === selectedTeam?.id;
               const avgRating = getTeamAverageRating(team);
-              const avgMastery = getTeamAverageMapMastery(team);
+              const mastery = masteryByTeam.get(team.id)!;
 
               return (
                 <motion.div
                   key={team.id}
+                  data-team-id={team.id}
                   layout="position"
                   initial={{ opacity: 0, y: 6 }}
                   animate={{ opacity: 1, y: 0 }}
@@ -500,27 +552,25 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                       );
                     })()}
 
-                    {/* V26 7-Map Mastery Compact Bars */}
+                    {/* Map Mastery Compact Bars */}
                     <div className="mt-3 space-y-1.5 border-t border-white/[0.08] pt-2.5">
                       <div className="flex items-center justify-between text-[10px] text-slate-400">
-                        <span>V26 排位七图熟练度</span>
+                        <span>{historical ? mastery.title : 'V26 排位七图熟练度'}</span>
                         <span className="font-mono text-amber-300 tabular-nums">
-                          AVG {avgMastery}
+                          {historical ? '图池均熟' : 'AVG'} {mastery.average ?? '—'}
                         </span>
                       </div>
                       <div className="grid grid-cols-2 gap-x-3 gap-y-1">
-                        {ALL_MAP_IDS.map((mapId) => {
-                          const val = team.mapMastery[mapId] ?? 75;
-                          const tier = getMapMasteryTier(val);
-                          const activePool = isMapActiveInPool(mapId);
+                        {mastery.cards.map(({ map, score, samples, emptyReason, tier, active: activePool }) => {
                           return (
                             <div
-                              key={mapId}
+                              key={map.id}
                               className={`space-y-0.5 ${activePool ? '' : 'opacity-40 grayscale'}`}
+                              title={samples === undefined ? undefined : `${samples} 张实战图`}
                             >
                               <div className="flex justify-between text-[10px]">
                                 <span className="text-slate-400">
-                                  {MAPS_BY_ID[mapId].nameZh}
+                                  {map.nameZh}
                                   {!activePool && ' (下架)'}
                                 </span>
                                 <span
@@ -532,11 +582,13 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                                         : 'text-slate-200'
                                   }`}
                                 >
-                                  {val}
+                                  {score ?? (historical ? '暂无数值' : '—')}
                                   {activePool && (tier === 'STRONG' ? '★' : tier === 'WEAK' ? '!' : '')}
                                 </span>
                               </div>
-                              <div className="h-1 w-full overflow-hidden rounded-full bg-white/[0.08]">
+                              {emptyReason && <div className="text-[10px] leading-tight text-slate-400">{emptyReason}</div>}
+                              {samples !== undefined && samples < 5 && <div className="text-[10px] text-amber-300">小样本</div>}
+                              {score !== undefined && <div className="h-1 w-full overflow-hidden rounded-full bg-white/[0.08]">
                                 <div
                                   className={`h-full rounded-full ${
                                     tier === 'STRONG'
@@ -545,9 +597,9 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                                         ? 'bg-rose-400'
                                         : 'bg-[#00E5CC]'
                                   }`}
-                                  style={{ width: `${val}%` }}
+                                  style={{ width: `${score}%` }}
                                 />
-                              </div>
+                              </div>}
                             </div>
                           );
                         })}
@@ -585,6 +637,7 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
             })}
           </div>
         )}
+        </>}
       </div>
     </div>
   );

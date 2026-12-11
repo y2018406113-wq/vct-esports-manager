@@ -1,16 +1,22 @@
+import { isCircuit2024 } from './store/format2024';
 import { useEffect, useState } from 'react';
 import { ChartNoAxesColumnIncreasing, Map, Radio, Trophy } from 'lucide-react';
-import { LiveMatchView } from './components/broadcast';
-import { MapLabView } from './components/canvas';
+import { LiveMatchView } from './components/broadcast/LiveMatchView';
+import { MapLabView } from './components/canvas/MapLabView';
 import { SeasonHub, TeamRosterModal, TeamSelectLobby } from './components/lobby';
 import { FirstVisitFanNotice, FooterFanDisclaimer } from './components/lobby/FanWorkDisclaimer';
 import { useCareerStore } from './store';
+import { HistoricalSeasonHub } from './components/lobby/HistoricalSeasonHub';
+import { DynastyOffseason, DynastySeasonEnd } from './components/lobby/DynastyOffseason';
 import type { HeatmapKillPoint, MapScoreRecord, ScheduleMatch, Team } from './types';
 
 type AppWorkspaceView = 'CAREER' | 'LIVE_MATCH' | 'MAP_LAB';
 
 export function App() {
   const phase = useCareerStore((s) => s.phase);
+  const seasonYear = useCareerStore((s) => s.seasonYear);
+  const historical = useCareerStore((s) => s.historical);
+  const activeSlotId = useCareerStore((s) => s.activeSlotId);
   const userTeamId = useCareerStore((s) => s.userTeamId);
   const activeLiveMatch = useCareerStore((s) => s.activeLiveMatch);
   const startNewCareer = useCareerStore((s) => s.startNewCareer);
@@ -32,7 +38,19 @@ export function App() {
   };
 
   const handleResumeLiveMatch = () => {
+    if (historical) setWatchedMatch(null);
     setWorkspaceView('LIVE_MATCH');
+  };
+
+  const handleLiveTab = () => {
+    if (workspaceView === 'LIVE_MATCH') return;
+    if (historical) setWatchedMatch(useCareerStore.getState().getNextUserMatch());
+    setWorkspaceView('LIVE_MATCH');
+  };
+
+  const handleExitToCareer = () => {
+    setWatchedMatch(null);
+    setWorkspaceView('CAREER');
   };
 
   const handleFinishCareerMatch = (
@@ -40,8 +58,8 @@ export function App() {
     mapResults: MapScoreRecord[],
     heatmapPoints: HeatmapKillPoint[],
   ) => {
-    clearActiveLiveMatch(matchId);
-    recordManualMatchResult(matchId, mapResults, heatmapPoints);
+    if (!recordManualMatchResult(matchId, mapResults, heatmapPoints)) return;
+    clearActiveLiveMatch(matchId, historical ? activeSlotId ?? undefined : undefined);
     setWatchedMatch(null);
     setWorkspaceView('CAREER');
   };
@@ -88,7 +106,7 @@ export function App() {
             ) : (
               <button
                 type="button"
-                onClick={() => setWorkspaceView('LIVE_MATCH')}
+                onClick={handleLiveTab}
                 data-testid="nav-live-match-tab"
                 aria-current={workspaceView === 'LIVE_MATCH' ? 'page' : undefined}
                 className="circuit-link"
@@ -114,22 +132,45 @@ export function App() {
       {workspaceView === 'MAP_LAB' ? (
         <MapLabView />
       ) : workspaceView === 'LIVE_MATCH' ? (
-        <LiveMatchView
-          scheduleMatch={watchedMatch}
-          onFinishCareerMatch={handleFinishCareerMatch}
-          onExitToCareer={() => {
-            setWatchedMatch(null);
-            setWorkspaceView('CAREER');
-          }}
-        />
+        historical && !watchedMatch && !activeLiveMatch ? (
+          <section className="mx-auto max-w-7xl space-y-3 p-6">
+            <p role="status">暂无已排定的我队比赛。可返回生涯大厅推进赛程或观赛其他对局。</p>
+            <button type="button" className="circuit-link min-h-11" onClick={handleExitToCareer}>
+              返回生涯大厅
+            </button>
+          </section>
+        ) : (
+          <LiveMatchView
+            key={historical ? activeSlotId ?? 'historical' : 'classic'}
+            scheduleMatch={watchedMatch}
+            onFinishCareerMatch={handleFinishCareerMatch}
+            onExitToCareer={handleExitToCareer}
+          />
+        )
       ) : phase === 'LOBBY' ? (
         <TeamSelectLobby onInspectTeam={(team) => setInspectedTeam(team)} />
-      ) : (
-        <SeasonHub
+      ) : historical?.dynasty?.offseason && userTeamId ? (
+        <DynastyOffseason onInspect={() => setInspectedTeam(useCareerStore.getState().teams[userTeamId] ?? null)} />
+      ) : historical && !isCircuit2024(historical) ? (
+        <>
+        <DynastySeasonEnd key={historical.year} />
+        <HistoricalSeasonHub
+          key={`${activeSlotId}:${seasonYear}`}
           onInspectTeam={(team) => setInspectedTeam(team)}
           onWatchMatch={handleWatchMatch}
           activeMatchId={activeLiveMatch?.matchId ?? watchedMatch?.id ?? null}
         />
+        </>
+      ) : (
+        <>
+        <DynastySeasonEnd />
+        <SeasonHub
+          key={`${activeSlotId}:${seasonYear}`}
+          onInspectTeam={(team) => setInspectedTeam(team)}
+          onWatchMatch={handleWatchMatch}
+          activeMatchId={activeLiveMatch?.matchId ?? watchedMatch?.id ?? null}
+        />
+        </>
       )}
 
       {workspaceView === 'CAREER' && (
@@ -146,6 +187,7 @@ export function App() {
           phase === 'LOBBY'
             ? (teamId) => {
                 startNewCareer(teamId);
+                setInspectedTeam(null);
                 setWorkspaceView('CAREER');
               }
             : undefined

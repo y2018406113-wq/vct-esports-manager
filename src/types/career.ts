@@ -1,3 +1,4 @@
+import type { HistoricalMatchPoolSnapshot } from '../store/historicalMatchPool';
 import type { MapId, Player, Point2D, RegionId, SeasonGroup, SiteId, Team } from './vct';
 import type { ClubhouseState } from './morale';
 import type {
@@ -15,6 +16,24 @@ import type {
   TeamSide,
   TeamTacticCommand,
 } from './match';
+
+export type HistoricalYear = 2024 | 2025 | 2026 | 2027;
+
+export interface HistoricalPlayoffHonor {
+  year: HistoricalYear;
+  stage: 1 | 2;
+  region: RegionId;
+  teamId: string;
+  teamShortName: string;
+}
+
+export interface HistoricalCareerMeta {
+  year: HistoricalYear;
+  editionVersion: string;
+  region: RegionId;
+  dynasty?: { openingYear: HistoricalYear; offseason: boolean };
+  playoffHonors?: HistoricalPlayoffHonor[];
+}
 
 export type CareerPhase =
   | 'LOBBY'
@@ -52,6 +71,7 @@ export type BracketSlotId =
   | 'UB_SF1'
   | 'UB_SF2'
   | 'UB_F'
+  | 'MB_F'
   | 'LB_R1_1'
   | 'LB_R1_2'
   | 'LB_R1_3'
@@ -69,7 +89,12 @@ export type BracketSlotId =
   | 'GSL_ELIM'
   | 'GSL_DEC';
 
-export type BracketSide = 'UPPER' | 'LOWER' | 'FINAL' | 'SWISS' | 'GSL';
+export type BracketSide = 'UPPER' | 'MIDDLE' | 'LOWER' | 'FINAL' | 'SWISS' | 'GSL';
+
+export interface BracketFeed {
+  matchId: string;
+  result: 'winner' | 'loser';
+}
 
 export interface MapScoreRecord {
   mapId: MapId;
@@ -106,6 +131,7 @@ export interface ScheduleMatch {
   round: number;
   bracketSlot?: BracketSlotId;
   bracketSide?: BracketSide;
+  bracketFeeds?: [BracketFeed | null, BracketFeed | null];
   upperBracketAdvantage?: boolean;
   bestOf: 3 | 5;
   teamAId: string | null;
@@ -119,12 +145,15 @@ export interface ScheduleMatch {
   loserId?: string | null;
   mapResults: MapScoreRecord[];
   completedAt?: string;
+  originalFixture?: { sourceId: string; sourceUrl: string; date?: string };
+  /** A null binding records anonymous scores. Older results omit the binding. */
+  historicalMapPoolId?: string | null;
 }
 
 export interface SwissTeamRecord {
   teamId: string;
   region: RegionId;
-  seed: 2 | 3;
+  seed: 1 | 2 | 3;
   wins: number;
   losses: number;
   status: 'ACTIVE' | 'QUALIFIED' | 'ELIMINATED';
@@ -134,6 +163,8 @@ export interface SwissTeamRecord {
 export interface MastersTournamentState {
   id: 'MASTERS_SANTIAGO' | 'MASTERS_LONDON';
   nameZh: string;
+  format2024?: 'MADRID' | 'SHANGHAI';
+  historicalYear?: HistoricalYear;
   topSeeds: Array<{ teamId: string; region: RegionId }>;
   swissRecords: Record<string, SwissTeamRecord>;
   swissMatches: ScheduleMatch[];
@@ -152,6 +183,8 @@ export interface ChampionsQualifierEntry {
 }
 
 export interface ChampionsTournamentState {
+  circuit2024?: true;
+  historicalYear?: HistoricalYear;
   qualifiers: ChampionsQualifierEntry[];
   gslGroups: Record<'A' | 'B' | 'C' | 'D', string[]>;
   gslMatches: ScheduleMatch[];
@@ -215,6 +248,8 @@ export interface ChampionshipRecord {
   mastersLondonChampionId?: string | null;
   stage2Champions?: Partial<Record<RegionId, string | null>>;
   userSeasonTrophies?: string[];
+  finalPoints?: (ChampionshipPointsRow & { teamName: string; shortName: string })[];
+  invitationReplay?: true;
   recordedAt: string;
 }
 
@@ -296,6 +331,7 @@ export interface MatchHeatmapRecord {
 export interface SerializedLiveMatchState {
   version: 1;
   matchId: string;
+  historicalMapPool?: HistoricalMatchPoolSnapshot;
   isCareerMatch: boolean;
   teamAId: string;
   teamBId: string;
@@ -375,10 +411,14 @@ export interface SaveSlotMeta {
   updatedAt: string;
   championTeamId: string | null;
   summaryLabel: string;
+  historical?: HistoricalCareerMeta;
 }
 
 export interface CareerSaveSnapshot {
-  version: 1 | 2 | 3;
+  /** Strict fixture bindings only. Absent in all classic and pre-feature preview slots. */
+  historicalMapPools?: Record<string, HistoricalMatchPoolSnapshot>;
+  version: 1 | 2 | 3 | 4;
+  historical?: HistoricalCareerMeta;
   slotId: string;
   seasonYear: number;
   phase: CareerPhase;

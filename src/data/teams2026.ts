@@ -1,6 +1,5 @@
 import type {
   ActiveMapId,
-  MapId,
   Player,
   PlayerAttributes,
   PlayerRole,
@@ -127,7 +126,7 @@ interface TeamSeed {
   transferNotes: string;
   attackRating: number;
   defenseRating: number;
-  mapMastery: Record<MapId, number>;
+  mapMastery: Team['mapMastery'];
   roster: PlayerSeed[];
 }
 

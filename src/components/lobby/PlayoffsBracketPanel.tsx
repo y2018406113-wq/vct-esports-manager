@@ -30,6 +30,7 @@ export function PlayoffsBracketPanel({
   activeMatchId,
 }: PlayoffsBracketPanelProps) {
   const seasonYear = useCareerStore((s) => s.seasonYear);
+  const historicalYear = useCareerStore((s) => s.historical?.year);
   const teams = useCareerStore((s) => s.teams);
   const userTeamId = useCareerStore((s) => s.userTeamId);
   const stage1Playoffs = useCareerStore((s) => s.stage1Playoffs);
@@ -106,6 +107,8 @@ export function PlayoffsBracketPanel({
 
   const placements = extractBracketTopPlacements(regionMatches);
   const nextUserMatch = !readOnly ? getNextUserMatch() : null;
+  const userQualified = regionalBrackets[userRegion].some((m) => m.teamAId === userTeamId || m.teamBId === userTeamId);
+  const groupSeeds = regionMatches.length === 12;
   const hasOtherRegionsPending = REGION_IDS.some(
     (r) =>
       r !== userRegion &&
@@ -120,20 +123,23 @@ export function PlayoffsBracketPanel({
           <div className="flex flex-wrap items-center gap-2">
             <Trophy className="h-4 w-4 text-amber-400" />
             <h3 className="text-sm font-black text-white">
-              VCT {seasonYear} {isStage2 ? '第二赛段 Stage 2' : '第一赛段 Stage 1'} 赛区 8 强双败季后赛
+              VCT {seasonYear} {isStage2 ? '第二赛段 Stage 2' : '第一赛段 Stage 1'} 赛区 8 强季后赛
             </h3>
             <span className="rounded bg-white/10 px-2 py-0.5 font-mono text-xs font-bold text-[#00E5CC] tabular-nums">
               {totalCompleted} / {totalMatches} 场已完成
             </span>
           </div>
           <p className="mt-1 text-xs text-slate-400">
-            {isStage2
+            {historicalYear
+              ? `本档常规赛生成签表，赛果来自游玩或模拟。两组各取前四。${groupSeeds ? '小组第一轮空，第二、第三名交叉对阵，小组第四从败者组打起。' : '八队从胜者组打起。'}`
+              : isStage2
               ? '各赛区冠亚军直通「上海全球冠军赛」，另加全年总积分前 2 名 · 积分：+8 / +6 / +5 / +4'
               : '各赛区前 3 名晋级「伦敦大师赛」 · 积分：+6 / +4 / +3 / +2'}
           </p>
+          {historicalYear && !userQualified && <p className="mt-1 text-xs text-amber-300">我队未晋级，可观赛或快速模拟。</p>}
         </div>
 
-        {!readOnly && (
+        {!readOnly && totalCompleted < totalMatches && (
           <div className="flex flex-wrap items-center gap-2">
             {nextUserMatch && onWatchMatch && (
               <button
@@ -216,7 +222,7 @@ export function PlayoffsBracketPanel({
                 />
                 <span>{region.nameZh}</span>
                 <span className="font-mono text-[10px] text-slate-400">
-                  ({done}/14)
+                  ({done}/{matches.length})
                 </span>
                 {region.id === userRegion && (
                   <span className="rounded bg-[#FF4655] px-1.5 py-0.2 text-[9px] text-white">
@@ -232,15 +238,15 @@ export function PlayoffsBracketPanel({
           {(
             [
               {
-                label: isStage2 ? '#1 直通 (+8分)' : '#1 伦敦 (+6分)',
+                label: historicalYear ? '#1 冠军' : isStage2 ? '#1 直通 (+8分)' : '#1 伦敦 (+6分)',
                 teamId: placements.first,
               },
               {
-                label: isStage2 ? '#2 直通 (+6分)' : '#2 伦敦 (+4分)',
+                label: historicalYear ? '#2 亚军' : isStage2 ? '#2 直通 (+6分)' : '#2 伦敦 (+4分)',
                 teamId: placements.second,
               },
               {
-                label: isStage2 ? '#3 (+5分)' : '#3 伦敦 (+3分)',
+                label: historicalYear ? '#3 季军' : isStage2 ? '#3 (+5分)' : '#3 伦敦 (+3分)',
                 teamId: placements.third,
               },
             ] as const

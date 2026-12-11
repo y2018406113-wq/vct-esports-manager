@@ -1,12 +1,14 @@
 import { useState } from 'react';
 import { Award, CheckCircle2, Sparkles } from 'lucide-react';
 import { REGIONS, REGIONS_BY_ID } from '../../data';
+import { historicalChampionsRule, historicalMastersRule } from '../../data/eras/historicalTournamentRules';
 import { useCareerStore } from '../../store';
-import type { ChampionshipPointsRow, RegionId, Team } from '../../types';
+import type { ChampionshipPointsRow, ChampionshipRecord, RegionId, Team } from '../../types';
 import { TeamBadge } from './TeamBadge';
 
 interface ChampionshipPointsPanelProps {
   onInspectTeam: (team: Team) => void;
+  archivedSeason?: ChampionshipRecord;
 }
 
 function QualificationPill({ row }: { row: ChampionshipPointsRow }) {
@@ -42,16 +44,28 @@ function QualificationPill({ row }: { row: ChampionshipPointsRow }) {
 
 export function ChampionshipPointsPanel({
   onInspectTeam,
+  archivedSeason,
 }: ChampionshipPointsPanelProps) {
-  const seasonYear = useCareerStore((s) => s.seasonYear);
+  const currentYear = useCareerStore((s) => s.seasonYear);
+  const historical = useCareerStore((s) => s.historical);
   const teams = useCareerStore((s) => s.teams);
-  const userTeamId = useCareerStore((s) => s.userTeamId);
+  const currentUserTeam = useCareerStore((s) => s.userTeamId);
   const getChampionshipPointsBoard = useCareerStore((s) => s.getChampionshipPointsBoard);
+  const dynamicSeoul = useCareerStore((s) => s.championsShanghai?.circuit2024 === true);
 
-  const userRegion = (userTeamId && teams[userTeamId]?.region) || 'CN';
+  const seasonYear = archivedSeason?.seasonYear ?? currentYear;
+  const historicalYear = archivedSeason?.seasonYear ?? historical?.year;
+  const rule = historicalChampionsRule(historicalYear);
+  const city = rule?.city ?? '上海';
+  const firstMasters = historicalMastersRule(historicalYear, 'MASTERS_SANTIAGO')?.city ?? '圣地亚哥';
+  const secondMasters = historicalMastersRule(historicalYear, 'MASTERS_LONDON')?.city ?? '伦敦';
+  const invitationReplay = historicalYear === 2024 && (archivedSeason ? archivedSeason.invitationReplay : !dynamicSeoul);
+  const userTeamId = archivedSeason?.userTeamId ?? currentUserTeam;
+  const userRegion = archivedSeason?.finalPoints?.find((row) => row.teamId === userTeamId)?.region || (userTeamId && teams[userTeamId]?.region) || 'CN';
   const [selectedRegion, setSelectedRegion] = useState<RegionId>(userRegion);
 
-  const rows = getChampionshipPointsBoard(selectedRegion);
+  const rows = archivedSeason ? (archivedSeason.finalPoints ?? []).filter((row) => row.region === selectedRegion) : getChampionshipPointsBoard(selectedRegion);
+  const archivedNames = new Map(archivedSeason?.finalPoints?.map((row) => [row.teamId, row]));
   const stage2DirectCount = rows.filter(
     (r) => r.qualificationStatus === 'STAGE_2_DIRECT',
   ).length;
@@ -63,13 +77,20 @@ export function ChampionshipPointsPanel({
           <div className="flex items-center gap-2">
             <Award className="h-4 w-4 text-amber-400" />
             <h3 className="text-sm font-black text-white">
-              VCT {seasonYear} 全年冠军赛积分总榜 (Championship Points)
+              VCT {seasonYear} {archivedSeason ? '冠军赛积分终榜' : '全年冠军赛积分'} (Championship Points)
             </h3>
           </div>
           <p className="mt-1 text-xs text-slate-400">
-            各赛区 4 张上海全球冠军赛门票 = Stage 2 季后赛冠亚军直通 (2 席) +
-            其余战队总积分前 2 名 (2 席)；同分依序比较大场净胜/净胜图/净胜小分
+            {invitationReplay ? '积分与排名按本档赛果计算，首尔席位采用实录名单。' :
+              `每赛区四席，Stage 2 季后赛前 ${rule?.direct ?? 2} 名直通${city}，剩余席位按积分顺延。`}
+            {!rule && '同分依序比大场净胜、净胜图和净胜回合。'}
           </p>
+          {rule && <p className="mt-1 text-xs text-slate-400">
+            {historicalYear === 2024 ? '同分比较交手及常规赛表现。' : selectedRegion === 'Americas' && historicalYear === 2025
+              ? '同分先比较交手及常规赛排名，最终同分用俱乐部编号确定顺序。'
+              : '同分依次比较各站名次、常规赛胜场和净胜、两队交手。各站同轮出局并列，最终同分用俱乐部编号确定顺序。'}
+            {' '}<a href={rule.pointsSource} target="_blank" rel="noreferrer" className="underline">积分规则</a>
+          </p>}
         </div>
 
         <div className="flex flex-wrap gap-2">
@@ -111,34 +132,35 @@ export function ChampionshipPointsPanel({
               <th className="px-3 py-3">#</th>
               <th className="px-3 py-3">战队</th>
               <th className="px-2 py-3 text-center">启点赛</th>
-              <th className="px-2 py-3 text-center">圣地亚哥</th>
+              <th className="px-2 py-3 text-center">{firstMasters}</th>
               <th className="px-2 py-3 text-center">S1常规</th>
               <th className="px-2 py-3 text-center">S1季后</th>
-              <th className="px-2 py-3 text-center">伦敦</th>
+              <th className="px-2 py-3 text-center">{secondMasters}</th>
               <th className="px-2 py-3 text-center">S2常规</th>
               <th className="px-2 py-3 text-center">S2季后</th>
               <th className="px-3 py-3 text-center text-amber-300">总积分</th>
               <th className="px-2 py-3 text-center">胜负</th>
               <th className="px-2 py-3 text-center">图差/小分差</th>
-              <th className="px-3 py-3 text-right">上海冠军赛资格</th>
+              <th className="px-3 py-3 text-right">{city}冠军赛资格</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-white/5">
             {rows.map((row, idx) => {
               const team = teams[row.teamId];
-              if (!team) return null;
-              const isUser = team.id === userTeamId;
-              const isQualified =
+              const title = archivedNames.get(row.teamId) ?? team;
+              if (!title) return null;
+              const isUser = row.teamId === userTeamId;
+              const isQualified = !invitationReplay && (
                 row.qualificationStatus === 'STAGE_2_DIRECT' ||
-                row.qualificationStatus === 'POINTS_QUALIFIED';
-              const showTicketLine =
-                stage2DirectCount === 0 && idx === 3;
+                row.qualificationStatus === 'POINTS_QUALIFIED'
+              );
+              const showTicketLine = !invitationReplay && stage2DirectCount === 0 && idx === 3;
 
               return (
                 <tr
                   key={row.teamId}
-                  onClick={() => onInspectTeam(team)}
-                  className={`cursor-pointer transition hover:bg-white/5 ${
+                  onClick={team ? () => onInspectTeam(team) : undefined}
+                  className={`${team ? 'cursor-pointer transition hover:bg-white/5' : ''} ${
                     isUser
                       ? 'bg-[#FF4655]/12'
                       : isQualified
@@ -149,7 +171,7 @@ export function ChampionshipPointsPanel({
                   <td className="px-3 py-2.5">
                     <span
                       className={`inline-flex h-6 w-6 items-center justify-center rounded font-mono text-xs font-black ${
-                        row.rank <= 4
+                        !invitationReplay && row.rank <= 4
                           ? 'bg-[#00E5CC]/20 text-[#00E5CC]'
                           : 'bg-white/5 text-slate-400'
                       }`}
@@ -159,17 +181,17 @@ export function ChampionshipPointsPanel({
                   </td>
                   <td className="px-3 py-2.5">
                     <div className="flex items-center gap-2">
-                      <TeamBadge team={team} size="sm" />
+                      {team && <TeamBadge team={team} size="sm" />}
                       <div>
                         <div className="flex items-center gap-1.5 font-black text-white">
-                          <span>{team.shortName}</span>
+                          <span>{title.shortName}</span>
                           {isUser && (
                             <span className="rounded bg-[#FF4655] px-1 py-0.2 text-[9px] text-white">
                               YOU
                             </span>
                           )}
                         </div>
-                        <div className="text-[10px] text-slate-500">{team.name}</div>
+                        <div className="text-[10px] text-slate-500">{'teamName' in title ? title.teamName : title.name}</div>
                       </div>
                     </div>
                   </td>
@@ -205,7 +227,7 @@ export function ChampionshipPointsPanel({
                     {row.roundDiff >= 0 ? `+${row.roundDiff}` : row.roundDiff}
                   </td>
                   <td className="px-3 py-2.5 text-right">
-                    <QualificationPill row={row} />
+                    {invitationReplay ? <span className="text-slate-400">实录席位另列</span> : <QualificationPill row={row} />}
                   </td>
                 </tr>
               );
@@ -216,10 +238,11 @@ export function ChampionshipPointsPanel({
 
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-black/30 px-4 py-2 text-[11px] text-slate-400">
         <span>
-          当前显示：<strong className="text-white">{REGIONS_BY_ID[selectedRegion].nameZh}</strong> · 青色分割线以上为实时 Top 4 门票线参考区
+          当前显示：<strong className="text-white">{REGIONS_BY_ID[selectedRegion].nameZh}</strong>
+          {!invitationReplay && ' · 青色分割线以上为实时 Top 4 门票线参考区'}
         </span>
         <span className="font-mono">
-          启点(4/3/2/1) · 圣地亚哥(6/4/3/2/1) · S1(胜场+1, 季后6/4/3/2) · 伦敦(8/6/5/4/3) · S2(胜场+1, 季后8/6/5/4)
+          {rule?.points ?? '启点(4/3/2/1) · 圣地亚哥(6/4/3/2/1) · S1(胜场+1, 季后6/4/3/2) · 伦敦(8/6/5/4/3) · S2(胜场+1, 季后8/6/5/4)'}
         </span>
       </div>
     </div>

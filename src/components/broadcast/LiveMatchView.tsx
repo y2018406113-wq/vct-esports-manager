@@ -1,3 +1,7 @@
+import { findMatchById, matchPoolForCareer } from '../../store/useCareerStore';
+import { scopeForHistoricalFixture } from '../../store/historicalMatchPool';
+import { resolveVctMapPool } from '../../data/eras/vctMapPools';
+import type { ReactNode } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
@@ -17,6 +21,8 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { TEAMS_2026, TEAMS_BY_ID } from '../../data';
+import { hasTacticalLayout, MAPS_BY_ID } from '../../data/maps';
+import { simulateSeriesResult, simulateSingleMapScore } from '../../store/tournamentEngine';
 import {
   BUY_PHASE_DURATION_SEC,
   HighlightRecorder,
@@ -45,7 +51,7 @@ import type {
   TimeoutBuffType,
 } from '../../types';
 import { PreMatchBPStage, type PreMatchBPResult } from '../bp';
-import { TacticalMap } from '../canvas/TacticalMap';
+import { LazyTacticalMap } from '../canvas/LazyTacticalMap';
 import { CoachConsole, TacticalTimeoutModal } from '../coach';
 import { TeamBadge } from '../lobby/TeamBadge';
 import { BroadcastHeader } from './BroadcastHeader';
@@ -88,12 +94,61 @@ interface ActiveMatchConfig {
 
 const SIM_SPEEDS: SimSpeed[] = [0.5, 1, 2, 4];
 
-export function LiveMatchView({
+export function LiveMatchView(props: LiveMatchViewProps) {
+  const checkpointId = useCareerStore(s => s.activeLiveMatch?.matchId);
+  const matchId = props.scheduleMatch?.id ?? checkpointId;
+  const binding = useCareerStore(s => matchId ? s.historicalMapPools[matchId] : undefined);
+  const slot = useCareerStore(s => s.activeSlotId);
+  const year = useCareerStore(s => s.historical?.year);
+  const simulateMatch = useCareerStore(s => s.simulateMatch);
+  const fixture = props.scheduleMatch ?? (matchId ? findMatchById(useCareerStore.getState(), matchId) : null);
+  const evidence = useMemo(() => {
+    const scope = year && fixture && scopeForHistoricalFixture(year, fixture);
+    return scope ? resolveVctMapPool(scope) : null;
+  }, [year, fixture]);
+  const pool = useMemo(() => matchId ? matchPoolForCareer(useCareerStore.getState(), matchId) : { kind: 'preview' as const }, [matchId, binding, slot, checkpointId]);
+  if (pool.kind === 'blocked') return (
+    <section role="status" className="p-6">
+      <h2>本场历史图池暂不能开赛</h2>
+      <p>{pool.reason === 'missing-maps' ? '尚未实现的比赛地图：' + pool.missing?.join('、') :
+        pool.reason === 'unverified' ? '尚无本届赛事、赛区和赛段的已核实图池。' : '比赛和存档的图池记录无法对应。'}</p>
+      <button type="button" className="mt-4 underline" onClick={props.onExitToCareer}>返回赛季</button>
+    </section>
+  );
+  if (pool.kind === 'unverified') return (
+    <section data-testid="historical-score-only" className="circuit-panel mx-auto my-5 max-w-3xl space-y-3 p-5">
+      <h2 className="vct-display text-xl">历史图池待核 · 仅模拟比分</h2>
+      <p>该赛区、赛段或比赛版本的图池未核齐。本场可计算比分并推进赛历。</p>
+      <button type="button" className="circuit-cta mr-3 min-h-11 px-4" onClick={() => {
+        if (matchId && simulateMatch(matchId)) props.onExitToCareer?.();
+      }}>模拟比分并返回赛事中心</button>
+      <button type="button" className="circuit-link min-h-11" onClick={props.onExitToCareer}>返回赛季</button>
+    </section>
+  );
+  const info = year && fixture ? (
+    <details aria-label="本场历史图池" className="mx-auto my-2 w-[calc(100%-1rem)] max-w-6xl rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-200">
+      <summary className="cursor-pointer font-medium">本场图池 · {pool.kind === 'ready' ? '已核赛事七图' : '旧档沿用原选图'}</summary>
+      {pool.kind==='ready' && <p className="mt-2">{pool.maps.map(id=>MAPS_BY_ID[id].nameZh+(hasTacticalLayout(id)?'':'（仅比分）')).join('、')}</p>}
+      {pool.kind === 'ready' && evidence?.status === 'ready' && (
+        <div className="mt-2 space-y-1 break-words">
+          {evidence.pool.competitionPatch && <p>比赛版本 {evidence.pool.competitionPatch}</p>}
+          <a className="underline" href={evidence.pool.source} target="_blank" rel="noreferrer">赛事图池来源</a>
+          {evidence.pool.corroboratingSource && <> · <a className="underline" href={evidence.pool.corroboratingSource} target="_blank" rel="noreferrer">补充资料</a></>}
+        </div>
+      )}
+    </details>
+  ) : undefined;
+  return <NativeLiveMatchView {...props} mapPool={pool.kind === 'ready' ? pool.maps : undefined} poolInfo={info} />;
+}
+
+function NativeLiveMatchView({
   scheduleMatch = null,
   onFinishCareerMatch,
   onExitToCareer,
-}: LiveMatchViewProps) {
+  mapPool, poolInfo,
+}: LiveMatchViewProps & { mapPool?: readonly MapId[]; poolInfo?: ReactNode }) {
   const careerTeams = useCareerStore((s) => s.teams);
+  const [scoreOnlyDraft,setScoreOnlyDraft] = useState<{matchId:string; draft:PreMatchBPResult} | null>(null);
   const userTeamId = useCareerStore((s) => s.userTeamId);
   const customPlaybooks = useCareerStore((s) => s.customPlaybooks);
   const savePlaybook = useCareerStore((s) => s.savePlaybook);
@@ -101,8 +156,15 @@ export function LiveMatchView({
   const hydrateStandalonePlaybooks = useCareerStore(
     (s) => s.hydrateStandalonePlaybooks,
   );
-  const saveActiveLiveMatch = useCareerStore((s) => s.saveActiveLiveMatch);
-  const clearActiveLiveMatch = useCareerStore((s) => s.clearActiveLiveMatch);
+  const historicalSlot = useCareerStore((s) => s.historical ? s.activeSlotId ?? undefined : undefined);
+  const persistLive = useCareerStore((s) => s.saveActiveLiveMatch);
+  const removeLive = useCareerStore((s) => s.clearActiveLiveMatch);
+  const saveActiveLiveMatch = useCallback((live: SerializedLiveMatchState) => {
+    persistLive(live, historicalSlot);
+  }, [historicalSlot, persistLive]);
+  const clearActiveLiveMatch = useCallback((id?: string) => {
+    removeLive(id, historicalSlot);
+  }, [historicalSlot, removeLive]);
   const hydrateActiveLiveMatch = useCareerStore((s) => s.hydrateActiveLiveMatch);
   const allTeams = Object.keys(careerTeams).length > 0 ? careerTeams : TEAMS_BY_ID;
 
@@ -180,7 +242,7 @@ export function LiveMatchView({
           bestOf: savedLive.bestOf,
           isCareerMatch: savedLive.isCareerMatch,
           userSide: savedLive.controlledSide,
-          upperBracketAdvantageTeamA: false,
+          upperBracketAdvantageTeamA: Boolean(findMatchById(useCareerStore.getState(), savedLive.matchId)?.upperBracketAdvantage),
           bpCompleted: true,
           mapOrder: savedLive.bo3.mapOrder,
           mapDrafts: savedLive.mapDrafts,
@@ -251,7 +313,7 @@ export function LiveMatchView({
           bestOf: savedLive.bestOf,
           isCareerMatch: savedLive.isCareerMatch,
           userSide: savedLive.controlledSide,
-          upperBracketAdvantageTeamA: false,
+          upperBracketAdvantageTeamA: Boolean(findMatchById(useCareerStore.getState(), savedLive.matchId)?.upperBracketAdvantage),
           bpCompleted: true,
           mapOrder: savedLive.bo3.mapOrder,
           mapDrafts: savedLive.mapDrafts,
@@ -303,8 +365,10 @@ export function LiveMatchView({
       setHighlights([]);
       setActiveReplayClip(null);
 
+      const scoreOnlyMap = cfg.isCareerMatch ? (mapId: MapId, side: TeamSide, rng: () => number) =>
+        simulateSingleMapScore(cfg.teamA, cfg.teamB, mapId, rng, cfg.upperBracketAdvantageTeamA, {forceStartingAttackSide: side}) : undefined;
       const sim = cfg.restoreState
-        ? MatchSimulator.restore(cfg.restoreState)
+        ? MatchSimulator.restore(cfg.restoreState, scoreOnlyMap)
         : new MatchSimulator({
             matchId: cfg.matchId,
             teamA: cfg.teamA,
@@ -312,6 +376,7 @@ export function LiveMatchView({
             bestOf: cfg.bestOf,
             mapOrder: cfg.mapOrder,
             mapDrafts: cfg.mapDrafts,
+            scoreOnlyMap,
             controlledSide: cfg.userSide,
             buyPhaseDurationSec: BUY_PHASE_DURATION_SEC,
             roundEndDurationSec: 2.8,
@@ -375,7 +440,7 @@ export function LiveMatchView({
       const exported = sim.exportResumeState(activeMatchConfig.isCareerMatch);
       if (exported) {
         saveActiveLiveMatch(exported);
-      } else {
+      } else if (!historicalSlot) {
         clearActiveLiveMatch(activeMatchConfig.matchId);
       }
     };
@@ -479,7 +544,7 @@ export function LiveMatchView({
           if (roundChanged || mapChanged || (phaseChanged && snap.phase === 'ROUND_END')) {
             flushCheckpoint();
           }
-          if (snap.phase === 'MATCH_END') {
+          if (snap.phase === 'MATCH_END' && !historicalSlot) {
             clearActiveLiveMatch(snap.bo3.seriesId ?? undefined);
           }
         }
@@ -496,6 +561,7 @@ export function LiveMatchView({
     };
   }, [
     activeMatchConfig,
+    historicalSlot,
     applyTickSnapshot,
     saveActiveLiveMatch,
     clearActiveLiveMatch,
@@ -583,12 +649,13 @@ export function LiveMatchView({
     );
     if (exported) {
       saveActiveLiveMatch(exported);
-    } else if (snap.phase === 'MATCH_END') {
+    } else if (snap.phase === 'MATCH_END' && !historicalSlot) {
       clearActiveLiveMatch(snap.bo3.seriesId ?? undefined);
     }
   }, [
     applyTickSnapshot,
     activeMatchConfig,
+    historicalSlot,
     saveActiveLiveMatch,
     clearActiveLiveMatch,
   ]);
@@ -729,6 +796,10 @@ export function LiveMatchView({
   };
 
   const handleCompleteBP = (bpRes: PreMatchBPResult) => {
+    if (activeMatchConfig && bpRes.mapOrder.every(id=>!hasTacticalLayout(id))) {
+      setScoreOnlyDraft({matchId:activeMatchConfig.matchId,draft:bpRes});
+      return;
+    }
     handleUnlockAudio();
     setActiveMatchConfig((prev) =>
       prev
@@ -749,7 +820,6 @@ export function LiveMatchView({
     setActiveReplayClip(null);
     highlightRecorderRef.current.reset();
     setHighlights([]);
-    clearActiveLiveMatch(activeMatchConfig.matchId);
     if (activeMatchConfig.isCareerMatch && onFinishCareerMatch) {
       const snap = sim.getSnapshot();
       onFinishCareerMatch(
@@ -759,6 +829,7 @@ export function LiveMatchView({
       );
       return;
     }
+    clearActiveLiveMatch(activeMatchConfig.matchId);
     setActiveMatchConfig(null);
   };
 
@@ -784,9 +855,33 @@ export function LiveMatchView({
   // ============================================================================
   // Pre-Match BO3 / BO5 BP & Agent Draft Stage
   // ============================================================================
+  if (activeMatchConfig && !activeMatchConfig.bpCompleted && scoreOnlyDraft?.matchId === activeMatchConfig.matchId) {
+    const {draft}=scoreOnlyDraft;
+    const missing=draft.mapOrder.filter(id=>!hasTacticalLayout(id));
+    return <section className="mx-auto my-5 max-w-3xl space-y-3 p-4">
+      {poolInfo}
+      <div className="circuit-panel space-y-3 p-5">
+        <h2 className="vct-display text-xl">选图完成 · 比分模拟</h2>
+        <p>{missing.map(id=>MAPS_BY_ID[id].nameZh).join('、')}没有战术画面。不换图，按你选的顺序和先攻方模拟全场比分；特工选择不参与比分模型。</p>
+        <ol className="list-inside list-decimal">{draft.mapDrafts.map(d=><li key={d.mapId}>{MAPS_BY_ID[d.mapId].nameZh} · {d.startingAttackSide==='A'?activeMatchConfig.teamA.shortName:activeMatchConfig.teamB.shortName} 先攻</li>)}</ol>
+        <button type="button" className="circuit-cta mr-3 min-h-11 px-4" onClick={()=>{
+          const result=simulateSeriesResult(activeMatchConfig.teamA,activeMatchConfig.teamB,activeMatchConfig.bestOf,Math.random,{
+            mapPool, mapDrafts:draft.mapDrafts, upperBracketAdvantageTeamA:activeMatchConfig.upperBracketAdvantageTeamA,
+          });
+          onFinishCareerMatch?.(activeMatchConfig.matchId,result.mapResults,[]);
+        }}>按选图模拟比分</button>
+        <button type="button" className="circuit-link min-h-11" onClick={()=>setScoreOnlyDraft(null)}>重新选图</button>
+        <button type="button" className="circuit-link min-h-11" onClick={onExitToCareer}>返回赛季</button>
+      </div>
+    </section>;
+  }
   if (activeMatchConfig && !activeMatchConfig.bpCompleted) {
     return (
+      <>
+      {poolInfo}
       <PreMatchBPStage
+        key={activeMatchConfig.matchId + ':' + (mapPool?.join(',') ?? 'preview')}
+        mapPool={mapPool}
         matchId={activeMatchConfig.matchId}
         teamA={activeMatchConfig.teamA}
         teamB={activeMatchConfig.teamB}
@@ -804,6 +899,7 @@ export function LiveMatchView({
           }
         }}
       />
+      </>
     );
   }
 
@@ -1017,6 +1113,76 @@ export function LiveMatchView({
           teamBRounds={snapshot.teamBRounds}
           timeout={snapshot.timeout}
         />
+        {poolInfo}
+
+        <div role="group" aria-label="比赛快捷操作" className="circuit-panel flex flex-wrap items-center gap-2 p-2.5">
+          {onExitToCareer && (
+            <button
+              type="button"
+              data-testid="exit-to-career-btn"
+              onClick={() => {
+                const sim = simRef.current;
+                if (sim && activeMatchConfig) {
+                  const exported = sim.exportResumeState(
+                    activeMatchConfig.isCareerMatch,
+                  );
+                  if (exported) {
+                    saveActiveLiveMatch(exported);
+                  }
+                }
+                onExitToCareer();
+              }}
+              className="flex min-h-11 items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-3 py-1.5 text-xs font-semibold text-slate-300 transition hover:border-white/25 hover:bg-white/[0.08] hover:text-white"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>回大厅</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleTogglePause}
+            data-testid="pause-toggle-btn"
+            className={`flex min-h-11 items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-black transition ${
+              paused
+                ? 'bg-emerald-500 text-[#080C12] hover:bg-emerald-400'
+                : 'border border-amber-400/40 bg-amber-400/12 text-amber-200 hover:bg-amber-400/20'
+            }`}
+          >
+            {paused ? (
+              <>
+                <Play className="h-3.5 w-3.5 fill-current" />
+                <span>继续比赛</span>
+              </>
+            ) : (
+              <>
+                <Pause className="h-3.5 w-3.5" />
+                <span>暂停</span>
+              </>
+            )}
+          </button>
+
+          {snapshot.phase === 'BUY_PHASE' && (
+            <button
+              type="button"
+              onClick={handleSkipBuyPhase}
+              data-testid="skip-buy-btn"
+              className="flex min-h-11 items-center gap-1.5 rounded-lg border border-cyan-400/45 bg-cyan-500/15 px-3 py-1.5 text-xs font-bold text-cyan-200 transition hover:bg-cyan-500/25"
+            >
+              <SkipForward className="h-3.5 w-3.5" />
+              <span>跳过备战</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={handleFastForwardRound}
+            data-testid="skip-round-btn"
+            className="flex min-h-11 items-center gap-1.5 rounded-lg border border-[#00E5CC]/35 bg-[#00E5CC]/12 px-3 py-1.5 text-xs font-bold text-[#7CEEE0] transition hover:bg-[#00E5CC]/22"
+          >
+            <SkipForward className="h-3.5 w-3.5" />
+            <span>跳完本回合</span>
+          </button>
+        </div>
 
         {/* Buy Phase Detailed Purchase Manifest Panel */}
         {snapshot.phase === 'BUY_PHASE' && (
@@ -1058,7 +1224,7 @@ export function LiveMatchView({
           {/* Center PixiJS 2D Tactical Broadcast Feed + Overlays */}
           <div className="order-1 lg:order-2 lg:col-span-6">
             <div className="relative">
-              <TacticalMap
+              {snapshot.map.scoreOnly ? <p className="circuit-panel p-5">{snapshot.map.nameZh} · 仅比分模拟</p> : <LazyTacticalMap
                 map={snapshot.map}
                 players={snapshot.players}
                 activeUtilities={snapshot.activeUtilities}
@@ -1090,7 +1256,7 @@ export function LiveMatchView({
                 pingTargetLabel={pingTargetLabel}
                 onMapClick={handleMapClick}
                 onPlayerClick={handleSelectPov}
-              />
+              />}
 
               <div className="pointer-events-none absolute top-3 right-3 z-20 max-w-[90%]">
                 <RoundKillFeedOverlay
@@ -1235,51 +1401,6 @@ export function LiveMatchView({
           {/* Broadcast Controls Toolbar */}
           <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex flex-wrap items-center gap-2">
-              {onExitToCareer && (
-                <button
-                  type="button"
-                  data-testid="exit-to-career-btn"
-                  onClick={() => {
-                    const sim = simRef.current;
-                    if (sim && activeMatchConfig) {
-                      const exported = sim.exportResumeState(
-                        activeMatchConfig.isCareerMatch,
-                      );
-                      if (exported) {
-                        saveActiveLiveMatch(exported);
-                      }
-                    }
-                    onExitToCareer();
-                  }}
-                  className="flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-3 py-1.5 text-xs font-semibold text-slate-300 transition hover:border-white/25 hover:bg-white/[0.08] hover:text-white"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5" />
-                  <span>回大厅</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={handleTogglePause}
-                data-testid="pause-toggle-btn"
-                className={`flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-black transition ${
-                  paused
-                    ? 'bg-emerald-500 text-[#080C12] hover:bg-emerald-400'
-                    : 'border border-amber-400/40 bg-amber-400/12 text-amber-200 hover:bg-amber-400/20'
-                }`}
-              >
-                {paused ? (
-                  <>
-                    <Play className="h-3.5 w-3.5 fill-current" />
-                    <span>继续比赛</span>
-                  </>
-                ) : (
-                  <>
-                    <Pause className="h-3.5 w-3.5" />
-                    <span>暂停</span>
-                  </>
-                )}
-              </button>
-
               {/* Speed Controls */}
               <div className="vct-inset flex items-center gap-1 rounded-lg p-1">
                 {SIM_SPEEDS.map((spd) => (
@@ -1380,28 +1501,6 @@ export function LiveMatchView({
                   aria-label="音效音量"
                 />
               </div>
-
-              {snapshot.phase === 'BUY_PHASE' && (
-                <button
-                  type="button"
-                  onClick={handleSkipBuyPhase}
-                  data-testid="skip-buy-btn"
-                  className="flex items-center gap-1.5 rounded-lg border border-cyan-400/45 bg-cyan-500/15 px-3 py-1.5 text-xs font-bold text-cyan-200 transition hover:bg-cyan-500/25"
-                >
-                  <SkipForward className="h-3.5 w-3.5" />
-                  <span>跳过备战</span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={handleFastForwardRound}
-                data-testid="skip-round-btn"
-                className="flex items-center gap-1.5 rounded-lg border border-[#00E5CC]/35 bg-[#00E5CC]/12 px-3 py-1.5 text-xs font-bold text-[#7CEEE0] transition hover:bg-[#00E5CC]/22"
-              >
-                <SkipForward className="h-3.5 w-3.5" />
-                <span>跳完本回合</span>
-              </button>
 
               <button
                 type="button"

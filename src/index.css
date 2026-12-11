@@ -292,7 +292,7 @@
   .market-layout { grid-template-columns: minmax(13rem, 1fr) minmax(0, 3.5fr); }
 }
 @media (max-width: 58rem) {
-  .hero-layout { grid-template-columns: 1fr; }
+  .hero-layout { grid-template-columns: minmax(0, 1fr); }
   .launch-card { border-left: 0; border-top: 1px solid var(--circuit-line); }
 }
 @media (max-width: 42rem) {

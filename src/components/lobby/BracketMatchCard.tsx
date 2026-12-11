@@ -18,6 +18,7 @@ export const SLOT_LABELS: Record<
   UB_SF1: { title: 'UB SF1', winHint: '胜者 → UB Final', loseHint: '败者交叉 → LB QF2' },
   UB_SF2: { title: 'UB SF2', winHint: '胜者 → UB Final', loseHint: '败者交叉 → LB QF1' },
   UB_F: { title: 'UB Final', winHint: '直通总决赛(BP优先)', loseHint: '败者 → LB Final' },
+  MB_F: { title: '中组决赛', winHint: '取得二号种子', loseHint: '败者 → 败者组决赛' },
   LB_R1_1: { title: 'LB R1-1', winHint: '胜者 → LB R2/QF', loseHint: '淘汰出局' },
   LB_R1_2: { title: 'LB R1-2', winHint: '胜者 → LB R2/QF', loseHint: '淘汰出局' },
   LB_R1_3: { title: 'LB R1-3', winHint: '胜者 → LB R2-2', loseHint: '淘汰 (9–12名)' },
@@ -44,6 +45,9 @@ export interface BracketMatchCardProps {
   onSimulate: (matchId: string) => void;
   onInspectTeam: (team: Team) => void;
   onWatchMatch?: (match: ScheduleMatch) => void;
+  labelOverride?: string;
+  watchLabel?: string;
+  locked?: boolean;
   championLabel?: string;
 }
 
@@ -55,14 +59,14 @@ export function BracketMatchCard({
   onSimulate,
   onInspectTeam,
   onWatchMatch,
-  championLabel,
+  championLabel, labelOverride, watchLabel, locked = false,
 }: BracketMatchCardProps) {
   const teamA = match.teamAId ? teams[match.teamAId] : undefined;
   const teamB = match.teamBId ? teams[match.teamBId] : undefined;
   const canSimulate =
-    match.status === 'PENDING' && teamA !== undefined && teamB !== undefined;
+    !locked && match.status === 'PENDING' && teamA !== undefined && teamB !== undefined;
   const isActiveLive = activeMatchId === match.id;
-  const meta = match.bracketSlot ? SLOT_LABELS[match.bracketSlot] : undefined;
+  const meta = match.bracketSlot && !labelOverride ? SLOT_LABELS[match.bracketSlot] : undefined;
   const isLowerElimination = match.bracketSide === 'LOWER';
   const isGrandFinal = match.bracketSlot === 'GF';
 
@@ -161,7 +165,7 @@ export function BracketMatchCard({
                   : 'text-[#00E5CC]'
             }
           >
-            {meta?.title ?? match.bracketSlot ?? `R${match.round}`}
+            {labelOverride ?? meta?.title ?? match.bracketSlot ?? `R${match.round}`}
           </span>
           <span
             className={`rounded px-1 py-0.5 text-[9px] ${
@@ -189,7 +193,7 @@ export function BracketMatchCard({
                 className="inline-flex items-center gap-1 rounded bg-[#00E5CC] px-2 py-0.5 text-[10px] font-black text-[#080C12] hover:brightness-110"
               >
                 <Radio className="h-2.5 w-2.5" />
-                <span>{isActiveLive ? '返回观赛' : '观赛'}</span>
+                <span>{isActiveLive ? '返回观赛' : watchLabel ?? '观赛'}</span>
               </button>
             )}
             <button
@@ -232,6 +236,9 @@ export function BracketMatchCard({
 
       {match.mapResults.length > 0 && (
         <div className="mt-2 flex flex-wrap gap-1 border-t border-white/5 pt-2">
+          {match.historicalMapPoolId === null && <span className="text-[10px] text-amber-300">图池待核 · 比分</span>}
+          {match.historicalMapPoolId === undefined && match.id.startsWith('hist-') &&
+            <span className="text-[10px] text-amber-300">旧档赛果 · 图池版本未记录</span>}
           {match.mapResults.map((mr, i) => (
             <span
               key={`${match.id}-pm-${i}`}
@@ -242,7 +249,7 @@ export function BracketMatchCard({
                   : undefined
               }
             >
-              {MAPS_BY_ID[mr.mapId].nameZh} {mr.teamAScore}-{mr.teamBScore}
+              {match.historicalMapPoolId === null ? `图 ${i + 1}` : MAPS_BY_ID[mr.mapId].nameZh} {mr.teamAScore}-{mr.teamBScore}
             </span>
           ))}
         </div>

@@ -78,7 +78,7 @@ export const POST_PLANT_CALIBRATION = {
   postPlantAttackerHitScale: 0.935,
 } as const;
 
-export const MAP_TACTICAL_CALIBRATION: Record<MapId, MapTacticalCalibration> = {
+export const MAP_TACTICAL_CALIBRATION: Partial<Record<MapId, MapTacticalCalibration>> = {
   abyss: {
     attackerHitScale: 1.09,
     defenderHitScale: 0.91,

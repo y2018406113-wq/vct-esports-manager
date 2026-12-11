@@ -8,6 +8,19 @@ import { LOTUS_MAP } from './lotus';
 import { SUMMIT_MAP } from './summit';
 import { SUNSET_MAP } from './sunset';
 
+// Register historical scores under their actual map, never substitute another minimap.
+function scoreOnly(id: MapId, name: string, nameZh: string): TacticalMapData {
+  return {
+    id, name, nameZh, scoreOnly:true, activeInPool:false, coordinateSpace:1000,
+    sites:['A','B'], attackWinBias:0.5, defenseWinBias:0.5, assetPath:'',
+    defaultAttackStyle:'比分模拟', defaultDefenseStyle:'比分模拟',
+    attackerSpawn:{x:0,y:0}, defenderSpawn:{x:0,y:0},
+    spawnZones:{attack:{side:'Attack',boundsPolygon:[],defaultPositions:[]},defense:{side:'Defense',boundsPolygon:[],defaultPositions:[]}},
+    collisionPolygons:[], navNodes:[], navEdges:[], siteZones:[], smokeSpots:[], retakeNodes:[], postPlantSpots:[],
+    buyBarriers:{attack:[],defense:[],attackPrepPositions:[],defensePrepPositions:[],attackPrepSpots:[],defensePrepSpots:[]},
+  };
+}
+
 export const MAP_COORDINATE_SPACE = 1000 as const;
 
 export const ACTIVE_MAPS: TacticalMapData[] = [
@@ -68,7 +81,16 @@ export const MAPS_BY_ID: Record<MapId, TacticalMapData> = {
   lotus: LOTUS_MAP,
   summit: SUMMIT_MAP,
   sunset: SUNSET_MAP,
+  icebox: scoreOnly('icebox','Icebox','森寒冬港'),
+  breeze: scoreOnly('breeze','Breeze','微风岛屿'),
+  split: scoreOnly('split','Split','霓虹町'),
+  fracture: scoreOnly('fracture','Fracture','裂变峡谷'),
+  pearl: scoreOnly('pearl','Pearl','深海明珠'),
 };
+
+export function hasTacticalLayout(mapId: MapId): boolean {
+  return Boolean(MAPS_BY_ID[mapId] && !MAPS_BY_ID[mapId].scoreOnly);
+}
 
 export interface MapSideBiasSpec {
   mapId: MapId;
@@ -78,6 +100,11 @@ export interface MapSideBiasSpec {
 }
 
 export const MAP_SIDE_BIAS: Record<MapId, MapSideBiasSpec> = {
+  icebox: {mapId:'icebox',attackWinBias:0.5,defenseWinBias:0.5,label:'仅比分模拟 · 中性参数'},
+  breeze: {mapId:'breeze',attackWinBias:0.5,defenseWinBias:0.5,label:'仅比分模拟 · 中性参数'},
+  split: {mapId:'split',attackWinBias:0.5,defenseWinBias:0.5,label:'仅比分模拟 · 中性参数'},
+  fracture: {mapId:'fracture',attackWinBias:0.5,defenseWinBias:0.5,label:'仅比分模拟 · 中性参数'},
+  pearl: {mapId:'pearl',attackWinBias:0.5,defenseWinBias:0.5,label:'仅比分模拟 · 中性参数'},
   abyss: {
     mapId: 'abyss',
     attackWinBias: 0.515,

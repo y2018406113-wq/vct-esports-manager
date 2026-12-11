@@ -1,10 +1,15 @@
 import type { CareerSaveSnapshot, SaveSlotMeta } from '../types';
+import { parseHistoricalYear } from '../data/eras/historicalSeasons';
 
 const DB_NAME = 'vct_esports_manager_db';
 const DB_VERSION = 1;
 const STORE_NAME = 'career_saves';
 const LS_PREFIX = 'vct2026_save_';
 const LS_META_KEY = 'vct2026_save_meta_index';
+// Separate storage so older builds cannot list or accidentally migrate historical slots.
+const archiveNamespace = (slot: string) => parseHistoricalYear(slot) !== null;
+const savePrefix = (archive: boolean) => archive ? 'vct_history_v4_save_' : LS_PREFIX;
+const metadataKey = (archive: boolean) => archive ? 'vct_history_v4_save_index' : LS_META_KEY;
 
 const memoryFallback = new Map<string, CareerSaveSnapshot>();
 
@@ -38,7 +43,7 @@ function toSlotMeta(snapshot: CareerSaveSnapshot): SaveSlotMeta {
       summaryLabel = '赛区启点赛 Kickoff';
       break;
     case 'MASTERS_SANTIAGO':
-      summaryLabel = '圣地亚哥大师赛';
+      summaryLabel = snapshot.mastersSantiago?.nameZh ?? '圣地亚哥大师赛';
       break;
     case 'STAGE_1_REGULAR':
       summaryLabel = `Stage 1 第 ${snapshot.currentWeek} 周`;
@@ -47,7 +52,7 @@ function toSlotMeta(snapshot: CareerSaveSnapshot): SaveSlotMeta {
       summaryLabel = 'Stage 1 赛区季后赛';
       break;
     case 'MASTERS_LONDON':
-      summaryLabel = '伦敦大师赛';
+      summaryLabel = snapshot.mastersLondon?.nameZh ?? '伦敦大师赛';
       break;
     case 'STAGE_2_REGULAR':
       summaryLabel = `Stage 2 第 ${snapshot.currentWeek} 周`;
@@ -56,7 +61,7 @@ function toSlotMeta(snapshot: CareerSaveSnapshot): SaveSlotMeta {
       summaryLabel = 'Stage 2 赛区季后赛';
       break;
     case 'CHAMPIONS_SHANGHAI':
-      summaryLabel = '上海全球冠军赛';
+      summaryLabel = snapshot.historical?.year === 2024 ? '首尔全球冠军赛' : '上海全球冠军赛';
       break;
     case 'INTERNATIONAL_PLAYOFFS':
       summaryLabel = '8 强双败世界赛';
@@ -76,13 +81,14 @@ function toSlotMeta(snapshot: CareerSaveSnapshot): SaveSlotMeta {
     phase: snapshot.phase,
     updatedAt: snapshot.updatedAt,
     championTeamId: snapshot.championTeamId,
-    summaryLabel,
+    summaryLabel: snapshot.historical?.dynasty?.offseason ? '休赛期 · 转会窗口' : summaryLabel,
+    ...(snapshot.historical ? { historical: snapshot.historical } : {}),
   };
 }
 
-function openDatabase(): Promise<IDBDatabase> {
+function openDatabase(archive: boolean): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = globalThis.indexedDB.open(DB_NAME, DB_VERSION);
+    const request = globalThis.indexedDB.open(archive ? `${DB_NAME}_history_v4` : DB_NAME, DB_VERSION);
     request.onupgradeneeded = () => {
       const db = request.result;
       if (!db.objectStoreNames.contains(STORE_NAME)) {
@@ -95,22 +101,23 @@ function openDatabase(): Promise<IDBDatabase> {
 }
 
 function saveToLocalStorage(snapshot: CareerSaveSnapshot): void {
-  globalThis.localStorage.setItem(`${LS_PREFIX}${snapshot.slotId}`, JSON.stringify(snapshot));
-  const currentIndex = listFromLocalStorage();
+  const archive = archiveNamespace(snapshot.slotId);
+  globalThis.localStorage.setItem(`${savePrefix(archive)}${snapshot.slotId}`, JSON.stringify(snapshot));
+  const currentIndex = listFromLocalStorage(archive);
   const nextMeta = toSlotMeta(snapshot);
   const filtered = currentIndex.filter((item) => item.slotId !== snapshot.slotId);
   filtered.unshift(nextMeta);
-  globalThis.localStorage.setItem(LS_META_KEY, JSON.stringify(filtered));
+  globalThis.localStorage.setItem(metadataKey(archive), JSON.stringify(filtered));
 }
 
 function loadFromLocalStorage(slotId: string): CareerSaveSnapshot | null {
-  const raw = globalThis.localStorage.getItem(`${LS_PREFIX}${slotId}`);
+  const raw = globalThis.localStorage.getItem(`${savePrefix(archiveNamespace(slotId))}${slotId}`);
   if (!raw) return null;
   return JSON.parse(raw) as CareerSaveSnapshot;
 }
 
-function listFromLocalStorage(): SaveSlotMeta[] {
-  const raw = globalThis.localStorage.getItem(LS_META_KEY);
+function listFromLocalStorage(archive: boolean): SaveSlotMeta[] {
+  const raw = globalThis.localStorage.getItem(metadataKey(archive));
   if (!raw) return [];
   try {
     const parsed = JSON.parse(raw) as SaveSlotMeta[];
@@ -121,17 +128,22 @@ function listFromLocalStorage(): SaveSlotMeta[] {
 }
 
 function deleteFromLocalStorage(slotId: string): void {
-  globalThis.localStorage.removeItem(`${LS_PREFIX}${slotId}`);
-  const next = listFromLocalStorage().filter((item) => item.slotId !== slotId);
-  globalThis.localStorage.setItem(LS_META_KEY, JSON.stringify(next));
+  const archive = archiveNamespace(slotId);
+  globalThis.localStorage.removeItem(`${savePrefix(archive)}${slotId}`);
+  const next = listFromLocalStorage(archive).filter((item) => item.slotId !== slotId);
+  globalThis.localStorage.setItem(metadataKey(archive), JSON.stringify(next));
 }
 
 export async function saveCareerSnapshot(
   snapshot: CareerSaveSnapshot,
 ): Promise<StorageBackendKind> {
+  const archive = archiveNamespace(snapshot.slotId);
+  if (archive !== (snapshot.version === 4 && Boolean(snapshot.historical))) {
+    throw Error('存档版本与命名空间不一致');
+  }
   if (hasIndexedDB()) {
     try {
-      const db = await openDatabase();
+      const db = await openDatabase(archive);
       await new Promise<void>((resolve, reject) => {
         const tx = db.transaction(STORE_NAME, 'readwrite');
         const store = tx.objectStore(STORE_NAME);
@@ -176,7 +188,7 @@ export async function loadCareerSnapshot(
 ): Promise<CareerSaveSnapshot | null> {
   if (hasIndexedDB()) {
     try {
-      const db = await openDatabase();
+      const db = await openDatabase(archiveNamespace(slotId));
       const result = await new Promise<CareerSaveSnapshot | null>((resolve, reject) => {
         const tx = db.transaction(STORE_NAME, 'readonly');
         const store = tx.objectStore(STORE_NAME);
@@ -208,10 +220,10 @@ export async function loadCareerSnapshot(
   return memoryFallback.get(slotId) ?? null;
 }
 
-export async function listCareerSaveSlots(): Promise<SaveSlotMeta[]> {
+async function listNamespace(archive: boolean): Promise<SaveSlotMeta[]> {
   if (hasIndexedDB()) {
     try {
-      const db = await openDatabase();
+      const db = await openDatabase(archive);
       const all = await new Promise<CareerSaveSnapshot[]>((resolve, reject) => {
         const tx = db.transaction(STORE_NAME, 'readonly');
         const store = tx.objectStore(STORE_NAME);
@@ -234,18 +246,24 @@ export async function listCareerSaveSlots(): Promise<SaveSlotMeta[]> {
   }
 
   if (hasLocalStorage()) {
-    return listFromLocalStorage();
+    return listFromLocalStorage(archive);
   }
 
   return Array.from(memoryFallback.values())
+    .filter((s) => archiveNamespace(s.slotId) === archive)
     .map(toSlotMeta)
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+export async function listCareerSaveSlots(): Promise<SaveSlotMeta[]> {
+  const [classic, historical] = await Promise.all([listNamespace(false), listNamespace(true)]);
+  return [...classic, ...historical].sort((a,b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
 export async function deleteCareerSaveSlot(slotId: string): Promise<void> {
   if (hasIndexedDB()) {
     try {
-      const db = await openDatabase();
+      const db = await openDatabase(archiveNamespace(slotId));
       await new Promise<void>((resolve, reject) => {
         const tx = db.transaction(STORE_NAME, 'readwrite');
         const store = tx.objectStore(STORE_NAME);
