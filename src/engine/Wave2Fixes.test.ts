@@ -15,6 +15,7 @@ import {
   pickSeriesMaps,
 } from './index';
 import { simulateSeriesResult, useCareerStore } from '../store';
+import { liveMatchScope } from '../store/useCareerStore';
 import type { ActiveUtilityInstance } from '../types';
 
 function createSeededRng(seed: number): () => number {
@@ -81,7 +82,8 @@ describe('Wave 2 Fixes: Bug #1–#7 Exhaustive Verification', () => {
 
     const exported = sim.exportResumeState(true);
     expect(exported).toBeTruthy();
-    useCareerStore.getState().saveActiveLiveMatch(exported!);
+    const scope = liveMatchScope(useCareerStore.getState());
+    useCareerStore.getState().saveActiveLiveMatch(exported!, scope);
 
     // Verify snapshot restoration into MatchSimulator
     const stored = useCareerStore.getState().activeLiveMatch!;
@@ -107,7 +109,7 @@ describe('Wave 2 Fixes: Bug #1–#7 Exhaustive Verification', () => {
       r8SnapBefore.timeout.teamATimeoutsLeft,
     );
 
-    useCareerStore.getState().clearActiveLiveMatch(match!.id);
+    useCareerStore.getState().clearActiveLiveMatch(match!.id, scope);
     expect(useCareerStore.getState().activeLiveMatch).toBeNull();
     useCareerStore.getState().resetStore();
   }, 30000);

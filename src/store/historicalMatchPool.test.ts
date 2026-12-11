@@ -5,7 +5,7 @@ import { historicalStartData } from '../data/eras/historicalSeasons';
 import { MatchSimulator } from '../engine/SimulationLoop';
 import type { MapId, ScheduleMatch } from '../types';
 import { captureHistoricalMatchPool, fitsStrictMapOrder, readHistoricalMatchPool, scopeForHistoricalFixture } from './historicalMatchPool';
-import { matchPoolForCareer, useCareerStore } from './useCareerStore';
+import { liveMatchScope, matchPoolForCareer, useCareerStore } from './useCareerStore';
 import { loadCareerSnapshot } from './storage';
 import { simulateSingleMapScore } from './tournamentEngine';
 
@@ -87,11 +87,12 @@ describe('fixture-bound historical map pools', () => {
         bestOf:m.bestOf,mapOrder:['ascent','bind','lotus']});
       const live=sim.exportResumeState(true)!;
       expect(live).toBeTruthy();
-      s.saveActiveLiveMatch(live,slot);
+      const scope = liveMatchScope(useCareerStore.getState());
+      s.saveActiveLiveMatch(live,scope);
       expect(useCareerStore.getState().activeLiveMatch?.bo3.mapOrder).toEqual(['ascent','bind','lotus']);
       const bad=structuredClone(live);
       bad.bo3.mapOrder[0]='summit';
-      s.saveActiveLiveMatch(bad,slot);
+      s.saveActiveLiveMatch(bad,scope);
       expect(useCareerStore.getState().activeLiveMatch?.bo3.mapOrder[0]).toBe('ascent');
       await s.saveCurrentCareer();
       s.startNewCareer('hist-2025:wolves','hist-2025:test-only-playable-control');
@@ -182,7 +183,7 @@ describe('fixture-bound historical map pools', () => {
     const sim = new MatchSimulator({matchId:m.id,teamA,teamB,bestOf:3,mapOrder:['icebox','ascent','lotus'],scoreOnlyMap});
     expect(sim.getSnapshot().map.id).toBe('ascent');
     expect(sim.getSeriesMapResults().map(map=>map.mapId)).toEqual(['icebox']);
-    state.saveActiveLiveMatch(sim.exportResumeState(true)!,slot);
+    state.saveActiveLiveMatch(sim.exportResumeState(true)!, liveMatchScope(state));
     await state.saveCurrentCareer();
     state.returnToLobby();
     expect(await state.loadCareerFromSlot(slot)).toBe(true);

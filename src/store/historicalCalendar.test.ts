@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { REGION_IDS } from '../data';
 import { loadCareerSnapshot, saveCareerSnapshot } from './storage';
+import { cumulativeStandings2024 } from './format2024';
 import { extractBracketTopPlacements } from './tournamentEngine';
 import { useCareerStore } from './useCareerStore';
 
@@ -74,6 +75,53 @@ describe('historical calendar', () => {
     expect(career().phase).toBe('STAGE_2_REGULAR');
     expect(standings('CN')).toEqual(rows);
     expect(standings('CN', 'STAGE_2').every(row => row.played === 0)).toBe(true);
+  });
+
+  it('ranks the 2024 Stage 2 field across both regular seasons and uses the actual bracket for qualification', async () => {
+    const rng = seeded();
+    const slot = 'hist-2024:stage2-qualification';
+    career().startNewCareer('hist-2024:edg', slot);
+    for (let i = 0; i < 5; i += 1) career().simulateCurrentStage(rng);
+    expect(career().phase).toBe('STAGE_2_REGULAR');
+
+    const cumulative = (region: typeof REGION_IDS[number]) => {
+      const { teams, stage1Regular, stage2Regular, stage2Playoffs } = career();
+      return cumulativeStandings2024(teams, region, stage1Regular, stage2Regular, stage2Playoffs?.[region]);
+    };
+    expect(cumulative('CN').filter(row => row.qualified)).toHaveLength(6);
+    expect(cumulative('CN').reduce((count, row) => count + row.played, 0)).toBe(60);
+    expect(career().getRegionStandings('CN', 'STAGE_2').every(row => row.played === 0)).toBe(true);
+
+    career().simulateAllRegularSeason(rng);
+    expect(career().phase).toBe('STAGE_2_PLAYOFFS');
+    for (const region of REGION_IDS) {
+      const ranks = cumulative(region);
+      expect(ranks).toHaveLength(11);
+      expect(ranks.every(row => row.played === 10)).toBe(true);
+      const bracket = career().stage2Playoffs![region];
+      const match = (slot: string) => bracket.find(m => m.bracketSlot === slot)!;
+      expect(ranks.filter(row => row.qualified).map(row => row.teamId)).toEqual([
+        match('UB_SF1').teamAId, match('UB_SF2').teamAId, match('UB_QF2').teamAId,
+        match('UB_QF1').teamAId, match('UB_QF1').teamBId, match('UB_QF2').teamBId,
+      ]);
+    }
+
+    const ranks = cumulative('CN');
+    expect(career().getRegionStandings('CN', 'STAGE_2').every(row => row.played === 4 || row.played === 5)).toBe(true);
+    // Load an imported bracket with a different sixth seed already in play.
+    const bracket = career().stage2Playoffs!.CN.map(match => match.bracketSlot === 'UB_QF2'
+      ? { ...match, teamBId: ranks[6]!.teamId } : match);
+    useCareerStore.setState({ stage2Playoffs: { ...career().stage2Playoffs!, CN: bracket }, playoffsBracket: bracket });
+    career().simulateCurrentRound(rng);
+    const playedBracket = structuredClone(career().stage2Playoffs);
+    const points = career().getChampionshipPointsBoard('CN');
+    expect(playedBracket?.CN.some(m => m.status === 'COMPLETED')).toBe(true);
+    await career().saveCurrentCareer();
+    career().returnToLobby();
+    expect(await career().loadCareerFromSlot(slot)).toBe(true);
+    expect(career().stage2Playoffs).toEqual(playedBracket);
+    expect(career().getChampionshipPointsBoard('CN')).toEqual(points);
+    expect(cumulative('CN')).toEqual(ranks.map((row, index) => ({ ...row, qualified: index < 5 || index === 6 })));
   });
 
   it.each([2025, 2026] as const)('opens %i with the regional Kickoff and keeps the earned seeds on reload', async (year) => {

@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { MAPS_BY_ID, MAP_IDS, REGIONS, REGIONS_BY_ID } from '../../data';
 import { getTeamGroupForStage, matchPoolForCareer, useCareerStore } from '../../store';
+import { cumulativeStandings2024 } from '../../store/format2024';
 import type {
   MapId,
   MapScoreRecord,
@@ -248,25 +249,25 @@ function ManualResultModal({
   );
 }
 
-function GroupStandingsCard({
-  regionName,
+function StandingsCard({
+  title,
   group,
   rows,
   teams,
   userTeamId,
   isUserGroup,
-  qualificationRule,
+  description,
   qualificationLabel,
   onInspectTeam,
 }: {
-  regionName: string;
-  group: SeasonGroup;
+  title: string;
+  group?: SeasonGroup;
   rows: StandingRow[];
   teams: Record<string, Team>;
   userTeamId: string | null;
-  isUserGroup: boolean;
-  qualificationRule: string;
-  qualificationLabel: string;
+  isUserGroup?: boolean;
+  description: string;
+  qualificationLabel?: string;
   onInspectTeam: (team: Team) => void;
 }) {
   return (
@@ -279,7 +280,7 @@ function GroupStandingsCard({
     >
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <span
+          {group && <span
             className={`rounded px-2 py-0.5 font-mono text-xs font-black uppercase ${
               group === 'Alpha'
                 ? 'bg-[#00E5CC]/15 text-[#00E5CC]'
@@ -287,9 +288,9 @@ function GroupStandingsCard({
             }`}
           >
             {group} 组
-          </span>
+          </span>}
           <h3 className="text-sm font-black text-white">
-            {regionName} · {group} 积分榜
+            {title}
           </h3>
           {isUserGroup && (
             <span className="rounded bg-[#FF4655] px-1.5 py-0.5 text-[10px] font-bold text-white">
@@ -298,7 +299,7 @@ function GroupStandingsCard({
           )}
         </div>
         <span className="text-[11px] text-slate-400">
-          {qualificationRule} · 每胜 +1 冠军赛积分
+          {description}
         </span>
       </div>
 
@@ -318,19 +319,20 @@ function GroupStandingsCard({
               const team = teams[row.teamId];
               if (!team) return null;
               const isUser = team.id === userTeamId;
+              const qualified = row.qualified && qualificationLabel;
 
               return (
                 <tr
                   key={row.teamId}
                   onClick={() => onInspectTeam(team)}
                   className={`cursor-pointer transition hover:bg-white/5 ${
-                    isUser ? 'bg-[#FF4655]/12' : row.qualified ? 'bg-[#00E5CC]/5' : ''
+                    isUser ? 'bg-[#FF4655]/12' : qualified ? 'bg-[#00E5CC]/5' : ''
                   }`}
                 >
                   <td className="py-2.5 pr-2">
                     <span
                       className={`inline-flex h-6 w-6 items-center justify-center rounded font-mono text-xs font-black ${
-                        row.qualified
+                        qualified
                           ? 'bg-[#00E5CC]/20 text-[#00E5CC] ring-1 ring-[#00E5CC]/40'
                           : 'bg-white/5 text-slate-400'
                       }`}
@@ -349,7 +351,7 @@ function GroupStandingsCard({
                               YOU
                             </span>
                           )}
-                          {row.qualified && (
+                          {qualified && (
                             <span className="rounded bg-[#00E5CC]/15 px-1.5 py-0.5 text-[9px] font-bold text-[#00E5CC]">
                               {qualificationLabel}
                             </span>
@@ -410,6 +412,7 @@ export function RegularSeasonPanel({
   const teams = useCareerStore((s) => s.teams);
   const stage1Regular = useCareerStore((s) => s.stage1Regular);
   const stage2Regular = useCareerStore((s) => s.stage2Regular);
+  const stage2Playoffs = useCareerStore((s) => s.stage2Playoffs);
   const stage2Overrides = useCareerStore((s) => s.stage2TeamsGroupOverrides);
   const storeRegularSchedule = useCareerStore((s) => s.regularSchedule);
   const currentWeek = useCareerStore((s) => s.currentWeek);
@@ -441,9 +444,14 @@ export function RegularSeasonPanel({
 
   const stageArg = stageType === 'STAGE_2_REGULAR' ? 'STAGE_2' : 'STAGE_1';
   const crossGroup = historical2024 && stageArg === 'STAGE_1';
-  const qualificationRule = !historical2024 ? '前 4 名晋级赛区季后赛'
-    : crossGroup ? '两组共 6 席 · 每组前 3，适用两胜门槛与递补' : '两赛段总战绩前 6 晋级赛区季后赛';
-  const qualificationLabel = historical2024 ? '已晋级' : '晋级席位';
+  const showCumulative = historical2024 && stageArg === 'STAGE_2';
+  const regionName = REGIONS_BY_ID[activeRegion].shortName;
+  const bracket = stage2Playoffs?.[activeRegion];
+  const cumulative = showCumulative ? cumulativeStandings2024(teams, activeRegion, stage1Regular, stage2Regular, bracket) : null;
+  const groupDescription = showCumulative ? '每胜 +1 冠军赛积分'
+    : `${crossGroup ? '两组共 6 席 · 每组前 3，适用两胜门槛与递补' : '前 4 名晋级赛区季后赛'} · 每胜 +1 冠军赛积分`;
+  const qualificationLabel = showCumulative ? undefined : historical2024 ? '已晋级' : '晋级席位';
+  const groupTitle = showCumulative ? '当期战绩' : '积分榜';
   const alphaStandings = getGroupStandings(activeRegion, 'Alpha', stageArg);
   const omegaStandings = getGroupStandings(activeRegion, 'Omega', stageArg);
   const userEffectiveGroup = userTeam
@@ -702,27 +710,35 @@ export function RegularSeasonPanel({
         })}
       </div>
 
-      {/* Alpha & Omega Dual Group Standings */}
+      {cumulative && <StandingsCard
+        title={`${regionName} · 累计晋级榜`}
+        rows={cumulative}
+        teams={teams}
+        userTeamId={userTeamId}
+        description={`两赛段常规赛合计，前 6 晋级赛区季后赛 · ${bracket ? '晋级标记按本档签表' : '席位待定'}`}
+        qualificationLabel={bracket ? '已晋级' : '当前晋级区'}
+        onInspectTeam={onInspectTeam}
+      />}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <GroupStandingsCard
-          regionName={REGIONS_BY_ID[activeRegion].shortName}
+        <StandingsCard
+          title={`${regionName} · Alpha ${groupTitle}`}
           group="Alpha"
           rows={alphaStandings}
           teams={teams}
           userTeamId={userTeamId}
           isUserGroup={activeRegion === userRegion && userEffectiveGroup === 'Alpha'}
-          qualificationRule={qualificationRule}
+          description={groupDescription}
           qualificationLabel={qualificationLabel}
           onInspectTeam={onInspectTeam}
         />
-        <GroupStandingsCard
-          regionName={REGIONS_BY_ID[activeRegion].shortName}
+        <StandingsCard
+          title={`${regionName} · Omega ${groupTitle}`}
           group="Omega"
           rows={omegaStandings}
           teams={teams}
           userTeamId={userTeamId}
           isUserGroup={activeRegion === userRegion && userEffectiveGroup === 'Omega'}
-          qualificationRule={qualificationRule}
+          description={groupDescription}
           qualificationLabel={qualificationLabel}
           onInspectTeam={onInspectTeam}
         />
