@@ -1182,6 +1182,16 @@ function NativeLiveMatchView({
             <SkipForward className="h-3.5 w-3.5" />
             <span>跳完本回合</span>
           </button>
+
+          <button
+            type="button"
+            onClick={handleFastForwardMap}
+            data-testid="skip-map-btn"
+            className="circuit-cta flex min-h-11 items-center gap-1.5 px-3.5 py-1.5 text-xs"
+          >
+            <FastForward className="h-3.5 w-3.5" />
+            <span>跳完本图</span>
+          </button>
         </div>
 
         {/* Buy Phase Detailed Purchase Manifest Panel */}
@@ -1502,15 +1512,6 @@ function NativeLiveMatchView({
                 />
               </div>
 
-              <button
-                type="button"
-                onClick={handleFastForwardMap}
-                data-testid="skip-map-btn"
-                className="circuit-cta flex items-center gap-1.5 px-3.5 py-1.5 text-xs"
-              >
-                <FastForward className="h-3.5 w-3.5" />
-                <span>跳完本图</span>
-              </button>
             </div>
           </div>
         </div>

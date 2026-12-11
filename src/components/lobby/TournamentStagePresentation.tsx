@@ -33,6 +33,13 @@ export function getTeamStageRecord(matches: ScheduleMatch[], teamId: string | nu
   return wins + losses > 0 ? `我队 ${wins} 胜 ${losses} 负` : null;
 }
 
+export function isWaitingForKickoffByeOpponent(matches: ScheduleMatch[], teamId: string | null) {
+  if (!teamId) return false;
+  const ownMatches = matches.filter(match => match.teamAId === teamId || match.teamBId === teamId);
+  return !ownMatches.some(match => match.round === 1 || match.status === 'COMPLETED') &&
+    ownMatches.some(match => match.round === 2 && (!match.teamAId || !match.teamBId));
+}
+
 export function CompletedStage({
   title,
   record,

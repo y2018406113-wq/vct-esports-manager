@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createMastersTournamentState } from '../../store';
 import type { ScheduleMatch } from '../../types';
 import { MastersTournamentPanel } from './MastersTournamentPanel';
-import { getKickoffRoundSections, getTeamStageRecord } from './TournamentStagePresentation';
+import { getKickoffRoundSections, getTeamStageRecord, isWaitingForKickoffByeOpponent } from './TournamentStagePresentation';
 
 function match(
   round: number,
@@ -26,6 +26,17 @@ function match(
 }
 
 describe('tournament stage presentation', () => {
+  it('identifies a seeded opening bye only while the first opponent is pending', () => {
+    const opener = { ...match(1, 'PENDING'), teamAId: 'b', teamBId: 'c' };
+    const bye = match(2, 'PENDING', false);
+
+    expect(isWaitingForKickoffByeOpponent([opener, bye], 'a')).toBe(true);
+    expect(isWaitingForKickoffByeOpponent([opener, bye], 'b')).toBe(false);
+    expect(isWaitingForKickoffByeOpponent([opener, bye], 'd')).toBe(false);
+    expect(isWaitingForKickoffByeOpponent([opener, { ...bye, teamBId: 'b' }], 'a')).toBe(false);
+    expect(isWaitingForKickoffByeOpponent([match(1, 'COMPLETED'), bye], 'a')).toBe(false);
+  });
+
   it('pins the earliest playable Kickoff round and moves completed rounds to history', () => {
     const result = getKickoffRoundSections([
       match(1, 'COMPLETED'),

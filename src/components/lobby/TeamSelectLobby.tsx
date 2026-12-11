@@ -88,8 +88,7 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
     });
   }, [eraTeams, masteryByTeam, regionFilter, groupFilter, searchQuery, sortMode]);
 
-  const selectedTeam =
-    eraTeams.find((t) => t.id === selectedTeamId) ?? eraTeams[0];
+  const selectedTeam = eraTeams.find((t) => t.id === selectedTeamId);
 
   return (
     <div className="broadcast-grid-bg min-h-screen px-4 py-6 sm:px-8">
@@ -211,7 +210,9 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                   <span>{historical ? `从 ${historical.year} 开启执教生涯` : '开启 2026 执教生涯'}</span>
                 </button>
               </div>
-            </div> : <div className="launch-card text-sm text-slate-300">当年资料尚未达到开档要求。下方可查看分赛区状态。</div>}
+            </div> : <div className="launch-card text-sm text-slate-300">
+              {eraTeams.length > 0 ? '请在下方选择要执教的战队。' : '当年资料尚未达到开档要求。下方可查看分赛区状态。'}
+            </div>}
           </div>
 
           {/* Season Stats Strip */}

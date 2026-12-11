@@ -136,7 +136,7 @@ export function HistoricalSeasonHub({onInspectTeam,onWatchMatch,activeMatchId}:{
           </div>
         </header>
         <SeasonTimelineStepper viewedStage={viewedStage} onSelectStage={selectStage} />
-        <TransferMarketPanel />
+        {!isReviewing && !regularReview && <TransferMarketPanel />}
         {(honors.length > 0 || playoffHonors.length > 0 || mastersHonors.length > 0) && <section className="circuit-panel p-4 text-sm text-slate-300" aria-label="生涯荣誉">
           <h2 className="mb-2 font-semibold text-white">生涯荣誉</h2>
           {honors.map(record=><SeasonHonors key={record.seasonYear} record={record} onInspectTeam={onInspectTeam}/>)}
