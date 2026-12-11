@@ -743,6 +743,25 @@ function buildRegionalPlayoffs(
   });
 }
 
+function careerStandings(state: CareerState, region: RegionId, stage?: 'STAGE_1' | 'STAGE_2', group?: SeasonGroup) {
+  const second = stage === 'STAGE_2' || (stage === undefined &&
+    (state.phase === 'STAGE_2_REGULAR' || state.phase === 'STAGE_2_PLAYOFFS' ||
+      state.phase === 'CHAMPIONS_SHANGHAI' || state.phase === 'COMPLETED'));
+  if (state.historical?.year === 2024) {
+    return standings2024(state.teams, region, second ? state.stage2Regular : state.stage1Regular,
+      second ? 'STAGE_2_REGULAR' : 'STAGE_1_REGULAR',
+      (second ? state.stage2Playoffs : state.stage1Playoffs)?.[region], group,
+      second ? state.stage2TeamsGroupOverrides : undefined);
+  }
+
+  const useStage2 = second && state.stage2Regular.length > 0;
+  const schedule = useStage2 ? state.stage2Regular
+    : state.stage1Regular.length > 0 ? state.stage1Regular : state.regularSchedule;
+  const options = { groupOverrides: useStage2 ? state.stage2TeamsGroupOverrides : undefined, headToHeadFirst: !!state.historical };
+  return group ? computeGroupStandings(region, group, state.teams, schedule, options)
+    : computeRegionStandings(region, state.teams, schedule, options);
+}
+
 function recordHistoricalPlayoffChampion(state: CareerState, final: ScheduleMatch, region: RegionId, stage: 1 | 2) {
   const history = state.historical;
   if (!history || final.bracketSlot !== 'GF' || !final.winnerId) return history;
@@ -2065,58 +2084,9 @@ export const useCareerStore = create<CareerStore>((set, get) => {
       get().simulateCurrentStage(rng);
     },
 
-    getGroupStandings: (region, group, stage) => {
-      const state = get();
-      const useStage2 =
-        stage === 'STAGE_2' ||
-        (stage === undefined &&
-          (state.phase === 'STAGE_2_REGULAR' ||
-            state.phase === 'STAGE_2_PLAYOFFS' ||
-            state.phase === 'CHAMPIONS_SHANGHAI' ||
-            state.phase === 'COMPLETED'));
+    getGroupStandings: (region, group, stage) => careerStandings(get(), region, stage, group),
 
-      const headToHeadFirst = !!state.historical && state.historical.year !== 2024;
-      if (useStage2 && state.stage2Regular.length > 0) {
-        return computeGroupStandings(region, group, state.teams, state.stage2Regular, {
-          qualifyCount: 4,
-          groupOverrides: state.stage2TeamsGroupOverrides,
-          headToHeadFirst,
-        });
-      }
-      const schedule =
-        state.stage1Regular.length > 0 ? state.stage1Regular : state.regularSchedule;
-      return computeGroupStandings(region, group, state.teams, schedule, {
-        qualifyCount: 4,
-        headToHeadFirst,
-      });
-    },
-
-    getRegionStandings: (region, stage) => {
-      const state = get();
-      const useStage2 =
-        stage === 'STAGE_2' ||
-        (stage === undefined &&
-          (state.phase === 'STAGE_2_REGULAR' ||
-            state.phase === 'STAGE_2_PLAYOFFS' ||
-            state.phase === 'CHAMPIONS_SHANGHAI' ||
-            state.phase === 'COMPLETED'));
-
-      if(isCircuit2024(state.historical)) return standings2024(state.teams,region,state.stage1Regular,useStage2?state.stage2Regular:undefined);
-      const headToHeadFirst = !!state.historical && state.historical.year !== 2024;
-      if (useStage2 && state.stage2Regular.length > 0) {
-        return computeRegionStandings(region, state.teams, state.stage2Regular, {
-          qualifyCountPerGroup: 4,
-          groupOverrides: state.stage2TeamsGroupOverrides,
-          headToHeadFirst,
-        });
-      }
-      const schedule =
-        state.stage1Regular.length > 0 ? state.stage1Regular : state.regularSchedule;
-      return computeRegionStandings(region, state.teams, schedule, {
-        qualifyCountPerGroup: 4,
-        headToHeadFirst,
-      });
-    },
+    getRegionStandings: (region, stage) => careerStandings(get(), region, stage),
 
     getChampionshipPointsBoard: (region) => {
       return computeChampionshipPointsBoard(championshipPointsInput(get()), region);

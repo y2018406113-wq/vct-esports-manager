@@ -44,6 +44,8 @@ VLR_SIDE_SCORES = {
     ('530356', '231313'): (3, 4, 0, 8, 5, 0),
     ('542212', '233445'): (7, 5, 1, 7, 5, 3),
 }
+# 这两场的禁选表头与赛方公布的图池冲突，完赛图已逐一核对。
+VETO_POOL_CONFLICTS = {'511577', '659478'}
 
 
 def save_json(path, data):
@@ -136,6 +138,8 @@ def mastery(samples, other):
 
 
 def game_status(row, has_rounds):
+    if row['utc_timestamp'].year != row['year']:
+        return '非当年赛果'
     status = f'{row["status"]} {row["listing_status"]}'.lower()
     if re.search(r'forfeit|walkover|technical|admin win', status):
         return '技术判胜'
@@ -153,6 +157,29 @@ def game_status(row, has_rounds):
     return '纳入'
 
 
+def veto_actions(veto):
+    actions = {}
+    for clue in veto or []:
+        picked = re.search(r'\b(ban|pick)\s+(\w+)$', clue, flags=re.I)
+        remaining = re.fullmatch(r'(\w+) remains', clue, flags=re.I)
+        if picked:
+            actions[picked[2].lower()] = picked[1].lower()
+        elif remaining:
+            actions[remaining[1].lower()] = 'remains'
+    return actions
+
+
+def zero_sample_reason(map_id, series):
+    if not series or any(not complete for complete, _, _ in series):
+        return 'unverified'
+    actions = [veto.get(map_id) for _, _, veto in series]
+    if any(veto_complete and veto.get(map_id) in ('pick', 'remains') for _, veto_complete, veto in series):
+        return 'unplayed'
+    if any(not veto_complete for _, veto_complete, _ in series):
+        return 'no-samples'
+    return 'banned' if 'ban' in actions else 'outside-pool'
+
+
 def generate(db, sample):
     matches = defaultdict(list)
     for row in read_rows(db):
@@ -163,7 +190,10 @@ def generate(db, sample):
     identities, checks = link_teams(matches, team_index)
     selected = {key: team for key, team in identities.items() if not sample or key in SAMPLE_TEAMS}
     team_keys = {(team['year'], team['vlr_id']): key for key, team in selected.items()}
+    linked = {(team['year'], team['vlr_id']) for team in identities.values()}
     by_team = defaultdict(lambda: defaultdict(list))
+    team_series = defaultdict(list)
+    unmapped = defaultdict(lambda: {'matches': set(), 'maps': 0, 'events': set()})
     audit, exclusions = [], []
     anchors, event_maps = {}, defaultdict(set)
     event_labels = {}
@@ -179,6 +209,7 @@ def generate(db, sample):
         match_url = match['url'].rstrip('/')
         score0 = score1 = 0
         seen = {}
+        played = set()
         for row in rows:
             game_id = row['game_id']
             map_id = row['map_id']
@@ -207,6 +238,7 @@ def generate(db, sample):
                 continue
             score0 += a > b
             score1 += b > a
+            played.add(map_id)
             audit.append({**entry, 'duration': row['duration'], 'rounds_listed': row['rounds_listed'],
                           **dict(zip(ROUND_FIELDS, splits or (None,) * len(ROUND_FIELDS))), 'split_source': split_source})
             event_maps[year].add(map_id)
@@ -217,20 +249,29 @@ def generate(db, sample):
                 key = team_keys.get((year, team_id))
                 if key:
                     by_team[key][map_id].append((won, lost, (not prefer, game_source)))
-        if match['listing_status'] == 'Completed' and (score0, score1) != (match['series0'], match['series1']):
+                elif (year, team_id) not in linked:
+                    club = unmapped[year, team_id]
+                    club['matches'].add(match_id)
+                    club['events'].add(row['event_id'])
+                    club['maps'] += 1
+        complete = score0 + score1 > 0 and (score0, score1) == (match['series0'], match['series1'])
+        if match['listing_status'] == 'Completed' and not complete:
             exclusions.append({**base, 'game_id': None, 'map_id': None, 'score0': match['series0'],
                                'score1': match['series1'], 'source': match_url, 'status': '纳入的逐图胜场与系列比分不符'})
         played_names = {row['map_id'] for row in seen.values()}
-        for clue in match['veto'] or []:
-            found = re.search(r'\bpick\s+(\w+)$|^(\w+) remains$', clue, flags=re.I)
-            if found:
-                map_id = (found[1] or found[2]).lower()
-                if map_id not in played_names:
-                    full = match['format'] == f'Bo{score0 + score1}'
-                    # 该场 VLR 地图导航为未打决胜图保留了一个可查 ID。
-                    game_id = '276587' if (match_id, map_id) == ('712833', 'sunset') else None
-                    exclusions.append({**base, 'game_id': game_id, 'map_id': map_id, 'score0': None, 'score1': None,
-                                       'source': match_url, 'status': '禁选记录与实战图名有差异' if full else '禁选列出但未记录实战'})
+        veto = veto_actions(match['veto'])
+        selected_maps = {map_id for map_id, action in veto.items() if action in ('pick', 'remains')}
+        veto_complete = len(veto) == 7 and played <= selected_maps and match_id not in VETO_POOL_CONFLICTS
+        for side in ('team0_id', 'team1_id'):
+            key = team_keys.get((year, match[side]))
+            if key:
+                team_series[key].append((complete, veto_complete, veto))
+        for map_id in sorted(selected_maps - played_names):
+            full = match['format'] == f'Bo{score0 + score1}' or match_id in VETO_POOL_CONFLICTS
+            # 该场 VLR 地图导航为未打决胜图保留了一个可查 ID。
+            game_id = '276587' if (match_id, map_id) == ('712833', 'sunset') else None
+            exclusions.append({**base, 'game_id': game_id, 'map_id': map_id, 'score0': None, 'score1': None,
+                               'source': match_url, 'status': '禁选记录与实战图名有差异' if full else '禁选列出但未记录实战'})
 
     assert anchors == ANCHOR_GAMES, anchors
     assert not any(row['match_id'] == '712833' and row['game_id'] == '276587' for row in audit)
@@ -255,15 +296,23 @@ def generate(db, sample):
         for map_id in sorted(event_maps[team['year']]):
             samples = team_maps.get(map_id)
             if not samples:
-                zero_samples.append({'team_id': key, 'map_id': map_id, **team})
+                series = team_series[key]
+                zero_samples.append({'team_id': key, 'map_id': map_id, 'reason': zero_sample_reason(map_id, series),
+                                     'series_checked': len(series), 'series_complete': sum(complete for complete, _, _ in series), **team})
                 continue
             other = [record for name, rows in team_maps.items() if name != map_id for record in rows]
             output[key][map_id] = {'score': mastery(samples, other), 'samples': len(samples), 'source': min(row[2] for row in samples)[1]}
             totals.update(samples=len(samples), small_samples=int(len(samples) < 5))
+    unmatched = [
+        {'year': year, 'vlr_id': team_id, 'vlr_name': team_index[team_id][0],
+         'team_source': 'https://www.vlr.gg' + team_index[team_id][1], 'matches': len(club['matches']),
+         'maps': club['maps'], 'event_ids': ' '.join(map(str, sorted(club['events'])))}
+        for (year, team_id), club in sorted(unmapped.items())
+    ]
     return output, audit, exclusions, zero_samples, [
         {'year': year, 'region': region, **totals, 'schedule_fixtures_cross_checked': checks[year, region]}
         for (year, region), totals in sorted(coverage.items())
-    ], selected
+    ], selected, unmatched
 
 
 def main():
@@ -277,18 +326,23 @@ def main():
     if digest != DIGEST:
         parser.error(f'快照 SHA-256 不符，实测 {digest}，预期 {DIGEST}')
     with duckdb.connect(str(args.snapshot), read_only=True) as db:
-        teams, evidence, exclusions, zero_samples, coverage, identities = generate(db, args.sample)
+        teams, evidence, exclusions, zero_samples, coverage, identities, unmatched = generate(db, args.sample)
     args.audit_dir.mkdir(parents=True, exist_ok=True)
-    save_json(args.output, {'version': VERSION, 'teams': teams})
+    reasons = defaultdict(dict)
+    for row in zero_samples:
+        reasons[row['team_id']][row['map_id']] = row['reason']
+    save_json(args.output, {'version': VERSION, 'teams': teams, 'zeroSamples': reasons})
     save_csv(args.audit_dir / 'maps.csv', evidence)
     save_csv(args.audit_dir / 'excluded.csv', exclusions)
     save_csv(args.audit_dir / 'zero-samples.csv', zero_samples)
     save_csv(args.audit_dir / 'teams.csv', [{'team_id': key, **row} for key, row in identities.items()])
+    save_csv(args.audit_dir / 'unmapped-teams.csv', unmatched)
     save_json(args.audit_dir / 'coverage.json', {'version': VERSION, 'sha256': digest, 'source': SOURCE,
                                                 'events': {year: sorted(ids) for year, ids in EVENTS.items()},
                                                 'maps': len(evidence), 'matches': len({row['match_id'] for row in evidence}),
                                                 'missing_side_splits': sum(row['split_source'] is None for row in evidence),
                                                 'vlr_side_splits': sum(row['split_source'] == row['source'] for row in evidence),
+                                                'zero_sample_reasons': dict(Counter(row['reason'] for row in zero_samples)),
                                                 'exclusions': dict(Counter(row['status'] for row in exclusions)),
                                                 'coverage': coverage})
     print(f'{VERSION} · {len(teams)} 个赛季战队 · {len(evidence)} 张实战图 · {len(zero_samples)} 个零样本组合')

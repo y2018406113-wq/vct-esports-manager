@@ -14,6 +14,68 @@ const seeded = () => {
 };
 
 describe('historical calendar', () => {
+  it('counts 2024 cross-group results once, including when reviewing a saved playoff', async () => {
+    const slot = 'hist-2024:cross-group-standings';
+    const rng = seeded();
+    career().startNewCareer('hist-2024:edg', slot);
+    career().simulateCurrentStage(rng);
+    career().simulateCurrentStage(rng);
+    expect(career().phase).toBe('STAGE_1_REGULAR');
+
+    const match = career().simulateNextUserRegularMatch(rng)!;
+    const standings = (region: typeof REGION_IDS[number], stage: 'STAGE_1' | 'STAGE_2' = 'STAGE_1') =>
+      (['Alpha', 'Omega'] as const).flatMap(group => career().getGroupStandings(region, group, stage));
+    const firstTable = standings('CN');
+    expect(firstTable.filter(row => row.group === 'Alpha')).toHaveLength(5);
+    expect(firstTable.filter(row => row.group === 'Omega')).toHaveLength(6);
+    const firstRows = standings('CN').filter(row => row.played > 0);
+    expect(firstRows).toHaveLength(2);
+    expect(new Set(firstRows.map(row => row.group)).size).toBe(2);
+    const mapDiff = match.teamAMapsWon - match.teamBMapsWon;
+    const roundDiff = match.mapResults.reduce((diff, map) => diff + map.teamAScore - map.teamBScore, 0);
+    const winner = match.winnerId === match.teamAId;
+    expect(firstRows.find(row => row.teamId === match.teamAId)).toMatchObject({ played: 1, wins: Number(winner), losses: Number(!winner), mapDiff, roundDiff });
+    expect(firstRows.find(row => row.teamId === match.teamBId)).toMatchObject({ played: 1, wins: Number(!winner), losses: Number(winner), mapDiff: -mapDiff, roundDiff: -roundDiff });
+    expect(firstRows.find(row => row.wins === 1)?.rank).toBe(1);
+    expect(standings('Pacific').every(row => row.played === 0)).toBe(true);
+    expect(standings('CN', 'STAGE_2').every(row => row.played === 0)).toBe(true);
+    expect(career().simulateMatch(match.id, rng)).toBeNull();
+
+    career().simulateAllRegularSeason(rng);
+    expect(career().phase).toBe('STAGE_1_PLAYOFFS');
+    expect(career().stage1Regular.filter(m => m.status === 'COMPLETED')).toHaveLength(120);
+    for (const region of REGION_IDS) {
+      const rows = standings(region);
+      expect(rows.reduce((total, row) => total + row.wins, 0)).toBe(30);
+      expect(rows.reduce((total, row) => total + row.losses, 0)).toBe(30);
+      expect(rows.reduce((total, row) => total + row.mapDiff, 0)).toBe(0);
+      expect(rows.reduce((total, row) => total + row.roundDiff, 0)).toBe(0);
+      const entrants = new Set(career().stage1Playoffs![region].flatMap(m => [m.teamAId, m.teamBId]).filter(Boolean));
+      expect(entrants.size).toBe(6);
+      expect(new Set(rows.filter(row => row.qualified).map(row => row.teamId))).toEqual(entrants);
+    }
+    career().simulateCurrentRound(rng);
+    const results = structuredClone(career().stage1Regular);
+    const bracket = structuredClone(career().stage1Playoffs);
+    const points = career().getChampionshipPointsBoard('CN');
+    expect(points.reduce((total, row) => total + row.stage1Regular, 0)).toBe(30);
+    const rows = standings('CN');
+    await career().saveCurrentCareer();
+    for (let reload = 0; reload < 2; reload++) {
+      career().returnToLobby();
+      expect(await career().loadCareerFromSlot(slot)).toBe(true);
+      expect(standings('CN')).toEqual(rows);
+      expect(career().getChampionshipPointsBoard('CN')).toEqual(points);
+      expect(career().stage1Regular).toEqual(results);
+      expect(career().stage1Playoffs).toEqual(bracket);
+    }
+    career().simulateCurrentStage(rng);
+    career().simulateCurrentStage(rng);
+    expect(career().phase).toBe('STAGE_2_REGULAR');
+    expect(standings('CN')).toEqual(rows);
+    expect(standings('CN', 'STAGE_2').every(row => row.played === 0)).toBe(true);
+  });
+
   it.each([2025, 2026] as const)('opens %i with the regional Kickoff and keeps the earned seeds on reload', async (year) => {
     const slot = `hist-${year}:kickoff-save`;
     career().startNewCareer(`hist-${year}:edg`, slot);

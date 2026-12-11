@@ -350,7 +350,7 @@ export function TeamRosterModal({
                   </p>
                 )}
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                  {mastery.cards.map(({ map: mapMeta, score, samples, source, tier, active: activePool }) => {
+                  {mastery.cards.map(({ map: mapMeta, score, samples, source, emptyReason, tier, active: activePool }) => {
                     return (
                       <div
                         key={mapMeta.id}
@@ -399,6 +399,7 @@ export function TeamRosterModal({
                             <a href={source} target="_blank" rel="noopener noreferrer" className="text-[#7CEEE0] underline">样本示例</a>
                           </div>
                         )}
+                        {emptyReason && <p className="mt-1 text-[11px] text-slate-400">{emptyReason}</p>}
                         {score !== undefined && <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-white/10">
                           <div
                             className={`h-full rounded-full ${

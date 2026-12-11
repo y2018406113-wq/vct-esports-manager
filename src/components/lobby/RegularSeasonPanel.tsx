@@ -255,6 +255,8 @@ function GroupStandingsCard({
   teams,
   userTeamId,
   isUserGroup,
+  qualificationRule,
+  qualificationLabel,
   onInspectTeam,
 }: {
   regionName: string;
@@ -263,6 +265,8 @@ function GroupStandingsCard({
   teams: Record<string, Team>;
   userTeamId: string | null;
   isUserGroup: boolean;
+  qualificationRule: string;
+  qualificationLabel: string;
   onInspectTeam: (team: Team) => void;
 }) {
   return (
@@ -294,7 +298,7 @@ function GroupStandingsCard({
           )}
         </div>
         <span className="text-[11px] text-slate-400">
-          前 4 名晋级赛区季后赛 · 每胜 +1 冠军赛积分
+          {qualificationRule} · 每胜 +1 冠军赛积分
         </span>
       </div>
 
@@ -347,7 +351,7 @@ function GroupStandingsCard({
                           )}
                           {row.qualified && (
                             <span className="rounded bg-[#00E5CC]/15 px-1.5 py-0.5 text-[9px] font-bold text-[#00E5CC]">
-                              晋级席位
+                              {qualificationLabel}
                             </span>
                           )}
                         </div>
@@ -401,6 +405,7 @@ export function RegularSeasonPanel({
   activeMatchId,
 }: RegularSeasonPanelProps) {
   const seasonYear = useCareerStore((s) => s.seasonYear);
+  const historical2024 = useCareerStore((s) => s.historical?.year === 2024);
   const userTeamId = useCareerStore((s) => s.userTeamId);
   const teams = useCareerStore((s) => s.teams);
   const stage1Regular = useCareerStore((s) => s.stage1Regular);
@@ -435,6 +440,10 @@ export function RegularSeasonPanel({
   const [manualMatch, setManualMatch] = useState<ScheduleMatch | null>(null);
 
   const stageArg = stageType === 'STAGE_2_REGULAR' ? 'STAGE_2' : 'STAGE_1';
+  const crossGroup = historical2024 && stageArg === 'STAGE_1';
+  const qualificationRule = !historical2024 ? '前 4 名晋级赛区季后赛'
+    : crossGroup ? '两组共 6 席 · 每组前 3，适用两胜门槛与递补' : '两赛段总战绩前 6 晋级赛区季后赛';
+  const qualificationLabel = historical2024 ? '已晋级' : '晋级席位';
   const alphaStandings = getGroupStandings(activeRegion, 'Alpha', stageArg);
   const omegaStandings = getGroupStandings(activeRegion, 'Omega', stageArg);
   const userEffectiveGroup = userTeam
@@ -446,12 +455,15 @@ export function RegularSeasonPanel({
 
   const completedCount = regularSchedule.filter((m) => m.status === 'COMPLETED').length;
   const totalCount = regularSchedule.length;
+  const regionCount = regularSchedule.filter((m) => m.region === activeRegion).length;
+  const userCount = regularSchedule.filter((m) => m.teamAId === userTeamId || m.teamBId === userTeamId).length;
   const allRegularDone = totalCount > 0 && completedCount === totalCount;
   const hasOtherRegionPending = regularSchedule.some(
     (m) => m.status === 'PENDING' && m.region !== userRegion,
   );
-  const verifiedWeeks = [...new Set(regularSchedule.map((m) => m.round))].sort((a,b)=>a-b);
-  const maxWeek = historicalSchedule ? (verifiedWeeks.at(-1) ?? 1) : 5;
+  const weeks = [...new Set(regularSchedule.map((m) => m.round))].sort((a, b) => a - b);
+  const maxWeek = weeks.at(-1) ?? 1;
+  const formats = [...new Set(regularSchedule.map((m) => `BO${m.bestOf}`))].join(' / ');
   const stageWeek = useMemo(() => {
     const pending = regularSchedule.filter((m) => m.status === 'PENDING');
     if (pending.length === 0) return maxWeek;
@@ -482,11 +494,11 @@ export function RegularSeasonPanel({
         ) {
           return false;
         }
-        if (groupFilter !== 'ALL' && match.group !== groupFilter) return false;
+        if (!crossGroup && groupFilter !== 'ALL' && match.group !== groupFilter) return false;
         if (weekFilter !== 'ALL' && match.round !== weekFilter) return false;
         return true;
       }),
-    [regularSchedule, scheduleScope, activeRegion, userTeamId, groupFilter, weekFilter],
+    [regularSchedule, scheduleScope, activeRegion, userTeamId, crossGroup, groupFilter, weekFilter],
   );
 
   const nextUserTeamA =
@@ -699,6 +711,8 @@ export function RegularSeasonPanel({
           teams={teams}
           userTeamId={userTeamId}
           isUserGroup={activeRegion === userRegion && userEffectiveGroup === 'Alpha'}
+          qualificationRule={qualificationRule}
+          qualificationLabel={qualificationLabel}
           onInspectTeam={onInspectTeam}
         />
         <GroupStandingsCard
@@ -708,6 +722,8 @@ export function RegularSeasonPanel({
           teams={teams}
           userTeamId={userTeamId}
           isUserGroup={activeRegion === userRegion && userEffectiveGroup === 'Omega'}
+          qualificationRule={qualificationRule}
+          qualificationLabel={qualificationLabel}
           onInspectTeam={onInspectTeam}
         />
       </div>
@@ -717,10 +733,10 @@ export function RegularSeasonPanel({
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="text-sm font-black text-white">
-              {historicalSchedule ? "已核对的历史常规赛程" : "常规赛赛程对阵表 (5 周单循环 · BO3)"}
+              常规赛赛程{crossGroup && ' · 跨组单循环'}{historical2024 && !crossGroup && ' · 组内单循环'}
             </h3>
             <p className="text-[11px] text-slate-400">
-              {historicalSchedule ? `已开放赛程 ${totalCount} 场` : "每组 6 队共 15 场 BO3 · 四大赛区共 120 场"} · 当前显示 {visibleMatches.length} 场
+              Alpha {alphaStandings.length} 队、Omega {omegaStandings.length} 队 · 当前赛区 {regionCount} 场 · 全部 {totalCount} 场{formats && ` ${formats}`} · 当前显示 {visibleMatches.length} 场
             </p>
           </div>
 
@@ -729,8 +745,8 @@ export function RegularSeasonPanel({
             <div className="flex gap-1 rounded-lg border border-white/10 bg-black/30 p-1">
               {(
                 [
-                  { id: 'REGION', label: '当前赛区 (30)' },
-                  { id: 'USER', label: '仅看我队 (5)' },
+                  { id: 'REGION', label: `当前赛区 (${regionCount})` },
+                  { id: 'USER', label: `仅看我队 (${userCount})` },
                   { id: 'ALL', label: `全部 (${totalCount})` },
                 ] as const
               ).map((tab) => (
@@ -750,7 +766,7 @@ export function RegularSeasonPanel({
             </div>
 
             {/* Group Filter */}
-            <div className="flex gap-1 rounded-lg border border-white/10 bg-black/30 p-1">
+            {!crossGroup && <div className="flex gap-1 rounded-lg border border-white/10 bg-black/30 p-1">
               {(
                 [
                   { id: 'ALL', label: '全组' },
@@ -771,7 +787,7 @@ export function RegularSeasonPanel({
                   {g.label}
                 </button>
               ))}
-            </div>
+            </div>}
 
             {/* Week Filter */}
             <div className="flex gap-1 rounded-lg border border-white/10 bg-black/30 p-1">
@@ -786,7 +802,7 @@ export function RegularSeasonPanel({
               >
                 全周
               </button>
-              {(historicalSchedule ? verifiedWeeks : [1, 2, 3, 4, 5]).map((wk) => (
+              {weeks.map((wk) => (
                 <button
                   key={wk}
                   type="button"

@@ -70,14 +70,10 @@ describe('fixture-bound historical map pools', () => {
     }
     expect(readHistoricalMatchPool(2024,globalFixture,saved)).toEqual({kind:'blocked',reason:'invalid-snapshot'});
   });
-  it.each([2024, 2025, 2026] as const)('matches every %i regular fixture to its own competition and records remaining gaps', (year) => {
+  it.each([2024, 2025, 2026] as const)('matches every %i regular fixture to its own competition', (year) => {
     const {stage1, stage2} = historicalStartData(`hist-${year}:edg`)!;
     const pendingReview = [...stage1, ...stage2].filter(f => captureHistoricalMatchPool(year, f).official === null);
-    const expected = year === 2026 ? stage1.filter(f => f.region === 'CN') : year === 2025
-      ? stage2.filter(f => f.originalFixture?.sourceId === '511577') : [];
-    expect(pendingReview.map(f => f.id)).toEqual(expected.map(f => f.id));
-    if (year === 2025) expect(expected).toHaveLength(1);
-    if (year === 2026) expect(expected).toHaveLength(30);
+    expect(pendingReview).toHaveLength(0);
   });
   it('plumbs one synthetic approved pool into the real store simulator and isolates saved checkpoints from corrupt map orders',async()=>{
     const stub=vi.spyOn(officialRegistry,'resolveVctMapPool').mockImplementation(readySyntheticLookup);
@@ -148,10 +144,16 @@ describe('fixture-bound historical map pools', () => {
     startRegularSeason('hist-2026:edg',testSlot);
     const m=s.getNextUserMatch()!;
     expect(m.region).toBe('CN');
-    expect(s.pinHistoricalMatchPool(m.id)).toEqual({kind:'blocked',reason:'unverified'});
-    expect(useCareerStore.getState().historicalMapPools[m.id]).toBeUndefined();
-    expect(matchPoolForCareer(useCareerStore.getState(),m.id)).toEqual({kind:'unverified'});
-    expect(s.simulateMatch(m.id,()=>0.3)).toMatchObject({status:'COMPLETED',historicalMapPoolId:null});
+    const unresolved = vi.spyOn(officialRegistry, 'resolveVctMapPool')
+      .mockReturnValue({ status: 'unverified', scope: scopeForHistoricalFixture(2026, m)! });
+    try {
+      expect(s.pinHistoricalMatchPool(m.id)).toEqual({kind:'blocked',reason:'unverified'});
+      expect(useCareerStore.getState().historicalMapPools[m.id]).toBeUndefined();
+      expect(matchPoolForCareer(useCareerStore.getState(),m.id)).toEqual({kind:'unverified'});
+      expect(s.simulateMatch(m.id,()=>0.3)).toMatchObject({status:'COMPLETED',historicalMapPoolId:null});
+    } finally {
+      unresolved.mockRestore();
+    }
     const knownSlot='hist-2025:test-pool-heal';
     startRegularSeason('hist-2025:fnc',knownSlot);
     const f=s.getNextUserMatch()!;

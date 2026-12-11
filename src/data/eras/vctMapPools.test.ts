@@ -83,9 +83,18 @@ describe('official VCT event map pools', () => {
     // CN pools are not borrowed by other regions or adjacent events.
     expect(resolveVctMapPool({ year: 2025, region: 'pacific', event: 'stage-1' })).toMatchObject({pool: {id: '2025-pacific-stage-1-v1'}});
     expect(resolveVctMapPool({ year: 2025, region: 'cn', event: 'kickoff' })).toMatchObject({pool: {id: '2025-cn-kickoff-v1'}});
-    for (const phase of ['regular', 'playoffs'] as const) {
-      expect(resolveVctMapPool({ year: 2026, region: 'cn', event: 'stage-1', phase }).status).toBe('unverified');
-    }
+  });
+
+  it('uses the 2026 CN Stage 1 phase-specific pools', () => {
+    const scope = { year: 2026, region: 'cn', event: 'stage-1' } as const;
+    expect(resolveVctMapPool({ ...scope, phase: 'regular' })).toMatchObject({
+      status: 'ready', pool: { competitionPatch: '12.05' },
+      playable: ['bind', 'breeze', 'fracture', 'haven', 'lotus', 'pearl', 'split'],
+    });
+    expect(resolveVctMapPool({ ...scope, phase: 'playoffs' })).toMatchObject({
+      status: 'ready', pool: { competitionPatch: '12.08' },
+      playable: ['ascent', 'breeze', 'fracture', 'haven', 'lotus', 'pearl', 'split'],
+    });
   });
 
   it('does not borrow a regular-season pool for playoffs or a future event', () => {
@@ -104,12 +113,13 @@ describe('official VCT event map pools', () => {
     expect(resolveVctMapPool({ year: 2027, region: 'global', event: 'champions' }).status).toBe('unverified');
   });
 
-  it('uses Paris on 11.05 and only withholds the disputed 2025 EMEA regional fixture', () => {
+  it('uses Paris on 11.05 and the official 2025 EMEA Stage 2 pool for fixture 511577', () => {
     const paris = { year: 2025, region: 'global', event: 'champions' } as const;
     expect(resolveVctMapPool({ ...paris, patch: '11.05' })).toMatchObject({status: 'ready', playable: ['abyss', 'ascent', 'bind', 'corrode', 'haven', 'lotus', 'sunset']});
     expect(resolveVctMapPool({ ...paris, patch: '11.04' }).status).toBe('unverified');
     const emea = { year: 2025, region: 'emea', event: 'stage-2', phase: 'regular' } as const;
-    expect(resolveVctMapPool({ ...emea, sourceId: '511577' }).status).toBe('unverified');
+    expect(resolveVctMapPool({ ...emea, sourceId: '511577' })).toMatchObject({ status: 'ready',
+      playable: ['corrode', 'lotus', 'icebox', 'haven', 'bind', 'ascent', 'sunset'] });
     expect(resolveVctMapPool({ ...emea, sourceId: '511576' }).status).toBe('ready');
   });
 });

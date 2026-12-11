@@ -247,29 +247,30 @@ function tallyAndSortStandings(
   for (const match of completedMatches) {
     const rowA = match.teamAId ? rowsById[match.teamAId] : undefined;
     const rowB = match.teamBId ? rowsById[match.teamBId] : undefined;
-    if (!rowA || !rowB) continue;
-
-    rowA.played += 1;
-    rowB.played += 1;
-
-    rowA.mapsWon += match.teamAMapsWon;
-    rowA.mapsLost += match.teamBMapsWon;
-    rowB.mapsWon += match.teamBMapsWon;
-    rowB.mapsLost += match.teamAMapsWon;
-
-    if (match.winnerId === rowA.teamId) {
-      rowA.wins += 1;
-      rowB.losses += 1;
-    } else if (match.winnerId === rowB.teamId) {
-      rowB.wins += 1;
-      rowA.losses += 1;
+    if (!rowA && !rowB) continue;
+    let roundsA = 0;
+    let roundsB = 0;
+    for (const map of match.mapResults) {
+      roundsA += map.teamAScore;
+      roundsB += map.teamBScore;
     }
-
-    for (const mapRes of match.mapResults) {
-      rowA.roundsWon += mapRes.teamAScore;
-      rowA.roundsLost += mapRes.teamBScore;
-      rowB.roundsWon += mapRes.teamBScore;
-      rowB.roundsLost += mapRes.teamAScore;
+    if (rowA) {
+      rowA.played += 1;
+      rowA.wins += Number(match.winnerId === match.teamAId);
+      rowA.losses += Number(match.winnerId === match.teamBId);
+      rowA.mapsWon += match.teamAMapsWon;
+      rowA.mapsLost += match.teamBMapsWon;
+      rowA.roundsWon += roundsA;
+      rowA.roundsLost += roundsB;
+    }
+    if (rowB) {
+      rowB.played += 1;
+      rowB.wins += Number(match.winnerId === match.teamBId);
+      rowB.losses += Number(match.winnerId === match.teamAId);
+      rowB.mapsWon += match.teamBMapsWon;
+      rowB.mapsLost += match.teamAMapsWon;
+      rowB.roundsWon += roundsB;
+      rowB.roundsLost += roundsA;
     }
   }
 
@@ -287,7 +288,8 @@ function tallyAndSortStandings(
     if (tied.length < 2) return tied;
     const ids = new Set(tied.map((row) => row.teamId));
     const miniTable = tallyAndSortStandings(region, group,
-      groupTeams.filter((team) => ids.has(team.id)), completedMatches, 0);
+      groupTeams.filter((team) => ids.has(team.id)),
+      completedMatches.filter((m) => ids.has(m.teamAId ?? '') && ids.has(m.teamBId ?? '')), 0);
     const direct = new Map(miniTable.map((row) => [row.teamId, row]));
     return tied.sort((a, b) => {
       const first = direct.get(a.teamId)!;
@@ -314,6 +316,7 @@ export function computeGroupStandings(
     qualifyCount?: number;
     groupOverrides?: Record<string, SeasonGroup>;
     headToHeadFirst?: boolean;
+    includeCrossGroup?: boolean;
   },
 ): StandingRow[] {
   const qualifyCount = options?.qualifyCount ?? 4;
@@ -329,8 +332,9 @@ export function computeGroupStandings(
       m.status === 'COMPLETED' &&
       m.teamAId &&
       m.teamBId &&
-      groupTeamIds.has(m.teamAId) &&
-      groupTeamIds.has(m.teamBId),
+      (options?.includeCrossGroup
+        ? groupTeamIds.has(m.teamAId) || groupTeamIds.has(m.teamBId)
+        : groupTeamIds.has(m.teamAId) && groupTeamIds.has(m.teamBId)),
   );
 
   return tallyAndSortStandings(
@@ -351,19 +355,12 @@ export function computeRegionStandings(
     qualifyCountPerGroup?: number;
     groupOverrides?: Record<string, SeasonGroup>;
     headToHeadFirst?: boolean;
+    includeCrossGroup?: boolean;
   },
 ): StandingRow[] {
-  const qualifyCount = options?.qualifyCountPerGroup ?? 4;
-  const alphaRows = computeGroupStandings(region, 'Alpha', teams, regularSchedule, {
-    qualifyCount,
-    groupOverrides: options?.groupOverrides,
-    headToHeadFirst: options?.headToHeadFirst,
-  });
-  const omegaRows = computeGroupStandings(region, 'Omega', teams, regularSchedule, {
-    qualifyCount,
-    groupOverrides: options?.groupOverrides,
-    headToHeadFirst: options?.headToHeadFirst,
-  });
+  const groupOptions = { ...options, qualifyCount: options?.qualifyCountPerGroup ?? 4 };
+  const alphaRows = computeGroupStandings(region, 'Alpha', teams, regularSchedule, groupOptions);
+  const omegaRows = computeGroupStandings(region, 'Omega', teams, regularSchedule, groupOptions);
 
   const completedRegionMatches = regularSchedule.filter(
     (m) => m.region === region && m.status === 'COMPLETED' && m.teamAId && m.teamBId,

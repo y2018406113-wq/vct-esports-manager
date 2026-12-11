@@ -14,6 +14,14 @@ interface HistoricalMasteryEntry {
 }
 
 const masteryByTeam: Partial<Record<string, Partial<Record<MapId, HistoricalMasteryEntry>>>> = historicalMastery.teams;
+const zeroSampleLabels = {
+  banned: '当年一级赛事无完赛样本 · 入池时均被禁用',
+  unplayed: '当年一级赛事无完赛样本 · 选出后未开打',
+  'outside-pool': '当年参赛场次中该地图未入池',
+  'no-samples': '当年一级赛事无完赛样本',
+  unverified: '当年一级赛事样本待核',
+};
+const zeroSamples = historicalMastery.zeroSamples as Partial<Record<string, Partial<Record<MapId, keyof typeof zeroSampleLabels>>>>;
 
 function kickoffPool(year: HistoricalYear, team: Team) {
   const result = resolveVctMapPool(historicalKickoffScope(year, team.region));
@@ -77,6 +85,7 @@ export function getTeamMapMastery(team: Team, activeCareer?: CareerState) {
       score,
       samples: entry?.samples,
       source: entry?.source,
+      emptyReason: year && !entry ? zeroSampleLabels[zeroSamples[team.id]?.[id] ?? 'unverified'] : undefined,
       tier: score === undefined ? undefined : getMapMasteryTier(score),
       active: Boolean(year) || isMapActiveInPool(id),
     };

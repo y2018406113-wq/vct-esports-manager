@@ -383,7 +383,7 @@ export function SeasonHub({
                         : 'border border-white/10 bg-[#10161F] text-slate-300'
                     }`}
                   >
-                    {circuit2024?'Stage 1 常规赛（跨组 · 120 场）':'Stage 1 常规赛 (120场)'}
+                    Stage 1 常规赛（{circuit2024 && '跨组 · '}{stage1Regular.length} 场）
                   </button>
                   <button
                     type="button"
@@ -448,7 +448,7 @@ export function SeasonHub({
                         : 'border border-white/10 bg-[#10161F] text-slate-300'
                     }`}
                   >
-                    {circuit2024?'Stage 2 常规赛（组内 · 100 场）':'Stage 2 常规赛 (重抽分组 · 120场)'}
+                    Stage 2 常规赛（{circuit2024 ? '组内' : '重抽分组'} · {stage2Regular.length} 场）
                   </button>
                   <button
                     type="button"

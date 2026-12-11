@@ -190,6 +190,16 @@ const verifiedPools: readonly VerifiedPool[] = [
     }),
     recordedPool(2026, region, 'stage-1', id, playoffs12026, 'playoffs', {competitionPatch: '12.08'}),
   ]),
+  {
+    ...recordedPool(2026, 'cn', 'stage-1', 2864, group12026, 'regular', { competitionPatch: '12.05' }),
+    source: 'https://wiki.biligame.com/valorant/VCT/CN/2026/Stage1',
+    section: '常规赛比赛版本与图池，34 场禁选和完赛图交叉核对',
+  },
+  {
+    ...recordedPool(2026, 'cn', 'stage-1', 2864, playoffs12026, 'playoffs', { competitionPatch: '12.08' }),
+    source: 'https://bbs.hupu.com/638907728.html',
+    section: '赛方公告更换 Bind 为 Ascent，14 场完赛图交叉核对',
+  },
   ...([['americas', 2977], ['emea', 2976]] as const).map(([region, id]) =>
     recordedPool(2026, region, 'stage-2', id, group22026, 'regular', {competitionPatch: '13.01'})),
   ...([['americas', 2977], ['pacific', 2776], ['emea', 2976]] as const).map(([region, id]) =>
@@ -207,10 +217,8 @@ export function resolveVctMapPool(scope: PoolScope): MapPoolResolution {
   // A whole-event record applies to its phases. A split record never supplies
   // rules for an unspecified phase/patch or an adjacent event. An explicit
   // conflicting patch cannot use a whole-event record with a known patch.
-  // This single 2025 match has a veto header that disagrees with Riot's list and its own recorded maps.
-  if (scope.year === 2025 && scope.region === 'emea' && scope.event === 'stage-2' && scope.sourceId === '511577') {
-    return { status: 'unverified', scope };
-  }
+  // For 2025 EMEA 511577, the two played maps agree with Riot's published pool.
+  // The VLR veto header disagrees with both sources and does not set the pool.
   const candidates = verifiedPools.filter(({ scope: v, competitionPatch, competitionPatches, weeks }) =>
     v.year === scope.year && v.region === scope.region && v.event === scope.event &&
     (v.phase === undefined || v.phase === scope.phase) &&

@@ -1,7 +1,7 @@
 import { REGION_IDS } from '../data';
 import { historicalMastersRule } from '../data/eras/historicalTournamentRules';
-import type { ChampionshipPointsRow, HistoricalCareerMeta, MatchStageKind, MastersTournamentState, RegionId, ScheduleMatch, Team, TournamentStageId } from '../types';
-import { computeRegionStandings, extractBracketTopPlacements, getMatchLoserId, type PointsComputationInput } from './tournamentEngine';
+import type { ChampionshipPointsRow, HistoricalCareerMeta, MatchStageKind, MastersTournamentState, RegionId, ScheduleMatch, SeasonGroup, Team, TournamentStageId } from '../types';
+import { computeGroupStandings, computeRegionStandings, extractBracketTopPlacements, getMatchLoserId, type PointsComputationInput } from './tournamentEngine';
 
 export const isCircuit2024 = (meta: HistoricalCareerMeta | null | undefined) => meta?.year === 2024 && meta.editionVersion.endsWith(':circuit-v1');
 const id = (suffix: string) => 'hist-2024:' + suffix;
@@ -93,6 +93,25 @@ function rank(ids:string[], fixtures:ScheduleMatch[]) {
   });
 }
 
+type RegularStage = 'STAGE_1_REGULAR' | 'STAGE_2_REGULAR';
+
+function regularResults(teams: Record<string, Team>, region: RegionId, schedule: ScheduleMatch[], stage: RegularStage) {
+  const seen = new Set<string>();
+  return schedule.filter(match => {
+    const { teamAId, teamBId, winnerId, teamAMapsWon, teamBMapsWon } = match;
+    if (match.status !== 'COMPLETED' || match.stage !== 'REGULAR_SEASON' ||
+        (match.tournamentId && match.tournamentId !== stage) || !match.id.startsWith(id('')) || seen.has(match.id) ||
+        match.region !== region || !teamAId || !teamBId || teamAId === teamBId ||
+        teams[teamAId]?.region !== region || teams[teamBId]?.region !== region) return false;
+    const needed = Math.ceil(match.bestOf / 2);
+    const scoreWinner = teamAMapsWon === needed && teamBMapsWon < needed ? teamAId
+      : teamBMapsWon === needed && teamAMapsWon < needed ? teamBId : null;
+    if (!scoreWinner || winnerId !== scoreWinner || Math.min(teamAMapsWon, teamBMapsWon) < 0) return false;
+    seen.add(match.id);
+    return true;
+  });
+}
+
 export function build2024FourTeamBracket(stage:MatchStageKind, tournamentId:TournamentStageId, tag:string,
   seed1:string,seed2:string,opening?: readonly [string,string,string,string], year = 2024):ScheduleMatch[] {
   const make=(slot:NonNullable<ScheduleMatch['bracketSlot']>,r:number,a?:string|null,b?:string|null,best:3|5=3)=>
@@ -128,18 +147,19 @@ export function advance2024FourTeamBracket(bracket:ScheduleMatch[]) {
 export function make2024Playoffs(teams:Record<string,Team>,s1:ScheduleMatch[],s2?:ScheduleMatch[]) {
   return byRegion(region=>{
     const stage=s2?'STAGE_2_PLAYOFFS':'STAGE_1_PLAYOFFS';
+    const first = regularResults(teams, region, s1, 'STAGE_1_REGULAR');
     const ids=Object.values(teams).filter(t=>t.region===region).map(t=>t.id);
-    const group=(g:string)=>rank(ids.filter(t=>teams[t]?.group===g),s1);
+    const group=(g:string)=>rank(ids.filter(t=>teams[t]?.group===g),first);
     const [a,b]=[group('Alpha'),group('Omega')];
     let seed1:string,seed2:string, opening:[string,string,string,string];
     if(s2) {
-      const [one,two,three,four,five,six]=rank(ids,[...s1,...s2]);
+      const [one,two,three,four,five,six]=rank(ids,[...first,...regularResults(teams, region, s2, 'STAGE_2_REGULAR')]);
       seed1=one!; seed2=two!; opening=[four!,five!,three!,six!];
     } else {
       seed1=a[0]!; seed2=b[0]!;
       const primary=[a.slice(0,3),b.slice(0,3)];
       const overflow=[a.slice(3),b.slice(3)];
-      const other=primary.map((p,i)=>p.filter(t=>stat(t,s1)[0]>=2).concat(overflow[1-i]!.filter(t=>stat(t,s1)[0]>=2)).concat(p).filter((t,j,arr)=>arr.indexOf(t)===j).slice(0,3));
+      const other=primary.map((p,i)=>p.filter(t=>stat(t,first)[0]>=2).concat(overflow[1-i]!.filter(t=>stat(t,first)[0]>=2)).concat(p).filter((t,j,arr)=>arr.indexOf(t)===j).slice(0,3));
       opening=[other[0]![1]!,other[0]![2]!,other[1]![1]!,other[1]![2]!];
       if(new Set([seed1,seed2,...opening]).size!==6) opening=[a[1]!,a[2]!,b[1]!,b[2]!];
     }
@@ -170,7 +190,8 @@ export function points2024(input:PointsComputationInput, filter?:RegionId): Cham
     if(filter && filter!==region) continue;
     const ids=Object.values(input.teams).filter(t=>t.region===region).map(t=>t.id);
     const ko=input.kickoffBrackets?.[region]??[], p1=input.stage1Playoffs?.[region]??[], p2=input.stage2Playoffs?.[region]??[];
-    const s1=input.stage1Regular??[],s2=input.stage2Regular??[];
+    const s1 = regularResults(input.teams, region, input.stage1Regular ?? [], 'STAGE_1_REGULAR');
+    const s2 = regularResults(input.teams, region, input.stage2Regular ?? [], 'STAGE_2_REGULAR');
     const pool = [...ko,...s1,...s2,...p1,...p2,...(input.mastersSantiago?.swissMatches??[]),...(input.mastersSantiago?.playoffMatches??[]),
       ...(input.mastersLondon?.swissMatches??[]),...(input.mastersLondon?.playoffMatches??[])];
     const table = rank(ids,[...s1,...s2]);
@@ -205,9 +226,16 @@ export function points2024(input:PointsComputationInput, filter?:RegionId): Cham
   return rows;
 }
 
-export function standings2024(teams:Record<string,Team>,region:RegionId,regular:ScheduleMatch[],combined?:ScheduleMatch[]) {
-  const games=combined?[...regular,...combined]:regular;
-  const rows=computeRegionStandings(region,teams,games,{qualifyCountPerGroup:3});
-  const ordered=rank(rows.map(r=>r.teamId),games);
-  return ordered.map((t,i)=>({...rows.find(r=>r.teamId===t)!,rank:i+1,qualified:combined?i<6:rows.find(r=>r.teamId===t)!.qualified}));
+export function standings2024(teams: Record<string, Team>, region: RegionId, schedule: ScheduleMatch[],
+  stage: RegularStage, playoffBracket: ScheduleMatch[] | undefined, group?: SeasonGroup,
+  groupOverrides?: Record<string, SeasonGroup>) {
+  const games = regularResults(teams, region, schedule, stage);
+  const options = { includeCrossGroup: true, groupOverrides };
+  const rows = group ? computeGroupStandings(region, group, teams, games, options)
+    : computeRegionStandings(region, teams, games, options);
+  const rowsById = new Map(rows.map(row => [row.teamId, row]));
+  const entrants = new Set(playoffBracket?.flatMap(match => [match.teamAId, match.teamBId]));
+  return rank([...rowsById.keys()], games).map((teamId, i) => ({
+    ...rowsById.get(teamId)!, rank: i + 1, qualified: entrants.has(teamId),
+  }));
 }

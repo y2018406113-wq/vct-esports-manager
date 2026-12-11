@@ -561,7 +561,7 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                         </span>
                       </div>
                       <div className="grid grid-cols-2 gap-x-3 gap-y-1">
-                        {mastery.cards.map(({ map, score, samples, tier, active: activePool }) => {
+                        {mastery.cards.map(({ map, score, samples, emptyReason, tier, active: activePool }) => {
                           return (
                             <div
                               key={map.id}
@@ -586,6 +586,7 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                                   {activePool && (tier === 'STRONG' ? '★' : tier === 'WEAK' ? '!' : '')}
                                 </span>
                               </div>
+                              {emptyReason && <div className="text-[10px] leading-tight text-slate-400">{emptyReason}</div>}
                               {samples !== undefined && samples < 5 && <div className="text-[10px] text-amber-300">小样本</div>}
                               {score !== undefined && <div className="h-1 w-full overflow-hidden rounded-full bg-white/[0.08]">
                                 <div

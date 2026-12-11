@@ -7346,5 +7346,228 @@
       }
     }
   },
-  "version": "fa192307"
+  "version": "fa192307",
+  "zeroSamples": {
+    "hist-2024:ag": {
+      "abyss": "banned"
+    },
+    "hist-2024:bbl": {
+      "abyss": "outside-pool",
+      "haven": "banned"
+    },
+    "hist-2024:bleed": {
+      "abyss": "outside-pool",
+      "haven": "unplayed"
+    },
+    "hist-2024:blg": {
+      "abyss": "banned"
+    },
+    "hist-2024:c9": {
+      "breeze": "banned"
+    },
+    "hist-2024:dfm": {
+      "abyss": "outside-pool",
+      "bind": "unplayed"
+    },
+    "hist-2024:drg": {
+      "abyss": "outside-pool"
+    },
+    "hist-2024:eg": {
+      "abyss": "outside-pool",
+      "haven": "banned"
+    },
+    "hist-2024:fur": {
+      "abyss": "outside-pool"
+    },
+    "hist-2024:ge": {
+      "abyss": "outside-pool",
+      "haven": "unplayed"
+    },
+    "hist-2024:gx": {
+      "abyss": "outside-pool"
+    },
+    "hist-2024:jdg": {
+      "abyss": "banned"
+    },
+    "hist-2024:kc": {
+      "abyss": "banned"
+    },
+    "hist-2024:koi": {
+      "abyss": "outside-pool"
+    },
+    "hist-2024:loud": {
+      "abyss": "outside-pool"
+    },
+    "hist-2024:m8": {
+      "abyss": "outside-pool",
+      "bind": "banned",
+      "haven": "banned"
+    },
+    "hist-2024:mibr": {
+      "abyss": "outside-pool",
+      "haven": "banned"
+    },
+    "hist-2024:navi": {
+      "abyss": "banned"
+    },
+    "hist-2024:nova": {
+      "abyss": "outside-pool",
+      "breeze": "banned",
+      "haven": "banned"
+    },
+    "hist-2024:nrg": {
+      "abyss": "outside-pool"
+    },
+    "hist-2024:rrq": {
+      "abyss": "banned"
+    },
+    "hist-2024:t1": {
+      "abyss": "outside-pool"
+    },
+    "hist-2024:te": {
+      "icebox": "banned"
+    },
+    "hist-2024:tec": {
+      "abyss": "outside-pool"
+    },
+    "hist-2024:tl": {
+      "abyss": "outside-pool"
+    },
+    "hist-2024:ts": {
+      "bind": "banned"
+    },
+    "hist-2024:tyloo": {
+      "abyss": "outside-pool"
+    },
+    "hist-2024:vit": {
+      "abyss": "unplayed"
+    },
+    "hist-2024:wolves": {
+      "abyss": "outside-pool",
+      "haven": "unplayed"
+    },
+    "hist-2024:zeta": {
+      "abyss": "outside-pool"
+    },
+    "hist-2025:100t": {
+      "abyss": "banned"
+    },
+    "hist-2025:2g": {
+      "fracture": "banned"
+    },
+    "hist-2025:apeks": {
+      "fracture": "banned"
+    },
+    "hist-2025:boom": {
+      "abyss": "banned",
+      "sunset": "unplayed"
+    },
+    "hist-2025:c9": {
+      "sunset": "banned"
+    },
+    "hist-2025:dfm": {
+      "bind": "banned"
+    },
+    "hist-2025:fut": {
+      "corrode": "no-samples"
+    },
+    "hist-2025:ge": {
+      "fracture": "unplayed",
+      "sunset": "banned"
+    },
+    "hist-2025:gx": {
+      "abyss": "unplayed"
+    },
+    "hist-2025:lev": {
+      "abyss": "unplayed"
+    },
+    "hist-2025:loud": {
+      "abyss": "banned"
+    },
+    "hist-2025:mibr": {
+      "fracture": "unplayed"
+    },
+    "hist-2025:nrg": {
+      "split": "banned"
+    },
+    "hist-2025:ns": {
+      "abyss": "no-samples"
+    },
+    "hist-2025:tyloo": {
+      "sunset": "banned"
+    },
+    "hist-2025:vit": {
+      "pearl": "banned"
+    },
+    "hist-2025:zeta": {
+      "abyss": "banned"
+    },
+    "hist-2026:bbl": {
+      "bind": "no-samples"
+    },
+    "hist-2026:blg": {
+      "corrode": "banned"
+    },
+    "hist-2026:c9": {
+      "ascent": "banned",
+      "fracture": "banned"
+    },
+    "hist-2026:ef": {
+      "abyss": "outside-pool",
+      "corrode": "outside-pool"
+    },
+    "hist-2026:fnc": {
+      "pearl": "banned"
+    },
+    "hist-2026:fpx": {
+      "abyss": "unplayed",
+      "corrode": "no-samples"
+    },
+    "hist-2026:fur": {
+      "corrode": "banned",
+      "fracture": "unplayed"
+    },
+    "hist-2026:gen": {
+      "corrode": "banned"
+    },
+    "hist-2026:gx": {
+      "corrode": "banned",
+      "fracture": "banned"
+    },
+    "hist-2026:kru": {
+      "corrode": "banned",
+      "fracture": "banned"
+    },
+    "hist-2026:loud": {
+      "corrode": "unplayed",
+      "fracture": "banned"
+    },
+    "hist-2026:m8": {
+      "breeze": "no-samples"
+    },
+    "hist-2026:mibr": {
+      "pearl": "banned"
+    },
+    "hist-2026:navi": {
+      "corrode": "banned"
+    },
+    "hist-2026:pcf": {
+      "corrode": "banned"
+    },
+    "hist-2026:t1": {
+      "fracture": "no-samples"
+    },
+    "hist-2026:ts": {
+      "corrode": "banned"
+    },
+    "hist-2026:wolves": {
+      "corrode": "banned"
+    },
+    "hist-2026:xlg": {
+      "corrode": "no-samples"
+    },
+    "hist-2026:zeta": {
+      "summit": "banned"
+    }
+  }
 }

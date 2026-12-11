@@ -26,7 +26,7 @@ function timelineLabels(historicalYear: HistoricalYear | undefined) {
     },
     STAGE_1: {
       title: '第一赛段 Stage 1',
-      subtitle: secondMasters ? `${firstStageFormat} · 前 ${secondMasters.seeds} 进${secondMasters.city}` : firstStageFormat,
+      subtitle: secondMasters ? `${firstStageFormat} · 季后赛前 ${secondMasters.seeds} 进${secondMasters.city}` : firstStageFormat,
     },
     MASTERS_LONDON: {
       title: secondMasters ? `${secondMasters.city}大师赛` : '第二站大师赛',
