@@ -26,11 +26,8 @@ import type {
   TacticalMarker,
 } from '../../types';
 import { getKillFeedDisplayLabelZh } from '../../utils/killFeedLabels';
-import {
-  TacticalMap,
-  type DamagePopupEvent,
-  type WeaponTracerEvent,
-} from '../canvas/TacticalMap';
+import { LazyTacticalMap } from '../canvas/LazyTacticalMap';
+import type { DamagePopupEvent, WeaponTracerEvent } from '../canvas/TacticalMap';
 
 interface HighlightReplayModalProps {
   clip: HighlightClip;
@@ -410,7 +407,7 @@ export function HighlightReplayModal({
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto p-3 lg:grid-cols-12">
           {/* Left/Center: Reused PixiJS TacticalMap */}
           <div className="relative lg:col-span-8">
-            <TacticalMap
+            <LazyTacticalMap
               map={clip.map}
               players={currentFrame.players}
               activeUtilities={currentFrame.activeUtilities}

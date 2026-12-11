@@ -51,7 +51,7 @@ import type {
   TimeoutBuffType,
 } from '../../types';
 import { PreMatchBPStage, type PreMatchBPResult } from '../bp';
-import { TacticalMap } from '../canvas/TacticalMap';
+import { LazyTacticalMap } from '../canvas/LazyTacticalMap';
 import { CoachConsole, TacticalTimeoutModal } from '../coach';
 import { TeamBadge } from '../lobby/TeamBadge';
 import { BroadcastHeader } from './BroadcastHeader';
@@ -1224,7 +1224,7 @@ function NativeLiveMatchView({
           {/* Center PixiJS 2D Tactical Broadcast Feed + Overlays */}
           <div className="order-1 lg:order-2 lg:col-span-6">
             <div className="relative">
-              {snapshot.map.scoreOnly ? <p className="circuit-panel p-5">{snapshot.map.nameZh} · 仅比分模拟</p> : <TacticalMap
+              {snapshot.map.scoreOnly ? <p className="circuit-panel p-5">{snapshot.map.nameZh} · 仅比分模拟</p> : <LazyTacticalMap
                 map={snapshot.map}
                 players={snapshot.players}
                 activeUtilities={snapshot.activeUtilities}

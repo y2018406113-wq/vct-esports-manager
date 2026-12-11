@@ -35,12 +35,12 @@ import type {
   TacticalMapData,
   TacticalMarker,
 } from '../../types';
-import {
-  TacticalMap,
-  type DamagePopupEvent,
-  type DebugLosRay,
-  type TelestratorRoute,
-  type WeaponTracerEvent,
+import { LazyTacticalMap } from './LazyTacticalMap';
+import type {
+  DamagePopupEvent,
+  DebugLosRay,
+  TelestratorRoute,
+  WeaponTracerEvent,
 } from './TacticalMap';
 
 type InteractionMode = 'PING' | 'PATH' | 'LOS';
@@ -703,7 +703,7 @@ export function MapLabView() {
             </div>
           </div>
 
-          <TacticalMap
+          <LazyTacticalMap
             map={map}
             players={players}
             activeUtilities={activeUtilities}
