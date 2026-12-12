@@ -72,17 +72,14 @@ export function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0B0F14] text-[#ECE8E1]">
+    <div className="min-h-screen bg-void text-ink">
       {/* Global Broadcast Top Switcher */}
       <nav aria-label="主导航" className="circuit-nav">
         <div className="circuit-nav-inner">
           <div className="flex items-center gap-3">
-            <ChartNoAxesColumnIncreasing aria-hidden="true" className="h-7 w-7 shrink-0 text-[#FF4655]" />
+            <ChartNoAxesColumnIncreasing aria-hidden="true" className="h-7 w-7 shrink-0 text-key" />
             <div>
               <div className="circuit-wordmark">电竞经理</div>
-              <div className="hidden font-mono text-[9px] tracking-widest text-slate-400 sm:block">
-                赛事经营 · 模拟转播
-              </div>
             </div>
           </div>
 
@@ -105,7 +102,7 @@ export function App() {
                 data-live="true"
                 className="circuit-link"
               >
-                <Radio className="h-3.5 w-3.5 animate-pulse" />
+                <Radio className="h-3.5 w-3.5" />
                 <span>
                   {activeLiveMatch.isCareerMatch ? '返回观赛' : '返回焦点战'} ({activeLiveMatch.teamA.shortName} vs {activeLiveMatch.teamB.shortName} · R{activeLiveMatch.roundNumber})
                 </span>
