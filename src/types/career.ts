@@ -299,6 +299,15 @@ export interface ScrimRecord {
   mapId: MapId;
   masteryGain: number;
   completedAt: string;
+  /** Older saves only recorded the quota entry. The managed team is always side A. */
+  report?: {
+    teamId: string;
+    seasonYear: number;
+    phase: CareerPhase;
+    fixtureId: string;
+    lineup: string[];
+    score: MapScoreRecord;
+  };
 }
 
 export interface ScrimQuotaState {
