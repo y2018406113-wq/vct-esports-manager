@@ -26,6 +26,7 @@ import { MastersTournamentPanel } from './MastersTournamentPanel';
 import { useScrollToTopOnStageChange } from './TournamentStagePresentation';
 import { PlayoffsBracketPanel } from './PlayoffsBracketPanel';
 import { RegularSeasonPanel } from './RegularSeasonPanel';
+import { ScrimPanel } from './ScrimPanel';
 import { TransferMarketPanel } from './TransferMarket';
 import {
   SeasonStageUnavailable,
@@ -89,7 +90,6 @@ export function SeasonHub({
   const championshipHistory = useCareerStore((s) => s.championshipHistory);
   const migrationNotice = useCareerStore((s) => s.migrationNotice);
   const clubFinance = useCareerStore((s) => s.clubFinance);
-  const scrimQuota = useCareerStore((s) => s.scrimQuota);
   const freeAgents = useCareerStore((s) => s.freeAgents);
   const lastSavedAt = useCareerStore((s) => s.lastSavedAt);
   const storageBackend = useCareerStore((s) => s.storageBackend);
@@ -154,6 +154,8 @@ export function SeasonHub({
 
   const activeNode = phaseToTimelineStage(phase);
   const isViewingPastStage = viewedStage !== activeNode;
+  const reviewing = isViewingPastStage || ((viewedStage === 'STAGE_1' || viewedStage === 'STAGE_2')
+    && phase !== `${viewedStage}_${stageSubView}`);
   const viewData = {
     KICKOFF: kickoffBrackets,
     MASTERS_SANTIAGO: mastersSantiago,
@@ -347,6 +349,7 @@ export function SeasonHub({
         {activeTab === 'STAGE' && !viewData && <SeasonStageUnavailable />}
         {activeTab === 'STAGE' && Boolean(viewData) && (
           <>
+            {!reviewing && <ScrimPanel onOpenClub={() => setActiveTab('CLUB_OPS')} />}
             {viewedStage === 'KICKOFF' && (circuit2024 ?
               <Circuit2024Regional brackets={kickoffBrackets} kind="KICKOFF" onInspectTeam={onInspectTeam}
                 onWatchMatch={onWatchMatch} activeMatchId={activeMatchId} readOnly={phase!=='KICKOFF'}/> :
@@ -510,6 +513,7 @@ export function SeasonHub({
 
         {activeTab === 'CLUB_OPS' && (
           <div className="space-y-6">
+            <ScrimPanel readOnly={reviewing} />
             {championshipHistory.length > 0 && (
               <section className="rounded-xl border border-amber-400/25 bg-[#10161F] p-5">
                 <div className="mb-3 flex items-center gap-2 text-xs font-black tracking-wider text-amber-300 uppercase">
@@ -567,20 +571,7 @@ export function SeasonHub({
 
             <TransferMarketPanel />
 
-            <div className="market-layout">
-              <div className="circuit-panel scrim-panel p-5">
-                <div className="flex items-center gap-2 text-sm font-bold text-[#77e5d7] uppercase">
-                  <Briefcase className="h-4 w-4" />
-                  <span>赛间训练赛配额</span>
-                </div>
-                <div className="mt-3 font-mono text-2xl font-black text-white tabular-nums">
-                  {scrimQuota.remainingThisWeek} / {scrimQuota.maxPerWeek} 场可用
-                </div>
-                <p className="mt-2 text-xs text-slate-400">
-                  已配置每周训练赛次数、历史记录与地图熟练度成长字段。
-                </p>
-              </div>
-
+            <div>
               <div className="circuit-panel min-w-0 p-4 sm:p-5">
                 <div className="market-heading mb-4 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-base font-bold text-white">

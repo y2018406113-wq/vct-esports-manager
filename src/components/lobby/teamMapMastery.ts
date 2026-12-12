@@ -14,6 +14,12 @@ interface HistoricalMasteryEntry {
 }
 
 const masteryByTeam: Partial<Record<string, Partial<Record<MapId, HistoricalMasteryEntry>>>> = historicalMastery.teams;
+
+/** Read annual samples for a specific fixture's map, independent of the team's own regional pool. */
+export function getRecordedMapMastery(teamId: string, mapId: MapId) {
+  return masteryByTeam[teamId]?.[mapId];
+}
+
 const zeroSampleLabels = {
   banned: '当年一级赛事无完赛样本 · 入池时均被禁用',
   unplayed: '当年一级赛事无完赛样本 · 选出后未开打',
@@ -77,7 +83,7 @@ export function getTeamMapMastery(team: Team, activeCareer?: CareerState) {
   const mapIds = year ? (pool ? pool.maps : []) : ALL_MAP_IDS;
   const recorded = masteryByTeam[team.id];
   const cards = mapIds.map(id => {
-    const entry = recorded?.[id];
+    const entry = getRecordedMapMastery(team.id, id);
     const classicScore = year ? undefined : team.mapMastery[id];
     const score = year ? entry?.score : typeof classicScore === 'number' && Number.isFinite(classicScore) ? classicScore : 75;
     return {

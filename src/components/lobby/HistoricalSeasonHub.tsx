@@ -11,6 +11,7 @@ import { KickoffBracketPanel } from './KickoffBracketPanel';
 import { MastersTournamentPanel } from './MastersTournamentPanel';
 import { PlayoffsBracketPanel } from './PlayoffsBracketPanel';
 import { RegularSeasonPanel } from './RegularSeasonPanel';
+import { ScrimPanel } from './ScrimPanel';
 import { ChampionsTournamentPanel } from './ChampionsTournamentPanel';
 import { SeasonStageUnavailable, SeasonTimelineStepper, phaseToTimelineStage, type TimelineNodeId } from './SeasonTimelineStepper';
 import { TeamBadge } from './TeamBadge';
@@ -154,6 +155,7 @@ export function HistoricalSeasonHub({onInspectTeam,onWatchMatch,activeMatchId}:{
           </div>
         </header>
         <SeasonTimelineStepper viewedStage={viewedStage} onSelectStage={selectStage} />
+        <ScrimPanel readOnly={isReviewing || regularReview}/>
         {!isReviewing && !regularReview && <TransferMarketPanel />}
         {(honors.length > 0 || playoffHonors.length > 0 || mastersHonors.length > 0) && <section className="circuit-panel p-4 text-sm text-copy" aria-label="生涯荣誉">
           <h2 className="mb-2 font-semibold text-ink">生涯荣誉</h2>

@@ -1,0 +1,73 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { expect, it, vi } from 'vitest';
+import { getScrimPlan, useCareerStore } from '../../store/useCareerStore';
+import { ScrimPanel } from './ScrimPanel';
+import { fixturePractice, mapReading, nextMatchAdvice, practiceMaps, practicePartners, practiceSides, seasonPractice } from './scrimBriefing';
+
+// Server rendering otherwise reads Zustand's boot-time lobby instead of the test career.
+vi.mock('../../store/useCareerStore', async importOriginal => {
+  const store = await importOriginal<typeof import('../../store/useCareerStore')>();
+  return { ...store, useCareerStore: Object.assign(() => store.useCareerStore.getState(), store.useCareerStore) };
+});
+
+const career = useCareerStore.getState;
+
+function plan() {
+  const result = getScrimPlan(career());
+  if ('reason' in result) throw Error(result.reason);
+  return result;
+}
+
+it('compares the XLG roster and active pool, then retires advice after a trade, match or new season', () => {
+  career().startNewCareer('xlg','scrim-ui');
+  const start = plan();
+  const { best, weakest, cards } = practiceMaps(start);
+  expect(cards).toHaveLength(7);
+  expect(best?.id).toBe('lotus');
+  expect(weakest?.id).toBe('haven');
+  const { closest, choices, specialist } = practicePartners(start, 'haven');
+  expect(closest.rating).toBe(84.4);
+  expect(specialist?.map.score).toBe(Math.max(...choices.map(c => c.map.score!)));
+  expect(renderToStaticMarkup(<ScrimPanel readOnly/>)).not.toContain('安排训练赛');
+  expect(renderToStaticMarkup(<ScrimPanel/>)).toContain('下场对手待定');
+  career().playScrim({ token: start.token, mapId:'haven', partnerId:'edg', start:'defense' });
+  const current = () => fixturePractice(plan(), seasonPractice(career()));
+  const advice = () => nextMatchAdvice(plan(), current());
+  expect(practiceMaps(plan(), current()).weakest?.played).toBe(1);
+  expect(advice()).toContain('隐世修所');
+  expect(advice()).toContain('对手待定');
+  career().simulateCurrentRound(() => 0.4);
+  expect(advice()).toContain(plan().opponent!.shortName);
+  const team = career().teams.xlg!, other = career().teams.edg!;
+  expect(career().tradeDynastyStarter(team.roster[0]!.id, other.id, other.roster[1]!.id)).toBe(true);
+  expect(advice()).toBeNull();
+  career().playScrim({ token: plan().token, mapId:'lotus', partnerId:'edg', start:'attack' });
+  expect(advice()).toContain('莲华古城');
+  career().simulateNextUserMatch(() => 0.4);
+  expect(renderToStaticMarkup(<ScrimPanel/>)).not.toContain('下场备战');
+  expect(seasonPractice(career())).toHaveLength(2);
+  career().startNextSeason();
+  expect(seasonPractice(career())).toEqual([]);
+});
+
+it('labels historical samples separately from simulation parameters and does not invent missing scores', () => {
+  career().startNewCareer('hist-2025:100t','hist-2025:scrim-samples');
+  const { team } = plan();
+  expect(team.mapMastery.abyss).toBeTypeOf('number');
+  expect(mapReading(team, 'abyss')).toEqual({ score: undefined, label: '暂无数值' });
+  expect(practiceMaps(plan()).weakest?.id).not.toBe('abyss');
+  career().startNewCareer('hist-2026:ag','hist-2026:scrim-samples');
+  expect(mapReading(plan().team, 'breeze')).toEqual({ score: 75, label: '75 小样本' });
+});
+
+it('compares wins per regulation round across both starting sides without treating overtime as a half', () => {
+  career().startNewCareer('xlg','scrim-sides');
+  for (const start of ['defense', 'attack'] as const) {
+    career().playScrim({ token: plan().token, mapId: 'bind', partnerId: 'edg', start });
+  }
+  const results = seasonPractice(career());
+  const [attack, defense] = results.map(r => r.report.score);
+  Object.assign(attack!, { half1Score:{teamA:7,teamB:5}, half2Score:{teamA:6,teamB:0} });
+  Object.assign(defense!, { half1Score:{teamA:5,teamB:7}, half2Score:{teamA:7,teamB:5}, overtimeScore:{teamA:4,teamB:2} });
+  expect(practiceSides(results)).toBe('常规回合进攻 14/24，防守 11/18。防守拿分率更高，可试先守。');
+});
