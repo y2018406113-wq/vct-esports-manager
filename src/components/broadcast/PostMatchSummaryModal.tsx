@@ -169,9 +169,14 @@ export function PostMatchSummaryModal({
               );
             })}
           </div>
-          {mapScoreRecords.some((rec) => MAPS_BY_ID[rec.mapId].scoreOnly) && <p className="mt-2 text-xs text-muted">选手交战统计和系列赛最佳选手只统计有战术画面的地图。</p>}
+          {mapScoreRecords.some((rec) => MAPS_BY_ID[rec.mapId].scoreOnly) && (
+            <p className="mt-2 text-xs text-muted">
+              {seriesTotals.length ? '选手交战统计和系列赛最佳选手只统计有战术画面的地图。' : '本场已打地图均为比分模拟，没有选手交战数据或精彩回放。'}
+            </p>
+          )}
           <CoachReview scores={mapScoreRecords} teamA={teamA} teamB={teamB} />
 
+          {seriesTotals.length > 0 && <>
           {/* Highlight Replays Section */}
           <div
             data-testid="post-match-highlights-section"
@@ -330,6 +335,7 @@ export function PostMatchSummaryModal({
               </tbody>
             </table>
           </div>
+          </>}
         </div>
 
         {isCareerMatch && (

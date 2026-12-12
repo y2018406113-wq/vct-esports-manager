@@ -1062,7 +1062,7 @@ function NativeLiveMatchView({
         </div>
       )}
 
-      <div className="mx-auto max-w-[1440px] space-y-2">
+      {!snapshot.map.scoreOnly && <div className="mx-auto max-w-[1440px] space-y-2">
         {/* Top Official VCT Broadcast Header */}
         <BroadcastHeader
           teamA={snapshot.teamA}
@@ -1239,7 +1239,7 @@ function NativeLiveMatchView({
           {/* Center PixiJS 2D Tactical Broadcast Feed + Overlays */}
           <div className="order-1 lg:order-2 lg:col-span-6">
             <div className="relative">
-              {snapshot.map.scoreOnly ? <p className="circuit-panel p-5">{snapshot.map.nameZh} · 仅比分模拟</p> : <LazyTacticalMap
+              <LazyTacticalMap
                 map={snapshot.map}
                 players={snapshot.players}
                 activeUtilities={snapshot.activeUtilities}
@@ -1271,7 +1271,7 @@ function NativeLiveMatchView({
                 pingTargetLabel={pingTargetLabel}
                 onMapClick={handleMapClick}
                 onPlayerClick={handleSelectPov}
-              />}
+              />
 
               <div className="pointer-events-none absolute top-3 right-3 z-20 max-w-[90%]">
                 <RoundKillFeedOverlay
@@ -1522,6 +1522,7 @@ function NativeLiveMatchView({
               onSelectBuff={handleApplyTimeoutBuff}
             />
           )}
+      </div>}
 
       {/* Post-Match MVP & Scoreboard Modal */}
       {snapshot.phase === 'MATCH_END' && (
@@ -1555,7 +1556,6 @@ function NativeLiveMatchView({
           onClose={() => setActiveReplayClip(null)}
         />
       )}
-      </div>
     </div>
   );
 }
