@@ -251,6 +251,7 @@ function NativeLiveMatchView({
     skipRef.current = mode;
     setSkipMode(mode);
   }, []);
+  const pauseButtonRef = useRef<HTMLButtonElement>(null);
   const highlightRecorderRef = useRef<HighlightRecorder>(new HighlightRecorder());
   const [snapshot, setSnapshot] = useState<SimulationSnapshot | null>(null);
   const [highlights, setHighlights] = useState<HighlightClip[]>([]);
@@ -668,6 +669,8 @@ function NativeLiveMatchView({
       snapshot.timeout.activeTimeoutTeam ?? snapshot.controlledSide;
     sim.applyTimeoutBuff(targetSide, buff);
     syncImmediate();
+    // 用完最后一次暂停时，请求按钮会禁用。待对话框卸载后回到始终可用的控件。
+    requestAnimationFrame(() => pauseButtonRef.current?.focus());
   };
 
   const handleSetCoachBuyOrder = (order: CoachBuyOrder) => {
@@ -1121,6 +1124,7 @@ function NativeLiveMatchView({
           <button
             type="button"
             onClick={handleTogglePause}
+            ref={pauseButtonRef}
             data-testid="pause-toggle-btn"
             className={`flex min-h-11 items-center gap-1.5 rounded-board px-3.5 py-1.5 text-xs font-black transition ${
               paused

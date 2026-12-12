@@ -1,4 +1,5 @@
 import { Flame, HeartPulse, ShieldCheck, Sparkles, Timer, Zap } from 'lucide-react';
+import { useId, useLayoutEffect, useRef } from 'react';
 import type { Team, TeamSide, TimeoutBuffType } from '../../types';
 
 export interface TimeoutBuffSpec {
@@ -54,6 +55,14 @@ export function TacticalTimeoutModal({
   roundNumber,
   onSelectBuff,
 }: TacticalTimeoutModalProps) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current!;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+
   const halfLabel =
     roundNumber <= 12 ? '上半场' : roundNumber <= 24 ? '下半场' : '加时赛';
 
@@ -71,8 +80,21 @@ export function TacticalTimeoutModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md"
+    <dialog
+      ref={dialogRef}
+      aria-labelledby={titleId}
+      onCancel={(event) => event.preventDefault()}
+      onKeyDown={(event) => {
+        if (event.key !== 'Tab') return;
+        const choices = event.currentTarget.querySelectorAll('button');
+        const first = choices[0];
+        const last = choices[choices.length - 1];
+        if (event.target === (event.shiftKey ? first : last)) {
+          event.preventDefault();
+          (event.shiftKey ? last : first)?.focus();
+        }
+      }}
+      className="fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-2xl bg-transparent p-0 backdrop:bg-black/80 backdrop:backdrop-blur-md"
       data-testid="tactical-timeout-modal"
     >
       <div className="w-full max-w-2xl overflow-hidden rounded-2xl border border-purple-400/50 bg-[#0D131E] shadow-[0_0_50px_rgba(168,85,247,0.3)]">
@@ -87,7 +109,7 @@ export function TacticalTimeoutModal({
                 <div className="font-mono text-[10px] font-black tracking-widest text-purple-300 uppercase">
                   TACTICAL TIMEOUT · {team.shortName} 主教练请求暂停
                 </div>
-                <h2 className="text-lg font-black text-white">
+                <h2 id={titleId} className="text-lg font-black text-white">
                   教练战术布置（4 选 1 · 未来 2 回合生效）
                 </h2>
               </div>
@@ -130,6 +152,6 @@ export function TacticalTimeoutModal({
           ))}
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }
