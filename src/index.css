@@ -319,3 +319,9 @@
   .standings-board th:nth-child(3) { width: 4rem; }
   .standings-board .team-badge { display: none; }
 }
+
+.map-controls button {
+  min-height: var(--spacing-tap);
+  overflow-wrap: anywhere;
+}
+.map-controls button svg { flex-shrink: 0; }

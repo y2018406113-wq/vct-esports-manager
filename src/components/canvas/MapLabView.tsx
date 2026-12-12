@@ -618,10 +618,10 @@ export function MapLabView() {
     <div className="broadcast-grid-bg mx-auto max-w-7xl px-4 py-5 sm:px-8">
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Left: PixiJS Broadcast Tactical Radar */}
-        <div className="space-y-4 lg:col-span-7">
+        <div className="min-w-0 space-y-3 lg:col-span-7">
           {/* Map Selector Tabs */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#10161F] p-3">
-            <div className="flex flex-wrap gap-2">
+          <div className="circuit-panel grid items-center gap-2 p-2 sm:grid-cols-[minmax(0,1fr)_10rem] lg:grid-cols-1 xl:grid-cols-[minmax(0,1fr)_10rem]">
+            <div className="grid w-full grid-cols-2 gap-1 sm:grid-cols-4">
               {ALL_MAPS.map((m) => {
                 const active = m.id === selectedMapId;
                 const retired = !isMapActiveInPool(m.id);
@@ -631,19 +631,19 @@ export function MapLabView() {
                     type="button"
                     data-testid={`map-tab-${m.id}`}
                     onClick={() => handleSelectMap(m.id)}
-                    className={`rounded-lg border px-3.5 py-1.5 text-xs font-bold transition ${
+                    className={`min-h-11 min-w-0 wrap-anywhere rounded-control border px-1 py-1.5 text-xs font-bold leading-tight transition-colors ${
                       active
                         ? retired
-                          ? 'border-slate-400 bg-slate-700 text-white'
-                          : 'border-[#FF4655] bg-[#FF4655] text-white shadow-md shadow-[#FF4655]/25'
+                          ? 'border-muted bg-hover text-ink'
+                          : 'border-key bg-key text-void'
                         : retired
-                          ? 'border-white/5 bg-black/20 text-slate-500 opacity-60 hover:opacity-85'
-                          : 'border-white/10 bg-black/30 text-slate-300 hover:border-white/25 hover:text-white'
+                          ? 'border-line bg-void text-muted hover:bg-hover'
+                          : 'border-line bg-void text-copy hover:border-rule hover:text-ink'
                     }`}
                   >
                     {m.nameZh} <span className="font-mono opacity-75">{m.name}</span>
                     {retired && (
-                      <span className="ml-1.5 rounded bg-slate-800 px-1 py-0.5 text-[9px] text-slate-400">
+                      <span className="ml-1 inline-block whitespace-nowrap text-[11px] text-muted">
                         已下架
                       </span>
                     )}
@@ -652,17 +652,17 @@ export function MapLabView() {
               })}
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="grid grid-cols-4 gap-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-2">
               <button
                 type="button"
                 data-testid="map-render-mode-toggle"
                 onClick={() =>
                   setMapRenderMode((m) => (m === 'hd' ? 'blueprint' : 'hd'))
                 }
-                className={`rounded-lg border px-2.5 py-1.5 font-mono text-xs font-bold transition ${
+                className={`min-h-11 rounded-control border px-1 py-1.5 font-mono text-xs font-bold transition ${
                   mapRenderMode === 'hd'
-                    ? 'border-[#00E5CC]/50 bg-[#00E5CC]/15 text-[#00E5CC] hover:bg-[#00E5CC]/25'
-                    : 'border-sky-400/50 bg-sky-400/15 text-sky-300 hover:bg-sky-400/25'
+                    ? 'border-good/50 bg-good/15 text-good hover:bg-good/25'
+                    : 'border-info/50 bg-info/15 text-info hover:bg-info/25'
                 }`}
                 title="切换官方高清图 / 蓝图兜底模式"
               >
@@ -671,16 +671,16 @@ export function MapLabView() {
               <button
                 type="button"
                 onClick={() => setDemoRunning((r) => !r)}
-                className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/10"
+                className="flex items-center justify-center gap-1 min-h-11 rounded-control border border-rule bg-raised px-1 py-1.5 text-xs font-bold text-ink hover:bg-hover"
               >
                 {demoRunning ? (
                   <>
-                    <Pause className="h-3.5 w-3.5 text-amber-400" />
+                    <Pause className="h-3.5 w-3.5 text-warn" />
                     <span>暂停</span>
                   </>
                 ) : (
                   <>
-                    <Play className="h-3.5 w-3.5 text-emerald-400" />
+                    <Play className="h-3.5 w-3.5 text-good" />
                     <span>继续</span>
                   </>
                 )}
@@ -688,14 +688,14 @@ export function MapLabView() {
               <button
                 type="button"
                 onClick={() => setDemoSpeed((s) => (s === 1 ? 2 : 1))}
-                className="rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 font-mono text-xs font-bold text-[#00E5CC] hover:bg-white/10"
+                className="min-h-11 rounded-control border border-rule bg-raised px-2.5 py-1.5 font-mono text-xs font-bold text-good hover:bg-hover"
               >
                 {demoSpeed}x
               </button>
               <button
                 type="button"
                 onClick={() => resetDemo(map)}
-                className="rounded-lg border border-white/15 bg-white/5 p-1.5 text-slate-300 hover:bg-white/10 hover:text-white"
+                className="grid min-h-11 place-items-center rounded-control border border-rule bg-raised px-3 py-1.5 text-copy hover:bg-hover hover:text-ink"
                 title="重置演示回合"
               >
                 <RotateCcw className="h-4 w-4" />
@@ -728,130 +728,130 @@ export function MapLabView() {
         </div>
 
         {/* Right: Lab Controls, Geometry Diagnostics & VFX Trigger Board */}
-        <div className="space-y-4 lg:col-span-5">
+        <div className="map-controls min-w-0 space-y-3 lg:col-span-5">
           {/* Map Physics Summary Card */}
-          <div className="rounded-xl border border-white/10 bg-[#10161F] p-4">
+          <div className="circuit-panel p-4">
             <div className="flex items-start justify-between gap-2">
               <div>
-                <div className="text-[11px] font-bold tracking-wider text-[#FF4655] uppercase">
+                <div className="text-[11px] font-bold tracking-wider text-muted uppercase">
                   PHASE 2 · 物理层与导航拓扑
                 </div>
-                <h2 className="mt-0.5 text-lg font-black text-white">
+                <h2 className="mt-0.5 text-lg font-black text-ink">
                   {map.nameZh} ({map.name})
                 </h2>
               </div>
-              <span className="rounded bg-[#00E5CC]/15 px-2 py-0.5 font-mono text-xs font-bold text-[#00E5CC]">
+              <span className="rounded bg-good/15 px-2 py-0.5 font-mono text-xs font-bold text-good">
                 {map.sites.join(' / ')} 包点
               </span>
             </div>
-            <p className="mt-1.5 text-xs text-slate-400">{map.defaultAttackStyle}</p>
-            <div className="mt-3 grid grid-cols-4 gap-2 text-center">
-              <div className="rounded-lg border border-white/10 bg-black/30 p-2">
-                <div className="font-mono text-sm font-black text-white">
+            <p className="mt-1.5 text-xs text-muted">{map.defaultAttackStyle}</p>
+            <div className="mt-3 grid grid-cols-4 gap-px bg-line text-center">
+              <div className="bg-raised p-2">
+                <div className="font-mono text-sm font-black text-ink">
                   {map.collisionPolygons.length}
                 </div>
-                <div className="text-[10px] text-slate-400">碰撞多边形</div>
+                <div className="text-[11px] text-muted">碰撞多边形</div>
               </div>
-              <div className="rounded-lg border border-white/10 bg-black/30 p-2">
-                <div className="font-mono text-sm font-black text-[#00E5CC]">
+              <div className="bg-raised p-2">
+                <div className="font-mono text-sm font-black text-good">
                   {map.navNodes.length}/{navEdgesCount}
                 </div>
-                <div className="text-[10px] text-slate-400">导航点/边</div>
+                <div className="text-[11px] text-muted">导航点/边</div>
               </div>
-              <div className="rounded-lg border border-white/10 bg-black/30 p-2">
-                <div className="font-mono text-sm font-black text-sky-400">
+              <div className="bg-raised p-2">
+                <div className="font-mono text-sm font-black text-info">
                   {map.smokeSpots.length}
                 </div>
-                <div className="text-[10px] text-slate-400">职业封烟点</div>
+                <div className="text-[11px] text-muted">职业封烟点</div>
               </div>
-              <div className="rounded-lg border border-white/10 bg-black/30 p-2">
-                <div className="font-mono text-sm font-black text-amber-400">
+              <div className="bg-raised p-2">
+                <div className="font-mono text-sm font-black text-warn">
                   {map.retakeNodes.length + map.postPlantSpots.length}
                 </div>
-                <div className="text-[10px] text-slate-400">回防/守包点</div>
+                <div className="text-[11px] text-muted">回防/守包点</div>
               </div>
             </div>
           </div>
 
           {/* Layer Visibility Switches */}
-          <div className="rounded-xl border border-white/10 bg-[#10161F] p-4">
-            <div className="mb-3 flex items-center gap-2 text-xs font-bold text-slate-200 uppercase">
-              <Layers className="h-4 w-4 text-[#00E5CC]" />
+          <div className="circuit-panel p-4">
+            <div className="mb-3 flex items-center gap-2 text-xs font-bold text-copy uppercase">
+              <Layers className="h-4 w-4 text-good" />
               <span>渲染图层开关</span>
             </div>
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={() => setShowTelestrator((v) => !v)}
-                className={`flex items-center justify-between rounded-lg border px-3 py-2 text-xs font-semibold transition ${
+                className={`flex items-center justify-between rounded-board border px-3 py-2 text-xs font-semibold transition ${
                   showTelestrator
-                    ? 'border-amber-400/60 bg-amber-400/15 text-amber-300'
-                    : 'border-white/10 bg-black/30 text-slate-400'
+                    ? 'border-warn/60 bg-warn/15 text-warn'
+                    : 'border-line bg-void text-muted'
                 }`}
               >
                 <span>Telestrator 战术线</span>
-                <span className="font-mono text-[10px]">{showTelestrator ? 'ON' : 'OFF'}</span>
+                <span className="font-mono text-[11px]">{showTelestrator ? 'ON' : 'OFF'}</span>
               </button>
               <button
                 type="button"
                 onClick={() => setShowNavGraph((v) => !v)}
-                className={`flex items-center justify-between rounded-lg border px-3 py-2 text-xs font-semibold transition ${
+                className={`flex items-center justify-between rounded-board border px-3 py-2 text-xs font-semibold transition ${
                   showNavGraph
-                    ? 'border-[#00E5CC]/60 bg-[#00E5CC]/15 text-[#00E5CC]'
-                    : 'border-white/10 bg-black/30 text-slate-400'
+                    ? 'border-good/60 bg-good/15 text-good'
+                    : 'border-line bg-void text-muted'
                 }`}
               >
                 <span>NavGraph 导航网</span>
-                <span className="font-mono text-[10px]">{showNavGraph ? 'ON' : 'OFF'}</span>
+                <span className="font-mono text-[11px]">{showNavGraph ? 'ON' : 'OFF'}</span>
               </button>
               <button
                 type="button"
                 onClick={() => setShowSmokeSpots((v) => !v)}
-                className={`flex items-center justify-between rounded-lg border px-3 py-2 text-xs font-semibold transition ${
+                className={`flex items-center justify-between rounded-board border px-3 py-2 text-xs font-semibold transition ${
                   showSmokeSpots
-                    ? 'border-sky-400/60 bg-sky-400/15 text-sky-300'
-                    : 'border-white/10 bg-black/30 text-slate-400'
+                    ? 'border-info/60 bg-info/15 text-info'
+                    : 'border-line bg-void text-muted'
                 }`}
               >
                 <span>职业封烟点标</span>
-                <span className="font-mono text-[10px]">{showSmokeSpots ? 'ON' : 'OFF'}</span>
+                <span className="font-mono text-[11px]">{showSmokeSpots ? 'ON' : 'OFF'}</span>
               </button>
               <button
                 type="button"
                 onClick={() => setShowTacticalSpots((v) => !v)}
-                className={`flex items-center justify-between rounded-lg border px-3 py-2 text-xs font-semibold transition ${
+                className={`flex items-center justify-between rounded-board border px-3 py-2 text-xs font-semibold transition ${
                   showTacticalSpots
                     ? 'border-orange-400/60 bg-orange-400/15 text-orange-300'
-                    : 'border-white/10 bg-black/30 text-slate-400'
+                    : 'border-line bg-void text-muted'
                 }`}
               >
                 <span>回防与包后点</span>
-                <span className="font-mono text-[10px]">{showTacticalSpots ? 'ON' : 'OFF'}</span>
+                <span className="font-mono text-[11px]">{showTacticalSpots ? 'ON' : 'OFF'}</span>
               </button>
               <button
                 type="button"
                 onClick={() => setShowBuyBarriers((v) => !v)}
                 data-testid="lab-toggle-barriers"
-                className={`col-span-2 flex items-center justify-between rounded-lg border px-3 py-2 text-xs font-semibold transition ${
+                className={`col-span-2 flex items-center justify-between rounded-board border px-3 py-2 text-xs font-semibold transition ${
                   showBuyBarriers
-                    ? 'border-cyan-400/60 bg-cyan-400/15 text-cyan-200'
-                    : 'border-white/10 bg-black/30 text-slate-400'
+                    ? 'border-info/60 bg-cyan-400/15 text-info'
+                    : 'border-line bg-void text-muted'
                 }`}
               >
                 <span>买枪期青色屏障线 (Buy Barriers)</span>
-                <span className="font-mono text-[10px]">{showBuyBarriers ? 'ON' : 'OFF'}</span>
+                <span className="font-mono text-[11px]">{showBuyBarriers ? 'ON' : 'OFF'}</span>
               </button>
             </div>
           </div>
 
           {/* Click Testing: Ping / A* Path / LOS */}
-          <div className="rounded-xl border border-white/10 bg-[#10161F] p-4">
+          <div className="circuit-panel p-4">
             <div className="mb-2.5 flex items-center justify-between">
-              <div className="flex items-center gap-2 text-xs font-bold text-slate-200 uppercase">
-                <Crosshair className="h-4 w-4 text-[#FF4655]" />
+              <div className="flex items-center gap-2 text-xs font-bold text-copy uppercase">
+                <Crosshair className="h-4 w-4 text-muted" />
                 <span>点击地图交互测试</span>
               </div>
-              <span className="text-[11px] text-slate-400">
+              <span className="text-[11px] text-muted">
                 {interactionMode === 'PING'
                   ? '单击打标'
                   : '依次点击两点测试'}
@@ -865,10 +865,10 @@ export function MapLabView() {
                   setInteractionMode('PING');
                   setClickPoints([]);
                 }}
-                className={`flex items-center justify-center gap-1.5 rounded-lg border py-2 text-xs font-bold transition ${
+                className={`flex items-center justify-center gap-1.5 rounded-board border py-2 text-xs font-bold transition ${
                   interactionMode === 'PING'
-                    ? 'border-amber-400 bg-amber-400/20 text-amber-200'
-                    : 'border-white/10 bg-black/30 text-slate-400 hover:text-white'
+                    ? 'border-warn bg-warn/20 text-warn'
+                    : 'border-line bg-void text-muted hover:text-ink'
                 }`}
               >
                 <MapPin className="h-3.5 w-3.5" />
@@ -880,10 +880,10 @@ export function MapLabView() {
                   setInteractionMode('PATH');
                   setClickPoints([]);
                 }}
-                className={`flex items-center justify-center gap-1.5 rounded-lg border py-2 text-xs font-bold transition ${
+                className={`flex items-center justify-center gap-1.5 rounded-board border py-2 text-xs font-bold transition ${
                   interactionMode === 'PATH'
-                    ? 'border-[#00E5CC] bg-[#00E5CC]/20 text-[#00E5CC]'
-                    : 'border-white/10 bg-black/30 text-slate-400 hover:text-white'
+                    ? 'border-good bg-good/20 text-good'
+                    : 'border-line bg-void text-muted hover:text-ink'
                 }`}
               >
                 <Route className="h-3.5 w-3.5" />
@@ -895,10 +895,10 @@ export function MapLabView() {
                   setInteractionMode('LOS');
                   setClickPoints([]);
                 }}
-                className={`flex items-center justify-center gap-1.5 rounded-lg border py-2 text-xs font-bold transition ${
+                className={`flex items-center justify-center gap-1.5 rounded-board border py-2 text-xs font-bold transition ${
                   interactionMode === 'LOS'
-                    ? 'border-emerald-400 bg-emerald-400/20 text-emerald-300'
-                    : 'border-white/10 bg-black/30 text-slate-400 hover:text-white'
+                    ? 'border-good bg-good/20 text-good'
+                    : 'border-line bg-void text-muted hover:text-ink'
                 }`}
               >
                 <Eye className="h-3.5 w-3.5" />
@@ -914,7 +914,7 @@ export function MapLabView() {
                     key={`preset-atk-${sz.site}`}
                     type="button"
                     onClick={() => setClickPoints([map.attackerSpawn, sz.plantPoint])}
-                    className="rounded border border-white/10 bg-white/5 px-2 py-1 text-[11px] text-slate-200 hover:bg-white/10"
+                    className="rounded border border-line bg-raised px-2 py-1 text-[11px] text-copy hover:bg-hover"
                   >
                     攻出 → {sz.site}包点
                   </button>
@@ -924,7 +924,7 @@ export function MapLabView() {
                     key={`preset-def-${sz.site}`}
                     type="button"
                     onClick={() => setClickPoints([map.defenderSpawn, sz.plantPoint])}
-                    className="rounded border border-white/10 bg-white/5 px-2 py-1 text-[11px] text-slate-200 hover:bg-white/10"
+                    className="rounded border border-line bg-raised px-2 py-1 text-[11px] text-copy hover:bg-hover"
                   >
                     防出 → {sz.site}包点
                   </button>
@@ -933,59 +933,59 @@ export function MapLabView() {
             )}
 
             {/* Live Feedback Box */}
-            <div className="mt-3 space-y-1.5 rounded-lg border border-white/10 bg-black/35 p-3 text-xs">
+            <div className="mt-3 space-y-1.5 rounded-board border border-line bg-void p-3 text-xs">
               {lastClickInfo ? (
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-300">
+                  <span className="text-copy">
                     坐标{' '}
-                    <span className="font-mono font-bold text-white">
+                    <span className="font-mono font-bold text-ink">
                       ({lastClickInfo.point.x}, {lastClickInfo.point.y})
                     </span>{' '}
                     · {lastClickInfo.callout}
                   </span>
                   <span
-                    className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+                    className={`rounded px-1.5 py-0.5 font-mono text-[11px] font-bold ${
                       lastClickInfo.walkable
-                        ? 'bg-emerald-500/20 text-emerald-300'
-                        : 'bg-rose-500/20 text-rose-300'
+                        ? 'bg-good/20 text-good'
+                        : 'bg-attack/20 text-attack'
                     }`}
                   >
                     {lastClickInfo.walkable ? 'WALKABLE' : 'WALL/BOX'}
                   </span>
                 </div>
               ) : (
-                <div className="text-slate-500">点击左侧地图任意位置查看坐标与物理状态...</div>
+                <div className="text-muted">点击左侧地图任意位置查看坐标与物理状态...</div>
               )}
 
               {interactionMode === 'PATH' && clickPoints.length === 2 && (
-                <div className="flex items-center justify-between border-t border-white/10 pt-1.5">
-                  <span className="text-slate-300">
-                    A* 拐点数 <strong className="text-[#00E5CC]">{debugPath.length}</strong> · 总长度{' '}
-                    <strong className="font-mono text-white">
+                <div className="flex items-center justify-between border-t border-line pt-1.5">
+                  <span className="text-copy">
+                    A* 拐点数 <strong className="text-good">{debugPath.length}</strong> · 总长度{' '}
+                    <strong className="font-mono text-ink">
                       {Math.round(getPathLength(debugPath))}
                     </strong>
                   </span>
-                  <span className="font-mono text-[10px] text-emerald-400">
+                  <span className="font-mono text-[11px] text-good">
                     {debugPath.length >= 2 ? 'NO WALL CLIP' : 'UNREACHABLE'}
                   </span>
                 </div>
               )}
 
               {interactionMode === 'LOS' && debugLosRay && (
-                <div className="flex items-center justify-between border-t border-white/10 pt-1.5">
-                  <span className="text-slate-300">
+                <div className="flex items-center justify-between border-t border-line pt-1.5">
+                  <span className="text-copy">
                     视线距离{' '}
-                    <strong className="font-mono text-white">
+                    <strong className="font-mono text-ink">
                       {Math.round(distance(debugLosRay.from, debugLosRay.to))}
                     </strong>
                   </span>
                   <span
                     className={`rounded px-2 py-0.5 font-mono text-[11px] font-bold uppercase ${
                       debugLosRay.result === 'clear'
-                        ? 'bg-emerald-500/20 text-emerald-300'
+                        ? 'bg-good/20 text-good'
                         : debugLosRay.result === 'smoke'
-                          ? 'bg-amber-500/20 text-amber-300'
-                          : 'bg-rose-500/20 text-rose-300'
+                          ? 'bg-warn/20 text-warn'
+                          : 'bg-attack/20 text-attack'
                     }`}
                   >
                     {debugLosRay.result === 'clear'
@@ -1000,24 +1000,24 @@ export function MapLabView() {
           </div>
 
           {/* One-Click VFX Trigger Deck */}
-          <div className="rounded-xl border border-white/10 bg-[#10161F] p-4">
-            <div className="mb-3 flex items-center gap-2 text-xs font-bold text-slate-200 uppercase">
-              <Sparkles className="h-4 w-4 text-amber-400" />
+          <div className="circuit-panel p-4">
+            <div className="mb-3 flex items-center gap-2 text-xs font-bold text-copy uppercase">
+              <Sparkles className="h-4 w-4 text-warn" />
               <span>一键触发技能与战斗特效</span>
             </div>
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={() => triggerProSmokes('A')}
-                className="flex items-center gap-2 rounded-lg border border-sky-400/30 bg-sky-500/10 px-3 py-2 text-xs font-bold text-sky-200 hover:bg-sky-500/20"
+                className="flex items-center gap-2 rounded-board border border-info/30 bg-info/10 px-3 py-2 text-xs font-bold text-info hover:bg-info/20"
               >
-                <NavigationIcon className="h-3.5 w-3.5 text-sky-400" />
+                <NavigationIcon className="h-3.5 w-3.5 text-info" />
                 <span>烟雾球 (带计时环)</span>
               </button>
               <button
                 type="button"
                 onClick={triggerFlash}
-                className="flex items-center gap-2 rounded-lg border border-yellow-400/30 bg-yellow-500/10 px-3 py-2 text-xs font-bold text-yellow-200 hover:bg-yellow-500/20"
+                className="flex items-center gap-2 rounded-board border border-yellow-400/30 bg-yellow-500/10 px-3 py-2 text-xs font-bold text-yellow-200 hover:bg-yellow-500/20"
               >
                 <Zap className="h-3.5 w-3.5 text-yellow-300" />
                 <span>闪光星芒爆裂波</span>
@@ -1025,23 +1025,23 @@ export function MapLabView() {
               <button
                 type="button"
                 onClick={triggerRecon}
-                className="flex items-center gap-2 rounded-lg border border-cyan-400/30 bg-cyan-500/10 px-3 py-2 text-xs font-bold text-cyan-200 hover:bg-cyan-500/20"
+                className="flex items-center gap-2 rounded-board border border-info/30 bg-info/10 px-3 py-2 text-xs font-bold text-info hover:bg-info/20"
               >
-                <Radar className="h-3.5 w-3.5 text-cyan-300" />
+                <Radar className="h-3.5 w-3.5 text-info" />
                 <span>先锋侦察雷达脉冲</span>
               </button>
               <button
                 type="button"
                 onClick={triggerLockdown}
-                className="flex items-center gap-2 rounded-lg border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-xs font-bold text-amber-200 hover:bg-amber-500/20"
+                className="flex items-center gap-2 rounded-board border border-warn/30 bg-warn/10 px-3 py-2 text-xs font-bold text-warn hover:bg-warn/20"
               >
-                <ShieldAlert className="h-3.5 w-3.5 text-amber-300" />
+                <ShieldAlert className="h-3.5 w-3.5 text-warn" />
                 <span>奇乐大招 Lockdown</span>
               </button>
               <button
                 type="button"
                 onClick={triggerHuntersFury}
-                className="flex items-center gap-2 rounded-lg border border-blue-400/30 bg-blue-500/10 px-3 py-2 text-xs font-bold text-blue-200 hover:bg-blue-500/20"
+                className="flex items-center gap-2 rounded-board border border-blue-400/30 bg-blue-500/10 px-3 py-2 text-xs font-bold text-blue-200 hover:bg-blue-500/20"
               >
                 <Flame className="h-3.5 w-3.5 text-blue-300" />
                 <span>猎枭大招激光光束</span>
@@ -1049,19 +1049,19 @@ export function MapLabView() {
               <button
                 type="button"
                 onClick={triggerFirefight}
-                className="flex items-center gap-2 rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-xs font-bold text-rose-200 hover:bg-rose-500/20"
+                className="flex items-center gap-2 rounded-board border border-attack/30 bg-attack/10 px-3 py-2 text-xs font-bold text-attack hover:bg-attack/20"
               >
-                <Crosshair className="h-3.5 w-3.5 text-rose-400" />
+                <Crosshair className="h-3.5 w-3.5 text-attack" />
                 <span>交火弹道 &amp; 爆头飘字</span>
               </button>
             </div>
           </div>
 
           {/* Active POV Switcher */}
-          <div className="rounded-xl border border-white/10 bg-[#10161F] p-4">
-            <div className="mb-2 flex items-center justify-between text-xs font-bold text-slate-300">
+          <div className="circuit-panel p-4">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-1 wrap-anywhere text-xs font-bold text-copy">
               <span>导播 POV 焦点选手（点击高亮视野锥）</span>
-              <span className="font-mono text-[10px] text-amber-300">
+              <span className="font-mono text-[11px] text-warn">
                 {players.find((p) => p.playerId === povPlayerId)?.handle ?? 'NONE'}
               </span>
             </div>
@@ -1073,12 +1073,12 @@ export function MapLabView() {
                     key={p.playerId}
                     type="button"
                     onClick={() => setPovPlayerId(p.playerId)}
-                    className={`rounded border px-2 py-1 text-[11px] font-bold transition ${
+                    className={`min-w-0 wrap-anywhere rounded-control border px-2 py-1 text-xs font-bold transition-colors ${
                       selected
-                        ? 'border-amber-400 bg-amber-400/20 text-amber-200'
+                        ? 'border-warn bg-warn/20 text-warn'
                         : p.teamSide === 'A'
-                          ? 'border-[#FF4655]/30 bg-[#FF4655]/10 text-rose-200 hover:bg-[#FF4655]/20'
-                          : 'border-[#00E5CC]/30 bg-[#00E5CC]/10 text-teal-200 hover:bg-[#00E5CC]/20'
+                          ? 'border-key/30 bg-key/10 text-attack hover:bg-key/20'
+                          : 'border-good/30 bg-good/10 text-good hover:bg-good/20'
                     }`}
                   >
                     {p.handle}
