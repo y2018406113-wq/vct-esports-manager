@@ -986,6 +986,7 @@ export class MatchSimulator {
   }
 
   public setPaused(paused: boolean): void {
+    if (this.phase === 'TACTICAL_TIMEOUT') return;
     this.paused = paused;
   }
 
@@ -1261,6 +1262,7 @@ export class MatchSimulator {
   }
 
   public applyTimeoutBuff(side: TeamSide, buff: TimeoutBuffType): void {
+    if (this.phase !== 'TACTICAL_TIMEOUT' || this.activeTimeoutTeam !== side) return;
     const buffObj: ActiveTimeoutBuffState = {
       buff,
       remainingRounds: 2,
@@ -1276,11 +1278,9 @@ export class MatchSimulator {
     }
     this.lastSelectedBuff = buff;
 
-    if (this.phase === 'TACTICAL_TIMEOUT') {
-      this.phase = this.phaseBeforeTimeout;
-      this.paused = false;
-      this.activeTimeoutTeam = null;
-    }
+    this.phase = this.phaseBeforeTimeout;
+    this.paused = false;
+    this.activeTimeoutTeam = null;
 
     const team = side === 'A' ? this.teamA : this.teamB;
     const buffLabels: Record<TimeoutBuffType, string> = {
@@ -1306,12 +1306,13 @@ export class MatchSimulator {
     return copy;
   }
 
-  private isMatchEnded(): boolean {
-    return this.phase === 'MATCH_END';
+  // 普通暂停仍允许手动快进，战术暂停必须等请求方确认。
+  private canAdvance(): boolean {
+    return this.phase !== 'MATCH_END' && this.phase !== 'TACTICAL_TIMEOUT';
   }
 
   public step(realDeltaSec: number): void {
-    if (this.paused || this.isMatchEnded()) return;
+    if (this.paused || !this.canAdvance()) return;
     const clampedDelta = Math.min(0.1, Math.max(0, realDeltaSec));
     this.accumulatorSec += clampedDelta * this.simSpeed;
 
@@ -1321,7 +1322,7 @@ export class MatchSimulator {
       this.stepFixedTick(FIXED_DT);
       this.accumulatorSec -= FIXED_DT;
       ticks += 1;
-      if (this.isMatchEnded()) {
+      if (!this.canAdvance()) {
         this.accumulatorSec = 0;
         break;
       }
@@ -1359,19 +1360,13 @@ export class MatchSimulator {
   }
 
   public fastForwardRound(): void {
-    if (this.isMatchEnded()) return;
-    if (this.phase === 'TACTICAL_TIMEOUT') {
-      this.phase = this.phaseBeforeTimeout;
-      this.paused = false;
-      this.activeTimeoutTeam = null;
-    }
     const startMapIdx = this.bo3.currentMapIndex;
     const startRound = this.roundNumber;
     let guard = 0;
 
     while (
       guard < 25000 &&
-      !this.isMatchEnded() &&
+      this.canAdvance() &&
       this.bo3.currentMapIndex === startMapIdx &&
       (this.roundNumber === startRound || this.phase === 'ROUND_END')
     ) {
@@ -1384,18 +1379,12 @@ export class MatchSimulator {
   }
 
   public fastForwardMap(): void {
-    if (this.isMatchEnded()) return;
-    if (this.phase === 'TACTICAL_TIMEOUT') {
-      this.phase = this.phaseBeforeTimeout;
-      this.paused = false;
-      this.activeTimeoutTeam = null;
-    }
     const startMapIdx = this.bo3.currentMapIndex;
     let guard = 0;
 
     while (
       guard < 500000 &&
-      !this.isMatchEnded() &&
+      this.canAdvance() &&
       this.bo3.currentMapIndex === startMapIdx
     ) {
       this.stepFixedTick(FIXED_DT);
@@ -1405,7 +1394,7 @@ export class MatchSimulator {
 
   public fastForwardMatch(): void {
     let guard = 0;
-    while (guard < 2500000 && !this.isMatchEnded()) {
+    while (guard < 2500000 && this.canAdvance()) {
       this.stepFixedTick(FIXED_DT);
       guard += 1;
     }
@@ -1639,7 +1628,7 @@ export class MatchSimulator {
   }
 
   public stepFixedTick(dt = FIXED_DT): void {
-    if (this.phase === 'MATCH_END') return;
+    if (!this.canAdvance()) return;
     this.totalClockSec += dt;
 
     // Prune visual tracers & popups
@@ -1658,10 +1647,6 @@ export class MatchSimulator {
       if (this.phaseTimerSec <= 0) {
         this.finishBuyPhase();
       }
-      return;
-    }
-
-    if (this.phase === 'TACTICAL_TIMEOUT') {
       return;
     }
 
