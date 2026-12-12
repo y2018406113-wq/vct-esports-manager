@@ -555,7 +555,7 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
                     {/* Map Mastery Compact Bars */}
                     <div className="mt-3 space-y-1.5 border-t border-line pt-2.5">
                       <div className="flex items-center justify-between text-[11px] text-muted">
-                        <span>{historical ? mastery.title : 'V26 排位七图熟练度'}</span>
+                        <span>{historical ? `${mastery.title} · 全年实战` : 'V26 排位七图熟练度'}</span>
                         <span className="font-mono text-warn tabular-nums">
                           {historical ? '图池均熟' : 'AVG'} {mastery.average ?? '—'}
                         </span>

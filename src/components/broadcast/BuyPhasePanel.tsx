@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import {
   ChevronDown,
   ChevronUp,
@@ -16,16 +15,24 @@ import type {
   ArmorTier,
   BuyStrategy,
   CoachBuyOrder,
+  CoachMapNote,
   LivePlayerState,
   LiveRoundState,
   Team,
   TeamEconomyState,
   TeamSide,
+  TeamTacticCommand,
 } from '../../types';
+import { commandName, reasonName } from '../coach/matchday';
 import { COACH_BUY_OPTIONS } from '../coach/CoachConsole';
 import { TeamBadge } from '../lobby/TeamBadge';
 
 export interface BuyPhasePanelProps {
+  collapsed: boolean;
+  onToggle: () => void;
+  note?: CoachMapNote;
+  teamTactic: TeamTacticCommand;
+  onSetTeamTactic: (command: TeamTacticCommand) => void;
   teamA: Team;
   teamB: Team;
   round: LiveRoundState;
@@ -425,6 +432,11 @@ function TeamBuyCard({
 }
 
 export function BuyPhasePanel({
+  collapsed,
+  onToggle,
+  note,
+  teamTactic,
+  onSetTeamTactic,
   teamA,
   teamB,
   round,
@@ -438,7 +450,13 @@ export function BuyPhasePanel({
   onSelectPov,
   onSkipBuyPhase,
 }: BuyPhasePanelProps) {
-  const [collapsed, setCollapsed] = useState(false);
+  const last = round.roundHistory.at(-1);
+  const order = note?.orders.find(o => o.round === last?.roundNumber);
+  const attacking = round.attackingSide === controlledSide;
+  const recent = round.roundHistory.slice(-5);
+  const wins = recent.filter(r => r.winnerSide === controlledSide).length;
+  const prior = last && (order ? commandName(order.command, order.attackingSide === controlledSide)
+    : reasonName[last.reason]);
 
   const buyRemaining = round.buyPhaseRemainingSec ?? 0;
   const buyTotal = Math.max(0.1, round.buyPhaseTotalSec ?? 10);
@@ -462,23 +480,39 @@ export function BuyPhasePanel({
       className="circuit-panel"
     >
       {/* Top Bar: BUY PHASE Title, Countdown, Progress Bar & Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-void px-3 py-2 sm:px-4">
+      <div className="flex items-center justify-between gap-1 border-b border-line bg-void px-2 py-1 sm:flex-wrap sm:gap-3 sm:px-4 sm:py-2">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-control border border-info/60 bg-info/20 px-2.5 py-1 font-mono text-[11px] font-black tracking-wider text-info uppercase">
+          <span className="hidden items-center gap-1.5 rounded-control border border-info/60 bg-info/20 px-2 py-1 font-mono text-[11px] font-black tracking-wider text-info uppercase sm:inline-flex">
             <Coins className="h-3.5 w-3.5 text-good" />
-            <span>购买阶段 BUY PHASE</span>
+            <span>购买阶段</span>
           </span>
-          <span className="rounded bg-hover px-2 py-0.5 font-mono text-[11px] font-bold text-copy">
+          <span className="hidden rounded bg-hover px-2 py-0.5 font-mono text-[11px] font-bold text-copy sm:inline">
             {roundTag}
           </span>
-          <span className="hidden font-mono text-[11px] text-muted md:inline">
-            屏障后备战 · 回合 1:40 倒计时未开始
-          </span>
+          <div data-testid="round-brief" className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-semibold tabular-nums">
+            {last && (
+              <span className={last.winnerSide === controlledSide ? 'text-good' : 'text-attack'}>
+                R{last.roundNumber} {prior} · {last.winnerSide === controlledSide ? '胜' : '负'}
+              </span>
+            )}
+            {recent.length >= 3 && <span className="text-copy">近 {recent.length} 回合 {wins} 胜</span>}
+            <span className="text-ink">
+              {round.roundNumber === 13 ? '换边 · ' : ''}{attacking ? '攻' : '守'} · {commandName(teamTactic, attacking)}
+              {teamTactic !== 'DEFAULT' && <span className="ml-1 text-good">已下达</span>}
+            </span>
+            {order && order.attackingSide === round.attackingSide && order.command !== 'DEFAULT' &&
+              order.command !== 'SAVE' && teamTactic === 'DEFAULT' && (
+                <button type="button" data-testid="repeat-order" onClick={() => onSetTeamTactic(order.command)}
+                  className="min-h-11 rounded-control border border-good/40 px-2 text-good hover:bg-good/15 sm:min-h-7">
+                  沿用上回合战术
+                </button>
+              )}
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex shrink-0 flex-wrap items-center gap-2.5">
           {/* Countdown & Progress */}
-          <div className="flex items-center gap-2">
+          <div className="hidden items-center gap-2 sm:flex">
             <span
               data-testid="buy-phase-countdown"
               className={`font-mono text-sm font-black tabular-nums ${
@@ -500,7 +534,7 @@ export function BuyPhasePanel({
               type="button"
               onClick={onSkipBuyPhase}
               data-testid="buy-panel-skip-btn"
-              className="flex items-center gap-1 rounded-board border border-info/50 bg-info/20 px-2.5 py-1 text-[11px] font-bold text-info hover:bg-info/30"
+              className="hidden items-center gap-1 rounded-board border border-info/50 bg-info/20 px-2.5 py-1 text-[11px] font-bold text-info hover:bg-info/30 xl:flex"
             >
               <SkipForward className="h-3 w-3" />
               <span>跳过购买</span>
@@ -509,10 +543,12 @@ export function BuyPhasePanel({
 
           <button
             type="button"
-            onClick={() => setCollapsed((v) => !v)}
-            className="flex items-center gap-1 rounded-board border border-line bg-raised px-2 py-1 text-[11px] font-semibold text-copy hover:bg-hover"
+            onClick={onToggle}
+            aria-expanded={!collapsed}
+            data-testid="buy-details-toggle"
+            className="flex min-h-11 items-center gap-1 rounded-board border border-line bg-raised px-2 py-1 text-[11px] font-semibold text-copy hover:bg-hover sm:min-h-7"
           >
-            <span>{collapsed ? '展开买枪详情' : '收起'}</span>
+            <span>{collapsed ? '购买详情' : '收起'}</span>
             {collapsed ? (
               <ChevronDown className="h-3.5 w-3.5" />
             ) : (

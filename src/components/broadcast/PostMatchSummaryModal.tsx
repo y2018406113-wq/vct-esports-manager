@@ -16,6 +16,7 @@ import {
 import type { Bo3ProgressState, MapScoreRecord, Team } from '../../types';
 import type { SeriesPlayerTotals } from '../../engine';
 import { LockerRoomPanel } from '../clubhouse';
+import { CoachReview } from '../coach/CoachReview';
 import { TeamBadge } from '../lobby/TeamBadge';
 
 interface PostMatchSummaryModalProps {
@@ -25,6 +26,7 @@ interface PostMatchSummaryModalProps {
   mapScoreRecords: MapScoreRecord[];
   seriesTotals: SeriesPlayerTotals[];
   isCareerMatch: boolean;
+  confirmError?: boolean;
   highlights?: HighlightClip[];
   onWatchHighlight?: (clip: HighlightClip) => void;
   onConfirmAndReturn: () => void;
@@ -38,6 +40,7 @@ export function PostMatchSummaryModal({
   mapScoreRecords,
   seriesTotals,
   isCareerMatch,
+  confirmError,
   highlights = [],
   onWatchHighlight,
   onConfirmAndReturn,
@@ -166,7 +169,8 @@ export function PostMatchSummaryModal({
               );
             })}
           </div>
-          {mapScoreRecords.some((rec) => MAPS_BY_ID[rec.mapId].scoreOnly) && <p className="mt-2 text-xs text-muted">选手交战统计来自有战术画面的地图。</p>}
+          {mapScoreRecords.some((rec) => MAPS_BY_ID[rec.mapId].scoreOnly) && <p className="mt-2 text-xs text-muted">选手交战统计和系列赛最佳选手只统计有战术画面的地图。</p>}
+          <CoachReview scores={mapScoreRecords} teamA={teamA} teamB={teamB} />
 
           {/* Highlight Replays Section */}
           <div
@@ -347,6 +351,7 @@ export function PostMatchSummaryModal({
 
         {/* Footer Actions */}
         <div className="sticky bottom-0 z-10 mt-5 flex flex-wrap items-center justify-end gap-3 border-t border-line bg-panel py-2">
+          {confirmError && <p role="alert" className="mr-auto text-xs text-warn">赛程或图池已变化，赛果未写入，请返回大厅核对。</p>}
           {onRematch && (
             <button
               type="button"
@@ -360,6 +365,7 @@ export function PostMatchSummaryModal({
           <button
             type="button"
             onClick={onConfirmAndReturn}
+            data-testid="confirm-match-result"
             className="circuit-cta flex min-h-11 items-center justify-center gap-2 px-5 py-2.5 text-sm"
           >
             <CheckCircle2 className="h-4 w-4" />

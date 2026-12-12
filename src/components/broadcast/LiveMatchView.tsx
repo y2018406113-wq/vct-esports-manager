@@ -35,6 +35,7 @@ import {
 import { useCareerStore, useMatchStore } from '../../store';
 import type {
   CoachBuyOrder,
+  CoachMapNote,
   HeatmapKillPoint,
   MapId,
   MapScoreRecord,
@@ -53,6 +54,7 @@ import type {
 import { PreMatchBPStage, type PreMatchBPResult } from '../bp';
 import { LazyTacticalMap } from '../canvas/LazyTacticalMap';
 import { CoachConsole, TacticalTimeoutModal } from '../coach';
+import { MatchNotebook, withNotes } from '../coach/matchday';
 import { TeamBadge } from '../lobby/TeamBadge';
 import { BroadcastHeader } from './BroadcastHeader';
 import { BuyPhasePanel } from './BuyPhasePanel';
@@ -70,11 +72,12 @@ import { TeamRosterSidebar } from './TeamRosterSidebar';
 
 export interface LiveMatchViewProps {
   scheduleMatch?: ScheduleMatch | null;
+  onDraftChange?: (dirty: boolean) => void;
   onFinishCareerMatch?: (
     matchId: string,
     mapResults: MapScoreRecord[],
     heatmapPoints: HeatmapKillPoint[],
-  ) => void;
+  ) => boolean;
   onExitToCareer?: () => void;
 }
 
@@ -89,6 +92,7 @@ interface ActiveMatchConfig {
   bpCompleted: boolean;
   mapOrder?: MapId[];
   mapDrafts?: MatchMapDraftConfig[];
+  coachNotes?: CoachMapNote[];
   restoreState?: SerializedLiveMatchState;
 }
 
@@ -107,6 +111,12 @@ export function LiveMatchView(props: LiveMatchViewProps) {
     return scope ? resolveVctMapPool(scope) : null;
   }, [year, fixture]);
   const pool = useMemo(() => matchId ? matchPoolForCareer(useCareerStore.getState(), matchId) : { kind: 'preview' as const }, [matchId, binding, slot, checkpointId]);
+  if (fixture?.status === 'COMPLETED') return (
+    <section role="status" className="mx-auto max-w-3xl space-y-3 p-5">
+      <p>本场已结束，可返回赛程查看赛果。</p>
+      <button type="button" className="circuit-link min-h-11" onClick={props.onExitToCareer}>返回赛季</button>
+    </section>
+  );
   if (pool.kind === 'blocked') return (
     <section role="status" className="p-6">
       <h2>本场历史图池暂不能开赛</h2>
@@ -145,6 +155,7 @@ export function LiveMatchView(props: LiveMatchViewProps) {
 
 function NativeLiveMatchView({
   scheduleMatch = null,
+  onDraftChange,
   onFinishCareerMatch,
   onExitToCareer,
   mapPool, poolInfo,
@@ -160,10 +171,13 @@ function NativeLiveMatchView({
   );
   const historicalSlot = useCareerStore((s) => s.historical ? s.activeSlotId ?? undefined : undefined);
   const scope = useCareerStore(liveMatchScope);
+  const notebook = useRef(new MatchNotebook());
+  const [buyCollapsed, setBuyCollapsed] = useState(false);
+  const [confirmError, setConfirmError] = useState(false);
   const persistLive = useCareerStore((s) => s.saveActiveLiveMatch);
   const removeLive = useCareerStore((s) => s.clearActiveLiveMatch);
   const saveActiveLiveMatch = useCallback((live: SerializedLiveMatchState) => {
-    persistLive(live, scope);
+    persistLive({ ...live, coachNotes: [...notebook.current.notes] }, scope);
   }, [scope, persistLive]);
   const clearActiveLiveMatch = useCallback((id: string) => {
     removeLive(id, scope);
@@ -289,7 +303,10 @@ function NativeLiveMatchView({
           });
       sim.setCareerMatchFlag(cfg.isCareerMatch);
       simRef.current = sim;
-      const snap = sim.getSnapshot();
+      notebook.current = new MatchNotebook(cfg.coachNotes, cfg.restoreState);
+      const snap = notebook.current.read(sim);
+      setBuyCollapsed(window.matchMedia('(max-width: 50rem)').matches);
+      setConfirmError(false);
       setSnapshot(snap);
       setPaused(snap.paused);
       setSimSpeed(snap.simSpeed);
@@ -370,7 +387,7 @@ function NativeLiveMatchView({
       const sim = simRef.current;
       if (sim) {
         sim.step(realDt);
-        const snap = sim.getSnapshot();
+        const snap = notebook.current.read(sim);
         setSnapshot(snap);
 
         // Read-only highlight observation (in-memory only, zero impact on simulation)
@@ -454,6 +471,7 @@ function NativeLiveMatchView({
             clearActiveLiveMatch(activeMatchConfig.matchId);
           }
         }
+        if (snap.phase === 'MATCH_END') return;
       }
 
       rafId = requestAnimationFrame(frame);
@@ -532,7 +550,7 @@ function NativeLiveMatchView({
   const syncImmediate = useCallback(() => {
     const sim = simRef.current;
     if (!sim || !activeMatchConfig) return;
-    const snap = sim.getSnapshot();
+    const snap = notebook.current.read(sim);
     setSnapshot(snap);
     setPaused(snap.paused);
     const newlyRecorded = highlightRecorderRef.current.observe(snap);
@@ -580,7 +598,7 @@ function NativeLiveMatchView({
   const handleFastForwardRound = () => {
     handleUnlockAudio();
     const sim = simRef.current;
-    if (!sim) return;
+    if (!sim || snapshot?.phase === 'TACTICAL_TIMEOUT') return;
     sim.fastForwardRound();
     sim.consumeAudioCues();
     syncImmediate();
@@ -589,7 +607,7 @@ function NativeLiveMatchView({
   const handleFastForwardMap = () => {
     handleUnlockAudio();
     const sim = simRef.current;
-    if (!sim) return;
+    if (!sim || snapshot?.phase === 'TACTICAL_TIMEOUT') return;
     sim.fastForwardMap();
     sim.consumeAudioCues();
     syncImmediate();
@@ -626,9 +644,8 @@ function NativeLiveMatchView({
   const handleSetTeamTactic = (tactic: TeamTacticCommand) => {
     handleUnlockAudio();
     const sim = simRef.current;
-    if (!sim || !snapshot) return;
+    if (!sim || !snapshot || snapshot.phase === 'ROUND_END' || snapshot.phase === 'MATCH_END') return;
     sim.setTeamTactic(snapshot.controlledSide, tactic);
-    showBoardNotice(`🎙️ 全队战术已切换为：${tactic}`);
     syncImmediate();
   };
 
@@ -699,6 +716,7 @@ function NativeLiveMatchView({
   };
 
   const handleCompleteBP = (bpRes: PreMatchBPResult) => {
+    window.scrollTo(0, 0);
     if (activeMatchConfig && bpRes.mapOrder.every(id=>!hasTacticalLayout(id))) {
       setScoreOnlyDraft({matchId:activeMatchConfig.matchId,draft:bpRes});
       return;
@@ -711,6 +729,7 @@ function NativeLiveMatchView({
             bpCompleted: true,
             mapOrder: bpRes.mapOrder,
             mapDrafts: bpRes.mapDrafts,
+            coachNotes: bpRes.coachNotes,
             userSide: bpRes.controlledSide,
           }
         : prev,
@@ -720,16 +739,14 @@ function NativeLiveMatchView({
   const handleConfirmMatchEnd = () => {
     const sim = simRef.current;
     if (!sim || !activeMatchConfig) return;
-    setActiveReplayClip(null);
-    highlightRecorderRef.current.reset();
-    setHighlights([]);
     if (activeMatchConfig.isCareerMatch && onFinishCareerMatch) {
       const snap = sim.getSnapshot();
-      onFinishCareerMatch(
+      const ok = onFinishCareerMatch(
         activeMatchConfig.matchId,
-        sim.getSeriesMapResults(),
+        withNotes(sim.getSeriesMapResults(), notebook.current.notes),
         snap.heatmapPoints,
       );
+      if (!ok) setConfirmError(true);
       return;
     }
     clearActiveLiveMatch(activeMatchConfig.matchId);
@@ -765,14 +782,15 @@ function NativeLiveMatchView({
       {poolInfo}
       <div className="circuit-panel space-y-3 p-5">
         <h2 className="vct-display text-xl">选图完成 · 比分模拟</h2>
-        <p>{missing.map(id=>MAPS_BY_ID[id].nameZh).join('、')}没有战术画面。不换图，按你选的顺序和先攻方模拟全场比分；特工选择不参与比分模型。</p>
+        <p>{missing.map(id=>MAPS_BY_ID[id].nameZh).join('、')}均无战术画面。按选图顺序和先攻方模拟，特工阵容不参与计算。确认模拟后写入赛程，可在对阵卡查看结果。</p>
         <ol className="list-inside list-decimal">{draft.mapDrafts.map(d=><li key={d.mapId}>{MAPS_BY_ID[d.mapId].nameZh} · {d.startingAttackSide==='A'?activeMatchConfig.teamA.shortName:activeMatchConfig.teamB.shortName} 先攻</li>)}</ol>
         <button type="button" className="circuit-cta mr-3 min-h-11 px-4" onClick={()=>{
           const result=simulateSeriesResult(activeMatchConfig.teamA,activeMatchConfig.teamB,activeMatchConfig.bestOf,Math.random,{
             mapPool, mapDrafts:draft.mapDrafts, upperBracketAdvantageTeamA:activeMatchConfig.upperBracketAdvantageTeamA,
           });
-          onFinishCareerMatch?.(activeMatchConfig.matchId,result.mapResults,[]);
+          if (!onFinishCareerMatch?.(activeMatchConfig.matchId,withNotes(result.mapResults, draft.coachNotes),[])) setConfirmError(true);
         }}>按选图模拟比分</button>
+        {confirmError && <p role="alert" className="text-warn">赛程或图池已变化，未写入赛果。请返回赛季核对。</p>}
         <button type="button" className="circuit-link min-h-11" onClick={()=>setScoreOnlyDraft(null)}>重新选图</button>
         <button type="button" className="circuit-link min-h-11" onClick={onExitToCareer}>返回赛季</button>
       </div>
@@ -786,6 +804,7 @@ function NativeLiveMatchView({
         key={activeMatchConfig.matchId + ':' + (mapPool?.join(',') ?? 'preview')}
         mapPool={mapPool}
         matchId={activeMatchConfig.matchId}
+        onDraftChange={onDraftChange}
         teamA={activeMatchConfig.teamA}
         teamB={activeMatchConfig.teamB}
         bestOf={activeMatchConfig.bestOf}
@@ -1073,7 +1092,7 @@ function NativeLiveMatchView({
               className="flex min-h-11 items-center gap-1.5 rounded-board border border-info/45 bg-info/15 px-3 py-1.5 text-xs font-bold text-info transition hover:bg-info/25"
             >
               <SkipForward className="h-3.5 w-3.5" />
-              <span>跳过备战</span>
+              <span>跳过购买</span>
             </button>
           )}
 
@@ -1081,6 +1100,7 @@ function NativeLiveMatchView({
             type="button"
             onClick={handleFastForwardRound}
             data-testid="skip-round-btn"
+            disabled={snapshot.phase === 'TACTICAL_TIMEOUT'}
             className="flex min-h-11 items-center gap-1.5 rounded-board border border-good/35 bg-good/12 px-3 py-1.5 text-xs font-bold text-good transition hover:bg-good/22"
           >
             <SkipForward className="h-3.5 w-3.5" />
@@ -1091,6 +1111,7 @@ function NativeLiveMatchView({
             type="button"
             onClick={handleFastForwardMap}
             data-testid="skip-map-btn"
+            disabled={snapshot.phase === 'TACTICAL_TIMEOUT'}
             className="circuit-cta flex min-h-11 items-center gap-1.5 px-3.5 py-1.5 text-xs"
           >
             <FastForward className="h-3.5 w-3.5" />
@@ -1119,6 +1140,11 @@ function NativeLiveMatchView({
         {/* Buy Phase Detailed Purchase Manifest Panel */}
         {snapshot.phase === 'BUY_PHASE' && (
           <BuyPhasePanel
+            collapsed={buyCollapsed}
+            onToggle={() => setBuyCollapsed(value => !value)}
+            note={notebook.current.notes[snapshot.bo3.currentMapIndex]}
+            teamTactic={snapshot.teamTactic}
+            onSetTeamTactic={handleSetTeamTactic}
             teamA={snapshot.teamA}
             teamB={snapshot.teamB}
             round={snapshot.round}
@@ -1200,7 +1226,7 @@ function NativeLiveMatchView({
               </div>
 
               {/* Bottom-Left POV Player Focus Card */}
-              <div className="pointer-events-none absolute bottom-3 left-3 z-20 w-72 max-w-[85%] sm:w-80">
+              <div className="pointer-events-none mt-2 w-full sm:absolute sm:bottom-3 sm:left-3 sm:z-20 sm:mt-0 sm:w-80 sm:max-w-[85%]">
                 <PovFocusCard
                   player={povPlayer}
                   team={povTeam}
@@ -1444,7 +1470,8 @@ function NativeLiveMatchView({
           teamA={snapshot.teamA}
           teamB={snapshot.teamB}
           bo3={snapshot.bo3}
-          mapScoreRecords={snapshot.mapScoreRecords}
+          mapScoreRecords={withNotes(snapshot.mapScoreRecords, notebook.current.notes)}
+          confirmError={confirmError}
           seriesTotals={snapshot.seriesTotals}
           isCareerMatch={activeMatchConfig.isCareerMatch}
           highlights={highlights}
@@ -1454,7 +1481,7 @@ function NativeLiveMatchView({
             activeMatchConfig.isCareerMatch
               ? undefined
               : () =>
-                  startSimulator({
+                  setActiveMatchConfig({
                     ...activeMatchConfig,
                     restoreState: undefined,
                   })

@@ -2,6 +2,7 @@ import { Play, Radio, ShieldCheck } from 'lucide-react';
 import { MAPS_BY_ID, REGIONS_BY_ID } from '../../data';
 import type { BracketSlotId, ScheduleMatch, Team } from '../../types';
 import { TeamBadge } from './TeamBadge';
+import { SavedCoachReview } from '../coach/CoachReview';
 
 export const SLOT_LABELS: Record<
   BracketSlotId,
@@ -252,6 +253,7 @@ export function BracketMatchCard({
               {match.historicalMapPoolId === null ? `图 ${i + 1}` : MAPS_BY_ID[mr.mapId].nameZh} {mr.teamAScore}-{mr.teamBScore}
             </span>
           ))}
+          <SavedCoachReview match={match} teamA={teamA} teamB={teamB} />
         </div>
       )}
     </div>

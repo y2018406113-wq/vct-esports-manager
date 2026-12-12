@@ -249,9 +249,11 @@
   .score-team .team-badge { display: none; }
 }
 @media (max-width: 50rem) {
-  .live-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .live-actions button { justify-content: center; }
+  .live-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.3rem; }
+  .live-actions button { justify-content: center; padding-inline: 0.25rem; }
+  .live-actions [data-testid="exit-to-career-btn"] { display: none; }
   .speed-controls { grid-column: 1 / -1; justify-content: center; margin-left: 0; }
+  .live-actions:has([data-testid="skip-buy-btn"]) .speed-controls { grid-column: 2 / -1; }
   .speed-controls button { flex: 1; }
 }
 
@@ -271,8 +273,9 @@
   .year-rail button:first-child { font-size: var(--text-caption); }
   .hero-summary { font-size: var(--text-caption); }
   .hero-copy { padding-bottom: 0; }
-  .score-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.7rem; padding: 0.8rem; }
-  .score-clock { grid-column: 1 / -1; grid-row: 1; border: 0; padding-inline: 0; }
+  .score-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.4rem; padding: 0.5rem; }
+  .score-clock { grid-column: 1 / -1; grid-row: 1; border: 0; padding-inline: 0; flex-flow: row wrap; gap: 0.5rem; }
+  .score-clock > div { margin-top: 0; }
   .score-team { align-self: start; }
   .score-team .round-score { width: 1em; text-align: center; }
 }

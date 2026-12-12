@@ -96,6 +96,27 @@ export interface BracketFeed {
   result: 'winner' | 'loser';
 }
 
+/** 赛前安排及能由实况回合记录核实的教练笔记，旧档和纯比分模拟可缺省。 */
+export interface CoachMapNote {
+  mapId: MapId;
+  side: TeamSide;
+  pickedBy?: TeamSide | 'DECIDER';
+  opening?: TeamTacticCommand;
+  orders: {
+    round: number;
+    attackingSide: TeamSide;
+    command: TeamTacticCommand;
+    won?: boolean;
+  }[];
+  pivot?: {
+    start: number;
+    end: number;
+    before: [number, number];
+    after: [number, number];
+    last: RoundHistoryEntry;
+  };
+}
+
 export interface MapScoreRecord {
   mapId: MapId;
   teamAScore: number;
@@ -108,6 +129,7 @@ export interface MapScoreRecord {
   overtimeScore?: { teamA: number; teamB: number };
   attackerRoundsWon?: number;
   defenderRoundsWon?: number;
+  coachNote?: CoachMapNote;
 }
 
 export type MatchStageKind =
@@ -348,6 +370,7 @@ export interface SerializedLiveMatchState {
   prngState: number;
   bo3: Bo3ProgressState;
   mapScoreRecords: MapScoreRecord[];
+  coachNotes?: CoachMapNote[];
   initialAttackingSide: TeamSide;
   roundNumber: number;
   teamARounds: number;

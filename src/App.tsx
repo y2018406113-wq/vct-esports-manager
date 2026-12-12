@@ -1,5 +1,6 @@
 import { isCircuit2024 } from './store/format2024';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { canLeaveDraft } from './components/bp';
 import { ChartNoAxesColumnIncreasing, Map, Radio, Trophy } from 'lucide-react';
 import { LiveMatchView } from './components/broadcast/LiveMatchView';
 import { MapLabView } from './components/canvas/MapLabView';
@@ -27,6 +28,8 @@ export function App() {
   const clearActiveLiveMatch = useCareerStore((s) => s.clearActiveLiveMatch);
 
   const [inspectedTeam, setInspectedTeam] = useState<Team | null>(null);
+  const draftDirty = useRef(false);
+  const onDraftChange = useCallback((dirty: boolean) => { draftDirty.current = dirty; }, []);
   const [workspace, setWorkspace] = useState<AppWorkspace>({ scope, view: 'CAREER', match: null });
   const workspaceView = workspace.scope === scope ? workspace.view : 'CAREER';
   const watchedMatch = workspace.scope === scope ? workspace.match : null;
@@ -65,10 +68,11 @@ export function App() {
     mapResults: MapScoreRecord[],
     heatmapPoints: HeatmapKillPoint[],
   ) => {
-    if (liveMatchScope(useCareerStore.getState()) !== scope) return;
-    if (!recordManualMatchResult(matchId, mapResults, heatmapPoints)) return;
+    if (liveMatchScope(useCareerStore.getState()) !== scope) return false;
+    if (!recordManualMatchResult(matchId, mapResults, heatmapPoints)) return false;
     clearActiveLiveMatch(matchId, scope);
     handleExitToCareer();
+    return true;
   };
 
   return (
@@ -76,7 +80,7 @@ export function App() {
       {/* Global Broadcast Top Switcher */}
       <nav aria-label="主导航" className="circuit-nav">
         <div className="circuit-nav-inner">
-          <div className="flex items-center gap-3">
+          <div className={`items-center gap-3 ${workspaceView === 'LIVE_MATCH' ? 'hidden sm:flex' : 'flex'}`}>
             <ChartNoAxesColumnIncreasing aria-hidden="true" className="h-7 w-7 shrink-0 text-key" />
             <div>
               <div className="circuit-wordmark">电竞经理</div>
@@ -86,7 +90,7 @@ export function App() {
           <div className="circuit-links">
             <button
               type="button"
-              onClick={handleExitToCareer}
+              onClick={() => { if (canLeaveDraft(draftDirty.current)) handleExitToCareer(); }}
               aria-current={workspaceView === 'CAREER' ? 'page' : undefined}
               className="circuit-link"
             >
@@ -122,7 +126,7 @@ export function App() {
 
             <button
               type="button"
-              onClick={() => showWorkspace('MAP_LAB')}
+              onClick={() => { if (canLeaveDraft(draftDirty.current)) showWorkspace('MAP_LAB'); }}
               aria-current={workspaceView === 'MAP_LAB' ? 'page' : undefined}
               className="circuit-link"
             >
@@ -147,6 +151,7 @@ export function App() {
           <LiveMatchView
             key={scope}
             scheduleMatch={watchedMatch}
+            onDraftChange={onDraftChange}
             onFinishCareerMatch={handleFinishCareerMatch}
             onExitToCareer={handleExitToCareer}
           />

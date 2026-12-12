@@ -365,7 +365,9 @@ export function CoachConsole({
                   type="button"
                   onClick={() => onSetTeamTactic(tb.id)}
                   data-testid={`coach-tactic-${tb.id}`}
-                  className={`rounded-lg border px-2 py-1 text-[10px] font-bold transition ${
+                  disabled={phase === 'ROUND_END' || phase === 'MATCH_END'}
+                  aria-pressed={active}
+                  className={`min-h-11 rounded-lg border px-2 py-1 text-xs font-bold transition disabled:opacity-50 sm:min-h-8 ${
                     active
                       ? 'border-[#FF4655] bg-[#FF4655]/25 text-white'
                       : 'border-white/10 bg-white/5 text-slate-300 hover:border-white/25 hover:text-white'

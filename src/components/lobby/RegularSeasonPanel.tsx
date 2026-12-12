@@ -13,6 +13,7 @@ import {
 import { MAPS_BY_ID, MAP_IDS, REGIONS, REGIONS_BY_ID } from '../../data';
 import { getTeamGroupForStage, matchPoolForCareer, useCareerStore } from '../../store';
 import { cumulativeStandings2024 } from '../../store/format2024';
+import { SavedCoachReview } from '../coach/CoachReview';
 import type {
   MapId,
   MapScoreRecord,
@@ -1000,6 +1001,7 @@ export function RegularSeasonPanel({
                         {match.historicalMapPoolId === null ? `图 ${i + 1}` : MAPS_BY_ID[mr.mapId].nameZh} {mr.teamAScore}-{mr.teamBScore}
                       </span>
                     ))}
+                    <SavedCoachReview match={match} teamA={teamA} teamB={teamB} />
                   </div>
                 )}
               </div>

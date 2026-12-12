@@ -38,18 +38,24 @@ import {
 } from '../../engine';
 import type {
   AgentRole,
+  CoachMapNote,
   MapId,
   MatchMapDraftConfig,
   TacticalStance,
   Team,
   TeamSide,
+  TeamTacticCommand,
 } from '../../types';
+import { getActiveStageMatches, useCareerStore } from '../../store/useCareerStore';
 import { TeamBadge } from '../lobby/TeamBadge';
+import { OpeningPlan, ScoutBrief } from './ScoutBrief';
+import { previousRecord, simulationMastery } from './scouting';
 
 export interface PreMatchBPResult {
   mapOrder: MapId[];
   mapDrafts: MatchMapDraftConfig[];
   controlledSide: TeamSide;
+  coachNotes: CoachMapNote[];
 }
 
 export interface PreMatchBPStageProps {
@@ -62,6 +68,11 @@ export interface PreMatchBPStageProps {
   upperBracketAdvantageTeamA?: boolean;
   onComplete: (result: PreMatchBPResult) => void;
   onCancel?: () => void;
+  onDraftChange?: (dirty: boolean) => void;
+}
+
+export function canLeaveDraft(dirty: boolean) {
+  return !dirty || window.confirm('选图和配阵尚未保存。离开后需要重新备战，确定离开？');
 }
 
 const ROLE_LABELS_ZH: Record<AgentRole, string> = {
@@ -79,6 +90,7 @@ const ROLE_SHORT_ZH: Record<AgentRole, string> = {
 };
 
 export function PreMatchBPStage({
+  matchId,
   teamA,
   teamB,
   bestOf,
@@ -87,6 +99,7 @@ export function PreMatchBPStage({
   upperBracketAdvantageTeamA = false,
   onComplete,
   onCancel,
+  onDraftChange,
 }: PreMatchBPStageProps) {
   const [veto, setVeto] = useState<BPVetoSessionState>(() =>
     createInitialBPVetoState({
@@ -106,6 +119,22 @@ export function PreMatchBPStage({
   const [activeDraftMapIdx, setActiveDraftMapIdx] = useState(0);
   const [selectedSlotIdx, setSelectedSlotIdx] = useState(0);
   const [roleFilter, setRoleFilter] = useState<AgentRole | 'ALL'>('ALL');
+  const [trail, setTrail] = useState<BPVetoSessionState[]>([]);
+  const [openings, setOpenings] = useState<Partial<Record<MapId, TeamTacticCommand>>>({});
+  const games = useMemo(() => getActiveStageMatches(useCareerStore.getState()), [matchId]);
+  const fixture = games.find(game => game.id === matchId);
+  const scoreOnly = mapPool?.filter(id => MAPS_BY_ID[id].scoreOnly) ?? [];
+  const dirty = trail.length > 0;
+  useEffect(() => {
+    if (!dirty) return;
+    onDraftChange?.(true);
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true; };
+    window.addEventListener('beforeunload', warn);
+    return () => {
+      onDraftChange?.(false);
+      window.removeEventListener('beforeunload', warn);
+    };
+  }, [dirty, onDraftChange]);
 
   const currentStep = veto.steps[veto.currentStepIndex] ?? null;
   const isUserTurn = Boolean(currentStep && currentStep.actor === veto.userSide);
@@ -140,6 +169,12 @@ export function PreMatchBPStage({
     setStageMode('AGENT_DRAFT');
   }, [veto.completed, veto.pickedMaps, teamA, teamB]);
 
+  const notesFor = (bp: BPVetoSessionState): CoachMapNote[] =>
+    bp.pickedMaps.map(({ mapId, pickedBy }) => ({
+      mapId, pickedBy, side: userSide, orders: [],
+      opening: MAPS_BY_ID[mapId].scoreOnly ? undefined : openings[mapId],
+    }));
+
   const handleQuickAutoBP = () => {
     const completedVeto = autoCompleteBPVeto(veto);
     const mapDrafts = buildAutoMatchDrafts(completedVeto);
@@ -147,6 +182,7 @@ export function PreMatchBPStage({
       mapOrder: mapDrafts.map((d) => d.mapId),
       mapDrafts,
       controlledSide: userSide,
+      coachNotes: notesFor(completedVeto),
     });
   };
 
@@ -160,12 +196,14 @@ export function PreMatchBPStage({
     ) {
       return;
     }
-    setVeto((prev) => applyBPVetoAction(prev, { mapId }));
+    setTrail([...trail, veto]);
+    setVeto(applyBPVetoAction(veto, { mapId }));
   };
 
   const handleSelectSideAction = (stance: TacticalStance) => {
     if (!currentStep || !isUserTurn || currentStep.kind !== 'SIDE') return;
-    setVeto((prev) => applyBPVetoAction(prev, { stance }));
+    setTrail([...trail, veto]);
+    setVeto(applyBPVetoAction(veto, { stance }));
   };
 
   const userTeam = userSide === 'A' ? teamA : teamB;
@@ -247,6 +285,7 @@ export function PreMatchBPStage({
       mapOrder: mapDrafts.map((d) => d.mapId),
       mapDrafts,
       controlledSide: userSide,
+      coachNotes: notesFor(veto),
     });
   };
 
@@ -282,7 +321,7 @@ export function PreMatchBPStage({
               {onCancel && (
                 <button
                   type="button"
-                  onClick={onCancel}
+                  onClick={() => { if (canLeaveDraft(dirty)) onCancel(); }}
                   className="flex items-center gap-1 rounded-lg border border-white/12 bg-white/[0.04] px-2.5 py-1.5 text-xs font-bold text-slate-300 transition hover:border-white/25 hover:bg-white/[0.08] hover:text-white"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" />
@@ -375,12 +414,12 @@ export function PreMatchBPStage({
 
               <button
                 type="button"
-                onClick={handleQuickAutoBP}
+                onClick={veto.completed ? handleLockAndLaunch : handleQuickAutoBP}
                 data-testid="quick-auto-bp-btn"
                 className="flex items-center gap-1.5 rounded-lg border border-amber-400/45 bg-amber-400/12 px-3.5 py-2 text-xs font-black text-amber-200 transition hover:bg-amber-400/22"
               >
                 <Wand2 className="h-3.5 w-3.5" />
-                <span>一键自动 BP 快速进场</span>
+                <span>{veto.completed ? '按当前配阵进场' : '一键自动 BP 快速进场'}</span>
               </button>
             </div>
           </div>
@@ -388,7 +427,7 @@ export function PreMatchBPStage({
           {/* Series Map Order Ribbon */}
           <div className="mt-3.5 flex flex-wrap items-center gap-2 border-t border-white/[0.08] pt-3">
             <span className="vct-section-label text-slate-400">
-              SERIES ORDER:
+              对局顺序
             </span>
             {Array.from({ length: bestOf }).map((_, idx) => {
               const entry = veto.pickedMaps[idx];
@@ -413,7 +452,7 @@ export function PreMatchBPStage({
                     G{idx + 1}
                   </span>
                   <span className="font-bold">
-                    {mapMeta ? mapMeta.nameZh : '待定'}
+                    {mapMeta ? mapMeta.nameZh + (mapMeta.scoreOnly ? ' · 仅比分' : '') : '待定'}
                   </span>
                   {entry?.pickedBy === 'DECIDER' && (
                     <span className="rounded bg-amber-400/18 px-1 font-mono text-[9px] font-bold text-amber-200">
@@ -428,7 +467,13 @@ export function PreMatchBPStage({
                 </div>
               );
             })}
+            <span className="text-xs text-copy sm:ml-auto">开赛前不存档，离开需重新选图和配阵</span>
           </div>
+          {scoreOnly.length > 0 && (
+            <p data-testid="score-only-guide" className="mt-2 text-xs leading-relaxed text-warn">
+              {scoreOnly.map(id => MAPS_BY_ID[id].nameZh).join('、')}仅模拟比分，保留选图与选边，特工阵容和临场指令不生效。
+            </p>
+          )}
         </div>
 
         {/* ================================================================ */}
@@ -474,7 +519,7 @@ export function PreMatchBPStage({
                 )}
               </div>
 
-              <div className="mt-3 flex flex-wrap gap-1.5">
+              <div className="mt-3 hidden flex-wrap gap-1.5 sm:flex">
                 {veto.steps.map((st, idx) => {
                   const done = idx < veto.currentStepIndex;
                   const active = idx === veto.currentStepIndex && !veto.completed;
@@ -494,6 +539,19 @@ export function PreMatchBPStage({
                   );
                 })}
               </div>
+              {!veto.completed && (
+                <ScoutBrief veto={veto} onChoose={handleSelectMapAction}
+                  onAuto={() => { setTrail([...trail, veto]); setVeto(autoCompleteBPVeto(veto)); }}
+                  onUndo={dirty ? () => {
+                    setVeto(trail[trail.length - 1]!);
+                    setTrail(trail.slice(0, -1));
+                  } : undefined}
+                />
+              )}
+              <p className="mt-2 text-xs leading-relaxed text-muted">
+                熟练度为游戏模拟值，缺值不参与对比。{mapPool && '大厅的历史实战数据是全年汇总，不用于本场建议。'}
+                {fixture && '战绩仅统计本档同阶段已完赛的前轮。'}
+              </p>
             </div>
 
             {/* Side Selection Banner when currentStep.kind === 'SIDE' */}
@@ -556,10 +614,10 @@ export function PreMatchBPStage({
               {(mapPool ?? ALL_MAP_IDS).map((mapId) => {
                 const map = MAPS_BY_ID[mapId];
                 const isRetired = !(mapPool ?? (MAP_IDS as readonly MapId[])).includes(mapId);
-                const masteryA = teamA.mapMastery[mapId] ?? 75;
-                const masteryB = teamB.mapMastery[mapId] ?? 75;
-                const tierA = getMapMasteryTier(masteryA);
-                const tierB = getMapMasteryTier(masteryB);
+                const masteryA = simulationMastery(teamA, mapId);
+                const masteryB = simulationMastery(teamB, mapId);
+                const tierA = masteryA === undefined ? null : getMapMasteryTier(masteryA);
+                const tierB = masteryB === undefined ? null : getMapMasteryTier(masteryB);
                 const sideBiasLabel = map.sideBiasLabel ?? MAP_SIDE_BIAS[mapId].label;
 
                 const isBanned = !isRetired && !isDeciderPhase && veto.bannedMaps.includes(mapId);
@@ -608,7 +666,7 @@ export function PreMatchBPStage({
                           <span className="rounded border border-amber-400/45 bg-amber-500/15 px-2 py-0.5 font-mono text-[11px] font-bold text-amber-300">
                             仅比分模拟
                           </span>
-                          <span className="text-[11px] text-slate-400">无 2D 战术画面 · 不换图</span>
+                          <span className="text-xs text-copy">无 2D 画面 · 特工阵容不生效</span>
                         </div>
                       ) : map.assetPath ? (
                         <img
@@ -756,13 +814,13 @@ export function PreMatchBPStage({
                               )}
                             </div>
                             <span className="font-mono font-black text-white tabular-nums">
-                              {masteryA}
+                              {masteryA ?? '暂无数值'}
                             </span>
                           </div>
                           <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
                             <div
                               className="h-full bg-[#FF4655]"
-                              style={{ width: `${masteryA}%` }}
+                              style={{ width: `${masteryA ?? 0}%` }}
                             />
                           </div>
 
@@ -783,24 +841,30 @@ export function PreMatchBPStage({
                               )}
                             </div>
                             <span className="font-mono font-black text-white tabular-nums">
-                              {masteryB}
+                              {masteryB ?? '暂无数值'}
                             </span>
                           </div>
                           <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
                             <div
                               className="h-full bg-[#00E5CC]"
-                              style={{ width: `${masteryB}%` }}
+                              style={{ width: `${masteryB ?? 0}%` }}
                             />
                           </div>
                         </div>
                       </div>
 
+                      {fixture && !isRetired && (
+                        <div className="mt-2 flex flex-wrap justify-between gap-1 text-[11px] text-muted">
+                          <span>{teamA.shortName} {previousRecord(games, fixture, teamA.id, mapId)}</span>
+                          <span>{teamB.shortName} {previousRecord(games, fixture, teamB.id, mapId)}</span>
+                        </div>
+                      )}
                       <button
                         type="button"
                         disabled={!isSelectable}
                         onClick={() => handleSelectMapAction(mapId)}
                         data-testid={`bp-map-action-${mapId}`}
-                        className={`mt-3 w-full rounded-lg py-2 text-xs font-black transition ${
+                        className={`mt-3 min-h-11 w-full rounded-lg py-2 text-xs font-black transition ${
                           isSelectable
                             ? currentStep?.kind === 'BAN' ||
                               currentStep?.kind === 'DECIDER_BAN'
@@ -850,7 +914,7 @@ export function PreMatchBPStage({
                       >
                         {log.actor === 'A' ? teamA.shortName : teamB.shortName}
                       </span>
-                      <span className="text-slate-200">{log.reasonZh}</span>
+                      <span className="text-slate-200">{log.reasonZh.split(' · ')[0]}</span>
                     </div>
                   ))}
                 </div>
@@ -876,7 +940,7 @@ export function PreMatchBPStage({
                       type="button"
                       onClick={() => setActiveDraftMapIdx(idx)}
                       data-testid={`draft-map-tab-${idx}`}
-                      className={`flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-black transition ${
+                      className={`flex min-h-11 items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-black transition ${
                         activeDraftMapIdx === idx
                           ? 'border-[#00E5CC]/70 bg-[#00E5CC]/14 text-white'
                           : 'border-white/10 bg-[#0B1017]/60 text-slate-400 hover:border-white/20 hover:text-white'
@@ -885,7 +949,7 @@ export function PreMatchBPStage({
                       <span className="font-mono text-[10px] text-[#7CEEE0]">
                         MAP {idx + 1}
                       </span>
-                      <span>{m.nameZh}</span>
+                      <span>{m.nameZh}{m.scoreOnly ? ' · 仅比分' : openings[m.id] ? ' · 已部署' : ''}</span>
                       <span
                         className={`rounded px-1.5 py-0.5 font-mono text-[9px] ${
                           isUserAtk
@@ -903,6 +967,7 @@ export function PreMatchBPStage({
               <button
                 type="button"
                 onClick={handleResetRecommendedAgents}
+                hidden={MAPS_BY_ID[activeDraftMapId].scoreOnly}
                 className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.04] px-3 py-1.5 text-xs font-bold text-slate-200 transition hover:border-white/25 hover:bg-white/[0.08]"
               >
                 <Sparkles className="h-3.5 w-3.5 text-amber-300" />
@@ -910,6 +975,14 @@ export function PreMatchBPStage({
               </button>
             </div>
 
+            {MAPS_BY_ID[activeDraftMapId].scoreOnly ? (
+              <p className="circuit-panel p-5 text-sm text-copy">
+                {MAPS_BY_ID[activeDraftMapId].nameZh}保留双方选边，仅模拟比分。无需配阵，可切换到有战术画面的地图部署。
+              </p>
+            ) : <>
+            <OpeningPlan mapId={activeDraftMapId} attacking={activeDraftEntry?.startingAttackSide === userSide}
+              selected={openings[activeDraftMapId]}
+              onSelect={command => setOpenings({ ...openings, [activeDraftMapId]: command })} />
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
               {/* Left: User 5 Starting Players */}
               <div className="space-y-2 lg:col-span-4">
@@ -1226,17 +1299,19 @@ export function PreMatchBPStage({
                   </div>
                 </div>
 
-                {/* Lock Roster & Enter Live Match */}
+              </div>
+            </div>
+            </>}
+            <div className="flex justify-end">
                 <button
                   type="button"
                   onClick={handleLockAndLaunch}
                   data-testid="lock-draft-enter-live-btn"
-                  className="circuit-cta flex w-full items-center justify-center gap-2 px-5 py-3 text-sm"
+                  className="circuit-cta flex min-h-11 w-full items-center justify-center gap-2 px-5 py-3 text-sm sm:w-auto"
                 >
                   <Radio className="h-4 w-4" />
-                  <span>锁定阵容 · 进入实况直播间</span>
+                  <span>{veto.pickedMaps.every(({ mapId }) => MAPS_BY_ID[mapId].scoreOnly) ? '确认选图 · 前往比分模拟' : '锁定阵容 · 进入实况直播间'}</span>
                 </button>
-              </div>
             </div>
           </div>
         )}
