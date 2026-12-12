@@ -310,6 +310,21 @@ function doesPolygonBlockSight(poly: CollisionPolygon): boolean {
   return poly.blocksSight ?? poly.blocksVision;
 }
 
+// 静态地图的障碍物先按包围盒排除。边缘仍走下方原有的多边形与距离判定。
+const boundsCache = new WeakMap<CollisionPolygon, { left: number; top: number; right: number; bottom: number }>();
+function outsideObstacle(poly: CollisionPolygon, point: Point2D, margin: number): boolean {
+  let bounds = boundsCache.get(poly);
+  if (!bounds) {
+    const xs = poly.points.map(p => p.x);
+    const ys = poly.points.map(p => p.y);
+    bounds = { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
+    boundsCache.set(poly, bounds);
+  }
+  const pad = Math.max(margin, 1e-6);
+  return point.x < bounds.left - pad || point.x > bounds.right + pad ||
+    point.y < bounds.top - pad || point.y > bounds.bottom + pad;
+}
+
 export function isPointWalkable(
   map: TacticalMapData,
   point: Point2D,
@@ -331,7 +346,7 @@ export function isPointWalkable(
   }
 
   for (const poly of map.collisionPolygons) {
-    if (!doesPolygonBlockMovement(poly)) continue;
+    if (!doesPolygonBlockMovement(poly) || outsideObstacle(poly, point, safeMargin)) continue;
     if (pointInPolygon(point, poly.points)) {
       return false;
     }
