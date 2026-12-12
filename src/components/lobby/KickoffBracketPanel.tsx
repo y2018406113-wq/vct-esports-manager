@@ -93,40 +93,40 @@ export function KickoffBracketPanel({
   );
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3">
       {/* Control Header */}
-      <div className="circuit-panel flex flex-wrap items-center justify-between gap-4 p-5">
+      <div className="circuit-panel flex flex-wrap items-center justify-between gap-3 p-4">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <Trophy className="h-4 w-4 text-[#FF4655]" />
-            <h3 className="text-base font-black text-white">
+            <Trophy className="h-4 w-4 text-key" />
+            <h3 className="text-base font-black text-ink">
               VCT {seasonYear} 赛区启点赛 · {triple ? '三败' : '双败'}
             </h3>
-            <span className="rounded bg-white/10 px-2 py-0.5 font-mono text-xs font-bold text-[#00E5CC] tabular-nums">
+            <span className="rounded bg-hover px-2 py-0.5 font-mono text-xs font-bold text-good tabular-nums">
               {totalCompleted} / {totalMatches} 场已完成
             </span>
           </div>
-          <p className="mt-1 text-xs text-slate-400">
+          <p className="mt-1 text-xs text-muted">
             {triple
               ? '前三号种子由胜者组、中组、败者组的 BO5 决赛胜者依次取得，直通圣地亚哥大师赛。'
               : bangkok
                 ? '各赛区 12 队双败，败者组决赛和总决赛为 BO5，冠亚军晋级曼谷大师赛。'
                 : '各赛区前 4 种子首轮轮空，12 队双败角逐前 3 名直通圣地亚哥大师赛，启点赛积分 +4 / +3 / +2 / +1。'}
           </p>
-          {historical && <p className="mt-1 text-xs text-slate-400">
+          {historical && <p className="mt-1 text-xs text-muted">
             本档生成签表及赛果。首轮轮空按上季冠军赛席位安排，签位顺序简化。
             {triple && selectedRegion === 'EMEA' ? 'ULF 缺可用阵容，按 11 队实装。Eternal Fire 自常规赛起参加。' : ''}
           </p>}
-          {waitingForByeOpponent && <p className="mt-2 text-sm text-slate-200">
+          {waitingForByeOpponent && <p className="mt-2 border-l-2 border-warn pl-2 text-sm font-bold text-warn">
             我队首轮轮空，对手待定。点击「推进当前轮次」推进。
           </p>}
-          {historical && nextUserMatch && opponent && <p className="mt-2 text-sm font-semibold text-slate-200">
+          {historical && nextUserMatch && opponent && <p className="mt-2 border-l-2 border-good pl-2 text-sm font-semibold text-good">
             我队下一场对阵 {opponent.shortName} · BO{nextUserMatch.bestOf}
           </p>}
         </div>
 
         {!readOnly && (
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="fixture-actions flex flex-wrap items-center gap-2">
             {nextUserMatch && onWatchMatch && (
               <button
                 type="button"
@@ -136,7 +136,7 @@ export function KickoffBracketPanel({
                     ? `resume-match-btn-${nextUserMatch.id}`
                     : `watch-match-btn-${nextUserMatch.id}`
                 }
-                className="flex items-center gap-1.5 rounded-lg bg-[#00E5CC] px-3.5 py-2 text-xs font-black text-[#080C12] hover:brightness-110"
+                className="flex items-center gap-1.5 rounded-board bg-good px-3.5 py-2 text-xs font-black text-void hover:brightness-110"
               >
                 <Radio className="h-3.5 w-3.5" />
                 <span>
@@ -148,16 +148,16 @@ export function KickoffBracketPanel({
               type="button"
               disabled={!nextUserMatch}
               onClick={() => simulateNextUserMatch()}
-              className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-xs font-bold text-white hover:bg-white/10 disabled:opacity-45"
+              className="flex items-center gap-1.5 rounded-board border border-rule bg-raised px-3 py-2 text-xs font-bold text-ink hover:bg-hover disabled:opacity-45"
             >
-              <Play className="h-3.5 w-3.5 text-[#00E5CC]" />
+              <Play className="h-3.5 w-3.5 text-good" />
               <span>模拟我队下场</span>
             </button>
             {hasOtherRegionsPending && (
               <button
                 type="button"
                 onClick={() => skipNonUserRegionMatches()}
-                className="flex items-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-500/15 px-3 py-2 text-xs font-bold text-amber-200 hover:bg-amber-500/25"
+                className="flex items-center gap-1.5 rounded-board border border-rule bg-raised px-3 py-2 text-xs font-bold text-copy hover:bg-hover"
               >
                 <Zap className="h-3.5 w-3.5" />
                 <span>跳过非己方赛区</span>
@@ -166,7 +166,7 @@ export function KickoffBracketPanel({
             <button
               type="button"
               onClick={() => simulateCurrentRound()}
-              className="flex items-center gap-1.5 rounded-lg border border-[#00E5CC]/40 bg-[#00E5CC]/15 px-3 py-2 text-xs font-bold text-[#00E5CC] hover:bg-[#00E5CC]/25"
+              className="flex items-center gap-1.5 rounded-board circuit-cta px-3 py-2 text-xs"
             >
               <SkipForward className="h-3.5 w-3.5" />
               <span>推进当前轮次</span>
@@ -174,7 +174,7 @@ export function KickoffBracketPanel({
             <button
               type="button"
               onClick={() => simulateCurrentStage()}
-              className="flex items-center gap-1.5 rounded-lg bg-[#FF4655] px-4 py-2 text-xs font-black text-white shadow shadow-[#FF4655]/25 hover:bg-[#ff5c69]"
+              className="flex items-center gap-1.5 rounded-board border border-rule bg-raised px-3 py-2 text-xs font-bold text-copy hover:bg-hover"
             >
               <FastForward className="h-3.5 w-3.5" />
               <span>一键完成启点赛</span>
@@ -185,7 +185,7 @@ export function KickoffBracketPanel({
 
       {/* Region Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-2">
+        <div className="grid w-full grid-cols-2 gap-2 md:flex md:w-auto md:flex-wrap">
           {REGIONS.map((region) => {
             const active = selectedRegion === region.id;
             const regMatches = kickoffBrackets[region.id];
@@ -195,10 +195,10 @@ export function KickoffBracketPanel({
                 key={region.id}
                 type="button"
                 onClick={() => setSelectedRegion(region.id)}
-                className={`flex items-center gap-2 rounded-lg border px-4 py-2 text-xs font-bold transition ${
+                className={`flex min-h-11 flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 rounded-control border px-1.5 py-1.5 text-xs font-bold transition md:px-3 ${
                   active
-                    ? 'bg-white/10 text-white'
-                    : 'border-white/10 bg-[#10161F] text-slate-400 hover:text-white'
+                    ? 'bg-hover text-ink'
+                    : 'border-line bg-panel text-muted hover:text-ink'
                 }`}
                 style={active ? { borderColor: region.themeColor } : undefined}
               >
@@ -207,11 +207,11 @@ export function KickoffBracketPanel({
                   style={{ backgroundColor: region.themeColor }}
                 />
                 <span>{region.nameZh}</span>
-                <span className="font-mono text-[10px] text-slate-400">
+                <span className="font-mono text-[11px] text-muted">
                   ({done}/{regMatches.length})
                 </span>
                 {region.id === userRegion && (
-                  <span className="rounded bg-[#FF4655] px-1.5 py-0.2 text-[9px] text-white">
+                  <span className="rounded bg-key px-1.5 py-0.2 text-[11px] text-void">
                     我队赛区
                   </span>
                 )}
@@ -233,20 +233,20 @@ export function KickoffBracketPanel({
             return (
               <div
                 key={`ko-qual-${idx}`}
-                className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-black/35 px-2.5 py-1 text-[11px]"
+                className="flex items-center gap-1.5 rounded-board border border-line bg-black/35 px-2.5 py-1 text-[11px]"
               >
-                <span className="font-mono font-bold text-amber-300">{slot.label}</span>
+                <span className="font-mono font-bold text-warn">{slot.label}</span>
                 {team ? (
                   <button
                     type="button"
                     onClick={() => onInspectTeam(team)}
-                    className="flex items-center gap-1 font-black text-white hover:underline"
+                    className="flex items-center gap-1 font-black text-ink hover:underline"
                   >
                     <TeamBadge team={team} size="sm" />
                     <span>{team.shortName}</span>
                   </button>
                 ) : (
-                  <span className="text-slate-500">待定</span>
+                  <span className="text-muted">待定</span>
                 )}
               </div>
             );
@@ -255,19 +255,19 @@ export function KickoffBracketPanel({
       </div>
 
       {active && (
-        <section className="space-y-3 rounded-2xl border border-[#00E5CC]/20 bg-[#0D141D] p-4 sm:p-5">
-          <h4 className="text-xs font-black text-[#00E5CC]">
+        <section className="space-y-3 border-t border-line pt-3">
+          <h4 className="text-xs font-black text-good">
             正在进行 · 第 {active.round} 轮（{active.completed}/{active.matches.length} 场）
           </h4>
           {renderMatches(active.matches)}
         </section>
       )}
       {upcoming.length > 0 && (
-        <section className="space-y-4 rounded-2xl border border-white/10 bg-[#10161F] p-4 sm:p-5">
-          <h4 className="text-xs font-black text-slate-300">后续轮次</h4>
+        <section className="space-y-4 rounded-board border border-line bg-panel p-4 sm:p-5">
+          <h4 className="text-xs font-black text-copy">后续轮次</h4>
           {upcoming.map(({ round, matches }) => (
             <div key={round} className="space-y-2">
-              <h5 className="text-xs font-bold text-slate-400">第 {round} 轮</h5>
+              <h5 className="text-xs font-bold text-muted">第 {round} 轮</h5>
               {renderMatches(matches)}
             </div>
           ))}

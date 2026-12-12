@@ -64,39 +64,39 @@ export function PostMatchSummaryModal({
     rankedPlayers.find((p) => p.teamSide === winnerSide) ?? rankedPlayers[0];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#06090E]/84 p-4 backdrop-blur-md">
-      <div ref={scrollRef} className="circuit-panel max-h-[90vh] w-full max-w-4xl overflow-y-auto border-t-2 border-t-[#FF4655] px-5 pt-5 sm:px-6 sm:pt-6">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-void/84 p-4">
+      <div ref={scrollRef} className="circuit-panel max-h-[90dvh] w-full wrap-anywhere max-w-4xl overflow-y-auto border-t-2 border-t-key px-3 pt-3 sm:px-6 sm:pt-6">
         {/* Series Winner Banner */}
-        <div className="vct-inset flex flex-wrap items-center justify-between gap-4 rounded-xl p-4 sm:p-5">
+        <div className="vct-inset flex flex-wrap items-center justify-between gap-4 rounded-board p-4 sm:p-5">
           <div className="flex items-center gap-4">
             <TeamBadge team={winnerTeam} size="lg" />
             <div>
-              <div className="vct-section-label flex items-center gap-1.5 text-amber-300">
+              <div className="vct-section-label flex items-center gap-1.5 text-warn">
                 <Trophy className="h-3.5 w-3.5" />
                 <span>BO{bo3.bestOf} SERIES COMPLETE</span>
               </div>
-              <h2 className="vct-display mt-1 text-2xl tracking-wide text-white sm:text-3xl">
+              <h2 className="vct-display mt-1 text-2xl tracking-wide text-ink sm:text-3xl">
                 {winnerTeam.name} 赢得本场系列赛
               </h2>
               <div className="mt-1 flex items-center gap-2 font-mono text-sm font-bold tabular-nums">
-                <span className="text-slate-300">{teamA.shortName}</span>
-                <span className="rounded border border-white/12 bg-white/[0.06] px-2 py-0.5 text-[#00E5CC]">
+                <span className="text-copy">{teamA.shortName}</span>
+                <span className="rounded border border-line bg-raised px-2 py-0.5 text-good">
                   {bo3.teamAMapsWon} : {bo3.teamBMapsWon}
                 </span>
-                <span className="text-slate-300">{teamB.shortName}</span>
+                <span className="text-copy">{teamB.shortName}</span>
               </div>
             </div>
           </div>
           {mvp && (
-            <div className="rounded-lg border border-amber-400/35 border-l-2 border-l-amber-400 bg-amber-400/[0.08] px-4 py-2.5 text-right">
-              <div className="flex items-center justify-end gap-1 font-mono text-[10px] font-black tracking-wider text-amber-300 uppercase">
+            <div className="rounded-board border border-warn/35 border-l-2 border-l-amber-400 bg-warn/[0.08] px-4 py-2.5 text-right">
+              <div className="flex items-center justify-end gap-1 font-mono text-[11px] font-black tracking-wider text-warn uppercase">
                 <Award className="h-3.5 w-3.5" />
                 <span>SERIES MVP</span>
               </div>
-              <div className="vct-display mt-0.5 text-xl leading-tight text-white">
+              <div className="vct-display mt-0.5 text-xl leading-tight text-ink">
                 {mvp.handle}
               </div>
-              <div className="mt-0.5 font-mono text-xs text-slate-300 tabular-nums">
+              <div className="mt-0.5 font-mono text-xs text-copy tabular-nums">
                 {mvp.kills}/{mvp.deaths}/{mvp.assists} · ADR{' '}
                 {Math.round(mvp.damageDealt / Math.max(1, mvp.roundsPlayed))}
               </div>
@@ -105,7 +105,7 @@ export function PostMatchSummaryModal({
         </div>
 
         {isCareerMatch && (
-          <div className="mt-4 flex flex-wrap gap-2 border-b border-white/10 pb-2" role="group" aria-label="赛后总结视图">
+          <div className="mt-4 flex flex-wrap gap-2 border-b border-line pb-2" role="group" aria-label="赛后总结视图">
             <button
               type="button"
               className="circuit-link"
@@ -136,17 +136,17 @@ export function PostMatchSummaryModal({
               return (
                 <div
                   key={`sum-map-${idx}`}
-                  className="vct-inset flex items-center justify-between rounded-lg px-3.5 py-2.5"
+                  className="vct-inset flex items-center justify-between rounded-board px-3.5 py-2.5"
                 >
                   <div>
-                    <div className="font-mono text-[10px] text-slate-400">
+                    <div className="font-mono text-[11px] text-muted">
                       MAP {idx + 1} · {mapMeta.scoreOnly ? '比分模拟' : mapMeta.sideBiasLabel ?? ''}
                     </div>
-                    <div className="vct-display mt-0.5 text-base text-white">
+                    <div className="vct-display mt-0.5 text-base text-ink">
                       {mapMeta.nameZh}
                     </div>
                     {rec.half1Score && rec.half2Score && (
-                      <div className="mt-0.5 font-mono text-[10px] text-slate-400 tabular-nums">
+                      <div className="mt-0.5 font-mono text-[11px] text-muted tabular-nums">
                         半场 {rec.half1Score.teamA}-{rec.half1Score.teamB} / {rec.half2Score.teamA}-{rec.half2Score.teamB}
                         {rec.overtimeScore
                           ? ` · OT ${rec.overtimeScore.teamA}-${rec.overtimeScore.teamB}`
@@ -155,10 +155,10 @@ export function PostMatchSummaryModal({
                     )}
                   </div>
                   <div className="text-right">
-                    <div className="vct-display text-xl text-white tabular-nums">
+                    <div className="vct-display text-xl text-ink tabular-nums">
                       {rec.teamAScore} : {rec.teamBScore}
                     </div>
-                    <div className="font-mono text-[10px] font-bold text-[#7CEEE0]">
+                    <div className="font-mono text-[11px] font-bold text-good">
                       {mapWinner.shortName} 胜
                     </div>
                   </div>
@@ -166,19 +166,19 @@ export function PostMatchSummaryModal({
               );
             })}
           </div>
-          {mapScoreRecords.some((rec) => MAPS_BY_ID[rec.mapId].scoreOnly) && <p className="mt-2 text-xs text-slate-400">选手交战统计来自有战术画面的地图。</p>}
+          {mapScoreRecords.some((rec) => MAPS_BY_ID[rec.mapId].scoreOnly) && <p className="mt-2 text-xs text-muted">选手交战统计来自有战术画面的地图。</p>}
 
           {/* Highlight Replays Section */}
           <div
             data-testid="post-match-highlights-section"
-            className="mt-4 rounded-xl border border-amber-400/25 bg-gradient-to-r from-[#17131A] via-[#101622] to-[#0D171D] p-3.5"
+            className="mt-4 rounded-board border border-warn/25 bg-gradient-to-r from-panel via-panel to-panel p-3.5"
           >
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 font-mono text-[11px] font-black tracking-wider text-amber-300 uppercase">
+              <div className="flex items-center gap-2 font-mono text-[11px] font-black tracking-wider text-warn uppercase">
                 <Film className="h-3.5 w-3.5" />
                 <span>本场精彩回放 · HIGHLIGHT REPLAYS</span>
               </div>
-              <span className="font-mono text-[10px] text-slate-400">
+              <span className="font-mono text-[11px] text-muted">
                 {highlights.length > 0
                   ? `共 ${highlights.length} 个高光回合（仅当前会话可看）`
                   : '五杀 / 1v2+ 残局自动收录'}
@@ -186,7 +186,7 @@ export function PostMatchSummaryModal({
             </div>
 
             {highlights.length === 0 ? (
-              <div className="mt-2 rounded-lg border border-white/5 bg-black/25 px-3 py-2.5 text-xs text-slate-400">
+              <div className="mt-2 rounded-board border border-line bg-black/25 px-3 py-2.5 text-xs text-muted">
                 本场比赛暂无五杀或 1v多 残局精彩回合。
               </div>
             ) : (
@@ -205,20 +205,20 @@ export function PostMatchSummaryModal({
                   return (
                     <div
                       key={clip.id}
-                      className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-black/35 px-3.5 py-2.5"
+                      className="flex items-center justify-between gap-3 rounded-board border border-line bg-black/35 px-3.5 py-2.5"
                     >
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="truncate text-sm font-black text-white">
+                          <span className="truncate text-sm font-black text-ink">
                             {clip.heroHandle}
                           </span>
-                          <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
+                          <span className="rounded bg-hover px-1.5 py-0.5 font-mono text-[11px] text-copy">
                             {heroTeam.shortName}
                           </span>
                           <span
-                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10px] font-black ${
+                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[11px] font-black ${
                               isAceType
-                                ? 'border-amber-300/60 bg-amber-400/20 text-amber-200'
+                                ? 'border-amber-300/60 bg-warn/20 text-warn'
                                 : 'border-rose-400/60 bg-rose-500/20 text-rose-200'
                             }`}
                           >
@@ -226,7 +226,7 @@ export function PostMatchSummaryModal({
                             <span>{badgeText}</span>
                           </span>
                         </div>
-                        <div className="mt-1 font-mono text-[10px] text-slate-400">
+                        <div className="mt-1 font-mono text-[11px] text-muted">
                           MAP {clip.mapIndex + 1} · {mapMeta.nameZh} ·{' '}
                           {clip.half === 'OT'
                             ? `OT R${clip.roundNumber}`
@@ -241,7 +241,7 @@ export function PostMatchSummaryModal({
                           type="button"
                           onClick={() => onWatchHighlight(clip)}
                           data-testid={`watch-highlight-btn-${clip.id}`}
-                          className="flex shrink-0 items-center gap-1.5 rounded-lg bg-amber-400 px-3 py-1.5 text-xs font-black text-[#080C12] transition hover:brightness-110"
+                          className="flex shrink-0 items-center gap-1.5 rounded-board bg-warn px-3 py-1.5 text-xs font-black text-void transition hover:brightness-110"
                         >
                           <Play className="h-3.5 w-3.5 fill-current" />
                           <span>回放</span>
@@ -255,10 +255,10 @@ export function PostMatchSummaryModal({
           </div>
 
           {/* Full 10-Player Box Score */}
-          <div className="vct-inset mt-5 overflow-x-auto rounded-xl">
-            <table className="w-full text-left text-xs">
+          <div className="vct-inset mt-5">
+            <table className="live-table w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-white/10 bg-[#0D131D] font-mono text-[10px] tracking-wider text-slate-400 uppercase">
+                <tr className="border-b border-line bg-panel font-mono text-[11px] tracking-wider text-muted uppercase">
                   <th className="px-3.5 py-2.5">选手</th>
                   <th className="px-3 py-2.5">战队</th>
                   <th className="px-3 py-2.5">特工</th>
@@ -282,42 +282,42 @@ export function PostMatchSummaryModal({
                       key={p.playerId}
                       className={
                         isMvp
-                          ? 'bg-amber-400/[0.08] shadow-[inset_2px_0_0_#F59E0B]'
+                          ? 'bg-warn/[0.08] border-l-2 border-warn'
                           : 'transition-colors hover:bg-white/[0.03]'
                       }
                     >
-                      <td className="px-3.5 py-2.5 font-extrabold text-white">
+                      <td data-label="选手" className="px-3.5 py-2.5 font-extrabold text-ink">
                         {p.handle}
                         {isMvp && (
-                          <span className="ml-1.5 rounded bg-amber-400 px-1.5 py-0.5 font-mono text-[9px] font-black text-[#080C12]">
+                          <span className="ml-1.5 rounded bg-warn px-1.5 py-0.5 font-mono text-[11px] font-black text-void">
                             MVP
                           </span>
                         )}
                       </td>
-                      <td className="px-3 py-2.5 font-mono text-[11px] text-slate-300">
+                      <td data-label="战队" className="px-3 py-2.5 font-mono text-[11px] text-copy">
                         <span
                           className={`mr-1.5 inline-block h-1.5 w-1.5 rounded-full ${
-                            p.teamSide === 'A' ? 'bg-[#FF4655]' : 'bg-[#00E5CC]'
+                            p.teamSide === 'A' ? 'bg-key' : 'bg-good'
                           }`}
                         />
                         {team.shortName}
                       </td>
-                      <td className="px-3 py-2.5 text-slate-300">
+                      <td data-label="特工" className="px-3 py-2.5 text-copy">
                         {agent?.nameZh ?? p.agentId}
                       </td>
-                      <td className="px-3 py-2.5 text-center font-mono font-bold text-white tabular-nums">
+                      <td data-label="K / D / A" className="px-3 py-2.5 text-center font-mono font-bold text-ink tabular-nums">
                         {p.kills} / {p.deaths} / {p.assists}
                       </td>
-                      <td className="px-3 py-2.5 text-center font-mono font-semibold text-[#7CEEE0] tabular-nums">
+                      <td data-label="K/D" className="px-3 py-2.5 text-center font-mono font-semibold text-good tabular-nums">
                         {kd}
                       </td>
-                      <td className="px-3 py-2.5 text-center font-mono font-semibold text-amber-300 tabular-nums">
+                      <td data-label="ADR" className="px-3 py-2.5 text-center font-mono font-semibold text-warn tabular-nums">
                         {adr}
                       </td>
-                      <td className="px-3 py-2.5 text-center font-mono text-slate-200 tabular-nums">
+                      <td data-label="首杀" className="px-3 py-2.5 text-center font-mono text-copy tabular-nums">
                         {p.firstKills}
                       </td>
-                      <td className="px-3 py-2.5 text-center font-mono text-rose-300 tabular-nums">
+                      <td data-label="残局" className="px-3 py-2.5 text-center font-mono text-attack tabular-nums">
                         {p.clutchesWon}
                       </td>
                     </tr>
@@ -339,19 +339,19 @@ export function PostMatchSummaryModal({
               seriesTotals={seriesTotals}
               isCareerMatch={isCareerMatch}
             />
-            <p className="mt-5 hidden rounded-xl border border-white/10 p-4 text-sm text-slate-400 first:block">
+            <p className="mt-5 hidden rounded-board border border-line p-4 text-sm text-muted first:block">
               本场暂无休息室动态。
             </p>
           </div>
         )}
 
         {/* Footer Actions */}
-        <div className="sticky bottom-0 z-10 mt-5 flex flex-wrap items-center justify-end gap-3 border-t border-white/[0.08] bg-[var(--circuit-surface-1)] py-2">
+        <div className="sticky bottom-0 z-10 mt-5 flex flex-wrap items-center justify-end gap-3 border-t border-line bg-panel py-2">
           {onRematch && (
             <button
               type="button"
               onClick={onRematch}
-              className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.04] px-4 py-2 text-xs font-bold text-slate-200 transition hover:border-white/25 hover:bg-white/[0.08] hover:text-white"
+              className="flex items-center gap-1.5 rounded-board border border-rule bg-raised px-4 py-2 text-xs font-bold text-copy transition hover:border-rule hover:bg-hover hover:text-ink"
             >
               <RotateCcw className="h-4 w-4" />
               <span>再战一场</span>
@@ -360,7 +360,7 @@ export function PostMatchSummaryModal({
           <button
             type="button"
             onClick={onConfirmAndReturn}
-            className="flex min-h-11 items-center gap-2 rounded-lg bg-[#00E5CC] px-5 py-2.5 text-xs font-black text-[#080C12] transition hover:bg-[#2CF0DA] active:translate-y-px"
+            className="circuit-cta flex min-h-11 items-center justify-center gap-2 px-5 py-2.5 text-sm"
           >
             <CheckCircle2 className="h-4 w-4" />
             <span>

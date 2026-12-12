@@ -1,10 +1,12 @@
+import { motion, useReducedMotion } from 'framer-motion';
+import { Wallet, Users, Save, ArrowLeft } from 'lucide-react';
 import { useState } from 'react';
 import { useCareerStore } from '../../store';
 import { dynastyOpeningYear, dynastyTakeoverClubs, nextDynastySeason } from '../../store/dynasty';
-import { TransferMarketPanel } from './TransferMarket';
+import { playerRoleLabel, TransferMarketPanel } from './TransferMarket';
 
 const money = new Intl.NumberFormat('zh-CN');
-const selectStyle = 'mt-1 block w-full rounded border border-slate-600 bg-slate-900 p-2 text-white';
+const selectStyle = 'mt-1 block w-full rounded border border-rule bg-panel p-2 text-ink';
 
 export function DynastySeasonEnd() {
   const history = useCareerStore(s => s.historical);
@@ -18,54 +20,90 @@ export function DynastySeasonEnd() {
   const next = nextDynastySeason(teamId);
   const takeoverClubs = next ? [] : dynastyTakeoverClubs(teamId);
   return <section className="circuit-panel mx-4 mt-5 p-4 sm:mx-8" aria-label="生涯续季">
-    <h2 className="vct-display text-xl text-white">{history.year} 赛季结束</h2>
+    <h2 className="vct-display text-xl text-ink">{history.year} 赛季结束</h2>
     {next ? <>
-      <p className="my-2 text-sm text-slate-300">同一个存档继续执教：可随时转会，阵容、余额和已获荣誉不会重置。</p>
+      <p className="my-2 text-sm text-copy">同一个存档继续执教：可随时转会，阵容、余额和已获荣誉不会重置。</p>
       <button type="button" className="circuit-cta px-4 py-2" onClick={() => setError(!open())}>进入休赛期 · 备战 {next.meta.year}</button>
     </> : takeoverClubs.length > 0 ? <>
-      <p className="my-2 text-sm text-slate-300">你的俱乐部已离开 {history.year + 1} 年联赛，无法以原俱乐部续季。选择一支 {history.year + 1} 年的俱乐部接管，继续这段执教生涯：你将执教新俱乐部的当年阵容，余额和已获荣誉保留。</p>
-      <label className="block max-w-md text-sm text-slate-300">接管俱乐部
+      <p className="my-2 text-sm text-copy">你的俱乐部已离开 {history.year + 1} 年联赛，无法以原俱乐部续季。选择一支 {history.year + 1} 年的俱乐部接管，继续这段执教生涯：你将执教新俱乐部的当年阵容，余额和已获荣誉保留。</p>
+      <label className="block max-w-md text-sm text-copy">接管俱乐部
         <select className={selectStyle} value={takeoverId} onChange={e => setTakeoverId(e.target.value)}>
           <option value="">请选择下一年俱乐部</option>
           {takeoverClubs.map(team => <option key={team.id} value={team.id}>{team.name}（{team.region}）</option>)}
         </select>
       </label>
       <button type="button" className="circuit-cta mt-3 px-4 py-2" disabled={!takeoverId} onClick={() => setError(!open(takeoverId))}>接管并进入休赛期 · 备战 {history.year + 1}</button>
-    </> : <p className="my-2 text-sm text-slate-300">你的俱乐部暂无下一年可接续的赛程。当前进度可保存，不会替你换队。</p>}
+    </> : <p className="my-2 text-sm text-copy">你的俱乐部暂无下一年可接续的赛程。当前进度可保存，不会替你换队。</p>}
     {error && <p role="alert">下一年阵容暂未准备好，当前存档未改动。</p>}
   </section>;
 }
 
 export function DynastyOffseason({onInspect}: {onInspect: () => void}) {
+  const reduceMotion = useReducedMotion();
   const state = useCareerStore();
   const team = state.userTeamId ? state.teams[state.userTeamId] : undefined;
   const [notice,setNotice] = useState('');
   const [confirmStart,setConfirmStart] = useState(false);
   const history = state.historical;
   if (!team || !history?.dynasty?.offseason) return null;
-  return <section className="broadcast-grid-bg min-h-screen p-4 sm:p-8" aria-label="休赛期">
-    <div className="mx-auto max-w-6xl space-y-4">
-      <header className="circuit-banner p-5">
-        <p className="circuit-eyebrow">王朝生涯 · {dynastyOpeningYear(history)} 开档</p>
-        <h1 className="vct-display text-3xl text-white">{team.shortName} · {history.year} 赛季前休赛期</h1>
-        <p className="mt-2 text-slate-300">转会余额：{money.format(state.clubFinance.balance)} 游戏币</p>
-        <div className="mt-3 flex flex-wrap gap-2">
-          <button type="button" className="circuit-link min-h-11" onClick={onInspect}>查看我的阵容</button>
-          <button type="button" className="circuit-link min-h-11" onClick={async () => {const saved = await state.saveCurrentCareer();setNotice(saved ? '已保存休赛期进度。' : '未能保存，请重试。');}}>保存休赛期</button>
-          <button type="button" className="circuit-link min-h-11" onClick={state.returnToLobby}>选队大厅</button>
+  return <motion.section initial={reduceMotion ? false : { opacity: 0.6 }} animate={{ opacity: 1 }} transition={{ duration: 0.16 }}
+    className="broadcast-grid-bg min-h-screen px-gutter py-5" aria-label="休赛期">
+    <div className="mx-auto max-w-7xl space-y-4">
+      <header className="circuit-banner flex flex-wrap items-center justify-between gap-4 px-5 py-4">
+        <div className="min-w-0">
+          <p className="circuit-eyebrow">王朝生涯 · {dynastyOpeningYear(history)} 开档</p>
+          <h1 className="vct-display mt-1 wrap-anywhere text-heading leading-tight">{team.shortName} · {history.year} 赛季前休赛期</h1>
         </div>
-        {notice && <p className="mt-2 text-sm text-slate-300" role="status">{notice}</p>}
+        <div className="sm:text-right">
+          <div className="flex items-center gap-2 text-caption text-muted sm:justify-end">
+            <Wallet className="size-4" />转会余额
+          </div>
+          <div className="flex items-baseline gap-2">
+            <motion.strong key={state.clubFinance.balance} className="vct-display text-stat leading-tight text-good"
+              initial={reduceMotion ? false : { opacity: 0.5 }} animate={{ opacity: 1 }} transition={{ duration: 0.18 }}>
+              {money.format(state.clubFinance.balance)}
+            </motion.strong>
+            <span className="text-caption text-copy">游戏币</span>
+          </div>
+        </div>
       </header>
+      <section aria-label="首发阵容">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-1">
+          <h2 className="text-base font-bold">首发阵容</h2>
+          <div className="flex flex-wrap gap-1">
+            <button type="button" className="circuit-link min-h-11" onClick={onInspect}><Users className="size-4" />查看我的阵容</button>
+            <button type="button" className="circuit-link min-h-11" onClick={async () => {const saved = await state.saveCurrentCareer();setNotice(saved ? '已保存休赛期进度。' : '未能保存，请重试。');}}><Save className="size-4" />保存休赛期</button>
+            <button type="button" className="circuit-link min-h-11" onClick={state.returnToLobby}><ArrowLeft className="size-4" />选队大厅</button>
+          </div>
+        </div>
+        <ul className="grid gap-px border border-line bg-line md:grid-cols-5">
+          {team.roster.map(player => (
+            <li key={player.id} className="flex min-w-0 items-center justify-between gap-2 bg-panel px-4 py-2 md:flex-col md:items-start md:py-3 xl:flex-row xl:items-center">
+              <div className="flex min-w-0 max-w-full flex-wrap items-baseline gap-x-2 md:block">
+                <div className="starter-name player-handle">{player.handle}</div>
+                <div className="text-caption text-muted md:mt-1">{playerRoleLabel[player.role]}</div>
+              </div>
+              <div className="flex items-baseline gap-1">
+                <strong className="vct-display text-2xl">{player.rating}</strong>
+                <span className="text-caption text-muted">OVR</span>
+              </div>
+            </li>
+          ))}
+        </ul>
+        {notice && <p className="mt-2 text-sm text-copy" role="status">{notice}</p>}
+      </section>
       <TransferMarketPanel defaultOpen />
-      <div className="circuit-panel p-5">
-        <h2 className="vct-display text-xl">新赛季揭幕</h2>
-        <p className="my-2 text-sm text-slate-300">从 {history.year} 年赛区启点赛开打，使用存档阵容及当年的赛历和积分规则。</p>
+      <div className="flex flex-wrap items-center justify-between gap-4 border-t border-rule py-4">
+        <div>
+          <h2 className="text-lg font-bold">新赛季揭幕</h2>
+          <p className="mt-1 text-body text-muted">从 {history.year} 年赛区启点赛开打，使用存档阵容及当年的赛历和积分规则。</p>
+        </div>
         {confirmStart ? <div className="flex flex-wrap items-center gap-3">
           <span>开打后仍可在赛季大厅继续交易。</span>
           <button type="button" className="circuit-cta min-h-11 px-4" onClick={state.completeDynastyOffseason}>确认开打</button>
-          <button type="button" className="circuit-link min-h-11" onClick={()=>setConfirmStart(false)}>留在休赛期</button>
+            <button type="button" className="circuit-link min-h-11" onClick={()=>setConfirmStart(false)}>留在休赛期</button>
         </div> : <button type="button" className="circuit-cta min-h-11 px-4" onClick={()=>setConfirmStart(true)}>开始 {history.year} 赛季</button>}
       </div>
     </div>
-  </section>;
+  </motion.section>;
 }

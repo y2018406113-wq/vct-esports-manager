@@ -85,31 +85,31 @@ export function BracketMatchCard({
       <div
         onClick={() => team && onInspectTeam(team)}
         className={`flex items-center justify-between gap-2 rounded px-2.5 py-2 transition ${
-          team ? 'cursor-pointer hover:bg-white/5' : ''
-        } ${isWinner ? 'bg-[#00E5CC]/12' : ''} ${
+          team ? 'cursor-pointer hover:bg-hover' : ''
+        } ${isWinner ? 'bg-good/12' : ''} ${
           isLoser && isLowerElimination ? 'opacity-60' : ''
-        } ${isUser ? 'ring-1 ring-[#FF4655]/70' : ''}`}
+        } ${isUser ? 'ring-1 ring-key/70' : ''}`}
       >
         <div className="flex min-w-0 items-center gap-2">
           {team ? (
             <TeamBadge team={team} size="sm" />
           ) : (
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded border border-dashed border-white/15 bg-black/25 text-[10px] text-slate-500">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded border border-dashed border-rule bg-black/25 text-[11px] text-muted">
               TBD
             </div>
           )}
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1">
               <span
-                className={`truncate text-xs font-black ${
-                  isLoser ? 'text-slate-400 line-through decoration-slate-600' : 'text-white'
+                className={`wrap-anywhere text-xs font-black ${
+                  isLoser ? 'text-muted line-through decoration-slate-600' : 'text-ink'
                 }`}
               >
                 {team ? team.shortName : '待定'}
               </span>
               {team && (
                 <span
-                  className="rounded px-1 py-0.5 text-[9px] font-bold"
+                  className="rounded px-1 py-0.5 text-[11px] font-bold"
                   style={{
                     backgroundColor: `${REGIONS_BY_ID[team.region].themeColor}22`,
                     color: REGIONS_BY_ID[team.region].themeColor,
@@ -119,21 +119,21 @@ export function BracketMatchCard({
                 </span>
               )}
               {isUpperAdvantageSlot && (
-                <span className="inline-flex items-center gap-0.5 rounded bg-amber-400/20 px-1 py-0.5 text-[9px] font-bold text-amber-300">
+                <span className="inline-flex items-center gap-0.5 rounded bg-warn/20 px-1 py-0.5 text-[11px] font-bold text-warn">
                   <ShieldCheck className="h-2.5 w-2.5" />
                   <span>BP优先</span>
                 </span>
               )}
             </div>
             {seedLabel && (
-              <div className="truncate text-[10px] text-slate-400">{seedLabel}</div>
+              <div className="wrap-anywhere text-[11px] text-muted">{seedLabel}</div>
             )}
           </div>
         </div>
 
         <span
           className={`font-mono text-sm font-black tabular-nums ${
-            isWinner ? 'text-[#00E5CC]' : 'text-slate-400'
+            isWinner ? 'text-good' : 'text-muted'
           }`}
         >
           {match.status === 'COMPLETED' ? mapsWon : '-'}
@@ -144,40 +144,40 @@ export function BracketMatchCard({
 
   return (
     <div
-      className={`rounded-xl border p-3 shadow-lg transition ${
+      className={`rounded-board border p-3 shadow-lg transition ${
         isActiveLive
-          ? 'border-[#00E5CC] bg-[#0D1E26] ring-1 ring-[#00E5CC]/50'
+          ? 'border-good bg-raised ring-1 ring-good/50'
           : isGrandFinal
-            ? 'border-amber-400/45 bg-gradient-to-b from-[#1A1610] to-[#10161F]'
+            ? 'border-warn/45 bg-gradient-to-b from-panel to-panel'
             : match.bracketSide === 'LOWER'
-              ? 'border-rose-500/20 bg-[#12141C]'
-              : 'border-white/12 bg-[#10161F]'
+              ? 'border-rose-500/20 bg-panel'
+              : 'border-line bg-panel'
       }`}
     >
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5 text-[10px] font-bold tracking-wider uppercase">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5 text-[11px] font-bold tracking-wider uppercase">
         <div className="flex items-center gap-1.5">
           <span
             className={
               isGrandFinal
-                ? 'text-amber-300'
+                ? 'text-warn'
                 : match.bracketSide === 'LOWER'
-                  ? 'text-rose-300'
-                  : 'text-[#00E5CC]'
+                  ? 'text-attack'
+                  : 'text-good'
             }
           >
             {labelOverride ?? meta?.title ?? match.bracketSlot ?? `R${match.round}`}
           </span>
           <span
-            className={`rounded px-1 py-0.5 text-[9px] ${
+            className={`rounded px-1 py-0.5 text-[11px] ${
               match.bestOf === 5
-                ? 'bg-amber-400/20 text-amber-300'
-                : 'bg-white/10 text-slate-300'
+                ? 'bg-warn/20 text-warn'
+                : 'bg-hover text-copy'
             }`}
           >
             BO{match.bestOf}
           </span>
           {isActiveLive && (
-            <span className="rounded bg-[#00E5CC] px-1 py-0.5 text-[9px] text-[#080C12]">
+            <span className="rounded bg-good px-1 py-0.5 text-[11px] text-void">
               LIVE
             </span>
           )}
@@ -190,7 +190,7 @@ export function BracketMatchCard({
                 type="button"
                 onClick={() => onWatchMatch(match)}
                 data-testid={isActiveLive ? `resume-match-btn-${match.id}` : `watch-match-btn-${match.id}`}
-                className="inline-flex items-center gap-1 rounded bg-[#00E5CC] px-2 py-0.5 text-[10px] font-black text-[#080C12] hover:brightness-110"
+                className="inline-flex items-center gap-1 rounded min-h-9 bg-good/10 px-2 text-[11px] font-bold text-good hover:bg-good/20"
               >
                 <Radio className="h-2.5 w-2.5" />
                 <span>{isActiveLive ? '返回观赛' : watchLabel ?? '观赛'}</span>
@@ -199,16 +199,16 @@ export function BracketMatchCard({
             <button
               type="button"
               onClick={() => onSimulate(match.id)}
-              className="inline-flex items-center gap-1 rounded bg-[#FF4655] px-2 py-0.5 text-[10px] font-bold text-white hover:bg-[#ff5c69]"
+              className="inline-flex items-center gap-1 rounded min-h-9 bg-hover px-2 text-[11px] font-bold text-ink hover:bg-rule"
             >
               <Play className="h-2.5 w-2.5 fill-current" />
               <span>模拟</span>
             </button>
           </div>
         ) : match.status === 'COMPLETED' ? (
-          <span className="text-[#00E5CC]">已完赛</span>
+          <span className="text-good">已完赛</span>
         ) : (
-          <span className="text-slate-500">待晋级</span>
+          <span className="text-muted">待晋级</span>
         )}
       </div>
 
@@ -224,11 +224,11 @@ export function BracketMatchCard({
       </div>
 
       {meta && (
-        <div className="mt-2 flex items-center justify-between border-t border-white/5 pt-1.5 text-[10px] text-slate-400">
-          <span className="text-[#00E5CC]/90">
+        <div className="mt-2 flex items-center justify-between border-t border-white/5 pt-1.5 text-[11px] text-muted">
+          <span className="text-good/90">
             {isGrandFinal && championLabel ? championLabel : meta.winHint}
           </span>
-          <span className={isLowerElimination ? 'text-rose-300/80' : 'text-amber-300/80'}>
+          <span className={isLowerElimination ? 'text-attack/80' : 'text-warn/80'}>
             {meta.loseHint}
           </span>
         </div>
@@ -236,13 +236,13 @@ export function BracketMatchCard({
 
       {match.mapResults.length > 0 && (
         <div className="mt-2 flex flex-wrap gap-1 border-t border-white/5 pt-2">
-          {match.historicalMapPoolId === null && <span className="text-[10px] text-amber-300">图池待核 · 比分</span>}
+          {match.historicalMapPoolId === null && <span className="text-[11px] text-warn">图池待核 · 比分</span>}
           {match.historicalMapPoolId === undefined && match.id.startsWith('hist-') &&
-            <span className="text-[10px] text-amber-300">旧档赛果 · 图池版本未记录</span>}
+            <span className="text-[11px] text-warn">旧档赛果 · 图池版本未记录</span>}
           {match.mapResults.map((mr, i) => (
             <span
               key={`${match.id}-pm-${i}`}
-              className="rounded bg-black/35 px-1.5 py-0.5 font-mono text-[9px] text-slate-300 tabular-nums"
+              className="rounded bg-black/35 px-1.5 py-0.5 font-mono text-[11px] text-copy tabular-nums"
               title={
                 mr.half1Score && mr.half2Score
                   ? `半场 ${mr.half1Score.teamA}-${mr.half1Score.teamB} / ${mr.half2Score.teamA}-${mr.half2Score.teamB}`
@@ -302,22 +302,22 @@ export function DoubleElim8View({
   return (
     <div className="space-y-5">
       {/* Upper Bracket + Grand Final */}
-      <section className="space-y-3 rounded-2xl border border-[#00E5CC]/20 bg-[#0D141D] p-4 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
+      <section className="space-y-3 rounded-board border border-good/20 bg-panel p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2.5">
           <div className="flex items-center gap-2">
-            <span className="h-2.5 w-2.5 rounded-sm bg-[#00E5CC]" />
-            <h4 className="text-xs font-black tracking-widest text-[#00E5CC] uppercase">
+            <span className="h-2.5 w-2.5 rounded-sm bg-good" />
+            <h4 className="text-xs font-black tracking-widest text-good uppercase">
               Upper Bracket 胜者组 & Grand Final 总决赛
             </h4>
           </div>
-          <span className="text-[11px] text-slate-400">
+          <span className="text-[11px] text-muted">
             胜者组跌落拥有复活机会 · 胜者组冠军享总决赛图池 BP 优先权
           </span>
         </div>
 
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
           <div className="space-y-3">
-            <div className="text-[11px] font-black tracking-widest text-slate-400 uppercase">
+            <div className="text-[11px] font-black tracking-widest text-muted uppercase">
               胜者组 1/4 决赛 UB QF (BO3)
             </div>
             <div className="space-y-3">
@@ -338,7 +338,7 @@ export function DoubleElim8View({
           </div>
 
           <div className="space-y-3">
-            <div className="text-[11px] font-black tracking-widest text-slate-400 uppercase">
+            <div className="text-[11px] font-black tracking-widest text-muted uppercase">
               胜者组半决赛 UB SF (BO3)
             </div>
             <div className="flex flex-col justify-around gap-6 lg:h-[calc(100%-1.75rem)]">
@@ -359,7 +359,7 @@ export function DoubleElim8View({
           </div>
 
           <div className="space-y-3">
-            <div className="text-[11px] font-black tracking-widest text-slate-400 uppercase">
+            <div className="text-[11px] font-black tracking-widest text-muted uppercase">
               胜者组决赛 UB Final (BO3)
             </div>
             <div className="flex flex-col justify-center lg:h-[calc(100%-1.75rem)]">
@@ -379,7 +379,7 @@ export function DoubleElim8View({
           </div>
 
           <div className="space-y-3">
-            <div className="text-[11px] font-black tracking-widest text-amber-400 uppercase">
+            <div className="text-[11px] font-black tracking-widest text-warn uppercase">
               总决赛 Grand Final (BO5)
             </div>
             <div className="flex flex-col justify-center lg:h-[calc(100%-1.75rem)]">
@@ -401,22 +401,22 @@ export function DoubleElim8View({
       </section>
 
       {/* Lower Bracket */}
-      <section className="space-y-3 rounded-2xl border border-rose-500/20 bg-[#121017] p-4 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
+      <section className="space-y-3 rounded-board border border-rose-500/20 bg-panel p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2.5">
           <div className="flex items-center gap-2">
-            <span className="h-2.5 w-2.5 rounded-sm bg-[#FF4655]" />
-            <h4 className="text-xs font-black tracking-widest text-[#FF7A85] uppercase">
+            <span className="h-2.5 w-2.5 rounded-sm bg-key" />
+            <h4 className="text-xs font-black tracking-widest text-attack uppercase">
               Lower Bracket 败者组生死战
             </h4>
           </div>
-          <span className="text-[11px] text-slate-400">
+          <span className="text-[11px] text-muted">
             单败淘汰制 · UB SF 败者交叉落入 LB QF 避免首轮重逢 · LB Final 为 BO5
           </span>
         </div>
 
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
           <div className="space-y-3">
-            <div className="text-[11px] font-black tracking-widest text-slate-400 uppercase">
+            <div className="text-[11px] font-black tracking-widest text-muted uppercase">
               败者组第 1 轮 LB R1 (BO3)
             </div>
             <div className="space-y-3">
@@ -436,7 +436,7 @@ export function DoubleElim8View({
           </div>
 
           <div className="space-y-3">
-            <div className="text-[11px] font-black tracking-widest text-slate-400 uppercase">
+            <div className="text-[11px] font-black tracking-widest text-muted uppercase">
               败者组 1/4 决赛 LB QF (BO3)
             </div>
             <div className="space-y-3">
@@ -456,7 +456,7 @@ export function DoubleElim8View({
           </div>
 
           <div className="space-y-3">
-            <div className="text-[11px] font-black tracking-widest text-slate-400 uppercase">
+            <div className="text-[11px] font-black tracking-widest text-muted uppercase">
               败者组半决赛 LB SF (BO3)
             </div>
             <div className="flex flex-col justify-center lg:h-[calc(100%-1.75rem)]">
@@ -475,7 +475,7 @@ export function DoubleElim8View({
           </div>
 
           <div className="space-y-3">
-            <div className="text-[11px] font-black tracking-widest text-amber-300 uppercase">
+            <div className="text-[11px] font-black tracking-widest text-warn uppercase">
               败者组决赛 LB Final (BO5)
             </div>
             <div className="flex flex-col justify-center lg:h-[calc(100%-1.75rem)]">
@@ -540,22 +540,22 @@ export function DoubleElim12View({
   return (
     <div className="space-y-5">
       {/* Upper Bracket + Grand Final */}
-      <section className="space-y-3 rounded-2xl border border-[#00E5CC]/20 bg-[#0D141D] p-4 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
+      <section className="space-y-3 rounded-board border border-good/20 bg-panel p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2.5">
           <div className="flex items-center gap-2">
-            <span className="h-2.5 w-2.5 rounded-sm bg-[#00E5CC]" />
-            <h4 className="text-xs font-black tracking-widest text-[#00E5CC] uppercase">
+            <span className="h-2.5 w-2.5 rounded-sm bg-good" />
+            <h4 className="text-xs font-black tracking-widest text-good uppercase">
               Upper Bracket 胜者组 (前 4 种子首轮轮空) & Grand Final
             </h4>
           </div>
-          <span className="text-[11px] text-slate-400">
+          <span className="text-[11px] text-muted">
             12 队双败淘汰 · 第 1–3 名晋级圣地亚哥大师赛
           </span>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-5">
           <div className="space-y-2.5">
-            <div className="text-[10px] font-black tracking-wider text-slate-400 uppercase">
+            <div className="text-[11px] font-black tracking-wider text-muted uppercase">
               胜者组 R1 (#5-#12)
             </div>
             {ubR1.map((match) => (
@@ -573,7 +573,7 @@ export function DoubleElim12View({
           </div>
 
           <div className="space-y-2.5">
-            <div className="text-[10px] font-black tracking-wider text-slate-400 uppercase">
+            <div className="text-[11px] font-black tracking-wider text-muted uppercase">
               胜者组 QF (#1-#4 加入)
             </div>
             {ubQf.map((match) => (
@@ -591,7 +591,7 @@ export function DoubleElim12View({
           </div>
 
           <div className="space-y-2.5">
-            <div className="text-[10px] font-black tracking-wider text-slate-400 uppercase">
+            <div className="text-[11px] font-black tracking-wider text-muted uppercase">
               胜者组半决赛 UB SF
             </div>
             <div className="flex flex-col justify-around gap-4 lg:h-[calc(100%-1.5rem)]">
@@ -611,7 +611,7 @@ export function DoubleElim12View({
           </div>
 
           <div className="space-y-2.5">
-            <div className="text-[10px] font-black tracking-wider text-slate-400 uppercase">
+            <div className="text-[11px] font-black tracking-wider text-muted uppercase">
               胜者组决赛 UB Final
             </div>
             <div className="flex flex-col justify-center lg:h-[calc(100%-1.5rem)]">
@@ -630,7 +630,7 @@ export function DoubleElim12View({
           </div>
 
           <div className="space-y-2.5">
-            <div className="text-[10px] font-black tracking-wider text-amber-400 uppercase">
+            <div className="text-[11px] font-black tracking-wider text-warn uppercase">
               赛区总决赛 GF (BO5)
             </div>
             <div className="flex flex-col justify-center lg:h-[calc(100%-1.5rem)]">
@@ -652,22 +652,22 @@ export function DoubleElim12View({
       </section>
 
       {/* Lower Bracket */}
-      <section className="space-y-3 rounded-2xl border border-rose-500/20 bg-[#121017] p-4 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
+      <section className="space-y-3 rounded-board border border-rose-500/20 bg-panel p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2.5">
           <div className="flex items-center gap-2">
-            <span className="h-2.5 w-2.5 rounded-sm bg-[#FF4655]" />
-            <h4 className="text-xs font-black tracking-widest text-[#FF7A85] uppercase">
+            <span className="h-2.5 w-2.5 rounded-sm bg-key" />
+            <h4 className="text-xs font-black tracking-widest text-attack uppercase">
               Lower Bracket 败者组 (LB Final 决定第 3 张大师赛门票)
             </h4>
           </div>
-          <span className="text-[11px] text-slate-400">
+          <span className="text-[11px] text-muted">
             第 1 名 +4 分 · 第 2 名 +3 分 · 第 3 名 +2 分 · 第 4 名 +1 分
           </span>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-5">
           <div className="space-y-2.5">
-            <div className="text-[10px] font-black tracking-wider text-slate-400 uppercase">
+            <div className="text-[11px] font-black tracking-wider text-muted uppercase">
               败者组 R1
             </div>
             {lbR1.map((match) => (
@@ -685,7 +685,7 @@ export function DoubleElim12View({
           </div>
 
           <div className="space-y-2.5">
-            <div className="text-[10px] font-black tracking-wider text-slate-400 uppercase">
+            <div className="text-[11px] font-black tracking-wider text-muted uppercase">
               败者组 R2
             </div>
             <div className="flex flex-col justify-around gap-4 lg:h-[calc(100%-1.5rem)]">
@@ -705,7 +705,7 @@ export function DoubleElim12View({
           </div>
 
           <div className="space-y-2.5">
-            <div className="text-[10px] font-black tracking-wider text-slate-400 uppercase">
+            <div className="text-[11px] font-black tracking-wider text-muted uppercase">
               败者组 QF
             </div>
             <div className="flex flex-col justify-around gap-4 lg:h-[calc(100%-1.5rem)]">
@@ -725,7 +725,7 @@ export function DoubleElim12View({
           </div>
 
           <div className="space-y-2.5">
-            <div className="text-[10px] font-black tracking-wider text-slate-400 uppercase">
+            <div className="text-[11px] font-black tracking-wider text-muted uppercase">
               败者组半决赛 LB SF (第4名)
             </div>
             <div className="flex flex-col justify-center lg:h-[calc(100%-1.5rem)]">
@@ -744,7 +744,7 @@ export function DoubleElim12View({
           </div>
 
           <div className="space-y-2.5">
-            <div className="text-[10px] font-black tracking-wider text-amber-300 uppercase">
+            <div className="text-[11px] font-black tracking-wider text-warn uppercase">
               败者组决赛 LB Final (BO5 · 季军晋级)
             </div>
             <div className="flex flex-col justify-center lg:h-[calc(100%-1.5rem)]">

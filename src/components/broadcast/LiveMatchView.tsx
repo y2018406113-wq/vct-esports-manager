@@ -126,7 +126,7 @@ export function LiveMatchView(props: LiveMatchViewProps) {
     </section>
   );
   const info = year && fixture ? (
-    <details aria-label="本场历史图池" className="mx-auto my-2 w-[calc(100%-1rem)] max-w-6xl rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-200">
+    <details aria-label="本场历史图池" className="mx-auto w-full max-w-[1440px] border-y border-line px-1 py-2 text-caption text-muted">
       <summary className="cursor-pointer font-medium">本场图池 · {pool.kind === 'ready' ? '已核赛事七图' : '旧档沿用原选图'}</summary>
       {pool.kind==='ready' && <p className="mt-2">{pool.maps.map(id=>MAPS_BY_ID[id].nameZh+(hasTacticalLayout(id)?'':'（仅比分）')).join('、')}</p>}
       {pool.kind === 'ready' && evidence?.status === 'ready' && (
@@ -817,17 +817,17 @@ function NativeLiveMatchView({
       <div className="broadcast-grid-bg min-h-[calc(100vh-52px)] px-4 py-8 sm:px-8">
         <div className="mx-auto max-w-4xl space-y-6">
           <div className="circuit-banner p-5 sm:p-7">
-            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-white/10 pb-5">
+            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-line pb-5">
               <div>
                 <div className="circuit-eyebrow">
                   <span aria-hidden="true" className="signal-line" />
-                  <Radio className="h-3.5 w-3.5 text-[#FF4655]" />
+                  <Radio className="h-3.5 w-3.5 text-key" />
                   <span>模拟赛事转播</span>
                 </div>
-                <h1 className="vct-display mt-2 text-2xl tracking-wide text-white sm:text-3xl">
+                <h1 className="vct-display mt-2 text-2xl tracking-wide text-ink sm:text-3xl">
                   自由焦点战直播间
                 </h1>
-                <p className="mt-1.5 text-xs leading-relaxed text-slate-400">
+                <p className="mt-1.5 text-xs leading-relaxed text-muted">
                   无需等待赛程推进，任选 48 支 VCT 2026 现役战队立即开启 60fps 真实战术 AI 对决。
                 </p>
               </div>
@@ -835,7 +835,7 @@ function NativeLiveMatchView({
                 <button
                   type="button"
                   onClick={onExitToCareer}
-                  className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.04] px-3 py-1.5 text-xs font-bold text-slate-300 transition hover:border-white/25 hover:bg-white/[0.08] hover:text-white"
+                  className="flex items-center gap-1.5 rounded-board border border-rule bg-raised px-3 py-1.5 text-xs font-bold text-copy transition hover:border-rule hover:bg-hover hover:text-ink"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" />
                   <span>返回赛事中心</span>
@@ -845,8 +845,8 @@ function NativeLiveMatchView({
 
             {/* Matchup Configurator */}
             <div className="mt-6 grid grid-cols-1 items-center gap-4 md:grid-cols-11">
-              <div className="vct-inset space-y-2.5 rounded-xl border-t-2 border-t-[#FF4655] p-4 md:col-span-5">
-                <label className="vct-section-label block text-[#FF8A94]">
+              <div className="vct-inset space-y-2.5 rounded-board border-t-2 border-t-key p-4 md:col-span-5">
+                <label className="vct-section-label block text-attack">
                   TEAM A · 上半场先攻
                 </label>
                 <div className="flex items-center gap-3">
@@ -854,7 +854,7 @@ function NativeLiveMatchView({
                   <select
                     value={exhibitionTeamAId}
                     onChange={(e) => setExhibitionTeamAId(e.target.value)}
-                    className="min-w-0 w-full rounded-lg border border-white/15 bg-[#111822] px-3 py-2 text-sm font-bold text-white transition hover:border-white/25"
+                    className="min-w-0 w-full rounded-board border border-rule bg-panel px-3 py-2 text-sm font-bold text-ink transition hover:border-rule"
                   >
                     {teamOptions.map((t) => (
                       <option key={`sel-a-${t.id}`} value={t.id}>
@@ -863,27 +863,27 @@ function NativeLiveMatchView({
                     ))}
                   </select>
                 </div>
-                <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-white/[0.07] pt-2 text-[10px] text-slate-400">
+                <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-white/[0.07] pt-2 text-[11px] text-muted">
                   {previewA.transferNotes ? (
-                    <span className="rounded bg-[#FF4655]/15 px-1.5 py-0.5 font-medium text-[#FF8A94]">
+                    <span className="rounded bg-key/15 px-1.5 py-0.5 font-medium text-attack">
                       {previewA.transferNotes}
                     </span>
                   ) : (
-                    <span className="font-mono text-slate-500">{previewA.region}</span>
+                    <span className="font-mono text-muted">{previewA.region}</span>
                   )}
-                  <span className="font-mono text-slate-300 tabular-nums">
+                  <span className="font-mono text-copy tabular-nums">
                     攻 {previewA.attackRating} / 防 {previewA.defenseRating}
                   </span>
                 </div>
               </div>
 
               <div className="flex flex-col items-center justify-center gap-1.5 md:col-span-1">
-                <Swords className="h-5 w-5 text-slate-400" />
-                <span className="vct-display text-sm tracking-widest text-slate-400">VS</span>
+                <Swords className="h-5 w-5 text-muted" />
+                <span className="vct-display text-sm tracking-widest text-muted">VS</span>
               </div>
 
-              <div className="vct-inset space-y-2.5 rounded-xl border-t-2 border-t-[#00E5CC] p-4 md:col-span-5">
-                <label className="vct-section-label block text-[#00E5CC]">
+              <div className="vct-inset space-y-2.5 rounded-board border-t-2 border-t-good p-4 md:col-span-5">
+                <label className="vct-section-label block text-good">
                   TEAM B · 上半场先守
                 </label>
                 <div className="flex items-center gap-3">
@@ -891,7 +891,7 @@ function NativeLiveMatchView({
                   <select
                     value={exhibitionTeamBId}
                     onChange={(e) => setExhibitionTeamBId(e.target.value)}
-                    className="min-w-0 w-full rounded-lg border border-white/15 bg-[#111822] px-3 py-2 text-sm font-bold text-white transition hover:border-white/25"
+                    className="min-w-0 w-full rounded-board border border-rule bg-panel px-3 py-2 text-sm font-bold text-ink transition hover:border-rule"
                   >
                     {teamOptions.map((t) => (
                       <option
@@ -904,15 +904,15 @@ function NativeLiveMatchView({
                     ))}
                   </select>
                 </div>
-                <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-white/[0.07] pt-2 text-[10px] text-slate-400">
+                <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-white/[0.07] pt-2 text-[11px] text-muted">
                   {previewB.transferNotes ? (
-                    <span className="rounded bg-[#00E5CC]/12 px-1.5 py-0.5 font-medium text-[#7CEEE0]">
+                    <span className="rounded bg-good/12 px-1.5 py-0.5 font-medium text-good">
                       {previewB.transferNotes}
                     </span>
                   ) : (
-                    <span className="font-mono text-slate-500">{previewB.region}</span>
+                    <span className="font-mono text-muted">{previewB.region}</span>
                   )}
-                  <span className="font-mono text-slate-300 tabular-nums">
+                  <span className="font-mono text-copy tabular-nums">
                     攻 {previewB.attackRating} / 防 {previewB.defenseRating}
                   </span>
                 </div>
@@ -920,19 +920,19 @@ function NativeLiveMatchView({
             </div>
 
             {/* Best Of + Launch */}
-            <div className="mt-6 flex flex-wrap items-center justify-between gap-4 border-t border-white/10 pt-5">
+            <div className="mt-6 flex flex-wrap items-center justify-between gap-4 border-t border-line pt-5">
               <div className="flex items-center gap-2.5">
-                <span className="vct-section-label text-slate-400">赛制 FORMAT</span>
-                <div className="vct-inset flex items-center gap-1 rounded-lg p-1">
+                <span className="vct-section-label text-muted">赛制 FORMAT</span>
+                <div className="vct-inset flex items-center gap-1 rounded-board p-1">
                   {([3, 5] as const).map((bo) => (
                     <button
                       key={bo}
                       type="button"
                       onClick={() => setExhibitionBestOf(bo)}
-                      className={`rounded-md px-3.5 py-1 font-mono text-xs font-black transition ${
+                      className={`rounded-control px-3.5 py-1 font-mono text-xs font-black transition ${
                         exhibitionBestOf === bo
-                          ? 'bg-[#FF4655] text-white'
-                          : 'text-slate-400 hover:bg-white/5 hover:text-white'
+                          ? 'bg-key text-void'
+                          : 'text-muted hover:bg-raised hover:text-ink'
                       }`}
                     >
                       BO{bo}
@@ -988,7 +988,7 @@ function NativeLiveMatchView({
 
   return (
     <div
-      className="broadcast-grid-bg min-h-[calc(100vh-52px)] px-3 pt-3.5 pb-4 sm:px-5"
+      className="broadcast-grid-bg min-h-[calc(100vh-52px)] px-3 pt-2 pb-4 sm:px-5"
       onMouseDown={handleUnlockAudio}
     >
       {/* 1vN Clutch Screen Edge Glow & Banner */}
@@ -998,13 +998,14 @@ function NativeLiveMatchView({
       {tacticalNotice && (
         <div
           data-testid="tactical-board-toast"
-          className="pointer-events-none fixed top-16 right-6 z-40 rounded-lg border border-white/15 border-l-2 border-l-[#00E5CC] bg-[#0D141F]/95 px-4 py-2 text-xs font-bold text-[#7CEEE0] shadow-xl backdrop-blur-md"
+          className="pointer-events-none fixed top-24 right-3 z-40 max-w-[90vw] wrap-anywhere rounded-board border border-rule border-l-2 border-l-good bg-panel/95 px-4 py-2 text-xs font-bold text-good shadow-float"
         >
-          {tacticalNotice}
+          <MessageSquare className="mr-2 inline size-4" />
+          {tacticalNotice.replace(/^\p{Extended_Pictographic}\uFE0F? /u, '')}
         </div>
       )}
 
-      <div className="mx-auto max-w-[1440px] space-y-3">
+      <div className="mx-auto max-w-[1440px] space-y-2">
         {/* Top Official VCT Broadcast Header */}
         <BroadcastHeader
           teamA={snapshot.teamA}
@@ -1018,7 +1019,7 @@ function NativeLiveMatchView({
         />
         {poolInfo}
 
-        <div role="group" aria-label="比赛快捷操作" className="circuit-panel flex flex-wrap items-center gap-2 p-2.5">
+        <div role="group" aria-label="比赛快捷操作" className="live-actions flex flex-wrap items-center gap-2 border-b border-line pb-2">
           {onExitToCareer && (
             <button
               type="button"
@@ -1035,7 +1036,7 @@ function NativeLiveMatchView({
                 }
                 onExitToCareer();
               }}
-              className="flex min-h-11 items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-3 py-1.5 text-xs font-semibold text-slate-300 transition hover:border-white/25 hover:bg-white/[0.08] hover:text-white"
+              className="flex min-h-11 items-center gap-1.5 rounded-board border border-line bg-raised px-3 py-1.5 text-xs font-semibold text-copy transition hover:border-rule hover:bg-hover hover:text-ink"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               <span>回大厅</span>
@@ -1045,10 +1046,10 @@ function NativeLiveMatchView({
             type="button"
             onClick={handleTogglePause}
             data-testid="pause-toggle-btn"
-            className={`flex min-h-11 items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-black transition ${
+            className={`flex min-h-11 items-center gap-1.5 rounded-board px-3.5 py-1.5 text-xs font-black transition ${
               paused
-                ? 'bg-emerald-500 text-[#080C12] hover:bg-emerald-400'
-                : 'border border-amber-400/40 bg-amber-400/12 text-amber-200 hover:bg-amber-400/20'
+                ? 'bg-good text-void hover:bg-good'
+                : 'border border-warn/40 bg-warn/12 text-warn hover:bg-warn/20'
             }`}
           >
             {paused ? (
@@ -1069,7 +1070,7 @@ function NativeLiveMatchView({
               type="button"
               onClick={handleSkipBuyPhase}
               data-testid="skip-buy-btn"
-              className="flex min-h-11 items-center gap-1.5 rounded-lg border border-cyan-400/45 bg-cyan-500/15 px-3 py-1.5 text-xs font-bold text-cyan-200 transition hover:bg-cyan-500/25"
+              className="flex min-h-11 items-center gap-1.5 rounded-board border border-info/45 bg-info/15 px-3 py-1.5 text-xs font-bold text-info transition hover:bg-info/25"
             >
               <SkipForward className="h-3.5 w-3.5" />
               <span>跳过备战</span>
@@ -1080,7 +1081,7 @@ function NativeLiveMatchView({
             type="button"
             onClick={handleFastForwardRound}
             data-testid="skip-round-btn"
-            className="flex min-h-11 items-center gap-1.5 rounded-lg border border-[#00E5CC]/35 bg-[#00E5CC]/12 px-3 py-1.5 text-xs font-bold text-[#7CEEE0] transition hover:bg-[#00E5CC]/22"
+            className="flex min-h-11 items-center gap-1.5 rounded-board border border-good/35 bg-good/12 px-3 py-1.5 text-xs font-bold text-good transition hover:bg-good/22"
           >
             <SkipForward className="h-3.5 w-3.5" />
             <span>跳完本回合</span>
@@ -1095,6 +1096,24 @@ function NativeLiveMatchView({
             <FastForward className="h-3.5 w-3.5" />
             <span>跳完本图</span>
           </button>
+          {/* Speed Controls */}
+          <div className="speed-controls flex items-center gap-1">
+            {SIM_SPEEDS.map((spd) => (
+              <button
+                key={`spd-${spd}`}
+                type="button"
+                data-testid={`speed-btn-${spd}`}
+                onClick={() => handleSpeedChange(spd)}
+                className={`min-h-11 min-w-11 rounded-control px-2 font-mono text-[11px] font-black transition ${
+                  simSpeed === spd
+                    ? 'bg-ink text-void'
+                    : 'text-muted hover:bg-raised hover:text-ink'
+                }`}
+              >
+                {spd}x
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* Buy Phase Detailed Purchase Manifest Panel */}
@@ -1257,19 +1276,19 @@ function NativeLiveMatchView({
         />
 
         {/* Bottom VCT Live Commentary Ticker & Broadcast Director Controls */}
-        <div className="circuit-panel p-3.5">
+        <div className="circuit-panel p-3">
           {/* Commentary Ticker Row */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-2.5">
-            <div className="flex min-w-0 flex-1 items-center gap-2.5">
-              <span className="inline-flex shrink-0 items-center gap-1.5 rounded border border-[#FF4655]/40 bg-[#FF4655]/15 px-2 py-0.5 font-mono text-[10px] font-black tracking-wider text-[#FF8A94]">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-2.5">
+            <div className="flex min-w-0 grow basis-64 items-center gap-2.5">
+              <span className="inline-flex shrink-0 items-center gap-1.5 rounded border border-key/40 bg-key/15 px-2 py-0.5 font-mono text-[11px] font-black tracking-wider text-attack">
                 <MessageSquare className="h-3 w-3" />
-                <span>LIVE 解说</span>
+                <span>现场解说</span>
               </span>
               <p
-                className={`truncate text-xs font-semibold sm:text-sm ${
+                className={`wrap-anywhere text-xs font-semibold sm:text-sm ${
                   latestComment?.importance === 'highlight'
-                    ? 'text-amber-200'
-                    : 'text-slate-200'
+                    ? 'text-warn'
+                    : 'text-copy'
                 }`}
                 data-testid="live-commentary-ticker"
               >
@@ -1280,7 +1299,7 @@ function NativeLiveMatchView({
             <button
               type="button"
               onClick={() => setCommentaryExpanded((v) => !v)}
-              className="flex shrink-0 items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] font-semibold text-slate-300 transition hover:border-white/20 hover:bg-white/[0.08] hover:text-white"
+              className="flex min-h-11 shrink-0 items-center gap-1 rounded-control border border-line bg-raised px-2.5 py-1 text-[11px] font-semibold text-copy transition hover:border-rule hover:bg-hover hover:text-ink"
             >
               <span>解说记录 ({snapshot.commentaryFeed.length})</span>
               {commentaryExpanded ? (
@@ -1292,17 +1311,17 @@ function NativeLiveMatchView({
           </div>
 
           {commentaryExpanded && (
-            <div className="vct-inset my-2.5 max-h-40 space-y-1.5 overflow-y-auto rounded-lg p-2.5 text-xs">
+            <div className="vct-inset my-2.5 max-h-56 divide-y divide-line overflow-y-auto rounded-board p-2.5 text-xs">
               {snapshot.commentaryFeed.map((item) => (
                 <div
                   key={item.id}
-                  className={`flex items-start gap-2 ${
+                  className={`flex items-start gap-2 py-2 wrap-anywhere ${
                     item.importance === 'highlight'
-                      ? 'font-bold text-amber-200'
-                      : 'text-slate-300'
+                      ? 'font-bold text-warn'
+                      : 'text-copy'
                   }`}
                 >
-                  <span className="shrink-0 font-mono text-[10px] text-slate-500 tabular-nums">
+                  <span className="shrink-0 font-mono text-[11px] text-muted tabular-nums">
                     [R{item.roundNumber} · {item.timestampSec.toFixed(0)}s]
                   </span>
                   <span>{item.text}</span>
@@ -1314,34 +1333,14 @@ function NativeLiveMatchView({
           {/* Broadcast Controls Toolbar */}
           <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex flex-wrap items-center gap-2">
-              {/* Speed Controls */}
-              <div className="vct-inset flex items-center gap-1 rounded-lg p-1">
-                {SIM_SPEEDS.map((spd) => (
-                  <button
-                    key={`spd-${spd}`}
-                    type="button"
-                    data-testid={`speed-btn-${spd}`}
-                    onClick={() => handleSpeedChange(spd)}
-                    className={`rounded px-2 py-0.5 font-mono text-[11px] font-black transition ${
-                      simSpeed === spd
-                        ? 'bg-[#00E5CC] text-[#080C12]'
-                        : 'text-slate-400 hover:bg-white/5 hover:text-white'
-                    }`}
-                  >
-                    {spd}x
-                  </button>
-                ))}
-              </div>
-
-
               {/* Telestrator Toggle */}
               <button
                 type="button"
                 onClick={() => setShowTelestrator((v) => !v)}
-                className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
+                className={`flex min-h-11 items-center gap-1.5 rounded-board border px-2.5 py-1.5 text-xs font-bold transition ${
                   showTelestrator
-                    ? 'border-amber-400/45 bg-amber-400/12 text-amber-200'
-                    : 'border-white/10 bg-white/[0.03] text-slate-400 hover:text-slate-200'
+                    ? 'border-warn/45 bg-warn/12 text-warn'
+                    : 'border-line bg-white/[0.03] text-muted hover:text-copy'
                 }`}
               >
                 <Route className="h-3.5 w-3.5" />
@@ -1353,10 +1352,10 @@ function NativeLiveMatchView({
                 type="button"
                 onClick={() => setShowCallouts((v) => !v)}
                 data-testid="callouts-toggle"
-                className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
+                className={`flex min-h-11 items-center gap-1.5 rounded-board border px-2.5 py-1.5 text-xs font-bold transition ${
                   showCallouts
                     ? 'border-sky-400/45 bg-sky-400/12 text-sky-200'
-                    : 'border-white/10 bg-white/[0.03] text-slate-400 hover:text-slate-200'
+                    : 'border-line bg-white/[0.03] text-muted hover:text-copy'
                 }`}
               >
                 <span>报点 {showCallouts ? 'ON' : 'OFF'}</span>
@@ -1367,10 +1366,10 @@ function NativeLiveMatchView({
                 type="button"
                 onClick={() => setCameraDirectorEnabled((v) => !v)}
                 data-testid="camera-director-toggle"
-                className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
+                className={`flex min-h-11 items-center gap-1.5 rounded-board border px-2.5 py-1.5 text-xs font-bold transition ${
                   cameraDirectorEnabled
-                    ? 'border-[#00E5CC]/45 bg-[#00E5CC]/12 text-[#7CEEE0]'
-                    : 'border-white/10 bg-white/[0.03] text-slate-400 hover:text-slate-200'
+                    ? 'border-good/45 bg-good/12 text-good'
+                    : 'border-line bg-white/[0.03] text-muted hover:text-copy'
                 }`}
               >
                 <Video className="h-3.5 w-3.5" />
@@ -1380,7 +1379,7 @@ function NativeLiveMatchView({
               {highlights.length > 0 && (
                 <span
                   data-testid="live-highlight-count-badge"
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/45 bg-amber-400/15 px-2.5 py-1.5 font-mono text-[11px] font-black text-amber-300"
+                  className="inline-flex items-center gap-1.5 rounded-board border border-warn/45 bg-warn/15 px-2.5 py-1.5 font-mono text-[11px] font-black text-warn"
                 >
                   <Film className="h-3.5 w-3.5" />
                   <span>精彩回放 · {highlights.length}</span>
@@ -1390,17 +1389,17 @@ function NativeLiveMatchView({
 
             {/* Right: Audio & Fast-Forward Controls */}
             <div className="flex flex-wrap items-center gap-2">
-              <div className="vct-inset flex items-center gap-2 rounded-lg px-2.5 py-1">
+              <div className="vct-inset flex items-center gap-2 rounded-board px-2.5 py-1">
                 <button
                   type="button"
                   onClick={handleToggleMute}
-                  className="text-slate-300 transition hover:text-white"
+                  className="text-copy transition hover:text-ink"
                   title={muted ? '开启直播音效' : '静音'}
                 >
                   {muted ? (
-                    <VolumeX className="h-4 w-4 text-rose-400" />
+                    <VolumeX className="h-4 w-4 text-attack" />
                   ) : (
-                    <Volume2 className="h-4 w-4 text-[#00E5CC]" />
+                    <Volume2 className="h-4 w-4 text-good" />
                   )}
                 </button>
                 <input
@@ -1410,7 +1409,7 @@ function NativeLiveMatchView({
                   step={0.05}
                   value={muted ? 0 : volume}
                   onChange={(e) => handleVolumeChange(Number(e.target.value))}
-                  className="w-16 accent-[#00E5CC]"
+                  className="w-16 accent-good"
                   aria-label="音效音量"
                 />
               </div>
