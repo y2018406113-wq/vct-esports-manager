@@ -498,11 +498,29 @@ export class MatchSimulator {
   }
 
   private startMap(roundNumber: number): void {
+    this.initialAttackingSide = this.mapDrafts?.[this.bo3.currentMapIndex]?.startingAttackSide ?? 'A';
+    this.timeoutsLeftA = 2;
+    this.timeoutsLeftB = 2;
+    this.activeTimeoutTeam = null;
+    this.lastSelectedBuff = null;
+    this.timeoutBuffStateA = null;
+    this.timeoutBuffStateB = null;
+
     if (this.currentMap.scoreOnly && this.scoreOnlyMap) {
-      const side = this.mapDrafts?.[this.bo3.currentMapIndex]?.startingAttackSide ?? 'A';
-      const score = this.scoreOnlyMap(this.currentMap.id, side, this.rng);
+      const score = this.scoreOnlyMap(this.currentMap.id, this.initialAttackingSide, this.rng);
       this.teamARounds = score.teamAScore;
       this.teamBRounds = score.teamBScore;
+      // 比分图可能直接结束系列赛。保留已累计的实况统计，不沿用上一图的场上状态。
+      this.resetRoundState(score.teamAScore + score.teamBScore);
+      this.players = [];
+      this.povPlayerId = null;
+      this.manualPovLocked = false;
+      this.tracers = [];
+      this.damagePopups = [];
+      this.sideSwapBanner = null;
+      this.barrierDropBanner = null;
+      this.phaseTimeRemainingSec = 0;
+      this.buyPhaseTotalSec = 0;
       this.addCommentary(`${this.currentMap.nameZh}比分模拟 ${score.teamAScore} : ${score.teamBScore}`, 'ROUND');
       this.recordMapScore(score);
       this.advanceSeries();
@@ -537,18 +555,11 @@ export class MatchSimulator {
 
   private initMapPlayers(): void {
     const draft = this.mapDrafts?.[this.bo3.currentMapIndex];
-    this.initialAttackingSide = draft?.startingAttackSide ?? 'A';
     const fallbackA = selectTeamAgents(this.teamA);
     const fallbackB = selectTeamAgents(this.teamB);
     const agentsA = { ...fallbackA, ...(draft?.teamAAgents ?? {}) };
     const agentsB = { ...fallbackB, ...(draft?.teamBAgents ?? {}) };
 
-    this.timeoutsLeftA = 2;
-    this.timeoutsLeftB = 2;
-    this.activeTimeoutTeam = null;
-    this.lastSelectedBuff = null;
-    this.timeoutBuffStateA = null;
-    this.timeoutBuffStateB = null;
     this.playerAgentFitBonus = {};
     this.streakyStates = {};
 
@@ -652,7 +663,7 @@ export class MatchSimulator {
     return (roundNumber - 25) % 2 === 0 ? this.initialAttackingSide : opposite;
   }
 
-  private setupRound(roundNumber: number): void {
+  private resetRoundState(roundNumber: number): void {
     this.roundNumber = roundNumber;
     this.attackingSide = this.computeAttackingSideForRound(roundNumber);
     this.roundElapsedSec = 0;
@@ -672,6 +683,10 @@ export class MatchSimulator {
 
     this.teamTacticA = 'DEFAULT';
     this.teamTacticB = 'DEFAULT';
+  }
+
+  private setupRound(roundNumber: number): void {
+    this.resetRoundState(roundNumber);
     this.coachBuyOrderA = this.nextRoundBuyOrderA;
     this.coachBuyOrderB = this.nextRoundBuyOrderB;
     this.nextRoundBuyOrderA = 'AUTO';
@@ -2586,11 +2601,10 @@ export class MatchSimulator {
       return copy;
     });
 
-    const aiSnap = this.tacticalAI.getSnapshotState(
-      this.spikePlanted,
-      this.spikeSite,
-      this.spikePosition,
-    );
+    // 仅比分地图没有战术计划；读入回合结束检查点也可能直接完赛。
+    const aiSnap = !this.currentMap.scoreOnly && this.tacticalAI.getPlan()
+      ? this.tacticalAI.getSnapshotState(this.spikePlanted, this.spikeSite, this.spikePosition)
+      : undefined;
 
     const half: LiveRoundState['half'] =
       this.roundNumber <= 12 ? 1 : this.roundNumber <= 24 ? 2 : 'OT';
@@ -2614,10 +2628,10 @@ export class MatchSimulator {
       };
     });
 
-    const telKey = `${this.currentMap.id}:${this.roundNumber}:${this.attackingSide}:${this.spikePlanted}:${aiSnap.targetSite}:${this.spikeSite ?? ''}:${this.teamTacticA}:${this.teamTacticB}:${this.tacticalMarkers.map((m) => m.id).join(',')}`;
+    const telKey = `${this.currentMap.id}:${this.roundNumber}:${this.attackingSide}:${this.spikePlanted}:${aiSnap?.targetSite}:${this.spikeSite ?? ''}:${this.teamTacticA}:${this.teamTacticB}:${this.tacticalMarkers.map((m) => m.id).join(',')}`;
     if (telKey !== this.cachedTelestratorKey) {
       this.cachedTelestratorKey = telKey;
-      this.cachedTelestratorRoutes = this.currentMap.scoreOnly ? [] : this.tacticalAI.buildTelestratorRoutes(
+      this.cachedTelestratorRoutes = !aiSnap ? [] : this.tacticalAI.buildTelestratorRoutes(
         this.currentMap,
         this.attackingSide,
         this.spikePlanted,
@@ -2681,16 +2695,16 @@ export class MatchSimulator {
         spikeTimerSec: Number(this.spikeTimerSec.toFixed(1)),
         winProbabilityTeamA: Number(this.winProbTeamA.toFixed(3)),
         roundHistory: [...this.roundHistory],
-        tacticalPhase: this.phase === 'BUY_PHASE' ? 'BUY' : aiSnap.tacticalPhase,
-        targetSite: aiSnap.targetSite,
-        plantingProgress: aiSnap.plantingProgress,
-        plantingPlayerId: aiSnap.plantingPlayerId,
-        defuseProgress: aiSnap.defuseProgress,
-        defusingPlayerId: aiSnap.defusingPlayerId,
-        isFakeDefuse: aiSnap.isFakeDefuse,
-        spikeHalfDefused: aiSnap.spikeHalfDefused,
-        teamAEconomy: { ...this.teamAEconomy },
-        teamBEconomy: { ...this.teamBEconomy },
+        tacticalPhase: this.phase === 'BUY_PHASE' ? 'BUY' : aiSnap?.tacticalPhase,
+        targetSite: aiSnap?.targetSite ?? null,
+        plantingProgress: aiSnap?.plantingProgress,
+        plantingPlayerId: aiSnap?.plantingPlayerId,
+        defuseProgress: aiSnap?.defuseProgress,
+        defusingPlayerId: aiSnap?.defusingPlayerId,
+        isFakeDefuse: aiSnap?.isFakeDefuse,
+        spikeHalfDefused: aiSnap?.spikeHalfDefused,
+        teamAEconomy: this.currentMap.scoreOnly ? undefined : { ...this.teamAEconomy },
+        teamBEconomy: this.currentMap.scoreOnly ? undefined : { ...this.teamBEconomy },
         clutchState: this.activeClutch ? { ...this.activeClutch } : null,
         sideSwapBanner: this.sideSwapBanner ? { ...this.sideSwapBanner } : null,
         buyPhaseRemainingSec:
