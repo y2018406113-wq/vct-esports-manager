@@ -86,7 +86,7 @@ function hasMastersResults(event: MastersTournamentState | null) {
 }
 
 export function SeasonStageUnavailable() {
-  return <p className="circuit-panel p-4 text-sm text-slate-300">此存档没有该阶段的对阵或赛果记录。</p>;
+  return <p className="circuit-panel p-4 text-sm text-copy">此存档没有该阶段的对阵或赛果记录。</p>;
 }
 
 export function SeasonTimelineStepper({
@@ -131,19 +131,19 @@ export function SeasonTimelineStepper({
   };
 
   return (
-    <section className="circuit-panel p-4 sm:p-5" aria-label="年度赛历导航">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-slate-400">
+    <section className="py-1" aria-label="年度赛历导航">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-muted">
         <span className="tracking-wider uppercase">
           VCT {seasonYear} 六阶段年度赛历{!historicalYear && seasonYear !== 2026 && ' · 经典数据库赛制'} · 点击节点可随时切换回顾
         </span>
-        <span className="font-mono text-[#00E5CC]">
+        <span className="font-mono text-good">
           {currentPhase === 'COMPLETED'
             ? '全年六阶段已完结'
             : `当前进度 ${currentIdx + 1} / ${STAGES.length}`}
         </span>
       </div>
 
-      <div className="stage-track grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+      <div className="stage-track grid grid-cols-2 gap-px bg-line sm:grid-cols-3 lg:grid-cols-6">
         {STAGES.map((id, idx) => {
           const node = labels[id];
           const isCompleted = idx < currentIdx;
@@ -161,54 +161,50 @@ export function SeasonTimelineStepper({
               aria-pressed={isSelected}
               aria-current={isCurrent ? 'step' : undefined}
               onClick={() => onSelectStage(id)}
-              className={`group relative flex flex-col justify-between rounded-lg border px-3 py-3 text-left transition ${
+              className={`group relative flex min-w-0 flex-col gap-1 px-3 py-2 text-left transition ${
                 isSelected
-                  ? 'border-[#FF4655] bg-[#1C141D] ring-1 ring-[#FF4655]/50'
+                  ? 'bg-hover'
                   : isCurrent
-                    ? 'border-[#00E5CC]/60 bg-[#0F1E26]'
+                    ? 'bg-good/10'
                     : isCompleted
-                      ? 'border-white/15 bg-black/30 hover:border-white/30'
-                      : 'cursor-not-allowed border-white/5 bg-black/20 text-slate-400'
+                      ? 'bg-raised hover:bg-hover'
+                      : 'cursor-not-allowed bg-panel text-muted'
               }`}
             >
               <div className="flex items-center justify-between gap-1">
                 <span
-                  className={`font-mono text-[10px] font-black ${
-                    isLocked ? 'text-slate-500' : 'text-slate-400'
-                  }`}
+                  className="font-mono text-[11px] font-bold text-muted"
                 >
                   STAGE {idx + 1}
                 </span>
                 {missingResults ? (
-                  <CircleDashed className="h-3.5 w-3.5 text-slate-500" />
+                  <CircleDashed className="h-3.5 w-3.5 text-muted" />
                 ) : isCompleted ? (
-                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+                  <CheckCircle2 className="h-3.5 w-3.5 text-good" />
                 ) : isCurrent ? (
-                  <CircleDot className="h-3.5 w-3.5 animate-pulse text-[#FF4655]" />
+                  <CircleDot className="h-3.5 w-3.5 text-key" />
                 ) : (
-                  <Lock className="h-3 w-3 text-slate-600" />
+                  <Lock className="h-3 w-3 text-muted" />
                 )}
               </div>
 
-              <div className="mt-2.5">
+              <div className="space-y-0.5">
                 <div
-                  className={`truncate text-xs font-black ${
-                    isLocked ? 'text-slate-500' : 'text-white'
+                  className={`wrap-anywhere text-xs font-black ${
+                    isLocked ? 'text-muted' : 'text-ink'
                   }`}
                 >
                   {node.title}
                 </div>
                 <div
-                  className={`truncate text-[10px] ${
-                    isLocked ? 'text-slate-600' : 'text-slate-400'
-                  }`}
+                  className="wrap-anywhere text-[11px] text-muted"
                 >
                   {node.subtitle}
                 </div>
               </div>
 
               {userTag && (
-                <div className="mt-1.5 truncate rounded bg-white/10 px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#00E5CC]">
+                <div className="mt-1.5 wrap-anywhere rounded bg-hover px-1.5 py-0.5 font-mono text-[11px] font-bold text-good">
                   {userTag}
                 </div>
               )}

@@ -277,3 +277,42 @@
   .circuit-link, .circuit-cta, .team-card, .market-card,
   .veto-card, .veto-card img { transition: none; }
 }
+
+.fixture-actions button { min-height: var(--spacing-tap); justify-content: center; }
+.data-board th { height: 2.75rem; font-size: var(--text-caption); letter-spacing: 0; }
+.data-board td { height: 3.5rem; padding-block: 0.5rem; }
+.data-board td:nth-child(2) { overflow-wrap: anywhere; }
+.data-board td:nth-child(2) > div > div { min-width: 0; }
+.points-board td:nth-child(10) { background: var(--color-raised); font-size: 1.1rem; }
+@media (max-width: 70rem) {
+  .points-board thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; }
+  .points-board, .points-board tbody { display: block; }
+  .points-board tr {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    padding: 0.65rem;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .points-board td { height: auto; padding: 0; text-align: center; overflow-wrap: anywhere; }
+  .points-board td:nth-child(1) { grid-area: 1 / 1; justify-self: start; }
+  .points-board td:nth-child(2) { grid-area: 1 / 1 / 2 / 4; margin-left: 2rem; text-align: left; }
+  .points-board td:nth-child(10) { grid-area: 1 / 4; padding: 0.25rem; }
+  .points-board td:nth-child(12), .points-board td:last-child { grid-column: span 2; }
+  .points-board td:nth-child(n+3)::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 0.2rem;
+    font: 500 0.7rem/1.35 var(--font-sans);
+    color: var(--color-muted);
+  }
+}
+@media (max-width: 40rem) {
+  .fixture-actions { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
+  .fixture-actions button { padding-inline: 0.25rem; }
+  .standings-board { table-layout: fixed; }
+  .standings-board th:first-child { width: 1.8rem; }
+  .standings-board th:nth-child(2) { width: 39%; }
+  .standings-board th:nth-child(3) { width: 4rem; }
+  .standings-board .team-badge { display: none; }
+}

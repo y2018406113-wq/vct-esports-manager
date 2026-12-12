@@ -1,3 +1,4 @@
+import { motion, useReducedMotion } from 'framer-motion';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeft, CalendarDays, Eye, Save } from 'lucide-react';
 import { getTeamAverageRating, REGIONS_BY_ID } from '../../data';
@@ -24,7 +25,7 @@ function SeasonHonors({ record, onInspectTeam }: {record: ChampionshipRecord; on
   const regions = [record.kickoffChampions, record.stage1Champions, record.stage2Champions];
   const labels = ['启点赛', 'Stage 1', 'Stage 2'];
   return <details className="py-2">
-    <summary className="cursor-pointer text-white">{year} · {rule?.city}全球冠军 {record.championShortName}</summary>
+    <summary className="cursor-pointer text-ink">{year} · {rule?.city}全球冠军 {record.championShortName}</summary>
     <div className="mt-2 space-y-2">
       <p>我队成绩 {record.userPlacement}{record.userSeasonTrophies?.length ? ` · ${record.userSeasonTrophies.join(' / ')}` : ''}</p>
       {regions.map((champions, i) => champions && <p key={labels[i]}>
@@ -36,7 +37,7 @@ function SeasonHonors({ record, onInspectTeam }: {record: ChampionshipRecord; on
       {record.mastersSantiagoChampionId && <p>{historicalMastersRule(year, 'MASTERS_SANTIAGO')?.city}大师赛冠军 {name(record.mastersSantiagoChampionId)}</p>}
       {record.mastersLondonChampionId && <p>{historicalMastersRule(year, 'MASTERS_LONDON')?.city}大师赛冠军 {name(record.mastersLondonChampionId)}</p>}
       {record.finalPoints ? <ChampionshipPointsPanel archivedSeason={record} onInspectTeam={onInspectTeam}/>
-        : <p className="text-xs text-slate-400">此存档版本仅保存了该年的荣誉记录。</p>}
+        : <p className="text-xs text-muted">此存档版本仅保存了该年的荣誉记录。</p>}
     </div>
   </details>;
 }
@@ -46,6 +47,7 @@ export function HistoricalSeasonHub({onInspectTeam,onWatchMatch,activeMatchId}:{
   onWatchMatch:(match:ScheduleMatch)=>void;
   activeMatchId:string|null;
 }) {
+  const reduceMotion = useReducedMotion();
   const history = useCareerStore((s)=>s.historical);
   const phase = useCareerStore((s)=>s.phase);
   const team = useCareerStore((s)=>s.userTeamId ? s.teams[s.userTeamId] : undefined);
@@ -127,18 +129,19 @@ export function HistoricalSeasonHub({onInspectTeam,onWatchMatch,activeMatchId}:{
   const mastersHonors = yearArchived ? [] : [mastersSantiago, mastersLondon].filter(event => event?.championTeamId);
   const playoffHonors = (history.playoffHonors ?? []).filter(honor => !honors.some(record => record.seasonYear === honor.year && record.stage2Champions));
   return (
-    <section className="broadcast-grid-bg min-h-screen px-4 py-6 sm:px-8" aria-label="历史赛季赛程">
-      <div className="mx-auto max-w-7xl space-y-5">
-        <header className="circuit-banner flex flex-wrap items-center justify-between gap-4 p-4 sm:p-5">
+    <motion.section initial={reduceMotion ? false : { opacity: 0.55 }} animate={{ opacity: 1 }} transition={{ duration: 0.16 }}
+      className="broadcast-grid-bg min-h-screen px-gutter py-4" aria-label="历史赛季赛程">
+      <div className="mx-auto max-w-7xl space-y-3">
+        <header className="circuit-banner flex flex-wrap items-center justify-between gap-3 p-4">
           <div className="flex min-w-0 items-center gap-3">
             <TeamBadge team={team}/>
             <div className="min-w-0">
               <div className="circuit-eyebrow">{history.year} 年度赛季 · {REGIONS_BY_ID[history.region].nameZh}</div>
-              <h1 className="vct-display text-2xl text-white">{team.name}</h1>
-              <p className="text-sm text-slate-300">同年估值 OVR {getTeamAverageRating(team)} · {activeStageLabel}</p>
+              <h1 className="vct-display wrap-anywhere text-heading leading-tight text-ink">{team.name}</h1>
+              <p className="text-sm text-copy">同年估值 OVR {getTeamAverageRating(team)} · {activeStageLabel}</p>
             </div>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-1">
             {!isReviewing && !regularReview && Boolean(viewData) && (
               <button type="button" className="circuit-cta inline-flex min-h-11 items-center gap-2 px-3 text-sm" onClick={openCurrentSchedule}>
                 <CalendarDays className="h-4 w-4" aria-hidden="true" />查看当前赛程
@@ -147,13 +150,13 @@ export function HistoricalSeasonHub({onInspectTeam,onWatchMatch,activeMatchId}:{
             <button type="button" className="circuit-link min-h-11" onClick={()=>onInspectTeam(team)}><Eye className="h-4 w-4"/>我队阵容</button>
             <button type="button" className="circuit-link min-h-11" onClick={handleSave}><Save className="h-4 w-4"/>保存存档</button>
             <button type="button" className="circuit-link min-h-11" onClick={back}><ArrowLeft className="h-4 w-4"/>选队大厅</button>
-            <span role="status" className="self-center text-xs text-slate-300 empty:hidden">{saveFeedback ?? (savedAt ? '已保存' : '')}</span>
+            <span role="status" className="self-center text-xs text-copy empty:hidden">{saveFeedback ?? (savedAt ? '已保存' : '')}</span>
           </div>
         </header>
         <SeasonTimelineStepper viewedStage={viewedStage} onSelectStage={selectStage} />
         {!isReviewing && !regularReview && <TransferMarketPanel />}
-        {(honors.length > 0 || playoffHonors.length > 0 || mastersHonors.length > 0) && <section className="circuit-panel p-4 text-sm text-slate-300" aria-label="生涯荣誉">
-          <h2 className="mb-2 font-semibold text-white">生涯荣誉</h2>
+        {(honors.length > 0 || playoffHonors.length > 0 || mastersHonors.length > 0) && <section className="circuit-panel p-4 text-sm text-copy" aria-label="生涯荣誉">
+          <h2 className="mb-2 font-semibold text-ink">生涯荣誉</h2>
           {honors.map(record=><SeasonHonors key={record.seasonYear} record={record} onInspectTeam={onInspectTeam}/>)}
           {playoffHonors.map(honor => <p key={`${honor.year}-${honor.stage}-${honor.region}`}>
             {honor.year} · {REGIONS_BY_ID[honor.region].nameZh} · Stage {honor.stage} 冠军 {honor.teamShortName}
@@ -162,11 +165,11 @@ export function HistoricalSeasonHub({onInspectTeam,onWatchMatch,activeMatchId}:{
             {history.year} · {event.nameZh} 冠军 {teams[event.championTeamId]?.shortName}
           </p>)}
         </section>}
-        <nav ref={scheduleNav} tabIndex={-1} className="flex scroll-mt-36 flex-wrap gap-2 sm:scroll-mt-24" aria-label="历史赛季页面">
+        <nav ref={scheduleNav} tabIndex={-1} className="flex scroll-mt-36 flex-wrap gap-1 border-b border-rule sm:scroll-mt-20" aria-label="历史赛季页面">
           <button type="button" className="circuit-link" aria-pressed={!showPoints} onClick={()=>setShowPoints(false)}>赛事赛程</button>
           <button type="button" className="circuit-link" aria-pressed={showPoints} onClick={()=>setShowPoints(true)}>全年积分</button>
-          {isReviewing && !showPoints && <button type="button" className="circuit-link" onClick={()=>selectStage(activeStage)}>
-            正在回顾历史阶段 · 点击返回当前赛程
+          {isReviewing && !showPoints && <button type="button" className="circuit-link ml-auto border border-warn/40 bg-warn/10" onClick={()=>selectStage(activeStage)}>
+            只读回看 · 点击返回当前赛程
           </button>}
         </nav>
         {showPoints ? <ChampionshipPointsPanel onInspectTeam={onInspectTeam}/> :
@@ -177,13 +180,13 @@ export function HistoricalSeasonHub({onInspectTeam,onWatchMatch,activeMatchId}:{
           ? <MastersTournamentPanel key={viewedStage} masters={masters} onInspectTeam={onInspectTeam}
               onWatchMatch={onWatchMatch} activeMatchId={activeMatchId} readOnly={isReviewing}/>
           : viewedStage === 'CHAMPIONS_SHANGHAI' && worlds ? <>
-          <div className="circuit-panel p-4 text-sm text-slate-300">
+          <div className="circuit-panel p-4 text-sm text-copy">
             {history.year === 2024 ? '此旧档保留 2024 首尔的真实 16 队和小组首战。' : '参赛席位由本档第二赛段季后赛及全年积分决定。'}
             {!worlds.qualifiers.some((q)=>q.teamId===team.id) && ' 你执教的队伍未获得参赛席位，可观战或模拟。'}
           </div>
           <ChampionsTournamentPanel champions={worlds} onInspectTeam={onInspectTeam} onWatchMatch={onWatchMatch} activeMatchId={activeMatchId}/>
         </> : <>
-        <div className="circuit-panel p-4 text-sm text-slate-300">
+        <div className="circuit-panel p-4 text-sm text-copy">
           <p>使用当年的赛程和存档阵容。已核对局按赛事图池选图，图池待核的对局仍可模拟比分。</p>
           {history.year > 2024 && <p className="mt-1">同分先比交手，再比较图差和回合差，完全同分按俱乐部编号排序。加赛简化为上述排序。</p>}
           {history.year === 2026 && inPlayoffs && <p className="mt-1">
@@ -208,6 +211,6 @@ export function HistoricalSeasonHub({onInspectTeam,onWatchMatch,activeMatchId}:{
         />}
         </>}
       </div>
-    </section>
+    </motion.section>
   );
 }

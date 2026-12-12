@@ -15,27 +15,27 @@ function QualificationPill({ row }: { row: ChampionshipPointsRow }) {
   switch (row.qualificationStatus) {
     case 'STAGE_2_DIRECT':
       return (
-        <span className="inline-flex items-center gap-1 rounded bg-emerald-500/20 px-2 py-0.5 text-[10px] font-black text-emerald-300 ring-1 ring-emerald-400/40">
+        <span className="inline-flex items-center gap-1 rounded bg-emerald-500/20 px-2 py-0.5 text-[11px] font-black text-good ring-1 ring-emerald-400/40">
           <CheckCircle2 className="h-3 w-3" />
           <span>Stage 2 直通</span>
         </span>
       );
     case 'POINTS_QUALIFIED':
       return (
-        <span className="inline-flex items-center gap-1 rounded bg-[#00E5CC]/20 px-2 py-0.5 text-[10px] font-black text-[#00E5CC] ring-1 ring-[#00E5CC]/40">
+        <span className="inline-flex items-center gap-1 rounded bg-good/20 px-2 py-0.5 text-[11px] font-black text-good ring-1 ring-good/40">
           <Sparkles className="h-3 w-3" />
           <span>积分晋级</span>
         </span>
       );
     case 'ELIMINATED':
       return (
-        <span className="rounded bg-white/5 px-2 py-0.5 text-[10px] font-semibold text-slate-500">
+        <span className="rounded bg-raised px-2 py-0.5 text-[11px] font-semibold text-muted">
           无缘冠军赛
         </span>
       );
     default:
       return (
-        <span className="rounded bg-amber-400/15 px-2 py-0.5 text-[10px] font-bold text-amber-300">
+        <span className="rounded bg-warn/15 px-2 py-0.5 text-[11px] font-bold text-warn">
           积分竞争中
         </span>
       );
@@ -72,20 +72,20 @@ export function ChampionshipPointsPanel({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-white/10 bg-[#10161F] p-4">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-board border border-line bg-panel p-4">
         <div>
           <div className="flex items-center gap-2">
-            <Award className="h-4 w-4 text-amber-400" />
-            <h3 className="text-sm font-black text-white">
+            <Award className="h-4 w-4 text-warn" />
+            <h3 className="text-sm font-black text-ink">
               VCT {seasonYear} {archivedSeason ? '冠军赛积分终榜' : '全年冠军赛积分'} (Championship Points)
             </h3>
           </div>
-          <p className="mt-1 text-xs text-slate-400">
+          <p className="mt-1 text-xs text-muted">
             {invitationReplay ? '积分与排名按本档赛果计算，首尔席位采用实录名单。' :
               `每赛区四席，Stage 2 季后赛前 ${rule?.direct ?? 2} 名直通${city}，剩余席位按积分顺延。`}
             {!rule && '同分依序比大场净胜、净胜图和净胜回合。'}
           </p>
-          {rule && <p className="mt-1 text-xs text-slate-400">
+          {rule && <p className="mt-1 text-xs text-muted">
             {historicalYear === 2024 ? '同分比较交手及常规赛表现。' : selectedRegion === 'Americas' && historicalYear === 2025
               ? '同分先比较交手及常规赛排名，最终同分用俱乐部编号确定顺序。'
               : '同分依次比较各站名次、常规赛胜场和净胜、两队交手。各站同轮出局并列，最终同分用俱乐部编号确定顺序。'}
@@ -102,10 +102,10 @@ export function ChampionshipPointsPanel({
                 key={region.id}
                 type="button"
                 onClick={() => setSelectedRegion(region.id)}
-                className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+                className={`flex items-center gap-1.5 rounded-board border px-3 py-1.5 text-xs font-bold transition ${
                   active
-                    ? 'bg-white/10 text-white'
-                    : 'border-white/10 bg-black/30 text-slate-400 hover:text-white'
+                    ? 'bg-hover text-ink'
+                    : 'border-line bg-void text-muted hover:text-ink'
                 }`}
                 style={active ? { borderColor: region.themeColor } : undefined}
               >
@@ -115,7 +115,7 @@ export function ChampionshipPointsPanel({
                 />
                 <span>{region.shortName}</span>
                 {isUserReg && (
-                  <span className="rounded bg-[#FF4655] px-1 py-0.2 text-[9px] text-white">
+                  <span className="rounded bg-key px-1 py-0.2 text-[11px] text-void">
                     我队
                   </span>
                 )}
@@ -125,10 +125,10 @@ export function ChampionshipPointsPanel({
         </div>
       </div>
 
-      <div className="overflow-x-auto rounded-xl border border-white/10 bg-[#10161F]">
-        <table className="w-full min-w-[820px] text-left text-xs">
+      <div className="rounded-board border border-line bg-panel">
+        <table className="data-board points-board w-full text-left text-xs">
           <thead>
-            <tr className="border-b border-white/10 bg-black/30 font-mono text-[10px] tracking-wider text-slate-400 uppercase">
+            <tr className="border-b border-line bg-raised font-mono text-[11px] tracking-wider text-muted uppercase">
               <th className="px-3 py-3">#</th>
               <th className="px-3 py-3">战队</th>
               <th className="px-2 py-3 text-center">启点赛</th>
@@ -138,13 +138,13 @@ export function ChampionshipPointsPanel({
               <th className="px-2 py-3 text-center">{secondMasters}</th>
               <th className="px-2 py-3 text-center">S2常规</th>
               <th className="px-2 py-3 text-center">S2季后</th>
-              <th className="px-3 py-3 text-center text-amber-300">总积分</th>
+              <th className="px-3 py-3 text-center text-warn">总积分</th>
               <th className="px-2 py-3 text-center">胜负</th>
               <th className="px-2 py-3 text-center">图差/小分差</th>
               <th className="px-3 py-3 text-right">{city}冠军赛资格</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-white/5">
+          <tbody className="divide-y divide-line">
             {rows.map((row, idx) => {
               const team = teams[row.teamId];
               const title = archivedNames.get(row.teamId) ?? team;
@@ -160,74 +160,74 @@ export function ChampionshipPointsPanel({
                 <tr
                   key={row.teamId}
                   onClick={team ? () => onInspectTeam(team) : undefined}
-                  className={`${team ? 'cursor-pointer transition hover:bg-white/5' : ''} ${
+                  className={`${team ? 'cursor-pointer transition hover:bg-hover' : ''} ${
                     isUser
-                      ? 'bg-[#FF4655]/12'
+                      ? 'bg-key/8'
                       : isQualified
-                        ? 'bg-emerald-500/5'
+                        ? 'bg-good/5'
                         : ''
-                  } ${showTicketLine ? 'border-b-2 border-[#00E5CC]/60' : ''}`}
+                  } ${showTicketLine ? 'border-b-2 border-good/60' : ''}`}
                 >
-                  <td className="px-3 py-2.5">
+                  <td data-label="名次" className="px-3 py-2.5">
                     <span
                       className={`inline-flex h-6 w-6 items-center justify-center rounded font-mono text-xs font-black ${
                         !invitationReplay && row.rank <= 4
-                          ? 'bg-[#00E5CC]/20 text-[#00E5CC]'
-                          : 'bg-white/5 text-slate-400'
+                          ? 'bg-good/20 text-good'
+                          : 'bg-raised text-muted'
                       }`}
                     >
                       {row.rank}
                     </span>
                   </td>
-                  <td className="px-3 py-2.5">
+                  <td data-label="战队" className="px-3 py-2.5">
                     <div className="flex items-center gap-2">
                       {team && <TeamBadge team={team} size="sm" />}
                       <div>
-                        <div className="flex items-center gap-1.5 font-black text-white">
+                        <div className="flex flex-wrap items-center gap-1.5 font-black text-ink">
                           <span>{title.shortName}</span>
                           {isUser && (
-                            <span className="rounded bg-[#FF4655] px-1 py-0.2 text-[9px] text-white">
-                              YOU
+                            <span className="rounded bg-key px-1 py-0.2 text-[11px] text-void">
+                              我队
                             </span>
                           )}
                         </div>
-                        <div className="text-[10px] text-slate-500">{'teamName' in title ? title.teamName : title.name}</div>
+                        <div className="text-[11px] text-muted">{'teamName' in title ? title.teamName : title.name}</div>
                       </div>
                     </div>
                   </td>
-                  <td className="px-2 py-2.5 text-center font-mono text-slate-300 tabular-nums">
+                  <td data-label="启点赛" className="px-2 py-2.5 text-center font-mono text-copy tabular-nums">
                     {row.kickoff || '-'}
                   </td>
-                  <td className="px-2 py-2.5 text-center font-mono text-slate-300 tabular-nums">
+                  <td data-label={firstMasters} className="px-2 py-2.5 text-center font-mono text-copy tabular-nums">
                     {row.mastersSantiago || '-'}
                   </td>
-                  <td className="px-2 py-2.5 text-center font-mono text-slate-300 tabular-nums">
+                  <td data-label="S1常规" className="px-2 py-2.5 text-center font-mono text-copy tabular-nums">
                     {row.stage1Regular || '-'}
                   </td>
-                  <td className="px-2 py-2.5 text-center font-mono text-slate-300 tabular-nums">
+                  <td data-label="S1季后" className="px-2 py-2.5 text-center font-mono text-copy tabular-nums">
                     {row.stage1Playoffs || '-'}
                   </td>
-                  <td className="px-2 py-2.5 text-center font-mono text-slate-300 tabular-nums">
+                  <td data-label={secondMasters} className="px-2 py-2.5 text-center font-mono text-copy tabular-nums">
                     {row.mastersLondon || '-'}
                   </td>
-                  <td className="px-2 py-2.5 text-center font-mono text-slate-300 tabular-nums">
+                  <td data-label="S2常规" className="px-2 py-2.5 text-center font-mono text-copy tabular-nums">
                     {row.stage2Regular || '-'}
                   </td>
-                  <td className="px-2 py-2.5 text-center font-mono text-slate-300 tabular-nums">
+                  <td data-label="S2季后" className="px-2 py-2.5 text-center font-mono text-copy tabular-nums">
                     {row.stage2Playoffs || '-'}
                   </td>
-                  <td className="px-3 py-2.5 text-center font-mono text-base font-black text-amber-300 tabular-nums">
+                  <td data-label="总积分" className="px-3 py-2.5 text-center font-mono text-base font-black text-warn tabular-nums">
                     {row.totalPoints}
                   </td>
-                  <td className="px-2 py-2.5 text-center font-mono text-slate-200 tabular-nums">
+                  <td data-label="胜负" className="px-2 py-2.5 text-center font-mono text-copy tabular-nums">
                     {row.seriesWins}W-{row.seriesLosses}L
                   </td>
-                  <td className="px-2 py-2.5 text-center font-mono text-slate-400 tabular-nums">
+                  <td data-label="图差 / 小分差" className="px-2 py-2.5 text-center font-mono text-muted tabular-nums">
                     {row.mapDiff >= 0 ? `+${row.mapDiff}` : row.mapDiff} /{' '}
                     {row.roundDiff >= 0 ? `+${row.roundDiff}` : row.roundDiff}
                   </td>
-                  <td className="px-3 py-2.5 text-right">
-                    {invitationReplay ? <span className="text-slate-400">实录席位另列</span> : <QualificationPill row={row} />}
+                  <td data-label="资格" className="px-3 py-2.5 text-right">
+                    {invitationReplay ? <span className="text-muted">实录席位另列</span> : <QualificationPill row={row} />}
                   </td>
                 </tr>
               );
@@ -236,9 +236,9 @@ export function ChampionshipPointsPanel({
         </table>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-black/30 px-4 py-2 text-[11px] text-slate-400">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-board border border-line bg-void px-4 py-2 text-[11px] text-muted">
         <span>
-          当前显示：<strong className="text-white">{REGIONS_BY_ID[selectedRegion].nameZh}</strong>
+          当前显示：<strong className="text-ink">{REGIONS_BY_ID[selectedRegion].nameZh}</strong>
           {!invitationReplay && ' · 青色分割线以上为实时 Top 4 门票线参考区'}
         </span>
         <span className="font-mono">
