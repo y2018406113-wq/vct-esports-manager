@@ -217,11 +217,12 @@ function buildInitialClubFinance(initialBalance: number): ClubFinanceState {
   };
 }
 
-function buildInitialScrimQuota(): ScrimQuotaState {
+function buildScrimQuota(saved?: ScrimQuotaState): ScrimQuotaState {
+  const maxPerWeek = saved?.maxPerWeek ?? 3;
   return {
-    remainingThisWeek: 3,
-    maxPerWeek: 3,
-    history: [],
+    remainingThisWeek: saved?.remainingThisWeek ?? maxPerWeek,
+    maxPerWeek,
+    history: saved?.history ?? [],
   };
 }
 
@@ -251,7 +252,7 @@ function createInitialState(): CareerState {
     championshipHistory: [],
     migrationNotice: null,
     clubFinance: buildInitialClubFinance(0),
-    scrimQuota: buildInitialScrimQuota(),
+    scrimQuota: buildScrimQuota(),
     freeAgents: FREE_AGENTS_2026.map((fa) => ({
       ...fa,
       agentPool: [...fa.agentPool],
@@ -1308,7 +1309,7 @@ function migrateLoadedSnapshot(snapshot: CareerSaveSnapshot): Partial<CareerStat
       clubFinance:
         snapshot.clubFinance ??
         buildInitialClubFinance(mergedTeams[resolvedUserTeamId]?.budget ?? 600000),
-      scrimQuota: snapshot.scrimQuota ?? buildInitialScrimQuota(),
+      scrimQuota: buildScrimQuota(snapshot.scrimQuota),
       freeAgents:
         snapshot.freeAgents && snapshot.freeAgents.length > 0
           ? cloneFreeAgents(snapshot.freeAgents)
@@ -1344,7 +1345,7 @@ function migrateLoadedSnapshot(snapshot: CareerSaveSnapshot): Partial<CareerStat
     clubFinance:
       snapshot.clubFinance ??
       buildInitialClubFinance(mergedTeams[resolvedUserTeamId]?.budget ?? 600000),
-    scrimQuota: snapshot.scrimQuota ?? buildInitialScrimQuota(),
+    scrimQuota: buildScrimQuota(snapshot.scrimQuota),
     freeAgents:
       snapshot.freeAgents && snapshot.freeAgents.length > 0
         ? cloneFreeAgents(snapshot.freeAgents)
@@ -1494,7 +1495,7 @@ function restoreHistorical(snapshot: CareerSaveSnapshot): CareerState | null {
       mastersSantiago:snapshot.mastersSantiago??null,mastersLondon:snapshot.mastersLondon??null,
       stage2TeamsGroupOverrides:snapshot.stage2TeamsGroupOverrides??{},regularSchedule:snapshot.regularSchedule??[],playoffsBracket:snapshot.playoffsBracket??[],
       championsShanghai:ch,championTeamId:snapshot.championTeamId??null,championshipHistory:snapshot.championshipHistory??[],
-      clubFinance:snapshot.clubFinance??buildInitialClubFinance(0),scrimQuota:snapshot.scrimQuota??buildInitialScrimQuota(),
+      clubFinance:snapshot.clubFinance??buildInitialClubFinance(0),scrimQuota:buildScrimQuota(snapshot.scrimQuota),
       customPlaybooks:snapshot.customPlaybooks??[],matchHeatmaps:snapshot.matchHeatmaps??{},clubhouse:normalizeClubhouseState(snapshot.clubhouse),
       lastSavedAt:snapshot.updatedAt,
     };
@@ -1555,7 +1556,7 @@ function restoreHistorical(snapshot: CareerSaveSnapshot): CareerState | null {
     kickoffBrackets, mastersSantiago, stage1Playoffs, mastersLondon, stage2Playoffs,
     regularSchedule:inKickoff || snapshot.phase === 'MASTERS_SANTIAGO' ? [] : current,
     stage2TeamsGroupOverrides:snapshot.stage2TeamsGroupOverrides ?? {},
-    clubFinance:snapshot.clubFinance ?? buildInitialClubFinance(0), scrimQuota:snapshot.scrimQuota ?? buildInitialScrimQuota(),
+    clubFinance:snapshot.clubFinance ?? buildInitialClubFinance(0), scrimQuota:buildScrimQuota(snapshot.scrimQuota),
     freeAgents:[], customPlaybooks:snapshot.customPlaybooks ?? [], matchHeatmaps:snapshot.matchHeatmaps ?? {},
     championsShanghai:ch, playoffsBracket:ch?.playoffMatches ?? snapshot.playoffsBracket ?? [], championTeamId:ch?.championTeamId ?? null,
     championshipHistory: snapshot.championshipHistory ?? [],
@@ -1711,7 +1712,7 @@ export const useCareerStore = create<CareerStore>((set, get) => {
         championshipHistory: [],
         migrationNotice: null,
         clubFinance: buildInitialClubFinance(selectedTeam.budget),
-        scrimQuota: buildInitialScrimQuota(),
+        scrimQuota: buildScrimQuota(),
         freeAgents: cloneFreeAgents(FREE_AGENTS_2026),
         customPlaybooks: [],
         matchHeatmaps: {},
@@ -2201,6 +2202,9 @@ export const useCareerStore = create<CareerStore>((set, get) => {
       const restored = isHistory ? restoreHistorical(snapshot) : null;
       if (isHistory && !restored) return false;
       const migrated = restored ?? { ...createInitialState(), ...migrateLoadedSnapshot(snapshot) };
+      if (migrated.seasonYear !== snapshot.seasonYear || migrated.userTeamId !== snapshot.userTeamId) {
+        migrated.scrimQuota = refreshScrimQuota(migrated.scrimQuota);
+      }
       migrated.careerId = snapshot.careerId ?? JSON.stringify([
         'legacy', snapshot.slotId, snapshot.userTeamId, snapshot.seasonYear, snapshot.updatedAt,
       ]);

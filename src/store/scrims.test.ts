@@ -2,6 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { MAP_IDS } from '../data/maps';
 import type { SerializedLiveMatchState } from '../types';
 import { loadCareerSnapshot, saveCareerSnapshot } from './storage';
+import { simulateSeriesResult } from './tournamentEngine';
 import { getScrimPlan, useCareerStore } from './useCareerStore';
 
 const career = useCareerStore.getState;
@@ -106,6 +107,33 @@ it('uses the game week, even if other teams play last, with identical seeded off
   expect(run(true)).toEqual(run(false));
 });
 
+it('refreshes when a manually recorded match finishes the game week, not on reload', async () => {
+  const slot = 'scrim-manual';
+  const rng = seeded();
+  career().startNewCareer('xlg',slot);
+  career().simulateCurrentStage(rng);
+  career().simulateCurrentStage(rng);
+  const { fixture, team, opponent } = plan();
+  expect(career().playScrim(request())).toBeTruthy();
+  for (const match of career().stage1Regular.filter(m => m.round === 1 && m.id !== fixture.id)) {
+    career().simulateMatch(match.id, rng);
+  }
+  expect(career().currentWeek).toBe(1);
+  expect(career().scrimQuota.remainingThisWeek).toBe(2);
+  const teams = career().teams;
+  const series = simulateSeriesResult(teams[fixture.teamAId!]!, teams[fixture.teamBId!]!, fixture.bestOf, rng);
+  expect(career().recordManualMatchResult(fixture.id, series.mapResults)?.mapResults).toEqual(series.mapResults);
+  expect(career().currentWeek).toBe(2);
+  expect(career().scrimQuota.remainingThisWeek).toBe(3);
+  const old = request();
+  expect(career().playScrim({ ...old, partnerId: opponent!.id })).toBeTruthy();
+  await career().saveCurrentCareer();
+  expect(await career().loadCareerFromSlot(slot)).toBe(true);
+  expect(career().scrimQuota.remainingThisWeek).toBe(2);
+  expect(career().playScrim(old)).toBeNull();
+  expect(career().userTeamId).toBe(team.id);
+});
+
 it.each([2024, 2025, 2026])('binds %i practice to the pending fixture and the saved year', async year => {
   const slot = 'hist-' + year + ':scrims';
   career().startNewCareer('hist-' + year + ':edg',slot);
@@ -144,6 +172,9 @@ it('preserves a legacy allowance and records without inventing a report, and ini
   await saveCareerSnapshot(saved);
   expect(await career().loadCareerFromSlot(slot)).toBe(true);
   expect(career().scrimQuota).toEqual({ remainingThisWeek: 3, maxPerWeek: 3, history: [] });
+  await saveCareerSnapshot({ ...saved, scrimQuota: { maxPerWeek: 3, remainingThisWeek: 0 } as typeof saved.scrimQuota });
+  expect(await career().loadCareerFromSlot(slot)).toBe(true);
+  expect(career().scrimQuota).toEqual({ remainingThisWeek: 0, maxPerWeek: 3, history: [] });
 });
 
 it('rejects unverified fixtures and already started series even without a live checkpoint', () => {
