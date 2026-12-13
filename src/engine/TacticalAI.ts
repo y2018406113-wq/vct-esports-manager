@@ -284,7 +284,8 @@ export class TacticalAI {
     this.playerSaveFlags.clear();
 
     const sites = map.sites;
-    const siteIdx = Math.floor(rng() * sites.length) % sites.length;
+    // 断点已有完整选点，重复抽签会把后续交战随机流错开一位。
+    const siteIdx = overrideTargets ? 0 : Math.floor(rng() * sites.length) % sites.length;
     const targetSite = overrideTargets?.targetSite ?? sites[siteIdx] ?? 'A';
     const secondarySite =
       overrideTargets?.secondarySite ?? sites[(siteIdx + 1) % sites.length] ?? 'B';
