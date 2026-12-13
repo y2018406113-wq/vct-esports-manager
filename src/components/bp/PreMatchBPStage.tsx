@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -46,7 +46,8 @@ import type {
   TeamSide,
   TeamTacticCommand,
 } from '../../types';
-import { getActiveStageMatches, useCareerStore } from '../../store/useCareerStore';
+import { getActiveStageMatches, liveMatchScope, useCareerStore } from '../../store/useCareerStore';
+import { packPreparation, preparationKey, restorePreparation } from './preparation';
 import { TeamBadge } from '../lobby/TeamBadge';
 import { OpeningPlan, ScoutBrief } from './ScoutBrief';
 import { previousRecord, simulationMastery } from './scouting';
@@ -60,6 +61,7 @@ export interface PreMatchBPResult {
 
 export interface PreMatchBPStageProps {
   matchId: string;
+  isCareerMatch?: boolean;
   teamA: Team;
   teamB: Team;
   bestOf: 3 | 5;
@@ -91,6 +93,7 @@ const ROLE_SHORT_ZH: Record<AgentRole, string> = {
 
 export function PreMatchBPStage({
   matchId,
+  isCareerMatch = false,
   teamA,
   teamB,
   bestOf,
@@ -101,32 +104,58 @@ export function PreMatchBPStage({
   onCancel,
   onDraftChange,
 }: PreMatchBPStageProps) {
-  const [veto, setVeto] = useState<BPVetoSessionState>(() =>
-    createInitialBPVetoState({
+  const [session] = useState(() => {
+    const initial = createInitialBPVetoState({
       bestOf,
       teamA,
       teamB,
       userSide,
       mapPool,
       upperBracketAdvantageTeamA,
-    }),
-  );
+    });
+    const career = useCareerStore.getState();
+    const scope = liveMatchScope(career);
+    const signature = preparationKey(initial, career.phase, career.currentWeek);
+    const saved = isCareerMatch && career.activeSlotId ? career.preparation : undefined;
+    const restored = restorePreparation(initial, scope, matchId, signature, saved);
+    return { initial, scope, signature, restored };
+  });
+  const [veto, setVeto] = useState(session.restored?.veto ?? session.initial);
 
-  const [stageMode, setStageMode] = useState<'VETO' | 'AGENT_DRAFT'>('VETO');
+  const [stageMode, setStageMode] = useState<'VETO' | 'AGENT_DRAFT'>(veto.completed ? 'AGENT_DRAFT' : 'VETO');
   const [draftsByMapIndex, setDraftsByMapIndex] = useState<
     Record<number, { teamAAgents: Record<string, string>; teamBAgents: Record<string, string> }>
-  >({});
-  const [activeDraftMapIdx, setActiveDraftMapIdx] = useState(0);
+  >(session.restored?.drafts ?? {});
+  const [activeDraftMapIdx, setActiveDraftMapIdx] = useState(session.restored?.activeMap ?? 0);
   const [selectedSlotIdx, setSelectedSlotIdx] = useState(0);
   const [roleFilter, setRoleFilter] = useState<AgentRole | 'ALL'>('ALL');
-  const [trail, setTrail] = useState<BPVetoSessionState[]>([]);
-  const [openings, setOpenings] = useState<Partial<Record<MapId, TeamTacticCommand>>>({});
+  const [trail, setTrail] = useState<BPVetoSessionState[]>(session.restored?.trail ?? []);
+  const [openings, setOpenings] = useState<Partial<Record<MapId, TeamTacticCommand>>>(session.restored?.openings ?? {});
   const games = useMemo(() => getActiveStageMatches(useCareerStore.getState()), [matchId]);
   const fixture = games.find(game => game.id === matchId);
   const scoreOnly = mapPool?.filter(id => MAPS_BY_ID[id].scoreOnly) ?? [];
   const dirty = trail.length > 0;
+  const canSave = isCareerMatch && session.scope !== 'preview' && fixture?.status === 'PENDING';
+  const draft = useMemo(() => dirty && canSave ? packPreparation(session.scope, matchId, session.signature,
+    veto, trail, draftsByMapIndex, openings, activeDraftMapIdx) : undefined,
+  [session, matchId, dirty, canSave, veto, trail, draftsByMapIndex, openings, activeDraftMapIdx]);
+  const previous = useRef(draft);
+  const [saved, setSaved] = useState(draft);
+  const [saveError, setSaveError] = useState(false);
+  const unsaved = dirty && (!canSave || saved !== draft || saveError);
   useEffect(() => {
-    if (!dirty) return;
+    if (!canSave || previous.current === draft ||
+      (veto.completed && Object.keys(draftsByMapIndex).length !== bestOf)) return;
+    previous.current = draft;
+    let current = true;
+    setSaveError(false);
+    void useCareerStore.getState().savePreparation(matchId, session.scope, draft)
+      .then(ok => { if (current) { if (ok) setSaved(draft); else setSaveError(true); } })
+      .catch(() => { if (current) setSaveError(true); });
+    return () => { current = false; };
+  }, [canSave, draft, matchId, session, veto.completed, bestOf, draftsByMapIndex]);
+  useEffect(() => {
+    if (!unsaved) return;
     onDraftChange?.(true);
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true; };
     window.addEventListener('beforeunload', warn);
@@ -134,7 +163,7 @@ export function PreMatchBPStage({
       onDraftChange?.(false);
       window.removeEventListener('beforeunload', warn);
     };
-  }, [dirty, onDraftChange]);
+  }, [unsaved, onDraftChange]);
 
   const currentStep = veto.steps[veto.currentStepIndex] ?? null;
   const isUserTurn = Boolean(currentStep && currentStep.actor === veto.userSide);
@@ -321,7 +350,7 @@ export function PreMatchBPStage({
               {onCancel && (
                 <button
                   type="button"
-                  onClick={() => { if (canLeaveDraft(dirty)) onCancel(); }}
+                  onClick={() => { if (canLeaveDraft(unsaved)) onCancel(); }}
                   className="flex items-center gap-1 rounded-lg border border-white/12 bg-white/[0.04] px-2.5 py-1.5 text-xs font-bold text-slate-300 transition hover:border-white/25 hover:bg-white/[0.08] hover:text-white"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" />
@@ -424,6 +453,24 @@ export function PreMatchBPStage({
             </div>
           </div>
 
+          {dirty && canSave && (
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+              <span role="status" data-testid="prep-status">
+                {saveError ? '备战未能保存，离开前请检查本机存储。' : unsaved ? '正在保存备战…' :
+                  '备战已保存 · 回到本场可继续选图、配阵和首回合部署'}
+              </span>
+              <button type="button" className="circuit-link min-h-11" onClick={() => {
+                if (!window.confirm('重新选图会清除本场的选边、配阵和首回合部署，确定重来？')) return;
+                setVeto(session.initial);
+                setTrail([]);
+                setStageMode('VETO');
+                setDraftsByMapIndex({});
+                setActiveDraftMapIdx(0);
+                setOpenings({});
+              }}>重新备战</button>
+            </div>
+          )}
+
           {/* Series Map Order Ribbon */}
           <div className="mt-3.5 flex flex-wrap items-center gap-2 border-t border-white/[0.08] pt-3">
             <span className="vct-section-label text-slate-400">
@@ -467,7 +514,8 @@ export function PreMatchBPStage({
                 </div>
               );
             })}
-            <span className="text-xs text-copy sm:ml-auto">开赛前不存档，离开需重新选图和配阵</span>
+            {!dirty && canSave && <span className="text-xs text-copy sm:ml-auto">开始选图后自动保存本场备战</span>}
+            {!canSave && <span className="text-xs text-copy sm:ml-auto">开赛前不存档，离开需重新选图和配阵</span>}
           </div>
           {scoreOnly.length > 0 && (
             <p data-testid="score-only-guide" className="mt-2 text-xs leading-relaxed text-warn">

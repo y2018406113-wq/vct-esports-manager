@@ -34,6 +34,7 @@ import type {
   MapScoreRecord,
   MastersTournamentState,
   MatchHeatmapRecord,
+  MatchPreparation,
   Player,
   RegionId,
   SaveSlotMeta,
@@ -122,6 +123,7 @@ export interface CareerState {
   customPlaybooks: TacticalPlaybook[];
   matchHeatmaps: Record<string, MatchHeatmapRecord>;
   activeLiveMatch: SerializedLiveMatchState | null;
+  preparation?: MatchPreparation;
   /** 选手士气 + 队内化学反应（更衣室），随自动存档一起保存 */
   clubhouse: ClubhouseState;
 
@@ -187,6 +189,7 @@ export interface CareerActions {
   deletePlaybook: (playbookId: string) => void;
   hydrateStandalonePlaybooks: () => void;
   saveActiveLiveMatch: (live: SerializedLiveMatchState, expectedScope: string) => void;
+  savePreparation: (matchId: string, scope: string, draft?: MatchPreparation) => Promise<boolean>;
   clearActiveLiveMatch: (matchId: string, expectedScope: string) => void;
   hydrateActiveLiveMatch: () => SerializedLiveMatchState | null;
   resetStore: () => void;
@@ -254,6 +257,7 @@ function createInitialState(): CareerState {
     customPlaybooks: [],
     matchHeatmaps: {},
     activeLiveMatch: null,
+    preparation: undefined,
     clubhouse: createEmptyClubhouse(),
     saveSlots: [],
     lastSavedAt: null,
@@ -292,6 +296,7 @@ function createSnapshotFromState(state: CareerState): CareerSaveSnapshot | null 
     customPlaybooks: state.customPlaybooks,
     matchHeatmaps: state.matchHeatmaps,
     activeLiveMatch: state.activeLiveMatch?.isCareerMatch ? state.activeLiveMatch : null,
+    ...(state.preparation?.scope === liveMatchScope(state) ? { preparation: state.preparation } : {}),
     clubhouse: state.clubhouse,
     updatedAt: new Date().toISOString(),
   };
@@ -1829,6 +1834,7 @@ export const useCareerStore = create<CareerStore>((set, get) => {
         },
         activeLiveMatch: null,
         lastSavedAt: null,
+        preparation: undefined,
         clubhouse: resetClubhouseForNewSeason(state.clubhouse),
       });
 
@@ -1836,7 +1842,7 @@ export const useCareerStore = create<CareerStore>((set, get) => {
     },
 
     returnToLobby: () => {
-      set({ phase: 'LOBBY', historical: null, activeSlotId: null, careerId: null, activeLiveMatch: null, lastSavedAt: null });
+      set({ phase: 'LOBBY', historical: null, activeSlotId: null, careerId: null, activeLiveMatch: null, preparation: undefined, lastSavedAt: null });
     },
 
     dismissMigrationNotice: () => {
@@ -1876,6 +1882,7 @@ export const useCareerStore = create<CareerStore>((set, get) => {
           simResult.mapResults,
           [],
         ),
+        preparation: state.preparation?.matchId === matchId ? undefined : state.preparation,
         activeLiveMatch:
           state.activeLiveMatch?.matchId === matchId ? null : state.activeLiveMatch,
       });
@@ -1944,6 +1951,7 @@ export const useCareerStore = create<CareerStore>((set, get) => {
           mapResults,
           derivePerformancesFromHeatmap(heatmapPoints ?? []),
         ),
+        preparation: state.preparation?.matchId === matchId ? undefined : state.preparation,
         activeLiveMatch:
           state.activeLiveMatch?.matchId === matchId ? null : state.activeLiveMatch,
       });
@@ -2156,6 +2164,10 @@ export const useCareerStore = create<CareerStore>((set, get) => {
         'legacy', snapshot.slotId, snapshot.userTeamId, snapshot.seasonYear, snapshot.updatedAt,
       ]);
       const archived = snapshot.activeLiveMatch;
+      const draft = snapshot.preparation;
+      migrated.preparation = !migrated.migrationNotice && draft?.scope === liveMatchScope(migrated) &&
+        getActiveStageMatches(migrated).some(game => game.status === 'PENDING' && game.id === draft.matchId)
+        ? draft : undefined;
       if (!migrated.migrationNotice && archived?.isCareerMatch) {
         // An old classic archive could already contain another career's spectator match.
         const managedTeam = archived.controlledSide === 'B' ? archived.teamBId : archived.teamAId;
@@ -2247,6 +2259,17 @@ export const useCareerStore = create<CareerStore>((set, get) => {
       }
     },
 
+    savePreparation: async (matchId, scope, draft) => {
+      const state = get();
+      if (!state.activeSlotId || scope !== liveMatchScope(state) || state.activeLiveMatch?.matchId === matchId ||
+          (draft && (draft.scope !== scope || draft.matchId !== matchId)) ||
+          !getActiveStageMatches(state).some(game => game.status === 'PENDING' && game.id === matchId)) return false;
+      if (!draft && state.preparation?.matchId !== matchId) return true;
+      set({ preparation: draft });
+      const backend = await get().saveCurrentCareer();
+      return backend === 'indexeddb' || backend === 'localstorage';
+    },
+
     saveActiveLiveMatch: (live, expectedScope) => {
       const state = get();
       const scope = liveMatchScope(state);
@@ -2256,7 +2279,9 @@ export const useCareerStore = create<CareerStore>((set, get) => {
       const binding = fixture && state.historical && matchPoolForCareer(state, live.matchId).kind === 'ready'
         ? captureHistoricalMatchPool(state.historical.year, fixture) : null;
       const checkpoint = { ...live, scope, ...(binding?.official ? { historicalMapPool: binding } : {}) };
-      set({ activeLiveMatch: checkpoint, ...(binding?.official ? {
+      set({ activeLiveMatch: checkpoint,
+        preparation: live.isCareerMatch && live.matchId === state.preparation?.matchId ? undefined : state.preparation,
+        ...(binding?.official ? {
         historicalMapPools: { ...state.historicalMapPools, [live.matchId]: binding },
       } : {}) });
       if (typeof globalThis.localStorage !== 'undefined') {

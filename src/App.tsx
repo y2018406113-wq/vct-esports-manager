@@ -6,7 +6,7 @@ import { LiveMatchView } from './components/broadcast/LiveMatchView';
 import { MapLabView } from './components/canvas/MapLabView';
 import { SeasonHub, TeamRosterModal, TeamSelectLobby } from './components/lobby';
 import { FirstVisitFanNotice, FooterFanDisclaimer } from './components/lobby/FanWorkDisclaimer';
-import { liveMatchScope, useCareerStore, useMatchStore } from './store';
+import { getActiveStageMatches, liveMatchScope, useCareerStore, useMatchStore } from './store';
 import { HistoricalSeasonHub } from './components/lobby/HistoricalSeasonHub';
 import { DynastyOffseason, DynastySeasonEnd } from './components/lobby/DynastyOffseason';
 import type { HeatmapKillPoint, MapScoreRecord, ScheduleMatch, Team } from './types';
@@ -22,6 +22,9 @@ export function App() {
   const scope = useCareerStore(liveMatchScope);
   const userTeamId = useCareerStore((s) => s.userTeamId);
   const activeLiveMatch = useCareerStore((s) => s.activeLiveMatch);
+  const preparedMatch = useCareerStore(s => s.preparation?.scope === scope && s.activeSlotId
+    ? getActiveStageMatches(s).find(m => m.id === s.preparation?.matchId && m.status === 'PENDING')
+    : undefined);
   const startNewCareer = useCareerStore((s) => s.startNewCareer);
   const recordManualMatchResult = useCareerStore((s) => s.recordManualMatchResult);
   const hydrateActiveLiveMatch = useCareerStore((s) => s.hydrateActiveLiveMatch);
@@ -56,7 +59,7 @@ export function App() {
   const handleLiveTab = () => {
     if (workspaceView === 'LIVE_MATCH') return;
     hydrateActiveLiveMatch();
-    showWorkspace('LIVE_MATCH', historical ? useCareerStore.getState().getNextUserMatch() : null);
+    showWorkspace('LIVE_MATCH', preparedMatch ?? (historical ? useCareerStore.getState().getNextUserMatch() : null));
   };
 
   const handleExitToCareer = () => {
@@ -120,7 +123,7 @@ export function App() {
                 className="circuit-link"
               >
                 <Radio className="h-3.5 w-3.5" />
-                <span>实况直播间</span>
+                <span>{preparedMatch && workspaceView !== 'LIVE_MATCH' ? '继续备战' : '实况直播间'}</span>
               </button>
             )}
 

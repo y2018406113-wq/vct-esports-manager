@@ -12,6 +12,7 @@ import type {
   MicroCommandType,
   RoundHistoryEntry,
   TacticalMarker,
+  TacticalStance,
   TeamEconomyState,
   TeamSide,
   TeamTacticCommand,
@@ -439,6 +440,18 @@ export interface SaveSlotMeta {
   historical?: HistoricalCareerMeta;
 }
 
+/** 备战断点只记录选择；阵容、规则、地图数据仍以当前赛程为准。 */
+export interface MatchPreparation {
+  scope: string;
+  matchId: string;
+  signature: string;
+  actions: { mapId?: MapId; stance?: TacticalStance }[];
+  undoSteps: number[];
+  activeMap: number;
+  drafts: Record<number, { teamAAgents: Record<string, string>; teamBAgents: Record<string, string> }>;
+  openings: Partial<Record<MapId, TeamTacticCommand>>;
+}
+
 export interface CareerSaveSnapshot {
   /** Strict fixture bindings only. Absent in all classic and pre-feature preview slots. */
   historicalMapPools?: Record<string, HistoricalMatchPoolSnapshot>;
@@ -471,6 +484,7 @@ export interface CareerSaveSnapshot {
   customPlaybooks: TacticalPlaybook[];
   matchHeatmaps: Record<string, MatchHeatmapRecord>;
   activeLiveMatch?: SerializedLiveMatchState | null;
+  preparation?: MatchPreparation;
   /**
    * 选手士气 + 队内化学反应（更衣室）。
    * 可选字段：老存档没有该字段时由 normalizeClubhouseState 默认初始化。

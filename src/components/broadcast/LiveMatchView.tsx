@@ -831,7 +831,10 @@ function NativeLiveMatchView({
           if (!onFinishCareerMatch?.(activeMatchConfig.matchId,withNotes(result.mapResults, draft.coachNotes),[])) setConfirmError(true);
         }}>按选图模拟比分</button>
         {confirmError && <p role="alert" className="text-warn">赛程或图池已变化，未写入赛果。请返回赛季核对。</p>}
-        <button type="button" className="circuit-link min-h-11" onClick={()=>setScoreOnlyDraft(null)}>重新选图</button>
+        <button type="button" className="circuit-link min-h-11" onClick={()=>{
+          void useCareerStore.getState().savePreparation(activeMatchConfig.matchId, scope);
+          setScoreOnlyDraft(null);
+        }}>重新选图</button>
         <button type="button" className="circuit-link min-h-11" onClick={onExitToCareer}>返回赛季</button>
       </div>
     </section>;
@@ -844,6 +847,7 @@ function NativeLiveMatchView({
         key={activeMatchConfig.matchId + ':' + (mapPool?.join(',') ?? 'preview')}
         mapPool={mapPool}
         matchId={activeMatchConfig.matchId}
+        isCareerMatch={activeMatchConfig.isCareerMatch}
         onDraftChange={onDraftChange}
         teamA={activeMatchConfig.teamA}
         teamB={activeMatchConfig.teamB}
