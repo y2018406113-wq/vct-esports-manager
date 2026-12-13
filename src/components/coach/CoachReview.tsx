@@ -1,4 +1,5 @@
 import { NotebookPen } from 'lucide-react';
+import './CoachReview.css';
 import { MAPS_BY_ID } from '../../data';
 import type { CoachMapNote, MapScoreRecord, ScheduleMatch, Team } from '../../types';
 import { commandName, reasonName } from './matchday';
@@ -27,38 +28,45 @@ function MapReview({ score, note }: { score: MapScoreRecord; note: CoachMapNote 
   const after = pivot?.after;
   const flipped = before && after && (before[0] - before[1]) * (after[0] - after[1]) < 0;
   const wonRun = pivot?.last.winnerSide === side;
+  const run = pivot && pivot.end - pivot.start + 1;
   return (
-    <li className="space-y-1.5 py-2 text-xs leading-relaxed text-copy">
-      <div className="flex flex-wrap items-baseline gap-x-2">
-        <strong className="text-ink">{map.nameZh}</strong>
-        <strong className="font-mono text-ink">{side === 'A' ? score.teamAScore : score.teamBScore}–{side === 'A' ? score.teamBScore : score.teamAScore}</strong>
-        <span className="text-muted">{by}</span>
-        {map.scoreOnly ? <span>仅比分，未执行配阵和指令</span> : pivot ? <>
-          <span className={wonRun ? 'text-good' : 'text-attack'}>
-            R{pivot.start}–{pivot.end} · {wonRun ? '我方' : '对方'}{flipped ? '反超' : `连拿 ${pivot.end - pivot.start + 1} 分`}
-          </span>
-          <b className="font-mono text-ink">{before?.join('–')} → {after?.join('–')}</b>
-          <span>R{pivot.end} {reasonName[pivot.last.reason]}{pivot.last.clutchPlayerHandle && ` · ${pivot.last.clutchPlayerHandle} 残局`}</span>
-        </> : <span>暂无可核实的连续得分段</span>}
+    <li className="mdm-review-row">
+      <div className="mdm-review-score">
+        <strong>{map.nameZh}</strong>
+        <b>{side === 'A' ? score.teamAScore : score.teamBScore}–{side === 'A' ? score.teamBScore : score.teamAScore}</b>
+        <span>{by}</span>
       </div>
-      {orders.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
-          {orders.map(order => <OrderResult key={order.round} order={order} side={side} opening={order.round === 1 ? note.opening : undefined} />)}
-        </div>
-      )}
+      <div className="mdm-review-story">
+        {map.scoreOnly ? <span className="text-warn">仅比分，未执行配阵和指令</span> : pivot ? (
+          <div className="mdm-review-pivot">
+            <span>R{pivot.start}–{pivot.end}</span>
+            <strong className={wonRun ? 'text-good' : 'text-attack'}>
+              {wonRun ? '我方' : '对方'}{flipped ? '反超' : `连拿 ${run} 分`}
+            </strong>
+            <b>{before?.join('–')} → {after?.join('–')}</b>
+            <span>R{pivot.end} {reasonName[pivot.last.reason]}{pivot.last.clutchPlayerHandle && ` · ${pivot.last.clutchPlayerHandle} 残局`}</span>
+          </div>
+        ) : <span className="text-muted">暂无可核实的连续得分段</span>}
+        {!map.scoreOnly && orders.length > 0 && (
+          <div className="mdm-review-orders">
+            {orders.map(order => <OrderResult key={order.round} order={order} side={side} opening={order.round === 1 ? note.opening : undefined} />)}
+          </div>
+        )}
+      </div>
     </li>
   );
 }
 
 export function CoachReview({ scores, teamA, teamB }: { scores: MapScoreRecord[]; teamA: Team; teamB: Team }) {
-  const focus = scores.find(score => score.coachNote)?.coachNote;
+  const focus = scores.find(score => score.coachNote?.mapId === score.mapId)?.coachNote;
   if (!focus) return null;
   const team = focus.side === 'A' ? teamA : teamB;
-  const loss = scores.find(score => score.winnerId !== team.id && score.coachNote?.pivot?.last.winnerSide !== focus.side &&
+  const loss = scores.find(score => score.winnerId !== team.id && !MAPS_BY_ID[score.mapId].scoreOnly &&
+    score.coachNote?.mapId === score.mapId && score.coachNote.side === focus.side && score.coachNote.pivot?.last.winnerSide !== focus.side &&
     score.coachNote?.pivot?.last.attackingSide);
   const pivot = loss?.coachNote?.pivot;
   return (
-    <section data-testid="coach-review" className="mt-3 border-y border-line py-2">
+    <section data-testid="coach-review" className="mdm-review">
       <div className="flex flex-wrap items-center justify-between gap-1">
         <h3 className="inline-flex items-center gap-1.5 text-sm font-bold text-good">
           <NotebookPen size={15} />教练复盘 · {team.shortName}
@@ -66,7 +74,7 @@ export function CoachReview({ scores, teamA, teamB }: { scores: MapScoreRecord[]
         <span className="text-[11px] text-muted">执教方比分在前 · 仅列已记录回合与最后指令</span>
       </div>
       <ul className="divide-y divide-line">
-        {scores.map((score, i) => score.coachNote && score.coachNote.mapId === score.mapId
+        {scores.map((score, i) => score.coachNote && score.coachNote.side === focus.side && score.coachNote.mapId === score.mapId
           ? <MapReview key={i} score={score} note={score.coachNote} /> : null)}
       </ul>
       {loss && pivot && (

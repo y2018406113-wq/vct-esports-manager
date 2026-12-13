@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
-  Ban,
   Check,
   CheckCircle2,
   Crown,
@@ -18,11 +17,8 @@ import {
 import {
   AGENTS,
   AGENTS_BY_ID,
-  ALL_MAP_IDS,
   MAPS_BY_ID,
   MAP_SIDE_BIAS,
-  getMapMasteryTier,
-  MAP_IDS,
 } from '../../data';
 import {
   MAP_META_AGENTS,
@@ -49,9 +45,9 @@ import type {
 import { getActiveStageMatches, liveMatchScope, useCareerStore } from '../../store/useCareerStore';
 import { packPreparation, preparationKey, restorePreparation } from './preparation';
 import { TeamBadge } from '../lobby/TeamBadge';
-import { OpeningPlan, ScoutBrief } from './ScoutBrief';
-import { previousRecord, simulationMastery } from './scouting';
-import { BpScrimHint } from './BpScrimHint';
+import { OpeningPlan, OpponentFile, ScoutBrief } from './ScoutBrief';
+import { VetoBoard } from './VetoBoard';
+import './Matchdesk.css';
 
 export interface PreMatchBPResult {
   mapOrder: MapId[];
@@ -335,259 +331,160 @@ export function PreMatchBPStage({
     [roleFilter],
   );
 
-  const isDeciderPhase =
-    currentStep?.kind === 'DECIDER_BAN' || currentStep?.kind === 'DECIDER_PICK';
+
+  const scoreOnlyDraft = veto.completed && veto.pickedMaps.every(({ mapId }) => MAPS_BY_ID[mapId].scoreOnly);
+  const draftMode = stageMode === 'AGENT_DRAFT';
+  const decisionRef = useRef<HTMLDivElement>(null);
+  const deskRef = useRef<HTMLDivElement>(null);
+  const previousStep = useRef({ stageMode, index: veto.currentStepIndex });
+
+  // A hand-picked map can be several screens below the next decision. Restore the
+  // coach's place only after a transition, never on initial load or while browsing elsewhere.
+  useEffect(() => {
+    const previous = previousStep.current;
+    previousStep.current = { stageMode, index: veto.currentStepIndex };
+    if (previous.stageMode === stageMode && previous.index === veto.currentStepIndex) return;
+    if (!draftMode && !isUserTurn && !veto.completed) return;
+    if (document.activeElement !== document.body && !deskRef.current?.contains(document.activeElement)) return;
+    const section = decisionRef.current;
+    if (!section) return;
+    if (section.getBoundingClientRect().top < 60) section.scrollIntoView({ block: 'start' });
+    section.focus({ preventScroll: true });
+  }, [draftMode, stageMode, isUserTurn, veto.currentStepIndex, veto.completed]);
 
   return (
-    <div
-      className="broadcast-grid-bg min-h-[calc(100vh-52px)] px-4 py-5 sm:px-6"
-      data-testid="pre-match-bp-stage"
-    >
-      <div className="mx-auto max-w-[1400px] space-y-4">
-        {/* Top Broadcast BP Header */}
-        <div className="circuit-banner p-4 sm:px-6 sm:py-5">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex flex-wrap items-center gap-4">
+    <div ref={deskRef} className="mdm-desk broadcast-grid-bg min-h-[calc(100vh-52px)]"
+      data-testid="pre-match-bp-stage">
+      <div className="mx-auto max-w-[1400px]">
+        <div className="mdm-banner">
+          <div className="mdm-banner-row">
+            <div className="mdm-matchup">
               {onCancel && (
-                <button
-                  type="button"
-                  onClick={() => { if (canLeaveDraft(unsaved)) onCancel(); }}
-                  className="flex items-center gap-1 rounded-lg border border-white/12 bg-white/[0.04] px-2.5 py-1.5 text-xs font-bold text-slate-300 transition hover:border-white/25 hover:bg-white/[0.08] hover:text-white"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5" />
-                  <span>返回</span>
+                <button type="button" className="mdm-low" aria-label="返回"
+                  onClick={() => { if (canLeaveDraft(unsaved)) onCancel(); }}>
+                  <ArrowLeft size={17} /><span>返回</span>
                 </button>
               )}
-
-              <div className="flex items-center gap-3">
+              <div className="mdm-team">
                 <TeamBadge team={teamA} size="md" />
                 <div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="match-team-name text-white">
-                      {teamA.shortName}
-                    </span>
-                    {userSide === 'A' && (
-                      <span className="rounded bg-[#FF4655]/20 px-1.5 py-0.5 font-mono text-[9px] font-black text-[#FF8A94]">
-                        我方执教
-                      </span>
-                    )}
-                    {upperBracketAdvantageTeamA && (
-                      <span
-                        data-testid="bp-ub-advantage-badge"
-                        className="inline-flex items-center gap-1 rounded border border-amber-400/50 bg-amber-400/16 px-1.5 py-0.5 font-mono text-[9px] font-black text-amber-200"
-                      >
-                        <Crown className="h-2.5 w-2.5" />
-                        胜者组冠军 · BP 优先权
-                      </span>
-                    )}
-                  </div>
-                  <div className="text-[10px] text-slate-400">{teamA.name}</div>
+                  <strong>{teamA.shortName}</strong>
+                  {userSide === 'A' && <span>我方执教</span>}
+                  <small>{teamA.name}</small>
                 </div>
               </div>
-
-              <div className="flex flex-col items-center px-2">
-                <span className="rounded border border-white/12 bg-white/[0.06] px-2.5 py-0.5 font-mono text-[10px] font-black tracking-wider text-[#7CEEE0]">
-                  BO{bestOf} BP STAGE
-                </span>
-                <span className="vct-display mt-0.5 text-xs tracking-widest text-slate-400">
-                  VS
-                </span>
-              </div>
-
-              <div className="flex items-center gap-3">
+              <div className="mdm-series">BO{bestOf}<span>VS</span></div>
+              <div className="mdm-team">
                 <TeamBadge team={teamB} size="md" />
                 <div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="match-team-name text-white">
-                      {teamB.shortName}
-                    </span>
-                    {userSide === 'B' && (
-                      <span className="rounded bg-[#00E5CC]/18 px-1.5 py-0.5 font-mono text-[9px] font-black text-[#7CEEE0]">
-                        我方执教
-                      </span>
-                    )}
-                  </div>
-                  <div className="text-[10px] text-slate-400">{teamB.name}</div>
+                  <strong>{teamB.shortName}</strong>
+                  {userSide === 'B' && <span>我方执教</span>}
+                  <small>{teamB.name}</small>
                 </div>
               </div>
             </div>
-
-            {/* Stage Switcher & One-Click Auto BP */}
-            <div className="flex flex-wrap items-center gap-2.5">
-              <div className="vct-inset flex items-center gap-1 rounded-lg p-1">
-                <button
-                  type="button"
-                  onClick={() => setStageMode('VETO')}
-                  data-testid="bp-tab-veto"
-                  className={`rounded-md px-3 py-1.5 text-xs font-black transition ${
-                    stageMode === 'VETO'
-                      ? 'bg-[#FF4655] text-white'
-                      : 'text-slate-300 hover:bg-white/5 hover:text-white'
-                  }`}
-                >
-                  1. Map Veto 选图选边
-                </button>
-                <button
-                  type="button"
-                  disabled={!veto.completed}
-                  onClick={() => setStageMode('AGENT_DRAFT')}
-                  data-testid="bp-tab-agent-draft"
-                  className={`rounded-md px-3 py-1.5 text-xs font-black transition ${
-                    stageMode === 'AGENT_DRAFT'
-                      ? 'bg-[#00E5CC] text-[#080C12]'
-                      : 'text-slate-300 hover:bg-white/5 hover:text-white disabled:opacity-40'
-                  }`}
-                >
-                  2. 5 人特工配阵
+            <div className="mdm-stage" role="group" aria-label="赛前备战阶段">
+              <div>
+                <button type="button" onClick={() => setStageMode('VETO')}
+                  data-testid="bp-tab-veto" aria-pressed={!draftMode}>01 选图选边</button>
+                <button type="button" disabled={!veto.completed} onClick={() => setStageMode('AGENT_DRAFT')}
+                  data-testid="bp-tab-agent-draft" aria-pressed={draftMode}>
+                  02 {scoreOnlyDraft ? '核对顺序' : '特工配阵'}
                 </button>
               </div>
-
-              <button
-                type="button"
-                onClick={veto.completed ? handleLockAndLaunch : handleQuickAutoBP}
-                data-testid="quick-auto-bp-btn"
-                className="flex items-center gap-1.5 rounded-lg border border-amber-400/45 bg-amber-400/12 px-3.5 py-2 text-xs font-black text-amber-200 transition hover:bg-amber-400/22"
-              >
-                <Wand2 className="h-3.5 w-3.5" />
-                <span>{veto.completed ? '按当前配阵进场' : '一键自动 BP 快速进场'}</span>
+              <button type="button" onClick={veto.completed ? handleLockAndLaunch : handleQuickAutoBP}
+                data-testid="quick-auto-bp-btn" className={veto.completed ? 'circuit-cta' : 'mdm-secondary'}>
+                <Wand2 size={15} />
+                <span>{veto.completed ? scoreOnlyDraft ? '前往比分模拟' : '按当前配阵进场' : '一键自动进场'}</span>
               </button>
             </div>
           </div>
-
-          {dirty && canSave && (
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
-              <span role="status" data-testid="prep-status">
-                {saveError ? '备战未能保存，离开前请检查本机存储。' : unsaved ? '正在保存备战…' :
-                  '备战已保存 · 回到本场可继续选图、配阵和首回合部署'}
+          <div className="mdm-series-row">
+            {upperBracketAdvantageTeamA && (
+              <span data-testid="bp-ub-advantage-badge" className="inline-flex items-center gap-1 text-warn">
+                <Crown size={13} />{teamA.shortName} 胜者组冠军 · BP 优先权
               </span>
-              <button type="button" className="circuit-link min-h-11" onClick={() => {
-                if (!window.confirm('重新选图会清除本场的选边、配阵和首回合部署，确定重来？')) return;
-                setVeto(session.initial);
-                setTrail([]);
-                setStageMode('VETO');
-                setDraftsByMapIndex({});
-                setActiveDraftMapIdx(0);
-                setOpenings({});
-              }}>重新备战</button>
-            </div>
-          )}
-
-          {/* Series Map Order Ribbon */}
-          <div className="mt-3.5 flex flex-wrap items-center gap-2 border-t border-white/[0.08] pt-3">
-            <span className="vct-section-label text-slate-400">
-              对局顺序
-            </span>
-            {Array.from({ length: bestOf }).map((_, idx) => {
-              const entry = veto.pickedMaps[idx];
-              const mapMeta = entry ? MAPS_BY_ID[entry.mapId] : null;
-              const atkTeam =
-                entry?.startingAttackSide === 'A'
-                  ? teamA
-                  : entry?.startingAttackSide === 'B'
-                    ? teamB
-                    : null;
-              return (
-                <div
-                  key={`series-slot-${idx}`}
-                  data-testid={`bp-series-slot-${idx}`}
-                  className={`flex items-center gap-2 rounded-lg border px-2.5 py-1 text-xs ${
-                    entry
-                      ? 'border-[#00E5CC]/35 bg-[#00E5CC]/10 text-white'
-                      : 'border-white/[0.08] bg-[#0B1017]/60 text-slate-500'
-                  }`}
-                >
-                  <span className="font-mono text-[10px] font-black text-[#7CEEE0]">
-                    G{idx + 1}
-                  </span>
-                  <span className="font-bold">
-                    {mapMeta ? mapMeta.nameZh + (mapMeta.scoreOnly ? ' · 仅比分' : '') : '待定'}
-                  </span>
-                  {entry?.pickedBy === 'DECIDER' && (
-                    <span className="rounded bg-amber-400/18 px-1 font-mono text-[9px] font-bold text-amber-200">
-                      DECIDER
-                    </span>
-                  )}
-                  {atkTeam && (
-                    <span className="rounded bg-white/[0.08] px-1.5 py-0.5 font-mono text-[9px] font-bold text-slate-200">
-                      {atkTeam.shortName} 先攻
-                    </span>
-                  )}
-                </div>
-              );
-            })}
-            {!dirty && canSave && <span className="text-xs text-copy sm:ml-auto">开始选图后自动保存本场备战</span>}
-            {!canSave && <span className="text-xs text-copy sm:ml-auto">开赛前不存档，离开需重新选图和配阵</span>}
-          </div>
-          {scoreOnly.length > 0 && (
-            <p data-testid="score-only-guide" className="mt-2 text-xs leading-relaxed text-warn">
-              {scoreOnly.map(id => MAPS_BY_ID[id].nameZh).join('、')}仅模拟比分，保留选图与选边，特工阵容和临场指令不生效。
-            </p>
-          )}
-        </div>
-
-        {/* ================================================================ */}
-        {/* STAGE 1: MAP VETO & SIDE PICK                                    */}
-        {/* ================================================================ */}
-        {stageMode === 'VETO' && (
-          <div className="space-y-4">
-            {/* Stepper Guide */}
-            <div className="circuit-panel p-4 sm:p-5">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Layers className="h-4 w-4 text-[#FF4655]" />
-                  <span className="text-sm font-black text-white">
-                    {veto.completed
-                      ? '地图 BP 已锁定！进入特工选人舞台'
-                      : `当前步骤 (${veto.currentStepIndex + 1}/${veto.steps.length})：${currentStep?.labelZh}`}
-                  </span>
-                  {!veto.completed && currentStep && (
-                    <span
-                      data-testid="bp-turn-indicator"
-                      className={`rounded-md border px-2.5 py-0.5 font-mono text-[10px] font-black ${
-                        isUserTurn
-                          ? 'border-[#00E5CC]/50 bg-[#00E5CC]/15 text-[#7CEEE0]'
-                          : 'border-amber-400/40 bg-amber-400/15 text-amber-200'
-                      }`}
-                    >
-                      {isUserTurn
-                        ? `轮到我方 (${userTeam.shortName}) 操作`
-                        : `AI 对手 (${aiTeam.shortName}) 教练决策中…`}
-                    </span>
-                  )}
-                </div>
-
-                {veto.completed && (
-                  <button
-                    type="button"
-                    onClick={() => setStageMode('AGENT_DRAFT')}
-                    data-testid="goto-agent-draft-btn"
-                    className="rounded-lg bg-[#00E5CC] px-4 py-1.5 text-xs font-black text-[#080C12] transition hover:bg-[#2CF0DA]"
-                  >
-                    进入 5 人特工选人 →
-                  </button>
-                )}
-              </div>
-
-              <div className="mt-3 hidden flex-wrap gap-1.5 sm:flex">
-                {veto.steps.map((st, idx) => {
-                  const done = idx < veto.currentStepIndex;
-                  const active = idx === veto.currentStepIndex && !veto.completed;
+            )}
+            {!draftMode && (
+              <div className="mdm-ribbon">
+                <span>对局顺序</span>
+                {Array.from({ length: bestOf }).map((_, idx) => {
+                  const entry = veto.pickedMaps[idx];
+                  const map = entry ? MAPS_BY_ID[entry.mapId] : null;
+                  const attack = entry?.startingAttackSide === 'A' ? teamA : entry?.startingAttackSide === 'B' ? teamB : null;
                   return (
-                    <span
-                      key={`step-pill-${st.index}`}
-                      className={`rounded border px-2 py-1 font-mono text-[10px] font-bold ${
-                        done
-                          ? 'border-emerald-400/35 bg-emerald-500/12 text-emerald-300'
-                          : active
-                            ? 'border-[#FF4655] bg-[#FF4655]/18 text-white'
-                            : 'border-white/[0.08] bg-[#0B1017]/60 text-slate-500'
-                      }`}
-                    >
-                      {idx + 1}. {st.labelZh}
+                    <span key={idx} data-testid={`bp-series-slot-${idx}`} data-selected={!!entry}>
+                      <b>G{idx + 1}</b>{map ? map.nameZh + (map.scoreOnly ? ' · 仅比分' : '') : '待定'}
+                      {entry?.pickedBy === 'DECIDER' && <span className="text-warn">决胜图</span>}
+                      {attack && <span>{attack.shortName} 先攻</span>}
                     </span>
                   );
                 })}
               </div>
+            )}
+            {!dirty && canSave && <span>开始选图后自动保存本场备战</span>}
+            {!canSave && <span>开赛前不存档，离开需重新备战</span>}
+            {dirty && canSave && (
+              <div className="mdm-save">
+                <span role="status" data-testid="prep-status" className={saveError ? 'text-attack' : ''}>
+                  {saveError ? '备战未能保存，离开前请检查本机存储。' : unsaved ? '正在保存备战…' :
+                    '备战已保存 · 回到本场可继续'}
+                </span>
+                <button type="button" className="mdm-low" onClick={() => {
+                  if (!window.confirm('重新选图会清除本场的选边、配阵和首回合部署，确定重来？')) return;
+                  setVeto(session.initial);
+                  setTrail([]);
+                  setStageMode('VETO');
+                  setDraftsByMapIndex({});
+                  setActiveDraftMapIdx(0);
+                  setOpenings({});
+                }}>重新备战</button>
+              </div>
+            )}
+          </div>
+          {scoreOnly.length > 0 && (
+            <p data-testid="score-only-guide" className="mdm-score-guide">
+              {scoreOnly.map(id => MAPS_BY_ID[id].nameZh).join('、')}仅模拟比分，保留选图与选边，特工阵容和临场指令不生效。
+            </p>
+          )}
+        </div>
+        {/* ================================================================ */}
+        {/* STAGE 1: MAP VETO & SIDE PICK                                    */}
+        {/* ================================================================ */}
+        {stageMode === 'VETO' && (
+          <div className="space-y-3">
+            <div ref={decisionRef} tabIndex={-1} className="mdm-guide" aria-label="教练选图决策" role="region">
+              <div className="mdm-step" aria-live="polite" aria-atomic="true">
+                <Layers size={17} className="text-key" />
+                <h2>
+                  {veto.completed ? '选图选边已完成' : (
+                    <>
+                      <span>{String(veto.currentStepIndex + 1).padStart(2, '0')} / {String(veto.steps.length).padStart(2, '0')}</span>
+                      {currentStep?.labelZh.replace(/\s*\(.*?\)$/, '')}
+                    </>
+                  )}
+                </h2>
+                {!veto.completed && currentStep && (
+                  <strong data-testid="bp-turn-indicator" className={isUserTurn ? 'text-good' : 'text-warn'}>
+                    {isUserTurn ? `轮到我方 (${userTeam.shortName}) 操作` : `对方 (${aiTeam.shortName}) 决策中…`}
+                  </strong>
+                )}
+                {veto.completed && (
+                  <button type="button" onClick={() => setStageMode('AGENT_DRAFT')} data-testid="goto-agent-draft-btn"
+                    className="mdm-secondary">
+                    {scoreOnlyDraft ? '核对地图顺序' : '进入特工配阵'} →
+                  </button>
+                )}
+              </div>
+              <ol className="mdm-step-track" aria-label="选图选边进度">
+                {veto.steps.map((step, idx) => (
+                  <li key={step.index} title={step.labelZh} aria-label={step.labelZh}
+                    aria-current={!veto.completed && idx === veto.currentStepIndex ? 'step' : undefined}
+                    data-done={idx < veto.currentStepIndex || veto.completed}>
+                    <span>{step.actor === userSide ? '我方' : '对方'}{step.kind === 'SIDE' ? '选边' : step.kind.endsWith('BAN') ? '禁用' : '选图'}</span>
+                  </li>
+                ))}
+              </ol>
               {!veto.completed && (
                 <ScoutBrief veto={veto} onChoose={handleSelectMapAction}
                   onAuto={() => { setTrail([...trail, veto]); setVeto(autoCompleteBPVeto(veto)); }}
@@ -597,10 +494,7 @@ export function PreMatchBPStage({
                   } : undefined}
                 />
               )}
-              <p className="mt-2 text-xs leading-relaxed text-muted">
-                熟练度为游戏模拟值，缺值不参与对比。{mapPool && '大厅的历史实战数据是全年汇总，不用于本场建议。'}
-                {fixture && '战绩仅统计本档同阶段已完赛的前轮。'}
-              </p>
+              <OpponentFile us={userTeam} them={aiTeam} historical={!!mapPool} hasFixture={!!fixture} />
             </div>
 
             {/* Side Selection Banner when currentStep.kind === 'SIDE' */}
@@ -619,7 +513,7 @@ export function PreMatchBPStage({
                     <>
                       <div>
                         <div className="vct-section-label text-amber-300">
-                          MAP {slotIdx + 1} SIDE SELECTION · {choosingTeam.shortName} 选边权
+                          MAP {slotIdx + 1} · {choosingTeam.shortName} 选边权
                         </div>
                         <div className="vct-display mt-1 text-lg text-white">
                           {targetMap.nameZh} ({targetMap.name}) ·{' '}
@@ -635,7 +529,7 @@ export function PreMatchBPStage({
                             className="flex items-center gap-1.5 rounded-lg border border-[#FF4655]/60 bg-[#FF4655]/20 px-4 py-2 text-xs font-black text-white transition hover:bg-[#FF4655]/35"
                           >
                             <Swords className="h-4 w-4 text-[#FF8A94]" />
-                            <span>选择先攻 ATTACK</span>
+                            <span>选择先攻</span>
                           </button>
                           <button
                             type="button"
@@ -644,7 +538,7 @@ export function PreMatchBPStage({
                             className="flex items-center gap-1.5 rounded-lg border border-[#00E5CC]/55 bg-[#00E5CC]/16 px-4 py-2 text-xs font-black text-white transition hover:bg-[#00E5CC]/30"
                           >
                             <Shield className="h-4 w-4 text-[#7CEEE0]" />
-                            <span>选择先守 DEFEND</span>
+                            <span>选择先守</span>
                           </button>
                         </div>
                       ) : (
@@ -658,297 +552,17 @@ export function PreMatchBPStage({
               </div>
             )}
 
-            {/* Historical events show only their seven eligible maps. */}
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {(mapPool ?? ALL_MAP_IDS).map((mapId) => {
-                const map = MAPS_BY_ID[mapId];
-                const isRetired = !(mapPool ?? (MAP_IDS as readonly MapId[])).includes(mapId);
-                const masteryA = simulationMastery(teamA, mapId);
-                const masteryB = simulationMastery(teamB, mapId);
-                const tierA = masteryA === undefined ? null : getMapMasteryTier(masteryA);
-                const tierB = masteryB === undefined ? null : getMapMasteryTier(masteryB);
-                const sideBiasLabel = map.sideBiasLabel ?? MAP_SIDE_BIAS[mapId].label;
-
-                const isBanned = !isRetired && !isDeciderPhase && veto.bannedMaps.includes(mapId);
-                const isDeciderBanned =
-                  !isRetired && isDeciderPhase && veto.deciderBannedMaps.includes(mapId);
-                const pickedSlotIdx = isRetired
-                  ? -1
-                  : veto.pickedMaps.findIndex((p) => p.mapId === mapId);
-                const isSelectable =
-                  !isRetired &&
-                  isUserTurn &&
-                  currentStep &&
-                  ((currentStep.kind === 'BAN' && veto.availableMaps.includes(mapId)) ||
-                    (currentStep.kind === 'PICK' && veto.availableMaps.includes(mapId)) ||
-                    (currentStep.kind === 'DECIDER_BAN' &&
-                      veto.deciderPool.includes(mapId)) ||
-                    (currentStep.kind === 'DECIDER_PICK' &&
-                      veto.deciderPool.includes(mapId)));
-
-                const actionLabel = isRetired
-                  ? '本图已下架'
-                  : currentStep?.kind === 'BAN' || currentStep?.kind === 'DECIDER_BAN'
-                    ? '禁用此图 BAN'
-                    : '选出此图 PICK';
-
-                return (
-                  <div
-                    key={mapId}
-                    data-testid={`bp-map-card-${mapId}`}
-                    className={`veto-card group relative flex flex-col overflow-hidden rounded-xl border transition-colors ${
-                      isRetired
-                        ? 'border-white/[0.06] opacity-40 grayscale'
-                        : isBanned || isDeciderBanned
-                          ? 'border-rose-500/30 opacity-55'
-                          : isSelectable
-                            ? 'border-[#00E5CC]/70 border-t-2 border-t-[#00E5CC]'
-                            : pickedSlotIdx !== -1 && !isDeciderPhase
-                              ? 'border-amber-400/55 border-t-2 border-t-amber-400'
-                              : 'border-white/[0.1]'
-                    }`}
-                  >
-                    {/* Minimap Thumbnail (Official PNG or Offline SVG Blueprint) */}
-                    <div className="map-preview relative h-44 w-full overflow-hidden">
-                      {map.scoreOnly ? (
-                        <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-[#0B131F] px-3 text-center">
-                          <span className="rounded border border-amber-400/45 bg-amber-500/15 px-2 py-0.5 font-mono text-[11px] font-bold text-amber-300">
-                            仅比分模拟
-                          </span>
-                          <span className="text-xs text-copy">无 2D 画面 · 特工阵容不生效</span>
-                        </div>
-                      ) : map.assetPath ? (
-                        <img
-                          src={map.assetPath.startsWith('/') ? `${import.meta.env.BASE_URL}${map.assetPath.slice(1)}` : map.assetPath}
-                          alt={map.nameZh}
-                          className={`h-full w-full object-contain p-2 transition duration-300 ${
-                            isRetired || isBanned || isDeciderBanned
-                              ? 'grayscale'
-                              : 'group-hover:scale-105'
-                          }`}
-                        />
-                      ) : (
-                        <svg
-                          viewBox="0 0 1000 1000"
-                          aria-label={`${map.nameZh} 战术蓝图`}
-                          className={`h-full w-full p-3 transition duration-300 ${
-                            isRetired || isBanned || isDeciderBanned
-                              ? 'grayscale'
-                              : 'group-hover:scale-105'
-                          }`}
-                        >
-                          <rect x="20" y="20" width="960" height="960" rx="18" fill="#0B131F" stroke="#1E293B" strokeWidth="6" />
-                          {map.siteZones.map((sz) => {
-                            const xs = sz.boundsPolygon.map((pt) => pt.x);
-                            const ys = sz.boundsPolygon.map((pt) => pt.y);
-                            const minX = Math.min(...xs);
-                            const minY = Math.min(...ys);
-                            return (
-                              <g key={sz.site}>
-                                <rect
-                                  x={minX}
-                                  y={minY}
-                                  width={Math.max(...xs) - minX}
-                                  height={Math.max(...ys) - minY}
-                                  fill="rgba(255, 70, 85, 0.14)"
-                                  stroke="rgba(255, 70, 85, 0.55)"
-                                  strokeWidth="6"
-                                  strokeDasharray="16 10"
-                                />
-                                <text
-                                  x={sz.center.x}
-                                  y={sz.center.y + 18}
-                                  textAnchor="middle"
-                                  fill="#FF8A94"
-                                  fontSize="64"
-                                  fontWeight="900"
-                                  fontFamily="monospace"
-                                >
-                                  {sz.site}
-                                </text>
-                              </g>
-                            );
-                          })}
-                          {map.collisionPolygons.map((poly) => (
-                            <polygon
-                              key={poly.id}
-                              points={poly.points.map((pt) => `${pt.x},${pt.y}`).join(' ')}
-                              fill={poly.kind === 'box' ? '#1E293B' : '#2D3C53'}
-                              stroke="#475569"
-                              strokeWidth="3"
-                            />
-                          ))}
-                          <circle cx={map.attackerSpawn.x} cy={map.attackerSpawn.y} r="22" fill="#FF4655" opacity="0.85" />
-                          <circle cx={map.defenderSpawn.x} cy={map.defenderSpawn.y} r="22" fill="#00E5CC" opacity="0.85" />
-                        </svg>
-                      )}
-                      <div className="absolute inset-0 bg-gradient-to-t from-[#121923] via-transparent to-black/35" />
-
-                      {/* Top Badges */}
-                      <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-1.5">
-                        <span
-                          className={`rounded border px-2 py-0.5 font-mono text-[10px] font-black ${
-                            isRetired
-                              ? 'border-slate-500/40 bg-slate-800/85 text-slate-300'
-                              : map.attackWinBias > map.defenseWinBias
-                                ? 'border-[#FF4655]/45 bg-[#FF4655]/20 text-[#FF99A2]'
-                                : 'border-[#00E5CC]/45 bg-[#00E5CC]/18 text-[#7CEEE0]'
-                          }`}
-                        >
-                          {isRetired ? '已下架 (V26移除)' : sideBiasLabel}
-                        </span>
-                        <span className="rounded bg-black/70 px-1.5 py-0.5 font-mono text-[9px] font-bold text-slate-300">
-                          {map.sites.length} 包点
-                        </span>
-                      </div>
-
-                      {/* Status Stamp */}
-                      {isRetired && (
-                        <div className="absolute inset-0 flex items-center justify-center bg-black/60">
-                          <span className="flex items-center gap-1 rounded-md border border-slate-400/50 bg-slate-800/90 px-3 py-1 font-mono text-xs font-black text-slate-200">
-                            <Ban className="h-3.5 w-3.5" />
-                            <span>已下架</span>
-                          </span>
-                        </div>
-                      )}
-                      {(isBanned || isDeciderBanned) && !isRetired && (
-                        <div className="absolute inset-0 flex items-center justify-center bg-black/55">
-                          <span className="flex items-center gap-1 rounded-md border border-rose-400/65 bg-rose-600/30 px-3 py-1 font-mono text-xs font-black text-rose-100">
-                            <Ban className="h-3.5 w-3.5" />
-                            <span>BANNED 禁用</span>
-                          </span>
-                        </div>
-                      )}
-
-                      {!isDeciderPhase && pickedSlotIdx !== -1 && (
-                        <div className="absolute bottom-2 right-2.5">
-                          <span className="rounded-md border border-amber-400/65 bg-amber-500/25 px-2 py-0.5 font-mono text-[10px] font-black text-amber-200">
-                            MAP {pickedSlotIdx + 1}
-                            {veto.pickedMaps[pickedSlotIdx]?.pickedBy === 'DECIDER'
-                              ? ' · DECIDER'
-                              : ''}
-                          </span>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Card Details */}
-                    <div className="flex flex-1 flex-col justify-between p-3.5">
-                      <div>
-                        <div className="flex flex-wrap items-baseline justify-between gap-1">
-                          <h3 className="vct-display text-xl text-white">
-                            {map.nameZh}
-                          </h3>
-                          <span className="map-name text-slate-400 uppercase">
-                            {map.name}
-                          </span>
-                        </div>
-
-                        {/* Team Mastery Comparison */}
-                        <div className="mt-2.5 space-y-2 border-y border-white/[0.08] py-2.5 text-xs">
-                          <div className="flex items-center justify-between">
-                            <div className="flex items-center gap-1.5">
-                              <span className="font-bold text-[#FF8A94]">
-                                {teamA.shortName}
-                              </span>
-                              {tierA === 'STRONG' && (
-                                <span className="rounded bg-emerald-500/18 px-1 py-0.2 font-mono text-[9px] font-black text-emerald-300">
-                                  强图
-                                </span>
-                              )}
-                              {tierA === 'WEAK' && (
-                                <span className="rounded bg-rose-500/18 px-1 py-0.2 font-mono text-[9px] font-bold text-rose-300">
-                                  弱图
-                                </span>
-                              )}
-                            </div>
-                            <span className="font-mono font-black text-white tabular-nums">
-                              {masteryA ?? '暂无数值'}
-                            </span>
-                          </div>
-                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
-                            <div
-                              className="h-full bg-[#FF4655]"
-                              style={{ width: `${masteryA ?? 0}%` }}
-                            />
-                          </div>
-
-                          <div className="flex items-center justify-between pt-0.5">
-                            <div className="flex items-center gap-1.5">
-                              <span className="font-bold text-[#7CEEE0]">
-                                {teamB.shortName}
-                              </span>
-                              {tierB === 'STRONG' && (
-                                <span className="rounded bg-emerald-500/18 px-1 py-0.2 font-mono text-[9px] font-black text-emerald-300">
-                                  强图
-                                </span>
-                              )}
-                              {tierB === 'WEAK' && (
-                                <span className="rounded bg-rose-500/18 px-1 py-0.2 font-mono text-[9px] font-bold text-rose-300">
-                                  弱图
-                                </span>
-                              )}
-                            </div>
-                            <span className="font-mono font-black text-white tabular-nums">
-                              {masteryB ?? '暂无数值'}
-                            </span>
-                          </div>
-                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
-                            <div
-                              className="h-full bg-[#00E5CC]"
-                              style={{ width: `${masteryB ?? 0}%` }}
-                            />
-                          </div>
-                        </div>
-                      </div>
-
-                      {fixture && !isRetired && (
-                        <div className="mt-2 flex flex-wrap justify-between gap-1 text-[11px] text-muted">
-                          <span>{teamA.shortName} {previousRecord(games, fixture, teamA.id, mapId)}</span>
-                          <span>{teamB.shortName} {previousRecord(games, fixture, teamB.id, mapId)}</span>
-                        </div>
-                      )}
-                      {isCareerMatch && !isRetired && <BpScrimHint matchId={matchId} team={userTeam} mapId={mapId}
-                        opponentId={userSide === 'A' ? teamB.id : teamA.id} />}
-
-                      <button
-                        type="button"
-                        disabled={!isSelectable}
-                        onClick={() => handleSelectMapAction(mapId)}
-                        data-testid={`bp-map-action-${mapId}`}
-                        className={`mt-3 min-h-11 w-full rounded-lg py-2 text-xs font-black transition ${
-                          isSelectable
-                            ? currentStep?.kind === 'BAN' ||
-                              currentStep?.kind === 'DECIDER_BAN'
-                              ? 'bg-[#FF4655] text-white hover:bg-[#FF5E6B] active:translate-y-px'
-                              : 'bg-[#00E5CC] text-[#080C12] hover:bg-[#2CF0DA] active:translate-y-px'
-                            : 'border border-white/[0.08] bg-white/[0.03] text-slate-500 disabled:cursor-not-allowed'
-                        }`}
-                      >
-                        {isSelectable
-                          ? actionLabel
-                          : isBanned || isDeciderBanned
-                            ? '已禁用'
-                            : pickedSlotIdx !== -1 && !isDeciderPhase
-                              ? `已选入 Map ${pickedSlotIdx + 1}`
-                              : isUserTurn
-                                ? '当前为选边阶段'
-                                : '等待 AI 决策'}
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+            <VetoBoard veto={veto} mapPool={mapPool} matchId={matchId} games={games}
+              fixture={fixture} isCareerMatch={isCareerMatch} onChoose={handleSelectMapAction} />
 
             {/* Live BP Feed Log */}
             <div className="circuit-panel p-4">
               <div className="vct-section-label mb-2 text-slate-400">
-                LIVE VETO LOG · 教练 BP 博弈实录
+                选图记录
               </div>
               {veto.vetoLog.length === 0 ? (
                 <div className="text-xs text-slate-500">
-                  等待双方教练做出第一轮地图禁用/选择…
+                  首轮禁用后，这里会记录双方的选图和选边。
                 </div>
               ) : (
                 <div className="grid grid-cols-1 gap-1.5 md:grid-cols-2">
@@ -979,52 +593,31 @@ export function PreMatchBPStage({
         {/* STAGE 2: 5-PLAYER FREE AGENT DRAFT STAGE                         */}
         {/* ================================================================ */}
         {stageMode === 'AGENT_DRAFT' && (
-          <div className="space-y-4" data-testid="bp-agent-draft-stage">
-            {/* Map Tabs within Series */}
-            <div className="circuit-panel flex flex-wrap items-center justify-between gap-3 p-3.5 sm:px-4">
-              <div className="flex flex-wrap items-center gap-2">
+          <div className="mdm-draft space-y-3" data-testid="bp-agent-draft-stage">
+            <div className="mdm-draft-maps" tabIndex={-1} role="region" aria-label="已选地图" ref={decisionRef}>
+              <div className="mdm-draft-tabs" role="group" aria-label="选择部署地图">
                 {veto.pickedMaps.map((entry, idx) => {
-                  const m = MAPS_BY_ID[entry.mapId];
+                  const map = MAPS_BY_ID[entry.mapId];
                   const isUserAtk = entry.startingAttackSide === userSide;
                   return (
-                    <button
-                      key={`draft-map-tab-${idx}`}
-                      type="button"
-                      onClick={() => setActiveDraftMapIdx(idx)}
-                      data-testid={`draft-map-tab-${idx}`}
-                      className={`flex min-h-11 items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-black transition ${
-                        activeDraftMapIdx === idx
-                          ? 'border-[#00E5CC]/70 bg-[#00E5CC]/14 text-white'
-                          : 'border-white/10 bg-[#0B1017]/60 text-slate-400 hover:border-white/20 hover:text-white'
-                      }`}
-                    >
-                      <span className="font-mono text-[10px] text-[#7CEEE0]">
-                        MAP {idx + 1}
-                      </span>
-                      <span>{m.nameZh}{m.scoreOnly ? ' · 仅比分' : openings[m.id] ? ' · 已部署' : ''}</span>
-                      <span
-                        className={`rounded px-1.5 py-0.5 font-mono text-[9px] ${
-                          isUserAtk
-                            ? 'bg-[#FF4655]/20 text-[#FF8A94]'
-                            : 'bg-[#00E5CC]/16 text-[#7CEEE0]'
-                        }`}
-                      >
-                        {isUserAtk ? '我方先攻' : '我方先守'}
-                      </span>
-                    </button>
+                    <div key={entry.mapId} data-testid={`bp-series-slot-${idx}`}>
+                      <button type="button" onClick={() => setActiveDraftMapIdx(idx)}
+                        data-testid={`draft-map-tab-${idx}`} aria-pressed={activeDraftMapIdx === idx}>
+                        <span>G{idx + 1}</span>
+                        <strong>{map.nameZh}</strong>
+                        <small className={isUserAtk ? 'text-attack' : 'text-good'}>{isUserAtk ? '我方先攻' : '我方先守'}</small>
+                        {map.scoreOnly ? <small className="text-warn">仅比分</small> : openings[map.id] && <small className="text-good">已部署</small>}
+                        {entry.pickedBy === 'DECIDER' && <small>决胜图</small>}
+                      </button>
+                    </div>
                   );
                 })}
               </div>
-
-              <button
-                type="button"
-                onClick={handleResetRecommendedAgents}
-                hidden={MAPS_BY_ID[activeDraftMapId].scoreOnly}
-                className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.04] px-3 py-1.5 text-xs font-bold text-slate-200 transition hover:border-white/25 hover:bg-white/[0.08]"
-              >
-                <Sparkles className="h-3.5 w-3.5 text-amber-300" />
-                <span>本图一键绝活推荐</span>
-              </button>
+              {!MAPS_BY_ID[activeDraftMapId].scoreOnly && (
+                <button type="button" onClick={handleResetRecommendedAgents} className="mdm-low">
+                  <Sparkles size={15} className="text-warn" />本图一键绝活推荐
+                </button>
+              )}
             </div>
 
             {MAPS_BY_ID[activeDraftMapId].scoreOnly ? (
@@ -1037,7 +630,7 @@ export function PreMatchBPStage({
               onSelect={command => setOpenings({ ...openings, [activeDraftMapId]: command })} />
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
               {/* Left: User 5 Starting Players */}
-              <div className="space-y-2 lg:col-span-4">
+              <div className="mdm-starters lg:col-span-4">
                 <div className="circuit-panel flex items-center justify-between px-3 py-2">
                   <div className="flex items-center gap-2">
                     <Users className="h-4 w-4 text-[#FF4655]" />
@@ -1066,6 +659,7 @@ export function PreMatchBPStage({
                       type="button"
                       onClick={() => setSelectedSlotIdx(idx)}
                       data-testid={`draft-player-slot-${idx}`}
+                      aria-pressed={isSelected}
                       className={`w-full rounded-lg border p-3 text-left transition ${
                         isSelected
                           ? 'border-[#00E5CC]/70 bg-[#131F2B] shadow-[inset_2px_0_0_#00E5CC]'
@@ -1112,8 +706,8 @@ export function PreMatchBPStage({
                       </div>
 
                       {/* Player's Agent Pool Highlight */}
-                      <div className="mt-2 flex flex-wrap items-center gap-1 text-[10px]">
-                        <span className="text-slate-500">绝活池：</span>
+                      <div className="mdm-player-pool mt-2 flex flex-wrap items-center gap-1 text-[11px]">
+                        <span className="text-muted">绝活池：</span>
                         {player.agentPool.map((poolAgId, pRank) => {
                           const ag = AGENTS_BY_ID[poolAgId];
                           const active = chosenId === poolAgId;
@@ -1139,30 +733,31 @@ export function PreMatchBPStage({
               </div>
 
               {/* Center: 20-Agent Roster Selector */}
-              <div className="circuit-panel space-y-4 p-4 lg:col-span-5">
+              <div className="mdm-selector circuit-panel space-y-3 p-3 lg:col-span-5">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] pb-2.5">
                   <div>
-                    <div className="text-xs font-black text-white">
+                    <div className="text-sm font-black text-white" aria-live="polite">
                       为 <span className="text-[#7CEEE0]">{selectedPlayer.handle}</span>{' '}
                       指派特工 (共 {AGENTS.length} 名)
                     </div>
-                    <div className="text-[10px] text-slate-400">
+                    <div className="mt-1 text-xs text-muted">
                       金色星标为选手擅长绝活池；若选队友已用特工将自动互换
                     </div>
                   </div>
                 </div>
 
                 {/* Role Filter Pills */}
-                <div className="flex flex-wrap gap-1.5">
+                <div className="mdm-role-tabs" aria-label="特工定位" role="group">
                   {(['ALL', 'Duelist', 'Initiator', 'Controller', 'Sentinel'] as const).map(
                     (role) => (
                       <button
                         key={`filter-${role}`}
                         type="button"
                         onClick={() => setRoleFilter(role)}
+                        aria-pressed={roleFilter === role}
                         className={`rounded-md px-2.5 py-1 text-[11px] font-bold transition ${
                           roleFilter === role
-                            ? 'bg-[#FF4655] text-white'
+                            ? 'bg-key text-void'
                             : 'border border-white/10 bg-[#0B1017]/70 text-slate-300 hover:border-white/20 hover:text-white'
                         }`}
                       >
@@ -1173,7 +768,7 @@ export function PreMatchBPStage({
                 </div>
 
                 {/* 20-Agent Grid */}
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <div className="mdm-agents grid grid-cols-3 gap-1.5 sm:grid-cols-4">
                   {filteredAgents.map((agent) => {
                     const isCurrent = selectedPlayerAgentId === agent.id;
                     const teammateHolder = userTeam.roster.find(
@@ -1190,6 +785,7 @@ export function PreMatchBPStage({
                         type="button"
                         onClick={() => handleAssignAgent(agent.id)}
                         data-testid={`agent-pick-${agent.id}`}
+                        aria-pressed={isCurrent}
                         className={`relative flex flex-col justify-between rounded-lg border p-2.5 text-left transition ${
                           isCurrent
                             ? 'border-[#00E5CC] bg-[#00E5CC]/16'
@@ -1204,12 +800,12 @@ export function PreMatchBPStage({
                             style={{ backgroundColor: agent.color }}
                           />
                           {isInPool && (
-                            <span className="rounded bg-amber-400/18 px-1 font-mono text-[8px] font-black text-amber-200">
+                            <span className="rounded bg-amber-400/18 px-1 font-mono text-[11px] font-black text-amber-200">
                               {poolRank === 0 ? '★绝活' : '擅长'}
                             </span>
                           )}
                           {!isInPool && isMeta && (
-                            <span className="rounded bg-sky-500/18 px-1 font-mono text-[8px] font-bold text-sky-300">
+                            <span className="rounded bg-sky-500/18 px-1 font-mono text-[11px] font-bold text-sky-300">
                               Meta
                             </span>
                           )}
@@ -1218,12 +814,12 @@ export function PreMatchBPStage({
                           <div className="text-xs font-black text-white">
                             {agent.nameZh}
                           </div>
-                          <div className="text-[9px] text-slate-400">
+                          <div className="text-[11px] text-muted">
                             {ROLE_SHORT_ZH[agent.role]}
                           </div>
                         </div>
                         {teammateHolder && (
-                          <div className="mt-1 truncate font-mono text-[8px] text-slate-400">
+                          <div className="mt-1 wrap-anywhere text-[11px] text-copy">
                             换:{teammateHolder.handle}
                           </div>
                         )}
@@ -1354,7 +950,8 @@ export function PreMatchBPStage({
               </div>
             </div>
             </>}
-            <div className="flex justify-end">
+            <div className="mdm-launch">
+                <span>{scoreOnlyDraft ? '本系列仅模拟比分，配阵与战术均不生效' : `首回合已部署 ${veto.pickedMaps.filter(entry => openings[entry.mapId] && !MAPS_BY_ID[entry.mapId].scoreOnly).length} / ${veto.pickedMaps.filter(entry => !MAPS_BY_ID[entry.mapId].scoreOnly).length} 图 · 未部署的沿用默认安排`}</span>
                 <button
                   type="button"
                   onClick={handleLockAndLaunch}
@@ -1362,7 +959,7 @@ export function PreMatchBPStage({
                   className="circuit-cta flex min-h-11 w-full items-center justify-center gap-2 px-5 py-3 text-sm sm:w-auto"
                 >
                   <Radio className="h-4 w-4" />
-                  <span>{veto.pickedMaps.every(({ mapId }) => MAPS_BY_ID[mapId].scoreOnly) ? '确认选图 · 前往比分模拟' : '锁定阵容 · 进入实况直播间'}</span>
+                  <span>{scoreOnlyDraft ? '确认选图 · 前往比分模拟' : '锁定阵容 · 进入实况直播间'}</span>
                 </button>
             </div>
           </div>

@@ -4,7 +4,6 @@ import {
   Coins,
   Crosshair,
   Shield,
-  SkipForward,
   Sparkles,
   Star,
   TrendingDown,
@@ -44,7 +43,6 @@ export interface BuyPhasePanelProps {
   coachBuyOrder?: CoachBuyOrder;
   onSetCoachBuyOrder?: (order: CoachBuyOrder) => void;
   onSelectPov?: (playerId: string) => void;
-  onSkipBuyPhase?: () => void;
 }
 
 const BUY_LABEL_META: Record<
@@ -99,9 +97,6 @@ function TeamBuyCard({
   economy,
   attackingSide,
   povPlayerId,
-  isControlled,
-  coachBuyOrder,
-  onSetCoachBuyOrder,
   onSelectPov,
 }: {
   team: Team;
@@ -110,9 +105,6 @@ function TeamBuyCard({
   economy: TeamEconomyState | undefined;
   attackingSide: TeamSide;
   povPlayerId: string | null;
-  isControlled?: boolean;
-  coachBuyOrder?: CoachBuyOrder;
-  onSetCoachBuyOrder?: (order: CoachBuyOrder) => void;
   onSelectPov?: (playerId: string) => void;
 }) {
   const isAtk = side === attackingSide;
@@ -238,38 +230,6 @@ function TeamBuyCard({
           })}
         </div>
       </div>
-
-      {/* Inline Coach Economy Override Controls for Controlled Team */}
-      {isControlled && onSetCoachBuyOrder && (
-        <div
-          data-testid={`buy-panel-coach-controls-${side}`}
-          className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-board border border-good/30 bg-good/8 px-2.5 py-1.5"
-        >
-          <span className="font-mono text-[11px] font-black text-good">
-            教练经济干预：
-          </span>
-          <div className="flex flex-wrap items-center gap-1">
-            {COACH_BUY_OPTIONS.map((opt) => {
-              const active = coachBuyOrder === opt.id;
-              return (
-                <button
-                  key={`bp-buy-${opt.id}`}
-                  type="button"
-                  onClick={() => onSetCoachBuyOrder(opt.id)}
-                  data-testid={`buy-panel-order-${opt.id}`}
-                  className={`rounded-control border px-2 py-0.5 font-mono text-[11px] font-black transition ${
-                    active
-                      ? 'border-good bg-good text-void'
-                      : 'border-rule bg-black/35 text-copy hover:border-white/35'
-                  }`}
-                >
-                  {opt.shortLabel}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
 
       {/* 5-Player Authentic Purchase Table */}
       <div className="mt-2">
@@ -448,7 +408,6 @@ export function BuyPhasePanel({
   coachBuyOrder = 'AUTO',
   onSetCoachBuyOrder,
   onSelectPov,
-  onSkipBuyPhase,
 }: BuyPhasePanelProps) {
   const last = round.roundHistory.at(-1);
   const order = note?.orders.find(o => o.round === last?.roundNumber);
@@ -457,13 +416,6 @@ export function BuyPhasePanel({
   const wins = recent.filter(r => r.winnerSide === controlledSide).length;
   const prior = last && (order ? commandName(order.command, order.attackingSide === controlledSide)
     : reasonName[last.reason]);
-
-  const buyRemaining = round.buyPhaseRemainingSec ?? 0;
-  const buyTotal = Math.max(0.1, round.buyPhaseTotalSec ?? 10);
-  const buyProgressPct = Math.max(
-    0,
-    Math.min(100, (buyRemaining / buyTotal) * 100),
-  );
 
   const roundTag =
     round.roundNumber === 1
@@ -477,16 +429,13 @@ export function BuyPhasePanel({
   return (
     <div
       data-testid="buy-phase-panel"
-      className="circuit-panel"
+      data-collapsed={collapsed}
+      className="mdm-buy circuit-panel"
     >
-      {/* Top Bar: BUY PHASE Title, Countdown, Progress Bar & Controls */}
-      <div className="flex items-center justify-between gap-1 border-b border-line bg-void px-2 py-1 sm:flex-wrap sm:gap-3 sm:px-4 sm:py-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="hidden items-center gap-1.5 rounded-control border border-info/60 bg-info/20 px-2 py-1 font-mono text-[11px] font-black tracking-wider text-info uppercase sm:inline-flex">
-            <Coins className="h-3.5 w-3.5 text-good" />
-            <span>购买阶段</span>
-          </span>
-          <span className="hidden rounded bg-hover px-2 py-0.5 font-mono text-[11px] font-bold text-copy sm:inline">
+      <div className="mdm-buy-row">
+        <div className="mdm-buy-plan">
+          <span className="mdm-buy-label">
+            <Coins size={16} className="text-good" />
             {roundTag}
           </span>
           <div data-testid="round-brief" className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-semibold tabular-nums">
@@ -503,50 +452,35 @@ export function BuyPhasePanel({
             {order && order.attackingSide === round.attackingSide && order.command !== 'DEFAULT' &&
               order.command !== 'SAVE' && teamTactic === 'DEFAULT' && (
                 <button type="button" data-testid="repeat-order" onClick={() => onSetTeamTactic(order.command)}
-                  className="min-h-11 rounded-control border border-good/40 px-2 text-good hover:bg-good/15 sm:min-h-7">
+                  className="min-h-11 rounded-control border border-good/40 px-2 text-good hover:bg-good/15">
                   沿用上回合战术
                 </button>
               )}
           </div>
         </div>
 
-        <div className="flex shrink-0 flex-wrap items-center gap-2.5">
-          {/* Countdown & Progress */}
-          <div className="hidden items-center gap-2 sm:flex">
-            <span
-              data-testid="buy-phase-countdown"
-              className={`font-mono text-sm font-black tabular-nums ${
-                paused ? 'text-warn' : 'text-good'
-              }`}
-            >
-              {buyRemaining.toFixed(1)}s{paused ? ' (暂停)' : ''}
-            </span>
-            <div className="h-2 w-28 overflow-hidden rounded-full bg-hover sm:w-36">
-              <div
-                className="h-full bg-gradient-to-r from-good to-sky-400 motion-safe:transition-colors duration-75"
-                style={{ width: `${buyProgressPct}%` }}
-              />
-            </div>
+        {onSetCoachBuyOrder && (
+          <div className="mdm-buy-orders" role="group" aria-label="本回合我方经济干预"
+            data-testid={`buy-panel-coach-controls-${controlledSide}`}>
+            <span>{controlledSide === 'A' ? teamA.shortName : teamB.shortName} 经济</span>
+            {COACH_BUY_OPTIONS.map(opt => (
+              <button key={opt.id} type="button" onClick={() => onSetCoachBuyOrder(opt.id)}
+                data-testid={`buy-panel-order-${opt.id}`} aria-pressed={coachBuyOrder === opt.id} title={opt.label}>
+                {opt.shortLabel}
+              </button>
+            ))}
           </div>
-
-          {onSkipBuyPhase && (
-            <button
-              type="button"
-              onClick={onSkipBuyPhase}
-              data-testid="buy-panel-skip-btn"
-              className="hidden items-center gap-1 rounded-board border border-info/50 bg-info/20 px-2.5 py-1 text-[11px] font-bold text-info hover:bg-info/30 xl:flex"
-            >
-              <SkipForward className="h-3 w-3" />
-              <span>跳过购买</span>
-            </button>
-          )}
-
+        )}
+        <div className="mdm-buy-detail">
+          <span data-testid="buy-phase-countdown" className="sr-only">
+            {Math.max(0, round.buyPhaseRemainingSec ?? 0).toFixed(1)}s{paused ? ' (暂停)' : ''}
+          </span>
           <button
             type="button"
             onClick={onToggle}
             aria-expanded={!collapsed}
             data-testid="buy-details-toggle"
-            className="flex min-h-11 items-center gap-1 rounded-board border border-line bg-raised px-2 py-1 text-[11px] font-semibold text-copy hover:bg-hover sm:min-h-7"
+            className="flex min-h-11 items-center gap-1 rounded-board border border-line bg-raised px-2 py-1 text-[11px] font-semibold text-copy hover:bg-hover"
           >
             <span>{collapsed ? '购买详情' : '收起'}</span>
             {collapsed ? (
@@ -568,9 +502,6 @@ export function BuyPhasePanel({
             economy={round.teamAEconomy}
             attackingSide={round.attackingSide}
             povPlayerId={povPlayerId}
-            isControlled={controlledSide === 'A'}
-            coachBuyOrder={coachBuyOrder}
-            onSetCoachBuyOrder={onSetCoachBuyOrder}
             onSelectPov={onSelectPov}
           />
           <TeamBuyCard
@@ -580,9 +511,6 @@ export function BuyPhasePanel({
             economy={round.teamBEconomy}
             attackingSide={round.attackingSide}
             povPlayerId={povPlayerId}
-            isControlled={controlledSide === 'B'}
-            coachBuyOrder={coachBuyOrder}
-            onSetCoachBuyOrder={onSetCoachBuyOrder}
             onSelectPov={onSelectPov}
           />
         </div>

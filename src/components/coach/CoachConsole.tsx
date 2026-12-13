@@ -299,6 +299,7 @@ export function CoachConsole({
                   type="button"
                   onClick={() => onSetBuyOrder(opt.id)}
                   data-testid={`coach-buy-${opt.id}`}
+                  aria-pressed={active}
                   className={`rounded-lg border px-1 py-1.5 font-mono text-[10px] font-black transition ${
                     active
                       ? 'border-[#00E5CC] bg-[#00E5CC]/22 text-white shadow'
@@ -328,6 +329,7 @@ export function CoachConsole({
                 type="button"
                 onClick={onTogglePingMode}
                 data-testid="toggle-ping-mode-btn"
+                aria-pressed={pingModeEnabled}
                 className={`flex items-center gap-1 rounded px-2 py-0.5 font-mono text-[9px] font-black transition ${
                   pingModeEnabled
                     ? 'bg-[#00E5CC] text-[#080C12]'
