@@ -1,10 +1,12 @@
-import { checkpointMatchesFixture, findMatchById, liveMatchScope, matchPoolForCareer } from '../../store/useCareerStore';
+import { broadcastPool, checkpointMatchesFixture, findMatchById, liveMatchScope, matchPoolForCareer } from '../../store/useCareerStore';
 import { scopeForHistoricalFixture } from '../../store/historicalMatchPool';
 import { resolveVctMapPool } from '../../data/eras/vctMapPools';
 import type { ReactNode } from 'react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import './MatchdayArena.css';
 import {
   ArrowLeft,
+  ClipboardList,
   ChevronDown,
   ChevronUp,
   FastForward,
@@ -35,6 +37,7 @@ import {
 import { useCareerStore, useMatchStore } from '../../store';
 import type {
   CoachBuyOrder,
+  CoachMapNote,
   HeatmapKillPoint,
   MapId,
   MapScoreRecord,
@@ -53,6 +56,7 @@ import type {
 import { PreMatchBPStage, type PreMatchBPResult } from '../bp';
 import { LazyTacticalMap } from '../canvas/LazyTacticalMap';
 import { CoachConsole, TacticalTimeoutModal } from '../coach';
+import { MatchNotebook, reasonName, withNotes } from '../coach/matchday';
 import { TeamBadge } from '../lobby/TeamBadge';
 import { BroadcastHeader } from './BroadcastHeader';
 import { BuyPhasePanel } from './BuyPhasePanel';
@@ -70,11 +74,12 @@ import { TeamRosterSidebar } from './TeamRosterSidebar';
 
 export interface LiveMatchViewProps {
   scheduleMatch?: ScheduleMatch | null;
+  onDraftChange?: (dirty: boolean) => void;
   onFinishCareerMatch?: (
     matchId: string,
     mapResults: MapScoreRecord[],
     heatmapPoints: HeatmapKillPoint[],
-  ) => void;
+  ) => boolean;
   onExitToCareer?: () => void;
 }
 
@@ -89,10 +94,12 @@ interface ActiveMatchConfig {
   bpCompleted: boolean;
   mapOrder?: MapId[];
   mapDrafts?: MatchMapDraftConfig[];
+  coachNotes?: CoachMapNote[];
   restoreState?: SerializedLiveMatchState;
 }
 
 const SIM_SPEEDS: SimSpeed[] = [0.5, 1, 2, 4];
+type SkipMode = 'map' | 'round' | 'takeover' | null;
 
 export function LiveMatchView(props: LiveMatchViewProps) {
   const checkpointId = useCareerStore(s => s.activeLiveMatch?.matchId);
@@ -107,6 +114,12 @@ export function LiveMatchView(props: LiveMatchViewProps) {
     return scope ? resolveVctMapPool(scope) : null;
   }, [year, fixture]);
   const pool = useMemo(() => matchId ? matchPoolForCareer(useCareerStore.getState(), matchId) : { kind: 'preview' as const }, [matchId, binding, slot, checkpointId]);
+  if (fixture?.status === 'COMPLETED') return (
+    <section role="status" className="mx-auto max-w-3xl space-y-3 p-5">
+      <p>本场已结束，可返回赛程查看赛果。</p>
+      <button type="button" className="circuit-link min-h-11" onClick={props.onExitToCareer}>返回赛季</button>
+    </section>
+  );
   if (pool.kind === 'blocked') return (
     <section role="status" className="p-6">
       <h2>本场历史图池暂不能开赛</h2>
@@ -145,6 +158,7 @@ export function LiveMatchView(props: LiveMatchViewProps) {
 
 function NativeLiveMatchView({
   scheduleMatch = null,
+  onDraftChange,
   onFinishCareerMatch,
   onExitToCareer,
   mapPool, poolInfo,
@@ -160,10 +174,13 @@ function NativeLiveMatchView({
   );
   const historicalSlot = useCareerStore((s) => s.historical ? s.activeSlotId ?? undefined : undefined);
   const scope = useCareerStore(liveMatchScope);
+  const notebook = useRef(new MatchNotebook());
+  const [buyCollapsed, setBuyCollapsed] = useState(true);
+  const [confirmError, setConfirmError] = useState(false);
   const persistLive = useCareerStore((s) => s.saveActiveLiveMatch);
   const removeLive = useCareerStore((s) => s.clearActiveLiveMatch);
   const saveActiveLiveMatch = useCallback((live: SerializedLiveMatchState) => {
-    persistLive(live, scope);
+    persistLive({ ...live, coachNotes: [...notebook.current.notes] }, scope);
   }, [scope, persistLive]);
   const clearActiveLiveMatch = useCallback((id: string) => {
     removeLive(id, scope);
@@ -230,6 +247,24 @@ function NativeLiveMatchView({
     });
 
   const simRef = useRef<MatchSimulator | null>(null);
+  const skipRef = useRef<SkipMode>(null);
+  const [skipMode, setSkipMode] = useState<SkipMode>(null);
+  const changeSkip = useCallback((mode: SkipMode) => {
+    skipRef.current = mode;
+    setSkipMode(mode);
+  }, []);
+  const pauseButtonRef = useRef<HTMLButtonElement>(null);
+  const coachRef = useRef<HTMLDivElement>(null);
+  const arenaRef = useRef<HTMLDivElement>(null);
+  const coachId = useId();
+  const jumpToCoach = () => {
+    coachRef.current?.scrollIntoView({ block: 'start' });
+    coachRef.current?.focus({ preventScroll: true });
+  };
+  const backToArena = () => {
+    arenaRef.current?.scrollIntoView({ block: 'start' });
+    pauseButtonRef.current?.focus({ preventScroll: true });
+  };
   const highlightRecorderRef = useRef<HighlightRecorder>(new HighlightRecorder());
   const [snapshot, setSnapshot] = useState<SimulationSnapshot | null>(null);
   const [highlights, setHighlights] = useState<HighlightClip[]>([]);
@@ -267,6 +302,7 @@ function NativeLiveMatchView({
   // Initialize MatchSimulator whenever activeMatchConfig completes BP (or restore mid-match checkpoint)
   const startSimulator = useCallback(
     (cfg: ActiveMatchConfig) => {
+      changeSkip(null);
       highlightRecorderRef.current.reset();
       setHighlights([]);
       setActiveReplayClip(null);
@@ -277,6 +313,7 @@ function NativeLiveMatchView({
         ? MatchSimulator.restore(cfg.restoreState, scoreOnlyMap)
         : new MatchSimulator({
             matchId: cfg.matchId,
+            historicalMapPool: broadcastPool(useCareerStore.getState(), cfg.matchId, cfg.isCareerMatch),
             teamA: cfg.teamA,
             teamB: cfg.teamB,
             bestOf: cfg.bestOf,
@@ -289,7 +326,10 @@ function NativeLiveMatchView({
           });
       sim.setCareerMatchFlag(cfg.isCareerMatch);
       simRef.current = sim;
-      const snap = sim.getSnapshot();
+      notebook.current = new MatchNotebook(cfg.coachNotes, cfg.restoreState);
+      const snap = notebook.current.read(sim);
+      setBuyCollapsed(true);
+      setConfirmError(false);
       setSnapshot(snap);
       setPaused(snap.paused);
       setSimSpeed(snap.simSpeed);
@@ -316,12 +356,12 @@ function NativeLiveMatchView({
         timeout: snap.timeout,
       });
 
-      const resumePayload = sim.exportResumeState(cfg.isCareerMatch);
+      const resumePayload = sim.exportSessionState(cfg.isCareerMatch);
       if (resumePayload) {
         saveActiveLiveMatch(resumePayload);
       }
     },
-    [applyTickSnapshot, initMatchSession, saveActiveLiveMatch],
+    [applyTickSnapshot, initMatchSession, saveActiveLiveMatch, changeSkip],
   );
 
   useEffect(() => {
@@ -343,7 +383,7 @@ function NativeLiveMatchView({
     const flushCheckpoint = () => {
       const sim = simRef.current;
       if (!sim) return;
-      const exported = sim.exportResumeState(activeMatchConfig.isCareerMatch);
+      const exported = sim.exportSessionState(activeMatchConfig.isCareerMatch);
       if (exported) {
         saveActiveLiveMatch(exported);
       } else if (!historicalSlot) {
@@ -351,11 +391,21 @@ function NativeLiveMatchView({
       }
     };
 
-    const handleBeforeUnload = () => {
+    const stopInBackground = () => {
+      const sim = simRef.current;
+      if (!sim || !skipRef.current || !document.hidden) return;
+      changeSkip(null);
+      sim.setPaused(true);
+      setPaused(true);
+      setStorePaused(true);
+      setSnapshot(notebook.current.read(sim));
       flushCheckpoint();
     };
-    window.addEventListener('beforeunload', handleBeforeUnload);
+    document.addEventListener('visibilitychange', stopInBackground);
+    window.addEventListener('beforeunload', flushCheckpoint);
 
+    // 只有一个推进循环。快进分片之间交还主线程，常速仍用原来的动画帧和真实时间差。
+    const channel = new MessageChannel();
     let rafId = 0;
     let lastPerf = performance.now();
     let lastStoreSyncPerf = 0;
@@ -369,14 +419,29 @@ function NativeLiveMatchView({
 
       const sim = simRef.current;
       if (sim) {
-        sim.step(realDt);
-        const snap = sim.getSnapshot();
+        const skip = skipRef.current;
+        if (!skip) sim.step(realDt);
+        const snap = skip ? notebook.current.advanceSlice(sim) : notebook.current.read(sim);
+        const roundChanged = snap.round.roundNumber !== prevRoundNumber;
+        const mapChanged = snap.bo3.currentMapIndex !== prevMapIndex;
+        const phaseChanged = snap.phase !== prevPhase;
+        if (skip) {
+          const done = mapChanged || snap.phase === 'MATCH_END' || snap.phase === 'TACTICAL_TIMEOUT' ||
+            (roundChanged && skip !== 'map');
+          if (!done && !roundChanged) {
+            if (phaseChanged && snap.phase === 'ROUND_END') flushCheckpoint();
+            prevPhase = snap.phase;
+            channel.port2.postMessage(null);
+            return;
+          }
+          if (done) changeSkip(null);
+        }
         setSnapshot(snap);
 
         // Read-only highlight observation (in-memory only, zero impact on simulation)
-        const newlyRecorded = highlightRecorderRef.current.observe(snap);
+        const newlyRecorded = skip ? [] : highlightRecorderRef.current.observe(snap);
         if (newlyRecorded.length > 0) {
-          setHighlights(highlightRecorderRef.current.getHighlights());
+          setHighlights(previous => [...previous, ...newlyRecorded]);
         }
 
         // Play discrete audio cues
@@ -421,9 +486,6 @@ function NativeLiveMatchView({
         });
 
         // Sync Zustand store cleanly (~6Hz or on round/map transition)
-        const roundChanged = snap.round.roundNumber !== prevRoundNumber;
-        const mapChanged = snap.bo3.currentMapIndex !== prevMapIndex;
-        const phaseChanged = snap.phase !== prevPhase;
         if (
           nowPerf - lastStoreSyncPerf >= 160 ||
           roundChanged ||
@@ -447,27 +509,32 @@ function NativeLiveMatchView({
             timeout: snap.timeout,
           });
 
-          if (roundChanged || mapChanged || (phaseChanged && snap.phase === 'ROUND_END')) {
+          if (roundChanged || mapChanged || (phaseChanged && (snap.phase === 'ROUND_END' || snap.phase === 'MATCH_END'))) {
             flushCheckpoint();
           }
-          if (snap.phase === 'MATCH_END' && !historicalSlot) {
-            clearActiveLiveMatch(activeMatchConfig.matchId);
-          }
         }
+        if (snap.phase === 'MATCH_END') return;
       }
 
-      rafId = requestAnimationFrame(frame);
+      if (skipRef.current) channel.port2.postMessage(null);
+      else rafId = requestAnimationFrame(frame);
     };
 
+    channel.port1.onmessage = () => frame(performance.now());
     rafId = requestAnimationFrame(frame);
     return () => {
       cancelAnimationFrame(rafId);
-      window.removeEventListener('beforeunload', handleBeforeUnload);
+      channel.port1.close();
+      channel.port2.close();
+      document.removeEventListener('visibilitychange', stopInBackground);
+      window.removeEventListener('beforeunload', flushCheckpoint);
       flushCheckpoint();
     };
   }, [
     activeMatchConfig,
     historicalSlot,
+    changeSkip,
+    setStorePaused,
     applyTickSnapshot,
     saveActiveLiveMatch,
     clearActiveLiveMatch,
@@ -532,12 +599,12 @@ function NativeLiveMatchView({
   const syncImmediate = useCallback(() => {
     const sim = simRef.current;
     if (!sim || !activeMatchConfig) return;
-    const snap = sim.getSnapshot();
+    const snap = notebook.current.read(sim);
     setSnapshot(snap);
     setPaused(snap.paused);
     const newlyRecorded = highlightRecorderRef.current.observe(snap);
     if (newlyRecorded.length > 0) {
-      setHighlights(highlightRecorderRef.current.getHighlights());
+      setHighlights(previous => [...previous, ...newlyRecorded]);
     }
     applyTickSnapshot({
       phase: snap.phase,
@@ -550,7 +617,7 @@ function NativeLiveMatchView({
       povPlayerId: snap.povPlayerId,
       timeout: snap.timeout,
     });
-    const exported = sim.exportResumeState(activeMatchConfig.isCareerMatch);
+    const exported = sim.exportSessionState(activeMatchConfig.isCareerMatch);
     if (exported) {
       saveActiveLiveMatch(exported);
     } else if (snap.phase === 'MATCH_END' && !historicalSlot) {
@@ -577,22 +644,22 @@ function NativeLiveMatchView({
     syncImmediate();
   };
 
-  const handleFastForwardRound = () => {
+  const startSkip = (mode: 'round' | 'map') => {
+    if (skipRef.current || !simRef.current || !snapshot ||
+        snapshot.phase === 'TACTICAL_TIMEOUT' || snapshot.phase === 'MATCH_END') return;
     handleUnlockAudio();
-    const sim = simRef.current;
-    if (!sim) return;
-    sim.fastForwardRound();
-    sim.consumeAudioCues();
-    syncImmediate();
+    // 已收录片段保留在 highlights，放弃未录完的当前回合。
+    highlightRecorderRef.current.reset();
+    changeSkip(mode);
   };
 
-  const handleFastForwardMap = () => {
-    handleUnlockAudio();
+  const takeOver = () => {
     const sim = simRef.current;
-    if (!sim) return;
-    sim.fastForwardMap();
-    sim.consumeAudioCues();
-    syncImmediate();
+    if (!sim || skipRef.current !== 'map') return;
+    changeSkip('takeover');
+    sim.setPaused(true);
+    setPaused(true);
+    setStorePaused(true);
   };
 
   const handleRequestTacticalTimeout = () => {
@@ -613,6 +680,8 @@ function NativeLiveMatchView({
       snapshot.timeout.activeTimeoutTeam ?? snapshot.controlledSide;
     sim.applyTimeoutBuff(targetSide, buff);
     syncImmediate();
+    // 用完最后一次暂停时，请求按钮会禁用。待对话框卸载后回到始终可用的控件。
+    requestAnimationFrame(() => pauseButtonRef.current?.focus());
   };
 
   const handleSetCoachBuyOrder = (order: CoachBuyOrder) => {
@@ -626,9 +695,8 @@ function NativeLiveMatchView({
   const handleSetTeamTactic = (tactic: TeamTacticCommand) => {
     handleUnlockAudio();
     const sim = simRef.current;
-    if (!sim || !snapshot) return;
+    if (!sim || !snapshot || snapshot.phase === 'ROUND_END' || snapshot.phase === 'MATCH_END') return;
     sim.setTeamTactic(snapshot.controlledSide, tactic);
-    showBoardNotice(`🎙️ 全队战术已切换为：${tactic}`);
     syncImmediate();
   };
 
@@ -656,7 +724,7 @@ function NativeLiveMatchView({
     handleUnlockAudio();
     const sim = simRef.current;
     if (!sim || !snapshot) return;
-    if (!pingModeEnabled) return;
+    if (!pingModeEnabled || skipRef.current) return;
     const controlledPlayers = snapshot.players.filter(
       (p) => p.teamSide === snapshot.controlledSide && p.alive,
     );
@@ -699,6 +767,7 @@ function NativeLiveMatchView({
   };
 
   const handleCompleteBP = (bpRes: PreMatchBPResult) => {
+    window.scrollTo(0, 0);
     if (activeMatchConfig && bpRes.mapOrder.every(id=>!hasTacticalLayout(id))) {
       setScoreOnlyDraft({matchId:activeMatchConfig.matchId,draft:bpRes});
       return;
@@ -711,6 +780,7 @@ function NativeLiveMatchView({
             bpCompleted: true,
             mapOrder: bpRes.mapOrder,
             mapDrafts: bpRes.mapDrafts,
+            coachNotes: bpRes.coachNotes,
             userSide: bpRes.controlledSide,
           }
         : prev,
@@ -720,16 +790,14 @@ function NativeLiveMatchView({
   const handleConfirmMatchEnd = () => {
     const sim = simRef.current;
     if (!sim || !activeMatchConfig) return;
-    setActiveReplayClip(null);
-    highlightRecorderRef.current.reset();
-    setHighlights([]);
     if (activeMatchConfig.isCareerMatch && onFinishCareerMatch) {
       const snap = sim.getSnapshot();
-      onFinishCareerMatch(
+      const ok = onFinishCareerMatch(
         activeMatchConfig.matchId,
-        sim.getSeriesMapResults(),
+        withNotes(sim.getSeriesMapResults(), notebook.current.notes),
         snap.heatmapPoints,
       );
+      if (!ok) setConfirmError(true);
       return;
     }
     clearActiveLiveMatch(activeMatchConfig.matchId);
@@ -765,15 +833,19 @@ function NativeLiveMatchView({
       {poolInfo}
       <div className="circuit-panel space-y-3 p-5">
         <h2 className="vct-display text-xl">选图完成 · 比分模拟</h2>
-        <p>{missing.map(id=>MAPS_BY_ID[id].nameZh).join('、')}没有战术画面。不换图，按你选的顺序和先攻方模拟全场比分；特工选择不参与比分模型。</p>
+        <p>{missing.map(id=>MAPS_BY_ID[id].nameZh).join('、')}均无战术画面。按选图顺序和先攻方模拟，特工阵容不参与计算。确认模拟后写入赛程，可在对阵卡查看结果。</p>
         <ol className="list-inside list-decimal">{draft.mapDrafts.map(d=><li key={d.mapId}>{MAPS_BY_ID[d.mapId].nameZh} · {d.startingAttackSide==='A'?activeMatchConfig.teamA.shortName:activeMatchConfig.teamB.shortName} 先攻</li>)}</ol>
         <button type="button" className="circuit-cta mr-3 min-h-11 px-4" onClick={()=>{
           const result=simulateSeriesResult(activeMatchConfig.teamA,activeMatchConfig.teamB,activeMatchConfig.bestOf,Math.random,{
             mapPool, mapDrafts:draft.mapDrafts, upperBracketAdvantageTeamA:activeMatchConfig.upperBracketAdvantageTeamA,
           });
-          onFinishCareerMatch?.(activeMatchConfig.matchId,result.mapResults,[]);
+          if (!onFinishCareerMatch?.(activeMatchConfig.matchId,withNotes(result.mapResults, draft.coachNotes),[])) setConfirmError(true);
         }}>按选图模拟比分</button>
-        <button type="button" className="circuit-link min-h-11" onClick={()=>setScoreOnlyDraft(null)}>重新选图</button>
+        {confirmError && <p role="alert" className="text-warn">赛程或图池已变化，未写入赛果。请返回赛季核对。</p>}
+        <button type="button" className="circuit-link min-h-11" onClick={()=>{
+          void useCareerStore.getState().savePreparation(activeMatchConfig.matchId, scope);
+          setScoreOnlyDraft(null);
+        }}>重新选图</button>
         <button type="button" className="circuit-link min-h-11" onClick={onExitToCareer}>返回赛季</button>
       </div>
     </section>;
@@ -786,6 +858,8 @@ function NativeLiveMatchView({
         key={activeMatchConfig.matchId + ':' + (mapPool?.join(',') ?? 'preview')}
         mapPool={mapPool}
         matchId={activeMatchConfig.matchId}
+        isCareerMatch={activeMatchConfig.isCareerMatch}
+        onDraftChange={onDraftChange}
         teamA={activeMatchConfig.teamA}
         teamB={activeMatchConfig.teamB}
         bestOf={activeMatchConfig.bestOf}
@@ -985,10 +1059,11 @@ function NativeLiveMatchView({
   const povTeam =
     povPlayer?.teamSide === 'A' ? snapshot.teamA : snapshot.teamB;
   const latestComment = snapshot.commentaryFeed[0];
+  const lastRound = snapshot.round.roundHistory.at(-1);
 
   return (
     <div
-      className="broadcast-grid-bg min-h-[calc(100vh-52px)] px-3 pt-2 pb-4 sm:px-5"
+      className="mdm-live broadcast-grid-bg min-h-[calc(100vh-52px)] px-3 pt-2 pb-4 sm:px-5"
       onMouseDown={handleUnlockAudio}
     >
       {/* 1vN Clutch Screen Edge Glow & Banner */}
@@ -1005,7 +1080,7 @@ function NativeLiveMatchView({
         </div>
       )}
 
-      <div className="mx-auto max-w-[1440px] space-y-2">
+      {!snapshot.map.scoreOnly && <div ref={arenaRef} className="mdm-arena mx-auto max-w-[1440px]">
         {/* Top Official VCT Broadcast Header */}
         <BroadcastHeader
           teamA={snapshot.teamA}
@@ -1016,10 +1091,30 @@ function NativeLiveMatchView({
           teamARounds={snapshot.teamARounds}
           teamBRounds={snapshot.teamBRounds}
           timeout={snapshot.timeout}
+          paused={paused}
         />
         {poolInfo}
 
-        <div role="group" aria-label="比赛快捷操作" className="live-actions flex flex-wrap items-center gap-2 border-b border-line pb-2">
+        {skipMode && (
+          <div data-testid="skip-progress" role="status" className="sticky top-16 z-20 flex items-center justify-between gap-2 rounded-board border border-good/40 bg-panel px-3 py-2 text-xs text-copy">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <strong className="inline-flex items-center gap-1 text-good">
+                <FastForward className="size-4 motion-safe:animate-pulse" />
+                {skipMode === 'map' ? '本图模拟中' : '本回合模拟中'} · R{snapshot.round.roundNumber}
+              </strong>
+              <span>{lastRound
+                ? `R${lastRound.roundNumber} ${lastRound.winnerSide === controlledSide ? '我方' : '对方'}得分 · ${reasonName[lastRound.reason]}`
+                : '等待本回合结算'}</span>
+            </div>
+            {skipMode !== 'round' && (
+              <button type="button" data-testid="stop-skip" onClick={takeOver} disabled={skipMode === 'takeover'}
+                className="min-h-11 shrink-0 rounded-control bg-good px-3 font-bold text-void">
+                {skipMode === 'takeover' ? '接管中…' : '下回合接管'}
+              </button>
+            )}
+          </div>
+        )}
+        <div role="group" aria-label="比赛快捷操作" style={skipMode ? {display:'none'} : undefined} className="live-actions flex flex-wrap items-center gap-2 border-b border-line pb-2">
           {onExitToCareer && (
             <button
               type="button"
@@ -1027,7 +1122,7 @@ function NativeLiveMatchView({
               onClick={() => {
                 const sim = simRef.current;
                 if (sim && activeMatchConfig) {
-                  const exported = sim.exportResumeState(
+                  const exported = sim.exportSessionState(
                     activeMatchConfig.isCareerMatch,
                   );
                   if (exported) {
@@ -1045,6 +1140,8 @@ function NativeLiveMatchView({
           <button
             type="button"
             onClick={handleTogglePause}
+            ref={pauseButtonRef}
+            aria-pressed={paused}
             data-testid="pause-toggle-btn"
             className={`flex min-h-11 items-center gap-1.5 rounded-board px-3.5 py-1.5 text-xs font-black transition ${
               paused
@@ -1065,6 +1162,10 @@ function NativeLiveMatchView({
             )}
           </button>
 
+          <button type="button" data-testid="jump-to-coach" onClick={jumpToCoach} aria-controls={coachId}
+            className="mdm-console-jump">
+            <ClipboardList size={16} />教练台
+          </button>
           {snapshot.phase === 'BUY_PHASE' && (
             <button
               type="button"
@@ -1073,14 +1174,15 @@ function NativeLiveMatchView({
               className="flex min-h-11 items-center gap-1.5 rounded-board border border-info/45 bg-info/15 px-3 py-1.5 text-xs font-bold text-info transition hover:bg-info/25"
             >
               <SkipForward className="h-3.5 w-3.5" />
-              <span>跳过备战</span>
+              <span>跳过购买</span>
             </button>
           )}
 
           <button
             type="button"
-            onClick={handleFastForwardRound}
+            onClick={() => startSkip('round')}
             data-testid="skip-round-btn"
+            disabled={Boolean(skipMode) || snapshot.phase === 'TACTICAL_TIMEOUT'}
             className="flex min-h-11 items-center gap-1.5 rounded-board border border-good/35 bg-good/12 px-3 py-1.5 text-xs font-bold text-good transition hover:bg-good/22"
           >
             <SkipForward className="h-3.5 w-3.5" />
@@ -1089,24 +1191,27 @@ function NativeLiveMatchView({
 
           <button
             type="button"
-            onClick={handleFastForwardMap}
+            onClick={() => startSkip('map')}
             data-testid="skip-map-btn"
-            className="circuit-cta flex min-h-11 items-center gap-1.5 px-3.5 py-1.5 text-xs"
+            disabled={Boolean(skipMode) || snapshot.phase === 'TACTICAL_TIMEOUT'}
+            title="本图快速模拟，可在下一回合接管。快进部分不录制高光。"
+            className="mdm-skip-map"
           >
             <FastForward className="h-3.5 w-3.5" />
             <span>跳完本图</span>
           </button>
           {/* Speed Controls */}
-          <div className="speed-controls flex items-center gap-1">
+          <div className="speed-controls flex items-center gap-1" role="group" aria-label="播放速度">
             {SIM_SPEEDS.map((spd) => (
               <button
                 key={`spd-${spd}`}
                 type="button"
+                aria-pressed={simSpeed === spd}
                 data-testid={`speed-btn-${spd}`}
                 onClick={() => handleSpeedChange(spd)}
                 className={`min-h-11 min-w-11 rounded-control px-2 font-mono text-[11px] font-black transition ${
                   simSpeed === spd
-                    ? 'bg-ink text-void'
+                    ? 'bg-hover text-ink'
                     : 'text-muted hover:bg-raised hover:text-ink'
                 }`}
               >
@@ -1117,8 +1222,13 @@ function NativeLiveMatchView({
         </div>
 
         {/* Buy Phase Detailed Purchase Manifest Panel */}
-        {snapshot.phase === 'BUY_PHASE' && (
+        {!skipMode && snapshot.phase === 'BUY_PHASE' && (
           <BuyPhasePanel
+            collapsed={buyCollapsed}
+            onToggle={() => setBuyCollapsed(value => !value)}
+            note={notebook.current.notes[snapshot.bo3.currentMapIndex]}
+            teamTactic={snapshot.teamTactic}
+            onSetTeamTactic={handleSetTeamTactic}
             teamA={snapshot.teamA}
             teamB={snapshot.teamB}
             round={snapshot.round}
@@ -1130,14 +1240,13 @@ function NativeLiveMatchView({
             coachBuyOrder={snapshot.coachBuyOrder}
             onSetCoachBuyOrder={handleSetCoachBuyOrder}
             onSelectPov={handleSelectPov}
-            onSkipBuyPhase={handleSkipBuyPhase}
           />
         )}
 
         {/* Main 3-Column Broadcast Arena: Left 5v5 | Center Tactical Map | Right 5v5 */}
-        <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-12">
+        <div inert={Boolean(skipMode)} className="mdm-court grid grid-cols-1 items-start gap-3">
           {/* Left Team A 5v5 Sidebar */}
-          <div className="order-2 lg:order-1 lg:col-span-3">
+          <div className="order-2 min-w-0 lg:order-1">
             <TeamRosterSidebar
               team={snapshot.teamA}
               side="A"
@@ -1154,9 +1263,9 @@ function NativeLiveMatchView({
           </div>
 
           {/* Center PixiJS 2D Tactical Broadcast Feed + Overlays */}
-          <div className="order-1 lg:order-2 lg:col-span-6">
+          <div className="order-1 min-w-0 lg:order-2">
             <div className="relative">
-              {snapshot.map.scoreOnly ? <p className="circuit-panel p-5">{snapshot.map.nameZh} · 仅比分模拟</p> : <LazyTacticalMap
+              <LazyTacticalMap
                 map={snapshot.map}
                 players={snapshot.players}
                 activeUtilities={snapshot.activeUtilities}
@@ -1188,7 +1297,7 @@ function NativeLiveMatchView({
                 pingTargetLabel={pingTargetLabel}
                 onMapClick={handleMapClick}
                 onPlayerClick={handleSelectPov}
-              />}
+              />
 
               <div className="pointer-events-none absolute top-3 right-3 z-20 max-w-[90%]">
                 <RoundKillFeedOverlay
@@ -1196,17 +1305,6 @@ function NativeLiveMatchView({
                   roundNumber={snapshot.round.roundNumber}
                   attackingSide={snapshot.round.attackingSide}
                   killFeed={snapshot.killFeed}
-                />
-              </div>
-
-              {/* Bottom-Left POV Player Focus Card */}
-              <div className="pointer-events-none absolute bottom-3 left-3 z-20 w-72 max-w-[85%] sm:w-80">
-                <PovFocusCard
-                  player={povPlayer}
-                  team={povTeam}
-                  attackingSide={snapshot.round.attackingSide}
-                  manualOverride={snapshot.manualPovOverride}
-                  onResetAutoDirector={handleResetAutoDirector}
                 />
               </div>
 
@@ -1218,10 +1316,20 @@ function NativeLiveMatchView({
                 highlightTags={currentBannerHighlights}
               />
             </div>
+            {/* Keep the court visible even at shorter desktop heights. */}
+            <div className="mdm-pov mt-2 w-full">
+              <PovFocusCard
+                player={povPlayer}
+                team={povTeam}
+                attackingSide={snapshot.round.attackingSide}
+                manualOverride={snapshot.manualPovOverride}
+                onResetAutoDirector={handleResetAutoDirector}
+              />
+            </div>
           </div>
 
           {/* Right Team B 5v5 Sidebar */}
-          <div className="order-3 lg:col-span-3">
+          <div className="order-3 min-w-0">
             <TeamRosterSidebar
               team={snapshot.teamB}
               side="B"
@@ -1239,6 +1347,14 @@ function NativeLiveMatchView({
         </div>
 
         {/* Live Coach Console (Zero Map Occlusion, Controls Only User's Team) */}
+        <div inert={Boolean(skipMode)} ref={coachRef} className="mdm-live-coach" id={coachId}
+          tabIndex={-1} role="region" aria-label="临场教练台">
+          <div className="mdm-console-nav">
+            <span>R{snapshot.round.roundNumber} · {snapshot.teamA.shortName}　{snapshot.teamARounds} : {snapshot.teamBRounds}　{snapshot.teamB.shortName}</span>
+            <button type="button" onClick={backToArena} data-testid="back-to-arena">
+              <ChevronUp size={16} />返回比赛
+            </button>
+          </div>
         <CoachConsole
           controlledTeam={controlledTeam}
           controlledSide={controlledSide}
@@ -1274,9 +1390,10 @@ function NativeLiveMatchView({
           onInvokePlaybook={handleInvokePlaybook}
           onDeletePlaybook={deletePlaybook}
         />
+        </div>
 
         {/* Bottom VCT Live Commentary Ticker & Broadcast Director Controls */}
-        <div className="circuit-panel p-3">
+        <div className="mdm-director circuit-panel p-3">
           {/* Commentary Ticker Row */}
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-2.5">
             <div className="flex min-w-0 grow basis-64 items-center gap-2.5">
@@ -1336,6 +1453,7 @@ function NativeLiveMatchView({
               {/* Telestrator Toggle */}
               <button
                 type="button"
+                aria-pressed={showTelestrator}
                 onClick={() => setShowTelestrator((v) => !v)}
                 className={`flex min-h-11 items-center gap-1.5 rounded-board border px-2.5 py-1.5 text-xs font-bold transition ${
                   showTelestrator
@@ -1352,6 +1470,7 @@ function NativeLiveMatchView({
                 type="button"
                 onClick={() => setShowCallouts((v) => !v)}
                 data-testid="callouts-toggle"
+                aria-pressed={showCallouts}
                 className={`flex min-h-11 items-center gap-1.5 rounded-board border px-2.5 py-1.5 text-xs font-bold transition ${
                   showCallouts
                     ? 'border-sky-400/45 bg-sky-400/12 text-sky-200'
@@ -1366,6 +1485,7 @@ function NativeLiveMatchView({
                 type="button"
                 onClick={() => setCameraDirectorEnabled((v) => !v)}
                 data-testid="camera-director-toggle"
+                aria-pressed={cameraDirectorEnabled}
                 className={`flex min-h-11 items-center gap-1.5 rounded-board border px-2.5 py-1.5 text-xs font-bold transition ${
                   cameraDirectorEnabled
                     ? 'border-good/45 bg-good/12 text-good'
@@ -1393,6 +1513,7 @@ function NativeLiveMatchView({
                 <button
                   type="button"
                   onClick={handleToggleMute}
+                  aria-pressed={muted}
                   className="text-copy transition hover:text-ink"
                   title={muted ? '开启直播音效' : '静音'}
                 >
@@ -1437,6 +1558,7 @@ function NativeLiveMatchView({
               onSelectBuff={handleApplyTimeoutBuff}
             />
           )}
+      </div>}
 
       {/* Post-Match MVP & Scoreboard Modal */}
       {snapshot.phase === 'MATCH_END' && (
@@ -1444,7 +1566,9 @@ function NativeLiveMatchView({
           teamA={snapshot.teamA}
           teamB={snapshot.teamB}
           bo3={snapshot.bo3}
-          mapScoreRecords={snapshot.mapScoreRecords}
+          mapScoreRecords={withNotes(snapshot.mapScoreRecords, notebook.current.notes)}
+          confirmError={confirmError}
+          onReturnAfterError={onExitToCareer}
           seriesTotals={snapshot.seriesTotals}
           isCareerMatch={activeMatchConfig.isCareerMatch}
           highlights={highlights}
@@ -1454,7 +1578,7 @@ function NativeLiveMatchView({
             activeMatchConfig.isCareerMatch
               ? undefined
               : () =>
-                  startSimulator({
+                  setActiveMatchConfig({
                     ...activeMatchConfig,
                     restoreState: undefined,
                   })
@@ -1469,7 +1593,6 @@ function NativeLiveMatchView({
           onClose={() => setActiveReplayClip(null)}
         />
       )}
-      </div>
     </div>
   );
 }

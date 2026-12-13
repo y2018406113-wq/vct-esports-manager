@@ -1,4 +1,4 @@
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { useCoachDialog } from './useCoachDialog';
 import { Award, Crown, MapPin, Shield, Sparkles, X } from 'lucide-react';
 import {
   AGENTS_BY_ID,
@@ -11,7 +11,8 @@ import { getPlayerTraits } from '../../engine/TraitModifiers';
 import { useCareerStore } from '../../store';
 import type { Player, PlayerRole, Team } from '../../types';
 import { PlayerMoraleBadge, TeamChemistryPanel } from '../clubhouse';
-import { TeamBadge } from './TeamBadge';
+import { RosterEdit, useInspectedTeam } from './PlayerWorkshop';
+import { ClubMark } from './ClubMark';
 import { getTeamMapMastery } from './teamMapMastery';
 
 interface TeamRosterModalProps {
@@ -68,7 +69,7 @@ function StatBar({ label, value }: { label: string; value: number }) {
   );
 }
 
-function PlayerCard({ player }: { player: Player }) {
+function PlayerCard({ player, team }: { player: Player; team: Team }) {
   const roleMeta = ROLE_STYLES[player.role];
   const traits = getPlayerTraits(player);
 
@@ -138,6 +139,7 @@ function PlayerCard({ player }: { player: Player }) {
           })}
         </div>
 
+        <RosterEdit player={player} team={team} />
         <PlayerMoraleBadge playerId={player.id} />
 
         <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2.5">
@@ -180,45 +182,34 @@ function PlayerCard({ player }: { player: Player }) {
 }
 
 export function TeamRosterModal({
-  team,
+  team: inspected,
   onClose,
   onSelectTeam,
   isUserTeam,
 }: TeamRosterModalProps) {
-  const reduceMotion = useReducedMotion();
+  const team = useInspectedTeam(inspected);
   const career = useCareerStore(state => team ? state : undefined);
   const mastery = team && getTeamMapMastery(team, career);
+  const dialog = useCoachDialog(Boolean(team && mastery));
+  if (!team || !mastery) return null;
   return (
-    <AnimatePresence>
-      {team && mastery && (
-        <motion.div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-2 sm:p-4"
-          initial={reduceMotion ? false : { opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: reduceMotion ? 0 : 0.15 }}
-          onClick={onClose}
-        >
-          <motion.div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="roster-team-title"
-            className="roster-sheet max-h-[90dvh] w-full max-w-7xl overflow-y-auto"
-            initial={{ opacity: 0, y: 5 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 5 }}
-            transition={{ duration: reduceMotion ? 0 : 0.17 }}
-            onClick={(e) => e.stopPropagation()}
-          >
+    <dialog ref={dialog} aria-labelledby="roster-team-title" onCancel={onClose}
+      onClick={e => { if (e.target === e.currentTarget) onClose(); }}
+      className="roster-sheet fixed inset-0 m-auto max-h-[90dvh] w-[min(80rem,96vw)] max-w-none overflow-y-auto text-ink backdrop:bg-black/80">
+      <div>
+        <button type="button" data-dialog-start onClick={onClose}
+          className="roster-close" aria-label="关闭阵容详情">
+          <X size={20} />
+        </button>
             {/* Header */}
             <div
-              className="relative flex flex-wrap items-center justify-between gap-4 border-b border-line px-4 py-4"
+              className="roster-head relative flex flex-wrap items-center justify-between gap-4 border-b border-line py-4 pr-16 pl-4"
               style={{
                 background: `linear-gradient(90deg, ${team.primaryColor}24 0%, var(--color-panel) 55%)`,
               }}
             >
               <div className="flex items-center gap-4">
-                <TeamBadge team={team} size="lg" />
+                <ClubMark team={team}/>
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
                     <span
@@ -266,7 +257,7 @@ export function TeamRosterModal({
                       <div>
                         <div className="text-[11px] text-warn/80">队伍指挥 IGL</div>
                         <div className="font-mono text-sm font-black text-warn tabular-nums">
-                          {iglStats.iglPlayer?.handle ?? '--'} · {iglStats.reading}/{iglStats.calling}
+                          {iglStats.iglPlayer?.handle ?? '未标注'} · {iglStats.iglPlayer ? `${iglStats.reading}/${iglStats.calling}` : '默认参数'}
                         </div>
                       </div>
                     );
@@ -299,20 +290,12 @@ export function TeamRosterModal({
                       onSelectTeam(team.id);
                       onClose();
                     }}
-                    className="rounded-board bg-key px-4 py-2 text-sm font-bold text-void transition hover:bg-hot"
+                    className="circuit-cta min-h-11 px-4 py-2 text-sm"
                   >
                     选择执教该队
                   </button>
                 )}
 
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="min-h-11 min-w-11 rounded-board border border-rule bg-raised p-2 text-copy transition hover:bg-hover hover:text-ink"
-                  aria-label="关闭阵容详情"
-                >
-                  <X className="h-5 w-5" />
-                </button>
               </div>
             </div>
 
@@ -331,7 +314,7 @@ export function TeamRosterModal({
                 </div>
                 <div className="grid grid-cols-1 gap-px bg-line md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
                   {team.roster.map((player) => (
-                    <PlayerCard key={player.id} player={player} />
+                    <PlayerCard key={player.id} player={player} team={team} />
                   ))}
                 </div>
               </section>
@@ -420,9 +403,7 @@ export function TeamRosterModal({
                 </div>
               </section>
             </div>
-          </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+      </div>
+    </dialog>
   );
 }

@@ -1,3 +1,6 @@
+import { draftAgentsForMap, simulationAgentFit } from '../engine/BPEngine';
+import { EXTENDED_PLANS, extendedQuickFit } from '../data/extendedAgents';
+import { originalDraft } from './playerEditor';
 import { validateSeriesMapPool } from '../data/maps/seriesPool';
 import { historicalMastersRule, POINTS_2025 } from '../data/eras/historicalTournamentRules';
 import { advance2024FourTeamBracket, build2024FourTeamBracket, points2024, shuffled } from './format2024';
@@ -496,6 +499,23 @@ function hasMapFinished(scoreA: number, scoreB: number): boolean {
   return maxR - minR >= 2;
 }
 
+/** Preserve the original 20-agent model; a map-specific small utility term applies only to a drafted newcomer. */
+export function quickMapRating(team: Team, mapId: MapId) {
+  const rating = getTeamAverageRating(team);
+  const previous = originalDraft(team);
+  if (!previous && !team.roster.some(p => p.agentPool.some(id => Object.hasOwn(EXTENDED_PLANS, id)))) return rating;
+  const before = previous && draftAgentsForMap(previous, mapId);
+  const after = draftAgentsForMap(team, mapId);
+  const delta = team.roster.reduce((sum, p, i) => {
+    const now = simulationAgentFit(p, after[p.id]!, mapId);
+    const then = previous && before ? simulationAgentFit(previous.roster[i]!, before[p.id]!, mapId) : now;
+    const active = after[p.id]!;
+    const utility = p.agentPool.includes(active) ? extendedQuickFit(active, mapId, p.utility) : 0;
+    return sum + p.rating * (now - then + utility);
+  }, 0);
+  return rating + delta / team.roster.length;
+}
+
 export function simulateSingleMapScore(
   teamA: Team,
   teamB: Team,
@@ -505,8 +525,8 @@ export function simulateSingleMapScore(
   options?: { forceStartingAttackSide?: 'A' | 'B' },
 ): MapScoreRecord {
   const mapData = MAPS_BY_ID[mapId];
-  const ratingA = getTeamAverageRating(teamA);
-  const ratingB = getTeamAverageRating(teamB);
+  const ratingA = quickMapRating(teamA, mapId);
+  const ratingB = quickMapRating(teamB, mapId);
   const masteryA = teamA.mapMastery[mapId] ?? 75;
   const masteryB = teamB.mapMastery[mapId] ?? 75;
   const bpBonusA = upperBracketAdvantageTeamA ? 1.5 : 0;

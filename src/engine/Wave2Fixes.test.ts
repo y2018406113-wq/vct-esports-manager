@@ -273,7 +273,12 @@ describe('Wave 2 Fixes: Bug #1–#7 Exhaustive Verification', () => {
     }
 
     // Timeout during BUY_PHASE then skip round: fastForwardRound must not hang & must preserve exact accounting
-    sim.requestTacticalTimeout('A');
+    expect(sim.requestTacticalTimeout('A')).toBe(true);
+    sim.fastForwardRound();
+    const pending = sim.getSnapshot();
+    expect(pending.phase).toBe('TACTICAL_TIMEOUT');
+    expect(pending.players).toEqual(postToggleSnap.players);
+    sim.applyTimeoutBuff('A', 'UTILITY_SYNC');
     sim.fastForwardRound();
     expect(sim.getSnapshot().round.roundNumber).toBe(2);
 

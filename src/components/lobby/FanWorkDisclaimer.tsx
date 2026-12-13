@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
+import { useCoachDialog } from './useCoachDialog';
 
 const noticeKey = 'esports-manager:fan-notice-acknowledged';
 
@@ -21,25 +22,19 @@ function NoticeDialog({ title, button, onDismiss, children, hideTitle = false }:
   children: ReactNode;
   hideTitle?: boolean;
 }) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
+  const dialogRef = useCoachDialog();
   const titleId = useId();
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    dialog?.showModal();
-    return () => dialog?.close();
-  }, []);
-
   return (
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
       onCancel={(event) => { event.preventDefault(); onDismiss(); }}
-      className="fixed inset-0 m-auto w-[min(36rem,calc(100%-2rem))] max-w-none rounded-board border border-line bg-void p-0 text-left text-ink shadow-2xl backdrop:bg-black/75"
+      className="coach-notice fixed inset-0 m-auto w-[min(36rem,calc(100%-2rem))] max-w-none rounded-board border border-rule bg-panel p-0 text-left text-ink shadow-2xl backdrop:bg-black/75"
     >
       <div className="flex max-h-[85dvh] flex-col">
         <h2 id={titleId} className={hideTitle ? 'sr-only' : 'shrink-0 px-5 pt-5 text-lg font-semibold'}>{title}</h2>
         <div className="min-h-0 overflow-y-auto px-5 py-4">{children}</div>
-        <div className="flex shrink-0 justify-end border-t border-line px-5 py-3">
+        <div className="flex shrink-0 justify-end border-t border-line bg-void/40 px-5 py-3">
           <button type="button" onClick={onDismiss} className="min-h-11 circuit-cta px-5">
             {button}
           </button>
@@ -80,7 +75,7 @@ export function FirstVisitFanNotice() {
   }
 
   return (
-    <NoticeDialog title="温馨提示" hideTitle button="我知道了" onDismiss={dismiss}>
+    <NoticeDialog title="电竞经理 · 玩家自制作品" button="我知道了" onDismiss={dismiss}>
       <p className="text-sm leading-relaxed text-copy">温馨提示：本项目为粉丝自制同人作品，不属于官方产品，未获得 Riot Games、VCT 赛事授权，仅供免费娱乐，不做商用。所有相关商标、赛事、选手、战队权益归原权利人。如收到下架通知将立刻停服。</p>
     </NoticeDialog>
   );

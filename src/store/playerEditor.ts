@@ -1,0 +1,218 @@
+import { canonicalAgentPool } from '../data/agentCatalog';
+import { historicalEdition, parseHistoricalYear, SEASON_YEARS } from '../data/eras/historicalSeasons';
+import { computePlayerRating, FREE_AGENTS_2026, PLAYERS_2026 } from '../data/teams2026';
+import type { Player, Team } from '../types';
+
+export type EditorScope = 'slot' | 'global';
+export type PlayerEdit = Pick<Player, 'aim' | 'gameSense' | 'clutch' | 'utility' | 'composure' | 'role' | 'agentPool'>;
+export type PlayerPatches = Record<string, PlayerEdit>;
+export interface PlayerLibrary {
+  version: 1;
+  players: (PlayerEdit & { id: string })[];
+}
+
+const attributes = ['aim', 'gameSense', 'clutch', 'utility', 'composure'] as const;
+const allowedFields = [...attributes, 'role', 'agentPool'];
+const roles = ['Duelist', 'Initiator', 'Controller', 'Sentinel', 'Flex'];
+const globalKey = 'vct_player_editor_v1';
+export const MAX_PATCH_BYTES = 512 * 1024;
+
+type Roster = { teams: Record<string, Team>; freeAgents: Player[] };
+const playersIn = ({ teams, freeAgents }: Roster) =>
+  Object.values(teams).flatMap(team => team.roster).concat(freeAgents);
+
+// Match the identity convention in dynasty.ts: a trade changes the club prefix, not the player.
+const identity = (id: string) => id.split(':p:').at(-1)!;
+const official = new Map<string, Player>();
+const byYear = new Map<number, Map<string, Player>>();
+for (const player of [...PLAYERS_2026, ...FREE_AGENTS_2026]) official.set(player.id, player);
+for (const year of SEASON_YEARS) {
+  const roster = new Map<string, Player>();
+  for (const team of historicalEdition(year).playableTeams) {
+    for (const player of team.roster) {
+      official.set(player.id, player);
+      roster.set(identity(player.id), player);
+    }
+  }
+  byYear.set(year, roster);
+}
+
+function sourcePlayer(id: string): Player | undefined {
+  const exact = official.get(id);
+  if (exact || !id.includes(':p:')) return exact;
+  const year = parseHistoricalYear(id);
+  const key = identity(id);
+  if (!year) return official.get(key);
+  // A continuing dynasty can retain someone who left the next year's published roster.
+  for (let y: number = year; y >= SEASON_YEARS[0]; y--) {
+    const player = byYear.get(y)?.get(key);
+    if (player) return player;
+  }
+}
+
+export function officialPlayer(id: string): Player | undefined {
+  const p = sourcePlayer(id);
+  return p && { ...p, agentPool: [...p.agentPool], traits: [...p.traits] };
+}
+
+export function editOf({ aim, gameSense, clutch, utility, composure, role, agentPool }: PlayerEdit): PlayerEdit {
+  return { aim, gameSense, clutch, utility, composure, role, agentPool: [...agentPool] };
+}
+
+function sameDraft(a: PlayerEdit, b: PlayerEdit) {
+  return a.role === b.role && a.agentPool.length === b.agentPool.length &&
+    a.agentPool.every((agent, i) => agent === b.agentPool[i]);
+}
+
+function record(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype;
+}
+
+function requireFields(obj: Record<string, unknown>, fields: readonly string[]) {
+  if (Object.keys(obj).length !== fields.length || fields.some(k => !Object.hasOwn(obj, k))) {
+    throw new Error('补丁字段缺失或包含不允许的字段。');
+  }
+}
+
+function checkedEdit(value: unknown): PlayerEdit {
+  if (!record(value)) throw new Error('选手数据应为对象。');
+  requireFields(value, allowedFields);
+  for (const key of attributes) {
+    const score = value[key];
+    if (typeof score !== 'number' || !Number.isInteger(score) || score < 50 || score > 99) {
+      throw new Error('五维必须是 50 至 99 的整数。');
+    }
+  }
+  if (typeof value.role !== 'string' || !roles.includes(value.role)) throw new Error('主定位不合法。');
+  const pool = canonicalAgentPool(value.agentPool);
+  if (!pool) {
+    throw new Error('请至少选择一个招牌特工，特工不能重复或不存在。');
+  }
+  return { ...editOf(value as PlayerEdit), agentPool: pool };
+}
+
+export function libraryOf(patches: PlayerPatches): PlayerLibrary {
+  return { version: 1, players: Object.keys(patches).sort().map(id => ({ id, ...editOf(patches[id]!) })) };
+}
+
+export function readLibrary(input: unknown, slot?: Roster): PlayerPatches {
+  if (typeof input === 'string') {
+    if (input.length > MAX_PATCH_BYTES || new TextEncoder().encode(input).length > MAX_PATCH_BYTES) {
+      throw new Error('补丁文件不能超过 512 KB。');
+    }
+    try { input = JSON.parse(input); } catch { throw new Error('无法读取 JSON 补丁，请检查文件格式。'); }
+  }
+  if (!record(input) || input.version !== 1 || !Array.isArray(input.players)) throw new Error('补丁版本或格式不支持。');
+  requireFields(input, ['version', 'players']);
+  const allowed = slot ? new Set(playersIn(slot).map(p => p.id)) : official;
+  if (input.players.length > allowed.size) throw new Error('补丁中的选手数超出当前范围。');
+  const seen = new Set<string>();
+  const patches: PlayerPatches = {};
+  for (const entry of input.players) {
+    if (!record(entry) || !Object.hasOwn(entry, 'id')) throw new Error('补丁中缺少选手 ID。');
+    const { id, ...raw } = entry;
+    if (typeof id !== 'string' || !allowed.has(id)) throw new Error('补丁含有不属于当前范围的选手，请确认赛季与存档。');
+    const base = sourcePlayer(id);
+    if (!base || seen.has(id)) throw new Error('选手 ID 不存在或重复。');
+    seen.add(id);
+    const edit = checkedEdit(raw);
+    if (!sameDraft(base, edit) || attributes.some(key => edit[key] !== base[key])) patches[id] = edit;
+  }
+  return patches;
+}
+
+export function readGlobalLibrary(): PlayerPatches {
+  try {
+    const raw = globalThis.localStorage?.getItem(globalKey);
+    return raw ? readLibrary(raw) : {};
+  } catch {
+    // Bad preferences or blocked localStorage must not prevent old saves from opening.
+    return {};
+  }
+}
+
+export function writeGlobalLibrary(patches: PlayerPatches) {
+  const raw = JSON.stringify(libraryOf(patches));
+  if (new TextEncoder().encode(raw).length > MAX_PATCH_BYTES) throw new Error('默认库超出 512 KB，请先精简部分选手。');
+  try {
+    if (typeof window !== 'undefined' && !globalThis.localStorage) throw new Error();
+    globalThis.localStorage?.setItem(globalKey, raw);
+  } catch {
+    throw new Error('个人默认库未保存，浏览器本地存储不可用或空间不足。');
+  }
+}
+
+export function editedPlayer(player: Player, patches: PlayerPatches): Player {
+  const edit = patches[player.id];
+  return edit ? { ...player, ...editOf(edit), rating: computePlayerRating(edit) } : player;
+}
+
+export function projectTeam(team: Team, patches: PlayerPatches): Team {
+  if (!team.roster.some(p => patches[p.id])) return team;
+  return { ...team, roster: team.roster.map(p => editedPlayer(p, patches)) };
+}
+
+// Strip only editable fields. Club membership, traits, prices, and all historical records stay intact.
+function originalPlayer(player: Player): Player {
+  const source = sourcePlayer(player.id);
+  return source ? { ...player, ...editOf(source), rating: source.rating } : player;
+}
+
+export function baseRoster({ teams, freeAgents, playerPatches }: Roster & { playerPatches: PlayerPatches }): Roster {
+  if (!Object.keys(playerPatches).length) return { teams, freeAgents };
+  const restore = (p: Player) => playerPatches[p.id] ? originalPlayer(p) : p;
+  const base = { ...teams };
+  for (const team of Object.values(teams)) {
+    if (team.roster.some(p => playerPatches[p.id])) base[team.id] = { ...team, roster: team.roster.map(restore) };
+  }
+  return { teams: base, freeAgents: freeAgents.map(restore) };
+}
+
+export function applyLibrary({ teams, freeAgents }: Roster, patches: PlayerPatches) {
+  if (!Object.keys(patches).length) return { teams, freeAgents, playerPatches: {} as PlayerPatches };
+  const playerPatches: PlayerPatches = {};
+  for (const p of playersIn({ teams, freeAgents })) {
+    if (patches[p.id]) playerPatches[p.id] = editOf(patches[p.id]!);
+  }
+  return {
+    playerPatches,
+    teams: Object.fromEntries(Object.entries(teams).map(([id, team]) => [id, projectTeam(team, playerPatches)])),
+    freeAgents: freeAgents.map(p => editedPlayer(p, playerPatches)),
+  };
+}
+
+export function carryEdits(roster: Roster, previous: PlayerPatches) {
+  if (!Object.keys(previous).length) return applyLibrary(roster, previous);
+  const byPlayer = new Map(Object.entries(previous).map(([id, edit]) => [identity(id), edit]));
+  const patches: PlayerPatches = {};
+  for (const p of playersIn(roster)) {
+    const edit = byPlayer.get(identity(p.id));
+    if (edit) patches[p.id] = edit;
+  }
+  return applyLibrary(roster, patches);
+}
+
+// The fast engine already reads roster OVR. Only changed drafts need the 2D fit delta.
+export function originalDraft(team: Team): Team | undefined {
+  if (!team.roster.some(p => {
+    const source = sourcePlayer(p.id);
+    return source && !sameDraft(p, source);
+  })) return;
+  return { ...team, roster: team.roster.map(originalPlayer) };
+}
+
+export function changeEdit(current: PlayerPatches, id: string, edit: PlayerEdit | null, slot?: Roster) {
+  const allowed = slot ? playersIn(slot).some(p => p.id === id) : official.has(id);
+  const source = sourcePlayer(id);
+  if (!allowed || !source) throw new Error('该选手不属于当前范围，请重新选择。');
+  const next = { ...current };
+  if (edit !== null) {
+    const checked = checkedEdit(edit);
+    if (!sameDraft(source, checked) || attributes.some(key => checked[key] !== source[key])) {
+      next[id] = checked;
+      return next;
+    }
+  }
+  delete next[id];
+  return next;
+}

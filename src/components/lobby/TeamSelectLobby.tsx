@@ -1,7 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import {
   ArrowDownUp,
+  ArrowRight,
+  Check,
+  ChevronDown,
+  Columns2,
   ChevronRight,
   Eye,
   FolderOpen,
@@ -19,27 +23,123 @@ import {
   TEAMS_2026,
   getTeamAverageRating,
 } from '../../data';
+import { projectTeam } from '../../store/playerEditor';
 import { getTeamIglStats } from '../../engine/IglModifiers';
 import { useCareerStore } from '../../store';
-import type { RegionId, SeasonGroup, Team } from '../../types';
-import { TeamBadge } from './TeamBadge';
+import type { PlayerRole, RegionId, SaveSlotMeta, SeasonGroup, Team } from '../../types';
+import { ClubMark } from './ClubMark';
+import { ClubComparison } from './ClubComparison';
+import { useCoachDialog } from './useCoachDialog';
+import './coachroom.css';
 import { getTeamMapMastery } from './teamMapMastery';
 import { historicalEdition, SEASON_YEARS, type CoachingEdition } from '../../data/eras/historicalSeasons';
 
 interface TeamSelectLobbyProps {
+  onEditionChange?: (edition: CoachingEdition) => void;
   onInspectTeam: (team: Team) => void;
 }
 
 type TeamSortMode = 'OVR_DESC' | 'OVR_ASC' | 'MASTERY_DESC' | 'DEFAULT';
 
-export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
+const roles: Record<PlayerRole, string> = {
+  Duelist: '决斗', Initiator: '先锋', Controller: '控场', Sentinel: '哨位', Flex: '自由人',
+};
+
+function clubColor(team: Team) {
+  return { '--club-color': team.primaryColor } as CSSProperties;
+}
+
+function SelectionSheet({ team, historical, onInspect, onStart }: {
+  team: Team;
+  historical: ReturnType<typeof historicalEdition> | null;
+  onInspect: () => void;
+  onStart: () => void;
+}) {
+  const igl = getTeamIglStats(team);
+  const mastery = getTeamMapMastery(team);
+  return (
+    <div className="selection-sheet" style={clubColor(team)}>
+      <div className="selection-identity">
+        <ClubMark team={team}/>
+        <div className="min-w-0">
+          <p className="text-caption text-muted">{REGIONS_BY_ID[team.region].shortName} · {team.group}{!historical && (team.isPartner ? ' · 合作席位' : ' · 客座 / 晋升')}</p>
+          <h3 className="club-name">{team.name}</h3>
+        </div>
+        <div className="ovr-stat"><strong>{getTeamAverageRating(team)}</strong><span>OVR</span></div>
+      </div>
+      <div className="selection-operations">
+        <button type="button" onClick={onInspect} className="circuit-link"><Eye size={16}/>查看阵容</button>
+        <button type="button" onClick={onStart} className="new-career circuit-cta">
+          {historical ? `从 ${historical.year} 开启执教生涯` : '开启 2026 执教生涯'}
+          <ArrowRight aria-hidden="true" size={16}/>
+        </button>
+      </div>
+      <div className="selection-detail">
+        <dl className="selection-numbers">
+          <div><dt>进攻</dt><dd>{team.attackRating}</dd></div>
+          <div><dt>防守</dt><dd>{team.defenseRating}</dd></div>
+          <div><dt>图池均熟</dt><dd>{mastery.average ?? '—'}</dd></div>
+          <div><dt>预算</dt><dd>${(team.budget / 1000).toFixed(0)}K</dd></div>
+        </dl>
+        <h4 className="flex items-center justify-between text-caption text-muted"><span>首发阵容</span><span>游戏内评分</span></h4>
+        <ul className="selection-roster">
+          {team.roster.map((player, i) => <li key={player.id}>
+            <span className="player-slot">{String(i + 1).padStart(2, '0')}</span>
+            <strong>{player.handle}{player.isIgl && <span>IGL</span>}</strong>
+            <span>{roles[player.role]}</span>
+            <b>{player.rating}</b>
+          </li>)}
+        </ul>
+        <p className="flex flex-wrap justify-between gap-1 py-2 text-caption text-muted">
+          <span>指挥 · {igl.iglPlayer?.handle ?? '—'}</span>
+          <span>{igl.iglPlayer ? `阅读 ${igl.reading}　战术 ${igl.calling}` : '指挥未标注'}</span>
+        </p>
+        {team.transferNotes && <p className="club-notes">{team.transferNotes}</p>}
+      </div>
+    </div>
+  );
+}
+
+function DeleteSaveDialog({ slot, onCancel, onConfirm }: {
+  slot: SaveSlotMeta;
+  onCancel: () => void;
+  onConfirm: () => Promise<void>;
+}) {
+  const dialog = useCoachDialog();
+  const [pending, setPending] = useState(false);
+  return (
+    <dialog ref={dialog} aria-labelledby="delete-title" aria-describedby="delete-details"
+      className="delete-save-dialog" onCancel={e => pending ? e.preventDefault() : onCancel()}>
+      <h2 id="delete-title" className="text-lg font-bold">删除这份生涯存档？</h2>
+      <div id="delete-details" className="my-4 space-y-2">
+        <p className="wrap-anywhere font-semibold">{slot.seasonYear} · {slot.teamShortName} · {slot.summaryLabel}</p>
+        <p className="text-sm text-muted">更新于 {new Date(slot.updatedAt).toLocaleString()}</p>
+        <p className="text-sm text-attack">本地进度将被永久删除，无法恢复。</p>
+      </div>
+      <div className="flex flex-wrap justify-between gap-3">
+        <button type="button" disabled={pending} data-dialog-start className="circuit-link bg-raised px-5" onClick={onCancel}>取消</button>
+        <button type="button" disabled={pending} className="circuit-cta px-4" onClick={() => {
+          setPending(true);
+          void onConfirm();
+        }}>{pending ? '正在删除…' : '确认删除存档'}</button>
+      </div>
+    </dialog>
+  );
+}
+
+export function TeamSelectLobby({ onInspectTeam, onEditionChange }: TeamSelectLobbyProps) {
   const reduceMotion = useReducedMotion();
   const [edition, setEdition] = useState<CoachingEdition>('classic');
   const historical = edition === 'classic' ? null : historicalEdition(edition);
-  const eraTeams = historical ? historical.playableTeams : TEAMS_2026;
+  useEffect(() => { onEditionChange?.(edition); }, [edition, onEditionChange]);
+  const defaults = useCareerStore(s => s.globalPlayerPatches);
+  const eraTeams = useMemo(() => {
+    const published = historical ? historical.playableTeams : TEAMS_2026;
+    return defaults && Object.keys(defaults).length ? published.map(t => projectTeam(t, defaults)) : published;
+  }, [historical, defaults]);
   const masteryByTeam = useMemo(() => new Map(eraTeams.map(team => [team.id, getTeamMapMastery(team)])), [eraTeams]);
   const changeEdition = (next: CoachingEdition) => {
-    setEdition(next); setRegionFilter('ALL'); setGroupFilter('ALL'); setSearchQuery(''); setSelectedTeamId(next==='classic'?'xlg':'');
+    setOffset(0); setShowAll(false); setEdition(next); setRegionFilter('ALL'); setGroupFilter('ALL'); setSearchQuery(''); setSelectedTeamId(next==='classic'?'xlg':'');
   };
   const [regionFilter, setRegionFilter] = useState<RegionId | 'ALL'>('ALL');
   const [groupFilter, setGroupFilter] = useState<SeasonGroup | 'ALL'>('ALL');
@@ -89,143 +189,135 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
     });
   }, [eraTeams, masteryByTeam, regionFilter, groupFilter, searchQuery, sortMode]);
 
-  const selectedTeam = eraTeams.find((t) => t.id === selectedTeamId);
+  const [deleting, setDeleting] = useState<SaveSlotMeta | null>(null);
+  const [showAll, setShowAll] = useState(false);
+  const [offset, setOffset] = useState(0);
+  const [pageSize, setPageSize] = useState(12);
+  const listing = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const narrow = window.matchMedia('(max-width: 45rem)');
+    const resize = () => setPageSize(narrow.matches ? 6 : 12);
+    resize();
+    narrow.addEventListener('change', resize);
+    return () => narrow.removeEventListener('change', resize);
+  }, []);
+  const page = Math.min(Math.floor(offset / pageSize), Math.max(0, Math.ceil(filteredTeams.length / pageSize) - 1));
+  const first = page * pageSize;
+  const visibleTeams = showAll ? filteredTeams : filteredTeams.slice(first, first + pageSize);
+
+  function openPage(at: number, all = false) {
+    setShowAll(all);
+    setOffset(at);
+    requestAnimationFrame(() => {
+      listing.current?.focus({ preventScroll: true });
+      listing.current?.scrollIntoView({ block: 'start' });
+    });
+  }
+
+  const [compare, setCompare] = useState<Team | null>(null);
+  const [saveNotice, setSaveNotice] = useState('');
+  const launch = useRef<HTMLElement>(null);
+  const selectedTeam = eraTeams.find(t => t.id === selectedTeamId) ?? filteredTeams[0];
+  const previewOnly = !eraTeams.length;
+  const year = historical?.year ?? 2026;
+
+  function resetFilters() {
+    setOffset(0);
+    setRegionFilter('ALL');
+    setGroupFilter('ALL');
+    setSearchQuery('');
+  }
+
+  function choose(team: Team) {
+    setCompare(null);
+    setSelectedTeamId(team.id);
+    if (window.matchMedia('(max-width: 61.99rem)').matches) {
+      requestAnimationFrame(() => {
+        launch.current?.focus({ preventScroll: true });
+        launch.current?.scrollIntoView({ block: 'nearest' });
+      });
+    }
+  }
+
+  async function readSave(id: string) {
+    setSaveNotice('正在读取…');
+    try {
+      if (!await loadCareerFromSlot(id)) setSaveNotice('此存档未能读取。请保留原存档，稍后重试。');
+    } catch {
+      setSaveNotice('读取失败，请检查浏览器是否允许本地存储。');
+    }
+  }
 
   return (
-    <motion.div initial={reduceMotion ? false : { opacity: 0.6 }} animate={{ opacity: 1 }} transition={{ duration: 0.16 }} className="broadcast-grid-bg min-h-screen px-gutter py-5">
-      <div className="mx-auto max-w-7xl space-y-4">
-        <header className="lobby-hero">
-          <section className="hero-copy" aria-label="选择执教年份">
-            <div className="circuit-eyebrow"><span aria-hidden="true" className="signal-line" />新建生涯 · 选择执教年份</div>
-            <h1 className="hero-title">
-              <motion.span key={edition} className="hero-season" initial={reduceMotion ? false : { opacity: 0.35 }}
-                animate={{ opacity: 1 }} transition={{ duration: 0.18 }}>
-                {historical ? historical.year : '2026'}
-              </motion.span>
-              {historical ? '历史赛季' : '经典模式'}
-            </h1>
-            <p className="hero-summary">
-              {historical
-                ? '查看当年阵容与赛历，已开放赛季从启点赛开档。'
-                : '使用 2026 年底转会阵容，从启点赛一路执教到上海全球冠军赛。'}
-            </p>
-            <div className="year-rail" role="group" aria-label="执教年份">
-              {(['classic', ...SEASON_YEARS] as const).map((id) => (
-                <button key={id} type="button" aria-pressed={edition===id} onClick={()=>changeEdition(id)}
-                  className="vct-display">
-                  {id==='classic'?'经典数据库':id}
-                </button>
+    <motion.main initial={reduceMotion ? false : { opacity: 0.6 }} animate={{ opacity: 1 }}
+      transition={{ duration: 0.16 }} className="career-start">
+      <div className="mx-auto max-w-7xl">
+        {saveSlots.length > 0 && (
+          <section className="save-strip" aria-labelledby="career-saves-title">
+            <h2 id="career-saves-title"><FolderOpen size={17}/>本地生涯存档 ({saveSlots.length})</h2>
+            <div className="save-scroll" role="list">
+              {saveSlots.map(slot => (
+                <div role="listitem" key={slot.slotId} className="save-row">
+                  <div className="min-w-0">
+                    <strong>{slot.teamShortName}</strong>
+                    <span>{slot.seasonYear} · {slot.historical?.dynasty ? `王朝 · ${slot.historical.dynasty.openingYear} 开档 · ` : ''}{slot.summaryLabel}</span>
+                    <time dateTime={slot.updatedAt}>更新于 {new Date(slot.updatedAt).toLocaleString()}</time>
+                  </div>
+                  <button type="button" className="circuit-link read-save" onClick={() => void readSave(slot.slotId)}>读取</button>
+                  <button type="button" className="circuit-link remove-save" title="删除存档" aria-label={`删除 ${slot.seasonYear} ${slot.teamShortName} 存档`}
+                    onClick={() => setDeleting(slot)}><Trash2 size={16}/></button>
+                </div>
               ))}
             </div>
           </section>
-          <div className="launch-desk">
-            {/* Saved Careers Bar */}
-            {saveSlots.length > 0 && (
-              <section className="save-strip" aria-labelledby="career-saves-title">
-                <div className="vct-section-label mb-2 flex items-center gap-2 text-copy">
-                  <FolderOpen className="h-4 w-4 text-muted" />
-                  <h2 id="career-saves-title">本地生涯存档 ({saveSlots.length})</h2>
-                </div>
-                <div className="grid max-h-52 gap-2 overflow-y-auto">
-                  {saveSlots.map((slot) => (
-                    <div
-                      key={slot.slotId}
-                      className="flex items-center justify-between gap-2"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-x-2">
-                          <span className="vct-display text-base text-ink">
-                            {slot.teamShortName}
-                          </span>
-                          <span className="text-xs font-semibold text-good">
-                            {slot.seasonYear} · {slot.historical?.dynasty ? `王朝 · ${slot.historical.dynasty.openingYear} 开档 · ` : ''}{slot.summaryLabel}
-                          </span>
-                        </div>
-                        <div className="text-[11px] text-muted">
-                          更新于 {new Date(slot.updatedAt).toLocaleString()}
-                        </div>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => void loadCareerFromSlot(slot.slotId)}
-                          className="circuit-cta min-h-11 px-5 text-sm"
-                        >
-                          读取
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void deleteSaveSlot(slot.slotId)}
-                          className="grid min-h-11 min-w-11 place-items-center rounded-control p-1.5 text-muted transition hover:bg-hover hover:text-attack"
-                          title="删除存档"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </section>
-            )}
+        )}
+        {deleting && <DeleteSaveDialog slot={deleting} onCancel={() => setDeleting(null)}
+          onConfirm={async () => {
+            try {
+              const same = useCareerStore.getState().saveSlots.find(s => s.slotId === deleting.slotId);
+              if (same?.updatedAt !== deleting.updatedAt) {
+                setSaveNotice('该存档已变更，请重新核对。');
+                return;
+              }
+              await deleteSaveSlot(deleting.slotId);
+              setSaveNotice('已删除所选存档。');
+              requestAnimationFrame(() => listing.current?.focus({ preventScroll: true }));
+            } catch { setSaveNotice('删除失败，请重试。'); }
+            finally { setDeleting(null); }
+          }}/>}
+        <p className="mb-3 text-sm text-copy empty:hidden" role="status">{saveNotice}</p>
 
-            <div className="circuit-eyebrow">{historical ? historical.year : '2026'} · {historical ? '历史赛季' : '经典数据库'}</div>
-            {/* Selected Team Quick Launch Card */}
-            {selectedTeam ? <div className="launch-card">
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex min-w-0 items-center gap-3">
-                  <TeamBadge team={selectedTeam} size="md" />
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-muted">
-                      <span>已选执教俱乐部</span>
-                      <span className="rounded border border-line bg-raised px-1.5 py-0.5 font-mono text-[11px] text-copy">
-                        {selectedTeam.group}
-                      </span>
-                    </div>
-                    <div className="club-name mt-0.5 text-ink">
-                      {selectedTeam.name}
-                    </div>
-                    {selectedTeam.transferNotes && (
-                      <div className="mt-0.5 text-[11px] font-semibold text-warn">
-                        {selectedTeam.transferNotes}
-                      </div>
-                    )}
-                  </div>
-                </div>
-                <div className="shrink-0 text-right">
-                  <div className="rating-number text-ink">
-                    {getTeamAverageRating(selectedTeam)}
-                  </div>
-                  <div className="mt-0.5 font-mono text-[11px] text-muted tabular-nums">
-                    OVR · 攻{selectedTeam.attackRating}/防{selectedTeam.defenseRating}
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => onInspectTeam(selectedTeam)}
-                  className="flex min-h-11 items-center justify-center gap-1.5 rounded-board border border-rule bg-raised px-3 py-2 text-xs font-semibold text-copy transition hover:border-rule hover:bg-hover hover:text-ink"
-                >
-                  <Eye className="h-3.5 w-3.5" />
-                  <span>查看阵容</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => startNewCareer(selectedTeam.id)}
-                  className="new-career flex min-h-11 flex-1 items-center justify-center gap-2 px-3 py-2.5 text-sm"
-                >
-                  <Play className="h-4 w-4 fill-current" />
-                  <span>{historical ? `从 ${historical.year} 开启执教生涯` : '开启 2026 执教生涯'}</span>
-                </button>
-              </div>
-            </div> : <div className="launch-card text-sm text-copy">
-              {eraTeams.length > 0 ? '请在下方选择要执教的战队。' : '当年资料尚未达到开档要求。下方可查看分赛区状态。'}
-            </div>}
+        <header className="season-entry" aria-label="选择执教年份">
+          <div className="season-cover">
+            <p className="coach-kicker"><span aria-hidden="true" />新建生涯 · 选择执教年份</p>
+            <h1>
+              <motion.span key={edition} className="hero-season" initial={reduceMotion ? false : { opacity: .4, x: -5 }}
+                animate={{ opacity: 1, x: 0 }} transition={{ duration: .2 }}>{year}</motion.span>
+              {previewOnly ? '赛前资料' : historical ? '历史赛季' : '经典模式'}
+            </h1>
+            <p className="entry-summary">
+              {previewOnly ? '仅供查阅，阵容和赛历未核实完整，暂不开放执教。'
+                : historical ? `从 ${year} 年启点赛开档，使用当年阵容与赛历。`
+                : '使用 2026 年底转会阵容，从启点赛一路执教到上海全球冠军赛。'}
+            </p>
+          </div>
+          <div className="year-rail" role="group" aria-label="执教年份">
+            {(['classic', ...SEASON_YEARS] as const).map((id) => (
+              <button key={id} type="button" aria-pressed={edition === id} onClick={() => changeEdition(id)}>
+                {id === 'classic' ? '经典数据库' : id}
+              </button>
+            ))}
           </div>
         </header>
 
-        <section className="season-facts" aria-label="赛季资料">
+        <details className="season-guide" key={edition} open={previewOnly}>
+          <summary>
+            <span>{previewOnly ? '赛区资料核验进度' : historical
+              ? edition === 2024 ? '2024 赛制 · 首尔冠军赛沿用实录 16 席' : '历史赛制 · 晋级由本档成绩决定'
+              : '经典赛制 · 模拟年份不等同于历史赛季'}</span>
+            <span>{previewOnly ? '查看进度' : '赛季资料'}<ChevronDown size={15}/></span>
+          </summary>
+          <section className="season-facts" aria-label="赛季资料">
           {!historical && <div className="hero-facts grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="flex items-center gap-2.5 text-xs text-copy">
               <Globe2 className="h-4 w-4 text-muted" />
@@ -277,368 +369,111 @@ export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
             </ul>
           </> : <p className="text-sm text-copy">经典数据库保留原版内容和存档，原模拟年份不等于独立认证的历史年份。</p>}
         </section>
+        </details>
 
-        {/* Filter & Search Toolbar */}
-        {eraTeams.length > 0 && <>
-        <section className="space-y-3 border-y border-line py-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            {/* Region Filter Tabs */}
-            <div className="flex flex-wrap gap-1.5">
-              <button
-                type="button"
-                onClick={() => setRegionFilter('ALL')}
-                className={`min-h-11 rounded-control border px-3 py-1.5 text-xs font-bold tracking-wider uppercase transition ${
-                  regionFilter === 'ALL'
-                    ? 'border-key/70 bg-key/16 text-ink'
-                    : 'border-line bg-void text-muted hover:border-rule hover:text-ink'
-                }`}
-              >
-                全部赛区 ({eraTeams.length})
-              </button>
-              {REGIONS.map((region) => {
-                const active = regionFilter === region.id;
-                const count = eraTeams.filter((t) => t.region === region.id).length;
-                return (
-                  <button
-                    key={region.id}
-                    type="button"
-                    onClick={() => setRegionFilter(region.id)}
-                    className={`flex items-center gap-2 min-h-11 rounded-control border px-3 py-1.5 text-xs font-bold tracking-wider uppercase transition ${
-                      active
-                        ? 'bg-hover text-ink'
-                        : 'border-line bg-void text-muted hover:border-rule hover:text-ink'
-                    }`}
-                    style={active ? { borderColor: region.themeColor } : undefined}
-                  >
-                    <span
-                      className="h-2 w-2 rounded-full"
-                      style={{ backgroundColor: region.themeColor }}
-                    />
-                    <span>
-                      {region.nameZh} ({count})
-                    </span>
-                  </button>
-                );
-              })}
+        {!previewOnly && <div className="recruit-desk">
+          <aside className="coach-selection" tabIndex={-1} aria-label="已选执教俱乐部" ref={launch}>
+            <div className="selection-heading">
+              <h2>已选执教俱乐部</h2><span>{year} / {historical ? '历史赛季' : '经典数据库'}</span>
             </div>
-
-            <span className="font-mono text-xs text-muted tabular-nums">
-              显示 {filteredTeams.length} / {eraTeams.length} 支战队
-            </span>
-          </div>
-
-          {/* Search, Group Pill, and Power Sort */}
-          <div className="flex flex-col gap-3 border-t border-line pt-3 md:flex-row md:items-center md:justify-between">
-            <div className="relative flex-1 md:max-w-md">
-              <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="搜索战队名称、简称或选手 ID（如 XLG、ZmjjKK、aspas）..."
-                className="w-full min-h-11 rounded-board border border-line bg-void py-2 pr-8 pl-9 text-xs text-ink placeholder-muted transition focus:border-good/60"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded p-0.5 text-muted hover:text-ink"
-                  aria-label="清空搜索"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
+            {selectedTeam
+              ? <SelectionSheet team={selectedTeam} historical={historical} onInspect={() => onInspectTeam(selectedTeam)}
+                  onStart={() => startNewCareer(selectedTeam.id)} />
+              : <p className="p-5 text-sm text-muted">请先选择一支战队。</p>}
+          </aside>
+          <section className="club-browser" ref={listing} tabIndex={-1} aria-labelledby="team-select-title">
+            <div className="club-browser-head">
+              <div className="flex items-center gap-3">
+                <h2 id="team-select-title">选择战队</h2>
+                <span role="status" className="text-caption text-muted">{filteredTeams.length > pageSize && !showAll ? `${first + 1}–${first + visibleTeams.length} / ` : ''}{filteredTeams.length} 队</span>
+              </div>
+              <div className="team-search">
+                <Search size={17} aria-hidden="true"/>
+                <input type="text" value={searchQuery} aria-label="搜索战队或选手"
+                  onChange={e => { setOffset(0); setSearchQuery(e.target.value); }}
+                  placeholder="搜索战队名称、简称或选手 ID"/>
+                {searchQuery && <button type="button" aria-label="清空搜索" onClick={() => { setOffset(0); setSearchQuery(''); }}><X size={16}/></button>}
+              </div>
             </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="vct-inset flex items-center gap-1 rounded-board p-1">
-                {(
-                  [
-                    { id: 'ALL', label: '全部分组' },
-                    { id: 'Alpha', label: 'Alpha' },
-                    { id: 'Omega', label: 'Omega' },
-                  ] as const
-                ).map((g) => (
-                  <button
-                    key={g.id}
-                    type="button"
-                    onClick={() => setGroupFilter(g.id)}
-                    className={`min-h-9 rounded-control px-2.5 py-1 text-xs font-bold transition ${
-                      groupFilter === g.id
-                        ? 'bg-white/14 text-ink'
-                        : 'text-muted hover:text-ink'
-                    }`}
-                  >
-                    {g.label}
+            <div className="recruit-tools">
+              <div className="region-rail" role="group" aria-label="赛区筛选">
+                <button type="button" aria-pressed={regionFilter === 'ALL'} onClick={() => { setOffset(0); setRegionFilter('ALL'); }}>全部赛区</button>
+                {REGIONS.map(region => (
+                  <button type="button" key={region.id} aria-pressed={regionFilter === region.id}
+                    onClick={() => { setOffset(0); setRegionFilter(region.id); }} title={region.nameZh}
+                    aria-label={`${region.nameZh} (${eraTeams.filter(t => t.region === region.id).length})`}>
+                    {region.shortName}
                   </button>
                 ))}
               </div>
-
-              <div className="vct-inset flex items-center gap-1.5 rounded-board px-2.5 py-1.5">
-                <ArrowDownUp className="h-3.5 w-3.5 text-good" />
-                <select
-                  value={sortMode}
-                  onChange={(e) => setSortMode(e.target.value as TeamSortMode)}
-                  aria-label="战队排序方式"
-                  className="min-h-8 bg-transparent text-xs font-bold text-copy"
-                >
-                  <option value="OVR_DESC" className="bg-void">
-                    战力 OVR 从高到低
-                  </option>
-                  <option value="OVR_ASC" className="bg-void">
-                    战力 OVR 从低到高
-                  </option>
-                  <option value="MASTERY_DESC" className="bg-void">
-                    图池均熟从高到低
-                  </option>
-                  <option value="DEFAULT" className="bg-void">
-                    默认赛区顺序
-                  </option>
+              <div className="filter-selects">
+                <select value={groupFilter} aria-label="分组筛选" onChange={e => { setOffset(0); setGroupFilter(e.target.value as SeasonGroup | 'ALL'); }}>
+                  <option value="ALL">全部分组</option>
+                  <option value="Alpha">Alpha</option><option value="Omega">Omega</option>
                 </select>
+                <label>
+                  <ArrowDownUp size={14} aria-hidden="true" />
+                  <select value={sortMode} aria-label="战队排序方式" onChange={e => { setOffset(0); setSortMode(e.target.value as TeamSortMode); }}>
+                    <option value="OVR_DESC">战力 OVR 从高到低</option>
+                    <option value="OVR_ASC">战力 OVR 从低到高</option>
+                    <option value="MASTERY_DESC">图池均熟从高到低</option>
+                    <option value="DEFAULT">默认赛区顺序</option>
+                  </select>
+                </label>
               </div>
             </div>
-          </div>
-        </section>
-
-        {/* Teams Grid */}
-        {filteredTeams.length === 0 ? (
-          <div className="circuit-panel flex flex-col items-center justify-center py-14 text-center">
-            <p className="text-sm font-bold text-copy">
-              未找到匹配「{searchQuery}」的战队或选手
-            </p>
-            <button
-              type="button"
-              onClick={() => {
-                setRegionFilter('ALL');
-                setGroupFilter('ALL');
-                setSearchQuery('');
-              }}
-              className="mt-3 rounded-board border border-rule bg-raised px-4 py-1.5 text-xs font-bold text-good transition hover:bg-hover"
-            >
-              重置筛选条件
-            </button>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {filteredTeams.map((team) => {
-              const region = REGIONS_BY_ID[team.region];
-              const isSelected = team.id === selectedTeam?.id;
-              const avgRating = getTeamAverageRating(team);
-              const mastery = masteryByTeam.get(team.id)!;
-
-              return (
-                <motion.div
-                  key={team.id}
-                  data-team-id={team.id}
-                  layout={reduceMotion ? false : "position"}
-                  whileHover={reduceMotion ? undefined : { y: -2 }}
-                  initial={reduceMotion ? false : { opacity: 0, y: 4 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.16 }}
-                  onClick={() => setSelectedTeamId(team.id)}
-                  className={`team-card group flex cursor-pointer flex-col justify-between rounded-board border p-4 transition-colors ${
-                    isSelected
-                      ? 'border-key/85 bg-raised'
-                      : 'border-line bg-panel hover:border-rule'
-                  }`}
-                >
-                  <div>
-                    {/* Top Row */}
-                    <div className="flex items-start justify-between gap-2.5">
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        <TeamBadge team={team} size="md" />
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span
-                              className="rounded px-1.5 py-0.5 text-[11px] font-bold uppercase"
-                              style={{
-                                backgroundColor: `${region.themeColor}20`,
-                                color: region.themeColor,
-                              }}
-                            >
-                              {region.shortName}
-                            </span>
-                            <span
-                              className={`rounded px-1.5 py-0.5 font-mono text-[11px] font-bold ${
-                                team.group === 'Alpha'
-                                  ? 'bg-good/12 text-good'
-                                  : 'bg-warn/12 text-warn'
-                              }`}
-                            >
-                              {team.group}
-                            </span>
-                            <span className="font-mono text-[11px] text-muted tabular-nums">
-                              ${(team.budget / 1000).toFixed(0)}K
-                            </span>
-                          </div>
-                          <h3 className="club-name mt-1 text-ink">
-                            {team.name}
-                          </h3>
-                        </div>
-                      </div>
-
-                      <div className="shrink-0 text-right">
-                        <div className="rating-number text-ink">
-                          {avgRating}
-                        </div>
-                        <div className="font-mono text-[11px] tracking-wider text-muted">
-                          OVR
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Transfer Notes & Attack/Defense Style */}
-                    <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                      {team.transferNotes && (
-                        <span className="text-[11px] leading-5 text-muted">
-                          {team.transferNotes}
-                        </span>
-                      )}
-                      <span
-                        className={`rounded px-1.5 py-0.5 font-mono text-[11px] font-bold ${
-                          team.isPartner
-                            ? 'text-good'
-                            : 'bg-hover text-muted'
-                        }`}
-                      >
-                        {team.isPartner ? '合作席位' : '客座/晋升'}
+            {!filteredTeams.length ? (
+              <div className="circuit-panel wrap-anywhere p-8 text-center text-sm text-copy">
+                未找到匹配「{searchQuery}」的战队或选手
+                <button type="button" className="circuit-link mx-auto mt-3 block" onClick={resetFilters}>重置筛选条件</button>
+              </div>
+            ) : <div className="club-grid">
+              {visibleTeams.map(team => {
+                const isSelected = team.id === selectedTeam?.id;
+                return (
+                  <article className="team-card" key={team.id} style={clubColor(team)}
+                    data-team-id={team.id} data-selected={isSelected}>
+                    <button type="button" aria-label={`选中 ${team.name}`} className="club-pick"
+                      onClick={() => choose(team)} aria-pressed={isSelected}>
+                      <ClubMark team={team}/>
+                      <span className="min-w-0">
+                        <span className="card-region">{REGIONS_BY_ID[team.region].shortName} · {team.group}</span>
+                        <span className="club-name">{team.name}</span>
                       </span>
-                      <span className="ml-auto font-mono text-[11px] text-muted tabular-nums">
-                        攻{team.attackRating}/防{team.defenseRating}
+                      <span className="ovr-stat"><strong>{getTeamAverageRating(team)}</strong><span>OVR</span></span>
+                      <span className="club-lineup">
+                        {team.roster.map(player => <span key={player.id} title={`${roles[player.role]} · ${player.rating}${player.isIgl ? ' · 指挥' : ''}`}
+                          className={player.isIgl ? 'text-warn' : undefined}>{player.handle}</span>)}
                       </span>
-                    </div>
-
-                    {/* 5-Man Roster Handles */}
-                    <div className="mt-3 flex flex-wrap gap-1.5">
-                      {team.roster.map((player) => (
-                        <span
-                          key={player.id}
-                          title={
-                            player.isIgl
-                              ? `队内指挥 IGL · 阅读 ${player.iglReading ?? player.gameSense} / 战术 ${player.iglCalling ?? player.gameSense}`
-                              : undefined
-                          }
-                          className={`inline-flex items-center gap-1 pr-1.5 py-0.5 text-xs font-semibold ${
-                            player.isIgl
-                              ? 'text-warn'
-                              : 'text-copy'
-                          }`}
-                        >
-                          {player.isIgl && (
-                            <span className="rounded bg-warn px-1 py-0 text-[8px] font-black text-void">
-                              IGL
-                            </span>
-                          )}
-                          <span>{player.handle}</span>
-                          <span className="font-mono text-[11px] text-good tabular-nums">
-                            {player.rating}
-                          </span>
-                        </span>
-                      ))}
-                    </div>
-
-                    {/* Team IGL Rating Row */}
-                    {(() => {
-                      const iglStats = getTeamIglStats(team);
-                      return (
-                        <div className="mt-2 flex items-center justify-between border-t border-line pt-2 text-[11px]">
-                          <span className="text-warn/90">
-                            指挥 {iglStats.iglPlayer?.handle ?? '--'}
-                          </span>
-                          <span className="font-mono text-warn tabular-nums">
-                            阅读 {iglStats.reading} / 战术 {iglStats.calling}
-                          </span>
-                        </div>
-                      );
-                    })()}
-
-                    {/* Map Mastery Compact Bars */}
-                    <div className="mt-3 space-y-1.5 border-t border-line pt-2.5">
-                      <div className="flex items-center justify-between text-[11px] text-muted">
-                        <span>{historical ? mastery.title : 'V26 排位七图熟练度'}</span>
-                        <span className="font-mono text-warn tabular-nums">
-                          {historical ? '图池均熟' : 'AVG'} {mastery.average ?? '—'}
-                        </span>
-                      </div>
-                      <div className="grid grid-cols-2 gap-x-3 gap-y-1">
-                        {mastery.cards.map(({ map, score, samples, emptyReason, tier, active: activePool }) => {
-                          return (
-                            <div
-                              key={map.id}
-                              className={`space-y-0.5 ${activePool ? '' : 'opacity-40 grayscale'}`}
-                              title={samples === undefined ? undefined : `${samples} 张实战图`}
-                            >
-                              <div className="flex justify-between text-[11px]">
-                                <span className="text-muted">
-                                  {map.nameZh}
-                                  {!activePool && ' (下架)'}
-                                </span>
-                                <span
-                                  className={`font-mono tabular-nums ${
-                                    tier === 'STRONG'
-                                      ? 'font-bold text-good'
-                                      : tier === 'WEAK'
-                                        ? 'text-attack'
-                                        : 'text-copy'
-                                  }`}
-                                >
-                                  {score ?? (historical ? '暂无数值' : '—')}
-                                  {activePool && (tier === 'STRONG' ? '★' : tier === 'WEAK' ? '!' : '')}
-                                </span>
-                              </div>
-                              {emptyReason && <div className="text-[11px] leading-tight text-muted">{emptyReason}</div>}
-                              {samples !== undefined && samples < 5 && <div className="text-[11px] text-warn">小样本</div>}
-                              {score !== undefined && <div className="h-1 w-full overflow-hidden rounded-full bg-hover">
-                                <div
-                                  className={`h-full rounded-full ${
-                                    tier === 'STRONG'
-                                      ? 'bg-good'
-                                      : tier === 'WEAK'
-                                        ? 'bg-attack'
-                                        : 'bg-good'
-                                  }`}
-                                  style={{ width: `${score}%` }}
-                                />
-                              </div>}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Card Actions */}
-                  <div className="mt-3.5 flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onInspectTeam(team);
-                      }}
-                      className="flex min-h-11 flex-1 items-center justify-center gap-1 rounded-board border border-line bg-raised py-1.5 text-xs font-semibold text-copy transition hover:border-rule hover:bg-hover hover:text-ink"
-                    >
-                      <Eye className="h-3.5 w-3.5" />
-                      <span>阵容详情</span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        startNewCareer(team.id);
-                      }}
-                      className="flex min-h-11 flex-1 items-center justify-center gap-1 rounded-control border border-rule text-xs font-bold text-ink transition hover:bg-key hover:text-void"
-                    >
-                      <Play className="h-3.5 w-3.5 fill-current" />
-                      <span>选队开档</span>
-                    </button>
-                  </div>
-                </motion.div>
-              );
-            })}
-          </div>
-        )}
-        </>}
+                    <div className="club-actions">
+                      <button type="button" onClick={() => onInspectTeam(team)}>阵容详情</button>
+                      {isSelected
+                        ? <span><Check size={14}/>已选</span>
+                        : <button type="button" onClick={() => setCompare(team)} aria-label={`对比 ${selectedTeam?.shortName} 和 ${team.shortName}`}>
+                            <Columns2 size={14}/>对比
+                          </button>}
+                      <button type="button" onClick={() => startNewCareer(team.id)}>
+                        <Play size={12} fill="currentColor"/>选队开档
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>}
+            {filteredTeams.length > pageSize && <nav className="club-pagination" aria-label="战队翻页">
+              {!showAll && <>
+                <button type="button" disabled={page === 0} onClick={() => openPage(first - pageSize)}>上一页</button>
+                <span>第 {page + 1} / {Math.ceil(filteredTeams.length / pageSize)} 页</span>
+                <button type="button" disabled={first + pageSize >= filteredTeams.length} onClick={() => openPage(first + pageSize)}>下一页</button>
+              </>}
+              <button type="button" onClick={() => openPage(0, !showAll)}>{showAll ? '恢复分页' : '显示全部'}</button>
+            </nav>}
+          </section>
+        </div>}
+        {selectedTeam && compare && <ClubComparison team={selectedTeam} challenger={compare}
+          onChoose={choose} onClose={() => setCompare(null)}/>}
       </div>
-    </motion.div>
+    </motion.main>
   );
 }

@@ -1,14 +1,13 @@
 import type { Agent, AgentRole } from '../types';
 
+import { AGENT_META_BY_ID } from './agentCatalog';
+import { EXTENDED_AGENTS } from './extendedAgents';
+
+// Retain existing order for deterministic BP tie breaks. UI order lives in agentCatalog.
 export const AGENTS: Agent[] = [
   // ==================== DUELISTS ====================
   {
-    id: 'jett',
-    name: 'Jett',
-    nameZh: '捷风',
-    role: 'Duelist',
-    color: '#38BDF8',
-    iconPath: '/assets/agents/jett.png',
+    ...AGENT_META_BY_ID['jett']!,
     abilities: [
       {
         slot: 'C',
@@ -79,12 +78,7 @@ export const AGENTS: Agent[] = [
     ],
   },
   {
-    id: 'raze',
-    name: 'Raze',
-    nameZh: '雷兹',
-    role: 'Duelist',
-    color: '#F97316',
-    iconPath: '/assets/agents/raze.png',
+    ...AGENT_META_BY_ID['raze']!,
     abilities: [
       {
         slot: 'C',
@@ -126,7 +120,7 @@ export const AGENTS: Agent[] = [
         charges: 1,
         cost: 0,
         castTimeSec: 0.3,
-        description: '母子集束手雷，清死角并直接炸毁奇乐/瑟符/维斯防守道具。',
+        description: '母子集束手雷，清死角并直接炸毁奇乐/零/维斯防守道具。',
       },
       {
         slot: 'X',
@@ -163,12 +157,7 @@ export const AGENTS: Agent[] = [
     ],
   },
   {
-    id: 'neon',
-    name: 'Neon',
-    nameZh: '霓虹',
-    role: 'Duelist',
-    color: '#22D3EE',
-    iconPath: '/assets/agents/neon.png',
+    ...AGENT_META_BY_ID['neon']!,
     abilities: [
       {
         slot: 'C',
@@ -239,12 +228,7 @@ export const AGENTS: Agent[] = [
     ],
   },
   {
-    id: 'iso',
-    name: 'Iso',
-    nameZh: '壹决',
-    role: 'Duelist',
-    color: '#A855F7',
-    iconPath: '/assets/agents/iso.png',
+    ...AGENT_META_BY_ID['iso']!,
     abilities: [
       {
         slot: 'C',
@@ -315,12 +299,7 @@ export const AGENTS: Agent[] = [
     ],
   },
   {
-    id: 'yoru',
-    name: 'Yoru',
-    nameZh: '夜露',
-    role: 'Duelist',
-    color: '#3B82F6',
-    iconPath: '/assets/agents/yoru.png',
+    ...AGENT_META_BY_ID['yoru']!,
     abilities: [
       {
         slot: 'C',
@@ -387,19 +366,14 @@ export const AGENTS: Agent[] = [
         counterType: 'destroy',
         targetAgentIds: ['cypher', 'vyse', 'killjoy'],
         targetUtilityTypes: ['trap'],
-        description: '诱饵分身可触发并骗出瑟符绊线与维斯壁垒。',
+        description: '诱饵分身可触发并骗出零绊线与维斯壁垒。',
       },
     ],
   },
 
   // ==================== CONTROLLERS ====================
   {
-    id: 'omen',
-    name: 'Omen',
-    nameZh: '幽影',
-    role: 'Controller',
-    color: '#6366F1',
-    iconPath: '/assets/agents/omen.png',
+    ...AGENT_META_BY_ID['omen']!,
     abilities: [
       {
         slot: 'C',
@@ -476,12 +450,7 @@ export const AGENTS: Agent[] = [
     ],
   },
   {
-    id: 'viper',
-    name: 'Viper',
-    nameZh: '蝰蛇',
-    role: 'Controller',
-    color: '#10B981',
-    iconPath: '/assets/agents/viper.png',
+    ...AGENT_META_BY_ID['viper']!,
     abilities: [
       {
         slot: 'C',
@@ -557,12 +526,7 @@ export const AGENTS: Agent[] = [
     ],
   },
   {
-    id: 'brimstone',
-    name: 'Brimstone',
-    nameZh: '炼狱',
-    role: 'Controller',
-    color: '#EA580C',
-    iconPath: '/assets/agents/brimstone.png',
+    ...AGENT_META_BY_ID['brimstone']!,
     abilities: [
       {
         slot: 'C',
@@ -634,12 +598,7 @@ export const AGENTS: Agent[] = [
     ],
   },
   {
-    id: 'astra',
-    name: 'Astra',
-    nameZh: '星礈',
-    role: 'Controller',
-    color: '#9333EA',
-    iconPath: '/assets/agents/astra.png',
+    ...AGENT_META_BY_ID['astra']!,
     abilities: [
       {
         slot: 'C',
@@ -709,12 +668,7 @@ export const AGENTS: Agent[] = [
     ],
   },
   {
-    id: 'clove',
-    name: 'Clove',
-    nameZh: '暮蝶',
-    role: 'Controller',
-    color: '#EC4899',
-    iconPath: '/assets/agents/clove.png',
+    ...AGENT_META_BY_ID['clove']!,
     abilities: [
       {
         slot: 'C',
@@ -786,12 +740,7 @@ export const AGENTS: Agent[] = [
 
   // ==================== INITIATORS ====================
   {
-    id: 'sova',
-    name: 'Sova',
-    nameZh: '猎枭',
-    role: 'Initiator',
-    color: '#2563EB',
-    iconPath: '/assets/agents/sova.png',
+    ...AGENT_META_BY_ID['sova']!,
     abilities: [
       {
         slot: 'C',
@@ -866,17 +815,12 @@ export const AGENTS: Agent[] = [
         counterType: 'destroy',
         targetAgentIds: ['cypher', 'killjoy', 'vyse'],
         targetUtilityTypes: ['trap', 'lockdown'],
-        description: '雷击箭定向清点，击毁瑟符绊线与奇乐大招。',
+        description: '雷击箭定向清点，击毁零绊线与奇乐大招。',
       },
     ],
   },
   {
-    id: 'fade',
-    name: 'Fade',
-    nameZh: '黑梦',
-    role: 'Initiator',
-    color: '#4F46E5',
-    iconPath: '/assets/agents/fade.png',
+    ...AGENT_META_BY_ID['fade']!,
     abilities: [
       {
         slot: 'C',
@@ -954,12 +898,7 @@ export const AGENTS: Agent[] = [
     ],
   },
   {
-    id: 'skye',
-    name: 'Skye',
-    nameZh: '斯凯',
-    role: 'Initiator',
-    color: '#22C55E',
-    iconPath: '/assets/agents/skye.png',
+    ...AGENT_META_BY_ID['skye']!,
     abilities: [
       {
         slot: 'C',
@@ -1029,12 +968,7 @@ export const AGENTS: Agent[] = [
     ],
   },
   {
-    id: 'kayo',
-    name: 'KAY/O',
-    nameZh: 'K/O',
-    role: 'Initiator',
-    color: '#0EA5E9',
-    iconPath: '/assets/agents/kayo.png',
+    ...AGENT_META_BY_ID['kayo']!,
     abilities: [
       {
         slot: 'C',
@@ -1102,7 +1036,7 @@ export const AGENTS: Agent[] = [
         targetRoles: ['Sentinel', 'Duelist', 'Controller'],
         targetAgentIds: ['killjoy', 'cypher', 'vyse', 'jett', 'raze', 'neon'],
         targetUtilityTypes: ['trap', 'lockdown', 'mobility'],
-        description: '零点/侦察沉默穿透墙体，直接令奇乐/瑟符/维斯的场上陷阱暂时失效并汇报数量。',
+        description: '零点/侦察沉默穿透墙体，直接令奇乐/零/维斯的场上陷阱暂时失效并汇报数量。',
       },
       {
         id: 'kayo-ult-cancel-ults',
@@ -1115,12 +1049,7 @@ export const AGENTS: Agent[] = [
     ],
   },
   {
-    id: 'breach',
-    name: 'Breach',
-    nameZh: '铁臂',
-    role: 'Initiator',
-    color: '#D97706',
-    iconPath: '/assets/agents/breach.png',
+    ...AGENT_META_BY_ID['breach']!,
     abilities: [
       {
         slot: 'C',
@@ -1192,12 +1121,7 @@ export const AGENTS: Agent[] = [
     ],
   },
   {
-    id: 'gekko',
-    name: 'Gekko',
-    nameZh: '盖可',
-    role: 'Initiator',
-    color: '#84CC16',
-    iconPath: '/assets/agents/gekko.png',
+    ...AGENT_META_BY_ID['gekko']!,
     abilities: [
       {
         slot: 'C',
@@ -1271,12 +1195,7 @@ export const AGENTS: Agent[] = [
 
   // ==================== SENTINELS ====================
   {
-    id: 'killjoy',
-    name: 'Killjoy',
-    nameZh: '奇乐',
-    role: 'Sentinel',
-    color: '#EAB308',
-    iconPath: '/assets/agents/killjoy.png',
+    ...AGENT_META_BY_ID['killjoy']!,
     abilities: [
       {
         slot: 'C',
@@ -1347,12 +1266,7 @@ export const AGENTS: Agent[] = [
     ],
   },
   {
-    id: 'cypher',
-    name: 'Cypher',
-    nameZh: '瑟符',
-    role: 'Sentinel',
-    color: '#94A3B8',
-    iconPath: '/assets/agents/cypher.png',
+    ...AGENT_META_BY_ID['cypher']!,
     abilities: [
       {
         slot: 'C',
@@ -1424,12 +1338,7 @@ export const AGENTS: Agent[] = [
     ],
   },
   {
-    id: 'vyse',
-    name: 'Vyse',
-    nameZh: '维斯',
-    role: 'Sentinel',
-    color: '#C084FC',
-    iconPath: '/assets/agents/vyse.png',
+    ...AGENT_META_BY_ID['vyse']!,
     abilities: [
       {
         slot: 'C',
@@ -1506,12 +1415,7 @@ export const AGENTS: Agent[] = [
     ],
   },
   {
-    id: 'chamber',
-    name: 'Chamber',
-    nameZh: '尚勃勒',
-    role: 'Sentinel',
-    color: '#FBBF24',
-    iconPath: '/assets/agents/chamber.png',
+    ...AGENT_META_BY_ID['chamber']!,
     abilities: [
       {
         slot: 'C',
@@ -1580,6 +1484,7 @@ export const AGENTS: Agent[] = [
       },
     ],
   },
+  ...EXTENDED_AGENTS,
 ];
 
 export const AGENTS_BY_ID: Record<string, Agent> = AGENTS.reduce(

@@ -1,5 +1,5 @@
 import { motion, useReducedMotion } from 'framer-motion';
-import { Bomb, Clock, Pause, Skull, Wrench } from 'lucide-react';
+import { Bomb, ChevronDown, Clock, Pause, Skull, Wrench } from 'lucide-react';
 import { MAP_SIDE_BIAS, getMapMasteryTier } from '../../data';
 import type {
   Bo3ProgressState,
@@ -12,6 +12,8 @@ import type {
   TimeoutBuffType,
 } from '../../types';
 import { TeamBadge } from '../lobby/TeamBadge';
+import { simulationMastery } from '../bp/scouting';
+import { reasonName } from '../coach/matchday';
 
 interface BroadcastHeaderProps {
   teamA: Team;
@@ -22,6 +24,7 @@ interface BroadcastHeaderProps {
   teamARounds: number;
   teamBRounds: number;
   timeout?: TacticalTimeoutState;
+  paused?: boolean;
 }
 
 const TIMEOUT_BUFF_LABELS: Record<TimeoutBuffType, string> = {
@@ -67,6 +70,7 @@ export function BroadcastHeader({
   teamARounds,
   teamBRounds,
   timeout,
+  paused = false,
 }: BroadcastHeaderProps) {
   const reduceMotion = useReducedMotion();
   const mapsNeeded = Math.ceil(bo3.bestOf / 2);
@@ -84,14 +88,16 @@ export function BroadcastHeader({
   const isBuyPhaseActive = round.tacticalPhase === 'BUY' && buyRemaining > 0;
   const buyProgressPct = Math.max(0, Math.min(100, (buyRemaining / buyTotal) * 100));
 
-  const mapMasteryA = teamA.mapMastery[map.id] ?? 75;
-  const mapMasteryB = teamB.mapMastery[map.id] ?? 75;
-  const tierA = getMapMasteryTier(mapMasteryA);
-  const tierB = getMapMasteryTier(mapMasteryB);
+  const mapMasteryA = simulationMastery(teamA, map.id);
+  const mapMasteryB = simulationMastery(teamB, map.id);
+  const tierA = mapMasteryA === undefined ? 'NEUTRAL' : getMapMasteryTier(mapMasteryA);
+  const tierB = mapMasteryB === undefined ? 'NEUTRAL' : getMapMasteryTier(mapMasteryB);
+  const result = round.roundHistory.at(-1);
+  const settled = result?.roundNumber === round.roundNumber;
   const sideBiasLabel = map.sideBiasLabel ?? MAP_SIDE_BIAS[map.id].label;
 
-  const atkRoundsA = round.roundHistory.filter((r) => (r.attackingSide ?? 'A') === 'A');
-  const defRoundsA = round.roundHistory.filter((r) => (r.attackingSide ?? 'A') === 'B');
+  const atkRoundsA = round.roundHistory.filter((r) => r.attackingSide === 'A');
+  const defRoundsA = round.roundHistory.filter((r) => r.attackingSide === 'B');
   const aAtkWins = atkRoundsA.filter((r) => r.winnerSide === 'A').length;
   const aAtkLoss = atkRoundsA.length - aAtkWins;
   const aDefWins = defRoundsA.filter((r) => r.winnerSide === 'A').length;
@@ -104,11 +110,11 @@ export function BroadcastHeader({
         ? 'border-rose-400/35 bg-rose-500/12 text-attack'
         : 'border-line bg-raised text-copy';
 
-  const masteryBadgeLabel = (tier: 'STRONG' | 'WEAK' | 'NEUTRAL', val: number) =>
-    tier === 'STRONG' ? `强图 ${val}` : tier === 'WEAK' ? `弱图 ${val}` : `熟 ${val}`;
+  const masteryBadgeLabel = (tier: 'STRONG' | 'WEAK' | 'NEUTRAL', val?: number) =>
+    val === undefined ? '模拟值未提供' : `模拟${tier === 'STRONG' ? '强图' : tier === 'WEAK' ? '弱图' : '熟练度'} ${val}`;
 
   return (
-    <div className="space-y-2">
+    <div className="mdm-scoreboard">
       {/* Main Broadcast Scoreboard Bar */}
       <div
         className="scoreboard circuit-panel relative"
@@ -139,7 +145,7 @@ export function BroadcastHeader({
                     {masteryBadgeLabel(tierA, mapMasteryA)}
                   </span>
                 </div>
-                <div className="mt-0.5 font-mono text-[11px] text-muted tabular-nums">
+                <div className="mt-0.5 hidden font-mono text-[11px] text-muted tabular-nums sm:block">
                   <span className="text-attack">
                     ATK {aAtkWins}-{aAtkLoss}
                   </span>
@@ -204,7 +210,7 @@ export function BroadcastHeader({
               <span className="font-mono text-copy">
                 MAP {bo3.currentMapIndex + 1}/{bo3.bestOf} · {map.nameZh}
               </span>
-              <span className="font-mono text-[11px] text-muted">
+              <span className="hidden font-mono text-[11px] text-muted sm:inline">
                 {sideBiasLabel}
               </span>
               <span
@@ -261,25 +267,22 @@ export function BroadcastHeader({
                 <div className="flex items-center gap-2">
                   <span
                     data-testid="round-clock"
-                    className="font-mono text-2xl font-black text-muted tabular-nums sm:text-3xl"
+                    className="mdm-clock-waiting"
                     title="正式回合 100s 倒计时尚未开始"
                   >
                     {formatClock(round.phaseTimeRemainingSec)}
                   </span>
-                  <span className="rounded border border-good/45 bg-good/14 px-2 py-0.5 font-mono text-xs font-black text-good tabular-nums">
-                    BUY {buyRemaining.toFixed(1)}s
+                  <span className="mdm-buy-clock" data-paused={paused}>
+                    {paused ? '购买暂停' : '购买'} <strong>{buyRemaining.toFixed(1)}</strong>s
                   </span>
                 </div>
-                <div className="mt-1 flex w-48 flex-col items-center gap-0.5">
+                <div className="mt-1 hidden w-48 flex-col items-center gap-0.5 sm:flex">
                   <div className="h-1 w-full overflow-hidden rounded-full bg-hover">
                     <div
                       className="h-full bg-good motion-safe:transition-colors duration-75"
                       style={{ width: `${buyProgressPct}%` }}
                     />
                   </div>
-                  <span className="font-mono text-[11px] font-bold tracking-wider text-muted uppercase">
-                    购买阶段 BUY PHASE · 回合未计时
-                  </span>
                 </div>
               </div>
             ) : (
@@ -298,7 +301,7 @@ export function BroadcastHeader({
               </div>
             )}
 
-            <div className="mt-1.5 hidden sm:block">
+            <div className="mt-1 hidden sm:block">
               <span
                 className={`inline-block rounded border px-2 py-0.5 font-mono text-[11px] font-bold ${phaseMeta.cls}`}
               >
@@ -341,7 +344,7 @@ export function BroadcastHeader({
                     {teamB.shortName}
                   </span>
                 </div>
-                <div className="mt-0.5 font-mono text-[11px] text-muted tabular-nums">
+                <div className="mt-0.5 hidden font-mono text-[11px] text-muted tabular-nums sm:block">
                   <span className="text-attack">
                     ATK {aDefLoss}-{aDefWins}
                   </span>
@@ -392,100 +395,87 @@ export function BroadcastHeader({
         </div>
 
         {/* Live Win Probability Bar */}
-        <div className="border-t border-line bg-void px-3 py-1.5">
+        <div className="mdm-odds border-t border-line bg-void px-3 py-1.5">
+          {settled ? (
+            <div className="text-center text-xs font-bold text-ink">
+              R{result.roundNumber} · {result.winnerSide === 'A' ? teamA.shortName : teamB.shortName} 胜 · {reasonName[result.reason]}
+            </div>
+          ) : <>
           <div className="flex items-center justify-between gap-2 wrap-anywhere text-[11px] font-bold">
             <span className="font-mono text-copy tabular-nums">
-              {teamA.shortName} 实时胜率{' '}
-              <span className="text-attack">{winProbA}%</span>
+              {teamA.shortName}{' '}
+              <span className={isTeamAAtk ? 'text-attack' : 'text-good'}>{winProbA}%</span>
             </span>
-            <span className="hidden text-caption text-muted sm:inline">
-              即时胜率
+            <span className="text-caption text-muted" title="每回合重新估计，交战中参考存活选手、装备与爆能器状态">
+              {isBuyPhaseActive ? '本回合开局估计 · 未计购买调整' : '本回合实时胜率估计'}
             </span>
             <span className="font-mono text-copy tabular-nums">
-              <span className="text-good">{winProbB}%</span>{' '}
-              {teamB.shortName} 实时胜率
+              <span className={isTeamAAtk ? 'text-good' : 'text-attack'}>{winProbB}%</span>{' '}
+              {teamB.shortName}
             </span>
           </div>
           <div className="relative mt-1.5 flex h-1 w-full overflow-hidden bg-hover">
             <div
-              className="h-full bg-key motion-safe:transition-colors duration-300"
-              style={{ width: `${winProbA}%` }}
+              className="h-full motion-safe:transition-colors duration-300"
+              style={{ width: `${winProbA}%`, background: 'var(--left-side)' }}
             />
             <div
-              className="h-full bg-good motion-safe:transition-colors duration-300"
-              style={{ width: `${winProbB}%` }}
+              className="h-full motion-safe:transition-colors duration-300"
+              style={{ width: `${winProbB}%`, background: 'var(--right-side)' }}
             />
             <span
               aria-hidden="true"
               className="pointer-events-none absolute top-0 left-1/2 h-full w-px -translate-x-1/2 bg-white/40"
             />
           </div>
+          </>}
         </div>
       </div>
 
-      {/* Round Win History Timeline */}
-      <div className="flex flex-wrap items-center gap-1 px-1">
-        <span className="vct-section-label mr-1.5 shrink-0 text-muted">
-          回合记录
-        </span>
-        {round.roundHistory.length === 0 ? (
-          <span className="text-[11px] text-muted">
-            第 1 回合进行中，回合胜负图标将在此实时记录…
+      {/* Compact ribbon first; every recorded round has text, not just an icon tooltip. */}
+      <details key={bo3.currentMapIndex} className="mdm-history" data-testid="round-history">
+        <summary>
+          <span>回合记录 <b>{round.roundHistory.length}</b></span>
+          <ChevronDown size={15} aria-hidden="true" />
+          <span className="mdm-history-marks" aria-hidden="true">
+            {round.roundHistory.map(rh => {
+              const Icon = rh.reason === 'SPIKE_DETONATED' ? Bomb : rh.reason === 'SPIKE_DEFUSED' ? Wrench
+                : rh.reason === 'TIME_EXPIRED' ? Clock : Skull;
+              const winner = rh.winnerSide === 'A' ? teamA : teamB;
+              const attacking = rh.winnerSide === rh.attackingSide;
+              return (
+                <span key={rh.roundNumber} data-attack={attacking} data-change={rh.roundNumber === 13 || rh.roundNumber === 25}
+                  title={`R${rh.roundNumber} · ${winner.shortName} ${attacking ? '进攻' : '防守'}得分 · ${reasonName[rh.reason]}`}>
+                  <Icon size={13} />
+                  {rh.badge && <i />}
+                </span>
+              );
+            })}
           </span>
-        ) : (
-          round.roundHistory.map((rh, idx) => {
-            const isHalfSwap = rh.roundNumber === 13 || (rh.roundNumber >= 25 && rh.roundNumber === 25);
-            const isWinA = rh.winnerSide === 'A';
-            const Icon =
-              rh.reason === 'SPIKE_DETONATED'
-                ? Bomb
-                : rh.reason === 'SPIKE_DEFUSED'
-                  ? Wrench
-                  : rh.reason === 'TIME_EXPIRED'
-                    ? Clock
-                    : Skull;
-
-            return (
-              <div key={`rh-${rh.roundNumber}-${idx}`} className="flex items-center gap-1">
-                {isHalfSwap && (
-                  <span className="mx-1 rounded border border-line bg-raised px-1.5 py-0.5 font-mono text-[8px] font-bold text-copy">
-                    {rh.roundNumber === 13 ? 'SWAP' : 'OT'}
-                  </span>
-                )}
-                <div
-                  title={`R${rh.roundNumber}: ${isWinA ? teamA.shortName : teamB.shortName} (${rh.reason})${rh.badge ? ` [${rh.badge}]` : ''}`}
-                  className={`relative flex h-6 w-6 shrink-0 items-center justify-center rounded border text-[11px] transition ${
-                    isWinA
-                      ? 'border-key/45 bg-key/16 text-attack'
-                      : 'border-good/45 bg-good/16 text-good'
-                  }`}
-                >
-                  <Icon className="h-3 w-3" />
-                  {rh.badge && (
-                    <span className="absolute -top-0.5 -right-0.5 h-1.5 w-1.5 rounded-full bg-warn ring-1 ring-void" />
-                  )}
-                </div>
-              </div>
-            );
-          })
-        )}
-
-        {/* Map Series Breakdown Badges */}
-        <div className="ml-auto flex flex-wrap items-center gap-1.5 pl-2">
-          {bo3.mapScores.map((ms, idx) => (
-            <span
-              key={`bo3-m-${idx}`}
-              className={`rounded px-1.5 py-0.5 font-mono text-[11px] font-bold tabular-nums ${
-                idx === bo3.currentMapIndex
-                  ? 'border border-good/40 bg-good/14 text-good'
-                  : 'bg-raised text-muted'
-              }`}
-            >
-              M{idx + 1}: {ms.teamARounds}-{ms.teamBRounds}
-            </span>
-          ))}
-        </div>
-      </div>
+          <span className="mdm-history-series">
+            <b>大比分　{teamA.shortName} {bo3.teamAMapsWon} : {bo3.teamBMapsWon} {teamB.shortName}</b>
+            {bo3.mapScores.map((ms, idx) => (
+              <span key={idx} aria-current={idx === bo3.currentMapIndex ? 'step' : undefined}>
+                M{idx + 1} {idx > bo3.currentMapIndex ? '待定' : `${ms.teamARounds}–${ms.teamBRounds}`}
+              </span>
+            ))}
+          </span>
+        </summary>
+        {round.roundHistory.length ? (
+          <ol className="mdm-history-ledger">
+            {round.roundHistory.map(rh => (
+              <li key={rh.roundNumber}>
+                <b>R{rh.roundNumber}</b>
+                <strong>{rh.winnerSide === 'A' ? teamA.shortName : teamB.shortName}</strong>
+                <span className={rh.winnerSide === rh.attackingSide ? 'text-attack' : 'text-good'}>
+                  {rh.winnerSide === rh.attackingSide ? '进攻' : '防守'}得分
+                </span>
+                <span>{reasonName[rh.reason]}{rh.clutchPlayerHandle && ` · ${rh.clutchPlayerHandle} 残局`}</span>
+              </li>
+            ))}
+          </ol>
+        ) : <p>本图首回合尚未结束。结算后可在这里查看得分方与回合结果。</p>}
+      </details>
     </div>
   );
 }

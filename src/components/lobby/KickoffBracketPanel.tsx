@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { FastForward, Play, Radio, SkipForward, Trophy, Zap } from 'lucide-react';
-import { REGIONS, REGION_IDS, REGIONS_BY_ID } from '../../data';
+import { Eye, FastForward, Play, Radio, SkipForward, Target, Trophy, Zap } from 'lucide-react';
+import { getTeamAverageRating, REGIONS, REGION_IDS, REGIONS_BY_ID } from '../../data';
 import { extractBracketTopPlacements, useCareerStore } from '../../store';
 import type { RegionId, ScheduleMatch, Team } from '../../types';
 import { BracketMatchCard } from './BracketMatchCard';
 import { TeamBadge } from './TeamBadge';
+import { ClubMark } from './ClubMark';
 import {
   CompletedStage,
   getKickoffRoundSections,
@@ -14,6 +15,7 @@ import {
 } from './TournamentStagePresentation';
 
 interface KickoffBracketPanelProps {
+  onOpenClub?: () => void;
   onInspectTeam: (team: Team) => void;
   onWatchMatch?: (match: ScheduleMatch) => void;
   activeMatchId?: string | null;
@@ -21,6 +23,7 @@ interface KickoffBracketPanelProps {
 }
 
 export function KickoffBracketPanel({
+  onOpenClub,
   onInspectTeam,
   onWatchMatch,
   activeMatchId,
@@ -62,7 +65,8 @@ export function KickoffBracketPanel({
     0,
   );
   const nextUserMatch = !readOnly ? getNextUserMatch() : null;
-  const waitingForByeOpponent = historical && !readOnly && !nextUserMatch &&
+  const userTeam = userTeamId ? teams[userTeamId] : undefined;
+  const waitingForByeOpponent = !readOnly && !nextUserMatch &&
     isWaitingForKickoffByeOpponent(kickoffBrackets[userRegion], userTeamId);
   const opponentId = nextUserMatch && (nextUserMatch.teamAId === userTeamId ? nextUserMatch.teamBId : nextUserMatch.teamAId);
   const opponent = opponentId ? teams[opponentId] : undefined;
@@ -70,6 +74,14 @@ export function KickoffBracketPanel({
     (r) =>
       r !== userRegion &&
       kickoffBrackets[r].some((m) => m.status === 'PENDING'),
+  );
+
+  const canWatch = Boolean(nextUserMatch && onWatchMatch);
+  const advance = (
+    <button type="button" onClick={() => simulateCurrentRound()}
+      className={canWatch ? 'circuit-link' : 'circuit-cta kickoff-primary'}>
+      <SkipForward size={16} aria-hidden="true"/>推进当前轮次
+    </button>
   );
 
   const renderMatches = (matches: ScheduleMatch[]) => (
@@ -94,94 +106,78 @@ export function KickoffBracketPanel({
 
   return (
     <div className="space-y-3">
-      {/* Control Header */}
-      <div className="circuit-panel flex flex-wrap items-center justify-between gap-3 p-4">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Trophy className="h-4 w-4 text-key" />
-            <h3 className="text-base font-black text-ink">
-              VCT {seasonYear} 赛区启点赛 · {triple ? '三败' : '双败'}
-            </h3>
-            <span className="rounded bg-hover px-2 py-0.5 font-mono text-xs font-bold text-good tabular-nums">
-              {totalCompleted} / {totalMatches} 场已完成
-            </span>
+      <section className="kickoff-desk" aria-label="启点赛进度">
+        <div className="kickoff-main">
+          <div className="kickoff-state">
+            <div className="kickoff-title">
+              <Trophy size={16} className="text-key" aria-hidden="true"/>
+              <h3>VCT {seasonYear} 赛区启点赛 · {triple ? '三败' : '双败'}</h3>
+              <span>{totalCompleted} / {totalMatches} 场已完成</span>
+            </div>
+            {!readOnly && <div aria-live="polite" aria-atomic="true">
+              {nextUserMatch && opponent && userTeam ? (
+                <div className="kickoff-duel">
+                  <span className="kickoff-side"><ClubMark team={userTeam}/>{userTeam.shortName}</span>
+                  <span className="kickoff-vs">VS</span>
+                  <span className="kickoff-side"><ClubMark team={opponent}/>{opponent.shortName}</span>
+                  <span className="kickoff-series">
+                    <span className="sr-only">我队下一场对阵 {opponent.shortName} · </span>BO{nextUserMatch.bestOf}
+                  </span>
+                </div>
+              ) : <p className="kickoff-awaiting">
+                {waitingForByeOpponent ? '我队首轮轮空，对手待定。' :
+                  totalCompleted === totalMatches ? '本阶段比赛已结束' : '我队本轮暂无已确定的对局'}
+              </p>}
+            </div>}
+            {waitingForByeOpponent && <p className="kickoff-hint">推进首轮后查看对手，或先去俱乐部安排训练赛。</p>}
+            {nextUserMatch && opponent && userTeam && <p className="kickoff-hint">
+              首发均分 · 我队 {getTeamAverageRating(userTeam)}　{opponent.shortName} {getTeamAverageRating(opponent)}
+            </p>}
           </div>
-          <p className="mt-1 text-xs text-muted">
+          {!readOnly && <div className="kickoff-decisions">
+            {opponent ? <button type="button" className="circuit-link" onClick={() => onInspectTeam(opponent)}>
+              <Eye size={16} aria-hidden="true"/>对手阵容
+            </button> : onOpenClub && waitingForByeOpponent && <button type="button" className="circuit-link" onClick={onOpenClub}>
+              <Target size={16} aria-hidden="true"/>赛前训练
+            </button>}
+            {nextUserMatch && onWatchMatch ? (
+            <button type="button" onClick={() => onWatchMatch(nextUserMatch)}
+              data-testid={activeMatchId === nextUserMatch.id ? `resume-match-btn-${nextUserMatch.id}` : `watch-match-btn-${nextUserMatch.id}`}
+              className="circuit-cta kickoff-primary">
+              <Radio size={17} aria-hidden="true"/>
+              {activeMatchId === nextUserMatch.id ? '返回观赛' : '进入我队下场直播'}
+            </button>
+            ) : advance}
+          </div>}
+        </div>
+        <div className="kickoff-control">
+          <div className="kickoff-rules">
+          <p className="text-xs leading-5 text-muted">
             {triple
               ? '前三号种子由胜者组、中组、败者组的 BO5 决赛胜者依次取得，直通圣地亚哥大师赛。'
               : bangkok
                 ? '各赛区 12 队双败，败者组决赛和总决赛为 BO5，冠亚军晋级曼谷大师赛。'
                 : '各赛区前 4 种子首轮轮空，12 队双败角逐前 3 名直通圣地亚哥大师赛，启点赛积分 +4 / +3 / +2 / +1。'}
           </p>
-          {historical && <p className="mt-1 text-xs text-muted">
+          {historical && <p className="text-xs leading-5 text-muted">
             本档生成签表及赛果。首轮轮空按上季冠军赛席位安排，签位顺序简化。
             {triple && selectedRegion === 'EMEA' ? 'ULF 缺可用阵容，按 11 队实装。Eternal Fire 自常规赛起参加。' : ''}
           </p>}
-          {waitingForByeOpponent && <p className="mt-2 border-l-2 border-warn pl-2 text-sm font-bold text-warn">
-            我队首轮轮空，对手待定。点击「推进当前轮次」推进。
-          </p>}
-          {historical && nextUserMatch && opponent && <p className="mt-2 border-l-2 border-good pl-2 text-sm font-semibold text-good">
-            我队下一场对阵 {opponent.shortName} · BO{nextUserMatch.bestOf}
-          </p>}
-        </div>
-
-        {!readOnly && (
-          <div className="fixture-actions flex flex-wrap items-center gap-2">
-            {nextUserMatch && onWatchMatch && (
-              <button
-                type="button"
-                onClick={() => onWatchMatch(nextUserMatch)}
-                data-testid={
-                  activeMatchId === nextUserMatch.id
-                    ? `resume-match-btn-${nextUserMatch.id}`
-                    : `watch-match-btn-${nextUserMatch.id}`
-                }
-                className="flex items-center gap-1.5 rounded-board bg-good px-3.5 py-2 text-xs font-black text-void hover:brightness-110"
-              >
-                <Radio className="h-3.5 w-3.5" />
-                <span>
-                  {activeMatchId === nextUserMatch.id ? '返回观赛' : '进入我队下场直播'}
-                </span>
-              </button>
-            )}
-            <button
-              type="button"
-              disabled={!nextUserMatch}
-              onClick={() => simulateNextUserMatch()}
-              className="flex items-center gap-1.5 rounded-board border border-rule bg-raised px-3 py-2 text-xs font-bold text-ink hover:bg-hover disabled:opacity-45"
-            >
-              <Play className="h-3.5 w-3.5 text-good" />
-              <span>模拟我队下场</span>
-            </button>
-            {hasOtherRegionsPending && (
-              <button
-                type="button"
-                onClick={() => skipNonUserRegionMatches()}
-                className="flex items-center gap-1.5 rounded-board border border-rule bg-raised px-3 py-2 text-xs font-bold text-copy hover:bg-hover"
-              >
-                <Zap className="h-3.5 w-3.5" />
-                <span>跳过非己方赛区</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => simulateCurrentRound()}
-              className="flex items-center gap-1.5 rounded-board circuit-cta px-3 py-2 text-xs"
-            >
-              <SkipForward className="h-3.5 w-3.5" />
-              <span>推进当前轮次</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => simulateCurrentStage()}
-              className="flex items-center gap-1.5 rounded-board border border-rule bg-raised px-3 py-2 text-xs font-bold text-copy hover:bg-hover"
-            >
-              <FastForward className="h-3.5 w-3.5" />
-              <span>一键完成启点赛</span>
-            </button>
           </div>
-        )}
-      </div>
+          {!readOnly && <div className="kickoff-actions">
+            {nextUserMatch && <button type="button" onClick={() => simulateNextUserMatch()} className="circuit-link">
+              <Play size={14} aria-hidden="true"/>模拟我队下场
+            </button>}
+            {canWatch && advance}
+            {hasOtherRegionsPending && <button type="button" onClick={() => skipNonUserRegionMatches()} className="circuit-link">
+              <Zap size={15} aria-hidden="true"/>跳过非己方赛区
+            </button>}
+            <button type="button" onClick={() => simulateCurrentStage()} className="circuit-link">
+              <FastForward size={16} aria-hidden="true"/>一键完成启点赛
+            </button>
+          </div>}
+        </div>
+      </section>
 
       {/* Region Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -194,6 +190,7 @@ export function KickoffBracketPanel({
               <button
                 key={region.id}
                 type="button"
+                aria-pressed={active}
                 onClick={() => setSelectedRegion(region.id)}
                 className={`flex min-h-11 flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 rounded-control border px-1.5 py-1.5 text-xs font-bold transition md:px-3 ${
                   active

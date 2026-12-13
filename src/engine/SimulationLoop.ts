@@ -40,8 +40,10 @@ import type {
   DamagePopupEvent,
   WeaponTracerEvent,
 } from '../components/canvas/TacticalMap';
-import { evaluatePlayerAgentFit } from './BPEngine';
+import { canonicalSavedAgents } from '../data/agentMigration';
+import { simulationAgentFit } from './BPEngine';
 import { CombatResolver, shouldDropWeapon } from './CombatResolver';
+import { allowRecentDamage, DamageAssists } from './DamageAssists';
 import {
   KILL_CREDIT_REWARD,
   calculatePostRoundCredits,
@@ -92,6 +94,7 @@ export interface MatchSimulatorOptions {
   initialScore?: { teamARounds: number; teamBRounds: number; roundNumber: number };
   rng?: () => number;
   restoreState?: SerializedLiveMatchState;
+  historicalMapPool?: SerializedLiveMatchState['historicalMapPool'];
   scoreOnlyMap?: ScoreOnlyMap;
 }
 
@@ -293,10 +296,13 @@ export class MatchSimulator {
   private readonly rosterById: Record<string, Player> = {};
   private readonly mapDrafts?: MatchMapDraftConfig[];
   private readonly scoreOnlyMap?: ScoreOnlyMap;
+  private readonly historicalMapPool?: SerializedLiveMatchState['historicalMapPool'];
   private readonly controlledSide: TeamSide;
 
-  private readonly utilitySystem = new UtilitySystem();
-  private readonly combatResolver = new CombatResolver();
+  private readonly utilitySystem = new UtilitySystem((owner, victim, damage) => {
+    this.combatResolver.damageAssists.record(owner, victim, damage, this.roundElapsedSec);
+  });
+  private readonly combatResolver: CombatResolver;
   private readonly tacticalAI = new TacticalAI();
 
   private phase: MatchPhase = 'BUY_PHASE';
@@ -382,6 +388,8 @@ export class MatchSimulator {
 
   constructor(options: MatchSimulatorOptions) {
     this.matchId = options.matchId;
+    this.historicalMapPool = options.restoreState?.historicalMapPool ?? options.historicalMapPool;
+    this.combatResolver = new CombatResolver(new DamageAssists(allowRecentDamage(this.matchId, this.historicalMapPool)));
     this.teamA = options.teamA;
     this.teamB = options.teamB;
     if (options.rng) {
@@ -409,7 +417,7 @@ export class MatchSimulator {
     }
     this.buyPhaseDurationSec = options.buyPhaseDurationSec ?? BUY_PHASE_DURATION_SEC;
     this.roundEndDurationSec = options.roundEndDurationSec ?? 3.0;
-    this.mapDrafts = options.mapDrafts;
+    this.mapDrafts = canonicalSavedAgents(options.mapDrafts);
     this.scoreOnlyMap = options.scoreOnlyMap;
     this.controlledSide = options.controlledSide ?? 'A';
     this.isHighStakesMatch = Boolean(options.isHighStakesMatch);
@@ -439,6 +447,15 @@ export class MatchSimulator {
       this.validateMapOrder(this.bo3.mapOrder);
       this.currentMap = MAPS_BY_ID[curMapId] ?? MAPS_BY_ID.abyss;
       this.applyRestoredState(options.restoreState);
+      const { pendingTimeoutTeam, paused, simSpeed } = options.restoreState;
+      this.paused = Boolean(paused);
+      if (simSpeed === 0.5 || simSpeed === 1 || simSpeed === 2 || simSpeed === 4) this.simSpeed = simSpeed;
+      if ((pendingTimeoutTeam === 'A' || pendingTimeoutTeam === 'B') && this.canAdvance()) {
+        this.phaseBeforeTimeout = this.phase;
+        this.phase = 'TACTICAL_TIMEOUT';
+        this.paused = true;
+        this.activeTimeoutTeam = pendingTimeoutTeam;
+      }
       return;
     }
 
@@ -475,6 +492,7 @@ export class MatchSimulator {
   }
 
   public static restore(saved: SerializedLiveMatchState, scoreOnlyMap?: ScoreOnlyMap): MatchSimulator {
+    saved = canonicalSavedAgents(saved);
     return new MatchSimulator({
       matchId: saved.matchId,
       teamA: saved.teamA,
@@ -498,11 +516,29 @@ export class MatchSimulator {
   }
 
   private startMap(roundNumber: number): void {
+    this.initialAttackingSide = this.mapDrafts?.[this.bo3.currentMapIndex]?.startingAttackSide ?? 'A';
+    this.timeoutsLeftA = 2;
+    this.timeoutsLeftB = 2;
+    this.activeTimeoutTeam = null;
+    this.lastSelectedBuff = null;
+    this.timeoutBuffStateA = null;
+    this.timeoutBuffStateB = null;
+
     if (this.currentMap.scoreOnly && this.scoreOnlyMap) {
-      const side = this.mapDrafts?.[this.bo3.currentMapIndex]?.startingAttackSide ?? 'A';
-      const score = this.scoreOnlyMap(this.currentMap.id, side, this.rng);
+      const score = this.scoreOnlyMap(this.currentMap.id, this.initialAttackingSide, this.rng);
       this.teamARounds = score.teamAScore;
       this.teamBRounds = score.teamBScore;
+      // 比分图可能直接结束系列赛。保留已累计的实况统计，不沿用上一图的场上状态。
+      this.resetRoundState(score.teamAScore + score.teamBScore);
+      this.players = [];
+      this.povPlayerId = null;
+      this.manualPovLocked = false;
+      this.tracers = [];
+      this.damagePopups = [];
+      this.sideSwapBanner = null;
+      this.barrierDropBanner = null;
+      this.phaseTimeRemainingSec = 0;
+      this.buyPhaseTotalSec = 0;
       this.addCommentary(`${this.currentMap.nameZh}比分模拟 ${score.teamAScore} : ${score.teamBScore}`, 'ROUND');
       this.recordMapScore(score);
       this.advanceSeries();
@@ -537,18 +573,11 @@ export class MatchSimulator {
 
   private initMapPlayers(): void {
     const draft = this.mapDrafts?.[this.bo3.currentMapIndex];
-    this.initialAttackingSide = draft?.startingAttackSide ?? 'A';
     const fallbackA = selectTeamAgents(this.teamA);
     const fallbackB = selectTeamAgents(this.teamB);
     const agentsA = { ...fallbackA, ...(draft?.teamAAgents ?? {}) };
     const agentsB = { ...fallbackB, ...(draft?.teamBAgents ?? {}) };
 
-    this.timeoutsLeftA = 2;
-    this.timeoutsLeftB = 2;
-    this.activeTimeoutTeam = null;
-    this.lastSelectedBuff = null;
-    this.timeoutBuffStateA = null;
-    this.timeoutBuffStateB = null;
     this.playerAgentFitBonus = {};
     this.streakyStates = {};
 
@@ -569,13 +598,8 @@ export class MatchSimulator {
       );
       return team.roster.map((p, idx) => {
         const agentId = agentMap[p.id] ?? 'jett';
-        const fit = evaluatePlayerAgentFit(p, agentId, this.currentMap.id);
         this.playerAgentFitBonus[p.id] = hasCustomDraft
-          ? fit.isSignature
-            ? 0.025
-            : fit.inPool
-              ? 0
-              : -0.06
+          ? simulationAgentFit(p, agentId, this.currentMap.id)
           : 0;
         const ultPts =
           AGENTS_BY_ID[agentId]?.abilities.find((a) => a.slot === 'X')
@@ -652,7 +676,7 @@ export class MatchSimulator {
     return (roundNumber - 25) % 2 === 0 ? this.initialAttackingSide : opposite;
   }
 
-  private setupRound(roundNumber: number): void {
+  private resetRoundState(roundNumber: number): void {
     this.roundNumber = roundNumber;
     this.attackingSide = this.computeAttackingSideForRound(roundNumber);
     this.roundElapsedSec = 0;
@@ -672,6 +696,10 @@ export class MatchSimulator {
 
     this.teamTacticA = 'DEFAULT';
     this.teamTacticB = 'DEFAULT';
+  }
+
+  private setupRound(roundNumber: number): void {
+    this.resetRoundState(roundNumber);
     this.coachBuyOrderA = this.nextRoundBuyOrderA;
     this.coachBuyOrderB = this.nextRoundBuyOrderB;
     this.nextRoundBuyOrderA = 'AUTO';
@@ -971,6 +999,7 @@ export class MatchSimulator {
   }
 
   public setPaused(paused: boolean): void {
+    if (this.phase === 'TACTICAL_TIMEOUT') return;
     this.paused = paused;
   }
 
@@ -1246,6 +1275,7 @@ export class MatchSimulator {
   }
 
   public applyTimeoutBuff(side: TeamSide, buff: TimeoutBuffType): void {
+    if (this.phase !== 'TACTICAL_TIMEOUT' || this.activeTimeoutTeam !== side) return;
     const buffObj: ActiveTimeoutBuffState = {
       buff,
       remainingRounds: 2,
@@ -1261,11 +1291,9 @@ export class MatchSimulator {
     }
     this.lastSelectedBuff = buff;
 
-    if (this.phase === 'TACTICAL_TIMEOUT') {
-      this.phase = this.phaseBeforeTimeout;
-      this.paused = false;
-      this.activeTimeoutTeam = null;
-    }
+    this.phase = this.phaseBeforeTimeout;
+    this.paused = false;
+    this.activeTimeoutTeam = null;
 
     const team = side === 'A' ? this.teamA : this.teamB;
     const buffLabels: Record<TimeoutBuffType, string> = {
@@ -1291,12 +1319,13 @@ export class MatchSimulator {
     return copy;
   }
 
-  private isMatchEnded(): boolean {
-    return this.phase === 'MATCH_END';
+  // 普通暂停仍允许手动快进，战术暂停必须等请求方确认。
+  private canAdvance(): boolean {
+    return this.phase !== 'MATCH_END' && this.phase !== 'TACTICAL_TIMEOUT';
   }
 
   public step(realDeltaSec: number): void {
-    if (this.paused || this.isMatchEnded()) return;
+    if (this.paused || !this.canAdvance()) return;
     const clampedDelta = Math.min(0.1, Math.max(0, realDeltaSec));
     this.accumulatorSec += clampedDelta * this.simSpeed;
 
@@ -1306,7 +1335,7 @@ export class MatchSimulator {
       this.stepFixedTick(FIXED_DT);
       this.accumulatorSec -= FIXED_DT;
       ticks += 1;
-      if (this.isMatchEnded()) {
+      if (!this.canAdvance()) {
         this.accumulatorSec = 0;
         break;
       }
@@ -1333,20 +1362,24 @@ export class MatchSimulator {
     this.finishBuyPhase();
   }
 
+  /** 显式快进沿用固定步长。到达结算或离开结算时立即交还控制，供直播间在换图前读取战报。 */
+  public stepFastForwardSlice(budgetMs: number): void {
+    if (!this.canAdvance()) return;
+    const start = performance.now();
+    const phase = this.phase;
+    do {
+      this.stepFixedTick(FIXED_DT);
+    } while (this.phase === phase && performance.now() - start < budgetMs);
+  }
+
   public fastForwardRound(): void {
-    if (this.isMatchEnded()) return;
-    if (this.phase === 'TACTICAL_TIMEOUT') {
-      this.phase = this.phaseBeforeTimeout;
-      this.paused = false;
-      this.activeTimeoutTeam = null;
-    }
     const startMapIdx = this.bo3.currentMapIndex;
     const startRound = this.roundNumber;
     let guard = 0;
 
     while (
       guard < 25000 &&
-      !this.isMatchEnded() &&
+      this.canAdvance() &&
       this.bo3.currentMapIndex === startMapIdx &&
       (this.roundNumber === startRound || this.phase === 'ROUND_END')
     ) {
@@ -1359,18 +1392,12 @@ export class MatchSimulator {
   }
 
   public fastForwardMap(): void {
-    if (this.isMatchEnded()) return;
-    if (this.phase === 'TACTICAL_TIMEOUT') {
-      this.phase = this.phaseBeforeTimeout;
-      this.paused = false;
-      this.activeTimeoutTeam = null;
-    }
     const startMapIdx = this.bo3.currentMapIndex;
     let guard = 0;
 
     while (
       guard < 500000 &&
-      !this.isMatchEnded() &&
+      this.canAdvance() &&
       this.bo3.currentMapIndex === startMapIdx
     ) {
       this.stepFixedTick(FIXED_DT);
@@ -1380,7 +1407,7 @@ export class MatchSimulator {
 
   public fastForwardMatch(): void {
     let guard = 0;
-    while (guard < 2500000 && !this.isMatchEnded()) {
+    while (guard < 2500000 && this.canAdvance()) {
       this.stepFixedTick(FIXED_DT);
       guard += 1;
     }
@@ -1400,6 +1427,10 @@ export class MatchSimulator {
         this.players.find((k) => k.teamSide !== p.teamSide && k.alive) ??
         this.players.find((k) => k.teamSide !== p.teamSide);
 
+      // 无法核实来源时仍保留原来的击杀归属，但不为兜底击杀推算助攻。
+      this.combatResolver.damageAssists.settle(
+        p, killer?.playerId === src?.ownerPlayerId ? killer : undefined, this.players, this.roundElapsedSec,
+      );
       if (killer) {
         killer.kills += 1;
         killer.credits = clampCredits(killer.credits + KILL_CREDIT_REWARD);
@@ -1614,7 +1645,7 @@ export class MatchSimulator {
   }
 
   public stepFixedTick(dt = FIXED_DT): void {
-    if (this.phase === 'MATCH_END') return;
+    if (!this.canAdvance()) return;
     this.totalClockSec += dt;
 
     // Prune visual tracers & popups
@@ -1633,10 +1664,6 @@ export class MatchSimulator {
       if (this.phaseTimerSec <= 0) {
         this.finishBuyPhase();
       }
-      return;
-    }
-
-    if (this.phase === 'TACTICAL_TIMEOUT') {
       return;
     }
 
@@ -1698,7 +1725,7 @@ export class MatchSimulator {
         );
       } else if (ue.kind === 'SUPPRESS_HIT' && ue.affectedCount > 0) {
         this.addCommentary(
-          `KAY/O 沉默脉冲命中 ${ue.affectedCount} 名敌方特工！`,
+          `${ue.agentId === 'veto' ? '禁灭技能拦截' : 'KAY/O 沉默脉冲'}命中 ${ue.affectedCount} 名敌方特工！`,
           'UTILITY',
           'highlight',
         );
@@ -2017,6 +2044,7 @@ export class MatchSimulator {
     winnerSide: TeamSide,
     reason: RoundHistoryEntry['reason'],
   ): void {
+    this.combatResolver.damageAssists.clear();
     if (winnerSide === 'A') {
       this.teamARounds += 1;
       this.lossStreakA = 0;
@@ -2295,6 +2323,7 @@ export class MatchSimulator {
   private clonePlayerList(list: LivePlayerState[]): LivePlayerState[] {
     return list.map((p) => ({
       ...p,
+      assists: p.assists ?? 0,
       position: { ...p.position },
       utilityCharges: p.utilityCharges ? { ...p.utilityCharges } : undefined,
       buyDetail: p.buyDetail
@@ -2311,10 +2340,11 @@ export class MatchSimulator {
     isCareerMatch = this.isCareerMatchFlag,
     pendingAdvanceAfterRoundEnd = false,
   ): SerializedLiveMatchState {
-    const plan = this.tacticalAI.getPlan();
+    const plan = this.phase === 'MATCH_END' ? undefined : this.tacticalAI.getPlan();
     return {
       version: 1,
       matchId: this.matchId,
+      ...(this.historicalMapPool && { historicalMapPool: this.historicalMapPool }),
       isCareerMatch,
       teamAId: this.teamA.id,
       teamBId: this.teamB.id,
@@ -2380,9 +2410,11 @@ export class MatchSimulator {
       playerAgentFitBonus: { ...this.playerAgentFitBonus },
       pistolSeedA: this.pistolSeedA,
       pistolSeedB: this.pistolSeedB,
-      targetSite: plan.targetSite,
-      secondarySite: plan.secondarySite,
-      defaultDurationSec: plan.defaultDurationSec,
+      ...(plan ? {
+        targetSite: plan.targetSite,
+        secondarySite: plan.secondarySite,
+        defaultDurationSec: plan.defaultDurationSec,
+      } : {}),
       uidCounter: this.uidCounter,
       totalClockSec: this.totalClockSec,
       phaseTimerSec: this.phaseTimerSec,
@@ -2424,6 +2456,25 @@ export class MatchSimulator {
     return this.buildSerializedState(isCareerMatch, false);
   }
 
+  /** 直播间另存操作状态。局内仍回到该回合准备期，已扣的暂停和赛后待确认结果不可回滚。 */
+  public exportSessionState(isCareerMatch: boolean): SerializedLiveMatchState | null {
+    if (this.phase === 'MATCH_END') return isCareerMatch
+      ? { ...this.buildSerializedState(true), awaitingConfirmation: true }
+      : null;
+    const phase = this.activeTimeoutTeam ? this.phaseBeforeTimeout : this.phase;
+    const base = this.activeTimeoutTeam && (phase === 'BUY_PHASE' || phase === 'ROUND_END')
+      ? this.buildSerializedState(isCareerMatch, phase === 'ROUND_END')
+      : this.exportResumeState(isCareerMatch)!;
+    return {
+      ...base, paused: this.paused, simSpeed: this.simSpeed,
+      timeoutsLeftA: this.timeoutsLeftA,
+      timeoutsLeftB: this.timeoutsLeftB,
+      timeoutBuffStateA: this.timeoutBuffStateA ? { ...this.timeoutBuffStateA } : null,
+      timeoutBuffStateB: this.timeoutBuffStateB ? { ...this.timeoutBuffStateB } : null,
+      ...(this.activeTimeoutTeam ? { pendingTimeoutTeam: this.activeTimeoutTeam } : {}),
+    };
+  }
+
   private applyRestoredState(saved: SerializedLiveMatchState): void {
     this.isCareerMatchFlag = saved.isCareerMatch;
     this.initialAttackingSide = saved.initialAttackingSide;
@@ -2446,7 +2497,7 @@ export class MatchSimulator {
     }));
     this.priorMapsTotalsById.clear();
     for (const row of saved.priorMapsTotals) {
-      this.priorMapsTotalsById.set(row.playerId, { ...row });
+      this.priorMapsTotalsById.set(row.playerId, { ...row, assists: row.assists ?? 0 });
     }
     this.players = this.clonePlayerList(saved.players);
     this.preBuyBaselineA = this.clonePlayerList(saved.preBuyBaselineA);
@@ -2479,8 +2530,17 @@ export class MatchSimulator {
     this.totalClockSec = saved.totalClockSec;
     this.povPlayerId = this.players[0]?.playerId ?? null;
 
+    if (saved.awaitingConfirmation) {
+      this.phase = 'MATCH_END';
+      return;
+    }
     if (saved.pendingAdvanceAfterRoundEnd) {
-      this.advanceAfterRoundEnd();
+      if (saved.pendingTimeoutTeam) {
+        this.phase = 'ROUND_END';
+        this.phaseTimerSec = saved.phaseTimerSec;
+      } else {
+        this.advanceAfterRoundEnd();
+      }
       return;
     }
 
@@ -2511,11 +2571,11 @@ export class MatchSimulator {
       attackingStyleRating: atkTeam.attackRating,
       defendingStyleRating: defTeam.defenseRating,
       rng: this.rng,
-      overrideTargets: {
+      overrideTargets: saved.targetSite && saved.secondarySite && saved.defaultDurationSec !== undefined ? {
         targetSite: saved.targetSite,
         secondarySite: saved.secondarySite,
         defaultDurationSec: saved.defaultDurationSec,
-      },
+      } : undefined,
     });
     if (this.teamTacticA !== 'DEFAULT') {
       this.tacticalAI.setTeamTactic(
@@ -2576,11 +2636,10 @@ export class MatchSimulator {
       return copy;
     });
 
-    const aiSnap = this.tacticalAI.getSnapshotState(
-      this.spikePlanted,
-      this.spikeSite,
-      this.spikePosition,
-    );
+    // 仅比分地图没有战术计划；读入回合结束检查点也可能直接完赛。
+    const aiSnap = !this.currentMap.scoreOnly && this.tacticalAI.getPlan()
+      ? this.tacticalAI.getSnapshotState(this.spikePlanted, this.spikeSite, this.spikePosition)
+      : undefined;
 
     const half: LiveRoundState['half'] =
       this.roundNumber <= 12 ? 1 : this.roundNumber <= 24 ? 2 : 'OT';
@@ -2604,10 +2663,10 @@ export class MatchSimulator {
       };
     });
 
-    const telKey = `${this.currentMap.id}:${this.roundNumber}:${this.attackingSide}:${this.spikePlanted}:${aiSnap.targetSite}:${this.spikeSite ?? ''}:${this.teamTacticA}:${this.teamTacticB}:${this.tacticalMarkers.map((m) => m.id).join(',')}`;
+    const telKey = `${this.currentMap.id}:${this.roundNumber}:${this.attackingSide}:${this.spikePlanted}:${aiSnap?.targetSite}:${this.spikeSite ?? ''}:${this.teamTacticA}:${this.teamTacticB}:${this.tacticalMarkers.map((m) => m.id).join(',')}`;
     if (telKey !== this.cachedTelestratorKey) {
       this.cachedTelestratorKey = telKey;
-      this.cachedTelestratorRoutes = this.currentMap.scoreOnly ? [] : this.tacticalAI.buildTelestratorRoutes(
+      this.cachedTelestratorRoutes = !aiSnap ? [] : this.tacticalAI.buildTelestratorRoutes(
         this.currentMap,
         this.attackingSide,
         this.spikePlanted,
@@ -2671,16 +2730,16 @@ export class MatchSimulator {
         spikeTimerSec: Number(this.spikeTimerSec.toFixed(1)),
         winProbabilityTeamA: Number(this.winProbTeamA.toFixed(3)),
         roundHistory: [...this.roundHistory],
-        tacticalPhase: this.phase === 'BUY_PHASE' ? 'BUY' : aiSnap.tacticalPhase,
-        targetSite: aiSnap.targetSite,
-        plantingProgress: aiSnap.plantingProgress,
-        plantingPlayerId: aiSnap.plantingPlayerId,
-        defuseProgress: aiSnap.defuseProgress,
-        defusingPlayerId: aiSnap.defusingPlayerId,
-        isFakeDefuse: aiSnap.isFakeDefuse,
-        spikeHalfDefused: aiSnap.spikeHalfDefused,
-        teamAEconomy: { ...this.teamAEconomy },
-        teamBEconomy: { ...this.teamBEconomy },
+        tacticalPhase: this.phase === 'BUY_PHASE' ? 'BUY' : aiSnap?.tacticalPhase,
+        targetSite: aiSnap?.targetSite ?? null,
+        plantingProgress: aiSnap?.plantingProgress,
+        plantingPlayerId: aiSnap?.plantingPlayerId,
+        defuseProgress: aiSnap?.defuseProgress,
+        defusingPlayerId: aiSnap?.defusingPlayerId,
+        isFakeDefuse: aiSnap?.isFakeDefuse,
+        spikeHalfDefused: aiSnap?.spikeHalfDefused,
+        teamAEconomy: this.currentMap.scoreOnly ? undefined : { ...this.teamAEconomy },
+        teamBEconomy: this.currentMap.scoreOnly ? undefined : { ...this.teamBEconomy },
         clutchState: this.activeClutch ? { ...this.activeClutch } : null,
         sideSwapBanner: this.sideSwapBanner ? { ...this.sideSwapBanner } : null,
         buyPhaseRemainingSec:

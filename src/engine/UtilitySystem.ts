@@ -1,4 +1,5 @@
 import { AGENTS_BY_ID } from '../data';
+import { EXTENDED_PLANS } from '../data/extendedAgents';
 import type {
   ActiveUtilityInstance,
   LivePlayerState,
@@ -76,6 +77,8 @@ function toMapRadius(radiusMeters: number, utilityType: string): number {
 }
 
 export class UtilitySystem {
+  constructor(private readonly onDamage?: (owner: LivePlayerState, victim: LivePlayerState, damage: number) => void) {}
+
   public activeUtilities: ActiveUtilityInstance[] = [];
   public pendingCasts: PendingUtilityCast[] = [];
   public lockdownOwners: Map<string, string> = new Map(); // utilityId -> ownerPlayerId
@@ -316,6 +319,8 @@ export class UtilitySystem {
         p.silencedTimer = 0;
         continue;
       }
+      if (p.utilitySlow) p.utilitySlow = Math.max(0, p.utilitySlow - dt);
+      if (p.utilityHaste) p.utilityHaste = Math.max(0, p.utilityHaste - dt);
       if ((p.blindTimer ?? 0) > 0) {
         p.blindTimer = Math.max(0, (p.blindTimer ?? 0) - dt);
       }
@@ -455,7 +460,7 @@ export class UtilitySystem {
           players,
         });
         // Also reveal enemies tagged by KAY/O ZERO/point knife
-        if (cast.abilitySlot === 'E') {
+        if (cast.agentId === 'kayo' && cast.abilitySlot === 'E') {
           for (const p of players) {
             if (!p.alive || p.teamSide === cast.ownerSide) continue;
             if (distance(cast.targetPos, p.position) <= cast.radius) {
@@ -558,13 +563,15 @@ export class UtilitySystem {
           if (distToBeam <= 28) {
             const dmg = 80;
             const absorbed = Math.min(p.armor, Math.round(dmg * 0.66));
+            const effective = p.hp > 0 ? Math.min(p.hp, dmg - absorbed) + absorbed : 0;
             p.armor = Math.max(0, p.armor - absorbed);
             p.hp = Math.max(0, p.hp - (dmg - absorbed));
             p.damageDealt = (p.damageDealt ?? 0);
             if (owner) {
               owner.damageDealt = (owner.damageDealt ?? 0) + dmg;
+              if (effective > 0) this.onDamage?.(owner, p, effective);
             }
-            this.lastUtilityDamageByVictim.set(p.playerId, {
+            if (effective > 0) this.lastUtilityDamageByVictim.set(p.playerId, {
               ownerPlayerId: cast.ownerPlayerId,
               ownerSide: cast.ownerSide,
               agentId: cast.agentId,
@@ -620,6 +627,33 @@ export class UtilitySystem {
           affectedCount: hitCount,
           position: cast.origin,
         });
+      } else if (Object.hasOwn(EXTENDED_PLANS, cast.agentId) &&
+           (cast.utilityType === 'heal' || cast.utilityType === 'mobility' || cast.utilityType === 'shield')) {
+        if (!owner?.alive) continue;
+        const target = cast.utilityType !== 'heal' || cast.agentId === 'reyna' ? owner :
+          players.filter(p => p.alive && p.teamSide === cast.ownerSide && distance(p.position, cast.targetPos) < cast.radius &&
+            checkLineOfSight(map, owner.position, p.position, this.activeUtilities) !== 'wall')
+            .sort((a, b) => a.hp - b.hp)[0];
+        if (!target || target.hp <= 0) continue;
+        if (cast.utilityType === 'heal') {
+          target.hp = Math.min(100, target.hp + (cast.isUltimate ? 45 : 25));
+        } else if (cast.utilityType === 'mobility') {
+          target.utilityHaste = Math.max(target.utilityHaste ?? 0, cast.durationSec);
+        } else {
+          target.armor = Math.min(50, target.armor + 15);
+          target.maxArmor = Math.max(target.maxArmor ?? 0, target.armor);
+        }
+        this.activeUtilities.push({
+          id: cast.id, ownerPlayerId: cast.ownerPlayerId, ownerSide: cast.ownerSide, agentId: cast.agentId,
+          utilityType: cast.utilityType, position: { ...target.position }, radius: 23,
+          remainingSec: 0.75, totalSec: 0.75, label: cast.label,
+        });
+      } else if (cast.utilityType === 'trap' && Object.hasOwn(EXTENDED_PLANS, cast.agentId) && cast.durationSec < 30) {
+        this.activeUtilities.push({
+          id: cast.id, ownerPlayerId: cast.ownerPlayerId, ownerSide: cast.ownerSide, agentId: cast.agentId,
+          utilityType: 'slow', position: { ...cast.targetPos }, radius: cast.radius,
+          remainingSec: cast.durationSec, totalSec: cast.durationSec, label: cast.label,
+        });
       } else if (cast.utilityType === 'trap') {
         this.activeUtilities.push({
           id: cast.id,
@@ -648,11 +682,13 @@ export class UtilitySystem {
             const dps = 38;
             const dmg = dps * dt;
             const absorbed = Math.min(p.armor, dmg * 0.4);
+            const effective = p.hp > 0 ? Math.min(p.hp, dmg - absorbed) + absorbed : 0;
             p.armor = Math.max(0, p.armor - absorbed);
             p.hp = Math.max(0, p.hp - (dmg - absorbed));
-            if (owner) {
-              owner.damageDealt = (owner.damageDealt ?? 0) + dmg;
-            }
+            // 面板仍累计原有名义值；仅实际扣血/扣甲能参与助攻及击杀归属。
+            if (owner) owner.damageDealt = (owner.damageDealt ?? 0) + dmg;
+            if (effective <= 0) continue;
+            if (owner) this.onDamage?.(owner, p, effective);
             const [rawAbId, rawAbLabel] = (util.label ?? '').split('::');
             const agentAb = AGENTS_BY_ID[util.agentId]?.abilities.find((a) => a.id === rawAbId);
             this.lastUtilityDamageByVictim.set(p.playerId, {
@@ -667,11 +703,22 @@ export class UtilitySystem {
         }
       }
 
+      if (util.utilityType === 'slow') {
+        for (const p of players) {
+          if (p.alive && p.teamSide !== util.ownerSide && distance(util.position, p.position) <= util.radius) {
+            p.utilitySlow = Math.max(p.utilitySlow ?? 0, 0.35);
+          }
+        }
+      }
+
       if (util.utilityType === 'trap') {
         let triggered = false;
         for (const p of players) {
           if (!p.alive || p.teamSide === util.ownerSide) continue;
           if (distance(util.position, p.position) <= util.radius) {
+            if (util.agentId === 'deadlock' || util.agentId === 'veto') {
+              p.utilitySlow = Math.max(p.utilitySlow ?? 0, 1.4);
+            }
             p.revealedTimer = Math.max(p.revealedTimer ?? 0, 2.5);
             onKnownEnemy?.(
               util.ownerSide ?? 'B',

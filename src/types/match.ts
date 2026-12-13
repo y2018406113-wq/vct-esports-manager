@@ -240,6 +240,8 @@ export interface LivePlayerState {
   utilityCharges?: Record<string, number>;
   buyDetail?: PlayerBuyDetail;
   blindTimer?: number;
+  utilitySlow?: number;
+  utilityHaste?: number;
   revealedTimer?: number;
   silencedTimer?: number;
   intentLabel?: string;

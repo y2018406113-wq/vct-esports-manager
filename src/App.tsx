@@ -1,11 +1,14 @@
+import { WorkshopButton } from './components/lobby/PlayerWorkshop';
+import type { CoachingEdition } from './data/eras/historicalSeasons';
 import { isCircuit2024 } from './store/format2024';
-import { useEffect, useState } from 'react';
-import { ChartNoAxesColumnIncreasing, Map, Radio, Trophy } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { canLeaveDraft } from './components/bp';
+import { Map, Radio, Trophy } from 'lucide-react';
 import { LiveMatchView } from './components/broadcast/LiveMatchView';
 import { MapLabView } from './components/canvas/MapLabView';
 import { SeasonHub, TeamRosterModal, TeamSelectLobby } from './components/lobby';
 import { FirstVisitFanNotice, FooterFanDisclaimer } from './components/lobby/FanWorkDisclaimer';
-import { liveMatchScope, useCareerStore, useMatchStore } from './store';
+import { getActiveStageMatches, liveMatchScope, useCareerStore, useMatchStore } from './store';
 import { HistoricalSeasonHub } from './components/lobby/HistoricalSeasonHub';
 import { DynastyOffseason, DynastySeasonEnd } from './components/lobby/DynastyOffseason';
 import type { HeatmapKillPoint, MapScoreRecord, ScheduleMatch, Team } from './types';
@@ -21,12 +24,18 @@ export function App() {
   const scope = useCareerStore(liveMatchScope);
   const userTeamId = useCareerStore((s) => s.userTeamId);
   const activeLiveMatch = useCareerStore((s) => s.activeLiveMatch);
+  const preparedMatch = useCareerStore(s => s.preparation?.scope === scope && s.activeSlotId
+    ? getActiveStageMatches(s).find(m => m.id === s.preparation?.matchId && m.status === 'PENDING')
+    : undefined);
   const startNewCareer = useCareerStore((s) => s.startNewCareer);
   const recordManualMatchResult = useCareerStore((s) => s.recordManualMatchResult);
   const hydrateActiveLiveMatch = useCareerStore((s) => s.hydrateActiveLiveMatch);
   const clearActiveLiveMatch = useCareerStore((s) => s.clearActiveLiveMatch);
 
+  const [lobbyEdition, setLobbyEdition] = useState<CoachingEdition>('classic');
   const [inspectedTeam, setInspectedTeam] = useState<Team | null>(null);
+  const draftDirty = useRef(false);
+  const onDraftChange = useCallback((dirty: boolean) => { draftDirty.current = dirty; }, []);
   const [workspace, setWorkspace] = useState<AppWorkspace>({ scope, view: 'CAREER', match: null });
   const workspaceView = workspace.scope === scope ? workspace.view : 'CAREER';
   const watchedMatch = workspace.scope === scope ? workspace.match : null;
@@ -41,19 +50,18 @@ export function App() {
     if (workspaceView !== 'LIVE_MATCH') useMatchStore.getState().resetMatchSession();
   }, [scope, workspace.scope, workspaceView]);
 
-  const handleWatchMatch = (match: ScheduleMatch) => {
-    showWorkspace('LIVE_MATCH', match);
+  const handleWatchMatch = (match: ScheduleMatch | null) => {
+    // A schedule row can be stale after restoring a slot. The persisted
+    // broadcast or review takes precedence over opening a second fixture.
+    const checkpoint = hydrateActiveLiveMatch();
+    showWorkspace('LIVE_MATCH', checkpoint?.isCareerMatch ? null : match);
   };
 
-  const handleResumeLiveMatch = () => {
-    hydrateActiveLiveMatch();
-    showWorkspace('LIVE_MATCH');
-  };
+  const handleResumeLiveMatch = () => handleWatchMatch(null);
 
   const handleLiveTab = () => {
     if (workspaceView === 'LIVE_MATCH') return;
-    hydrateActiveLiveMatch();
-    showWorkspace('LIVE_MATCH', historical ? useCareerStore.getState().getNextUserMatch() : null);
+    handleWatchMatch(preparedMatch ?? (historical ? useCareerStore.getState().getNextUserMatch() : null));
   };
 
   const handleExitToCareer = () => {
@@ -65,10 +73,11 @@ export function App() {
     mapResults: MapScoreRecord[],
     heatmapPoints: HeatmapKillPoint[],
   ) => {
-    if (liveMatchScope(useCareerStore.getState()) !== scope) return;
-    if (!recordManualMatchResult(matchId, mapResults, heatmapPoints)) return;
+    if (liveMatchScope(useCareerStore.getState()) !== scope) return false;
+    if (!recordManualMatchResult(matchId, mapResults, heatmapPoints)) return false;
     clearActiveLiveMatch(matchId, scope);
     handleExitToCareer();
+    return true;
   };
 
   return (
@@ -76,17 +85,18 @@ export function App() {
       {/* Global Broadcast Top Switcher */}
       <nav aria-label="主导航" className="circuit-nav">
         <div className="circuit-nav-inner">
-          <div className="flex items-center gap-3">
-            <ChartNoAxesColumnIncreasing aria-hidden="true" className="h-7 w-7 shrink-0 text-key" />
-            <div>
-              <div className="circuit-wordmark">电竞经理</div>
-            </div>
+          <div className="coach-brand">
+            <svg width="35" height="32" viewBox="0 0 40 36" aria-hidden="true">
+              <path fill="currentColor" d="M0 5h17l-4 6H9l6 13 4 7H12L0 8zm27 0h13l-1 4-12 22h-7l3-6 8-14h-8z" />
+              <path fill="var(--color-ink)" d="M20 5h5l-7 11h7l-6 11-4-7-3-6z" />
+            </svg>
+            <span className="circuit-wordmark">电竞经理</span>
           </div>
 
           <div className="circuit-links">
             <button
               type="button"
-              onClick={handleExitToCareer}
+              onClick={() => { if (canLeaveDraft(draftDirty.current)) handleExitToCareer(); }}
               aria-current={workspaceView === 'CAREER' ? 'page' : undefined}
               className="circuit-link"
             >
@@ -103,8 +113,8 @@ export function App() {
                 className="circuit-link"
               >
                 <Radio className="h-3.5 w-3.5" />
-                <span>
-                  {activeLiveMatch.isCareerMatch ? '返回观赛' : '返回焦点战'} ({activeLiveMatch.teamA.shortName} vs {activeLiveMatch.teamB.shortName} · R{activeLiveMatch.roundNumber})
+                <span className="coach-resume-label">
+                  {activeLiveMatch.awaitingConfirmation ? '确认复盘' : activeLiveMatch.isCareerMatch ? '返回观赛' : '返回焦点战'} <span className="coach-resume-teams">({activeLiveMatch.teamA.shortName} vs {activeLiveMatch.teamB.shortName}{!activeLiveMatch.awaitingConfirmation && ` · R${activeLiveMatch.roundNumber}`})</span>
                 </span>
               </button>
             ) : (
@@ -116,19 +126,20 @@ export function App() {
                 className="circuit-link"
               >
                 <Radio className="h-3.5 w-3.5" />
-                <span>实况直播间</span>
+                <span>{preparedMatch && workspaceView !== 'LIVE_MATCH' ? '继续备战' : '实况直播间'}</span>
               </button>
             )}
 
             <button
               type="button"
-              onClick={() => showWorkspace('MAP_LAB')}
+              onClick={() => { if (canLeaveDraft(draftDirty.current)) showWorkspace('MAP_LAB'); }}
               aria-current={workspaceView === 'MAP_LAB' ? 'page' : undefined}
               className="circuit-link"
             >
               <Map className="h-3.5 w-3.5" />
               <span>战术地图</span>
             </button>
+            {workspaceView === 'CAREER' && <WorkshopButton edition={activeSlotId ? historical?.year ?? 'classic' : lobbyEdition} />}
           </div>
         </div>
       </nav>
@@ -147,12 +158,13 @@ export function App() {
           <LiveMatchView
             key={scope}
             scheduleMatch={watchedMatch}
+            onDraftChange={onDraftChange}
             onFinishCareerMatch={handleFinishCareerMatch}
             onExitToCareer={handleExitToCareer}
           />
         )
       ) : phase === 'LOBBY' ? (
-        <TeamSelectLobby onInspectTeam={(team) => setInspectedTeam(team)} />
+        <TeamSelectLobby onEditionChange={setLobbyEdition} onInspectTeam={(team) => setInspectedTeam(team)} />
       ) : historical?.dynasty?.offseason && userTeamId ? (
         <DynastyOffseason onInspect={() => setInspectedTeam(useCareerStore.getState().teams[userTeamId] ?? null)} />
       ) : historical && !isCircuit2024(historical) ? (
@@ -162,6 +174,7 @@ export function App() {
           key={`${activeSlotId}:${seasonYear}`}
           onInspectTeam={(team) => setInspectedTeam(team)}
           onWatchMatch={handleWatchMatch}
+          onResume={handleResumeLiveMatch}
           activeMatchId={activeMatchId}
         />
         </>
@@ -172,6 +185,7 @@ export function App() {
           key={`${activeSlotId}:${seasonYear}`}
           onInspectTeam={(team) => setInspectedTeam(team)}
           onWatchMatch={handleWatchMatch}
+          onResume={handleResumeLiveMatch}
           activeMatchId={activeMatchId}
         />
         </>

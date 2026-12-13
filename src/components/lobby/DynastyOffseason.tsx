@@ -96,6 +96,7 @@ export function DynastyOffseason({onInspect}: {onInspect: () => void}) {
       <div className="flex flex-wrap items-center justify-between gap-4 border-t border-rule py-4">
         <div>
           <h2 className="text-lg font-bold">新赛季揭幕</h2>
+          <p className="mt-1 text-body text-muted">休赛期暂停约练，新赛季开打后可安排训练赛。</p>
           <p className="mt-1 text-body text-muted">从 {history.year} 年赛区启点赛开打，使用存档阵容及当年的赛历和积分规则。</p>
         </div>
         {confirmStart ? <div className="flex flex-wrap items-center gap-3">

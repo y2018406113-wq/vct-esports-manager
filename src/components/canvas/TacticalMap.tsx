@@ -1445,6 +1445,15 @@ export function TacticalMap({
             utilityLayer
               .circle(pos.x, pos.y, 6)
               .fill({ color: 0x818cf8, alpha: 0.9 * ratio });
+          } else if (util.utilityType === 'slow' || util.utilityType === 'heal') {
+            const heal = util.utilityType === 'heal';
+            const color = heal ? 0x6df4b1 : 0x7adbea;
+            utilityLayer.circle(pos.x, pos.y, util.radius)
+              .fill({ color, alpha: 0.12 * ratio }).stroke({ color, width: 1.4, alpha: 0.8 * ratio })
+              .circle(pos.x, pos.y, util.radius * ((progress * 3) % 1))
+              .stroke({ color, width: 1.2, alpha: 0.55 * ratio });
+            if (heal) utilityLayer.moveTo(pos.x - 6, pos.y).lineTo(pos.x + 6, pos.y)
+              .moveTo(pos.x, pos.y - 6).lineTo(pos.x, pos.y + 6).stroke({ color, width: 3, alpha: ratio });
           } else if (util.utilityType === 'trap') {
             utilityLayer
               .poly([

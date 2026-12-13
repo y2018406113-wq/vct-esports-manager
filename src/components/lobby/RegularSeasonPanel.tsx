@@ -13,6 +13,7 @@ import {
 import { MAPS_BY_ID, MAP_IDS, REGIONS, REGIONS_BY_ID } from '../../data';
 import { getTeamGroupForStage, matchPoolForCareer, useCareerStore } from '../../store';
 import { cumulativeStandings2024 } from '../../store/format2024';
+import { SavedCoachReview } from '../coach/CoachReview';
 import type {
   MapId,
   MapScoreRecord,
@@ -23,6 +24,7 @@ import type {
   Team,
 } from '../../types';
 import { TeamBadge } from './TeamBadge';
+import { useCoachDialog } from './useCoachDialog';
 
 interface RegularSeasonPanelProps {
   stageType?: 'STAGE_1_REGULAR' | 'STAGE_2_REGULAR';
@@ -48,6 +50,7 @@ function ManualResultModal({
   onClose: () => void;
   onSubmit: (mapResults: MapScoreRecord[]) => ScheduleMatch | null;
 }) {
+  const dialog = useCoachDialog();
   const pool = matchPoolForCareer(useCareerStore.getState(), match.id);
   const choices = pool.kind === 'ready' ? pool.maps : MAP_IDS;
   const namedMaps = pool.kind === 'ready' || pool.kind === 'preview';
@@ -91,15 +94,10 @@ function ManualResultModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
-      onClick={onClose}
-    >
-      <div
-        className="w-full max-w-lg rounded-board border border-rule bg-panel p-5 shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <h3 className="text-base font-black text-ink">
+    <dialog ref={dialog} onCancel={onClose} aria-labelledby="manual-result-title"
+      className="manual-result fixed inset-0 m-auto max-h-[90dvh] w-[min(32rem,94vw)] overflow-y-auto rounded-board border border-rule bg-panel text-ink shadow-2xl backdrop:bg-black/75">
+      <div className="p-4">
+        <h3 id="manual-result-title" className="text-base font-black text-ink">
           手动录入比赛结果 ({teamA.shortName} vs {teamB.shortName})
         </h3>
         <p className="mt-1 text-xs text-muted">
@@ -108,9 +106,9 @@ function ManualResultModal({
 
         <div className="mt-4 space-y-3">
           {/* Map 1 */}
-          <div className="grid grid-cols-12 items-center gap-2 rounded border border-line bg-void p-2.5 text-xs">
+          <div className="manual-result-row grid grid-cols-12 items-center gap-2 rounded border border-line bg-void p-2.5 text-xs">
             {namedMaps ? <select
-              value={map1}
+              aria-label="第 1 张地图" value={map1}
               onChange={(e) => setMap1(e.target.value as MapId)}
               className="col-span-4 rounded border border-rule bg-panel px-2 py-1 text-ink"
             >
@@ -127,7 +125,7 @@ function ManualResultModal({
               type="number"
               min={0}
               max={20}
-              value={score1A}
+              aria-label={`图 1 ${teamA.shortName} 比分`} value={score1A}
               onChange={(e) => setScore1A(Number(e.target.value))}
               className="col-span-2 rounded border border-rule bg-panel px-2 py-1 text-center font-mono text-ink"
             />
@@ -135,7 +133,7 @@ function ManualResultModal({
               type="number"
               min={0}
               max={20}
-              value={score1B}
+              aria-label={`图 1 ${teamB.shortName} 比分`} value={score1B}
               onChange={(e) => setScore1B(Number(e.target.value))}
               className="col-span-2 rounded border border-rule bg-panel px-2 py-1 text-center font-mono text-ink"
             />
@@ -143,9 +141,9 @@ function ManualResultModal({
           </div>
 
           {/* Map 2 */}
-          <div className="grid grid-cols-12 items-center gap-2 rounded border border-line bg-void p-2.5 text-xs">
+          <div className="manual-result-row grid grid-cols-12 items-center gap-2 rounded border border-line bg-void p-2.5 text-xs">
             {namedMaps ? <select
-              value={map2}
+              aria-label="第 2 张地图" value={map2}
               onChange={(e) => setMap2(e.target.value as MapId)}
               className="col-span-4 rounded border border-rule bg-panel px-2 py-1 text-ink"
             >
@@ -162,7 +160,7 @@ function ManualResultModal({
               type="number"
               min={0}
               max={20}
-              value={score2A}
+              aria-label={`图 2 ${teamA.shortName} 比分`} value={score2A}
               onChange={(e) => setScore2A(Number(e.target.value))}
               className="col-span-2 rounded border border-rule bg-panel px-2 py-1 text-center font-mono text-ink"
             />
@@ -170,14 +168,14 @@ function ManualResultModal({
               type="number"
               min={0}
               max={20}
-              value={score2B}
+              aria-label={`图 2 ${teamB.shortName} 比分`} value={score2B}
               onChange={(e) => setScore2B(Number(e.target.value))}
               className="col-span-2 rounded border border-rule bg-panel px-2 py-1 text-center font-mono text-ink"
             />
             <div className="col-span-1 font-bold text-copy">{teamB.shortName}</div>
           </div>
 
-          <label className="flex items-center gap-2 text-xs text-copy">
+          <label className="flex min-h-11 items-center gap-2 text-xs text-copy">
             <input
               type="checkbox"
               checked={includeMap3}
@@ -188,9 +186,9 @@ function ManualResultModal({
           </label>
 
           {includeMap3 && (
-            <div className="grid grid-cols-12 items-center gap-2 rounded border border-line bg-void p-2.5 text-xs">
+            <div className="manual-result-row grid grid-cols-12 items-center gap-2 rounded border border-line bg-void p-2.5 text-xs">
               {namedMaps ? <select
-                value={map3}
+                aria-label="第 3 张地图" value={map3}
                 onChange={(e) => setMap3(e.target.value as MapId)}
                 className="col-span-4 rounded border border-rule bg-panel px-2 py-1 text-ink"
               >
@@ -207,7 +205,7 @@ function ManualResultModal({
                 type="number"
                 min={0}
                 max={20}
-                value={score3A}
+                aria-label={`图 3 ${teamA.shortName} 比分`} value={score3A}
                 onChange={(e) => setScore3A(Number(e.target.value))}
                 className="col-span-2 rounded border border-rule bg-panel px-2 py-1 text-center font-mono text-ink"
               />
@@ -215,7 +213,7 @@ function ManualResultModal({
                 type="number"
                 min={0}
                 max={20}
-                value={score3B}
+                aria-label={`图 3 ${teamB.shortName} 比分`} value={score3B}
                 onChange={(e) => setScore3B(Number(e.target.value))}
                 className="col-span-2 rounded border border-rule bg-panel px-2 py-1 text-center font-mono text-ink"
               />
@@ -225,13 +223,13 @@ function ManualResultModal({
             </div>
           )}
 
-          {error && <p className="text-xs font-semibold text-attack">{error}</p>}
+          {error && <p role="alert" className="text-xs font-semibold text-attack">{error}</p>}
         </div>
 
         <div className="mt-5 flex justify-end gap-2">
           <button
             type="button"
-            onClick={onClose}
+            data-dialog-start onClick={onClose}
             className="rounded-board border border-rule px-3 py-1.5 text-xs text-copy hover:bg-hover"
           >
             取消
@@ -245,7 +243,7 @@ function ManualResultModal({
           </button>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }
 
@@ -345,7 +343,8 @@ function StandingsCard({
                       <TeamBadge team={team} size="sm" />
                       <div>
                         <div className="flex flex-wrap items-center gap-1.5 font-bold text-ink">
-                          <span>{team.shortName}</span>
+                          <button className="standings-team" type="button" aria-label={`查看 ${team.shortName} 阵容`}
+                            onClick={e => { e.stopPropagation(); onInspectTeam(team); }}>{team.shortName}</button>
                           {isUser && (
                             <span className="rounded bg-key px-1 py-0.5 text-[11px] text-void">
                               我队
@@ -515,9 +514,9 @@ export function RegularSeasonPanel({
     nextUserMatch?.teamBId ? teams[nextUserMatch.teamBId] : undefined;
 
   return (
-    <div className="space-y-6">
+    <div className="regular-desk space-y-4">
       {/* Control Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-board border border-line bg-panel p-4">
+      <div className="regular-actions flex flex-wrap items-center justify-between gap-4 rounded-board border border-line bg-panel p-4">
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-bold tracking-wider text-muted uppercase">
@@ -564,7 +563,7 @@ export function RegularSeasonPanel({
               <button
                 type="button"
                 onClick={() => simulateRegularRound(displayWeek)}
-                className="flex items-center gap-1.5 rounded-board border border-good/40 bg-good/15 px-3.5 py-2 text-xs font-bold text-good transition hover:bg-good/25"
+                className={`flex items-center gap-1.5 rounded-board px-3.5 py-2 text-xs font-bold transition ${nextUserMatch && onWatchMatch ? 'border border-good/40 bg-good/15 text-good hover:bg-good/25' : 'circuit-cta'}`}
               >
                 <SkipForward className="h-3.5 w-3.5" />
                 <span>推进第 {displayWeek} 周</span>
@@ -572,7 +571,7 @@ export function RegularSeasonPanel({
               <button
                 type="button"
                 onClick={() => simulateAllRegularSeason()}
-                className="flex items-center gap-1.5 rounded-board bg-key px-4 py-2 text-xs font-black text-void shadow shadow-key/25 transition hover:bg-hot"
+                className="flex items-center gap-1.5 rounded-board border border-rule bg-raised px-4 py-2 text-xs font-semibold text-copy transition hover:bg-hover"
               >
                 <FastForward className="h-3.5 w-3.5" />
                 <span>一键完成常规赛</span>
@@ -594,7 +593,7 @@ export function RegularSeasonPanel({
       {/* Highlight User Team's Next Match */}
       {!readOnly && nextUserMatch && nextUserTeamA && nextUserTeamB && (
         <div
-          className={`flex flex-wrap items-center justify-between gap-4 rounded-board border p-4 ${
+          className={`regular-next flex flex-wrap items-center justify-between gap-4 rounded-board border p-4 ${
             activeMatchId === nextUserMatch.id
               ? 'border-good bg-raised'
               : 'border-key/50 bg-gradient-to-r from-panel via-panel to-panel'
@@ -640,7 +639,7 @@ export function RegularSeasonPanel({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="regular-watch flex flex-wrap items-center gap-2">
             {onWatchMatch && (
               <button
                 type="button"
@@ -650,7 +649,7 @@ export function RegularSeasonPanel({
                     ? `resume-match-btn-${nextUserMatch.id}`
                     : `watch-match-btn-${nextUserMatch.id}`
                 }
-                className="inline-flex items-center gap-1.5 rounded-board bg-good px-3 py-1.5 text-xs font-black text-void transition hover:brightness-110"
+                className="circuit-cta inline-flex items-center gap-1.5 px-3 py-1.5 text-sm"
               >
                 <Radio className="h-3.5 w-3.5" />
                 <span>
@@ -669,7 +668,7 @@ export function RegularSeasonPanel({
             <button
               type="button"
               onClick={() => simulateMatch(nextUserMatch.id)}
-              className="inline-flex items-center gap-1 rounded-board bg-key px-3 py-1.5 text-xs font-bold text-void hover:bg-hot"
+              className="inline-flex items-center gap-1 rounded-board border border-rule bg-raised px-3 py-1.5 text-xs font-bold text-copy hover:bg-hover"
             >
               <Play className="h-3.5 w-3.5 fill-current" />
               <span>立即模拟</span>
@@ -687,6 +686,7 @@ export function RegularSeasonPanel({
             <button
               key={region.id}
               type="button"
+              aria-pressed={active}
               onClick={() => setActiveRegion(region.id)}
               className={`flex items-center gap-2 rounded-board border px-4 py-2 text-xs font-bold uppercase transition ${
                 active
@@ -769,6 +769,7 @@ export function RegularSeasonPanel({
                 <button
                   key={tab.id}
                   type="button"
+                  aria-pressed={scheduleScope === tab.id}
                   onClick={() => setScheduleScope(tab.id)}
                   className={`rounded px-2.5 py-1 text-[11px] font-bold transition ${
                     scheduleScope === tab.id
@@ -793,6 +794,7 @@ export function RegularSeasonPanel({
                 <button
                   key={g.id}
                   type="button"
+                  aria-pressed={groupFilter === g.id}
                   onClick={() => setGroupFilter(g.id)}
                   className={`rounded px-2 py-1 text-[11px] font-bold transition ${
                     groupFilter === g.id
@@ -809,6 +811,7 @@ export function RegularSeasonPanel({
             <div className="flex gap-1 rounded-board border border-line bg-void p-1">
               <button
                 type="button"
+                aria-pressed={weekFilter === 'ALL'}
                 onClick={() => setWeekFilter('ALL')}
                 className={`rounded px-2 py-1 text-[11px] font-bold transition ${
                   weekFilter === 'ALL'
@@ -822,6 +825,7 @@ export function RegularSeasonPanel({
                 <button
                   key={wk}
                   type="button"
+                  aria-pressed={weekFilter === wk}
                   onClick={() => setWeekFilter(wk)}
                   className={`rounded px-2 py-1 font-mono text-[11px] font-bold transition ${
                     weekFilter === wk
@@ -845,7 +849,7 @@ export function RegularSeasonPanel({
             const regionMeta = match.region ? REGIONS_BY_ID[match.region] : undefined;
             const isUserInvolved =
               teamA.id === userTeamId || teamB.id === userTeamId;
-            const isNextUser = nextUserMatch?.id === match.id;
+            const isNextUser = !activeMatchId && nextUserMatch?.id === match.id;
             const isActiveLive = activeMatchId === match.id;
 
             return (
@@ -894,7 +898,7 @@ export function RegularSeasonPanel({
                     )}
                     {isActiveLive && (
                       <span className="rounded bg-good px-1.5 py-0.5 text-[11px] text-void">
-                        LIVE
+                        本场
                       </span>
                     )}
                   </div>
@@ -905,7 +909,7 @@ export function RegularSeasonPanel({
                       <span>已完赛</span>
                     </span>
                   ) : readOnly ? (
-                    <span className="text-[11px] text-muted">待赛</span>
+                    <span className="text-[11px] text-muted">{isActiveLive ? '未结算' : '待赛'}</span>
                   ) : (
                     <div className="flex items-center gap-1.5">
                       {onWatchMatch && (
@@ -1000,6 +1004,7 @@ export function RegularSeasonPanel({
                         {match.historicalMapPoolId === null ? `图 ${i + 1}` : MAPS_BY_ID[mr.mapId].nameZh} {mr.teamAScore}-{mr.teamBScore}
                       </span>
                     ))}
+                    <SavedCoachReview match={match} teamA={teamA} teamB={teamB} />
                   </div>
                 )}
               </div>

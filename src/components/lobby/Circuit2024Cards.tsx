@@ -107,7 +107,7 @@ export function Circuit2024Regional({brackets,kind,...p}:CardProps&{
     )}
     <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-4">
       <div role="group" aria-label="赛区赛程" className="flex flex-wrap gap-2">
-        {REGION_IDS.map(r=><button type="button" key={r} aria-pressed={region===r} onClick={()=>setRegion(r)} className="circuit-link">{REGIONS_BY_ID[r].shortName}</button>)}
+        {REGION_IDS.map(r=><button type="button" key={r} aria-pressed={region===r} onClick={()=>setRegion(r)} className="circuit-link min-w-11">{REGIONS_BY_ID[r].shortName}</button>)}
       </div>
     </div>
     {kind==='KICKOFF'&&<>

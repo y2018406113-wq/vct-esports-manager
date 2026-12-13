@@ -1,3 +1,4 @@
+import type { PlayerLibrary } from '../store/playerEditor';
 import type { HistoricalMatchPoolSnapshot } from '../store/historicalMatchPool';
 import type { MapId, Player, Point2D, RegionId, SeasonGroup, SiteId, Team } from './vct';
 import type { ClubhouseState } from './morale';
@@ -11,7 +12,9 @@ import type {
   MatchMapDraftConfig,
   MicroCommandType,
   RoundHistoryEntry,
+  SimSpeed,
   TacticalMarker,
+  TacticalStance,
   TeamEconomyState,
   TeamSide,
   TeamTacticCommand,
@@ -96,6 +99,27 @@ export interface BracketFeed {
   result: 'winner' | 'loser';
 }
 
+/** 赛前安排及能由实况回合记录核实的教练笔记，旧档和纯比分模拟可缺省。 */
+export interface CoachMapNote {
+  mapId: MapId;
+  side: TeamSide;
+  pickedBy?: TeamSide | 'DECIDER';
+  opening?: TeamTacticCommand;
+  orders: {
+    round: number;
+    attackingSide: TeamSide;
+    command: TeamTacticCommand;
+    won?: boolean;
+  }[];
+  pivot?: {
+    start: number;
+    end: number;
+    before: [number, number];
+    after: [number, number];
+    last: RoundHistoryEntry;
+  };
+}
+
 export interface MapScoreRecord {
   mapId: MapId;
   teamAScore: number;
@@ -108,6 +132,7 @@ export interface MapScoreRecord {
   overtimeScore?: { teamA: number; teamB: number };
   attackerRoundsWon?: number;
   defenderRoundsWon?: number;
+  coachNote?: CoachMapNote;
 }
 
 export type MatchStageKind =
@@ -275,6 +300,15 @@ export interface ScrimRecord {
   mapId: MapId;
   masteryGain: number;
   completedAt: string;
+  /** Older saves only recorded the quota entry. The managed team is always side A. */
+  report?: {
+    teamId: string;
+    seasonYear: number;
+    phase: CareerPhase;
+    fixtureId: string;
+    lineup: string[];
+    score: MapScoreRecord;
+  };
 }
 
 export interface ScrimQuotaState {
@@ -348,6 +382,7 @@ export interface SerializedLiveMatchState {
   prngState: number;
   bo3: Bo3ProgressState;
   mapScoreRecords: MapScoreRecord[];
+  coachNotes?: CoachMapNote[];
   initialAttackingSide: TeamSide;
   roundNumber: number;
   teamARounds: number;
@@ -393,9 +428,14 @@ export interface SerializedLiveMatchState {
   playerAgentFitBonus: Record<string, number>;
   pistolSeedA: number;
   pistolSeedB: number;
-  targetSite: SiteId;
-  secondarySite: SiteId;
-  defaultDurationSec: number;
+  /** 赛后待确认的复盘不携带战术计划，尤其是纯比分完赛。 */
+  targetSite?: SiteId;
+  secondarySite?: SiteId;
+  defaultDurationSec?: number;
+  awaitingConfirmation?: boolean;
+  pendingTimeoutTeam?: TeamSide;
+  paused?: boolean;
+  simSpeed?: SimSpeed;
   uidCounter: number;
   totalClockSec: number;
   phaseTimerSec: number;
@@ -416,6 +456,18 @@ export interface SaveSlotMeta {
   historical?: HistoricalCareerMeta;
 }
 
+/** 备战断点只记录选择；阵容、规则、地图数据仍以当前赛程为准。 */
+export interface MatchPreparation {
+  scope: string;
+  matchId: string;
+  signature: string;
+  actions: { mapId?: MapId; stance?: TacticalStance }[];
+  undoSteps: number[];
+  activeMap: number;
+  drafts: Record<number, { teamAAgents: Record<string, string>; teamBAgents: Record<string, string> }>;
+  openings: Partial<Record<MapId, TeamTacticCommand>>;
+}
+
 export interface CareerSaveSnapshot {
   /** Strict fixture bindings only. Absent in all classic and pre-feature preview slots. */
   historicalMapPools?: Record<string, HistoricalMatchPoolSnapshot>;
@@ -429,6 +481,8 @@ export interface CareerSaveSnapshot {
   userTeamId: string | null;
   currentWeek: number;
   teams: Record<string, Team>;
+  /** Optional overlay; the roster above remains readable by classic v3 and historical v4 loaders. */
+  playerPatches?: PlayerLibrary;
   kickoffBrackets?: Record<RegionId, ScheduleMatch[]>;
   mastersSantiago?: MastersTournamentState | null;
   stage1Regular?: ScheduleMatch[];
@@ -448,6 +502,7 @@ export interface CareerSaveSnapshot {
   customPlaybooks: TacticalPlaybook[];
   matchHeatmaps: Record<string, MatchHeatmapRecord>;
   activeLiveMatch?: SerializedLiveMatchState | null;
+  preparation?: MatchPreparation;
   /**
    * 选手士气 + 队内化学反应（更衣室）。
    * 可选字段：老存档没有该字段时由 normalizeClubhouseState 默认初始化。
