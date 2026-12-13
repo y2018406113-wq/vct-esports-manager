@@ -42,6 +42,7 @@ import type {
 } from '../components/canvas/TacticalMap';
 import { evaluatePlayerAgentFit } from './BPEngine';
 import { CombatResolver, shouldDropWeapon } from './CombatResolver';
+import { allowRecentDamage, DamageAssists } from './DamageAssists';
 import {
   KILL_CREDIT_REWARD,
   calculatePostRoundCredits,
@@ -92,6 +93,7 @@ export interface MatchSimulatorOptions {
   initialScore?: { teamARounds: number; teamBRounds: number; roundNumber: number };
   rng?: () => number;
   restoreState?: SerializedLiveMatchState;
+  historicalMapPool?: SerializedLiveMatchState['historicalMapPool'];
   scoreOnlyMap?: ScoreOnlyMap;
 }
 
@@ -293,10 +295,13 @@ export class MatchSimulator {
   private readonly rosterById: Record<string, Player> = {};
   private readonly mapDrafts?: MatchMapDraftConfig[];
   private readonly scoreOnlyMap?: ScoreOnlyMap;
+  private readonly historicalMapPool?: SerializedLiveMatchState['historicalMapPool'];
   private readonly controlledSide: TeamSide;
 
-  private readonly utilitySystem = new UtilitySystem();
-  private readonly combatResolver = new CombatResolver();
+  private readonly utilitySystem = new UtilitySystem((owner, victim, damage) => {
+    this.combatResolver.damageAssists.record(owner, victim, damage, this.roundElapsedSec);
+  });
+  private readonly combatResolver: CombatResolver;
   private readonly tacticalAI = new TacticalAI();
 
   private phase: MatchPhase = 'BUY_PHASE';
@@ -382,6 +387,8 @@ export class MatchSimulator {
 
   constructor(options: MatchSimulatorOptions) {
     this.matchId = options.matchId;
+    this.historicalMapPool = options.restoreState?.historicalMapPool ?? options.historicalMapPool;
+    this.combatResolver = new CombatResolver(new DamageAssists(allowRecentDamage(this.matchId, this.historicalMapPool)));
     this.teamA = options.teamA;
     this.teamB = options.teamB;
     if (options.rng) {
@@ -1423,6 +1430,10 @@ export class MatchSimulator {
         this.players.find((k) => k.teamSide !== p.teamSide && k.alive) ??
         this.players.find((k) => k.teamSide !== p.teamSide);
 
+      // 无法核实来源时仍保留原来的击杀归属，但不为兜底击杀推算助攻。
+      this.combatResolver.damageAssists.settle(
+        p, killer?.playerId === src?.ownerPlayerId ? killer : undefined, this.players, this.roundElapsedSec,
+      );
       if (killer) {
         killer.kills += 1;
         killer.credits = clampCredits(killer.credits + KILL_CREDIT_REWARD);
@@ -2036,6 +2047,7 @@ export class MatchSimulator {
     winnerSide: TeamSide,
     reason: RoundHistoryEntry['reason'],
   ): void {
+    this.combatResolver.damageAssists.clear();
     if (winnerSide === 'A') {
       this.teamARounds += 1;
       this.lossStreakA = 0;
@@ -2314,6 +2326,7 @@ export class MatchSimulator {
   private clonePlayerList(list: LivePlayerState[]): LivePlayerState[] {
     return list.map((p) => ({
       ...p,
+      assists: p.assists ?? 0,
       position: { ...p.position },
       utilityCharges: p.utilityCharges ? { ...p.utilityCharges } : undefined,
       buyDetail: p.buyDetail
@@ -2334,6 +2347,7 @@ export class MatchSimulator {
     return {
       version: 1,
       matchId: this.matchId,
+      ...(this.historicalMapPool && { historicalMapPool: this.historicalMapPool }),
       isCareerMatch,
       teamAId: this.teamA.id,
       teamBId: this.teamB.id,
@@ -2486,7 +2500,7 @@ export class MatchSimulator {
     }));
     this.priorMapsTotalsById.clear();
     for (const row of saved.priorMapsTotals) {
-      this.priorMapsTotalsById.set(row.playerId, { ...row });
+      this.priorMapsTotalsById.set(row.playerId, { ...row, assists: row.assists ?? 0 });
     }
     this.players = this.clonePlayerList(saved.players);
     this.preBuyBaselineA = this.clonePlayerList(saved.preBuyBaselineA);

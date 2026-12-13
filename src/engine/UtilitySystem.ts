@@ -76,6 +76,8 @@ function toMapRadius(radiusMeters: number, utilityType: string): number {
 }
 
 export class UtilitySystem {
+  constructor(private readonly onDamage?: (owner: LivePlayerState, victim: LivePlayerState, damage: number) => void) {}
+
   public activeUtilities: ActiveUtilityInstance[] = [];
   public pendingCasts: PendingUtilityCast[] = [];
   public lockdownOwners: Map<string, string> = new Map(); // utilityId -> ownerPlayerId
@@ -558,11 +560,13 @@ export class UtilitySystem {
           if (distToBeam <= 28) {
             const dmg = 80;
             const absorbed = Math.min(p.armor, Math.round(dmg * 0.66));
+            const effective = Math.min(p.hp, dmg - absorbed) + absorbed;
             p.armor = Math.max(0, p.armor - absorbed);
             p.hp = Math.max(0, p.hp - (dmg - absorbed));
             p.damageDealt = (p.damageDealt ?? 0);
             if (owner) {
               owner.damageDealt = (owner.damageDealt ?? 0) + dmg;
+              this.onDamage?.(owner, p, effective);
             }
             this.lastUtilityDamageByVictim.set(p.playerId, {
               ownerPlayerId: cast.ownerPlayerId,
@@ -648,10 +652,12 @@ export class UtilitySystem {
             const dps = 38;
             const dmg = dps * dt;
             const absorbed = Math.min(p.armor, dmg * 0.4);
+            const effective = Math.min(p.hp, dmg - absorbed) + absorbed;
             p.armor = Math.max(0, p.armor - absorbed);
             p.hp = Math.max(0, p.hp - (dmg - absorbed));
             if (owner) {
               owner.damageDealt = (owner.damageDealt ?? 0) + dmg;
+              this.onDamage?.(owner, p, effective);
             }
             const [rawAbId, rawAbLabel] = (util.label ?? '').split('::');
             const agentAb = AGENTS_BY_ID[util.agentId]?.abilities.find((a) => a.id === rawAbId);

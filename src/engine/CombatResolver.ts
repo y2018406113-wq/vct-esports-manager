@@ -1,4 +1,5 @@
 import { WEAPONS_BY_ID } from '../data';
+import { DamageAssists } from './DamageAssists';
 import type {
   ActiveUtilityInstance,
   BuyTier,
@@ -394,6 +395,8 @@ export function getWeaponDisplayShort(weaponId: string): string {
 }
 
 export class CombatResolver {
+  constructor(readonly damageAssists = new DamageAssists()) {}
+
   private fireCooldownSec: Map<string, number> = new Map();
   private reactionDelaySec: Map<string, number> = new Map();
   private recentDeaths: RecentDeathRecord[] = [];
@@ -401,6 +404,7 @@ export class CombatResolver {
   private uidCounter = 0;
 
   public resetRound(): void {
+    this.damageAssists.clear();
     this.fireCooldownSec.clear();
     this.reactionDelaySec.clear();
     this.recentDeaths = [];
@@ -850,6 +854,7 @@ export class CombatResolver {
         const appliedDmg = Math.min(bestTarget.hp, hpDamage);
         bestTarget.hp = Math.max(0, bestTarget.hp - hpDamage);
         shooter.damageDealt = (shooter.damageDealt ?? 0) + appliedDmg + absorbed;
+        this.damageAssists.record(shooter, bestTarget, appliedDmg + absorbed, ctx.roundTimeSec);
       }
 
       shots.push({
@@ -869,6 +874,7 @@ export class CombatResolver {
         bestTarget.hp = 0;
         bestTarget.deaths += 1;
         shooter.kills += 1;
+        this.damageAssists.settle(bestTarget, shooter, ctx.players, ctx.roundTimeSec);
         shooter.credits = clampCredits(shooter.credits + KILL_CREDIT_REWARD);
         shooter.ultPoints = Math.min(shooter.maxUltPoints, shooter.ultPoints + 1);
         bestTarget.ultPoints = Math.min(
