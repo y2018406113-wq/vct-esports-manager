@@ -551,7 +551,7 @@ export class UtilitySystem {
         };
         let hitCount = 0;
         for (const p of players) {
-          if (!p.alive || p.hp <= 0 || p.teamSide === cast.ownerSide) continue;
+          if (!p.alive || p.teamSide === cast.ownerSide) continue;
           const distToBeam = pointToSegmentDistance(
             p.position,
             cast.origin,
@@ -560,15 +560,15 @@ export class UtilitySystem {
           if (distToBeam <= 28) {
             const dmg = 80;
             const absorbed = Math.min(p.armor, Math.round(dmg * 0.66));
-            const effective = Math.min(p.hp, dmg - absorbed) + absorbed;
+            const effective = p.hp > 0 ? Math.min(p.hp, dmg - absorbed) + absorbed : 0;
             p.armor = Math.max(0, p.armor - absorbed);
             p.hp = Math.max(0, p.hp - (dmg - absorbed));
             p.damageDealt = (p.damageDealt ?? 0);
             if (owner) {
               owner.damageDealt = (owner.damageDealt ?? 0) + dmg;
-              this.onDamage?.(owner, p, effective);
+              if (effective > 0) this.onDamage?.(owner, p, effective);
             }
-            this.lastUtilityDamageByVictim.set(p.playerId, {
+            if (effective > 0) this.lastUtilityDamageByVictim.set(p.playerId, {
               ownerPlayerId: cast.ownerPlayerId,
               ownerSide: cast.ownerSide,
               agentId: cast.agentId,
@@ -647,19 +647,18 @@ export class UtilitySystem {
       if (util.utilityType === 'molly') {
         const owner = players.find((p) => p.playerId === util.ownerPlayerId);
         for (const p of players) {
-          // 同帧首个有效致命伤之后，不能让后续 0 伤害覆盖击杀归属。
-          if (!p.alive || p.hp <= 0 || p.teamSide === util.ownerSide) continue;
+          if (!p.alive || p.teamSide === util.ownerSide) continue;
           if (distance(util.position, p.position) <= util.radius) {
             const dps = 38;
             const dmg = dps * dt;
             const absorbed = Math.min(p.armor, dmg * 0.4);
-            const effective = Math.min(p.hp, dmg - absorbed) + absorbed;
+            const effective = p.hp > 0 ? Math.min(p.hp, dmg - absorbed) + absorbed : 0;
             p.armor = Math.max(0, p.armor - absorbed);
             p.hp = Math.max(0, p.hp - (dmg - absorbed));
-            if (owner) {
-              owner.damageDealt = (owner.damageDealt ?? 0) + dmg;
-              this.onDamage?.(owner, p, effective);
-            }
+            // 面板仍累计原有名义值；仅实际扣血/扣甲能参与助攻及击杀归属。
+            if (owner) owner.damageDealt = (owner.damageDealt ?? 0) + dmg;
+            if (effective <= 0) continue;
+            if (owner) this.onDamage?.(owner, p, effective);
             const [rawAbId, rawAbLabel] = (util.label ?? '').split('::');
             const agentAb = AGENTS_BY_ID[util.agentId]?.abilities.find((a) => a.id === rawAbId);
             this.lastUtilityDamageByVictim.set(p.playerId, {

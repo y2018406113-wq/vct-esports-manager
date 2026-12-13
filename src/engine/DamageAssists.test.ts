@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { MAPS_BY_ID, TEAMS_BY_ID } from '../data';
 import { captureHistoricalMatchPool } from '../store/historicalMatchPool';
 import type { LivePlayerState } from '../types';
@@ -23,6 +23,7 @@ describe('同一目标存活期间的伤害助攻', () => {
     victim.hp = 100;
     victim.armor = 0;
     const util = sim['utilitySystem'];
+    const records = vi.spyOn(sim['combatResolver'].damageAssists, 'record');
     for (const [caster,ticks] of [[first,priorTicks],[second,1]] as const) {
       caster.utilityCharges = {C:1};
       expect(util.queueAbilityCast({caster,slot:'C',targetPos:victim.position,delaySec:0})).toBe(true);
@@ -33,6 +34,14 @@ describe('同一目标存活期间的伤害助攻', () => {
       }
     }
     expect(victim.deaths).toBe(1);
+    // 面板沿用原版名义伤害；助攻账本只读有效伤害，第二个技能不能在归零后抢归属。
+    expect(first.damageDealt).toBeCloseTo((priorTicks + 1) * 38 * FIXED_DT);
+    expect(second.damageDealt).toBeCloseTo(38 * FIXED_DT);
+    const log = records.mock.calls;
+    expect(log.reduce((total, hit) => total + hit[2], 0)).toBeCloseTo(100);
+    expect(log.filter(([source]) => source === second)).toHaveLength(priorTicks === 157 ? 0 : 1);
+    expect(log.at(-1)?.[2]).toBeCloseTo(100 - 157 * 38 * FIXED_DT);
+    records.mockRestore();
     expect(sim['killFeed'][0]?.killerId).toBe(priorTicks===157 ? first.playerId : second.playerId);
     expect([first.kills, first.assists, second.kills, second.assists])
       .toEqual(priorTicks===157 ? [1,0,0,0] : [0,1,1,0]);
