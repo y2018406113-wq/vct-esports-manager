@@ -450,6 +450,9 @@ export class TacticalAI {
     spikePlanted: boolean,
     iglCalling = 80,
   ): void {
+    if (this.plan.teamTactics[side] === 'SAVE' && tactic !== 'SAVE') {
+      for (const p of players) if (p.teamSide === side) this.playerSaveFlags.delete(p.playerId);
+    }
     this.plan.teamTactics[side] = tactic;
     const isAttacking = side === attackingSide;
     const siteMatch =
@@ -780,6 +783,14 @@ export class TacticalAI {
     move.watchTarget = watchTarget;
     move.speedMultiplier = speedMultiplier;
 
+    // 原地架枪不能被旧路径的重算冷却拖着走。个人标点仍按正常路径执行。
+    if (player.microCommand === 'HOLD_ANGLE' && rawGoal === player.position) {
+      move.waypoints.length = 0;
+      move.waypointIndex = 0;
+      move.repathCooldownSec = 0;
+      return;
+    }
+
     if (
       move.waypoints.length >= 2 &&
       Math.abs(move.rawGoal.x - rawGoal.x) < 2 &&
@@ -970,6 +981,25 @@ export class TacticalAI {
     const defendingSide: TeamSide = attackingSide === 'A' ? 'B' : 'A';
     const attackers = players.filter((p) => p.teamSide === attackingSide && p.alive);
     const defenders = players.filter((p) => p.teamSide === defendingSide && p.alive);
+
+    // 明确改令时先解除交互占用，再决定这一帧的动作。安装不能继承进度，拆除保留半程。
+    const defTeamTactic = this.plan.teamTactics[defendingSide];
+    const redirected = (p: LivePlayerState) =>
+      this.plan.teamTactics[p.teamSide] === 'SAVE' ||
+      p.microCommand === 'HOLD_ANGLE' || p.microCommand === 'FALL_BACK' ||
+      tacticalMarkers.some(m => m.targetPlayerId === p.playerId && (m.teamSide ?? 'A') === p.teamSide);
+    if (this.plantingPlayerId && attackers.some(p => p.playerId === this.plantingPlayerId && redirected(p))) {
+      this.plantingPlayerId = null;
+      this.spikePlantProgress = 0;
+    }
+    const retakers = spikePosition ? defenders.filter(d => !redirected(d)) : [];
+    const fake = this.plan.fakeDefuseState;
+    if (fake.defuserId && defenders.some(d => d.playerId === fake.defuserId && redirected(d))) {
+      this.defusingPlayerId = null;
+      this.spikeDefuseProgress = this.spikeHalfDefused ? HALF_DEFUSE_SEC : 0;
+      fake.phase = 'NONE';
+      fake.defuserId = null;
+    }
 
     // Expire defuse tap alert
     if (this.plan.defuseTapAlert.active && roundTimeSec > this.plan.defuseTapAlert.expiresAtSec) {
@@ -1194,7 +1224,8 @@ export class TacticalAI {
     const flashDelay = Math.max(0.35, 0.8 - syncBonus - atkEdge * 0.65);
     const entryDelay = Math.max(0.45, 1.0 - syncBonus - atkEdge * 0.45);
     const tradeDelay = Math.max(0.95, 1.6 - syncBonus - atkEdge * 0.65);
-    const atkExecSpeedBoost = utilitySyncBuffTeam === attackingSide ? 1.1 : 1.0;
+    const atkPaceMult = this.plan.paceMultiplierBySide[attackingSide] ?? 1.0;
+    const atkExecSpeedBoost = (utilitySyncBuffTeam === attackingSide ? 1.1 : 1.0) * atkPaceMult;
     const defRetakeSpeedBoost =
       (retakeDisciplineBuffTeam === defendingSide ? 1.12 : 1.0) *
       (spikePlanted ? POST_PLANT_CALIBRATION.retakeMoveSpeedMult / 1.12 : 1.0);
@@ -1507,7 +1538,6 @@ export class TacticalAI {
     const midNodes = map.navNodes.filter((n) => n.zone === 'Mid');
     const midNode = midNodes[Math.floor(midNodes.length / 2)] ?? midNodes[0];
     const atkTeamTactic = this.plan.teamTactics[attackingSide];
-    const atkPaceMult = this.plan.paceMultiplierBySide[attackingSide] ?? 1.0;
 
     const resolveRefragPosition = (actor: LivePlayerState, allies: LivePlayerState[], objective: Point2D): Point2D | null => {
       const candidates = allies.filter(
@@ -1774,7 +1804,7 @@ export class TacticalAI {
               atk.aiState = 'EXECUTE';
               atk.intentLabel = `自由人跟团补枪收割 (${activeTargetSite})`;
               const goal = atk.hasSpike ? siteZone.plantPoint : siteZone.center;
-              this.setGoal(map, atk, goal, map.defenderSpawn, 1.02);
+              this.setGoal(map, atk, goal, map.defenderSpawn, 1.02 * atkPaceMult);
             } else {
               atk.aiState = 'DEFAULT';
               atk.intentLabel = `侧翼断后防回防绕后`;
@@ -1794,7 +1824,7 @@ export class TacticalAI {
             } else {
               atk.aiState = 'EXECUTE';
               atk.intentLabel = `推进近点交道具掩护`;
-              this.setGoal(map, atk, approachChoke, siteZone.center, 0.98);
+              this.setGoal(map, atk, approachChoke, siteZone.center, 0.98 * atkPaceMult);
             }
           }
         }
@@ -1883,7 +1913,6 @@ export class TacticalAI {
       (knownAtkNearTarget >= 1 ||
         (this.plan.executeSmokesThrown && execElapsedPrePlant > 0.8));
 
-    const defTeamTactic = this.plan.teamTactics[defendingSide];
     const defPaceMult = this.plan.paceMultiplierBySide[defendingSide] ?? 1.0;
 
     const siteSlotCounts = new Map<SiteId | 'Mid', number>();
@@ -1906,7 +1935,7 @@ export class TacticalAI {
           spikeTimerSec < minDefTimeNeeded + minDefDistance / BASE_MOVE_SPEED + 0.8);
 
       if (
-        (defTeamTactic === 'SAVE' && !spikePlanted) ||
+        defTeamTactic === 'SAVE' ||
         (defenderSavingCondition && HIGH_VALUE_WEAPONS.has(def.weaponId)) ||
         defSaveInstinct
       ) {
@@ -2081,7 +2110,7 @@ export class TacticalAI {
         }
 
         // Closest alive defender is designated defuser / retake point man
-        const closestDef = [...defenders].sort(
+        const closestDef = [...retakers].sort(
           (a, b) => distance(a.position, spikePosition) - distance(b.position, spikePosition),
         )[0];
         const isPointDef = closestDef?.playerId === def.playerId;
