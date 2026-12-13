@@ -1,11 +1,13 @@
-import { describe, expect, it } from 'vitest';
-import { TEAMS_BY_ID } from '../data';
+import { afterEach, describe, expect, it } from 'vitest';
+import { MAPS_BY_ID, TEAMS_BY_ID } from '../data';
 import { simulateSingleMapScore } from '../store/tournamentEngine';
 import type { MapId, TeamSide } from '../types';
 import { MatchSimulator } from './SimulationLoop';
 
 const teamA = TEAMS_BY_ID.xlg!;
 const teamB = TEAMS_BY_ID.edg!;
+const pearlLayout = MAPS_BY_ID.pearl;
+afterEach(() => { MAPS_BY_ID.pearl = pearlLayout; });
 const scoreOnlyMap = (id: MapId, side: TeamSide, rng: () => number) =>
   simulateSingleMapScore(teamA, teamB, id, rng, false, { forceStartingAttackSide: side });
 
@@ -22,10 +24,27 @@ function series(order: MapId[], seed: number) {
 }
 
 describe('比分地图与实况地图混合的系列赛', () => {
+  it('旧版深海明珠已按比分结算，升级后重开确认页不重打或补造选手', () => {
+    MAPS_BY_ID.pearl = { ...MAPS_BY_ID.icebox, id: 'pearl' };
+    const old = series(['icebox', 'pearl', 'haven'], 2).exportSessionState(true)!;
+    MAPS_BY_ID.pearl = pearlLayout;
+    const restored = MatchSimulator.restore(JSON.parse(JSON.stringify(old)), () => {
+      throw new Error('已结束的地图不可重算');
+    });
+    const snap = restored.getSnapshot();
+    expect(snap.map).toMatchObject({ id: 'pearl', scoreOnly: true });
+    expect(snap.phase).toBe('MATCH_END');
+    expect(snap.players).toEqual([]);
+    expect(snap.mapScoreRecords).toEqual(old.mapScoreRecords);
+    expect(MAPS_BY_ID.pearl.scoreOnly).toBeUndefined();
+  });
+
   it.each([3, 5])('BO%i 双方均可在第一张实况地图前结束系列赛', (bestOf) => {
+    // 现只有两张比分图。BO5 复现旧图池中第三张也仅计比分的情形。
+    if (bestOf === 5) MAPS_BY_ID.pearl = { ...MAPS_BY_ID.icebox, id: 'pearl' };
     const order: MapId[] = bestOf === 3
-      ? ['pearl', 'icebox', 'ascent']
-      : ['pearl', 'icebox', 'split', 'haven', 'lotus'];
+      ? ['breeze', 'icebox', 'ascent']
+      : ['breeze', 'icebox', 'pearl', 'haven', 'lotus'];
     const needed = Math.ceil(bestOf / 2);
     const winners = new Set<string>();
     for (const seed of [2, 27]) {
@@ -70,7 +89,7 @@ describe('比分地图与实况地图混合的系列赛', () => {
   });
 
   it('前两图战平后进入原定决胜图，读取旧版检查点不重算已打地图', () => {
-    const order: MapId[] = ['pearl', 'icebox', 'ascent'];
+    const order: MapId[] = ['breeze', 'icebox', 'ascent'];
     const sim = series(order, 1);
     const before = sim.getSnapshot();
     expect(before.bo3).toMatchObject({ mapOrder: order, currentMapIndex: 2, teamAMapsWon: 1, teamBMapsWon: 1 });
@@ -89,7 +108,7 @@ describe('比分地图与实况地图混合的系列赛', () => {
   });
 
   it('比分图收尾时保留实况汇总，不沿用上一图的场上数据', () => {
-    const sim = series(['lotus', 'icebox', 'split'], 1);
+    const sim = series(['lotus', 'icebox', 'breeze'], 1);
     expect(sim.getSnapshot().players).toHaveLength(10);
     sim.fastForwardMap();
     const snap = sim.getSnapshot();

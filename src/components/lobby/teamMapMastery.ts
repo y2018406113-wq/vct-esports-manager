@@ -1,4 +1,4 @@
-import { ALL_MAP_IDS, MAPS_BY_ID, REGIONS_BY_ID, getMapMasteryTier, getTeamAverageMapMastery, isMapActiveInPool } from '../../data';
+import { MAP_IDS, RETIRED_MAP_IDS, MAPS_BY_ID, REGIONS_BY_ID, getMapMasteryTier, getTeamAverageMapMastery, isMapActiveInPool } from '../../data';
 import historicalMastery from '../../data/eras/historical-map-mastery.json';
 import { parseHistoricalYear } from '../../data/eras/historicalSeasons';
 import { historicalChampionsRule, historicalMastersRule } from '../../data/eras/historicalTournamentRules';
@@ -80,7 +80,7 @@ export function getTeamMapMastery(team: Team, activeCareer?: CareerState) {
     : `${region} 第${second ? '二' : '一'}赛段${regular ? `常规赛 · 第 ${week} 周` : '季后赛'}`;
 
   const pool = year && (career ? careerPool(career, year, team, week, regional) : kickoffPool(year, team));
-  const mapIds = year ? (pool ? pool.maps : []) : ALL_MAP_IDS;
+  const mapIds = year ? (pool ? pool.maps : []) : [...MAP_IDS, ...RETIRED_MAP_IDS];
   const recorded = masteryByTeam[team.id];
   const cards = mapIds.map(id => {
     const entry = getRecordedMapMastery(team.id, id);

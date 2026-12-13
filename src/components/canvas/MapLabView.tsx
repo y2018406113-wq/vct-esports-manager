@@ -23,6 +23,7 @@ import {
   findPath,
   getNavEdges,
   getPathLength,
+  routeThrough,
   isPointWalkable,
   type LineOfSightResult,
 } from '../../engine';
@@ -66,7 +67,9 @@ function buildTelestratorRoutes(map: TacticalMapData): TelestratorRoute[] {
 
   const mainPush = findPath(map, map.attackerSpawn, siteA.plantPoint);
   const splitPush =
-    map.id === 'ascent'
+    map.spawnZones.attack.secondSpawn
+      ? findPath(map, map.spawnZones.attack.secondSpawn.center, siteA.plantPoint)
+      : map.id === 'ascent'
       ? findPath(map, aLobby.position, map.navNodes.find((n) => n.id === 'a-tree')?.position ?? siteA.center)
       : findPath(map, bLobby.position, siteB.plantPoint);
 
@@ -108,7 +111,9 @@ function buildTelestratorRoutes(map: TacticalMapData): TelestratorRoute[] {
       label: retakeA.calloutZh,
       kind: 'retake',
       color: '#00E5CC',
-      points: [map.defenderSpawn, retakeA.stagingPosition, retakeA.entryPosition],
+      points: siteA.attackApproaches
+        ? routeThrough(map, map.defenderSpawn, retakeA.stagingPosition, retakeA.entryPosition)
+        : [map.defenderSpawn, retakeA.stagingPosition, retakeA.entryPosition],
     });
   }
 
@@ -161,7 +166,7 @@ function createDemoActors(map: TacticalMapData): DemoActorRuntime[] {
     const start = map.spawnZones.attack.defaultPositions[i] ?? map.attackerSpawn;
     const goal = atkGoals[i] ?? siteA.plantPoint;
     const path = findPath(map, start, goal);
-    const waypoints = path.length >= 2 ? path : [start, goal];
+    const waypoints = path.length >= 2 ? path : [start];
     actors.push({
       base: {
         playerId: p?.id ?? `atk-${i}`,
@@ -195,7 +200,7 @@ function createDemoActors(map: TacticalMapData): DemoActorRuntime[] {
     const start = map.spawnZones.defense.defaultPositions[i] ?? map.defenderSpawn;
     const goal = defGoals[i] ?? siteB.center;
     const path = findPath(map, start, goal);
-    const waypoints = path.length >= 2 ? path : [start, goal];
+    const waypoints = path.length >= 2 ? path : [start];
     actors.push({
       base: {
         playerId: p?.id ?? `def-${i}`,
@@ -644,7 +649,7 @@ export function MapLabView() {
                     {m.nameZh} <span className="font-mono opacity-75">{m.name}</span>
                     {retired && (
                       <span className="ml-1 inline-block whitespace-nowrap text-[11px] text-muted">
-                        已下架
+                        {m.id === 'ascent' ? '已下架' : '历史图池'}
                       </span>
                     )}
                   </button>

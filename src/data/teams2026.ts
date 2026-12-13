@@ -9,6 +9,7 @@ import type {
   Team,
 } from '../types';
 import { ACTIVE_MAP_IDS } from './maps';
+import { completeMapProfile } from './maps/simulationProfiles';
 import { resolvePlayerTraits } from './traits';
 
 export function computePlayerRating(attrs: PlayerAttributes): number {
@@ -1185,7 +1186,7 @@ const TEAM_SEEDS: TeamSeed[] = [
   },
 ];
 
-export const TEAMS_2026: Team[] = TEAM_SEEDS.map((seed) => ({
+export const TEAMS_2026: Team[] = TEAM_SEEDS.map((seed) => completeMapProfile({
   id: seed.id,
   name: seed.name,
   shortName: seed.shortName,

@@ -9,6 +9,7 @@ import {
 import { prepareScrim, refreshScrimQuota, simulateScrim, type ScrimRequest } from './scrims';
 import { hasTacticalLayout } from '../data/maps';
 import { isPlayableMapId } from '../data/maps/seriesPool';
+import { completeMapProfile } from '../data/maps/simulationProfiles';
 import { historicalStartData, parseHistoricalYear } from '../data/eras/historicalSeasons';
 import { historicalChampionsRule, historicalMastersRule } from '../data/eras/historicalTournamentRules';
 import { carryDynastyRosters, clubKey, dynastyOpeningYear, moveDynastyPlayer, nextDynastySeason, transferFee } from './dynasty';
@@ -2324,6 +2325,10 @@ export const useCareerStore = create<CareerStore>((set, get) => {
       const restored = isHistory ? restoreHistorical(snapshot) : null;
       if (isHistory && !restored) return false;
       const migrated = restored ?? { ...createInitialState(), ...migrateLoadedSnapshot(snapshot) };
+      if (isHistory) {
+        migrated.teams = Object.fromEntries(Object.entries(migrated.teams).map(([id, team]) =>
+          [id, completeMapProfile(team)]));
+      }
       migrated.globalPlayerPatches = get().globalPlayerPatches;
       if (isHistory) migrated.freeAgents = [];
       let badOverlay = false;

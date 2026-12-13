@@ -3,8 +3,11 @@
   "ascent": "/assets/maps/ascent.png",
   "bind": "/assets/maps/bind.png",
   "corrode": "/assets/maps/corrode.png",
+  "fracture": "/assets/maps/fracture.png",
   "haven": "/assets/maps/haven.png",
   "lotus": "/assets/maps/lotus.png",
+  "pearl": "/assets/maps/pearl.png",
+  "split": "/assets/maps/split.png",
   "summit": "/assets/maps/summit.png",
   "sunset": "/assets/maps/sunset.png"
 }

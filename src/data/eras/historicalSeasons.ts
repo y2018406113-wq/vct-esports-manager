@@ -1,6 +1,7 @@
 import type { HistoricalCareerMeta, HistoricalYear, RegionId, ScheduleMatch, SeasonGroup, Team } from '../../types';
 import { canonicalAgentId } from '../agentCatalog';
 import { ACTIVE_MAP_IDS } from '../maps';
+import { completeMapProfile } from '../maps/simulationProfiles';
 import { REGION_IDS } from '../regions';
 
 export const SEASON_YEARS = [2024, 2025, 2026, 2027] as const;
@@ -126,7 +127,7 @@ function checkTeam(team: Team, region: RegionId): void {
 function rosterForYear(year: HistoricalYear, team: Team): HistoricalTeam {
   const id = prefix(year, team.id);
   return {
-    ...team, id, mapMastery: {...team.mapMastery},
+    ...completeMapProfile(team), id,
     roster: team.roster.map((player) => ({
       ...player, teamId: id, id: prefix(year, `${team.id}:p:${player.id}`),
       agentPool: [...new Set(player.agentPool.map(canonicalAgentId).filter((id): id is string => !!id))],

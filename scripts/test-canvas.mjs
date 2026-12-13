@@ -2,8 +2,8 @@
 /**
  * Permanent headless-browser pixel regression guard for 2D tactical maps.
  *
- * Verifies all 7 active maps x 2 render modes (HD MAP + BLUEPRINT = 14 cases)
- * in MapLabView plus 1 live match case in LiveMatchView (15 total cases).
+ * Verifies all active and historical layouts in HD and blueprint modes,
+ * plus a live match case in LiveMatchView.
  * Decodes real PNG pixels from both CDP Page.captureScreenshot (actual composited
  * viewport pixels) and canvas.toDataURL() and asserts RGB variance and non-background
  * pixel ratios strictly exceed thresholds so a black-screen regression fails immediately.
@@ -16,8 +16,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { inflateSync } from 'node:zlib';
 
-const ACTIVE_MAPS = ['abyss', 'bind', 'corrode', 'haven', 'lotus', 'summit', 'sunset'];
+const LAYOUTS = ['abyss', 'bind', 'corrode', 'haven', 'lotus', 'summit', 'sunset', 'ascent', 'fracture', 'pearl', 'split'];
 const MODES = ['hd', 'blueprint'];
+const EXPECTED_CASES = LAYOUTS.length * MODES.length + 1;
 
 const VARIANCE_MIN = 80;
 const NON_BG_RATIO_MIN = 0.06;
@@ -513,8 +514,8 @@ async function main() {
       };
     };
 
-    // 2) Test all 7 maps x 2 modes (14 cases)
-    for (const mapId of ACTIVE_MAPS) {
+    // 2) Test every layout in both modes.
+    for (const mapId of LAYOUTS) {
       await cdp.eval(`document.querySelector('[data-testid="map-tab-${mapId}"]')?.click()`);
       await waitUntil(
         () =>
@@ -587,7 +588,8 @@ async function main() {
       );
     }
 
-    console.log('\n=== Canvas Pixel Regression Verification (15 Cases) ===');
+    console.log(`\n=== Canvas Pixel Regression Verification (${EXPECTED_CASES} Cases) ===`);
+    if (results.length !== EXPECTED_CASES) throw new Error('Incomplete canvas coverage');
     for (const r of results) {
       console.log(
         `${r.passed ? 'PASS' : 'FAIL'} | ${r.label.padEnd(24)} | status=${r.assetStatusAttr.padEnd(9)} (${r.statusText.padEnd(9)}) | screenVar=${String(r.screenVariance).padStart(7)} nonBg=${(r.screenNonBgRatio * 100).toFixed(1).padStart(5)}% | canvasVar=${String(r.canvasVariance).padStart(7)} nonBg=${(r.canvasNonBgRatio * 100).toFixed(1).padStart(5)}% | size=${r.clipSize}`,
@@ -602,7 +604,7 @@ async function main() {
       console.error(`Canvas pixel regression FAILED on ${failedRows.length} case(s):`, failedRows.map((r) => r.label));
       process.exitCode = 1;
     } else {
-      console.log(`ALL ${results.length}/15 CANVAS PIXEL CHECKS PASSED (0 console errors, 0 page errors).`);
+      console.log(`ALL ${results.length}/${EXPECTED_CASES} CANVAS PIXEL CHECKS PASSED (0 console errors, 0 page errors).`);
       process.exitCode = 0;
     }
   } finally {

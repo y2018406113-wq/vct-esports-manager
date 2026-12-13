@@ -12,7 +12,7 @@ function game(match: ScheduleMatch, finished: boolean) {
   const teamA = teams[match.teamAId!]!, teamB = teams[match.teamBId!]!;
   const sim = new MatchSimulator({
     matchId: match.id, bestOf: match.bestOf, teamA, teamB, rng,
-    mapOrder: finished ? ['icebox', 'pearl', 'split'] : ['lotus', 'haven', 'bind'],
+    mapOrder: finished ? ['icebox', 'breeze', 'split'] : ['lotus', 'haven', 'bind'],
     scoreOnlyMap: (map, side, roll) =>
       simulateSingleMapScore(teamA, teamB, map, roll, false, { forceStartingAttackSide: side }),
   });

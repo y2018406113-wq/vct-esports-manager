@@ -796,6 +796,17 @@ export function findPath(
   return [];
 }
 
+/** 依次连接回防集结点、入口和目标。断路时不绘制穿墙直线。 */
+export function routeThrough(map: TacticalMapData, ...stops: Point2D[]): Point2D[] {
+  const points: Point2D[] = [];
+  for (let i = 1; i < stops.length; i++) {
+    const leg = findPath(map, stops[i - 1]!, stops[i]!, { margin: 2 });
+    if (!leg.length) return [];
+    points.push(...(i === 1 ? leg : leg.slice(1)));
+  }
+  return points;
+}
+
 export function getPathLength(path: Point2D[]): number {
   let total = 0;
   for (let i = 1; i < path.length; i++) {

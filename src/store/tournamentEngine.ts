@@ -2,6 +2,7 @@ import { draftAgentsForMap, simulationAgentFit } from '../engine/BPEngine';
 import { EXTENDED_PLANS, extendedQuickFit } from '../data/extendedAgents';
 import { originalDraft } from './playerEditor';
 import { validateSeriesMapPool } from '../data/maps/seriesPool';
+import { mapForTeams } from '../data/maps/simulationProfiles';
 import { historicalMastersRule, POINTS_2025 } from '../data/eras/historicalTournamentRules';
 import { advance2024FourTeamBracket, build2024FourTeamBracket, points2024, shuffled } from './format2024';
 import {
@@ -524,7 +525,7 @@ export function simulateSingleMapScore(
   upperBracketAdvantageTeamA = false,
   options?: { forceStartingAttackSide?: 'A' | 'B' },
 ): MapScoreRecord {
-  const mapData = MAPS_BY_ID[mapId];
+  const mapData = mapForTeams(MAPS_BY_ID[mapId], teamA, teamB);
   const ratingA = quickMapRating(teamA, mapId);
   const ratingB = quickMapRating(teamB, mapId);
   const masteryA = teamA.mapMastery[mapId] ?? 75;
@@ -539,7 +540,7 @@ export function simulateSingleMapScore(
     options?.forceStartingAttackSide ?? (rng() < 0.5 ? 'A' : 'B');
   const oppositeSide: 'A' | 'B' = startingAttackSide === 'A' ? 'B' : 'A';
 
-  // Log-odds from map's authentic pro side bias
+  // Map and lineup side bias, shared with the live simulation.
   const biasLogit = Math.log(
     Math.max(0.1, mapData.attackWinBias) / Math.max(0.1, mapData.defenseWinBias),
   );

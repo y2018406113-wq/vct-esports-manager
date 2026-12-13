@@ -1,4 +1,5 @@
 import { extendedMapFit } from '../data/extendedAgents';
+import { teamSideDelta } from '../data/maps/simulationProfiles';
 import { validateSeriesMapPool } from '../data/maps/seriesPool';
 import { AGENTS, AGENTS_BY_ID, MAPS_BY_ID, getMapMasteryTier } from '../data';
 import type {
@@ -59,7 +60,10 @@ export interface BPVetoSessionState {
 }
 
 export const MAP_META_AGENTS: Record<MapId, string[]> = {
-  icebox: [], breeze: [], split: [], fracture: [], pearl: [],
+  icebox: [], breeze: [],
+  split: ['raze', 'omen', 'viper', 'skye', 'breach', 'cypher', 'sage'],
+  fracture: ['neon', 'raze', 'brimstone', 'breach', 'fade', 'cypher', 'killjoy'],
+  pearl: ['jett', 'astra', 'viper', 'fade', 'kayo', 'killjoy', 'cypher'],
   abyss: ['jett', 'astra', 'omen', 'sova', 'breach', 'cypher', 'yoru'],
   ascent: ['jett', 'omen', 'sova', 'kayo', 'killjoy', 'cypher', 'astra'],
   bind: ['raze', 'brimstone', 'viper', 'skye', 'fade', 'cypher', 'vyse'],
@@ -220,7 +224,7 @@ export function chooseAISide(
   mapId: MapId,
 ): { stance: TacticalStance; reasonZh: string } {
   const map = MAPS_BY_ID[mapId];
-  const mapDefEdge = (map.defenseWinBias - map.attackWinBias) * 100;
+  const mapDefEdge = (map.defenseWinBias - map.attackWinBias - 2 * teamSideDelta(aiTeam, mapId)) * 100;
   const teamDefEdge = (aiTeam.defenseRating - aiTeam.attackRating) * 0.35;
   const stance: TacticalStance = mapDefEdge + teamDefEdge >= 0 ? 'DEFEND' : 'ATTACK';
   const sideBias = map.sideBiasLabel ?? (stance === 'DEFEND' ? '偏防守' : '偏进攻');

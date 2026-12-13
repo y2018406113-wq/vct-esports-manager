@@ -296,12 +296,15 @@ function drawStaticBlueprint(
     .stroke({ width: 2, color: 0x26384f, alpha: hasBaseImage ? 0.55 : 0.85 });
 
   // 2. Spawn Zones (subtle broadcast overlay over official PNG)
-  const atkPoly = map.spawnZones.attack.boundsPolygon;
-  zonesGfx.poly(atkPoly).fill({ color: 0xff4655, alpha: hasBaseImage ? 0.04 : 0.1 });
-  for (let i = 0, j = atkPoly.length - 1; i < atkPoly.length; j = i++) {
-    drawDashedLine(zonesGfx, atkPoly[j]!, atkPoly[i]!, 10, 6);
+  const attack = map.spawnZones.attack;
+  for (const atkPoly of [attack.boundsPolygon, attack.secondSpawn?.boundsPolygon]) {
+    if (!atkPoly) continue;
+    zonesGfx.poly(atkPoly).fill({ color: 0xff4655, alpha: hasBaseImage ? 0.04 : 0.1 });
+    for (let i = 0, j = atkPoly.length - 1; i < atkPoly.length; j = i++) {
+      drawDashedLine(zonesGfx, atkPoly[j]!, atkPoly[i]!, 10, 6);
+    }
+    zonesGfx.stroke({ width: 1.4, color: 0xff4655, alpha: hasBaseImage ? 0.35 : 0.5 });
   }
-  zonesGfx.stroke({ width: 1.4, color: 0xff4655, alpha: hasBaseImage ? 0.35 : 0.5 });
 
   const defPoly = map.spawnZones.defense.boundsPolygon;
   zonesGfx.poly(defPoly).fill({ color: 0x00e5cc, alpha: hasBaseImage ? 0.04 : 0.1 });
@@ -470,7 +473,7 @@ function drawStaticBlueprint(
 
   const spawnTags: Array<{ text: string; pos: Point2D; color: number }> = [
     {
-      text: 'ATK SPAWN',
+      text: map.spawnZones.attack.secondSpawn ? 'ATK SOUTH' : 'ATK SPAWN',
       pos: {
         x: Math.max(70, Math.min(930, map.attackerSpawn.x)),
         y: Math.min(972, map.attackerSpawn.y + 34),
