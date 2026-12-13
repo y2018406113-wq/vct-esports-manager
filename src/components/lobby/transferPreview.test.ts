@@ -51,6 +51,44 @@ describe('transfer preview', () => {
     expect(previewTrade(live as typeof s, outgoing.id, edg.id, stew.id)).toBeNull();
   });
 
+  it('flags sole-IGL outgoing: stew leaves IGL vacant, Rossy covers it', () => {
+    const { s, outgoing, edg, stew } = setup();
+    const toStew = previewTrade(s, outgoing.id, edg.id, stew.id)!;
+    // WsLeo is the only IGL in home roster; stew is not IGL.
+    expect(s.teams[s.userTeamId!]!.roster.filter(p => p.isIgl).map(p => p.handle)).toEqual(['WsLeo']);
+    expect(toStew.home.nextIgl.iglPlayer).toBeNull();
+    const c = tradeCandidates(s, outgoing.id);
+    const rossy = c.find(o => o.target.handle === 'Rossy')!;
+    expect(rossy.home.nextIgl.iglPlayer?.handle).toBe('Rossy');
+    expect(rossy.home.lostRole).toBeNull();
+  });
+
+  it('candidate enumeration and stale checks are side-effect free; stale after lineup change', () => {
+    const { s, outgoing, edg, stew } = setup();
+    const before = JSON.stringify({ teams: s.teams, balance: s.clubFinance.balance, clubhouse: s.clubhouse });
+    const o = previewTrade(s, outgoing.id, edg.id, stew.id)!;
+    tradeCandidates(s, outgoing.id);
+    expect(JSON.stringify({ teams: s.teams, balance: s.clubFinance.balance, clubhouse: s.clubhouse })).toBe(before);
+    // Simulate an intervening roster change: partner team object replaced, quote must expire.
+    const partnerChanged = { ...s, teams: { ...s.teams, [edg.id]: { ...edg, roster: edg.roster.map(p => p.id === stew.id ? { ...p, rating: p.rating + 1 } : p) } } };
+    expect(isCurrentTrade(partnerChanged as typeof s, o)).toBe(false);
+  });
+
+  it('preview works after save/reload of a temporary isolated slot', async () => {
+    const { s, outgoing, edg, stew } = setup();
+    const slot = s.activeSlotId!;
+    const before = previewTrade(s, outgoing.id, edg.id, stew.id)!;
+    await get().saveCurrentCareer();
+    get().returnToLobby();
+    expect(await get().loadCareerFromSlot(slot)).toBe(true);
+    const reloaded = get();
+    const after = previewTrade(reloaded, outgoing.id, edg.id, stew.id);
+    expect(after).not.toBeNull();
+    expect(after!.fee).toBe(before.fee);
+    expect(after!.home.after.roster.map(p => p.handle)).toEqual(before.home.after.roster.map(p => p.handle));
+    expect(after!.home.nextIgl.iglPlayer).toBeNull();
+  });
+
   it('preview matches actual trade settlement', () => {
     const { s, outgoing, edg, stew } = setup();
     const o = previewTrade(s, outgoing.id, edg.id, stew.id)!;
