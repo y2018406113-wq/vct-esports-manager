@@ -11,6 +11,7 @@ import { getPlayerTraits } from '../../engine/TraitModifiers';
 import { useCareerStore } from '../../store';
 import type { Player, PlayerRole, Team } from '../../types';
 import { PlayerMoraleBadge, TeamChemistryPanel } from '../clubhouse';
+import { RosterEdit, useInspectedTeam } from './PlayerWorkshop';
 import { ClubMark } from './ClubMark';
 import { getTeamMapMastery } from './teamMapMastery';
 
@@ -68,7 +69,7 @@ function StatBar({ label, value }: { label: string; value: number }) {
   );
 }
 
-function PlayerCard({ player }: { player: Player }) {
+function PlayerCard({ player, team }: { player: Player; team: Team }) {
   const roleMeta = ROLE_STYLES[player.role];
   const traits = getPlayerTraits(player);
 
@@ -138,6 +139,7 @@ function PlayerCard({ player }: { player: Player }) {
           })}
         </div>
 
+        <RosterEdit player={player} team={team} />
         <PlayerMoraleBadge playerId={player.id} />
 
         <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2.5">
@@ -180,11 +182,12 @@ function PlayerCard({ player }: { player: Player }) {
 }
 
 export function TeamRosterModal({
-  team,
+  team: inspected,
   onClose,
   onSelectTeam,
   isUserTeam,
 }: TeamRosterModalProps) {
+  const team = useInspectedTeam(inspected);
   const career = useCareerStore(state => team ? state : undefined);
   const mastery = team && getTeamMapMastery(team, career);
   const dialog = useCoachDialog(Boolean(team && mastery));
@@ -311,7 +314,7 @@ export function TeamRosterModal({
                 </div>
                 <div className="grid grid-cols-1 gap-px bg-line md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
                   {team.roster.map((player) => (
-                    <PlayerCard key={player.id} player={player} />
+                    <PlayerCard key={player.id} player={player} team={team} />
                   ))}
                 </div>
               </section>

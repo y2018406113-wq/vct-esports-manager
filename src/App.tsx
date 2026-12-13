@@ -1,3 +1,5 @@
+import { WorkshopButton } from './components/lobby/PlayerWorkshop';
+import type { CoachingEdition } from './data/eras/historicalSeasons';
 import { isCircuit2024 } from './store/format2024';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { canLeaveDraft } from './components/bp';
@@ -30,6 +32,7 @@ export function App() {
   const hydrateActiveLiveMatch = useCareerStore((s) => s.hydrateActiveLiveMatch);
   const clearActiveLiveMatch = useCareerStore((s) => s.clearActiveLiveMatch);
 
+  const [lobbyEdition, setLobbyEdition] = useState<CoachingEdition>('classic');
   const [inspectedTeam, setInspectedTeam] = useState<Team | null>(null);
   const draftDirty = useRef(false);
   const onDraftChange = useCallback((dirty: boolean) => { draftDirty.current = dirty; }, []);
@@ -136,6 +139,7 @@ export function App() {
               <Map className="h-3.5 w-3.5" />
               <span>战术地图</span>
             </button>
+            {workspaceView === 'CAREER' && <WorkshopButton edition={activeSlotId ? historical?.year ?? 'classic' : lobbyEdition} />}
           </div>
         </div>
       </nav>
@@ -160,7 +164,7 @@ export function App() {
           />
         )
       ) : phase === 'LOBBY' ? (
-        <TeamSelectLobby onInspectTeam={(team) => setInspectedTeam(team)} />
+        <TeamSelectLobby onEditionChange={setLobbyEdition} onInspectTeam={(team) => setInspectedTeam(team)} />
       ) : historical?.dynasty?.offseason && userTeamId ? (
         <DynastyOffseason onInspect={() => setInspectedTeam(useCareerStore.getState().teams[userTeamId] ?? null)} />
       ) : historical && !isCircuit2024(historical) ? (

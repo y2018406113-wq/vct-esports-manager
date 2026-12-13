@@ -1,5 +1,6 @@
 import { ArrowRightLeft } from 'lucide-react';
 import { useRef, useState } from 'react';
+import { CustomMark } from './PlayerWorkshop';
 import { useCoachDialog } from './useCoachDialog';
 import { AGENTS_BY_ID, TRAIT_DEFINITIONS } from '../../data';
 import { getPlayerTraits } from '../../engine/TraitModifiers';
@@ -50,7 +51,7 @@ function Candidates({ offers, targetId, onPick }: {
         {matches.slice(current * 3, current * 3 + 3).map(o => (
           <button key={o.target.id} type="button" aria-pressed={targetId === o.target.id} onClick={() => onPick(o)}
             className="trade-choice wrap-anywhere rounded-board border border-rule bg-raised px-3 py-2 text-left hover:bg-hover aria-pressed:border-good">
-            <span className="flex flex-wrap justify-between gap-x-2"><strong className="text-ink">{profile(o.target)}</strong><span className="text-good">{targetId === o.target.id ? '已带入' : '带入预览'}</span></span>
+            <span className="flex flex-wrap justify-between gap-x-2"><strong className="text-ink">{profile(o.target)} <CustomMark id={o.target.id} /></strong><span className="text-good">{targetId === o.target.id ? '已带入' : '带入预览'}</span></span>
             <span className="block text-muted">{o.away.team.shortName} · 补差 {money.format(o.fee)} · {traits(o.home.incoming)}</span>
             <span className={o.home.lostRole || !o.home.nextIgl.iglPlayer ? 'text-warn' : 'text-copy'}>
               指挥 {o.home.nextIgl.iglPlayer?.handle ?? '空缺'} · {positionChange(o.home)}
@@ -122,7 +123,7 @@ function Preview({ offer }: { offer: TradePreview }) {
           ))}
         </div>
         {[outgoing, home.incoming].map(p => <p key={p.id} className="mt-2">
-          <strong>{p.handle}</strong> · {traits(p)}<br />
+          <strong>{p.handle}</strong> <CustomMark id={p.id} /> · {traits(p)}<br />
           <span className="text-muted">擅长 {p.agentPool.map(id => AGENTS_BY_ID[id]?.nameZh ?? id).join('、') || '未标注'}</span>
         </p>)}
       </div>

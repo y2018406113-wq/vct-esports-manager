@@ -504,6 +504,12 @@ export function evaluatePlayerAgentFit(
   };
 }
 
+/** Actual simulation modifier; different from the BP screen's scouting badge. */
+export function simulationAgentFit(player: Player, agentId: string, mapId: MapId): number {
+  const fit = evaluatePlayerAgentFit(player, agentId, mapId);
+  return fit.isSignature ? 0.025 : fit.inPool ? 0 : -0.06;
+}
+
 export function draftAgentsForMap(team: Team, mapId: MapId): Record<string, string> {
   const metaList = MAP_META_AGENTS[mapId] ?? [];
   const usedAgents = new Set<string>();

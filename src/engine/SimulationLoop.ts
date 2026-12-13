@@ -40,7 +40,7 @@ import type {
   DamagePopupEvent,
   WeaponTracerEvent,
 } from '../components/canvas/TacticalMap';
-import { evaluatePlayerAgentFit } from './BPEngine';
+import { simulationAgentFit } from './BPEngine';
 import { CombatResolver, shouldDropWeapon } from './CombatResolver';
 import { allowRecentDamage, DamageAssists } from './DamageAssists';
 import {
@@ -596,13 +596,8 @@ export class MatchSimulator {
       );
       return team.roster.map((p, idx) => {
         const agentId = agentMap[p.id] ?? 'jett';
-        const fit = evaluatePlayerAgentFit(p, agentId, this.currentMap.id);
         this.playerAgentFitBonus[p.id] = hasCustomDraft
-          ? fit.isSignature
-            ? 0.025
-            : fit.inPool
-              ? 0
-              : -0.06
+          ? simulationAgentFit(p, agentId, this.currentMap.id)
           : 0;
         const ultPts =
           AGENTS_BY_ID[agentId]?.abilities.find((a) => a.slot === 'X')

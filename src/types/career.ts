@@ -1,3 +1,4 @@
+import type { PlayerLibrary } from '../store/playerEditor';
 import type { HistoricalMatchPoolSnapshot } from '../store/historicalMatchPool';
 import type { MapId, Player, Point2D, RegionId, SeasonGroup, SiteId, Team } from './vct';
 import type { ClubhouseState } from './morale';
@@ -480,6 +481,8 @@ export interface CareerSaveSnapshot {
   userTeamId: string | null;
   currentWeek: number;
   teams: Record<string, Team>;
+  /** Optional overlay; the roster above remains readable by classic v3 and historical v4 loaders. */
+  playerPatches?: PlayerLibrary;
   kickoffBrackets?: Record<RegionId, ScheduleMatch[]>;
   mastersSantiago?: MastersTournamentState | null;
   stage1Regular?: ScheduleMatch[];

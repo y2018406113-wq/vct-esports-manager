@@ -1,3 +1,5 @@
+import { draftAgentsForMap, simulationAgentFit } from '../engine/BPEngine';
+import { originalDraft } from './playerEditor';
 import { validateSeriesMapPool } from '../data/maps/seriesPool';
 import { historicalMastersRule, POINTS_2025 } from '../data/eras/historicalTournamentRules';
 import { advance2024FourTeamBracket, build2024FourTeamBracket, points2024, shuffled } from './format2024';
@@ -496,6 +498,21 @@ function hasMapFinished(scoreA: number, scoreB: number): boolean {
   return maxR - minR >= 2;
 }
 
+/** Apply only the difference introduced by an edited role or pool; untouched lineups keep their original OVR. */
+export function quickMapRating(team: Team, mapId: MapId) {
+  const rating = getTeamAverageRating(team);
+  const previous = originalDraft(team);
+  if (!previous) return rating;
+  const before = draftAgentsForMap(previous, mapId);
+  const after = draftAgentsForMap(team, mapId);
+  const delta = team.roster.reduce((sum, p, i) => {
+    const now = simulationAgentFit(p, after[p.id]!, mapId);
+    const then = simulationAgentFit(previous.roster[i]!, before[p.id]!, mapId);
+    return sum + p.rating * (now - then);
+  }, 0);
+  return rating + delta / team.roster.length;
+}
+
 export function simulateSingleMapScore(
   teamA: Team,
   teamB: Team,
@@ -505,8 +522,8 @@ export function simulateSingleMapScore(
   options?: { forceStartingAttackSide?: 'A' | 'B' },
 ): MapScoreRecord {
   const mapData = MAPS_BY_ID[mapId];
-  const ratingA = getTeamAverageRating(teamA);
-  const ratingB = getTeamAverageRating(teamB);
+  const ratingA = quickMapRating(teamA, mapId);
+  const ratingB = quickMapRating(teamB, mapId);
   const masteryA = teamA.mapMastery[mapId] ?? 75;
   const masteryB = teamB.mapMastery[mapId] ?? 75;
   const bpBonusA = upperBracketAdvantageTeamA ? 1.5 : 0;

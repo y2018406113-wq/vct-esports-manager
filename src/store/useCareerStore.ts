@@ -1,6 +1,10 @@
 import { captureHistoricalMatchPool, fitsStrictMapOrder, periodPool2024, readHistoricalMatchPool, type HistoricalMatchPoolSnapshot, type MatchPoolCheck } from './historicalMatchPool';
 import { advance2024FourTeamBracket, advanceKickoff2024, isCircuit2024, kickoff2024, make2024Playoffs, makeEightTeamMasters, standings2024 } from './format2024';
 import { create } from 'zustand';
+import {
+  applyLibrary, baseRoster, carryEdits, changeEdit, libraryOf, readGlobalLibrary, readLibrary, writeGlobalLibrary,
+  type EditorScope, type PlayerEdit, type PlayerPatches,
+} from './playerEditor';
 import { prepareScrim, refreshScrimQuota, simulateScrim, type ScrimRequest } from './scrims';
 import { hasTacticalLayout } from '../data/maps';
 import { isPlayableMapId } from '../data/maps/seriesPool';
@@ -99,6 +103,9 @@ export interface CareerState {
   userTeamId: string | null;
   currentWeek: number;
   teams: Record<string, Team>;
+  /** Editing a personal default never changes an existing save. */
+  globalPlayerPatches: PlayerPatches;
+  playerPatches: PlayerPatches;
 
   // Official 6-stage VCT 2026 Circuit state
   kickoffBrackets: Record<RegionId, ScheduleMatch[]> | null;
@@ -136,6 +143,11 @@ export interface CareerState {
 }
 
 export interface CareerActions {
+  savePlayerEdit: (scope: EditorScope, id: string, edit: PlayerEdit) => Promise<void>;
+  resetPlayerEdit: (scope: EditorScope, id: string) => Promise<void>;
+  resetPlayerLibrary: (scope: EditorScope) => Promise<void>;
+  exportPlayerLibrary: (scope: EditorScope) => string;
+  importPlayerLibrary: (scope: EditorScope, json: string) => Promise<void>;
   playScrim: (request: ScrimRequest) => ScrimRecord | null;
   /** Persists a verified pool for a pending fixture. Unverified fixtures still accept scores. */
   pinHistoricalMatchPool: (matchId: string) => MatchPoolCheck;
@@ -237,6 +249,8 @@ function createInitialState(): CareerState {
     userTeamId: null,
     currentWeek: 1,
     teams: cloneTeamsMap(TEAMS_2026),
+    globalPlayerPatches: readGlobalLibrary(),
+    playerPatches: {},
     kickoffBrackets: null,
     mastersSantiago: null,
     stage1Regular: [],
@@ -280,7 +294,8 @@ function createSnapshotFromState(state: CareerState): CareerSaveSnapshot | null 
     phase: state.phase,
     userTeamId: state.userTeamId,
     currentWeek: state.currentWeek,
-    teams: state.teams,
+    ...baseRoster(state),
+    ...(Object.keys(state.playerPatches).length ? { playerPatches: libraryOf(state.playerPatches) } : {}),
     kickoffBrackets: state.kickoffBrackets ?? undefined,
     mastersSantiago: state.mastersSantiago,
     stage1Regular: state.stage1Regular,
@@ -296,7 +311,6 @@ function createSnapshotFromState(state: CareerState): CareerSaveSnapshot | null 
     championshipHistory: state.championshipHistory,
     clubFinance: state.clubFinance,
     scrimQuota: state.scrimQuota,
-    freeAgents: state.freeAgents,
     customPlaybooks: state.customPlaybooks,
     matchHeatmaps: state.matchHeatmaps,
     activeLiveMatch: state.activeLiveMatch?.isCareerMatch ? state.activeLiveMatch : null,
@@ -1662,8 +1676,47 @@ export const useCareerStore = create<CareerStore>((set, get) => {
     return checkpoint;
   };
 
+  const libraryFor = (scope: EditorScope) => {
+    if (scope === 'global') return get().globalPlayerPatches;
+    if (scope !== 'slot' || !get().activeSlotId) throw new Error('请先打开要修改的存档。');
+    return get().playerPatches;
+  };
+
+  const updateLibrary = async (
+    scope: EditorScope,
+    change: (patches: PlayerPatches, slot?: CareerState) => PlayerPatches,
+  ) => {
+    const current = libraryFor(scope);
+    if (scope === 'global') {
+      const next = change(current);
+      writeGlobalLibrary(next);
+      set({ globalPlayerPatches: next });
+      return;
+    }
+    const state = get();
+    if (state.preparation || state.activeLiveMatch || hydrateCheckpoint()) {
+      throw new Error('对局已进入备战或比赛，请先完成本场再修改当前存档。');
+    }
+    const next = change(current, state); // Validate the entire patch before projecting even one player.
+    pendingHistory.delete(state.activeSlotId!);
+    set(applyLibrary(baseRoster(state), next));
+    const backend = await get().saveCurrentCareer();
+    if (backend === 'memory' && typeof window !== 'undefined') {
+      throw new Error('浏览器存储不可用，当前修改仅在内存生效，请先导出补丁。');
+    }
+  };
+
   return {
     ...createInitialState(),
+
+    savePlayerEdit: (scope, id, edit) => updateLibrary(scope, (current, slot) => changeEdit(current, id, edit, slot)),
+    resetPlayerEdit: (scope, id) => updateLibrary(scope, (current, slot) => changeEdit(current, id, null, slot)),
+    resetPlayerLibrary: scope => updateLibrary(scope, () => ({})),
+    exportPlayerLibrary: scope => JSON.stringify(libraryOf(libraryFor(scope))),
+    importPlayerLibrary: (scope, json) => updateLibrary(scope, (_, slot) => {
+      if (typeof json !== 'string') throw new Error('请选择有效的 JSON 文件。');
+      return readLibrary(json, slot);
+    }),
 
     pinHistoricalMatchPool: (matchId) => {
       const state = get();
@@ -1685,6 +1738,7 @@ export const useCareerStore = create<CareerStore>((set, get) => {
 
     startNewCareer: (teamId, slotId) => {
       const year = parseHistoricalYear(teamId);
+      const globalPlayerPatches = get().globalPlayerPatches;
       const careerId = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
       if (year) {
         const source = historicalStartData(teamId);
@@ -1693,24 +1747,28 @@ export const useCareerStore = create<CareerStore>((set, get) => {
         if (slotId && parseHistoricalYear(slotId) !== year) throw new Error('跨年份存档槽不能覆盖');
         const id = slotId ?? `${teamId}:career:${careerId}`;
         const defaults = createInitialState();
-        const teams=cloneTeamsMap(source.teams);
+        const roster = applyLibrary({ teams: cloneTeamsMap(source.teams), freeAgents: [] }, globalPlayerPatches);
+        const { teams } = roster;
         const kickoff = year===2024 ? kickoff2024(teams) : historicalKickoff(year, teams);
         set({
-          ...defaults, saveSlots:get().saveSlots,
+          ...defaults, ...roster, globalPlayerPatches, saveSlots:get().saveSlots,
           historical:year===2024?{...source.meta,editionVersion:source.meta.editionVersion+':circuit-v1'}:source.meta,
           activeSlotId:id, careerId, seasonYear:year, phase:kickoff?'KICKOFF':'STAGE_1_REGULAR',
           userTeamId:teamId, currentWeek:kickoff?1:deriveCurrentWeek(source.stage1),
-          teams, regularSchedule:kickoff?[]:source.stage1, stage1Regular:source.stage1,
+          regularSchedule:kickoff?[]:source.stage1, stage1Regular:source.stage1,
           kickoffBrackets:kickoff,playoffsBracket:kickoff?.[selected.region]??[],
           stage2Regular:source.stage2, stage2TeamsGroupOverrides:source.stage2Groups,
-          clubFinance:buildInitialClubFinance(selected.budget), freeAgents:[],
-          clubhouse:createClubhouseForRoster(teamId,buildMoraleRoster(selected)),
+          clubFinance:buildInitialClubFinance(selected.budget),
+          clubhouse:createClubhouseForRoster(teamId,buildMoraleRoster(teams[teamId]!)),
         });
         triggerAutoSave();
         return;
       }
       if (slotId && parseHistoricalYear(slotId)) throw new Error('经典模式不能覆盖历史槽');
-      const freshTeams = cloneTeamsMap(TEAMS_2026);
+      const roster = applyLibrary({
+        teams: cloneTeamsMap(TEAMS_2026), freeAgents: cloneFreeAgents(FREE_AGENTS_2026),
+      }, globalPlayerPatches);
+      const freshTeams = roster.teams;
       const selectedTeam = freshTeams[teamId];
       if (!selectedTeam) {
         throw new Error(`Unknown teamId: ${teamId}`);
@@ -1727,7 +1785,8 @@ export const useCareerStore = create<CareerStore>((set, get) => {
         phase: 'KICKOFF',
         userTeamId: teamId,
         currentWeek: 1,
-        teams: freshTeams,
+        ...roster,
+        preparation: undefined,
         kickoffBrackets,
         mastersSantiago: null,
         stage1Regular: [],
@@ -1744,7 +1803,6 @@ export const useCareerStore = create<CareerStore>((set, get) => {
         migrationNotice: null,
         clubFinance: buildInitialClubFinance(selectedTeam.budget),
         scrimQuota: buildScrimQuota(),
-        freeAgents: cloneFreeAgents(FREE_AGENTS_2026),
         customPlaybooks: [],
         matchHeatmaps: {},
         activeLiveMatch: null,
@@ -1793,7 +1851,11 @@ export const useCareerStore = create<CareerStore>((set, get) => {
         userTeamId = takeoverTeamId;
       }
       if (!source || !userTeamId) return false;
-      const teams = carryDynastyRosters(state.teams, cloneTeamsMap(source.teams), userTeamId);
+      const roster = carryEdits({
+        teams: carryDynastyRosters(baseRoster(state).teams, cloneTeamsMap(source.teams), userTeamId),
+        freeAgents: [],
+      }, state.playerPatches);
+      const { teams } = roster;
       const team = teams[userTeamId];
       if (!team || Object.values(teams).some((entry) => entry.roster.length !== 5)) return false;
       const kickoffBrackets = historicalKickoff(source.meta.year, teams, state.championsShanghai?.qualifiers.map((q) => q.teamId));
@@ -1805,7 +1867,7 @@ export const useCareerStore = create<CareerStore>((set, get) => {
       set({
         historicalMapPools: {},
         historical: {...source.meta, playoffHonors:history.playoffHonors, dynasty:{openingYear:dynastyOpeningYear(history), offseason:true}},
-        seasonYear:source.meta.year, userTeamId, teams, phase:'STAGE_1_REGULAR',
+        seasonYear:source.meta.year, userTeamId, ...roster, phase:'STAGE_1_REGULAR',
         currentWeek:deriveCurrentWeek(source.stage1), stage1Regular:source.stage1,
         stage2Regular:source.stage2, stage2TeamsGroupOverrides:source.stage2Groups,
         regularSchedule:source.stage1, playoffsBracket:[], kickoffBrackets, mastersSantiago:null,
@@ -1836,7 +1898,10 @@ export const useCareerStore = create<CareerStore>((set, get) => {
       const partnerTeam = {...partner, roster:partner.roster.map((entry) => entry.id === targetId ? moveDynastyPlayer(outgoing,partner.id) : entry)};
       const now = new Date().toISOString();
       set({
-        teams:{...state.teams,[user.id]:incomingTeam,[partner.id]:partnerTeam},
+        ...carryEdits({
+          teams: { ...state.teams, [user.id]: incomingTeam, [partner.id]: partnerTeam },
+          freeAgents: state.freeAgents,
+        }, state.playerPatches),
         clubhouse:createClubhouseForRoster(user.id,buildMoraleRoster(incomingTeam)),
         clubFinance:{...state.clubFinance,balance:state.clubFinance.balance-fee,ledger:[...state.clubFinance.ledger,{
           id:`dynasty-${state.seasonYear}-${state.clubFinance.ledger.length}`,date:now,category:'TRANSFER',
@@ -1899,7 +1964,11 @@ export const useCareerStore = create<CareerStore>((set, get) => {
     },
 
     returnToLobby: () => {
-      set({ phase: 'LOBBY', historical: null, activeSlotId: null, careerId: null, activeLiveMatch: null, preparation: undefined, lastSavedAt: null });
+      set({
+        phase: 'LOBBY', historical: null, activeSlotId: null, careerId: null, activeLiveMatch: null,
+        preparation: undefined, lastSavedAt: null, playerPatches: {},
+        teams: cloneTeamsMap(TEAMS_2026), freeAgents: cloneFreeAgents(FREE_AGENTS_2026),
+      });
     },
 
     dismissMigrationNotice: () => {
@@ -2248,6 +2317,17 @@ export const useCareerStore = create<CareerStore>((set, get) => {
       const restored = isHistory ? restoreHistorical(snapshot) : null;
       if (isHistory && !restored) return false;
       const migrated = restored ?? { ...createInitialState(), ...migrateLoadedSnapshot(snapshot) };
+      migrated.globalPlayerPatches = get().globalPlayerPatches;
+      if (isHistory) migrated.freeAgents = [];
+      let badOverlay = false;
+      if (snapshot.playerPatches) {
+        try {
+          Object.assign(migrated, applyLibrary(migrated, readLibrary(snapshot.playerPatches, migrated)));
+        } catch {
+          // The optional overlay is never required to open the untouched roster in this save.
+          badOverlay = true;
+        }
+      }
       if (migrated.seasonYear !== snapshot.seasonYear || migrated.userTeamId !== snapshot.userTeamId) {
         migrated.scrimQuota = refreshScrimQuota(migrated.scrimQuota);
       }
@@ -2265,6 +2345,7 @@ export const useCareerStore = create<CareerStore>((set, get) => {
         migrated.activeLiveMatch = readCheckpoint(migrated, archived, isHistory || managedTeam === migrated.userTeamId);
       }
 
+      if (badOverlay) migrated.migrationNotice ??= '选手补丁无法读取，已使用存档原始阵容。';
       set({
         ...migrated,
         saveSlots: slots,

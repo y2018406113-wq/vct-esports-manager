@@ -23,6 +23,7 @@ import {
   TEAMS_2026,
   getTeamAverageRating,
 } from '../../data';
+import { projectTeam } from '../../store/playerEditor';
 import { getTeamIglStats } from '../../engine/IglModifiers';
 import { useCareerStore } from '../../store';
 import type { PlayerRole, RegionId, SaveSlotMeta, SeasonGroup, Team } from '../../types';
@@ -34,6 +35,7 @@ import { getTeamMapMastery } from './teamMapMastery';
 import { historicalEdition, SEASON_YEARS, type CoachingEdition } from '../../data/eras/historicalSeasons';
 
 interface TeamSelectLobbyProps {
+  onEditionChange?: (edition: CoachingEdition) => void;
   onInspectTeam: (team: Team) => void;
 }
 
@@ -125,11 +127,16 @@ function DeleteSaveDialog({ slot, onCancel, onConfirm }: {
   );
 }
 
-export function TeamSelectLobby({ onInspectTeam }: TeamSelectLobbyProps) {
+export function TeamSelectLobby({ onInspectTeam, onEditionChange }: TeamSelectLobbyProps) {
   const reduceMotion = useReducedMotion();
   const [edition, setEdition] = useState<CoachingEdition>('classic');
   const historical = edition === 'classic' ? null : historicalEdition(edition);
-  const eraTeams = historical ? historical.playableTeams : TEAMS_2026;
+  useEffect(() => { onEditionChange?.(edition); }, [edition, onEditionChange]);
+  const defaults = useCareerStore(s => s.globalPlayerPatches);
+  const eraTeams = useMemo(() => {
+    const published = historical ? historical.playableTeams : TEAMS_2026;
+    return defaults && Object.keys(defaults).length ? published.map(t => projectTeam(t, defaults)) : published;
+  }, [historical, defaults]);
   const masteryByTeam = useMemo(() => new Map(eraTeams.map(team => [team.id, getTeamMapMastery(team)])), [eraTeams]);
   const changeEdition = (next: CoachingEdition) => {
     setOffset(0); setShowAll(false); setEdition(next); setRegionFilter('ALL'); setGroupFilter('ALL'); setSearchQuery(''); setSelectedTeamId(next==='classic'?'xlg':'');
