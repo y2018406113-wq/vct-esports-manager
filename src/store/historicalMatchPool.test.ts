@@ -99,6 +99,11 @@ describe('fixture-bound historical map pools', () => {
       expect(await s.loadCareerFromSlot(slot)).toBe(true);
       expect(useCareerStore.getState().activeLiveMatch?.bo3.mapOrder).toEqual(['ascent','bind','lotus']);
       expect(pool.kind==='ready' && pool.maps).not.toContain('summit');
+      expect(s.simulateMatch(m.id,()=>0.65)).toBeNull();
+      expect(useCareerStore.getState().activeLiveMatch?.matchId).toBe(m.id);
+      // Only an explicit release of the synthetic checkpoint allows the
+      // independent score simulation to exercise the pinned pool below.
+      s.clearActiveLiveMatch(m.id,scope);
       const outcome=s.simulateMatch(m.id,()=>0.65)!;
       expect(outcome.mapResults.length).toBeGreaterThanOrEqual(2);
       expect(outcome.mapResults.every(r=>pool.kind==='ready' && pool.maps.includes(r.mapId))).toBe(true);

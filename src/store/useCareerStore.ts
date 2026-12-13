@@ -1403,6 +1403,27 @@ export function checkpointMatchesFixture(live: SerializedLiveMatchState, fixture
     fixture.teamAId === live.teamAId && fixture.teamBId === live.teamBId && fixture.bestOf === live.bestOf;
 }
 
+// A live career fixture stays PENDING in the bracket until its own review is
+// confirmed. A simulator, manual scores or another broadcast cannot settle it.
+function liveFixture(state: CareerState) {
+  return state.activeLiveMatch?.isCareerMatch ? state.activeLiveMatch : null;
+}
+
+function sameResults(saved: MapScoreRecord[], submitted: MapScoreRecord[]) {
+  return saved.length === submitted.length && saved.every((m, i) => {
+    const n = submitted[i];
+    return n && m.mapId === n.mapId && m.winnerId === n.winnerId &&
+      m.teamAScore === n.teamAScore && m.teamBScore === n.teamBScore;
+  });
+}
+
+function canReplaceLive(current: SerializedLiveMatchState | null, next: SerializedLiveMatchState) {
+  if (!current?.isCareerMatch) return true;
+  return next.isCareerMatch && current.matchId === next.matchId &&
+    (!current.awaitingConfirmation ||
+      (next.awaitingConfirmation && sameResults(current.mapScoreRecords, next.mapScoreRecords)));
+}
+
 function checkpointFitsMatch(state: CareerState, live: SerializedLiveMatchState): boolean {
   if (live.version !== 1 || typeof live.matchId !== 'string' || typeof live.isCareerMatch !== 'boolean' ||
       !Number.isFinite(Date.parse(live.updatedAt)) || !live.teamAId || !live.teamBId ||
@@ -1629,7 +1650,8 @@ export const useCareerStore = create<CareerStore>((set, get) => {
       const legacy = (stored?.isCareerMatch === false && !state.activeSlotId) ||
         (legacyHistoricalSlot && stored?.isCareerMatch === true && parseHistoricalYear(stored.matchId) === state.seasonYear);
       const candidate = readCheckpoint(state, stored, legacy);
-      if (candidate && (!lastCheckpointAt || Date.parse(candidate.updatedAt) > Date.parse(lastCheckpointAt))) {
+      if (candidate && canReplaceLive(checkpoint, candidate) &&
+          (!lastCheckpointAt || Date.parse(candidate.updatedAt) > Date.parse(lastCheckpointAt))) {
         checkpoint = candidate;
         if (stored?.scope === undefined) globalThis.localStorage.setItem(key, JSON.stringify(candidate));
       }
@@ -1900,6 +1922,7 @@ export const useCareerStore = create<CareerStore>((set, get) => {
 
     simulateMatch: (matchId, rng = Math.random) => {
       const state = get();
+      if (liveFixture(state)?.matchId === matchId) return null;
       if(state.historical?.dynasty?.offseason) return null;
       if(state.historical&&!getActiveStageMatches(state).some(m=>m.id===matchId)) return null;
       const target = findMatchById(state, matchId);
@@ -1942,6 +1965,16 @@ export const useCareerStore = create<CareerStore>((set, get) => {
 
     recordManualMatchResult: (matchId, mapResults, heatmapPoints) => {
       const state = get();
+      const live = liveFixture(state);
+      if (live?.matchId === matchId) {
+        if (!live.awaitingConfirmation || !sameResults(live.mapScoreRecords, mapResults)) return null;
+        // The review can add notes, not recompute MVP, half scores or kills.
+        mapResults = live.mapScoreRecords.map((score, i) => {
+          const note = mapResults[i]!.coachNote;
+          return note ? { ...score, coachNote: note } : score;
+        });
+        heatmapPoints = live.heatmapPoints;
+      }
       if(state.historical?.dynasty?.offseason) return null;
       if(state.historical&&!getActiveStageMatches(state).some(m=>m.id===matchId)) return null;
       const target = findMatchById(state, matchId);
@@ -2039,6 +2072,7 @@ export const useCareerStore = create<CareerStore>((set, get) => {
       const targetIds = ready
         .filter((m) => m.round === earliestRound)
         .map((m) => m.id);
+      if (targetIds.includes(liveFixture(get())?.matchId ?? '')) return [];
 
       const completed: ScheduleMatch[] = [];
       for (const id of targetIds) {
@@ -2082,6 +2116,7 @@ export const useCareerStore = create<CareerStore>((set, get) => {
     },
 
     simulateCurrentStage: (rng = Math.random) => {
+      if (liveFixture(get())) return;
       const startPhase = get().phase;
       if (startPhase === 'LOBBY' || startPhase === 'COMPLETED') return;
 
@@ -2141,6 +2176,7 @@ export const useCareerStore = create<CareerStore>((set, get) => {
       const pendingIds = schedule
         .filter((m) => m.round === targetRound && m.status === 'PENDING')
         .map((m) => m.id);
+      if (pendingIds.includes(liveFixture(state)?.matchId ?? '')) return [];
 
       const completed: ScheduleMatch[] = [];
       for (const id of pendingIds) {
@@ -2157,6 +2193,7 @@ export const useCareerStore = create<CareerStore>((set, get) => {
       const pendingIds = schedule
         .filter((m) => m.status === 'PENDING')
         .map((m) => m.id);
+      if (pendingIds.includes(liveFixture(state)?.matchId ?? '')) return;
 
       for (const id of pendingIds) {
         get().simulateMatch(id, rng);
@@ -2315,7 +2352,7 @@ export const useCareerStore = create<CareerStore>((set, get) => {
 
     savePreparation: async (matchId, scope, draft) => {
       const state = get();
-      if (!state.activeSlotId || scope !== liveMatchScope(state) || state.activeLiveMatch?.matchId === matchId ||
+      if (!state.activeSlotId || scope !== liveMatchScope(state) || liveFixture(state) ||
           (draft && (draft.scope !== scope || draft.matchId !== matchId)) ||
           !getActiveStageMatches(state).some(game => game.status === 'PENDING' && game.id === matchId)) return false;
       if (!draft && state.preparation?.matchId !== matchId) return true;
@@ -2328,7 +2365,7 @@ export const useCareerStore = create<CareerStore>((set, get) => {
       const state = get();
       const scope = liveMatchScope(state);
       if (expectedScope !== scope || (live.scope !== undefined && live.scope !== scope) ||
-          (!live.isCareerMatch && state.activeLiveMatch?.isCareerMatch) || !checkpointFitsMatch(state, live)) return;
+          !checkpointFitsMatch(state, live) || !canReplaceLive(state.activeLiveMatch, live)) return;
       const binding = broadcastPool(state, live.matchId, live.isCareerMatch);
       const checkpoint = { ...live, scope, ...(binding?.official ? { historicalMapPool: binding } : {}) };
       set({ activeLiveMatch: checkpoint,
