@@ -74,6 +74,13 @@ export class MatchNotebook {
     };
   }
 
+  // 整图和单局快进均在结算、换图两侧读同一本笔记，避免跨图丢掉最后一分。
+  advanceSlice(sim: MatchSimulator) {
+    sim.stepFastForwardSlice(8);
+    sim.consumeAudioCues();
+    return this.read(sim);
+  }
+
   read(sim: MatchSimulator): SimulationSnapshot {
     let snap = sim.getSnapshot();
     const { currentMapIndex: index } = snap.bo3;

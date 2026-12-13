@@ -184,14 +184,14 @@ export function PostMatchSummaryModal({
               </div>
               <span className="font-mono text-[11px] text-muted">
                 {highlights.length > 0
-                  ? `共 ${highlights.length} 个高光回合（仅当前会话可看）`
-                  : '五杀 / 1v2+ 残局自动收录'}
+                  ? `本次直播收录 ${highlights.length} 段 · 快进部分无回放`
+                  : '五杀 / 1v2+ 残局'}
               </span>
             </div>
 
             {highlights.length === 0 ? (
               <div className="mt-2 rounded-board border border-line bg-black/25 px-3 py-2.5 text-xs text-muted">
-                本场比赛暂无五杀或 1v多 残局精彩回合。
+                本次直播未收录可播放的高光。快进、仅比分和读档前的回合没有回放。
               </div>
             ) : (
               <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">

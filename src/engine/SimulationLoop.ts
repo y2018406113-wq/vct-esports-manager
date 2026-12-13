@@ -1333,6 +1333,16 @@ export class MatchSimulator {
     this.finishBuyPhase();
   }
 
+  /** 显式快进沿用固定步长。到达结算或离开结算时立即交还控制，供直播间在换图前读取战报。 */
+  public stepFastForwardSlice(budgetMs: number): void {
+    if (this.isMatchEnded() || this.phase === 'TACTICAL_TIMEOUT') return;
+    const start = performance.now();
+    const phase = this.phase;
+    do {
+      this.stepFixedTick(FIXED_DT);
+    } while (this.phase === phase && performance.now() - start < budgetMs);
+  }
+
   public fastForwardRound(): void {
     if (this.isMatchEnded()) return;
     if (this.phase === 'TACTICAL_TIMEOUT') {

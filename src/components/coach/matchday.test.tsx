@@ -113,6 +113,68 @@ describe('临场与复盘', () => {
     expect(book.notes[1]?.pivot).toBeUndefined();
   }, 30000);
 
+  it('分片与同种子整图快进的赛果、选手统计、下一图随机状态一致，最后一分先入笔记', () => {
+    const start = new MatchSimulator({ ...options, mapOrder: ['bind', 'lotus', 'haven'] }).exportResumeState()!;
+    start.prngState = 123456;
+    const sync = MatchSimulator.restore(structuredClone(start));
+    const sim = MatchSimulator.restore(structuredClone(start));
+    const book = new MatchNotebook([
+      { mapId: 'bind', side: 'A', orders: [], opening: 'AGGRO_INFO' },
+      { mapId: 'lotus', side: 'A', orders: [], opening: 'EXECUTE_C' },
+    ]);
+    sync.setTeamTactic('A', 'AGGRO_INFO');
+    sync.fastForwardMap();
+    sync.setTeamTactic('A', 'EXECUTE_C');
+    sim.setPaused(true);
+    sim.setSimSpeed(4);
+    let snap = book.read(sim);
+    const history: RoundHistoryEntry[] = [];
+    while (snap.bo3.currentMapIndex === 0) {
+      snap = book.advanceSlice(sim);
+      if (snap.phase === 'ROUND_END' && snap.round.roundHistory.length > history.length) {
+        history.push(snap.round.roundHistory.at(-1)!);
+      }
+    }
+    const result = snap.mapScoreRecords[0]!;
+    expect(history).toHaveLength(result.teamAScore + result.teamBScore);
+    expect(book.notes[0]?.pivot).toEqual(turningPoint(history, 'A'));
+    expect(book.notes[0]?.orders).toMatchObject([{ round: 1, command: 'AGGRO_INFO', won: history[0]!.winnerSide === 'A' }]);
+    expect(snap).toMatchObject({ phase: 'BUY_PHASE', paused: true, simSpeed: 4, teamTactic: 'EXECUTE_C' });
+    expect(snap.mapScoreRecords).toEqual(sync.getSeriesMapResults());
+    expect(snap.seriesTotals).toEqual(sync.getSnapshot().seriesTotals);
+    expect(sim.exportResumeState()!.prngState).toBe(sync.exportResumeState()!.prngState);
+  }, 30000);
+
+  it('战术暂停不推进，局间接管读档后改令和同断点单局快进一致，指令不重记', () => {
+    const sim = new MatchSimulator({ ...options, mapOrder: ['bind', 'lotus', 'haven'] });
+    const book = new MatchNotebook([{ mapId: 'bind', side: 'A', orders: [], opening: 'EXECUTE_B' }]);
+    book.read(sim);
+    expect(sim.requestTacticalTimeout('A')).toBe(true);
+    const timeout = sim.getSnapshot();
+    expect(book.advanceSlice(sim)).toEqual(timeout);
+    sim.applyTimeoutBuff('A', 'ANTI_ECO_PROTOCOL');
+    sim.setPaused(true);
+    let snap = book.read(sim);
+    while (snap.round.roundNumber === 1) snap = book.advanceSlice(sim);
+    sim.step(0.1);
+    expect(sim.getSnapshot()).toEqual(snap);
+    const checkpoint = { ...sim.exportResumeState()!, coachNotes: book.notes };
+    const resumed = MatchSimulator.restore(structuredClone(checkpoint));
+    const sync = MatchSimulator.restore(structuredClone(checkpoint));
+    const notes = new MatchNotebook(undefined, checkpoint);
+    resumed.setTeamTactic('A', 'EXECUTE_A');
+    sync.setTeamTactic('A', 'EXECUTE_A');
+    sync.fastForwardRound();
+    snap = notes.read(resumed);
+    while (snap.round.roundNumber === 2) snap = notes.advanceSlice(resumed);
+    expect(snap.round.roundHistory).toEqual(sync.getSnapshot().round.roundHistory);
+    expect(resumed.exportResumeState()!.prngState).toBe(sync.exportResumeState()!.prngState);
+    expect(notes.notes[0]?.orders).toMatchObject([
+      { round: 1, command: 'EXECUTE_B', won: expect.any(Boolean) },
+      { round: 2, command: 'EXECUTE_A', won: expect.any(Boolean) },
+    ]);
+  }, 15000);
+
   it('换边和加时按记录解释攻守，存在缺失回合不推断转折，不把队伍 B 的比分写反', () => {
     expect(commandName('EXECUTE_B', false)).toBe('重防 B 区');
     expect(commandName('EXECUTE_B', true)).toBe('B 区爆弹');

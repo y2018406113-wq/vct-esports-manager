@@ -31,6 +31,7 @@ function MapReview({ score, note }: { score: MapScoreRecord; note: CoachMapNote 
     <li className="space-y-1.5 py-2 text-xs leading-relaxed text-copy">
       <div className="flex flex-wrap items-baseline gap-x-2">
         <strong className="text-ink">{map.nameZh}</strong>
+        <strong className="font-mono text-ink">{side === 'A' ? score.teamAScore : score.teamBScore}–{side === 'A' ? score.teamBScore : score.teamAScore}</strong>
         <span className="text-muted">{by}</span>
         {map.scoreOnly ? <span>仅比分，未执行配阵和指令</span> : pivot ? <>
           <span className={wonRun ? 'text-good' : 'text-attack'}>
