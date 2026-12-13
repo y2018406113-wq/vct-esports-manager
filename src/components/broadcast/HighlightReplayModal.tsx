@@ -1,3 +1,4 @@
+import { MatchdayDialog } from './MatchdayDialog';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Crosshair,
@@ -360,11 +361,8 @@ export function HighlightReplayModal({
   }
 
   return (
-    <div
-      data-testid="highlight-replay-modal"
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/85 p-3 backdrop-blur-md sm:p-5"
-    >
-      <div className="flex max-h-[94vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-amber-400/35 bg-[#0B111B] shadow-2xl">
+    <MatchdayDialog label={`精彩回放 · ${clip.heroHandle}`} replay onDismiss={onClose}>
+      <div className="flex max-h-[94dvh] w-full max-w-6xl flex-col overflow-auto rounded-lg border border-amber-400/35 bg-[#0B111B] shadow-2xl">
         {/* Top Replay Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-gradient-to-r from-[#1D1318] via-[#111824] to-[#0D1A21] px-4 py-3">
           <div className="flex flex-wrap items-center gap-3">
@@ -454,7 +452,7 @@ export function HighlightReplayModal({
                 className="pointer-events-none absolute top-14 left-1/2 z-30 -translate-x-1/2"
               >
                 <div className="flex items-center gap-2.5 rounded-xl border border-amber-300/80 bg-[#1B120C]/95 px-4 py-2 shadow-[0_0_28px_rgba(250,204,21,0.45)] backdrop-blur-md">
-                  <Flame className="h-4 w-4 animate-pulse text-amber-300" />
+                  <Flame className="h-4 w-4 motion-safe:animate-pulse text-amber-300" />
                   <span className="rounded bg-amber-400 px-1.5 py-0.5 font-mono text-[10px] font-black text-[#080C12]">
                     KILL #{activeKillFlash.index}/{activeKillFlash.total}
                   </span>
@@ -754,6 +752,6 @@ export function HighlightReplayModal({
           </div>
         </div>
       </div>
-    </div>
+    </MatchdayDialog>
   );
 }
