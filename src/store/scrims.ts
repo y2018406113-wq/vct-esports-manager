@@ -6,6 +6,8 @@ import { simulateSingleMapScore } from './tournamentEngine';
 import type { CareerState } from './useCareerStore';
 
 export interface ScrimPlan {
+  seasonYear: CareerState['seasonYear'];
+  phase: CareerState['phase'];
   team: Team;
   opponent?: Team;
   fixture: ScheduleMatch;
@@ -52,7 +54,7 @@ export function prepareScrim(
   // Bind the pending confirmation to the actual career, lineup and unused slot.
   const token = JSON.stringify([state.activeSlotId, state.careerId, state.seasonYear, team.id, state.phase,
     state.currentWeek, fixture.id, opponentId, team.roster.map(p => p.id), state.scrimQuota.remainingThisWeek]);
-  return { team, opponent, fixture, partners, maps, token };
+  return { seasonYear: state.seasonYear, phase: state.phase, team, opponent, fixture, partners, maps, token };
 }
 
 // Keep practice repeatable without consuming any draws from the official schedule.

@@ -71,3 +71,41 @@ it('compares wins per regulation round across both starting sides without treati
   Object.assign(defense!, { half1Score:{teamA:5,teamB:7}, half2Score:{teamA:7,teamB:5}, overtimeScore:{teamA:4,teamB:2} });
   expect(practiceSides(results)).toBe('常规回合进攻 14/24，防守 11/18。防守拿分率更高，可试先守。');
 });
+
+it('keeps readable results in history but requires the correct season, phase, fixture and exact five for advice', () => {
+  career().startNewCareer('xlg', 'scrim-scope');
+  const p = plan();
+  career().playScrim({ token: p.token, mapId: 'lotus', partnerId: 'edg', start: 'attack' });
+  const [item] = seasonPractice(career());
+  const current = () => fixturePractice(p, [item!]);
+  expect(current()).toHaveLength(1);
+  const original = item!.report;
+  for (const patch of [
+    { seasonYear: original.seasonYear + 1 }, { teamId: 'edg' }, { phase: 'COMPLETED' as const },
+    { fixtureId: original.fixtureId + '-other' }, { lineup: [...original.lineup, 'extra'] },
+  ]) {
+    item!.report = { ...original, ...patch };
+    expect(current()).toEqual([]);
+  }
+  item!.report = { ...original };
+  Reflect.deleteProperty(item!.report, 'lineup');
+  expect(current()).toEqual([]);
+  delete item!.report.score.startingAttackTeamId;
+  const html = renderToStaticMarkup(<ScrimPanel/>);
+  expect(html).toContain('本次报告仅供回看');
+  expect(html).not.toMatch(/下场备战|先攻|先守/);
+});
+
+it('does not invent side results from missing, malformed or foreign opening-side data', () => {
+  career().startNewCareer('xlg', 'scrim-invalid-sides');
+  career().playScrim({ token: plan().token, mapId: 'lotus', partnerId: 'edg', start: 'attack' });
+  const results = seasonPractice(career());
+  const score = results[0]!.report.score;
+  score.startingAttackTeamId = 'other';
+  expect(practiceSides(results)).toBe('');
+  score.startingAttackTeamId = 'xlg';
+  score.half1Score = { teamA: -1, teamB: 13 };
+  expect(practiceSides(results)).toBe('');
+  delete score.half1Score;
+  expect(practiceSides(results)).toBe('');
+});

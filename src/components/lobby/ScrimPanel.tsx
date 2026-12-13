@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Check, ClipboardList, Target } from 'lucide-react';
 import { getTeamAverageRating, MAPS_BY_ID } from '../../data';
 import type { ScrimPlan, ScrimRequest } from '../../store/scrims';
 import { getScrimPlan, useCareerStore } from '../../store/useCareerStore';
-import type { CareerPhase, MapId, Team } from '../../types';
-import { fixturePractice, nextMatchAdvice, practiceMaps, practicePartners, seasonPractice, type PracticeResult } from './scrimBriefing';
+import type { CareerPhase, MapId, ScrimRecord, Team } from '../../types';
+import { fixturePractice, nextMatchAdvice, practiceMaps, practicePartners, regulationSides, seasonPractice, type PracticeResult } from './scrimBriefing';
 import { TeamBadge } from './TeamBadge';
 
 function ScrimPlanner({ plan, historical, results, onPlay, onCancel }: {
@@ -93,8 +93,7 @@ function ScrimPlanner({ plan, historical, results, onPlay, onCancel }: {
 function ResultLine({ result, partner }: { result: PracticeResult; partner?: Team }) {
   const { score, teamId, phase } = result.report;
   const firstAttack = score.startingAttackTeamId === teamId;
-  const attack = firstAttack ? score.half1Score : score.half2Score;
-  const defense = firstAttack ? score.half2Score : score.half1Score;
+  const { attack, defense } = regulationSides(result) ?? {};
   const overtime = score.overtimeScore;
   const events: Partial<Record<CareerPhase, string>> = {
     KICKOFF: '启点赛', MASTERS_SANTIAGO: '首站大师赛', MASTERS_LONDON: '第二站大师赛',
@@ -116,7 +115,22 @@ export function ScrimPanel({ readOnly = false, onOpenClub }: { readOnly?: boolea
   const state = useCareerStore();
   const { remainingThisWeek, maxPerWeek } = state.scrimQuota;
   const [editing, setEditing] = useState('');
-  const [error, setError] = useState(false);
+  const [receipt, setReceipt] = useState<ScrimRecord | null>();
+  const panel = useRef<HTMLElement>(null);
+  const closing = useRef(false);
+  function closePlanner(request?: ScrimRequest) {
+    if (closing.current) return;
+    closing.current = true;
+    setReceipt(request && state.playScrim(request));
+    setEditing('');
+  }
+  useLayoutEffect(() => {
+    if (!closing.current || editing) return;
+    closing.current = false;
+    // Collapsing a long mobile form can leave its report above the viewport.
+    panel.current?.focus({ preventScroll: true });
+    panel.current?.scrollIntoView({ block: 'nearest' });
+  }, [editing]);
   if (readOnly) return <p className="text-sm text-muted">回看期间无法约练，请返回当前赛程。</p>;
   const prepared = getScrimPlan(state);
   const plan = 'reason' in prepared ? null : prepared;
@@ -133,7 +147,8 @@ export function ScrimPanel({ readOnly = false, onOpenClub }: { readOnly?: boolea
       <button type="button" className="circuit-link" onClick={onOpenClub}>查看训练报告</button>
     </div>;
   }
-  return <section aria-label="赛间训练赛" className="circuit-panel scrim-panel min-w-0 px-4 py-3 text-body sm:px-5">
+  return <section ref={panel} tabIndex={-1} aria-label="赛间训练赛"
+    className="circuit-panel scrim-panel min-w-0 scroll-mt-28 px-4 py-3 text-body sm:px-5">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div>
         <h2 className="flex flex-wrap items-center gap-2 text-base font-bold">
@@ -147,16 +162,17 @@ export function ScrimPanel({ readOnly = false, onOpenClub }: { readOnly?: boolea
         </>}</p>
       </div>
       {plan && remainingThisWeek > 0 && <button type="button" aria-expanded={Boolean(open)}
-        className="circuit-cta min-h-11 px-5" onClick={() => { setEditing(open ? '' : plan.token); setError(false); }}>
+        className="circuit-cta min-h-11 px-5" onClick={() => { setEditing(open ? '' : plan.token); setReceipt(undefined); }}>
         {open ? '收起训练安排' : '安排训练赛'}
       </button>}
     </div>
-    {open && <ScrimPlanner plan={plan} results={results} historical={Boolean(state.historical)} onCancel={() => setEditing('')}
-      onPlay={request => { setError(!state.playScrim(request)); setEditing(''); }}/>}
-    {error && <p role="alert" className="mt-2 text-warn">约练条件已变，未扣次数。请重新安排。</p>}
+    {open && <ScrimPlanner plan={plan} results={results} historical={Boolean(state.historical)}
+      onCancel={() => closePlanner()} onPlay={closePlanner}/>}
+    {receipt === null && <p role="alert" className="mt-2 text-warn">约练条件已变，未扣次数。请重新安排。</p>}
     <div role="status">
       {latest && <div className="mt-3 border-t border-line pt-3">
         <h3 className="flex items-center gap-2 font-bold"><ClipboardList aria-hidden="true" className="size-4 text-muted"/>最近训练报告</h3>
+        {receipt === latest && results.includes(latest) && <p className="mt-1 text-good">训练完成 · 本期剩余 {remainingThisWeek} 场</p>}
         <ResultLine result={latest} partner={state.teams[latest.opponentTeamId]}/>
         {advice && <p className="mt-1 border-l-2 border-good pl-3 leading-6 text-copy"><strong className="text-good">下场备战　</strong>{advice}</p>}
         {!advice && plan && <p className="mt-1 text-caption text-muted">对阵或首发已变，本次报告仅供回看。</p>}

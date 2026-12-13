@@ -36,24 +36,41 @@ export function practicePartners({ team, opponent, partners }: ScrimPlan, mapId:
 export type PracticeResult = ScrimRecord & { report: NonNullable<ScrimRecord['report']> };
 
 export function seasonPractice(state: CareerState) {
-  return state.scrimQuota.history.filter((record): record is PracticeResult =>
-    record.report?.teamId === state.userTeamId && record.report.seasonYear === state.seasonYear
-    && Boolean(record.report.score && MAPS_BY_ID[record.mapId]),
-  ).reverse();
+  return state.scrimQuota.history.filter((record): record is PracticeResult => {
+    const report = record?.report;
+    if (!report || report.teamId !== state.userTeamId || report.seasonYear !== state.seasonYear) return false;
+    const score = report.score;
+    if (!score || score.mapId !== record.mapId || !MAPS_BY_ID[record.mapId]) return false;
+    const { teamAScore: a, teamBScore: b } = score;
+    return Number.isInteger(a) && Number.isInteger(b) && a >= 0 && b >= 0 && a !== b
+      && score.winnerId === (a > b ? report.teamId : record.opponentTeamId);
+  }).reverse();
 }
 
-export function fixturePractice({ team, fixture, maps }: ScrimPlan, history: PracticeResult[]) {
-  return history.filter(({ report, mapId }) => report.fixtureId === fixture.id && maps.includes(mapId)
+export function fixturePractice({ team, seasonYear, phase, fixture, maps }: ScrimPlan, history: PracticeResult[]) {
+  // A legacy score can be reviewed but cannot advise a lineup it didn't record.
+  return history.filter(({ report, mapId }) => report?.teamId === team.id
+    && report.seasonYear === seasonYear && report.phase === phase && report.fixtureId === fixture.id
+    && maps.includes(mapId) && report.score?.mapId === mapId
+    && Array.isArray(report.lineup) && report.lineup.length === team.roster.length
     && team.roster.every((p, i) => p.id === report.lineup[i]));
+}
+
+export function regulationSides({ report: { score, teamId }, opponentTeamId }: PracticeResult) {
+  const { half1Score: first, half2Score: second, startingAttackTeamId: starter } = score;
+  if (!first || !second || !starter || (starter !== teamId && starter !== opponentTeamId)) return null;
+  if (![first.teamA, first.teamB, second.teamA, second.teamB].every(n => Number.isInteger(n) && n >= 0)) return null;
+  if (first.teamA + first.teamB !== 12 || second.teamA + second.teamB > 12) return null;
+  return starter === teamId ? { attack: first, defense: second } : { attack: second, defense: first };
 }
 
 // Compare regulation rounds, since a short second half can win fewer rounds despite a better rate.
 export function practiceSides(series: PracticeResult[]) {
   let attack = 0, defense = 0, attackRounds = 0, defenseRounds = 0;
-  for (const { report: { score, teamId } } of series) {
-    const { half1Score, half2Score, startingAttackTeamId } = score;
-    if (!half1Score || !half2Score || !startingAttackTeamId) continue;
-    const [a, d] = startingAttackTeamId === teamId ? [half1Score, half2Score] : [half2Score, half1Score];
+  for (const result of series) {
+    const sides = regulationSides(result);
+    if (!sides) continue;
+    const { attack: a, defense: d } = sides;
     attack += a.teamA;
     defense += d.teamA;
     attackRounds += a.teamA + a.teamB;

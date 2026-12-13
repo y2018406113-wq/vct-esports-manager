@@ -51,6 +51,7 @@ import { packPreparation, preparationKey, restorePreparation } from './preparati
 import { TeamBadge } from '../lobby/TeamBadge';
 import { OpeningPlan, ScoutBrief } from './ScoutBrief';
 import { previousRecord, simulationMastery } from './scouting';
+import { BpScrimHint } from './BpScrimHint';
 
 export interface PreMatchBPResult {
   mapOrder: MapId[];
@@ -132,7 +133,7 @@ export function PreMatchBPStage({
   const [trail, setTrail] = useState<BPVetoSessionState[]>(session.restored?.trail ?? []);
   const [openings, setOpenings] = useState<Partial<Record<MapId, TeamTacticCommand>>>(session.restored?.openings ?? {});
   const games = useMemo(() => getActiveStageMatches(useCareerStore.getState()), [matchId]);
-  const fixture = games.find(game => game.id === matchId);
+  const fixture = isCareerMatch ? games.find(game => game.id === matchId) : undefined;
   const scoreOnly = mapPool?.filter(id => MAPS_BY_ID[id].scoreOnly) ?? [];
   const dirty = trail.length > 0;
   const canSave = isCareerMatch && session.scope !== 'preview' && fixture?.status === 'PENDING';
@@ -907,6 +908,9 @@ export function PreMatchBPStage({
                           <span>{teamB.shortName} {previousRecord(games, fixture, teamB.id, mapId)}</span>
                         </div>
                       )}
+                      {isCareerMatch && !isRetired && <BpScrimHint matchId={matchId} team={userTeam} mapId={mapId}
+                        opponentId={userSide === 'A' ? teamB.id : teamA.id} />}
+
                       <button
                         type="button"
                         disabled={!isSelectable}
