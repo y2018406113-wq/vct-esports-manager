@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MatchSimulator } from '../engine';
 import { loadCareerSnapshot, saveCareerSnapshot } from './storage';
-import { liveMatchScope, useCareerStore } from './useCareerStore';
+import { broadcastPool, liveMatchScope, useCareerStore } from './useCareerStore';
+import { allowRecentDamage } from '../engine/DamageAssists';
 
 const career = useCareerStore.getState;
 
@@ -44,6 +45,30 @@ async function interruptionFixture(suffix: string, archiveHasCheckpoint: boolean
 }
 
 describe('historical live checkpoint after reload', () => {
+  it('首次直播与续播均按核实的历史比赛版本记助攻，表演赛不继承', () => {
+    career().startNewCareer('hist-2026:edg', 'hist-2026:edg:career:assist-isolation');
+    career().simulateCurrentStage();
+    career().simulateCurrentStage();
+    const state = career();
+    const fixture = state.getNextUserMatch()!;
+    const binding = broadcastPool(state, fixture.id, true);
+    expect(binding?.official?.competitionPatch).toBe('12.05');
+    expect(allowRecentDamage(fixture.id, binding)).toBe(false);
+    expect(broadcastPool(state, fixture.id, false)).toBeUndefined();
+    const sim = new MatchSimulator({matchId:fixture.id, teamA:state.teams[fixture.teamAId!]!,
+      teamB:state.teams[fixture.teamBId!]!, bestOf:fixture.bestOf,
+      historicalMapPool:binding, mapOrder:['ascent','haven','lotus']});
+    const saved = sim.exportSessionState(true)!;
+    expect(saved.historicalMapPool).toEqual(binding);
+    const resumed = MatchSimulator.restore(JSON.parse(JSON.stringify(saved)));
+    for (const game of [sim,resumed]) {
+      const players = game['players'];
+      const ledger = game['combatResolver'].damageAssists;
+      ledger.record(players[0]!, players[5]!, 49, 1);
+      ledger.settle(players[5]!, players[1], players, 2);
+      expect(players[0]!.assists).toBe(0);
+    }
+  });
   afterEach(() => {
     career().resetStore();
     vi.unstubAllGlobals();

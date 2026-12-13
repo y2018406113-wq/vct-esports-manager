@@ -1384,6 +1384,15 @@ export function getScrimPlan(state: CareerState) {
   return prepareScrim(state, fixture, fixture && matchPoolForCareer(state, fixture.id));
 }
 
+/** 同一份核验用于首次进场和写断点，不能到读档才切换比赛版本。 */
+export function broadcastPool(state: CareerState, matchId: string, isCareerMatch: boolean) {
+  if (!isCareerMatch || !state.historical || matchPoolForCareer(state, matchId).kind !== 'ready') return;
+  const fixture = findMatchById(state, matchId);
+  if (!fixture) return;
+  const binding = captureHistoricalMatchPool(state.historical.year, fixture);
+  return binding.official ? binding : undefined;
+}
+
 function historicalMapResult(pool: MatchPoolCheck): ScheduleMatch['historicalMapPoolId'] {
   if (pool.kind === 'ready') return pool.poolId;
   return pool.kind === 'unverified' || pool.kind === 'legacy-live' ? null : undefined;
@@ -2320,9 +2329,7 @@ export const useCareerStore = create<CareerStore>((set, get) => {
       const scope = liveMatchScope(state);
       if (expectedScope !== scope || (live.scope !== undefined && live.scope !== scope) ||
           (!live.isCareerMatch && state.activeLiveMatch?.isCareerMatch) || !checkpointFitsMatch(state, live)) return;
-      const fixture = state.historical && findMatchById(state, live.matchId);
-      const binding = fixture && state.historical && matchPoolForCareer(state, live.matchId).kind === 'ready'
-        ? captureHistoricalMatchPool(state.historical.year, fixture) : null;
+      const binding = broadcastPool(state, live.matchId, live.isCareerMatch);
       const checkpoint = { ...live, scope, ...(binding?.official ? { historicalMapPool: binding } : {}) };
       set({ activeLiveMatch: checkpoint,
         preparation: live.isCareerMatch && live.matchId === state.preparation?.matchId ? undefined : state.preparation,

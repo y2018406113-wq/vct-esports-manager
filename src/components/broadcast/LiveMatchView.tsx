@@ -1,4 +1,4 @@
-import { checkpointMatchesFixture, findMatchById, liveMatchScope, matchPoolForCareer } from '../../store/useCareerStore';
+import { broadcastPool, checkpointMatchesFixture, findMatchById, liveMatchScope, matchPoolForCareer } from '../../store/useCareerStore';
 import { scopeForHistoricalFixture } from '../../store/historicalMatchPool';
 import { resolveVctMapPool } from '../../data/eras/vctMapPools';
 import type { ReactNode } from 'react';
@@ -300,6 +300,7 @@ function NativeLiveMatchView({
         ? MatchSimulator.restore(cfg.restoreState, scoreOnlyMap)
         : new MatchSimulator({
             matchId: cfg.matchId,
+            historicalMapPool: broadcastPool(useCareerStore.getState(), cfg.matchId, cfg.isCareerMatch),
             teamA: cfg.teamA,
             teamB: cfg.teamB,
             bestOf: cfg.bestOf,
