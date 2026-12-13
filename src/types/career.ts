@@ -11,6 +11,7 @@ import type {
   MatchMapDraftConfig,
   MicroCommandType,
   RoundHistoryEntry,
+  SimSpeed,
   TacticalMarker,
   TacticalStance,
   TeamEconomyState,
@@ -417,9 +418,14 @@ export interface SerializedLiveMatchState {
   playerAgentFitBonus: Record<string, number>;
   pistolSeedA: number;
   pistolSeedB: number;
-  targetSite: SiteId;
-  secondarySite: SiteId;
-  defaultDurationSec: number;
+  /** 赛后待确认的复盘不携带战术计划，尤其是纯比分完赛。 */
+  targetSite?: SiteId;
+  secondarySite?: SiteId;
+  defaultDurationSec?: number;
+  awaitingConfirmation?: boolean;
+  pendingTimeoutTeam?: TeamSide;
+  paused?: boolean;
+  simSpeed?: SimSpeed;
   uidCounter: number;
   totalClockSec: number;
   phaseTimerSec: number;

@@ -1398,7 +1398,24 @@ function checkpointFitsMatch(state: CareerState, live: SerializedLiveMatchState)
   const order = live.bo3.mapOrder;
   const currentMap = live.bo3.currentMapIndex;
   if (!Array.isArray(order) || order.length !== live.bestOf || new Set(order).size !== order.length ||
-      !order.every(isPlayableMapId) || !Number.isInteger(currentMap) || !hasTacticalLayout(order[currentMap]!)) return false;
+      !order.every(isPlayableMapId) || !Number.isInteger(currentMap) || currentMap < 0 || currentMap >= order.length ||
+      (!live.awaitingConfirmation && !hasTacticalLayout(order[currentMap]!))) return false;
+  if (live.awaitingConfirmation) {
+    const scores = live.mapScoreRecords;
+    if (!live.isCareerMatch || live.pendingTimeoutTeam || live.pendingAdvanceAfterRoundEnd ||
+        !Array.isArray(scores) || scores.length !== currentMap + 1) return false;
+    let a = 0, b = 0;
+    const required = Math.ceil(live.bestOf / 2);
+    for (const score of scores) {
+      if (!score || a === required || b === required || !Number.isInteger(score.teamAScore) ||
+          !Number.isInteger(score.teamBScore) || Math.min(score.teamAScore, score.teamBScore) < 0 ||
+          score.teamAScore === score.teamBScore) return false;
+      const aWon = score.teamAScore > score.teamBScore;
+      if (score.winnerId !== (aWon ? live.teamAId : live.teamBId)) return false;
+      if (aWon) a++; else b++;
+    }
+    if (a !== live.bo3.teamAMapsWon || b !== live.bo3.teamBMapsWon || Math.max(a,b) !== required) return false;
+  }
   const pool = matchPoolForCareer(state, live.matchId);
   if (pool.kind === 'unverified' || !fitsStrictMapOrder(pool, order, live.bestOf, true)) return false;
   return (!live.mapDrafts || (Array.isArray(live.mapDrafts) && live.mapDrafts.length === order.length && live.mapDrafts.every((draft,i) => draft?.mapId === order[i]))) &&

@@ -111,7 +111,7 @@ export function App() {
               >
                 <Radio className="h-3.5 w-3.5" />
                 <span>
-                  {activeLiveMatch.isCareerMatch ? '返回观赛' : '返回焦点战'} ({activeLiveMatch.teamA.shortName} vs {activeLiveMatch.teamB.shortName} · R{activeLiveMatch.roundNumber})
+                  {activeLiveMatch.awaitingConfirmation ? '确认复盘' : activeLiveMatch.isCareerMatch ? '返回观赛' : '返回焦点战'} ({activeLiveMatch.teamA.shortName} vs {activeLiveMatch.teamB.shortName}{!activeLiveMatch.awaitingConfirmation && ` · R${activeLiveMatch.roundNumber}`})
                 </span>
               </button>
             ) : (

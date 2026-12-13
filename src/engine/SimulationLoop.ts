@@ -439,6 +439,15 @@ export class MatchSimulator {
       this.validateMapOrder(this.bo3.mapOrder);
       this.currentMap = MAPS_BY_ID[curMapId] ?? MAPS_BY_ID.abyss;
       this.applyRestoredState(options.restoreState);
+      const { pendingTimeoutTeam, paused, simSpeed } = options.restoreState;
+      this.paused = Boolean(paused);
+      if (simSpeed === 0.5 || simSpeed === 1 || simSpeed === 2 || simSpeed === 4) this.simSpeed = simSpeed;
+      if ((pendingTimeoutTeam === 'A' || pendingTimeoutTeam === 'B') && this.canAdvance()) {
+        this.phaseBeforeTimeout = this.phase;
+        this.phase = 'TACTICAL_TIMEOUT';
+        this.paused = true;
+        this.activeTimeoutTeam = pendingTimeoutTeam;
+      }
       return;
     }
 
@@ -2321,7 +2330,7 @@ export class MatchSimulator {
     isCareerMatch = this.isCareerMatchFlag,
     pendingAdvanceAfterRoundEnd = false,
   ): SerializedLiveMatchState {
-    const plan = this.tacticalAI.getPlan();
+    const plan = this.phase === 'MATCH_END' ? undefined : this.tacticalAI.getPlan();
     return {
       version: 1,
       matchId: this.matchId,
@@ -2390,9 +2399,11 @@ export class MatchSimulator {
       playerAgentFitBonus: { ...this.playerAgentFitBonus },
       pistolSeedA: this.pistolSeedA,
       pistolSeedB: this.pistolSeedB,
-      targetSite: plan.targetSite,
-      secondarySite: plan.secondarySite,
-      defaultDurationSec: plan.defaultDurationSec,
+      ...(plan ? {
+        targetSite: plan.targetSite,
+        secondarySite: plan.secondarySite,
+        defaultDurationSec: plan.defaultDurationSec,
+      } : {}),
       uidCounter: this.uidCounter,
       totalClockSec: this.totalClockSec,
       phaseTimerSec: this.phaseTimerSec,
@@ -2432,6 +2443,25 @@ export class MatchSimulator {
       };
     }
     return this.buildSerializedState(isCareerMatch, false);
+  }
+
+  /** 直播间另存操作状态。局内仍回到该回合准备期，已扣的暂停和赛后待确认结果不可回滚。 */
+  public exportSessionState(isCareerMatch: boolean): SerializedLiveMatchState | null {
+    if (this.phase === 'MATCH_END') return isCareerMatch
+      ? { ...this.buildSerializedState(true), awaitingConfirmation: true }
+      : null;
+    const phase = this.activeTimeoutTeam ? this.phaseBeforeTimeout : this.phase;
+    const base = this.activeTimeoutTeam && (phase === 'BUY_PHASE' || phase === 'ROUND_END')
+      ? this.buildSerializedState(isCareerMatch, phase === 'ROUND_END')
+      : this.exportResumeState(isCareerMatch)!;
+    return {
+      ...base, paused: this.paused, simSpeed: this.simSpeed,
+      timeoutsLeftA: this.timeoutsLeftA,
+      timeoutsLeftB: this.timeoutsLeftB,
+      timeoutBuffStateA: this.timeoutBuffStateA ? { ...this.timeoutBuffStateA } : null,
+      timeoutBuffStateB: this.timeoutBuffStateB ? { ...this.timeoutBuffStateB } : null,
+      ...(this.activeTimeoutTeam ? { pendingTimeoutTeam: this.activeTimeoutTeam } : {}),
+    };
   }
 
   private applyRestoredState(saved: SerializedLiveMatchState): void {
@@ -2489,8 +2519,17 @@ export class MatchSimulator {
     this.totalClockSec = saved.totalClockSec;
     this.povPlayerId = this.players[0]?.playerId ?? null;
 
+    if (saved.awaitingConfirmation) {
+      this.phase = 'MATCH_END';
+      return;
+    }
     if (saved.pendingAdvanceAfterRoundEnd) {
-      this.advanceAfterRoundEnd();
+      if (saved.pendingTimeoutTeam) {
+        this.phase = 'ROUND_END';
+        this.phaseTimerSec = saved.phaseTimerSec;
+      } else {
+        this.advanceAfterRoundEnd();
+      }
       return;
     }
 
@@ -2521,11 +2560,11 @@ export class MatchSimulator {
       attackingStyleRating: atkTeam.attackRating,
       defendingStyleRating: defTeam.defenseRating,
       rng: this.rng,
-      overrideTargets: {
+      overrideTargets: saved.targetSite && saved.secondarySite && saved.defaultDurationSec !== undefined ? {
         targetSite: saved.targetSite,
         secondarySite: saved.secondarySite,
         defaultDurationSec: saved.defaultDurationSec,
-      },
+      } : undefined,
     });
     if (this.teamTacticA !== 'DEFAULT') {
       this.tacticalAI.setTeamTactic(

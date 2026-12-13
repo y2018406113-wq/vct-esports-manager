@@ -55,6 +55,16 @@ describe('比分地图与实况地图混合的系列赛', () => {
       expect(snap.heatmapPoints).toEqual([]);
       expect(sim.getSnapshot()).toEqual(snap);
       expect(sim.exportResumeState()).toBeNull();
+      expect(sim.exportSessionState(false)).toBeNull();
+      const review = sim.exportSessionState(true)!;
+      expect(review.awaitingConfirmation).toBe(true);
+      expect(review.targetSite).toBeUndefined();
+      const resumed = MatchSimulator.restore(JSON.parse(JSON.stringify(review)), () => {
+        throw new Error('待确认复盘不应再开赛');
+      });
+      expect(resumed.getSnapshot()).toMatchObject({
+        phase:'MATCH_END', mapScoreRecords: results, seriesTotals: [], players: [], round:{ targetSite:null },
+      });
     }
     expect(winners).toEqual(new Set([teamA.id, teamB.id]));
   });
@@ -95,5 +105,11 @@ describe('比分地图与实况地图混合的系列赛', () => {
     expect(snap.round.teamBEconomy).toBeUndefined();
     expect(snap.telestratorRoutes).toEqual([]);
     expect(snap.activeUtilities).toEqual([]);
+    const saved = sim.exportSessionState(true)!;
+    expect(saved.targetSite).toBeUndefined();
+    const restored = MatchSimulator.restore(JSON.parse(JSON.stringify(saved)), scoreOnlyMap);
+    expect(restored.getSnapshot().seriesTotals).toEqual(snap.seriesTotals);
+    expect(restored.getSnapshot().mapScoreRecords).toEqual(snap.mapScoreRecords);
+    expect(restored.getSnapshot().phase).toBe('MATCH_END');
   });
 });

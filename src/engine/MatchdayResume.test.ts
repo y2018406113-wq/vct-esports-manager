@@ -18,6 +18,41 @@ function match() {
 describe('比赛日断点与随机流', () => {
   afterEach(() => vi.restoreAllMocks());
 
+  it.each(['BUY_PHASE','LIVE_ROUND','ROUND_END'])('从 %s 请求战术暂停后重载，保持扣次且必须本人确认', phase => {
+    const sim = match();
+    if (phase !== 'BUY_PHASE') sim.skipBuyPhase();
+    if (phase === 'ROUND_END') {
+      for (let i=0; i<20000 && sim.getSnapshot().phase !== 'ROUND_END'; i++) sim.stepFixedTick();
+    }
+    expect(sim.getSnapshot().phase).toBe(phase);
+    expect(sim.requestTacticalTimeout('A')).toBe(true);
+    const restore = (game: MatchSimulator) => MatchSimulator.restore(JSON.parse(JSON.stringify(game.exportSessionState(true))));
+    const resumed = restore(restore(sim));
+    const waiting = resumed.getSnapshot();
+    expect(waiting.phase).toBe('TACTICAL_TIMEOUT');
+    expect(waiting.timeout).toMatchObject({activeTimeoutTeam:'A',teamATimeoutsLeft:1});
+    resumed.stepFastForwardSlice(8);
+    resumed.fastForwardMap();
+    resumed.applyTimeoutBuff('B', 'ANTI_ECO_PROTOCOL');
+    expect(resumed.getSnapshot()).toEqual(waiting);
+    resumed.applyTimeoutBuff('A', 'CLUTCH_COMPOSURE');
+    expect(resumed.getSnapshot().phase).toBe(phase === 'ROUND_END' ? phase : 'BUY_PHASE');
+    const current = restore(resumed).getSnapshot();
+    expect(current.timeout.teamATimeoutsLeft).toBe(1);
+    expect(current.timeout.teamABuff?.buff).toBe('CLUTCH_COMPOSURE');
+  });
+
+  it('整图接管时保留普通暂停与速度；恢复后不自行快进', () => {
+    const sim = match();
+    sim.setPaused(true);
+    sim.setSimSpeed(4);
+    const restored = MatchSimulator.restore(sim.exportSessionState(true)!);
+    const before = restored.getSnapshot();
+    restored.step(.1);
+    expect(restored.getSnapshot()).toEqual(before);
+    expect(before).toMatchObject({phase:'BUY_PHASE',paused:true,simSpeed:4});
+  });
+
   it('购买期与回合内回退的第一步即需对齐，不能只对照终场 PRNG（曾让 nova-ezeir 多 115 伤害）', () => {
     const normal = match();
     for (let i=0; i<3; i++) normal.fastForwardRound();

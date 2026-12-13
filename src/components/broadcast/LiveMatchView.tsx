@@ -342,7 +342,7 @@ function NativeLiveMatchView({
         timeout: snap.timeout,
       });
 
-      const resumePayload = sim.exportResumeState(cfg.isCareerMatch);
+      const resumePayload = sim.exportSessionState(cfg.isCareerMatch);
       if (resumePayload) {
         saveActiveLiveMatch(resumePayload);
       }
@@ -369,7 +369,7 @@ function NativeLiveMatchView({
     const flushCheckpoint = () => {
       const sim = simRef.current;
       if (!sim) return;
-      const exported = sim.exportResumeState(activeMatchConfig.isCareerMatch);
+      const exported = sim.exportSessionState(activeMatchConfig.isCareerMatch);
       if (exported) {
         saveActiveLiveMatch(exported);
       } else if (!historicalSlot) {
@@ -495,11 +495,8 @@ function NativeLiveMatchView({
             timeout: snap.timeout,
           });
 
-          if (roundChanged || mapChanged || (phaseChanged && snap.phase === 'ROUND_END')) {
+          if (roundChanged || mapChanged || (phaseChanged && (snap.phase === 'ROUND_END' || snap.phase === 'MATCH_END'))) {
             flushCheckpoint();
-          }
-          if (snap.phase === 'MATCH_END' && !historicalSlot) {
-            clearActiveLiveMatch(activeMatchConfig.matchId);
           }
         }
         if (snap.phase === 'MATCH_END') return;
@@ -606,7 +603,7 @@ function NativeLiveMatchView({
       povPlayerId: snap.povPlayerId,
       timeout: snap.timeout,
     });
-    const exported = sim.exportResumeState(activeMatchConfig.isCareerMatch);
+    const exported = sim.exportSessionState(activeMatchConfig.isCareerMatch);
     if (exported) {
       saveActiveLiveMatch(exported);
     } else if (snap.phase === 'MATCH_END' && !historicalSlot) {
@@ -1110,7 +1107,7 @@ function NativeLiveMatchView({
               onClick={() => {
                 const sim = simRef.current;
                 if (sim && activeMatchConfig) {
-                  const exported = sim.exportResumeState(
+                  const exported = sim.exportSessionState(
                     activeMatchConfig.isCareerMatch,
                   );
                   if (exported) {
