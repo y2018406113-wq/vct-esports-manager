@@ -1,3 +1,4 @@
+import { extendedMapFit } from '../data/extendedAgents';
 import { validateSeriesMapPool } from '../data/maps/seriesPool';
 import { AGENTS, AGENTS_BY_ID, MAPS_BY_ID, getMapMasteryTier } from '../data';
 import type {
@@ -472,7 +473,7 @@ export function evaluatePlayerAgentFit(
   const poolRank = player.agentPool.indexOf(agentId);
   const inPool = poolRank !== -1;
   const isSignature = poolRank === 0;
-  const isMapMeta = MAP_META_AGENTS[mapId].includes(agentId);
+  const isMapMeta = MAP_META_AGENTS[mapId].includes(agentId) || extendedMapFit(agentId, mapId) > 0;
 
   if (isSignature) {
     return {
@@ -527,10 +528,10 @@ export function draftAgentsForMap(team: Team, mapId: MapId): Record<string, stri
     let bestScore = -Infinity;
     for (const ag of pool) {
       const rank = player.agentPool.indexOf(ag.id);
-      const poolScore = rank === 0 ? 30 : rank > 0 ? 22 - rank * 2 : 0;
+      const poolScore = rank === 0 ? 30 : rank > 0 ? Math.max(3, 22 - rank * 2) : 0;
       const roleMatch = ag.role === player.role ? 12 : 0;
       const metaBonus = metaList.includes(ag.id) ? 14 - metaList.indexOf(ag.id) : 0;
-      const total = poolScore + roleMatch + metaBonus;
+      const total = poolScore + roleMatch + metaBonus + (rank >= 0 ? extendedMapFit(ag.id, mapId) : 0);
       if (total > bestScore) {
         bestScore = total;
         bestId = ag.id;
@@ -574,7 +575,7 @@ export function diagnoseTeamComposition(
     const agent = AGENTS_BY_ID[id];
     if (!agent) continue;
     roleCounts[agent.role] += 1;
-    if (metaList.includes(id)) metaMatches += 1;
+    if (metaList.includes(id) || extendedMapFit(id, mapId) > 0) metaMatches += 1;
     for (const ab of agent.abilities) {
       if (
         (ab.utilityType === 'smoke' || ab.utilityType === 'wall') &&

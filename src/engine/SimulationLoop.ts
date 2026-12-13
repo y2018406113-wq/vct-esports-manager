@@ -40,6 +40,7 @@ import type {
   DamagePopupEvent,
   WeaponTracerEvent,
 } from '../components/canvas/TacticalMap';
+import { canonicalSavedAgents } from '../data/agentMigration';
 import { simulationAgentFit } from './BPEngine';
 import { CombatResolver, shouldDropWeapon } from './CombatResolver';
 import { allowRecentDamage, DamageAssists } from './DamageAssists';
@@ -416,7 +417,7 @@ export class MatchSimulator {
     }
     this.buyPhaseDurationSec = options.buyPhaseDurationSec ?? BUY_PHASE_DURATION_SEC;
     this.roundEndDurationSec = options.roundEndDurationSec ?? 3.0;
-    this.mapDrafts = options.mapDrafts;
+    this.mapDrafts = canonicalSavedAgents(options.mapDrafts);
     this.scoreOnlyMap = options.scoreOnlyMap;
     this.controlledSide = options.controlledSide ?? 'A';
     this.isHighStakesMatch = Boolean(options.isHighStakesMatch);
@@ -491,6 +492,7 @@ export class MatchSimulator {
   }
 
   public static restore(saved: SerializedLiveMatchState, scoreOnlyMap?: ScoreOnlyMap): MatchSimulator {
+    saved = canonicalSavedAgents(saved);
     return new MatchSimulator({
       matchId: saved.matchId,
       teamA: saved.teamA,
@@ -1723,7 +1725,7 @@ export class MatchSimulator {
         );
       } else if (ue.kind === 'SUPPRESS_HIT' && ue.affectedCount > 0) {
         this.addCommentary(
-          `KAY/O 沉默脉冲命中 ${ue.affectedCount} 名敌方特工！`,
+          `${ue.agentId === 'veto' ? '禁灭技能拦截' : 'KAY/O 沉默脉冲'}命中 ${ue.affectedCount} 名敌方特工！`,
           'UTILITY',
           'highlight',
         );

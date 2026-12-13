@@ -1,5 +1,5 @@
 import type { HistoricalCareerMeta, HistoricalYear, RegionId, ScheduleMatch, SeasonGroup, Team } from '../../types';
-import { AGENTS_BY_ID } from '../agents';
+import { canonicalAgentId } from '../agentCatalog';
 import { ACTIVE_MAP_IDS } from '../maps';
 import { REGION_IDS } from '../regions';
 
@@ -118,7 +118,7 @@ function checkTeam(team: Team, region: RegionId): void {
     assert(typeof p.handle === 'string' && p.handle && typeof p.name === 'string' && p.name, '选手身份不完整');
     assert(attributes.every((key) => validNumber(p[key])) && validNumber(p.rating), '有选手缺当年五维值或综合评分');
     assert(['Duelist','Initiator','Controller','Sentinel','Flex'].includes(p.role), '有选手缺当年位置');
-    assert(Array.isArray(p.agentPool) && p.agentPool.some((a) => Object.hasOwn(AGENTS_BY_ID, a)), '有选手缺引擎支持的当年特工池');
+    assert(Array.isArray(p.agentPool) && p.agentPool.some(canonicalAgentId), '有选手缺引擎支持的当年特工池');
     assert(Array.isArray(p.traits), '选手特性未声明（未知用空数组）');
   }
 }
@@ -129,7 +129,8 @@ function rosterForYear(year: HistoricalYear, team: Team): HistoricalTeam {
     ...team, id, mapMastery: {...team.mapMastery},
     roster: team.roster.map((player) => ({
       ...player, teamId: id, id: prefix(year, `${team.id}:p:${player.id}`),
-      agentPool: player.agentPool.filter((a) => Object.hasOwn(AGENTS_BY_ID, a)), traits: [...player.traits], allowInferredTraits: false,
+      agentPool: [...new Set(player.agentPool.map(canonicalAgentId).filter((id): id is string => !!id))],
+      traits: [...player.traits], allowInferredTraits: false,
     })),
   };
 }

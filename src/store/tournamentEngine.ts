@@ -1,4 +1,5 @@
 import { draftAgentsForMap, simulationAgentFit } from '../engine/BPEngine';
+import { EXTENDED_PLANS, extendedQuickFit } from '../data/extendedAgents';
 import { originalDraft } from './playerEditor';
 import { validateSeriesMapPool } from '../data/maps/seriesPool';
 import { historicalMastersRule, POINTS_2025 } from '../data/eras/historicalTournamentRules';
@@ -498,17 +499,19 @@ function hasMapFinished(scoreA: number, scoreB: number): boolean {
   return maxR - minR >= 2;
 }
 
-/** Apply only the difference introduced by an edited role or pool; untouched lineups keep their original OVR. */
+/** Preserve the original 20-agent model; a map-specific small utility term applies only to a drafted newcomer. */
 export function quickMapRating(team: Team, mapId: MapId) {
   const rating = getTeamAverageRating(team);
   const previous = originalDraft(team);
-  if (!previous) return rating;
-  const before = draftAgentsForMap(previous, mapId);
+  if (!previous && !team.roster.some(p => p.agentPool.some(id => Object.hasOwn(EXTENDED_PLANS, id)))) return rating;
+  const before = previous && draftAgentsForMap(previous, mapId);
   const after = draftAgentsForMap(team, mapId);
   const delta = team.roster.reduce((sum, p, i) => {
     const now = simulationAgentFit(p, after[p.id]!, mapId);
-    const then = simulationAgentFit(previous.roster[i]!, before[p.id]!, mapId);
-    return sum + p.rating * (now - then);
+    const then = previous && before ? simulationAgentFit(previous.roster[i]!, before[p.id]!, mapId) : now;
+    const active = after[p.id]!;
+    const utility = p.agentPool.includes(active) ? extendedQuickFit(active, mapId, p.utility) : 0;
+    return sum + p.rating * (now - then + utility);
   }, 0);
   return rating + delta / team.roster.length;
 }

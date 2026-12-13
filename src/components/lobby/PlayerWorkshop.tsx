@@ -4,7 +4,8 @@ import {
   Check, ChevronRight, Download, FolderOpen, Pencil, RotateCcw, Search,
   SlidersHorizontal, Star, Upload, UserRound, X,
 } from 'lucide-react';
-import { AGENTS, AGENTS_BY_ID, FREE_AGENTS_2026, REGIONS, TEAMS_2026, computePlayerRating } from '../../data';
+import { AGENT_CATALOG } from '../../data/agentCatalog';
+import { AGENTS_BY_ID, FREE_AGENTS_2026, REGIONS, TEAMS_2026, computePlayerRating } from '../../data';
 import { historicalEdition, parseHistoricalYear, type CoachingEdition } from '../../data/eras/historicalSeasons';
 import { useCareerStore } from '../../store';
 import {
@@ -21,7 +22,7 @@ const stats = [
   ['utility', '道具'], ['composure', '抗压'],
 ] as const;
 const roles: Record<PlayerRole, string> = {
-  Duelist: '决斗', Initiator: '先锋', Controller: '控场', Sentinel: '哨位', Flex: '自由人',
+  Duelist: '决斗', Initiator: '先锋', Controller: '控场', Sentinel: '哨卫', Flex: '自由人',
 };
 const scopes = { slot: '当前存档', global: '个人默认库' };
 type Entry = { player: Player; team?: Team };
@@ -72,10 +73,13 @@ export function CustomMark({ id, scope = 'slot' }: { id: string; scope?: EditorS
 
 function AgentGrid({ pool, onChange }: { pool: string[]; onChange: (pool: string[]) => void }) {
   return <section className="pw-pool" aria-label="英雄池">
-    <h3>英雄池 <small>已选 {pool.length} / {AGENTS.length}</small></h3>
+    <h3>英雄池 <small>已选 {pool.length} / {AGENT_CATALOG.length}</small></h3>
     <p className="pw-pool-tip">点选常用特工，点星标设为招牌。至少保留 1 位。</p>
-    <div className="pw-agents">
-      {AGENTS.map(agent => {
+    {(['Duelist', 'Initiator', 'Controller', 'Sentinel'] as const).map(role => {
+      const agents = AGENT_CATALOG.filter(agent => agent.role === role);
+      return <div className="pw-agents" key={role}>
+      <h4>{roles[role]} <span>{agents.length}</span></h4>
+      {agents.map(agent => {
         const picked = pool.includes(agent.id);
         const primary = pool[0] === agent.id;
         const others = pool.filter(id => id !== agent.id);
@@ -84,7 +88,8 @@ function AgentGrid({ pool, onChange }: { pool: string[]; onChange: (pool: string
           <button type="button" data-testid={'editor-agent-' + agent.id} aria-pressed={picked}
             disabled={primary && !others.length} title={roles[agent.role] + ' · ' + agent.name}
             onClick={() => onChange(picked ? others : [...pool, agent.id])}>
-            <span className="pw-swatch" aria-hidden>{picked && <Check size={13} strokeWidth={3} />}</span>
+            <span className="pw-swatch" aria-hidden>{picked ? <Check size={13} strokeWidth={3} /> :
+              <img src={agent.iconPath} alt="" width="16" height="16" />}</span>
             {agent.nameZh}
           </button>
           <button type="button" data-testid={'editor-star-' + agent.id} aria-label={'招牌特工 ' + agent.nameZh}
@@ -94,7 +99,8 @@ function AgentGrid({ pool, onChange }: { pool: string[]; onChange: (pool: string
           </button>
         </div>;
       })}
-    </div>
+      </div>;
+    })}
   </section>;
 }
 

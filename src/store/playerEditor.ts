@@ -1,4 +1,4 @@
-import { VALID_AGENT_IDS } from '../data/agents';
+import { canonicalAgentPool } from '../data/agentCatalog';
 import { historicalEdition, parseHistoricalYear, SEASON_YEARS } from '../data/eras/historicalSeasons';
 import { computePlayerRating, FREE_AGENTS_2026, PLAYERS_2026 } from '../data/teams2026';
 import type { Player, Team } from '../types';
@@ -84,12 +84,11 @@ function checkedEdit(value: unknown): PlayerEdit {
     }
   }
   if (typeof value.role !== 'string' || !roles.includes(value.role)) throw new Error('主定位不合法。');
-  const pool = value.agentPool;
-  if (!Array.isArray(pool) || pool.length < 1 || pool.length > VALID_AGENT_IDS.size ||
-    new Set(pool).size !== pool.length || [...pool].some(id => typeof id !== 'string' || !VALID_AGENT_IDS.has(id))) {
+  const pool = canonicalAgentPool(value.agentPool);
+  if (!pool) {
     throw new Error('请至少选择一个招牌特工，特工不能重复或不存在。');
   }
-  return editOf(value as PlayerEdit);
+  return { ...editOf(value as PlayerEdit), agentPool: pool };
 }
 
 export function libraryOf(patches: PlayerPatches): PlayerLibrary {

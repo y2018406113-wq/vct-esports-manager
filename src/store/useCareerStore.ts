@@ -1,6 +1,7 @@
 import { captureHistoricalMatchPool, fitsStrictMapOrder, periodPool2024, readHistoricalMatchPool, type HistoricalMatchPoolSnapshot, type MatchPoolCheck } from './historicalMatchPool';
 import { advance2024FourTeamBracket, advanceKickoff2024, isCircuit2024, kickoff2024, make2024Playoffs, makeEightTeamMasters, standings2024 } from './format2024';
 import { create } from 'zustand';
+import { canonicalSavedAgents } from '../data/agentMigration';
 import {
   applyLibrary, baseRoster, carryEdits, changeEdit, libraryOf, readGlobalLibrary, readLibrary, writeGlobalLibrary,
   type EditorScope, type PlayerEdit, type PlayerPatches,
@@ -1491,7 +1492,7 @@ function readCheckpoint(state: CareerState, live: SerializedLiveMatchState | nul
   const scope = liveMatchScope(state);
   if (!live || (live.scope !== scope && !(allowLegacy && live.scope === undefined)) ||
       !checkpointFitsMatch({ ...state, activeLiveMatch: live }, live)) return null;
-  return live.scope === scope ? live : { ...live, scope };
+  return canonicalSavedAgents(live.scope === scope ? live : { ...live, scope });
 }
 
 function removeStoredCheckpoint(state: CareerState, matchId?: string) {
@@ -2310,8 +2311,14 @@ export const useCareerStore = create<CareerStore>((set, get) => {
     },
 
     loadCareerFromSlot: async (slotId) => {
-      const snapshot = await loadCareerSnapshot(slotId);
-      if (!snapshot || snapshot.slotId !== slotId) return false;
+      const saved = await loadCareerSnapshot(slotId);
+      if (!saved || saved.slotId !== slotId) return false;
+      const snapshot = { ...saved,
+        teams: canonicalSavedAgents(saved.teams),
+        freeAgents: canonicalSavedAgents(saved.freeAgents),
+        preparation: canonicalSavedAgents(saved.preparation),
+        customPlaybooks: canonicalSavedAgents(saved.customPlaybooks),
+      };
       const slots = await listCareerSaveSlots();
       const isHistory = snapshot.version === 4 || parseHistoricalYear(slotId) !== null;
       const restored = isHistory ? restoreHistorical(snapshot) : null;

@@ -1,3 +1,4 @@
+import { canonicalSavedAgents } from '../../data/agentMigration';
 import { AGENTS_BY_ID, MAPS_BY_ID } from '../../data';
 import { applyBPVetoAction, type BPVetoSessionState } from '../../engine/BPEngine';
 import type { MatchPreparation, Team } from '../../types';
@@ -45,18 +46,19 @@ export function restorePreparation(
     }
     if (trail.length !== saved.undoSteps.length || !Number.isInteger(saved.activeMap) ||
       saved.activeMap < 0 || saved.activeMap >= (veto.completed ? veto.bestOf : 1)) return;
-    const count = Object.keys(saved.drafts).length;
+    const drafts = canonicalSavedAgents(saved.drafts);
+    const count = Object.keys(drafts).length;
     if (count !== (veto.completed ? veto.bestOf : 0)) return;
     const openings: MatchPreparation['openings'] = {};
     if (veto.completed) for (const [index, {mapId}] of veto.pickedMaps.entries()) {
-      const row = saved.drafts[index];
+      const row = drafts[index];
       if (!row || !validAgents(initial.teamA, row.teamAAgents) || !validAgents(initial.teamB, row.teamBAgents)) return;
       const order = saved.openings[mapId];
       const map = MAPS_BY_ID[mapId];
       if (!map.scoreOnly && (order === 'AGGRO_INFO' || order === 'EXECUTE_A' || order === 'EXECUTE_B' ||
         (order === 'EXECUTE_C' && map.sites.includes('C')))) openings[mapId] = order;
     }
-    return { veto, trail, drafts: saved.drafts, openings, activeMap: saved.activeMap };
+    return { veto, trail, drafts, openings, activeMap: saved.activeMap };
   } catch {
     // 不让一条损坏的选图记录阻止载入其余赛季。
     return;

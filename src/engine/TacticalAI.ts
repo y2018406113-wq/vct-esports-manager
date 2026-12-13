@@ -1,4 +1,5 @@
 import { AGENTS_BY_ID } from '../data';
+import { EXTENDED_PLANS } from '../data/extendedAgents';
 import type {
   LivePlayerState,
   Player,
@@ -232,6 +233,8 @@ function findDefenderHoldSpot(
 
 export class TacticalAI {
   private plan!: RoundPlan;
+  private nextPersonalCast = new Map<string, number>();
+  private roundStartKills = new Map<string, number>();
   private movements: Map<string, ActorMovementState> = new Map();
   private spikePlantProgress = 0;
   private plantingPlayerId: string | null = null;
@@ -273,6 +276,13 @@ export class TacticalAI {
       overrideTargets,
     } = params;
     this.movements.clear();
+    this.nextPersonalCast.clear();
+    this.roundStartKills.clear();
+    for (const p of players) {
+      if (p.agentId === 'reyna') this.roundStartKills.set(p.playerId, p.kills);
+      delete p.utilityHaste;
+      delete p.utilitySlow;
+    }
     this.spikePlantProgress = 0;
     this.plantingPlayerId = null;
     this.spikeDefuseProgress = 0;
@@ -897,7 +907,8 @@ export class TacticalAI {
       player.weaponId,
       player.aiState === 'SAVE',
     );
-    const stepDist = BASE_MOVE_SPEED * move.speedMultiplier * boost * flashSlow * traitSpeed * dt;
+    const zoneSpeed = (player.utilitySlow ?? 0) > 0 ? 0.55 : (player.utilityHaste ?? 0) > 0 ? 1.25 : 1;
+    const stepDist = BASE_MOVE_SPEED * move.speedMultiplier * boost * flashSlow * traitSpeed * dt * zoneSpeed;
 
     if (dist <= stepDist || dist < 1.8) {
       if (isPointWalkable(map, wp, 1)) {
@@ -1162,7 +1173,7 @@ export class TacticalAI {
     if (!this.plan.sentinelTrapsPlaced && roundTimeSec >= 1.2) {
       this.plan.sentinelTrapsPlaced = true;
       for (const def of defenders) {
-        if (AGENTS_BY_ID[def.agentId]?.role !== 'Sentinel') continue;
+        if (AGENTS_BY_ID[def.agentId]?.role !== 'Sentinel' || def.agentId === 'sage') continue;
         const assigned = this.plan.defenderAssignedSites.get(def.playerId) ?? 'A';
         const siteToTrap: SiteId = assigned === 'Mid' ? map.sites[0]! : assigned;
         const trapPos = findSiteApproachNode(map, siteToTrap, true);
@@ -1181,12 +1192,13 @@ export class TacticalAI {
       const reconCaster =
         attackers.find((p) => p.agentId === 'sova' || p.agentId === 'fade') ??
         attackers.find((p) => AGENTS_BY_ID[p.agentId]?.role === 'Initiator');
-      if (reconCaster && utilities.canCastAbility(reconCaster, 'E')) {
+      const reconSlot = reconCaster?.agentId === 'tejo' ? 'C' : 'E';
+      if (reconCaster && utilities.canCastAbility(reconCaster, reconSlot)) {
         const midNode = map.navNodes.find((n) => n.zone === 'Mid');
         const scanPos = midNode?.position ?? approachChoke;
         utilities.queueAbilityCast({
           caster: reconCaster,
-          slot: 'E',
+          slot: reconSlot,
           targetPos: scanPos,
           delaySec: 0.35,
           label: '开局侦察搜点',
@@ -1304,10 +1316,10 @@ export class TacticalAI {
             slot: 'Q',
             targetPos: siteZone.center,
             delaySec: 0.2,
-            label: '进点爆弹闪光',
+            label: flasher.agentId === 'tejo' ? '进点震荡' : '进点爆弹闪光',
           })) {
             output.commentaryMessages.push({
-              text: `${flasher.handle} 紧随烟雾交出同步闪光掩护突破！`,
+              text: `${flasher.handle} 紧随烟雾交出同步${flasher.agentId === 'tejo' ? '震荡' : '闪光'}掩护突破！`,
               category: 'UTILITY',
               importance: 'normal',
             });
@@ -1385,6 +1397,51 @@ export class TacticalAI {
     // Ultimate & Defensive Utility triggers
     for (const p of players) {
       if (!p.alive || (p.silencedTimer ?? 0) > 0) continue;
+
+      // Manager-mode actions for the expanded roster. Target a visible contact or
+      // the announced objective only; the AI must not inspect hidden positions.
+      const plan = EXTENDED_PLANS[p.agentId];
+      if (plan && roundTimeSec >= 1.2 && !redirected(p) &&
+          roundTimeSec >= (this.nextPersonalCast.get(p.playerId) ?? 0)) {
+        const ownAttack = p.teamSide === attackingSide;
+        const friends = ownAttack ? attackers : defenders;
+        const others = ownAttack ? defenders : attackers;
+        const cast = (slot: 'C' | 'Q' | 'E', targetPos: Point2D) => {
+          if (!utilities.queueAbilityCast({ caster: p, slot, targetPos })) return false;
+          this.nextPersonalCast.set(p.playerId, roundTimeSec + 3);
+          output.commentaryMessages.push({
+            text: `${p.handle} · ${AGENTS_BY_ID[p.agentId]!.nameZh} 施放${plan.kit[slot][1]}`,
+            category: 'UTILITY', importance: 'normal',
+          });
+          return true;
+        };
+        const canHeal = (p.agentId === 'sage' || p.agentId === 'miks');
+        const healSlot = p.agentId === 'sage' ? 'E' : 'C';
+        if (canHeal && utilities.canCastAbility(p, healSlot)) {
+          const ally = friends.filter(a => a.hp <= 75 && distance(p.position, a.position) < 235 &&
+            checkLineOfSight(map, p.position, a.position, utilities.activeUtilities) === 'clear')
+            .sort((a, b) => a.hp - b.hp)[0];
+          if (ally && cast(healSlot, ally.position)) continue;
+        }
+        if (p.agentId === 'reyna' && p.kills > (this.roundStartKills.get(p.playerId) ?? p.kills)) {
+          this.roundStartKills.set(p.playerId, p.kills);
+          if (cast(p.hp < 75 ? 'Q' : 'E', p.position)) continue;
+        }
+        const enemy = (p.blindTimer ?? 0) > 0 ? undefined : others.find(o =>
+          distance(p.position, o.position) < 245 &&
+          checkLineOfSight(map, p.position, o.position, utilities.activeUtilities) === 'clear');
+        const objective = this.plan.executeStartSec !== null && distance(p.position, siteZone.center) < 230;
+        const pos = enemy?.position ?? (objective ? approachChoke : undefined);
+        if (pos) {
+          if (p.agentId === 'deadlock' || p.agentId === 'veto') cast('E', pos);
+          else if (p.agentId === 'tejo') cast(ownAttack && !this.plan.earlyReconThrown ? 'C' : 'E', pos);
+          else if (p.agentId === 'waylay') {
+            if (!cast('C', pos)) cast('E', p.position);
+          } else if (p.agentId === 'sage' || AGENTS_BY_ID[p.agentId]?.role === 'Duelist') {
+            cast(plan.defaultSlot, pos);
+          }
+        }
+      }
 
       // Killjoy Lockdown during Execute or Post-Plant or Retake
       if (
@@ -2172,7 +2229,7 @@ export class TacticalAI {
             slot: 'Q',
             targetPos: siteZone.center,
             delaySec: 0.25,
-            label: '回防清点闪光',
+            label: def.agentId === 'tejo' ? '回防清点震荡' : '回防清点闪光',
           });
         }
 
