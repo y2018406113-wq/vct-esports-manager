@@ -1,6 +1,6 @@
-import { ArrowLeft, CalendarDays, CheckCheck, Eye, Save } from 'lucide-react';
+import { ArrowLeft, BookOpen, CalendarDays, CheckCheck, Eye, Radio, Save } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { REGIONS_BY_ID, getTeamAverageRating } from '../../data';
+import { MAPS_BY_ID, REGIONS_BY_ID, getTeamAverageRating } from '../../data';
 import { useCareerStore } from '../../store';
 import type { Team } from '../../types';
 import { ClubMark } from './ClubMark';
@@ -92,5 +92,42 @@ export function CoachHeader({ team, stageLabel, points, onPoints, onSchedule, on
         </span>
       </div>
     </header>
+  );
+}
+
+/** One path back to the actual checkpoint. Never restart a pending fixture from its schedule row. */
+export function CoachCheckpoint({ onResume }: { onResume: () => void }) {
+  const live = useCareerStore(s => s.activeLiveMatch);
+  if (!live?.isCareerMatch) return null;
+
+  const { bo3, teamA, teamB, awaitingConfirmation: pending } = live;
+  const mapId = bo3.mapOrder[bo3.currentMapIndex];
+  const map = mapId && MAPS_BY_ID[mapId];
+  const series = `${bo3.teamAMapsWon} : ${bo3.teamBMapsWon}`;
+  const round = `${live.teamARounds} : ${live.teamBRounds}`;
+  return (
+    <section className="kickoff-desk" aria-label={pending ? '赛后结果待确认' : '进行中的比赛'} data-testid="career-checkpoint">
+      <div className="kickoff-main">
+        <div className="min-w-0">
+          <div className="kickoff-title">
+            <h2 className="font-bold text-good">{pending ? '结果待确认' : '比赛进行中'}</h2>
+            <span>{pending ? `BO${live.bestOf} · 系列赛比分` :
+              `第 ${bo3.currentMapIndex + 1} 图${map ? ' · ' + map.nameZh : ''} · 第 ${live.roundNumber} 回合`}</span>
+          </div>
+          <div className="kickoff-duel">
+            <span className="kickoff-side"><ClubMark team={teamA}/>{teamA.shortName}</span>
+            <strong className="kickoff-side text-good">{pending ? series : round}</strong>
+            <span className="kickoff-side">{teamB.shortName}<ClubMark team={teamB}/></span>
+            {!pending && <span className="kickoff-series">大比分 {series}</span>}
+          </div>
+          <p className="kickoff-hint">{pending ? '在复盘中确认结果后，赛程才会更新。' : '比赛进度已保留，完成本场后才能推进赛程。'}</p>
+        </div>
+        <button type="button" className="circuit-cta kickoff-primary" onClick={onResume}
+          data-testid={`resume-match-btn-${live.matchId}`}>
+          {pending ? <BookOpen size={17} aria-hidden="true"/> : <Radio size={17} aria-hidden="true"/>}
+          {pending ? '查看复盘' : '继续观赛'}
+        </button>
+      </div>
+    </section>
   );
 }

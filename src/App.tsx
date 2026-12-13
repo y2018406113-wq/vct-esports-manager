@@ -47,19 +47,18 @@ export function App() {
     if (workspaceView !== 'LIVE_MATCH') useMatchStore.getState().resetMatchSession();
   }, [scope, workspace.scope, workspaceView]);
 
-  const handleWatchMatch = (match: ScheduleMatch) => {
-    showWorkspace('LIVE_MATCH', match);
+  const handleWatchMatch = (match: ScheduleMatch | null) => {
+    // A schedule row can be stale after restoring a slot. The persisted
+    // broadcast or review takes precedence over opening a second fixture.
+    const checkpoint = hydrateActiveLiveMatch();
+    showWorkspace('LIVE_MATCH', checkpoint?.isCareerMatch ? null : match);
   };
 
-  const handleResumeLiveMatch = () => {
-    hydrateActiveLiveMatch();
-    showWorkspace('LIVE_MATCH');
-  };
+  const handleResumeLiveMatch = () => handleWatchMatch(null);
 
   const handleLiveTab = () => {
     if (workspaceView === 'LIVE_MATCH') return;
-    hydrateActiveLiveMatch();
-    showWorkspace('LIVE_MATCH', preparedMatch ?? (historical ? useCareerStore.getState().getNextUserMatch() : null));
+    handleWatchMatch(preparedMatch ?? (historical ? useCareerStore.getState().getNextUserMatch() : null));
   };
 
   const handleExitToCareer = () => {
@@ -171,6 +170,7 @@ export function App() {
           key={`${activeSlotId}:${seasonYear}`}
           onInspectTeam={(team) => setInspectedTeam(team)}
           onWatchMatch={handleWatchMatch}
+          onResume={handleResumeLiveMatch}
           activeMatchId={activeMatchId}
         />
         </>
@@ -181,6 +181,7 @@ export function App() {
           key={`${activeSlotId}:${seasonYear}`}
           onInspectTeam={(team) => setInspectedTeam(team)}
           onWatchMatch={handleWatchMatch}
+          onResume={handleResumeLiveMatch}
           activeMatchId={activeMatchId}
         />
         </>

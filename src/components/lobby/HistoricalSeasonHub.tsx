@@ -14,7 +14,7 @@ import { RegularSeasonPanel } from './RegularSeasonPanel';
 import { ScrimPanel } from './ScrimPanel';
 import { ChampionsTournamentPanel } from './ChampionsTournamentPanel';
 import { SeasonStageUnavailable, SeasonTimelineStepper, phaseToTimelineStage, type TimelineNodeId } from './SeasonTimelineStepper';
-import { CoachHeader } from './CoachHeader';
+import { CoachCheckpoint, CoachHeader } from './CoachHeader';
 import { useScrollToTopOnStageChange } from './TournamentStagePresentation';
 import { TransferMarketPanel } from './TransferMarket';
 
@@ -43,10 +43,11 @@ function SeasonHonors({ record, onInspectTeam }: {record: ChampionshipRecord; on
   </details>;
 }
 
-export function HistoricalSeasonHub({onInspectTeam,onWatchMatch,activeMatchId}:{
+export function HistoricalSeasonHub({onInspectTeam,onWatchMatch,activeMatchId,onResume}:{
   onInspectTeam:(team:Team)=>void;
   onWatchMatch:(match:ScheduleMatch)=>void;
   activeMatchId:string|null;
+  onResume:()=>void;
 }) {
   const reduceMotion = useReducedMotion();
   const history = useCareerStore((s)=>s.historical);
@@ -100,12 +101,13 @@ export function HistoricalSeasonHub({onInspectTeam,onWatchMatch,activeMatchId}:{
   const activeStageLabel = activeMasters?.nameZh ?? (activeStage === 'KICKOFF' ? '赛区启点赛'
     : activeStage === 'CHAMPIONS_SHANGHAI' ? `${finals?.city ?? ''}全球冠军赛`
     : (activeStage === 'STAGE_2' ? '第二赛段' : '第一赛段') + (activePlayoffs ? '季后赛' : '常规赛'));
+  const protectedCareer = Boolean(activeMatchId);
   const isReviewing = viewedStage !== activeStage;
   const isSecond = viewedStage === 'STAGE_2';
   const bracket = isSecond ? stage2Playoffs : stage1Playoffs;
   const schedule = isSecond ? stage2Schedule : stage1Schedule;
   const inPlayoffs = isReviewing ? Boolean(bracket) : activePlayoffs;
-  const playoffsDone = !isReviewing && inPlayoffs && regionalPlayoffsComplete(bracket);
+  const playoffsDone = !protectedCareer && !isReviewing && inPlayoffs && regionalPlayoffsComplete(bracket);
   const nextMasters = !isSecond && playoffsDone ? historicalMastersRule(history.year, 'MASTERS_LONDON') : undefined;
   const masters = viewedStage === 'MASTERS_SANTIAGO' ? mastersSantiago : mastersLondon;
   const viewData = {
@@ -125,6 +127,7 @@ export function HistoricalSeasonHub({onInspectTeam,onWatchMatch,activeMatchId}:{
       <div className="season-stack mx-auto max-w-7xl">
         <CoachHeader team={team} stageLabel={activeStageLabel} onInspect={onInspectTeam}
           onSchedule={!isReviewing && !regularReview && viewData ? openCurrentSchedule : undefined}/>
+        <CoachCheckpoint onResume={onResume}/>
         <SeasonTimelineStepper viewedStage={viewedStage} onSelectStage={selectStage} />
         <nav ref={scheduleNav} tabIndex={-1} className="season-tabs" aria-label="历史赛季页面">
           <button type="button" className="circuit-link" aria-pressed={!showPoints && !showClub}
@@ -145,16 +148,16 @@ export function HistoricalSeasonHub({onInspectTeam,onWatchMatch,activeMatchId}:{
         </div> : showPoints ? <ChampionshipPointsPanel onInspectTeam={onInspectTeam}/> :
           !viewData ? <SeasonStageUnavailable /> :
           viewedStage === 'KICKOFF' ? <KickoffBracketPanel onOpenClub={() => setShowClub(true)} onInspectTeam={onInspectTeam} onWatchMatch={onWatchMatch}
-            activeMatchId={activeMatchId} readOnly={isReviewing}/> :
+            activeMatchId={activeMatchId} readOnly={protectedCareer || isReviewing}/> :
           (viewedStage === 'MASTERS_SANTIAGO' || viewedStage === 'MASTERS_LONDON') && masters
           ? <MastersTournamentPanel key={viewedStage} masters={masters} onInspectTeam={onInspectTeam}
-              onWatchMatch={onWatchMatch} activeMatchId={activeMatchId} readOnly={isReviewing}/>
+              onWatchMatch={onWatchMatch} activeMatchId={activeMatchId} readOnly={protectedCareer || isReviewing}/>
           : viewedStage === 'CHAMPIONS_SHANGHAI' && worlds ? <>
           <div className="circuit-panel p-4 text-sm text-copy">
             {history.year === 2024 ? '此旧档保留 2024 首尔的真实 16 队和小组首战。' : '参赛席位由本档第二赛段季后赛及全年积分决定。'}
             {!worlds.qualifiers.some((q)=>q.teamId===team.id) && ' 你执教的队伍未获得参赛席位，可观战或模拟。'}
           </div>
-          <ChampionsTournamentPanel champions={worlds} onInspectTeam={onInspectTeam} onWatchMatch={onWatchMatch} activeMatchId={activeMatchId}/>
+          <ChampionsTournamentPanel readOnly={protectedCareer} champions={worlds} onInspectTeam={onInspectTeam} onWatchMatch={onWatchMatch} activeMatchId={activeMatchId}/>
         </> : <>
         <div className="circuit-panel p-4 text-sm text-copy">
           <p>使用当年的赛程和存档阵容。已核对局按赛事图池选图，图池待核的对局仍可模拟比分。</p>
@@ -170,14 +173,14 @@ export function HistoricalSeasonHub({onInspectTeam,onWatchMatch,activeMatchId}:{
         </div>
         {inPlayoffs && !regularReview ? history.year === 2024
           ? <Circuit2024Regional key={viewedStage} brackets={bracket} kind={isSecond ? 'S2' : 'S1'} onInspectTeam={onInspectTeam}
-              onWatchMatch={onWatchMatch} activeMatchId={activeMatchId} readOnly={isReviewing}/>
+              onWatchMatch={onWatchMatch} activeMatchId={activeMatchId} readOnly={protectedCareer || isReviewing}/>
           : <PlayoffsBracketPanel key={viewedStage} stageType={isSecond ? 'STAGE_2_PLAYOFFS' : 'STAGE_1_PLAYOFFS'}
               onGoToRegular={()=>setRegularReview(true)} onInspectTeam={onInspectTeam} onWatchMatch={onWatchMatch}
-              activeMatchId={activeMatchId} readOnly={isReviewing}/>
+              activeMatchId={activeMatchId} readOnly={protectedCareer || isReviewing}/>
           : <RegularSeasonPanel
           key={viewedStage} stageType={isSecond?'STAGE_2_REGULAR':'STAGE_1_REGULAR'}
           onInspectTeam={onInspectTeam} onWatchMatch={onWatchMatch} activeMatchId={activeMatchId}
-          scheduleOverride={schedule} historicalSchedule readOnly={isReviewing || inPlayoffs}
+          scheduleOverride={schedule} historicalSchedule readOnly={protectedCareer || isReviewing || inPlayoffs}
         />}
         </>}
         {(honors.length > 0 || playoffHonors.length > 0 || mastersHonors.length > 0) && <section className="circuit-panel p-4 text-sm text-copy" aria-label="生涯荣誉">

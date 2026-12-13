@@ -849,7 +849,7 @@ export function RegularSeasonPanel({
             const regionMeta = match.region ? REGIONS_BY_ID[match.region] : undefined;
             const isUserInvolved =
               teamA.id === userTeamId || teamB.id === userTeamId;
-            const isNextUser = nextUserMatch?.id === match.id;
+            const isNextUser = !activeMatchId && nextUserMatch?.id === match.id;
             const isActiveLive = activeMatchId === match.id;
 
             return (
@@ -898,7 +898,7 @@ export function RegularSeasonPanel({
                     )}
                     {isActiveLive && (
                       <span className="rounded bg-good px-1.5 py-0.5 text-[11px] text-void">
-                        LIVE
+                        本场
                       </span>
                     )}
                   </div>
@@ -909,7 +909,7 @@ export function RegularSeasonPanel({
                       <span>已完赛</span>
                     </span>
                   ) : readOnly ? (
-                    <span className="text-[11px] text-muted">待赛</span>
+                    <span className="text-[11px] text-muted">{isActiveLive ? '未结算' : '待赛'}</span>
                   ) : (
                     <div className="flex items-center gap-1.5">
                       {onWatchMatch && (

@@ -65,7 +65,7 @@ export function BracketMatchCard({
   const teamA = match.teamAId ? teams[match.teamAId] : undefined;
   const teamB = match.teamBId ? teams[match.teamBId] : undefined;
   const canSimulate =
-    !locked && match.status === 'PENDING' && teamA !== undefined && teamB !== undefined;
+    !locked && !activeMatchId && match.status === 'PENDING' && teamA !== undefined && teamB !== undefined;
   const isActiveLive = activeMatchId === match.id;
   const meta = match.bracketSlot && !labelOverride ? SLOT_LABELS[match.bracketSlot] : undefined;
   const isLowerElimination = match.bracketSide === 'LOWER';
@@ -187,7 +187,7 @@ export function BracketMatchCard({
           </span>
           {isActiveLive && (
             <span className="rounded bg-good px-1 py-0.5 text-[11px] text-void">
-              LIVE
+              本场
             </span>
           )}
         </div>
@@ -198,11 +198,11 @@ export function BracketMatchCard({
               <button
                 type="button"
                 onClick={() => onWatchMatch(match)}
-                data-testid={isActiveLive ? `resume-match-btn-${match.id}` : `watch-match-btn-${match.id}`}
+                data-testid={`watch-match-btn-${match.id}`}
                 className="inline-flex items-center gap-1 rounded min-h-11 bg-good/10 px-2 text-caption font-bold text-good hover:bg-good/20"
               >
                 <Radio className="h-2.5 w-2.5" />
-                <span>{isActiveLive ? '返回观赛' : watchLabel ?? '观赛'}</span>
+                <span>{watchLabel ?? '观赛'}</span>
               </button>
             )}
             <button
@@ -217,7 +217,7 @@ export function BracketMatchCard({
         ) : match.status === 'COMPLETED' ? (
           <span className="text-good">已完赛</span>
         ) : (
-          <span className="text-muted">待晋级</span>
+          <span className="text-muted">{isActiveLive ? '未结算' : teamA && teamB ? '待赛' : '待晋级'}</span>
         )}
       </div>
 
