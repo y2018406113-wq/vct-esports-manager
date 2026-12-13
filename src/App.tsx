@@ -1,7 +1,7 @@
 import { isCircuit2024 } from './store/format2024';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { canLeaveDraft } from './components/bp';
-import { ChartNoAxesColumnIncreasing, Map, Radio, Trophy } from 'lucide-react';
+import { Map, Radio, Trophy } from 'lucide-react';
 import { LiveMatchView } from './components/broadcast/LiveMatchView';
 import { MapLabView } from './components/canvas/MapLabView';
 import { SeasonHub, TeamRosterModal, TeamSelectLobby } from './components/lobby';
@@ -83,11 +83,12 @@ export function App() {
       {/* Global Broadcast Top Switcher */}
       <nav aria-label="主导航" className="circuit-nav">
         <div className="circuit-nav-inner">
-          <div className={`items-center gap-3 ${workspaceView === 'LIVE_MATCH' ? 'hidden sm:flex' : 'flex'}`}>
-            <ChartNoAxesColumnIncreasing aria-hidden="true" className="h-7 w-7 shrink-0 text-key" />
-            <div>
-              <div className="circuit-wordmark">电竞经理</div>
-            </div>
+          <div className="coach-brand">
+            <svg width="35" height="32" viewBox="0 0 40 36" aria-hidden="true">
+              <path fill="currentColor" d="M0 5h17l-4 6H9l6 13 4 7H12L0 8zm27 0h13l-1 4-12 22h-7l3-6 8-14h-8z" />
+              <path fill="var(--color-ink)" d="M20 5h5l-7 11h7l-6 11-4-7-3-6z" />
+            </svg>
+            <span className="circuit-wordmark">电竞经理</span>
           </div>
 
           <div className="circuit-links">
@@ -110,8 +111,8 @@ export function App() {
                 className="circuit-link"
               >
                 <Radio className="h-3.5 w-3.5" />
-                <span>
-                  {activeLiveMatch.awaitingConfirmation ? '确认复盘' : activeLiveMatch.isCareerMatch ? '返回观赛' : '返回焦点战'} ({activeLiveMatch.teamA.shortName} vs {activeLiveMatch.teamB.shortName}{!activeLiveMatch.awaitingConfirmation && ` · R${activeLiveMatch.roundNumber}`})
+                <span className="coach-resume-label">
+                  {activeLiveMatch.awaitingConfirmation ? '确认复盘' : activeLiveMatch.isCareerMatch ? '返回观赛' : '返回焦点战'} <span className="coach-resume-teams">({activeLiveMatch.teamA.shortName} vs {activeLiveMatch.teamB.shortName}{!activeLiveMatch.awaitingConfirmation && ` · R${activeLiveMatch.roundNumber}`})</span>
                 </span>
               </button>
             ) : (

@@ -1,5 +1,6 @@
 import { ArrowRightLeft } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
+import { useCoachDialog } from './useCoachDialog';
 import { AGENTS_BY_ID, TRAIT_DEFINITIONS } from '../../data';
 import { getPlayerTraits } from '../../engine/TraitModifiers';
 import { liveMatchScope, useCareerStore } from '../../store';
@@ -132,13 +133,8 @@ function Price({ offer }: { offer: TradePreview }) {
 }
 
 function ConfirmTrade({ quote, onClose }: { quote: TradePreview; onClose: (result?: boolean) => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const dialog = useCoachDialog();
   const current = useCareerStore(s => isCurrentTrade(s, quote));
-  useEffect(() => {
-    const el = dialog.current!;
-    el.showModal();
-    return () => el.close();
-  }, []);
 
   function confirm() {
     if (!dialog.current?.open) return;
@@ -155,7 +151,7 @@ function ConfirmTrade({ quote, onClose }: { quote: TradePreview; onClose: (resul
       <div className="my-3 border-t border-line pt-3"><Consequences offer={quote} /></div>
       {!current && <p role="alert" className="mb-2 text-warn">报价已过期，请返回重新核对。</p>}
       <div className="flex flex-wrap justify-between gap-2">
-        <button type="button" className="circuit-link min-h-11" onClick={() => onClose()}>取消</button>
+        <button type="button" className="circuit-link min-h-11" data-dialog-start onClick={() => onClose()}>取消</button>
         <button type="button" className="circuit-cta min-h-11 px-4" disabled={!current} onClick={e => { if (e.detail < 2) confirm(); }}>确认选手交换</button>
       </div>
     </dialog>
@@ -171,6 +167,7 @@ function Market({ defaultOpen }: { defaultOpen: boolean }) {
   const state = useCareerStore();
   const { userTeamId, teams, clubFinance, activeLiveMatch } = state;
   const [open, setOpen] = useState(defaultOpen);
+  const outgoingSelect = useRef<HTMLSelectElement>(null);
   const [outgoingId, setOutgoing] = useState('');
   const [partnerId, setPartner] = useState('');
   const [targetId, setTarget] = useState('');
@@ -191,6 +188,7 @@ function Market({ defaultOpen }: { defaultOpen: boolean }) {
     if (result === undefined) return;
     setNotice(result ? `交易完成：${quote?.target.handle} 加盟，${quote?.outgoing.handle} 离队。` : '交易未完成，请重新核对阵容和余额。');
     setOutgoing(''); setTarget('');
+    requestAnimationFrame(() => outgoingSelect.current?.focus());
   }
 
   return (
@@ -208,7 +206,7 @@ function Market({ defaultOpen }: { defaultOpen: boolean }) {
         <p className="mb-3 border-t border-line pt-3 leading-6 text-muted">同赛区首发一换一。选好送出选手即可比较候选，也可手动选择。推演仅反映阵容变化，不预测赛果。</p>
         {blocked && <p className="my-2 text-warn">{activeLiveMatch ? '当前有一场对局进行中，结束后再交易。' : '暂无同赛区俱乐部可交换。'}</p>}
         <fieldset disabled={blocked} className="grid min-w-0 gap-3 text-caption font-semibold sm:grid-cols-3" onChange={() => setNotice('')}>
-          <label className="min-w-0">送出选手<select className={selectStyle} value={outgoingId} onChange={e => setOutgoing(e.target.value)}>
+          <label className="min-w-0">送出选手<select ref={outgoingSelect} className={selectStyle} value={outgoingId} onChange={e => setOutgoing(e.target.value)}>
             <option value="">选择本队选手</option>{team.roster.map(p => <option key={p.id} value={p.id}>{profile(p)}</option>)}
           </select></label>
           <label className="min-w-0">交易俱乐部<select className={selectStyle} value={partnerId} onChange={e => { setPartner(e.target.value); setTarget(''); }}>
