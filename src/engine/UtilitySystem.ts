@@ -551,7 +551,7 @@ export class UtilitySystem {
         };
         let hitCount = 0;
         for (const p of players) {
-          if (!p.alive || p.teamSide === cast.ownerSide) continue;
+          if (!p.alive || p.hp <= 0 || p.teamSide === cast.ownerSide) continue;
           const distToBeam = pointToSegmentDistance(
             p.position,
             cast.origin,
@@ -647,7 +647,8 @@ export class UtilitySystem {
       if (util.utilityType === 'molly') {
         const owner = players.find((p) => p.playerId === util.ownerPlayerId);
         for (const p of players) {
-          if (!p.alive || p.teamSide === util.ownerSide) continue;
+          // 同帧首个有效致命伤之后，不能让后续 0 伤害覆盖击杀归属。
+          if (!p.alive || p.hp <= 0 || p.teamSide === util.ownerSide) continue;
           if (distance(util.position, p.position) <= util.radius) {
             const dps = 38;
             const dmg = dps * dt;

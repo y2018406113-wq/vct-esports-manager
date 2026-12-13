@@ -14,6 +14,29 @@ function match(options: Partial<MatchSimulatorOptions> = {}) {
 }
 
 describe('同一目标存活期间的伤害助攻', () => {
+  it.each([156,157])('同帧两次技能结算按首个实际归零者记击杀（已结算 %i tick）', priorTicks => {
+    const sim = match();
+    const first = sim['players'][0]!, second = sim['players'][1]!, victim = sim['players'][5]!;
+    const players = [first,second,victim];
+    first.agentId = 'killjoy';
+    second.agentId = 'viper';
+    victim.hp = 100;
+    victim.armor = 0;
+    const util = sim['utilitySystem'];
+    for (const [caster,ticks] of [[first,priorTicks],[second,1]] as const) {
+      caster.utilityCharges = {C:1};
+      expect(util.queueAbilityCast({caster,slot:'C',targetPos:victim.position,delaySec:0})).toBe(true);
+      for (let t=0; t<ticks; t++) {
+        sim['roundElapsedSec'] += FIXED_DT;
+        util.tick(FIXED_DT, MAPS_BY_ID.ascent, players);
+        sim['handleUtilityKills']();
+      }
+    }
+    expect(victim.deaths).toBe(1);
+    expect(sim['killFeed'][0]?.killerId).toBe(priorTicks===157 ? first.playerId : second.playerId);
+    expect([first.kills, first.assists, second.kills, second.assists])
+      .toEqual(priorTicks===157 ? [1,0,0,0] : [0,1,1,0]);
+  });
   it.each([
     { hits: [[1, 49]], expected: 0 },
     { hits: [[1, 35], [2, 15]], expected: 1 },
