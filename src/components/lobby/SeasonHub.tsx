@@ -569,7 +569,9 @@ export function SeasonHub({
               </section>
             )}
 
-            <TransferMarketPanel />
+            {reviewing
+              ? <p className="circuit-panel p-4 text-sm text-muted">正在回看过往赛段，无法交易。返回当前赛段后可调整首发。</p>
+              : <TransferMarketPanel />}
 
             <div>
               <div className="circuit-panel min-w-0 p-4 sm:p-5">
