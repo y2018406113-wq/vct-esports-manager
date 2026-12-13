@@ -1,4 +1,5 @@
-import { CheckCircle2, CircleDashed, CircleDot, Lock } from 'lucide-react';
+import { useId, useRef, useState } from 'react';
+import { CheckCircle2, ChevronDown, CircleDashed, CircleDot, Lock } from 'lucide-react';
 import { historicalChampionsRule, historicalMastersRule } from '../../data/eras/historicalTournamentRules';
 import { useCareerStore } from '../../store';
 import type { CareerPhase, HistoricalYear, MastersTournamentState, ScheduleMatch } from '../../types';
@@ -26,7 +27,7 @@ function timelineLabels(historicalYear: HistoricalYear | undefined) {
     },
     STAGE_1: {
       title: '第一赛段 Stage 1',
-      subtitle: secondMasters ? `${firstStageFormat} · 季后赛前 ${secondMasters.seeds} 进${secondMasters.city}` : firstStageFormat,
+      subtitle: secondMasters ? `${firstStageFormat} · 前 ${secondMasters.seeds} 进${secondMasters.city}` : firstStageFormat,
     },
     MASTERS_LONDON: {
       title: secondMasters ? `${secondMasters.city}大师赛` : '第二站大师赛',
@@ -96,6 +97,9 @@ export function SeasonTimelineStepper({
   viewedStage: TimelineNodeId;
   onSelectStage: (nodeId: TimelineNodeId) => void;
 }) {
+  const [expanded, setExpanded] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
+  const trackId = useId();
   const seasonYear = useCareerStore(s => s.seasonYear);
   const historicalYear = useCareerStore(s => s.historical?.year);
   const currentPhase = useCareerStore(s => s.phase);
@@ -131,19 +135,15 @@ export function SeasonTimelineStepper({
   };
 
   return (
-    <section className="py-1" aria-label="年度赛历导航">
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-muted">
-        <span className="tracking-wider uppercase">
-          VCT {seasonYear} 六阶段年度赛历{!historicalYear && seasonYear !== 2026 && ' · 经典数据库赛制'} · 点击节点可随时切换回顾
-        </span>
-        <span className="font-mono text-good">
-          {currentPhase === 'COMPLETED'
-            ? '全年六阶段已完结'
-            : `当前进度 ${currentIdx + 1} / ${STAGES.length}`}
-        </span>
-      </div>
-
-      <div className="stage-track grid grid-cols-2 gap-px bg-line sm:grid-cols-3 lg:grid-cols-6">
+    <section className="season-calendar" aria-label="年度赛历导航">
+      <button ref={toggle} type="button" className="calendar-toggle" aria-expanded={expanded}
+        aria-controls={trackId} onClick={() => setExpanded(!expanded)}>
+        <span>{seasonYear} 年度赛历</span>
+        <span>{currentPhase === 'COMPLETED' ? '全年已完结' : `进度 ${currentIdx + 1} / ${STAGES.length}`}</span>
+        <ChevronDown size={16} aria-hidden="true"/>
+      </button>
+      <h2 className="sr-only">VCT {seasonYear} 六阶段年度赛历{!historicalYear && seasonYear !== 2026 && ' · 经典数据库赛制'}</h2>
+      <div className="stage-track" id={trackId} data-expanded={expanded}>
         {STAGES.map((id, idx) => {
           const node = labels[id];
           const isCompleted = idx < currentIdx;
@@ -160,22 +160,20 @@ export function SeasonTimelineStepper({
               disabled={isLocked}
               aria-pressed={isSelected}
               aria-current={isCurrent ? 'step' : undefined}
-              onClick={() => onSelectStage(id)}
-              className={`group relative flex min-w-0 flex-col gap-1 px-3 py-2 text-left transition ${
-                isSelected
-                  ? 'bg-hover'
-                  : isCurrent
-                    ? 'bg-good/10'
-                    : isCompleted
-                      ? 'bg-raised hover:bg-hover'
-                      : 'cursor-not-allowed bg-panel text-muted'
-              }`}
+              onClick={() => {
+                onSelectStage(id);
+                if (toggle.current?.offsetHeight) {
+                  setExpanded(false);
+                  toggle.current.focus({ preventScroll: true });
+                }
+              }}
+              className="stage-stop"
             >
-              <div className="flex items-center justify-between gap-1">
+              <div className="stage-rail-meta">
                 <span
-                  className="font-mono text-[11px] font-bold text-muted"
+                  className="stage-number"
                 >
-                  STAGE {idx + 1}
+                  0{idx + 1}
                 </span>
                 {missingResults ? (
                   <CircleDashed className="h-3.5 w-3.5 text-muted" />
@@ -188,23 +186,15 @@ export function SeasonTimelineStepper({
                 )}
               </div>
 
-              <div className="space-y-0.5">
-                <div
-                  className={`wrap-anywhere text-xs font-black ${
-                    isLocked ? 'text-muted' : 'text-ink'
-                  }`}
-                >
-                  {node.title}
-                </div>
-                <div
-                  className="wrap-anywhere text-[11px] text-muted"
-                >
+              <div className="stage-station">
+                <div className="station-title">{node.title}</div>
+                <div className="station-caption">
                   {node.subtitle}
                 </div>
               </div>
 
               {userTag && (
-                <div className="mt-1.5 wrap-anywhere rounded bg-hover px-1.5 py-0.5 font-mono text-[11px] font-bold text-good">
+                <div className="station-outcome">
                   {userTag}
                 </div>
               )}

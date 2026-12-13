@@ -444,3 +444,9 @@
   .roster-sheet[open], .coach-notice[open], .club-comparison[open], .delete-save-dialog[open] { animation: room-open .16s ease-out; }
   @keyframes room-open { from { opacity: .45; transform: translateY(5px); } }
 }
+
+.club-mark.team-badge { flex-shrink: 0; height: var(--mark-size); }
+.club-mark.team-badge[data-size="sm"] { --mark-size: 2rem; }
+.club-mark.team-badge[data-size="md"] { --mark-size: 2.5rem; }
+.club-mark.team-badge[data-size="lg"] { --mark-size: 3.5rem; }
+.roster-head .club-mark { --mark-size: 3.5rem; flex-shrink: 0; }

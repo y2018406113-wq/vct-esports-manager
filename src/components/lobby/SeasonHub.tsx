@@ -3,19 +3,15 @@ import { Circuit2024Regional } from './Circuit2024Cards';
 import { useLayoutEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  ArrowLeft,
   Award,
   Briefcase,
   Calendar,
   Crown,
-  DollarSign,
-  Eye,
-  Save,
   Trophy,
   Users,
   X,
 } from 'lucide-react';
-import { AGENTS_BY_ID, REGIONS_BY_ID, TRAIT_DEFINITIONS, getTeamAverageRating } from '../../data';
+import { AGENTS_BY_ID, TRAIT_DEFINITIONS } from '../../data';
 import { getPlayerTraits } from '../../engine/TraitModifiers';
 import { useCareerStore } from '../../store';
 import type { CareerPhase, ScheduleMatch, Team } from '../../types';
@@ -35,6 +31,7 @@ import {
   type TimelineNodeId,
 } from './SeasonTimelineStepper';
 import { TeamBadge } from './TeamBadge';
+import { CoachHeader } from './CoachHeader';
 
 interface SeasonHubProps {
   onInspectTeam: (team: Team) => void;
@@ -89,12 +86,7 @@ export function SeasonHub({
   const championsShanghai = useCareerStore((s) => s.championsShanghai);
   const championshipHistory = useCareerStore((s) => s.championshipHistory);
   const migrationNotice = useCareerStore((s) => s.migrationNotice);
-  const clubFinance = useCareerStore((s) => s.clubFinance);
   const freeAgents = useCareerStore((s) => s.freeAgents);
-  const lastSavedAt = useCareerStore((s) => s.lastSavedAt);
-  const storageBackend = useCareerStore((s) => s.storageBackend);
-  const returnToLobby = useCareerStore((s) => s.returnToLobby);
-  const saveCurrentCareer = useCareerStore((s) => s.saveCurrentCareer);
   const dismissMigrationNotice = useCareerStore((s) => s.dismissMigrationNotice);
   const [expandedFaId, setExpandedFaId] = useState<string | null>(null);
   const getChampionshipPointsBoard = useCareerStore(
@@ -110,7 +102,6 @@ export function SeasonHub({
       ? 'PLAYOFFS'
       : 'REGULAR',
   );
-  const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
 
   useScrollToTopOnStageChange('season-hub', phase, true);
 
@@ -146,11 +137,6 @@ export function SeasonHub({
     stage2Playoffs,
   ]);
 
-  const handleSave = async () => {
-    const backend = await saveCurrentCareer();
-    setSaveFeedback(backend ? `已保存 (${backend})` : '已保存');
-    setTimeout(() => setSaveFeedback(null), 2500);
-  };
 
   const activeNode = phaseToTimelineStage(phase);
   const isViewingPastStage = viewedStage !== activeNode;
@@ -176,8 +162,8 @@ export function SeasonHub({
   }
 
   return (
-    <div className="broadcast-grid-bg min-h-screen px-4 py-5 sm:px-8">
-      <div className="mx-auto max-w-7xl space-y-5">
+    <div className="season-hub min-h-screen">
+      <div className="season-stack mx-auto max-w-7xl">
         {/* Legacy Save Migration Banner */}
         {migrationNotice && (
           <div className="flex items-start justify-between gap-3 rounded-xl border border-amber-400/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
@@ -196,154 +182,31 @@ export function SeasonHub({
           </div>
         )}
 
-        {/* Top Broadcast Club Header */}
-        <header className="circuit-banner flex flex-wrap items-center justify-between gap-5 px-5 py-6 sm:px-7">
-          <div className="flex items-center gap-4">
-            {userTeam && <TeamBadge team={userTeam} size="md" />}
-            <div>
-              <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold uppercase">
-                <span className="text-[#FF4655]">VCT {seasonYear} OFFICIAL CIRCUIT</span>
-                {userTeam && (
-                  <>
-                    <span
-                      className="rounded px-1.5 py-0.5"
-                      style={{
-                        backgroundColor: `${REGIONS_BY_ID[userTeam.region].themeColor}22`,
-                        color: REGIONS_BY_ID[userTeam.region].themeColor,
-                      }}
-                    >
-                      {REGIONS_BY_ID[userTeam.region].nameZh}
-                    </span>
-                    <span className="rounded bg-[#00E5CC]/15 px-1.5 py-0.5 font-mono text-[#00E5CC]">
-                      {userTeam.group} 组
-                    </span>
-                  </>
-                )}
-                <span className="rounded bg-white/10 px-1.5 py-0.5 text-slate-200">
-                  {getPhaseLabelZh(phase, seasonYear)}
-                </span>
-              </div>
-              <h1 className="club-title mt-1 text-white">
-                {userTeam?.name ?? 'VCT Club'}{' '}
-                {userTeam && (
-                  <span className="ml-2 font-mono text-sm font-semibold text-[#00E5CC]">
-                    OVR {getTeamAverageRating(userTeam)}
-                  </span>
-                )}
-              </h1>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            {userPointsRow && (
-              <button
-                type="button"
-                onClick={() => setActiveTab('POINTS')}
-                className="flex items-center gap-1.5 rounded-lg border border-amber-400/35 bg-amber-400/10 px-3 py-1.5 text-xs text-amber-200 hover:bg-amber-400/20"
-              >
-                <Award className="h-3.5 w-3.5 text-amber-300" />
-                <span>冠军赛积分</span>
-                <span className="font-mono font-black text-white">
-                  {userPointsRow.totalPoints} 分
-                </span>
-                <span className="text-[10px] text-amber-300">
-                  (赛区 #{userPointsRow.rank})
-                </span>
-              </button>
-            )}
-
-            <div className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-black/30 px-3 py-1.5 text-xs">
-              <DollarSign className="h-3.5 w-3.5 text-emerald-400" />
-              <span className="text-slate-400">资金</span>
-              <span className="font-mono font-bold text-white tabular-nums">
-                ${clubFinance.balance.toLocaleString()}
-              </span>
-            </div>
-
-            {userTeam && (
-              <button
-                type="button"
-                onClick={() => onInspectTeam(userTeam)}
-                className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-white/10"
-              >
-                <Eye className="h-3.5 w-3.5 text-[#00E5CC]" />
-                <span>我队阵容</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => void handleSave()}
-              className="flex items-center gap-1.5 rounded-lg border border-[#00E5CC]/40 bg-[#00E5CC]/15 px-3 py-1.5 text-xs font-bold text-[#00E5CC] hover:bg-[#00E5CC]/25"
-            >
-              <Save className="h-3.5 w-3.5" />
-              <span>{saveFeedback ?? '保存存档'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={returnToLobby}
-              className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-white/10 hover:text-white"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              <span>选队大厅</span>
-            </button>
-          </div>
-        </header>
+        {userTeam && <CoachHeader team={userTeam} stageLabel={getPhaseLabelZh(phase, seasonYear)}
+          points={userPointsRow} onPoints={() => setActiveTab('POINTS')} onInspect={onInspectTeam}/>}
 
         {/* 6-Stage Season Timeline Stepper */}
         <SeasonTimelineStepper viewedStage={viewedStage} onSelectStage={selectStage} />
 
-        {/* Sub Navigation */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => setActiveTab('STAGE')}
-              aria-pressed={activeTab === 'STAGE'}
-              className="circuit-link"
-            >
-              <Calendar className="h-4 w-4" />
-              <span>赛事对阵与赛程</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('POINTS')}
-              aria-pressed={activeTab === 'POINTS'}
-              className="circuit-link"
-            >
-              <Award className="h-4 w-4" />
-              <span>冠军赛积分总榜</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('CLUB_OPS')}
-              aria-pressed={activeTab === 'CLUB_OPS'}
-              className="circuit-link"
-            >
-              <Briefcase className="h-4 w-4" />
-              <span>俱乐部与荣誉殿堂</span>
-            </button>
-          </div>
-
-          <div className="flex items-center gap-3">
-            {isViewingPastStage && activeTab === 'STAGE' && (
-              <button
-                type="button"
-                onClick={() => selectStage(activeNode)}
-                className="rounded-lg border border-[#00E5CC]/40 bg-[#00E5CC]/15 px-3 py-1 text-[11px] font-bold text-[#00E5CC] hover:bg-[#00E5CC]/25"
-              >
-                正在回顾历史阶段 · 点击返回当前赛程
-              </button>
-            )}
-            {lastSavedAt && (
-              <span className="text-[11px] text-slate-500">
-                存储: {storageBackend ?? 'indexeddb'} ·{' '}
-                {new Date(lastSavedAt).toLocaleTimeString()}
-              </span>
-            )}
-          </div>
-        </div>
+        <nav className="season-tabs" aria-label="执教工作区">
+          <button type="button" className="circuit-link" aria-pressed={activeTab === 'STAGE'}
+            aria-label="赛事对阵与赛程" onClick={() => setActiveTab('STAGE')}>
+            <Calendar size={16} aria-hidden="true"/><span><span className="tab-long">赛事对阵与</span>赛程</span>
+          </button>
+          <button type="button" className="circuit-link" aria-pressed={activeTab === 'POINTS'}
+            aria-label="冠军赛积分总榜" onClick={() => setActiveTab('POINTS')}>
+            <Award size={16} aria-hidden="true"/><span><span className="tab-long">冠军赛</span>积分<span className="tab-long">总</span>榜</span>
+          </button>
+          <button type="button" className="circuit-link" aria-pressed={activeTab === 'CLUB_OPS'}
+            aria-label="俱乐部与荣誉殿堂" onClick={() => setActiveTab('CLUB_OPS')}>
+            <Briefcase size={16} aria-hidden="true"/><span>俱乐部<span className="tab-long">与荣誉殿堂</span></span>
+          </button>
+        </nav>
+        {isViewingPastStage && activeTab === 'STAGE' && (
+          <button type="button" onClick={() => selectStage(activeNode)} className="season-resume">
+            正在回顾历史阶段 · 点击返回当前赛程
+          </button>
+        )}
 
         {/* Active View */}
         {activeTab === 'STAGE' && !viewData && <SeasonStageUnavailable />}
@@ -355,6 +218,7 @@ export function SeasonHub({
                 onWatchMatch={onWatchMatch} activeMatchId={activeMatchId} readOnly={phase!=='KICKOFF'}/> :
               (
               <KickoffBracketPanel
+                onOpenClub={() => setActiveTab('CLUB_OPS')}
                 onInspectTeam={onInspectTeam}
                 onWatchMatch={onWatchMatch}
                 activeMatchId={activeMatchId}
@@ -374,7 +238,7 @@ export function SeasonHub({
 
             {viewedStage === 'STAGE_1' && (
               <div className="space-y-4">
-                <div className="flex items-center gap-2">
+                <div className="season-split flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setStageSubView('REGULAR')}
@@ -439,7 +303,7 @@ export function SeasonHub({
 
             {viewedStage === 'STAGE_2' && (
               <div className="space-y-4">
-                <div className="flex items-center gap-2">
+                <div className="season-split flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setStageSubView('REGULAR')}
@@ -512,7 +376,7 @@ export function SeasonHub({
         )}
 
         {activeTab === 'CLUB_OPS' && (
-          <div className="space-y-6">
+          <div className="club-ops space-y-4">
             <ScrimPanel readOnly={reviewing} />
             {championshipHistory.length > 0 && (
               <section className="rounded-xl border border-amber-400/25 bg-[#10161F] p-5">
@@ -545,14 +409,14 @@ export function SeasonHub({
                             </div>
                           </div>
                         </div>
-                        <div className="space-y-0.5 border-t border-white/10 pt-2 text-[11px] text-slate-400">
+                        <div className="space-y-0.5 border-t border-white/10 pt-2 text-caption text-slate-400">
                           {santiagoTeam && (
                             <div>{circuit2024?'马德里':'圣地亚哥'}大师赛：{santiagoTeam.shortName}</div>
                           )}
                           {londonTeam && (
                             <div>{circuit2024?'上海':'伦敦'}大师赛：{londonTeam.shortName}</div>
                           )}
-                          <div className="text-[#00E5CC]">
+                          <div className="text-good">
                             我队成绩：{rec.userPlacement}
                           </div>
                           {rec.userSeasonTrophies &&
@@ -580,7 +444,7 @@ export function SeasonHub({
                     <Users className="h-4 w-4 text-[#FF6270]" />
                     <span>{seasonYear} 自由人转会市场池 ({freeAgents.length})</span>
                   </div>
-                  <span className="text-[11px] text-slate-500">
+                  <span className="text-caption text-muted">
                     点击卡片或悬停特质查看完整五维能力与特质效果
                   </span>
                 </div>
@@ -589,11 +453,11 @@ export function SeasonHub({
                     const isExpanded = expandedFaId === fa.id;
                     const traits = getPlayerTraits(fa);
                     const stats = [
-                      { k: 'Aim', v: fa.aim },
-                      { k: 'Sense', v: fa.gameSense },
-                      { k: 'Clutch', v: fa.clutch },
-                      { k: 'Util', v: fa.utility },
-                      { k: 'Comp', v: fa.composure },
+                      { k: '枪法', v: fa.aim },
+                      { k: '意识', v: fa.gameSense },
+                      { k: '残局', v: fa.clutch },
+                      { k: '道具', v: fa.utility },
+                      { k: '抗压', v: fa.composure },
                     ];
                     return (
                       <div
@@ -616,15 +480,15 @@ export function SeasonHub({
                       >
                         <div className="flex items-center justify-between">
                           <span className="player-handle text-white">{fa.handle}</span>
-                          <span className="font-mono text-xs font-bold text-[#00E5CC]">
+                          <span className="font-mono text-xs font-bold text-good">
                             OVR {fa.rating}
                           </span>
                         </div>
-                        <div className="mt-1 flex items-center justify-between text-[11px] text-slate-400">
+                        <div className="mt-1 flex items-center justify-between text-caption text-slate-400">
                           <span>
                             {fa.role} · ${(Number(fa.marketValue ?? 0) / 1000).toFixed(0)}K
                           </span>
-                          <span className="text-[10px] text-slate-500">
+                          <span className="text-caption text-muted">
                             {isExpanded ? '收起' : '五维详情'}
                           </span>
                         </div>
@@ -635,7 +499,7 @@ export function SeasonHub({
                               <span
                                 key={tid}
                                 title={def.description}
-                                className="rounded border px-1.5 py-0.5 text-[10px] font-bold"
+                                className="rounded border px-1.5 py-0.5 text-caption font-bold"
                                 style={{
                                   borderColor: `${def.color}66`,
                                   backgroundColor: `${def.color}20`,
@@ -648,14 +512,14 @@ export function SeasonHub({
                           })}
                         </div>
                         {/* Compact Five-Dim Summary Bars */}
-                        <div className="mt-2.5 grid grid-cols-5 gap-1 border-t border-white/10 pt-2 font-mono text-[9px]">
+                        <div className="mt-2.5 grid grid-cols-5 gap-1 border-t border-white/10 pt-2 font-mono text-caption">
                           {stats.map((s) => (
                             <div key={s.k} className="text-center">
-                              <div className="text-slate-500">{s.k}</div>
+                              <div className="text-muted">{s.k}</div>
                               <div
                                 className={`font-bold ${
                                   s.v >= 90
-                                    ? 'text-[#00E5CC]'
+                                    ? 'text-good'
                                     : s.v < 75
                                       ? 'text-rose-400'
                                       : 'text-slate-200'
@@ -667,7 +531,7 @@ export function SeasonHub({
                           ))}
                         </div>
                         {isExpanded && (
-                          <div className="mt-2.5 space-y-1.5 border-t border-white/10 pt-2.5 text-[10px]">
+                          <div className="mt-2.5 space-y-1.5 border-t border-white/10 pt-2.5 text-caption">
                             {traits.map((tid) => {
                               const def = TRAIT_DEFINITIONS[tid];
                               return (
@@ -683,7 +547,7 @@ export function SeasonHub({
                               {fa.agentPool.map((aid) => (
                                 <span
                                   key={aid}
-                                  className="rounded border border-white/10 bg-black/40 px-1.5 py-0.5 text-[9px] text-slate-300"
+                                  className="rounded border border-white/10 bg-black/40 px-1.5 py-0.5 text-caption text-slate-300"
                                 >
                                   {AGENTS_BY_ID[aid]?.nameZh ?? aid}
                                 </span>

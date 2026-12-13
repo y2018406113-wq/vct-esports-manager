@@ -101,6 +101,7 @@ export function ChampionshipPointsPanel({
               <button
                 key={region.id}
                 type="button"
+                aria-pressed={active}
                 onClick={() => setSelectedRegion(region.id)}
                 className={`flex items-center gap-1.5 rounded-board border px-3 py-1.5 text-xs font-bold transition ${
                   active
@@ -184,7 +185,8 @@ export function ChampionshipPointsPanel({
                       {team && <TeamBadge team={team} size="sm" />}
                       <div>
                         <div className="flex flex-wrap items-center gap-1.5 font-black text-ink">
-                          <span>{title.shortName}</span>
+                          {team ? <button type="button" className="standings-team" aria-label={`查看 ${title.shortName} 阵容`}
+                            onClick={e => { e.stopPropagation(); onInspectTeam(team); }}>{title.shortName}</button> : <span>{title.shortName}</span>}
                           {isUser && (
                             <span className="rounded bg-key px-1 py-0.2 text-[11px] text-void">
                               我队

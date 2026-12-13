@@ -1,7 +1,7 @@
 import { Play, Radio, ShieldCheck } from 'lucide-react';
 import { MAPS_BY_ID, REGIONS_BY_ID } from '../../data';
 import type { BracketSlotId, ScheduleMatch, Team } from '../../types';
-import { TeamBadge } from './TeamBadge';
+import { ClubMark } from './ClubMark';
 import { SavedCoachReview } from '../coach/CoachReview';
 
 export const SLOT_LABELS: Record<
@@ -84,8 +84,16 @@ export function BracketMatchCard({
 
     return (
       <div
+        role={team ? 'button' : undefined}
+        tabIndex={team ? 0 : undefined}
+        onKeyDown={e => {
+          if (team && (e.key === 'Enter' || e.key === ' ')) {
+            e.preventDefault();
+            onInspectTeam(team);
+          }
+        }}
         onClick={() => team && onInspectTeam(team)}
-        className={`flex items-center justify-between gap-2 rounded px-2.5 py-2 transition ${
+        className={`fixture-team flex items-center justify-between gap-2 rounded px-2.5 py-2 transition ${
           team ? 'cursor-pointer hover:bg-hover' : ''
         } ${isWinner ? 'bg-good/12' : ''} ${
           isLoser && isLowerElimination ? 'opacity-60' : ''
@@ -93,7 +101,7 @@ export function BracketMatchCard({
       >
         <div className="flex min-w-0 items-center gap-2">
           {team ? (
-            <TeamBadge team={team} size="sm" />
+            <ClubMark team={team}/>
           ) : (
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded border border-dashed border-rule bg-black/25 text-[11px] text-muted">
               TBD
@@ -191,7 +199,7 @@ export function BracketMatchCard({
                 type="button"
                 onClick={() => onWatchMatch(match)}
                 data-testid={isActiveLive ? `resume-match-btn-${match.id}` : `watch-match-btn-${match.id}`}
-                className="inline-flex items-center gap-1 rounded min-h-9 bg-good/10 px-2 text-[11px] font-bold text-good hover:bg-good/20"
+                className="inline-flex items-center gap-1 rounded min-h-11 bg-good/10 px-2 text-caption font-bold text-good hover:bg-good/20"
               >
                 <Radio className="h-2.5 w-2.5" />
                 <span>{isActiveLive ? '返回观赛' : watchLabel ?? '观赛'}</span>
@@ -200,7 +208,7 @@ export function BracketMatchCard({
             <button
               type="button"
               onClick={() => onSimulate(match.id)}
-              className="inline-flex items-center gap-1 rounded min-h-9 bg-hover px-2 text-[11px] font-bold text-ink hover:bg-rule"
+              className="inline-flex items-center gap-1 rounded min-h-11 bg-hover px-2 text-caption font-bold text-ink hover:bg-rule"
             >
               <Play className="h-2.5 w-2.5 fill-current" />
               <span>模拟</span>

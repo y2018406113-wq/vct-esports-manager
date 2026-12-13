@@ -49,7 +49,7 @@ function Candidates({ offers, targetId, onPick }: {
       <div className="grid gap-2 md:grid-cols-3">
         {matches.slice(current * 3, current * 3 + 3).map(o => (
           <button key={o.target.id} type="button" aria-pressed={targetId === o.target.id} onClick={() => onPick(o)}
-            className="wrap-anywhere rounded-board border border-rule bg-raised px-3 py-2 text-left hover:bg-hover aria-pressed:border-good">
+            className="trade-choice wrap-anywhere rounded-board border border-rule bg-raised px-3 py-2 text-left hover:bg-hover aria-pressed:border-good">
             <span className="flex flex-wrap justify-between gap-x-2"><strong className="text-ink">{profile(o.target)}</strong><span className="text-good">{targetId === o.target.id ? '已带入' : '带入预览'}</span></span>
             <span className="block text-muted">{o.away.team.shortName} · 补差 {money.format(o.fee)} · {traits(o.home.incoming)}</span>
             <span className={o.home.lostRole || !o.home.nextIgl.iglPlayer ? 'text-warn' : 'text-copy'}>
@@ -97,10 +97,24 @@ function Consequences({ offer }: { offer: TradePreview }) {
 function Preview({ offer }: { offer: TradePreview }) {
   const { outgoing, home, away } = offer;
   return (
-    <section aria-label="交换推演" className="wrap-anywhere mt-4 grid gap-4 border-t border-line pt-4 lg:grid-cols-2">
+    <section aria-label="交换推演" className="trade-preview wrap-anywhere mt-4 grid gap-4 border-t border-line pt-4 lg:grid-cols-2">
+      <div className="trade-impact lg:col-span-2">
+        <div><span>补差 · 游戏币</span><strong>{money.format(offer.fee)}</strong></div>
+        <div data-risk={offer.remaining < 0}>
+          <span>{offer.remaining < 0 ? '预算缺口' : '交易后余额'}</span>
+          <strong>{money.format(Math.abs(offer.remaining))}</strong>
+        </div>
+        <div data-risk={!home.nextIgl.iglPlayer}>
+          <span>换后指挥</span>
+          <strong>{home.nextIgl.iglPlayer?.handle ?? '空缺'}</strong>
+        </div>
+        <div data-risk={Boolean(home.lostRole)}>
+          <span>位置覆盖</span><strong>{positionChange(home)}</strong>
+        </div>
+      </div>
       <div>
         <h3 className="mb-2 font-bold text-ink">{profile(outgoing)} → {profile(home.incoming)}</h3>
-        <div className="grid grid-cols-5 rounded-board bg-void py-2 text-center">
+        <div className="trade-dimensions grid grid-cols-5 rounded-board bg-void py-2 text-center">
           {(Object.keys(dimensions) as (keyof typeof dimensions)[]).map(k => (
             <div key={k}><div className="text-caption text-muted">{dimensions[k]}</div>
               <span>{outgoing[k]}→<strong className={home.incoming[k] > outgoing[k] ? 'text-good' : home.incoming[k] < outgoing[k] ? 'text-warn' : ''}>{home.incoming[k]}</strong></span>
@@ -168,6 +182,8 @@ function Market({ defaultOpen }: { defaultOpen: boolean }) {
   const { userTeamId, teams, clubFinance, activeLiveMatch } = state;
   const [open, setOpen] = useState(defaultOpen);
   const outgoingSelect = useRef<HTMLSelectElement>(null);
+  const preview = useRef<HTMLDivElement>(null);
+  const pick = useRef<HTMLElement | null>(null);
   const [outgoingId, setOutgoing] = useState('');
   const [partnerId, setPartner] = useState('');
   const [targetId, setTarget] = useState('');
@@ -192,12 +208,12 @@ function Market({ defaultOpen }: { defaultOpen: boolean }) {
   }
 
   return (
-    <div className="circuit-panel px-4 py-2 text-body text-copy tabular-nums sm:px-5">
+    <div className="trade-panel circuit-panel px-4 py-2 text-body text-copy tabular-nums sm:px-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="flex items-center gap-2 text-base font-bold text-ink"><ArrowRightLeft className="size-4 text-muted" />同赛区转会市场</h2>
         <div className="flex flex-wrap items-center gap-2">
           {!defaultOpen && <span>转会余额 {money.format(clubFinance.balance)} 游戏币</span>}
-          <button type="button" className="circuit-link min-h-11 px-3" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <button type="button" className="circuit-link trade-toggle min-h-11 px-3" aria-expanded={open} onClick={() => setOpen(!open)}>
             {open ? '收起' : '展开交易'}
           </button>
         </div>
@@ -217,16 +233,31 @@ function Market({ defaultOpen }: { defaultOpen: boolean }) {
           </select></label>
         </fieldset>
         {!blocked && outgoing && <Candidates key={outgoing.id} offers={tradeCandidates(state, outgoingId)} targetId={targetId}
-          onPick={o => { setPartner(o.away.team.id); setTarget(o.target.id); }} />}
+          onPick={o => {
+            pick.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+            setPartner(o.away.team.id);
+            setTarget(o.target.id);
+            requestAnimationFrame(() => {
+              preview.current?.focus({ preventScroll: true });
+              preview.current?.scrollIntoView({ block: 'start' });
+            });
+          }} />}
         {!blocked && ((outgoingId && !outgoing) || (targetId && !partner?.roster.some(p => p.id === targetId))) &&
           <p className="mt-3 text-warn">首发已变动，请重新选择。</p>}
-        {offer && <>
+        {offer && <div tabIndex={-1} ref={preview}>
           <Preview offer={offer} />
           <div className="my-3 flex flex-wrap items-center justify-between gap-3 border-t border-rule pt-3">
             <Price offer={offer} />
-            <button type="button" className="circuit-cta min-h-11 px-5" disabled={offer.remaining < 0} onClick={() => setQuote(offer)}>核对交易</button>
+            <div className="trade-review-actions">
+              <button type="button" className="circuit-link" onClick={() => {
+                const target = pick.current?.isConnected ? pick.current : outgoingSelect.current;
+                target?.focus({ preventScroll: true });
+                target?.scrollIntoView({ block: 'center' });
+              }}>重新挑选</button>
+              <button type="button" className="circuit-cta min-h-11 px-5" disabled={offer.remaining < 0} onClick={() => setQuote(offer)}>核对交易</button>
+            </div>
           </div>
-        </>}
+        </div>}
         {quote && <ConfirmTrade quote={quote} onClose={closeQuote} />}
         <p className="my-3 empty:hidden" role="status">{notice}</p>
         {trades.length > 0 && <ul className="my-3 divide-y divide-line border-t border-line text-muted">{trades.map(t => <li key={t.id} className="wrap-anywhere py-2">{t.note} · 支出 {money.format(-t.amount)}</li>)}</ul>}
