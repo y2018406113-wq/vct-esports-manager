@@ -298,7 +298,7 @@ export function PostMatchSummaryModal({
                       <td data-label="选手" className="px-3.5 py-2.5 font-extrabold text-ink">
                         {p.handle}
                         {isMvp && (
-                          <span className="ml-1.5 rounded bg-warn px-1.5 py-0.5 font-mono text-[11px] font-black text-void">
+                          <span className="ml-1.5 inline-block rounded bg-warn px-1.5 py-0.5 font-mono text-[11px] font-black whitespace-nowrap text-void">
                             MVP
                           </span>
                         )}
