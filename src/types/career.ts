@@ -1,4 +1,5 @@
 import type { PlayerLibrary } from '../store/playerEditor';
+import type { YouthAcademyState } from '../store/youthAcademy';
 import type { HistoricalMatchPoolSnapshot } from '../store/historicalMatchPool';
 import type { MapId, Player, Point2D, RegionId, SeasonGroup, SiteId, Team } from './vct';
 import type { ClubhouseState } from './morale';
@@ -506,6 +507,7 @@ export interface CareerSaveSnapshot {
   championTeamId: string | null;
   championshipHistory?: ChampionshipRecord[];
   clubFinance: ClubFinanceState;
+  youthAcademy?: YouthAcademyState;
   scrimQuota: ScrimQuotaState;
   freeAgents: Player[];
   customPlaybooks: TacticalPlaybook[];

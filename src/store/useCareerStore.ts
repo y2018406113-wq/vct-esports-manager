@@ -16,7 +16,8 @@ import { migrateClassicPlayerV23 } from '../data/teams2026';
 import { historicalChampionsRule, historicalMastersRule } from '../data/eras/historicalTournamentRules';
 import { carryDynastyRosters, clubKey, dynastyOpeningYear, nextDynastySeason, planStarterTrade } from './dynasty';
 import { restorePlayerRegions } from './playerRegions';
-import { allMatchReports, readMatchReports, withMatchReport } from './matchReports';
+import { allMatchReports, readMatchReports, reportKey, withMatchReport } from './matchReports';
+import { academyAfterSeries, emptyAcademy, manageAcademy, restoreAcademy, type AcademyAction, type YouthAcademyState } from './youthAcademy';
 import { historicalKickoff } from './historicalKickoff';
 import {
   FREE_AGENTS_2026,
@@ -134,6 +135,7 @@ export interface CareerState {
 
   // Club operation fields
   clubFinance: ClubFinanceState;
+  youthAcademy: YouthAcademyState;
   scrimQuota: ScrimQuotaState;
   freeAgents: Player[];
   customPlaybooks: TacticalPlaybook[];
@@ -151,6 +153,7 @@ export interface CareerState {
 }
 
 export interface CareerActions {
+  academyAction: (action: AcademyAction) => { ok: boolean; message: string };
   savePlayerEdit: (scope: EditorScope, id: string, edit: PlayerEdit) => Promise<void>;
   resetPlayerEdit: (scope: EditorScope, id: string) => Promise<void>;
   resetPlayerLibrary: (scope: EditorScope) => Promise<void>;
@@ -275,6 +278,7 @@ function createInitialState(): CareerState {
     championshipHistory: [],
     migrationNotice: null,
     clubFinance: buildInitialClubFinance(0),
+    youthAcademy: emptyAcademy(),
     scrimQuota: buildScrimQuota(),
     freeAgents: FREE_AGENTS_2026.map((fa) => ({
       ...fa,
@@ -322,6 +326,7 @@ function createSnapshotFromState(state: CareerState): CareerSaveSnapshot | null 
     championTeamId: state.championTeamId,
     championshipHistory: state.championshipHistory,
     clubFinance: state.clubFinance,
+    ...(state.youthAcademy.serial ? { youthAcademy: state.youthAcademy } : {}),
     scrimQuota: state.scrimQuota,
     customPlaybooks: state.customPlaybooks,
     matchHeatmaps: state.matchHeatmaps,
@@ -1736,6 +1741,19 @@ export const useCareerStore = create<CareerStore>((set, get) => {
   return {
     ...createInitialState(),
 
+    academyAction: action => {
+      const state = get();
+      if (state.activeLiveMatch || state.preparation || hydrateCheckpoint()) {
+        return { ok: false, message: '备战或比赛中，青训操作已锁定。' };
+      }
+      const { patch, message } = manageAcademy(state, action);
+      if (patch) {
+        set(patch);
+        triggerAutoSave();
+      }
+      return { ok: !!patch, message };
+    },
+
     savePlayerEdit: (scope, id, edit) => updateLibrary(scope, (current, slot) => changeEdit(current, id, edit, slot)),
     resetPlayerEdit: (scope, id) => updateLibrary(scope, (current, slot) => changeEdit(current, id, null, slot)),
     resetPlayerLibrary: scope => updateLibrary(scope, () => ({})),
@@ -1829,6 +1847,7 @@ export const useCareerStore = create<CareerStore>((set, get) => {
         championshipHistory: [],
         migrationNotice: null,
         clubFinance: buildInitialClubFinance(selectedTeam.budget),
+        youthAcademy: emptyAcademy(),
         scrimQuota: buildScrimQuota(),
         customPlaybooks: [],
         matchHeatmaps: {},
@@ -1896,6 +1915,7 @@ export const useCareerStore = create<CareerStore>((set, get) => {
         historicalMapPools: {},
         historical: {...source.meta, playoffHonors:history.playoffHonors, dynasty:{openingYear:dynastyOpeningYear(history), offseason:true}},
         seasonYear:source.meta.year, userTeamId, ...roster, phase:'STAGE_1_REGULAR',
+        youthAcademy: restoreAcademy(state.youthAcademy, teams, userTeamId, true),
         currentWeek:deriveCurrentWeek(source.stage1), stage1Regular:source.stage1,
         stage2Regular:source.stage2, stage2TeamsGroupOverrides:source.stage2Groups,
         regularSchedule:source.stage1, playoffsBracket:[], kickoffBrackets, mastersSantiago:null,
@@ -1960,6 +1980,7 @@ export const useCareerStore = create<CareerStore>((set, get) => {
 
       set({
         seasonYear: nextSeasonYear,
+        youthAcademy: { ...state.youthAcademy, scouted: false, listed: [] },
         matchReports: allMatchReports(state),
         phase: 'KICKOFF',
         currentWeek: 1,
@@ -1990,6 +2011,7 @@ export const useCareerStore = create<CareerStore>((set, get) => {
       set({
         phase: 'LOBBY', historical: null, activeSlotId: null, careerId: null, activeLiveMatch: null,
         preparation: undefined, lastSavedAt: null, playerPatches: {}, matchReports: {},
+        youthAcademy: emptyAcademy(),
         teams: cloneTeamsMap(TEAMS_2026), freeAgents: cloneFreeAgents(FREE_AGENTS_2026),
       });
     },
@@ -2038,9 +2060,11 @@ export const useCareerStore = create<CareerStore>((set, get) => {
         { ...simResult, historicalMapPoolId: historicalMapResult(pool) },
       );
 
+      const matchReports = withMatchReport(state, updatedMatch, simResult.mapResults);
       set({
         ...nextState,
-        matchReports: withMatchReport(state, updatedMatch, simResult.mapResults),
+        matchReports,
+        ...academyAfterSeries(state, matchReports[reportKey(state.seasonYear, matchId)]),
         scrimQuota: computeWeeksAdvanced(state, nextState) ? refreshScrimQuota(state.scrimQuota) : state.scrimQuota,
         clubhouse: applyClubhouseAfterMatch(
           state,
@@ -2118,12 +2142,14 @@ export const useCareerStore = create<CareerStore>((set, get) => {
             }
           : state.matchHeatmaps;
 
+      const matchReports = withMatchReport(state, updatedMatch, live?.matchId === matchId ? mapResults : undefined,
+        live?.matchId === matchId ? live : undefined, live?.matchId === matchId ? 'simulated' : source);
       set({
         ...nextState,
         scrimQuota: computeWeeksAdvanced(state, nextState) ? refreshScrimQuota(state.scrimQuota) : state.scrimQuota,
         matchHeatmaps: nextHeatmaps,
-        matchReports: withMatchReport(state, updatedMatch, live?.matchId === matchId ? mapResults : undefined,
-          live?.matchId === matchId ? live : undefined, live?.matchId === matchId ? 'simulated' : source),
+        matchReports,
+        ...academyAfterSeries(state, matchReports[reportKey(state.seasonYear, matchId)]),
         clubhouse: applyClubhouseAfterMatch(
           state,
           nextState,
@@ -2371,6 +2397,7 @@ export const useCareerStore = create<CareerStore>((set, get) => {
         migrated.freeAgents = migrated.freeAgents.map(migrateClassicPlayerV23);
       }
       migrated.teams = restorePlayerRegions(migrated.teams, migrated.historical?.dynasty?.openingYear);
+      migrated.youthAcademy = restoreAcademy(snapshot.youthAcademy, migrated.teams, migrated.userTeamId);
       if (isHistory) {
         migrated.teams = Object.fromEntries(Object.entries(migrated.teams).map(([id, team]) =>
           [id, completeMapProfile(team)]));

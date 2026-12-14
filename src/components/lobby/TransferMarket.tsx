@@ -1,6 +1,7 @@
 import { ArrowRightLeft } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { CustomMark } from './PlayerWorkshop';
+import { YouthAcademy } from './YouthAcademy';
 import { ImportSlots, RegionBadge } from './PlayerRegion';
 import { useCoachDialog } from './useCoachDialog';
 import { AGENTS_BY_ID, REGION_IDS, TRAIT_DEFINITIONS } from '../../data';
@@ -189,7 +190,7 @@ function ConfirmTrade({ quote, onClose }: { quote: TradePreview; onClose: (resul
 
 export function TransferMarketPanel({ defaultOpen = false }: { defaultOpen?: boolean }) {
   const scope = useCareerStore(liveMatchScope);
-  return <Market key={scope} defaultOpen={defaultOpen} />;
+  return <><Market key={scope} defaultOpen={defaultOpen} /><YouthAcademy /></>;
 }
 
 function Market({ defaultOpen }: { defaultOpen: boolean }) {
@@ -287,7 +288,7 @@ function Market({ defaultOpen }: { defaultOpen: boolean }) {
         </div>}
         {quote && <ConfirmTrade quote={quote} onClose={closeQuote} />}
         <p className="my-3 empty:hidden" role="status">{notice}</p>
-        {trades.length > 0 && <ul className="my-3 divide-y divide-line border-t border-line text-muted">{trades.map(t => <li key={t.id} className="wrap-anywhere py-2">{t.note} · 支出 {money.format(-t.amount)}</li>)}</ul>}
+        {trades.length > 0 && <ul className="my-3 divide-y divide-line border-t border-line text-muted">{trades.map(t => <li key={t.id} className="wrap-anywhere py-2">{t.note} · {t.amount > 0 ? '收入' : '支出'} {money.format(Math.abs(t.amount))}</li>)}</ul>}
       </>}
     </div>
   );
