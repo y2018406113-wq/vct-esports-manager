@@ -1,4 +1,5 @@
 import { AGENTS_BY_ID, WEAPONS_BY_ID } from '../data';
+import { canonicalAgentId } from '../data/agentCatalog';
 import { shouldTraitBuyOperator } from './TraitModifiers';
 import type {
   ArmorTier,
@@ -55,6 +56,30 @@ export const SIDEARM_WEAPON_IDS = new Set<string>([
   'ghost',
   'sheriff',
 ]);
+
+/** Chamber 兼容：canonical ID 为 'chamber'（中文名「尚勃勒」经 agentCatalog 归一）。 */
+export function isChamberAgent(agentId: string): boolean {
+  return canonicalAgentId(agentId) === 'chamber';
+}
+
+export interface KeyBuyRoundParams {
+  roundNumber: number;
+  ownScore: number;
+  oppScore: number;
+}
+
+/**
+ * 关键局（禁 ECO / 禁经济保枪）：第 12、24 回合、任一方赛点，以及所有加时回合。
+ * 赛点定义：任一方已达 12 分（再赢一回合即可拿下地图，先下半场亦然），
+ * 或双方 11:11（下一回合胜者即达赛点）。加时赛每回合均为赛点。
+ */
+export function isKeyBuyRound(params: KeyBuyRoundParams): boolean {
+  const { roundNumber, ownScore, oppScore } = params;
+  if (roundNumber === 12 || roundNumber === 24 || roundNumber >= 25) return true;
+  if (ownScore >= 12 || oppScore >= 12) return true;
+  if (ownScore === 11 && oppScore === 11) return true;
+  return false;
+}
 
 export function mapBuyStrategyToBuyLabel(strategy: BuyStrategy): BuyTagLabel {
   switch (strategy) {
@@ -204,28 +229,6 @@ export function determineTeamBuyStrategy(
     overrideOrder = 'AUTO',
   } = params;
 
-  if (overrideOrder && overrideOrder !== 'AUTO') {
-    if (roundNumber === 1 || roundNumber === 13) {
-      if (overrideOrder === 'ECO') return 'ECO';
-      if (overrideOrder === 'HALF_BUY') return 'HALF_BUY';
-      return 'PISTOL';
-    }
-    if (roundNumber >= 25) {
-      if (overrideOrder === 'ECO') return 'ECO';
-      if (overrideOrder === 'HALF_BUY') return 'HALF_BUY';
-      if (overrideOrder === 'FORCE_BUY') return 'FORCE_BUY';
-      return 'OVERTIME';
-    }
-    return overrideOrder;
-  }
-
-  if (roundNumber === 1 || roundNumber === 13) {
-    return 'PISTOL';
-  }
-  if (roundNumber >= 25) {
-    return 'OVERTIME';
-  }
-
   const count = Math.max(1, players.length);
   const avgCredits =
     players.reduce((sum, p) => sum + p.credits, 0) / count;
@@ -235,6 +238,44 @@ export function determineTeamBuyStrategy(
   const carriedMidTier = players.filter(
     (p) => (WEAPON_TIER_ORDER[p.weaponId] ?? 0) >= 4,
   ).length;
+  const effectivePower =
+    players.reduce(
+      (sum, p) => sum + p.credits + getWeaponCost(p.weaponId) * 0.85,
+      0,
+    ) / count;
+  const keyRound = isKeyBuyRound({ roundNumber, ownScore, oppScore });
+
+  if (overrideOrder && overrideOrder !== 'AUTO') {
+    if (roundNumber === 1 || roundNumber === 13) {
+      if (overrideOrder === 'ECO') return 'ECO';
+      if (overrideOrder === 'HALF_BUY') return 'HALF_BUY';
+      return 'PISTOL';
+    }
+    if (roundNumber >= 25) {
+      // 加时全回合禁 ECO / 半起，教练指令不得穿透
+      if (overrideOrder === 'FORCE_BUY') return 'FORCE_BUY';
+      return 'OVERTIME';
+    }
+    if (keyRound) {
+      if (overrideOrder === 'FULL_BUY') return 'FULL_BUY';
+      if (overrideOrder === 'FORCE_BUY') return 'FORCE_BUY';
+      // ECO / HALF_BUY 在关键局被否决，落入下方关键局自动强起逻辑
+    } else {
+      return overrideOrder;
+    }
+  }
+
+  if (roundNumber === 1 || roundNumber === 13) {
+    return 'PISTOL';
+  }
+  if (roundNumber >= 25) {
+    return 'OVERTIME';
+  }
+
+  // 关键局必须强起或全买（双方同理），禁止 ECO 与为下局留钱的半起保枪
+  if (keyRound) {
+    return avgCredits >= 3700 || carriedRifles >= 3 ? 'FULL_BUY' : 'FORCE_BUY';
+  }
 
   // Post-pistol Round 2 / Round 14 anti-eco vs save
   if (roundNumber === 2 || roundNumber === 14) {
@@ -254,18 +295,8 @@ export function determineTeamBuyStrategy(
     return 'BONUS';
   }
 
-  // Match point desperation buy
-  if (oppScore >= 12 || (ownScore <= 11 && oppScore === 11)) {
-    return avgCredits >= 3700 || carriedRifles >= 3 ? 'FULL_BUY' : 'FORCE_BUY';
-  }
-
   // Standard full buy check (avg credits >= 3900 or retained rifles reduce cost)
-  const effectivePower =
-    players.reduce(
-      (sum, p) => sum + p.credits + getWeaponCost(p.weaponId) * 0.85,
-      0,
-    ) / count;
-
+  //（赛点/关键局已在上方统一处理，不再单列）
   if (avgCredits >= 3900 || (effectivePower >= 4100 && avgCredits >= 2600)) {
     return 'FULL_BUY';
   }
@@ -294,7 +325,7 @@ function selectPrimaryRifleForPlayer(
     canUseOperator &&
     (shouldTraitBuyOperator(profile, player.credits, 'Full') ||
       ((player.agentId === 'jett' ||
-        player.agentId === 'chamber' ||
+        isChamberAgent(player.agentId) ||
         (role === 'Duelist' && (profile?.aim ?? 82) >= 90)) &&
         player.credits >= 5700))
   ) {
@@ -319,7 +350,11 @@ function getBuyFloorForNextRound(
   strategy: BuyStrategy,
   lossStreak: number,
   overrideOrder: CoachBuyOrder = 'AUTO',
+  ownScore = 0,
+  oppScore = 0,
 ): number {
+  // 关键局（含赛点/加时）不留钱：地板必须为 0，先于教练 ECO 判断
+  if (isKeyBuyRound({ roundNumber, ownScore, oppScore })) return 0;
   if (overrideOrder === 'ECO') {
     if (roundNumber === 1 || roundNumber === 13) return PISTOL_ROUND_CREDITS;
     const guaranteedNext = getLossStreakBonus(lossStreak + 1);
@@ -348,6 +383,96 @@ export function initializeAbilityCharges(agentId: string): Record<string, number
     charges[ab.slot] = ab.cost === 0 ? ab.charges : 0;
   }
   return charges;
+}
+
+/**
+ * 特工专属购买钩子（扩展点）：将来新特工的标志性武器/技能购买规则只需在此注册，
+ * 不必改动 executeTeamBuyPhase 主流程。尚勃勒（chamber）为当前唯一实现。
+ */
+export interface AgentBuyHookContext {
+  strategy: BuyStrategy;
+  roundNumber: number;
+  credits: number;
+  startingCredits: number;
+  hasPrimaryWeapon: boolean;
+  canSpend: (cost: number) => boolean;
+  isKeyRound: boolean;
+}
+
+export interface AgentBuyHookPlan {
+  /** 标志性子弹数量（如猎头 Headhunter），在普通副武器之前优先购买 */
+  signatureBullets?: number;
+  bulletSlot?: 'Q';
+  bulletCost?: number;
+  /** 本回合不另行购买普通手枪（ghost/sheriff） */
+  skipSidearmPurchase?: boolean;
+}
+
+export type AgentBuyHook = (
+  player: LivePlayerState,
+  ctx: AgentBuyHookContext,
+) => AgentBuyHookPlan | null;
+
+const HEADHUNTER_BULLET_COST = 100;
+
+function chamberBuyHook(
+  player: LivePlayerState,
+  ctx: AgentBuyHookContext,
+): AgentBuyHookPlan | null {
+  if (!isChamberAgent(player.agentId)) return null;
+  if (ctx.strategy === 'PISTOL') {
+    // 手枪局 $800：4 发猎头（$400）+ 轻甲（$400），不另买普通手枪；
+    // 余额不足 $800 时按可负担发数（上限 8 发整梭亦合法，购买阶段统一走护甲+子弹）
+    const bullets =
+      ctx.credits >= 800 ? 4 : Math.min(8, Math.floor(ctx.credits / HEADHUNTER_BULLET_COST));
+    return {
+      signatureBullets: bullets,
+      bulletSlot: 'Q',
+      bulletCost: HEADHUNTER_BULLET_COST,
+      skipSidearmPurchase: true,
+    };
+  }
+  if (ctx.strategy === 'ECO' && !ctx.hasPrimaryWeapon) {
+    // 合适ECO：不破坏下局留钱地板时，猎头子弹优先于 sheriff/ghost
+    let bullets = 0;
+    while (bullets < 4 && ctx.canSpend((bullets + 1) * HEADHUNTER_BULLET_COST)) {
+      bullets += 1;
+    }
+    return bullets > 0
+      ? {
+          signatureBullets: bullets,
+          bulletSlot: 'Q',
+          bulletCost: HEADHUNTER_BULLET_COST,
+          skipSidearmPurchase: true,
+        }
+      : null;
+  }
+  if (
+    (ctx.strategy === 'BONUS' || ctx.strategy === 'HALF_BUY') &&
+    !ctx.hasPrimaryWeapon
+  ) {
+    // 半起/奖励局无主武器时同样优先猎头子弹而非普通手枪（发数由通用工具循环按地板购买）
+    return {
+      signatureBullets: 4,
+      bulletSlot: 'Q',
+      bulletCost: HEADHUNTER_BULLET_COST,
+      skipSidearmPurchase: true,
+    };
+  }
+  return null;
+}
+
+export const AGENT_BUY_HOOKS: Readonly<Partial<Record<string, AgentBuyHook>>> = {
+  chamber: chamberBuyHook,
+};
+
+export function resolveAgentBuyHook(
+  player: LivePlayerState,
+  ctx: AgentBuyHookContext,
+): AgentBuyHookPlan | null {
+  const id = canonicalAgentId(player.agentId) ?? player.agentId;
+  const hook = AGENT_BUY_HOOKS[id];
+  return hook ? hook(player, ctx) : null;
 }
 
 export interface ExecuteBuyPhaseParams {
@@ -389,6 +514,8 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
 
   // Normalize start-of-round retention / resets
   const prepared = players.map((p) => {
+    // 特工 ID 归一：'尚勃勒' / '尚博勒' 等别名统一为 canonical 'chamber'，保证技能表可查
+    const agentId = canonicalAgentId(p.agentId) ?? p.agentId;
     const startCredits = getRoundStartCredits(roundNumber, p.credits);
     const keepGear = !isFreshResetRound && p.alive;
     const retainedWeapon = keepGear ? p.weaponId : 'classic';
@@ -400,10 +527,11 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
           : 'classic'
       : 'classic';
     const retainedArmor = keepGear ? p.armor : 0;
-    const baseCharges = initializeAbilityCharges(p.agentId);
+    const baseCharges = initializeAbilityCharges(agentId);
 
     return {
       ...p,
+      agentId,
       alive: true,
       hp: 100,
       credits: startCredits,
@@ -436,6 +564,8 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
     strategy,
     lossStreak,
     overrideOrder,
+    ownScore,
+    oppScore,
   );
 
   let operatorBought = prepared.some((p) => p.weaponId === 'operator');
@@ -491,12 +621,39 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
       spend(cost);
     };
 
+    const hookPlan = resolveAgentBuyHook(p, {
+      strategy,
+      roundNumber,
+      credits,
+      startingCredits,
+      hasPrimaryWeapon: !SIDEARM_WEAPON_IDS.has(weaponId),
+      canSpend,
+      isKeyRound: isKeyBuyRound({ roundNumber, ownScore, oppScore }),
+    });
+
+    const buyHookBullets = (count: number, costPer: number, respectFloor: boolean) => {
+      for (let i = 0; i < count; i++) {
+        if (respectFloor ? !canSpend(costPer) : credits < costPer) break;
+        charges.Q = (charges.Q ?? 0) + 1;
+        utilityPurchased.Q += 1;
+        utilitySpent += costPer;
+        spend(costPer);
+      }
+    };
+
     if (strategy === 'PISTOL') {
       const role = agent?.role ?? 'Flex';
       const aggressivePistol =
         overrideOrder === 'FULL_BUY' || overrideOrder === 'FORCE_BUY';
       const rRoll = rng();
-      if (aggressivePistol && credits >= 800) {
+      if (hookPlan?.signatureBullets) {
+        // 尚勃勒手枪局：猎头子弹搭轻甲（$800 = 4 发 $400 + 轻甲 $400），不另买普通手枪
+        const bulletTotal = (hookPlan.bulletCost ?? 100) * hookPlan.signatureBullets;
+        if (armor < 25 && credits >= LIGHT_ARMOR_COST + bulletTotal) {
+          buyArmor(25, LIGHT_ARMOR_COST);
+        }
+        buyHookBullets(hookPlan.signatureBullets, hookPlan.bulletCost ?? 100, false);
+      } else if (aggressivePistol && credits >= 800) {
         if (role === 'Duelist' || rRoll < 0.35) {
           buyWeapon('sheriff', 800);
         } else {
@@ -505,10 +662,10 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
       } else if (role === 'Duelist') {
         // Variety of legal <= $800 pistol builds: Ghost+Util, LightArmor+Classic+Util, or Sheriff glass cannon
         if (rRoll < 0.45 && credits >= 500) {
-          buyWeapon('ghost', 500);
+            buyWeapon('ghost', 500);
         } else if (rRoll < 0.72 && credits >= LIGHT_ARMOR_COST) {
           buyArmor(25, LIGHT_ARMOR_COST);
-        } else if (rRoll < 0.9 && credits >= 800 && ((profile?.aim ?? 80) >= 84 || p.agentId === 'chamber')) {
+        } else if (rRoll < 0.9 && credits >= 800 && ((profile?.aim ?? 80) >= 84 || isChamberAgent(p.agentId))) {
           buyWeapon('sheriff', 800);
         } else if (credits >= 500) {
           buyWeapon('ghost', 500);
@@ -523,7 +680,7 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
         // Remaining 24% keeps Classic + goes full C/Q/E utility loadout
       } else {
         // Sentinels & Flex: mix LightArmor+Classic, Ghost+Util, FullUtil, or occasional Sheriff/Chamber
-        if (p.agentId === 'chamber' && rRoll < 0.4 && credits >= 500) {
+        if (isChamberAgent(p.agentId) && rRoll < 0.4 && credits >= 500) {
           buyWeapon('ghost', 500);
         } else if (rRoll < 0.45 && credits >= LIGHT_ARMOR_COST) {
           buyArmor(25, LIGHT_ARMOR_COST);
@@ -593,7 +750,7 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
       }
     } else if (strategy === 'BONUS' || strategy === 'HALF_BUY') {
       const currentTier = WEAPON_TIER_ORDER[weaponId] ?? 0;
-      if (currentTier < 3) {
+      if (currentTier < 3 && !hookPlan?.signatureBullets) {
         if (canSpend(2050 + LIGHT_ARMOR_COST)) {
           buyWeapon('bulldog', 2050);
         } else if (canSpend(1600)) {
@@ -610,7 +767,10 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
     } else {
       // ECO: stay above reserveFloor for next round Full Buy
       const currentTier = WEAPON_TIER_ORDER[weaponId] ?? 0;
-      if (overrideOrder !== 'ECO' && currentTier < 1) {
+      if (hookPlan?.signatureBullets) {
+        // 尚勃勒合适ECO优先猎头子弹（不破坏留钱地板时），不另买 sheriff/ghost 与护甲
+        buyHookBullets(hookPlan.signatureBullets, hookPlan.bulletCost ?? 100, true);
+      } else if (overrideOrder !== 'ECO' && currentTier < 1) {
         if (canSpend(800)) {
           buyWeapon('sheriff', 800);
         } else if (canSpend(500)) {
@@ -619,7 +779,7 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
       } else if (overrideOrder === 'ECO' && currentTier < 1 && canSpend(500) && startingCredits >= 4400) {
         buyWeapon('ghost', 500);
       }
-      if (armor === 0 && overrideOrder !== 'ECO' && canSpend(LIGHT_ARMOR_COST)) {
+      if (!hookPlan?.signatureBullets && armor === 0 && overrideOrder !== 'ECO' && canSpend(LIGHT_ARMOR_COST)) {
         buyArmor(25, LIGHT_ARMOR_COST);
       }
     }

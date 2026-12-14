@@ -211,6 +211,7 @@ export function PostMatchSummaryModal({
                     const badgeText = formatHighlightBadgeLabel(
                       clip.type,
                       clip.clutchVsCount,
+                      clip.tags,
                     );
                     const isAceType =
                       clip.type === 'ACE' || clip.type === 'ACE_CLUTCH';

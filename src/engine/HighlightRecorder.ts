@@ -17,7 +17,14 @@ import type {
 } from '../types';
 import type { SimulationSnapshot } from './SimulationLoop';
 
-export type HighlightType = 'ACE' | 'CLUTCH' | 'ACE_CLUTCH';
+export type HighlightType =
+  | 'ACE'
+  | 'CLUTCH'
+  | 'ACE_CLUTCH'
+  | 'FOUR_KILL'
+  | 'FAST_TRIPLE'
+  | 'SNIPER_MULTI'
+  | 'ENTRY_DOUBLE';
 
 export interface ReplayFrame {
   roundElapsedSec: number;
@@ -67,6 +74,10 @@ export interface HighlightClip {
   heroSide: TeamSide;
   type: HighlightType;
   clutchVsCount?: number;
+  /** 精彩度分值（越高越靠前）：击杀数、残局人数、极速三杀速度、大狙与破点首杀加权 */
+  excitementScore: number;
+  /** 中文标签集合（如 四杀 / 5秒极速三杀 / 冥驹多杀），同一英雄同一回合同回合只生成一条clip */
+  tags: string[];
   heroKills: HighlightKillMoment[];
   allKills: HighlightKillMoment[];
   result: HighlightRoundResult;
@@ -179,15 +190,48 @@ function lerpAngleRad(from: number, to: number, t: number): number {
 export function formatHighlightBadgeLabel(
   type: HighlightType,
   clutchVsCount?: number,
+  tags?: string[],
 ): string {
   const vsText = `1v${Math.max(2, Math.min(5, clutchVsCount ?? 2))} 残局`;
-  if (type === 'ACE_CLUTCH') {
-    return `五杀 · ${vsText}`;
+  let base: string;
+  switch (type) {
+    case 'ACE_CLUTCH':
+      base = `五杀 · ${vsText}`;
+      break;
+    case 'ACE':
+      base = '五杀 ACE';
+      break;
+    case 'CLUTCH':
+      base = vsText;
+      break;
+    case 'FOUR_KILL':
+      base = '四杀';
+      break;
+    case 'FAST_TRIPLE':
+      base = '5秒极速三杀';
+      break;
+    case 'SNIPER_MULTI':
+      base = '冥驹大狙关键多杀';
+      break;
+    case 'ENTRY_DOUBLE':
+      base = '破点首杀双杀';
+      break;
+    default:
+      base = vsText;
+      break;
   }
-  if (type === 'ACE') {
-    return '五杀 ACE';
-  }
-  return vsText;
+  if (!tags?.length) return base;
+  const extras = tags.filter((t) => !base.includes(t));
+  return extras.length > 0 ? `${base} · ${extras.join(' · ')}` : base;
+}
+
+function compareHighlightExcitement(a: HighlightClip, b: HighlightClip): number {
+  return (
+    (b.excitementScore ?? 0) - (a.excitementScore ?? 0) ||
+    b.roundNumber - a.roundNumber ||
+    b.mapIndex - a.mapIndex ||
+    a.id.localeCompare(b.id)
+  );
 }
 
 export function interpolateReplayFrame(
@@ -271,16 +315,16 @@ export class HighlightRecorder {
   }
 
   public getHighlights(): HighlightClip[] {
-    return [...this.clips];
+    return [...this.clips].sort(compareHighlightExcitement);
   }
 
   public getHighlightsForRound(
     mapIndex: number,
     roundNumber: number,
   ): HighlightClip[] {
-    return this.clips.filter(
-      (c) => c.mapIndex === mapIndex && c.roundNumber === roundNumber,
-    );
+    return this.clips
+      .filter((c) => c.mapIndex === mapIndex && c.roundNumber === roundNumber)
+      .sort(compareHighlightExcitement);
   }
 
   public observe(snapshot: SimulationSnapshot): HighlightClip[] {
@@ -553,53 +597,103 @@ export class HighlightRecorder {
       killsByPlayer.set(km.event.killerId, list);
     }
 
-    // Collect qualifying heroes (supports multiple players in the same round)
-    const heroQualifiers = new Map<
-      string,
-      {
-        playerId: string;
-        handle: string;
-        agentId: string;
-        teamSide: TeamSide;
-        isAce: boolean;
-        clutchVsCount?: number;
-      }
-    >();
+    // Collect qualifying heroes (supports multiple players in the same round).
+    // 同一英雄同一回合只保留一份 feat 记录（去重），多项荣誉合并为单个 clip + tags。
+    interface HeroFeat {
+      playerId: string;
+      handle: string;
+      agentId: string;
+      teamSide: TeamSide;
+      kills: HighlightKillMoment[];
+      isAce: boolean;
+      isFourKill: boolean;
+      fastTriple: boolean;
+      fastSpanSec: number | null;
+      operatorKills: number;
+      firstBloodDouble: boolean;
+      sniperQuality: boolean;
+      heroWonRound: boolean;
+      clutchVsCount?: number;
+    }
+    const heroFeats = new Map<string, HeroFeat>();
+    const roundFirstKillId = allKills.find(
+      (k) => k.event.killerId !== k.event.victimId,
+    )?.event.id;
 
-    // Condition 1: ACE (5+ kills by the same player in one round)
     for (const [playerId, playerKills] of killsByPlayer.entries()) {
-      if (playerKills.length >= 5) {
-        const firstKill = playerKills[0]!;
-        const pState = snapshot.playersById[playerId];
-        heroQualifiers.set(playerId, {
-          playerId,
-          handle: pState?.handle ?? firstKill.event.killerHandle,
-          agentId: pState?.agentId ?? firstKill.event.killerAgentId ?? '',
-          teamSide: pState?.teamSide ?? firstKill.event.killerSide,
-          isAce: true,
-        });
+      const firstKill = playerKills[0]!;
+      const pState = snapshot.playersById[playerId];
+      const teamSide = pState?.teamSide ?? firstKill.event.killerSide;
+      const heroWonRound = winnerSide === teamSide;
+      // 5 秒极速三杀：任意连续三杀时间跨度 <= 5s（按击杀事件时间戳）
+      let fastSpanSec: number | null = null;
+      for (let i = 0; i + 2 < playerKills.length; i++) {
+        const span =
+          playerKills[i + 2]!.event.timestampSec - playerKills[i]!.event.timestampSec;
+        if (fastSpanSec === null || span < fastSpanSec) fastSpanSec = span;
       }
+      const fastTriple = fastSpanSec !== null && fastSpanSec <= 5.0;
+      const operatorKills = playerKills.filter(
+        (k) => k.event.weaponId === 'operator',
+      ).length;
+      const firstBloodDouble =
+        playerKills.length >= 2 && firstKill.event.id === roundFirstKillId;
+      // 冥驹/大狙关键多杀：大狙多杀且回合关键（本队获胜或 3+ 大狙），或大狙破点首杀双杀
+      const sniperQuality =
+        (operatorKills >= 2 && (heroWonRound || operatorKills >= 3)) ||
+        (firstBloodDouble && operatorKills >= 1 && heroWonRound);
+
+      const qualifiesByKills =
+        playerKills.length >= 5 ||
+        playerKills.length === 4 ||
+        fastTriple ||
+        sniperQuality ||
+        firstBloodDouble;
+      if (!qualifiesByKills) continue;
+      heroFeats.set(playerId, {
+        playerId,
+        handle: pState?.handle ?? firstKill.event.killerHandle,
+        agentId: pState?.agentId ?? firstKill.event.killerAgentId ?? '',
+        teamSide,
+        kills: playerKills,
+        isAce: playerKills.length >= 5,
+        isFourKill: playerKills.length === 4,
+        fastTriple,
+        fastSpanSec,
+        operatorKills,
+        firstBloodDouble,
+        sniperQuality,
+        heroWonRound,
+      });
     }
 
-    // Condition 2: 1vX Clutch (sole survivor facing >=2 enemies who wins the round)
+    // 1vX Clutch (sole survivor facing >=2 enemies who wins the round)
     const winningClutch = buf.clutchBySide[winnerSide];
     if (winningClutch && winningClutch.maxEnemyCount >= 2) {
-      const existing = heroQualifiers.get(winningClutch.playerId);
+      const existing = heroFeats.get(winningClutch.playerId);
       if (existing) {
         existing.clutchVsCount = winningClutch.maxEnemyCount;
       } else {
-        heroQualifiers.set(winningClutch.playerId, {
+        heroFeats.set(winningClutch.playerId, {
           playerId: winningClutch.playerId,
           handle: winningClutch.handle,
           agentId: winningClutch.agentId,
           teamSide: winningClutch.teamSide,
+          kills: killsByPlayer.get(winningClutch.playerId) ?? [],
           isAce: false,
+          isFourKill: false,
+          fastTriple: false,
+          fastSpanSec: null,
+          operatorKills: 0,
+          firstBloodDouble: false,
+          sniperQuality: false,
+          heroWonRound: true,
           clutchVsCount: winningClutch.maxEnemyCount,
         });
       }
     }
 
-    if (heroQualifiers.size === 0) {
+    if (heroFeats.size === 0) {
       buf.frames = [];
       return [];
     }
@@ -617,13 +711,42 @@ export class HighlightRecorder {
     };
 
     const created: HighlightClip[] = [];
-    for (const hero of heroQualifiers.values()) {
+    for (const hero of heroFeats.values()) {
       const type: HighlightType =
         hero.isAce && hero.clutchVsCount
           ? 'ACE_CLUTCH'
           : hero.isAce
             ? 'ACE'
-            : 'CLUTCH';
+            : hero.clutchVsCount
+              ? 'CLUTCH'
+              : hero.isFourKill
+                ? 'FOUR_KILL'
+                : hero.fastTriple
+                  ? 'FAST_TRIPLE'
+                  : hero.sniperQuality
+                    ? 'SNIPER_MULTI'
+                    : 'ENTRY_DOUBLE';
+
+      const tags: string[] = [];
+      if (hero.isAce) tags.push('五杀');
+      if (hero.clutchVsCount) tags.push(`1v${hero.clutchVsCount}残局`);
+      if (hero.isFourKill) tags.push('四杀');
+      if (hero.fastTriple) tags.push('5秒极速三杀');
+      if (hero.sniperQuality) {
+        tags.push(hero.operatorKills >= 2 ? '关键多杀' : '大狙破点首杀双杀');
+      } else if (hero.firstBloodDouble) {
+        tags.push('破点首杀双杀');
+      }
+      const excitementScore =
+        hero.kills.length * 20 +
+        (hero.clutchVsCount ? (hero.clutchVsCount - 1) * 30 : 0) +
+        (hero.fastTriple
+          ? 25 + Math.max(0, 5 - (hero.fastSpanSec ?? 5)) * 4
+          : 0) +
+        hero.operatorKills * 12 +
+        (hero.firstBloodDouble ? 15 : 0) +
+        (hero.heroWonRound ? 10 : 0);
+
       const clip: HighlightClip = {
         id: `hl-${buf.matchId}-m${buf.mapIndex}-r${buf.roundNumber}-${hero.playerId}`,
         matchId: buf.matchId,
@@ -641,12 +764,15 @@ export class HighlightRecorder {
         heroSide: hero.teamSide,
         type,
         clutchVsCount: hero.clutchVsCount,
-        heroKills: killsByPlayer.get(hero.playerId) ?? [],
+        excitementScore,
+        tags,
+        heroKills: hero.kills,
         allKills,
         result,
         durationSec,
         frames: sharedFrames,
       };
+      if (this.clips.some((c) => c.id === clip.id)) continue;
       this.clips.push(clip);
       created.push(clip);
     }

@@ -85,7 +85,7 @@ export function HighlightReplayModal({
   const mapMeta = MAPS_BY_ID[clip.mapId];
   const heroAgent = AGENTS_BY_ID[clip.heroAgentId];
   const heroTeam = clip.heroSide === 'A' ? clip.teamA : clip.teamB;
-  const badgeLabel = formatHighlightBadgeLabel(clip.type, clip.clutchVsCount);
+  const badgeLabel = formatHighlightBadgeLabel(clip.type, clip.clutchVsCount, clip.tags);
 
   const syncTriggeredKillPointer = useCallback(
     (targetTimeSec: number) => {

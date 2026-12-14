@@ -13,7 +13,7 @@ import type {
   TeamTacticCommand,
   TelestratorRoute,
 } from '../types';
-import { HIGH_VALUE_WEAPONS } from './EconomyManager';
+import { HIGH_VALUE_WEAPONS, isChamberAgent, isKeyBuyRound } from './EconomyManager';
 import { getTacticExecutionMultiplier } from './IglModifiers';
 import {
   checkLineOfSight,
@@ -62,7 +62,13 @@ interface ActorMovementState {
   repathCooldownSec: number;
 }
 
+/** 哨位单摸三段状态机：A 静步控边架枪 → B 主动推进拦截回防 → C 深层绕后 */
+export type SentinelLurkPhase = 'A_CONTROL' | 'B_INTERCEPT' | 'C_FLANK';
+
 export interface RoundPlan {
+  roundNumber: number;
+  teamAScore: number;
+  teamBScore: number;
   targetSite: SiteId;
   secondarySite: SiteId;
   defaultDurationSec: number;
@@ -245,6 +251,10 @@ export class TacticalAI {
   private currentTacticalPhase: TacticalPhase = 'DEFAULT';
   private rosterCacheById: Record<string, Player> = {};
   private playerSaveFlags: Set<string> = new Set();
+  private sentinelLurkPhases = new Map<string, SentinelLurkPhase>();
+  private sentinelLurkTrapDone = new Set<string>();
+  private roundStartKillsAll = new Map<string, number>();
+  private roundStartDamageDealt = new Map<string, number>();
 
   public initRound(params: {
     map: TacticalMapData;
@@ -256,6 +266,8 @@ export class TacticalAI {
     defendingMastery?: number;
     attackingStyleRating?: number;
     defendingStyleRating?: number;
+    teamAScore?: number;
+    teamBScore?: number;
     rng?: () => number;
     overrideTargets?: {
       targetSite: SiteId;
@@ -268,6 +280,9 @@ export class TacticalAI {
       players,
       rosterById,
       attackingSide,
+      roundNumber,
+      teamAScore = 0,
+      teamBScore = 0,
       attackingMastery = 80,
       defendingMastery = 80,
       attackingStyleRating = 82,
@@ -292,6 +307,14 @@ export class TacticalAI {
     this.currentTacticalPhase = 'DEFAULT';
     this.rosterCacheById = rosterById;
     this.playerSaveFlags.clear();
+    this.sentinelLurkPhases.clear();
+    this.sentinelLurkTrapDone.clear();
+    this.roundStartKillsAll.clear();
+    this.roundStartDamageDealt.clear();
+    for (const p of players) {
+      this.roundStartKillsAll.set(p.playerId, p.kills ?? 0);
+      this.roundStartDamageDealt.set(p.playerId, p.damageDealt ?? 0);
+    }
 
     const sites = map.sites;
     // 断点已有完整选点，重复抽签会把后续交战随机流错开一位。
@@ -384,6 +407,9 @@ export class TacticalAI {
       );
 
     this.plan = {
+      roundNumber,
+      teamAScore,
+      teamBScore,
       targetSite,
       secondarySite,
       defaultDurationSec,
@@ -460,6 +486,18 @@ export class TacticalAI {
     spikePlanted: boolean,
     iglCalling = 80,
   ): void {
+    // 关键局（第12/24回合、赛点、加时）教练保枪指令同样被否决，改为默认打法
+    if (
+      tactic === 'SAVE' &&
+      this.plan &&
+      isKeyBuyRound({
+        roundNumber: this.plan.roundNumber,
+        ownScore: this.plan.teamAScore,
+        oppScore: this.plan.teamBScore,
+      })
+    ) {
+      tactic = 'DEFAULT';
+    }
     if (this.plan.teamTactics[side] === 'SAVE' && tactic !== 'SAVE') {
       for (const p of players) if (p.teamSide === side) this.playerSaveFlags.delete(p.playerId);
     }
@@ -612,6 +650,162 @@ export class TacticalAI {
 
   public isPlayerSaving(playerId: string): boolean {
     return this.playerSaveFlags.has(playerId);
+  }
+
+  public getSentinelLurkPhase(playerId: string): SentinelLurkPhase | undefined {
+    return this.sentinelLurkPhases.get(playerId);
+  }
+
+  private isKeyRoundPlan(): boolean {
+    return isKeyBuyRound({
+      roundNumber: this.plan.roundNumber,
+      ownScore: this.plan.teamAScore,
+      oppScore: this.plan.teamBScore,
+    });
+  }
+
+  private isSentinel(role: string | undefined, agentId: string): boolean {
+    void role;
+    return AGENTS_BY_ID[agentId]?.role === 'Sentinel';
+  }
+
+  /**
+   * 哨位单摸三段状态机（仅用游戏内可得信息：已知敌人位置/主攻点交火/击杀/下包，
+   * 以及地图可通行路网选点，不读取未被侦测的敌人真实坐标）。
+   * A：开局静步控边、接近咽喉架枪防前压并放信息/防守技能；
+   * B：另一点主攻交火、击杀、下包或侦测到敌人转点回防时立即主动推进至拦截点；
+   * C：敌人大部已回防包点后深层绕后，避免远点挂机。
+   */
+  private resolveSentinelLurk(ctx: {
+    map: TacticalMapData;
+    lurker: LivePlayerState;
+    attackers: LivePlayerState[];
+    attackingSide: TeamSide;
+    spikePlanted: boolean;
+    spikeSite: SiteId | null;
+    spikePosition: Point2D | null;
+    spikeTimerSec: number;
+    roundTimeSec: number;
+  }): { phase: SentinelLurkPhase; goal: Point2D; watch: Point2D; speed: number; label: string } {
+    const { map, lurker, attackingSide, spikePlanted, spikeSite, spikePosition, spikeTimerSec, roundTimeSec } = ctx;
+    const targetSite = this.plan.targetSite;
+    const secondarySite = this.plan.secondarySite;
+    const targetZone = getSiteZone(map, targetSite);
+    const secondaryZone = getSiteZone(map, secondarySite);
+    const interceptSite: SiteId = spikeSite ?? targetSite;
+    const interceptZone = getSiteZone(map, interceptSite);
+    const retakes = map.retakeNodes.filter((r) => r.targetSite === interceptSite);
+    const deepStaging = [...retakes].sort(
+      (a, b) => distance(b.stagingPosition, interceptZone.center) - distance(a.stagingPosition, interceptZone.center),
+    )[0];
+
+    const known = Array.from(this.plan.knownEnemiesByTeam[attackingSide].values()).filter(
+      (i) => roundTimeSec - i.lastSeenRoundSec < 7,
+    );
+    const mainContact = known.some((i) => distance(i.position, targetZone.center) < 280);
+    const enemyRotating = known.some((i) =>
+      retakes.some(
+        (r) => distance(i.position, r.stagingPosition) < 230 || distance(i.position, r.entryPosition) < 230,
+      ),
+    );
+    const teammateKillDelta = ctx.attackers
+      .filter((a) => a.playerId !== lurker.playerId)
+      .reduce(
+        (sum, a) =>
+          sum + Math.max(0, (a.kills ?? 0) - (this.roundStartKillsAll.get(a.playerId) ?? a.kills ?? 0)),
+        0,
+      );
+    const knownNearSpike = spikePosition
+      ? known.filter((i) => distance(i.position, spikePosition) < 330).length
+      : 0;
+    // 另一点主攻交火（独立触发）：爆弹已开始且有队友在本回合造成过伤害、且该队友在主攻点附近。
+    // 不依赖「已知敌位置记录」——枪线命中本身就是游戏内可得信息。
+    const firefightContact =
+      this.plan.executeStartSec !== null &&
+      ctx.attackers.some(
+        (a) =>
+          a.playerId !== lurker.playerId &&
+          distance(a.position, targetZone.center) < 380 &&
+          (a.damageDealt ?? 0) >
+            (this.roundStartDamageDealt.get(a.playerId) ?? a.damageDealt ?? 0),
+      );
+
+    let phase = this.sentinelLurkPhases.get(lurker.playerId) ?? 'A_CONTROL';
+    // B 仅由游戏内情报触发（主攻点交火/击杀/下包/侦测转点），不做无情报兜底离场
+    if (
+      phase === 'A_CONTROL' &&
+      (mainContact || enemyRotating || teammateKillDelta > 0 || spikePlanted || firefightContact)
+    ) {
+      phase = 'B_INTERCEPT';
+    }
+    // C 须敌人大部已回防（包点附近已知敌人 >=2）且下包晚段才深层绕后
+    if (
+      phase === 'B_INTERCEPT' &&
+      spikePlanted &&
+      knownNearSpike >= 2 &&
+      spikeTimerSec < 26
+    ) {
+      phase = 'C_FLANK';
+    }
+    this.sentinelLurkPhases.set(lurker.playerId, phase);
+
+    if (phase === 'A_CONTROL') {
+      // A段只控边路前置区（lobby），不直插深咽喉：避免开局穿中路直视lane与出生点对枪
+      return {
+        phase,
+        goal: findSiteApproachNode(map, secondarySite, false),
+        watch: secondaryZone.center,
+        speed: 0.88,
+        label: `单摸A·静步控边架枪(${secondarySite})`,
+      };
+    }
+    if (phase === 'B_INTERCEPT') {
+      // 拦截点取回防必经的入口中离单摸者最近者：既堵回防路径，又不脱离包点太远
+      const nearestEntry = [...retakes].sort(
+        (a, b) => distance(a.entryPosition, lurker.position) - distance(b.entryPosition, lurker.position),
+      )[0];
+      return {
+        phase,
+        goal: nearestEntry?.entryPosition ?? deepStaging?.stagingPosition ?? findSiteApproachNode(map, interceptSite, true),
+        watch: spikePosition ?? interceptZone.center,
+        speed: 1.1,
+        label: `单摸B·主动推进拦截回防(${interceptSite})`,
+      };
+    }
+    const deepFlank = [...retakes].sort(
+      (a, b) =>
+        distance(b.stagingPosition, spikePosition ?? interceptZone.center) -
+        distance(a.stagingPosition, spikePosition ?? interceptZone.center),
+    )[0];
+    return {
+      phase,
+      goal: deepFlank?.stagingPosition ?? secondaryZone.center,
+      watch: spikePosition ?? interceptZone.center,
+      speed: 1.04,
+      label: `单摸C·深层绕后(${interceptSite})`,
+    };
+  }
+
+  private trySentinelLurkTrap(
+    utilities: UtilitySystem,
+    lurker: LivePlayerState,
+    phase: SentinelLurkPhase,
+    goal: Point2D,
+  ): void {
+    if (phase !== 'A_CONTROL' || this.sentinelLurkTrapDone.has(lurker.playerId)) return;
+    if (distance(lurker.position, goal) > 48) return;
+    const agent = AGENTS_BY_ID[lurker.agentId];
+    if (!agent) return;
+    for (const slot of ['Q', 'C'] as const) {
+      const ab = agent.abilities.find((a) => a.slot === slot);
+      if (ab?.utilityType !== 'trap') continue;
+      if (
+        utilities.queueAbilityCast({ caster: lurker, slot, targetPos: goal, label: ab.nameZh })
+      ) {
+        this.sentinelLurkTrapDone.add(lurker.playerId);
+        return;
+      }
+    }
   }
 
   public isPlayerBusyWithSpike(playerId: string): boolean {
@@ -1149,15 +1343,32 @@ export class TacticalAI {
       this.currentTacticalPhase = isClutch ? 'CLUTCH' : 'POST_PLANT';
     }
 
-    // Check SAVE conditions
+    // Check SAVE conditions —— 关键局/残局禁止主动保枪，唯一例外：物理时间绝不够下包/拆包
+    const keyRound = this.isKeyRoundPlan();
     const minDefTimeNeeded = this.spikeHalfDefused ? HALF_DEFUSE_SEC : DEFUSE_DURATION_SEC;
     const minDefDistance =
       spikePosition && defenders.length > 0
         ? Math.min(...defenders.map((d) => distance(d.position, spikePosition)))
         : 0;
+    const spikeCarrierAlive = attackers.find((p) => p.hasSpike);
+    const canPlantPhysically =
+      !spikePlanted &&
+      !!spikeCarrierAlive &&
+      phaseTimeRemainingSec >=
+        PLANT_DURATION_SEC +
+          distance(spikeCarrierAlive.position, siteZone.plantPoint) / BASE_MOVE_SPEED;
+    const canDefusePhysically =
+      spikePlanted &&
+      spikePosition !== null &&
+      defenders.length > 0 &&
+      spikeTimerSec >= minDefTimeNeeded + minDefDistance / BASE_MOVE_SPEED;
+    const attackerSaveBanned = (keyRound || isClutch) && canPlantPhysically;
+    const defenderSaveBanned = (keyRound || isClutch) && canDefusePhysically;
+
     const defenderSavingCondition =
       spikePlanted &&
       spikePosition !== null &&
+      !canDefusePhysically &&
       ((defenders.length === 1 && attackers.length >= 3) ||
         spikeTimerSec < minDefTimeNeeded + minDefDistance / BASE_MOVE_SPEED - 0.8);
 
@@ -1165,7 +1376,8 @@ export class TacticalAI {
       !spikePlanted &&
       attackers.length === 1 &&
       defenders.length >= 4 &&
-      phaseTimeRemainingSec < 16;
+      phaseTimeRemainingSec < 16 &&
+      !canPlantPhysically;
 
     // =========================================================================
     // 2. Utility Choreography (Default Recon, Sentinel Traps, Synced Execute)
@@ -1179,7 +1391,8 @@ export class TacticalAI {
         const trapPos = findSiteApproachNode(map, siteToTrap, true);
         utilities.queueAbilityCast({
           caster: def,
-          slot: 'Q',
+          // 尚勃勒 Q 是猎头子弹（武器）非陷阱，防守陷阱改用 C 贵宾限行，避免白耗子弹
+          slot: isChamberAgent(def.agentId) ? 'C' : 'Q',
           targetPos: trapPos,
           delaySec: 0.25,
           label: '防线陷阱部署',
@@ -1443,6 +1656,38 @@ export class TacticalAI {
         }
       }
 
+      // 尚勃勒猎头手枪：有充能子弹且敌人进入直视射程时实际开火（UtilitySystem 投射物真实结算伤害）
+      if (
+        isChamberAgent(p.agentId) &&
+        !redirected(p) &&
+        roundTimeSec >= (this.nextPersonalCast.get(p.playerId) ?? 0)
+      ) {
+        const enemies = p.teamSide === attackingSide ? defenders : attackers;
+        const hhTarget = enemies.find(
+          (o) =>
+            o.alive &&
+            (o.blindTimer ?? 0) <= 0 &&
+            distance(p.position, o.position) <= 260 &&
+            checkLineOfSight(map, p.position, o.position, utilities.activeUtilities) === 'clear',
+        );
+        if (
+          hhTarget &&
+          utilities.queueAbilityCast({
+            caster: p,
+            slot: 'Q',
+            targetPos: hhTarget.position,
+            label: '猎头手枪',
+          })
+        ) {
+          this.nextPersonalCast.set(p.playerId, roundTimeSec + 1.6);
+          output.commentaryMessages.push({
+            text: `${p.handle} · 尚勃勒猎头手枪抽打 ${hhTarget.handle}`,
+            category: 'UTILITY',
+            importance: 'normal',
+          });
+        }
+      }
+
       // Killjoy Lockdown during Execute or Post-Plant or Retake
       if (
         p.agentId === 'killjoy' &&
@@ -1641,10 +1886,11 @@ export class TacticalAI {
         defenders.length >= 3 &&
         phaseTimeRemainingSec < 22 &&
         HIGH_VALUE_WEAPONS.has(atk.weaponId) &&
-        !atk.hasSpike;
+        !atk.hasSpike &&
+        !attackerSaveBanned;
 
       if (
-        (atkTeamTactic === 'SAVE' && !spikePlanted) ||
+        (atkTeamTactic === 'SAVE' && !spikePlanted && !attackerSaveBanned) ||
         (attackerSavingCondition && HIGH_VALUE_WEAPONS.has(atk.weaponId) && !atk.hasSpike) ||
         atkSaveInstinct
       ) {
@@ -1661,8 +1907,8 @@ export class TacticalAI {
         continue;
       }
 
-      // MicroCommand overrides
-      if (atk.microCommand === 'FALL_BACK') {
+      // MicroCommand overrides（关键局/残局且时间足够下包时，后撤保枪被否决，落回常规打法）
+      if (atk.microCommand === 'FALL_BACK' && !attackerSaveBanned) {
         atk.aiState = 'SAVE';
         atk.intentLabel = '教练微操：稳健后撤';
         this.setGoal(map, atk, map.attackerSpawn, siteZone.center, 1.0);
@@ -1716,6 +1962,18 @@ export class TacticalAI {
 
         // Explicit Single-Player Micro Overrides pre-plant
         if (atk.microCommand === 'LURK' && !atk.hasSpike) {
+          if (this.isSentinel(undefined, atk.agentId)) {
+            const d = this.resolveSentinelLurk({
+              map, lurker: atk, attackers, attackingSide, spikePlanted, spikeSite, spikePosition, spikeTimerSec, roundTimeSec,
+            });
+            atk.aiState = d.phase === 'A_CONTROL' ? 'DEFAULT' : 'EXECUTE';
+            atk.intentLabel = `教练微操：${d.label}`;
+            this.trySentinelLurkTrap(utilities, atk, d.phase, d.goal);
+            this.setGoal(map, atk, d.goal, d.watch, d.speed);
+            const lurkDuel = findClearDuelTarget(atk, defenders, 260);
+            this.advancePlayerMovement(dt, map, atk, false, lurkDuel);
+            continue;
+          }
           const lurkPos = findSiteApproachNode(map, this.plan.secondarySite, false);
           atk.aiState = 'DEFAULT';
           atk.intentLabel = `教练微操：单摸断后 (${this.plan.secondarySite})`;
@@ -1767,6 +2025,18 @@ export class TacticalAI {
                 ? midNode.position
                 : approachChoke;
             this.setGoal(map, atk, aggroDest, siteZone.center, 1.08 * atkPaceMult);
+          } else if (
+            (role === 'LURK' || atk.microCommand === 'LURK') &&
+            !atk.hasSpike &&
+            this.isSentinel(role, atk.agentId)
+          ) {
+            const d = this.resolveSentinelLurk({
+              map, lurker: atk, attackers, attackingSide, spikePlanted, spikeSite, spikePosition, spikeTimerSec, roundTimeSec,
+            });
+            atk.aiState = d.phase === 'A_CONTROL' ? 'DEFAULT' : 'EXECUTE';
+            atk.intentLabel = d.label;
+            this.trySentinelLurkTrap(utilities, atk, d.phase, d.goal);
+            this.setGoal(map, atk, d.goal, d.watch, d.speed);
           } else if ((role === 'LURK' || atk.microCommand === 'LURK') && !atk.hasSpike) {
             const lurkPos = findSiteApproachNode(map, this.plan.secondarySite, false);
             atk.intentLabel = `边路单摸牵制 (${this.plan.secondarySite})`;
@@ -1857,7 +2127,15 @@ export class TacticalAI {
               this.setGoal(map, atk, approachChoke, siteZone.center, 1.0 * atkExecSpeedBoost);
             }
           } else if (role === 'LURK') {
-            if (execElapsed >= 4.2 || defenders.length <= attackers.length) {
+            if (this.isSentinel(role, atk.agentId) && !atk.hasSpike) {
+              const d = this.resolveSentinelLurk({
+                map, lurker: atk, attackers, attackingSide, spikePlanted, spikeSite, spikePosition, spikeTimerSec, roundTimeSec,
+              });
+              atk.aiState = d.phase === 'A_CONTROL' ? 'DEFAULT' : 'EXECUTE';
+              atk.intentLabel = d.label;
+              this.trySentinelLurkTrap(utilities, atk, d.phase, d.goal);
+              this.setGoal(map, atk, d.goal, d.watch, d.speed);
+            } else if (execElapsed >= 4.2 || defenders.length <= attackers.length) {
               atk.aiState = 'EXECUTE';
               atk.intentLabel = `自由人跟团补枪收割 (${activeTargetSite})`;
               const goal = atk.hasSpike ? siteZone.plantPoint : siteZone.center;
@@ -1900,6 +2178,17 @@ export class TacticalAI {
         if (this.plan.defuseTapAlert.active && spikePosition && isDefuseResponder) {
           atk.intentLabel = '听到拆包声，拉出清包点！';
           this.setGoal(map, atk, spikePosition, spikePosition, 1.06);
+        } else if (
+          role === 'LURK' &&
+          this.isSentinel(role, atk.agentId) &&
+          !atk.hasSpike
+        ) {
+          // 包后哨位单摸不回固定守包位：B 拦截回防路径 / C 深层绕后（由状态机按已知信息决定）
+          const d = this.resolveSentinelLurk({
+            map, lurker: atk, attackers, attackingSide, spikePlanted, spikeSite, spikePosition, spikeTimerSec, roundTimeSec,
+          });
+          atk.intentLabel = d.label;
+          this.setGoal(map, atk, d.goal, d.watch, d.speed);
         } else {
           let assigned = this.plan.postPlantAssignments.get(atk.playerId);
           if (!assigned) {
@@ -1988,11 +2277,12 @@ export class TacticalAI {
         spikePlanted &&
         spikePosition !== null &&
         HIGH_VALUE_WEAPONS.has(def.weaponId) &&
+        !defenderSaveBanned &&
         ((defenders.length <= 2 && attackers.length - defenders.length >= 2) ||
           spikeTimerSec < minDefTimeNeeded + minDefDistance / BASE_MOVE_SPEED + 0.8);
 
       if (
-        defTeamTactic === 'SAVE' ||
+        (defTeamTactic === 'SAVE' && !defenderSaveBanned) ||
         (defenderSavingCondition && HIGH_VALUE_WEAPONS.has(def.weaponId)) ||
         defSaveInstinct
       ) {
@@ -2010,7 +2300,7 @@ export class TacticalAI {
       }
 
       if (!this.isPlayerBusyWithSpike(def.playerId)) {
-        if (def.microCommand === 'FALL_BACK') {
+        if (def.microCommand === 'FALL_BACK' && !defenderSaveBanned) {
           def.aiState = 'SAVE';
           def.intentLabel = '教练微操：稳健后撤';
           this.setGoal(map, def, map.defenderSpawn, siteZone.center, 1.0);

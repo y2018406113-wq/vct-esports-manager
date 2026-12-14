@@ -819,7 +819,7 @@ function NativeLiveMatchView({
     if (roundClips.length === 0) return undefined;
     return roundClips.map((h) => ({
       heroHandle: h.heroHandle,
-      label: formatHighlightBadgeLabel(h.type, h.clutchVsCount),
+      label: formatHighlightBadgeLabel(h.type, h.clutchVsCount, h.tags),
     }));
   }, [highlights, snapshot?.bo3.currentMapIndex, snapshot?.lastRoundBanner]);
 
