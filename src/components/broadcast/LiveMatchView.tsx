@@ -1303,6 +1303,7 @@ function NativeLiveMatchView({
               <LiveArenaMap
                 map={snapshot.map}
                 abilityHighlights={snapshot.abilityHighlights}
+                spikeTimerSec={snapshot.round.spikeTimerSec}
                 onEnableHolo={() => setPingModeEnabled(false)}
                 players={snapshot.players}
                 activeUtilities={snapshot.activeUtilities}
