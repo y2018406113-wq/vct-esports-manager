@@ -20,6 +20,8 @@ import type {
   TeamEconomyState,
   TeamSide,
   TeamTacticCommand,
+  WhiteboardOrder,
+  WhiteboardPlan,
 } from './match';
 
 export type HistoricalYear = 2024 | 2025 | 2026 | 2027;
@@ -345,6 +347,7 @@ export interface TacticalPlaybook {
   waypoints: Point2D[];
   preferredAgents: string[];
   createdAt?: string;
+  whiteboard?: WhiteboardOrder[];
 }
 
 export interface HeatmapKillPoint {
@@ -415,6 +418,9 @@ export interface SerializedLiveMatchState {
   preBuyBaselineB: LivePlayerState[];
   coachOpening?: { defaults: CoachDefault[]; plan: CoachPlan };
   queuedOpening?: CoachPlan;
+  whiteboard?: WhiteboardPlan;
+  queuedWhiteboard?: WhiteboardPlan;
+  whiteboardTimeoutForNext?: true;
   teamAEconomy: TeamEconomyState;
   teamBEconomy: TeamEconomyState;
   coachBuyOrderA: CoachBuyOrder;

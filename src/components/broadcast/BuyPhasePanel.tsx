@@ -43,6 +43,7 @@ export interface BuyPhasePanelProps {
   coachBuyOrder?: CoachBuyOrder;
   onSetCoachBuyOrder?: (order: CoachBuyOrder) => void;
   onOpenCoach?: (playerId?: string) => void;
+  onOpenWhiteboard?: () => void;
   onSelectPov?: (playerId: string) => void;
 }
 
@@ -409,6 +410,7 @@ export function BuyPhasePanel({
   coachBuyOrder = 'AUTO',
   onSetCoachBuyOrder,
   onOpenCoach,
+  onOpenWhiteboard,
   onSelectPov,
 }: BuyPhasePanelProps) {
   const last = round.roundHistory.at(-1);
@@ -478,6 +480,12 @@ export function BuyPhasePanel({
             <button type="button" data-testid="coach-open" onClick={() => onOpenCoach()}
               className="min-h-11 rounded-board border border-good/60 bg-good/10 px-2 font-bold text-good hover:bg-good/20">
               教练接管
+            </button>
+          )}
+          {onOpenWhiteboard && (
+            <button type="button" data-testid="buy-whiteboard-open" onClick={onOpenWhiteboard}
+              className="min-h-11 rounded-board border border-line bg-raised px-2 font-bold text-ink hover:border-good/60">
+              战术画板
             </button>
           )}
           <span data-testid="buy-phase-countdown" className="sr-only">

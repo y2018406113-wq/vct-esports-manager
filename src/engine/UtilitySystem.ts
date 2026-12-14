@@ -9,6 +9,7 @@ import type {
   SmokeSpot,
   TacticalMapData,
   TeamSide,
+  WhiteboardSlot,
 } from '../types';
 import {
   checkLineOfSight,
@@ -104,6 +105,7 @@ export class UtilitySystem {
   > = new Map();
   private uidCounter = 0;
   private readonly returns = new Map<string, Point2D>();
+  private readonly whiteboardReserve = new Map<string, Partial<Record<WhiteboardSlot, number>>>();
 
   public resetRound(): void {
     this.activeUtilities = [];
@@ -111,6 +113,17 @@ export class UtilitySystem {
     this.lockdownOwners.clear();
     this.lastUtilityDamageByVictim.clear();
     this.returns.clear();
+    this.whiteboardReserve.clear();
+  }
+
+  public reserveWhiteboardSlots(playerId: string, slots: readonly WhiteboardSlot[]): void {
+    if (!slots.length) {
+      this.whiteboardReserve.delete(playerId);
+      return;
+    }
+    const reserve: Partial<Record<WhiteboardSlot, number>> = {};
+    for (const slot of slots) reserve[slot] = (reserve[slot] ?? 0) + 1;
+    this.whiteboardReserve.set(playerId, reserve);
   }
 
   private nextId(prefix: string): string {
@@ -132,6 +145,7 @@ export class UtilitySystem {
   public canCastAbility(
     player: LivePlayerState,
     slot: 'C' | 'Q' | 'E' | 'X',
+    fromWhiteboard = false,
   ): boolean {
     const selfRevive = slot === 'X' && PRO_KITS[player.agentId]?.trigger === 'ownDeath';
     if (selfRevive ? player.alive : !player.alive) return false;
@@ -141,7 +155,9 @@ export class UtilitySystem {
       return player.maxUltPoints > 0 && player.ultPoints >= player.maxUltPoints && !player.ultimateSec;
     }
     const charges = player.utilityCharges?.[slot] ?? 0;
-    return charges > 0;
+    if (!(charges > 0)) return false;
+    return fromWhiteboard || !this.whiteboardReserve.size ||
+      charges > (this.whiteboardReserve.get(player.playerId)?.[slot] ?? 0);
   }
 
   /** 不跨阵营或用途兜底；没有对应通道时留烟。 */
@@ -203,9 +219,10 @@ export class UtilitySystem {
     overrideRadius?: number;
     overrideDurationSec?: number;
     label?: string;
+    fromWhiteboard?: boolean;
   }): boolean {
     const { caster, slot, targetPos, endPos } = params;
-    if (!this.canCastAbility(caster, slot)) return false;
+    if (!this.canCastAbility(caster, slot, params.fromWhiteboard)) return false;
 
     const agent = AGENTS_BY_ID[caster.agentId];
     const ability = agent?.abilities.find((a) => a.slot === slot);

@@ -1,7 +1,12 @@
-import { AGENTS_BY_ID } from '../data';
+import { AGENTS_BY_ID, WEAPONS_BY_ID } from '../data';
 import { EXTENDED_PLANS } from '../data/extendedAgents';
 import { armedUltimate, PRO_KITS, shouldUseWeaponUlt, ultFor } from './ProAbilities';
 import { OPENING_HOLD_SEC } from './CoachControl';
+import { MAP_UNITS_TO_METERS } from './CombatResolver';
+import {
+  resolveWhiteboardOrder, WB_MAP_MARGIN, WHITEBOARD_HOLD_SEC, whiteboardMarkInRange,
+  type ResolvedBoardOrder,
+} from './TacticalWhiteboard';
 import { attackSmokeSpots } from '../data/maps/smokes';
 import type {
   CoachOrder,
@@ -17,6 +22,7 @@ import type {
   TeamSide,
   TeamTacticCommand,
   TelestratorRoute,
+  WhiteboardPlan,
 } from '../types';
 import { HIGH_VALUE_WEAPONS, isChamberAgent, isKeyBuyRound } from './EconomyManager';
 import { getTacticExecutionMultiplier } from './IglModifiers';
@@ -28,6 +34,7 @@ import {
   routeThrough,
   isPointWalkable,
   isSegmentWalkable,
+  segmentToSegmentDistance,
 } from './Navigation';
 import {
   getTraitMoveSpeedMultiplier,
@@ -67,6 +74,12 @@ interface ActorMovementState {
   speedMultiplier: number;
   speedBoostTimer: number;
   repathCooldownSec: number;
+}
+
+interface BoardExecution extends ResolvedBoardOrder {
+  reached: number;
+  heldSec: number;
+  nextCastSec: number;
 }
 
 /** 哨位单摸三段状态机：A 静步控边架枪 → B 主动推进拦截回防 → C 深层绕后 */
@@ -285,6 +298,8 @@ export class TacticalAI {
   private pressureReports = new Map<string, number>();
   private roundStartKills = new Map<string, number>();
   private movements: Map<string, ActorMovementState> = new Map();
+  private whiteboardPlayers = new Map<string, BoardExecution>();
+  private whiteboardStarted = false;
   private spikePlantProgress = 0;
   private plantingPlayerId: string | null = null;
   private spikeDefuseProgress = 0;
@@ -334,6 +349,8 @@ export class TacticalAI {
       overrideTargets,
     } = params;
     this.movements.clear();
+    this.whiteboardPlayers.clear();
+    this.whiteboardStarted = false;
     this.nextPersonalCast.clear();
     this.nextProDecision.clear();
     this.anchors.clear();
@@ -1288,6 +1305,99 @@ export class TacticalAI {
     }
   }
 
+  private releaseWhiteboard(p: LivePlayerState, utility: UtilitySystem): void {
+    this.whiteboardPlayers.delete(p.playerId);
+    utility.reserveWhiteboardSlots(p.playerId, []);
+    this.syncPositionsToCurrent([p]);
+  }
+
+  private followWhiteboard(
+    map: TacticalMapData, p: LivePlayerState, utilities: UtilitySystem, threat: Point2D | null,
+    dt: number, now: number, output: TacticalEventOutput,
+  ): boolean {
+    const work = this.whiteboardPlayers.get(p.playerId);
+    const move = this.movements.get(p.playerId);
+    if (!work || !move) return false;
+
+    p.aiState = 'DEFAULT';
+    const stop = (label: string, watch?: Point2D) => {
+      p.intentLabel = label;
+      p.holdingAngle = true;
+      move.isMoving = false;
+      if (watch) p.facingRad = Math.atan2(watch.y - p.position.y, watch.x - p.position.x);
+      return true;
+    };
+    // No waypoint or charge is consumed while an opponent is in direct sight.
+    if (threat) return stop('画板遇敌 · 停步自卫', threat);
+
+    const { route, watch } = work.order;
+    if (route[work.reached] && distance(p.position, route[work.reached]!) < 0.01) {
+      work.reached += 1;
+      output.commentaryMessages.push({
+        text: p.handle + ' · 按画板到达第 ' + work.reached + ' 段',
+        category: 'TACTIC', importance: 'normal',
+      });
+    }
+    const ready = work.marks.findIndex(mark => mark.after <= work.reached);
+    if (ready >= 0) {
+      if (p.silencedTimer || p.blindTimer || now < work.nextCastSec) return stop('画板道具 · 等待释放');
+      const mark = work.marks.splice(ready, 1)[0]!;
+      utilities.reserveWhiteboardSlots(p.playerId, work.marks.map(m => m.slot));
+      const inRange = whiteboardMarkInRange(mark, p.position);
+      const label = '画板 · ' + mark.ability.nameZh + (mark.anchor ? ' / ' + mark.anchor.name : '');
+      if (!inRange || !utilities.queueAbilityCast({
+        caster: p, slot: mark.slot, targetPos: mark.target, overrideRadius: mark.anchor?.radius,
+        label, fromWhiteboard: true,
+      })) {
+        output.commentaryMessages.push({
+          text: p.handle + ' · ' + mark.ability.nameZh + (inRange ? '库存不足，跳过画板标记' : '落点超距，跳过画板标记'),
+          category: 'UTILITY', importance: 'normal',
+        });
+      }
+      work.nextCastSec = now + Math.max(0.2, mark.ability.castTimeSec);
+      return stop('画板道具 · ' + mark.ability.nameZh);
+    }
+
+    const end = route.at(-1);
+    const returningToWatch = !!(watch && end && work.reached === route.length && distance(p.position, end) >= .01);
+    const legIndex = returningToWatch ? work.reached - 1 : work.reached;
+    const goal = route[legIndex];
+    if (goal) {
+      if (distance(move.goal, goal) > 0.001 || move.waypointIndex >= move.waypoints.length) {
+        const prepared = work.legs[legIndex]!;
+        const leg = distance(prepared[0]!, p.position) < 0.001
+          ? prepared : findPath(map, p.position, goal, { margin: WB_MAP_MARGIN });
+        if (leg.length < 2) {
+          output.commentaryMessages.push({
+            text: p.handle + ' · 当前站位无法接回画板路线，交还 AI',
+            category: 'TACTIC', importance: 'normal',
+          });
+          this.releaseWhiteboard(p, utilities);
+          return false;
+        }
+        move.goal = move.rawGoal = goal;
+        move.waypoints = leg;
+        move.waypointIndex = 1;
+      }
+      const next = move.waypoints[move.waypointIndex]!;
+      if (utilities.activeUtilities.some(u => u.utilityType === 'wall' && u.endPosition && u.remainingSec > 0 &&
+          (u.agentId === 'sage' || u.agentId === 'deadlock') &&
+          segmentToSegmentDistance(p.position, next, u.position, u.endPosition) <= u.radius + WB_MAP_MARGIN))
+        return stop('画板受阻 · 等待屏障消失');
+      p.intentLabel = returningToWatch ? '画板自卫后 · 返回终点' : '执行画板路线 ' + (work.reached + 1) + '/' + route.length;
+      move.watchTarget = goal;
+      move.speedMultiplier = 1;
+      this.advancePlayerMovement(dt, map, p);
+      return true;
+    }
+    if (watch && distance(p.position, watch) >= 0.01 && work.heldSec < WHITEBOARD_HOLD_SEC) {
+      work.heldSec += dt;
+      return stop('画板终点 · 扇区架枪', watch);
+    }
+    this.releaseWhiteboard(p, utilities);
+    return false;
+  }
+
   public step(params: {
     dt: number;
     map: TacticalMapData;
@@ -1302,6 +1412,8 @@ export class TacticalAI {
     utilities: UtilitySystem;
     tacticalMarkers: TacticalMarker[];
     openingOrders?: readonly CoachOrder[];
+    whiteboard?: WhiteboardPlan;
+    controlledSide?: TeamSide;
     utilitySyncBuffTeam?: TeamSide | null;
     retakeDisciplineBuffTeam?: TeamSide | null;
   }): TacticalEventOutput {
@@ -1333,6 +1445,32 @@ export class TacticalAI {
       this.plan.teamTactics[p.teamSide] === 'SAVE' ||
       p.microCommand === 'HOLD_ANGLE' || p.microCommand === 'FALL_BACK' ||
       tacticalMarkers.some(m => m.targetPlayerId === p.playerId && (m.teamSide ?? 'A') === p.teamSide);
+    const { whiteboard, controlledSide } = params;
+    if (whiteboard && !this.whiteboardStarted) {
+      this.whiteboardStarted = true;
+      if (controlledSide && whiteboard.mapId === map.id && whiteboard.roundNumber === this.plan.roundNumber &&
+          whiteboard.attacking === (controlledSide === attackingSide) && Array.isArray(whiteboard.orders)) {
+        for (const p of players) {
+          if (!p.alive || p.teamSide !== controlledSide) continue;
+          const order = whiteboard.orders.find(o => o?.playerId === p.playerId);
+          if (!order) continue;
+          const plan = resolveWhiteboardOrder(map, whiteboard.attacking, p, order, false);
+          if (typeof plan === 'string') {
+            output.commentaryMessages.push({
+              text: p.handle + ' · 未执行画板：' + plan, category: 'TACTIC', importance: 'normal',
+            });
+            continue;
+          }
+          this.whiteboardPlayers.set(p.playerId, { ...plan, reached: 0, heldSec: 0, nextCastSec: 0 });
+          utilities.reserveWhiteboardSlots(p.playerId, plan.marks.map(mark => mark.slot));
+        }
+      }
+    }
+    if (this.whiteboardPlayers.size) for (const p of players) {
+      if (this.whiteboardPlayers.has(p.playerId) && (!p.alive || spikePlanted || phaseTimeRemainingSec < 15 ||
+          redirected(p) || this.isPlayerBusyWithSpike(p.playerId))) this.releaseWhiteboard(p, utilities);
+    }
+    const hasPaintedOrders = this.whiteboardPlayers.size > 0;
     if (this.plantingPlayerId && attackers.some(p => p.playerId === this.plantingPlayerId && redirected(p))) {
       this.plantingPlayerId = null;
       this.spikePlantProgress = 0;
@@ -2027,11 +2165,14 @@ export class TacticalAI {
       actor: LivePlayerState,
       opponents: LivePlayerState[],
       maxRange = 320,
+      openingDefense = false,
     ): Point2D | null => {
-      if (roundTimeSec < 2.2 || (actor.blindTimer ?? 0) > 0) return null;
+      if ((!openingDefense && roundTimeSec < 2.2) || (actor.blindTimer ?? 0) > 0) return null;
       let best: { pos: Point2D; dist: number } | null = null;
       for (const opp of opponents) {
         if (!opp.alive) continue;
+        if (openingDefense && ((actor.duelAgainst && actor.duelAgainst !== opp.playerId) ||
+            (opp.duelAgainst && opp.duelAgainst !== actor.playerId))) continue;
         const d = distance(actor.position, opp.position);
         if (d > maxRange || (best && d >= best.dist)) continue;
         if (
@@ -2042,6 +2183,11 @@ export class TacticalAI {
         }
       }
       return best?.pos ?? null;
+    };
+    const whiteboardThreat = (actor: LivePlayerState, opponents: LivePlayerState[]) => {
+      const weaponId = actor.disarmedSec ? actor.sidearmId ?? 'classic' : actor.weaponId;
+      const meters = (armedUltimate(actor) ? ultFor(actor.agentId)?.rangeMeters : WEAPONS_BY_ID[weaponId]?.effectiveRangeMeters) ?? 0;
+      return findClearDuelTarget(actor, opponents, Math.max(320, meters / MAP_UNITS_TO_METERS), true);
     };
 
     // =========================================================================
@@ -2094,7 +2240,8 @@ export class TacticalAI {
     };
 
     for (const atk of attackers) {
-      if (holdingOpening(atk)) continue;
+      const hasWhiteboard = hasPaintedOrders && this.whiteboardPlayers.has(atk.playerId);
+      if (!hasWhiteboard && holdingOpening(atk)) continue;
       // 从就近入口集结，避免隔着目标点绕到另一侧。
       const lane = siteZone.attackApproaches?.reduce((a, b) =>
         distance(atk.position, a.lobby) <= distance(atk.position, b.lobby) ? a : b,
@@ -2103,6 +2250,8 @@ export class TacticalAI {
       const role = this.plan.attackerRoles.get(atk.playerId) ?? 'SUPPORT';
       if (pressureActive && this.evadePressure(atk, defenders, utilities, map, dt, roundTimeSec,
         !redirected(atk) && !atk.hasSpike && phaseTimeRemainingSec > 8, output)) continue;
+      if (hasWhiteboard && this.followWhiteboard(map, atk, utilities,
+        whiteboardThreat(atk, defenders), dt, roundTimeSec, output)) continue;
 
       // Check coach marker override (personal first, then team marker for player's side)
       const personalMarker = tacticalMarkers.find(
@@ -2488,9 +2637,12 @@ export class TacticalAI {
     const siteSlotCounts = new Map<SiteId | 'Mid', number>();
     for (let dIdx = 0; dIdx < defenders.length; dIdx++) {
       const def = defenders[dIdx]!;
-      if (holdingOpening(def)) continue;
+      const hasWhiteboard = hasPaintedOrders && this.whiteboardPlayers.has(def.playerId);
+      if (!hasWhiteboard && holdingOpening(def)) continue;
       if (pressureActive && this.evadePressure(def, attackers, utilities, map, dt, roundTimeSec,
         !redirected(def) && (!spikePlanted || spikeTimerSec > 12), output)) continue;
+      if (hasWhiteboard && this.followWhiteboard(map, def, utilities,
+        whiteboardThreat(def, attackers), dt, roundTimeSec, output)) continue;
 
       const defPersonalMarker = tacticalMarkers.find(
         (m) => m.targetPlayerId === def.playerId && (m.teamSide ?? 'A') === def.teamSide,

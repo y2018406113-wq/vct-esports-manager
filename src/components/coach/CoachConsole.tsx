@@ -506,7 +506,7 @@ export function CoachConsole({
                     className="flex min-w-0 flex-1 items-center gap-1 text-left font-bold text-white hover:text-[#00E5CC]"
                   >
                     <Play className="h-2.5 w-2.5 shrink-0 text-[#00E5CC]" />
-                    <span className="truncate">{pb.name}</span>
+                    <span className="truncate">{pb.whiteboard ? '画板 · ' : ''}{pb.name}</span>
                   </button>
                   <button
                     type="button"

@@ -39,6 +39,7 @@ import type {
   TeamTacticCommand,
   TelestratorRoute,
   TimeoutBuffType,
+  WhiteboardPlan,
 } from '../types';
 import type {
   DamagePopupEvent,
@@ -61,6 +62,7 @@ import {
 } from './EconomyManager';
 import { findNearestWalkablePoint } from './Navigation';
 import { TacticalAI } from './TacticalAI';
+import { adaptWhiteboardPlaybook, validateWhiteboard, type WhiteboardState } from './TacticalWhiteboard';
 import { UtilitySystem } from './UtilitySystem';
 import { armedUltimate, shouldUseWeaponUlt, ultFor } from './ProAbilities';
 import {
@@ -348,6 +350,9 @@ export class MatchSimulator {
   private teamBEconomy!: TeamEconomyState;
   private coachOpening?: SerializedLiveMatchState['coachOpening'];
   private queuedOpening?: CoachPlan;
+  private whiteboard?: WhiteboardPlan;
+  private queuedWhiteboard?: WhiteboardPlan;
+  private resumedWhiteboardTimeoutForNext = false;
   private preBuyBaselineA: LivePlayerState[] = [];
   private preBuyBaselineB: LivePlayerState[] = [];
   private coachBuyOrderA: CoachBuyOrder = 'AUTO';
@@ -475,6 +480,7 @@ export class MatchSimulator {
         this.phase = 'TACTICAL_TIMEOUT';
         this.paused = true;
         this.activeTimeoutTeam = pendingTimeoutTeam;
+        this.resumedWhiteboardTimeoutForNext = options.restoreState.whiteboardTimeoutForNext === true;
       }
       return;
     }
@@ -698,6 +704,7 @@ export class MatchSimulator {
 
   private resetRoundState(roundNumber: number): void {
     this.coachOpening = undefined;
+    this.whiteboard = undefined;
     this.roundNumber = roundNumber;
     this.attackingSide = this.computeAttackingSideForRound(roundNumber);
     this.roundElapsedSec = 0;
@@ -963,6 +970,10 @@ export class MatchSimulator {
         queued.attacking === (this.attackingSide === this.controlledSide)) {
       this.updateOpening(queued, true);
     }
+    const whiteboard = this.queuedWhiteboard;
+    this.queuedWhiteboard = undefined;
+    if (whiteboard?.mapId === this.currentMap.id && whiteboard.roundNumber === roundNumber &&
+        whiteboard.attacking === (this.attackingSide === this.controlledSide)) this.whiteboard = whiteboard;
     this.tacticalAI.syncPositionsToCurrent(this.players);
 
     // Reset baseline live win probability based on map side bias & team mastery/style
@@ -1064,11 +1075,12 @@ export class MatchSimulator {
   }
 
   /** 战斗已经开始后的暂停只能操作下一回合，不可改活局坐标或余额。 */
-  public getCoachBoard(): CoachBoard | null {
+  public getCoachBoard(forWhiteboard = false): CoachBoard | null {
     if (this.currentMap.scoreOnly || this.hasMapWinner()) return null;
     const timeout = this.phase === 'TACTICAL_TIMEOUT' && this.activeTimeoutTeam === this.controlledSide;
     if (this.phase !== 'BUY_PHASE' && !timeout) return null;
-    const next = timeout && this.phaseBeforeTimeout !== 'BUY_PHASE';
+    const next = timeout && (this.phaseBeforeTimeout !== 'BUY_PHASE' ||
+      (forWhiteboard && this.resumedWhiteboardTimeoutForNext));
     if (next) {
       const round = this.roundNumber + 1;
       return makeCoachBoard(this.currentMap, this.computeAttackingSideForRound(round) === this.controlledSide,
@@ -1100,6 +1112,40 @@ export class MatchSimulator {
     this.winProbTeamA = this.computeBaselineWinProbA();
     this.captureRoundStartCheckpoint();
     return true;
+  }
+
+  public getWhiteboard(): WhiteboardState | null {
+    const coach = this.getCoachBoard(true);
+    if (!coach) return null;
+    const { mapId, attacking, roundNumber, next } = coach;
+    const active = next ? this.queuedWhiteboard : this.whiteboard;
+    const orders = active?.mapId === mapId && active.roundNumber === roundNumber &&
+      active.attacking === attacking ? structuredClone(active.orders) : [];
+    return { mapId, attacking, roundNumber, next, orders, players: coach.players.map(row => {
+      const live = this.players.find(p => p.playerId === row.playerId)!;
+      const pose = coach.orders.find(o => o.playerId === row.playerId)?.pose ?? row.autoPose;
+      return {
+        playerId: row.playerId, agentId: row.agentId, handle: row.handle,
+        position: { ...(next ? pose.position : live.position) },
+        utilityCharges: next ? undefined : { ...live.utilityCharges },
+      };
+    }) };
+  }
+
+  public setWhiteboard(plan: WhiteboardPlan): string | null {
+    const board = this.getWhiteboard();
+    if (!board || plan.mapId !== board.mapId || plan.roundNumber !== board.roundNumber ||
+        plan.attacking !== board.attacking) return '只能布置当前买枪回合，或我方暂停显示的下一回合。';
+    const error = validateWhiteboard(this.currentMap, board, plan.orders);
+    if (error) return error;
+    const { mapId, roundNumber, attacking, orders } = plan;
+    const accepted = orders.length ? structuredClone({ mapId, roundNumber, attacking, orders }) : undefined;
+    if (board.next) this.queuedWhiteboard = accepted;
+    else {
+      this.whiteboard = accepted;
+      this.captureRoundStartCheckpoint();
+    }
+    return null;
   }
 
   private updateOpening(plan: CoachPlan, fromQueue = false): boolean {
@@ -1253,7 +1299,18 @@ export class MatchSimulator {
     }
   }
 
-  public applyPlaybook(side: TeamSide, playbook: TacticalPlaybook): void {
+  public applyPlaybook(side: TeamSide, playbook: TacticalPlaybook): string | null {
+    if (playbook.whiteboard) {
+      const board = side === this.controlledSide ? this.getWhiteboard() : null;
+      if (!board) return '画板战术只能在买枪期或我方战术暂停套用。';
+      const preset = adaptWhiteboardPlaybook(playbook, board);
+      if (!preset) return '这套画板战术与本图、攻守或当前阵容不符。';
+      const error = this.setWhiteboard({ ...board, orders: preset.orders });
+      if (error) return error;
+      this.addCommentary('套用画板「' + playbook.name + '」' +
+        (preset.skipped.length ? ' · 已略过' + preset.skipped.join('、') : ''), 'TACTIC');
+      return null;
+    }
     const resolvedTactic: TeamTacticCommand =
       playbook.teamTactic ??
       (playbook.targetSite === 'C'
@@ -1295,6 +1352,7 @@ export class MatchSimulator {
     if (this.phase === 'BUY_PHASE') {
       this.captureRoundStartCheckpoint();
     }
+    return null;
   }
 
   public addTacticalMarker(marker: TacticalMarker): void {
@@ -1392,6 +1450,7 @@ export class MatchSimulator {
     this.phase = this.phaseBeforeTimeout;
     this.paused = false;
     this.activeTimeoutTeam = null;
+    this.resumedWhiteboardTimeoutForNext = false;
 
     const team = side === 'A' ? this.teamA : this.teamB;
     const buffLabels: Record<TimeoutBuffType, string> = {
@@ -1877,6 +1936,10 @@ export class MatchSimulator {
           'highlight',
         );
       }
+      if (owner && ue.label.startsWith('画板 · ')) {
+        this.addCommentary(owner.handle + ' · ' + ue.label.slice(5) + '已生效' +
+          (ue.kind === 'SMOKE_DEPLOYED' ? '' : '（影响 ' + ue.affectedCount + ' 人）'), 'UTILITY');
+      }
     }
     this.handleUtilityKills();
 
@@ -1895,6 +1958,8 @@ export class MatchSimulator {
       utilities: this.utilitySystem,
       tacticalMarkers: this.tacticalMarkers,
       openingOrders: this.coachOpening?.plan.orders,
+      whiteboard: this.whiteboard,
+      controlledSide: this.whiteboard ? this.controlledSide : undefined,
       utilitySyncBuffTeam:
         this.timeoutBuffStateA?.buff === 'UTILITY_SYNC'
           ? 'A'
@@ -2554,6 +2619,8 @@ export class MatchSimulator {
       preBuyBaselineB: this.clonePlayerList(this.preBuyBaselineB),
       ...(this.coachOpening ? { coachOpening: structuredClone(this.coachOpening) } : {}),
       ...(this.queuedOpening ? { queuedOpening: structuredClone(this.queuedOpening) } : {}),
+      ...(this.whiteboard ? { whiteboard: structuredClone(this.whiteboard) } : {}),
+      ...(this.queuedWhiteboard ? { queuedWhiteboard: structuredClone(this.queuedWhiteboard) } : {}),
       teamAEconomy: { ...this.teamAEconomy },
       teamBEconomy: { ...this.teamBEconomy },
       coachBuyOrderA: this.coachBuyOrderA,
@@ -2619,6 +2686,7 @@ export class MatchSimulator {
       return {
         ...this.roundStartCheckpoint,
         queuedOpening: this.queuedOpening ? structuredClone(this.queuedOpening) : undefined,
+        queuedWhiteboard: this.queuedWhiteboard ? structuredClone(this.queuedWhiteboard) : undefined,
         isCareerMatch,
         updatedAt: new Date().toISOString(),
       };
@@ -2642,6 +2710,8 @@ export class MatchSimulator {
       timeoutBuffStateA: this.timeoutBuffStateA ? { ...this.timeoutBuffStateA } : null,
       timeoutBuffStateB: this.timeoutBuffStateB ? { ...this.timeoutBuffStateB } : null,
       ...(this.activeTimeoutTeam ? { pendingTimeoutTeam: this.activeTimeoutTeam } : {}),
+      ...(this.activeTimeoutTeam === this.controlledSide &&
+        (phase !== 'BUY_PHASE' || this.resumedWhiteboardTimeoutForNext) ? { whiteboardTimeoutForNext: true } : {}),
     };
   }
 
@@ -2674,6 +2744,8 @@ export class MatchSimulator {
     this.preBuyBaselineB = this.clonePlayerList(saved.preBuyBaselineB);
     this.coachOpening = saved.coachOpening ? structuredClone(saved.coachOpening) : undefined;
     this.queuedOpening = saved.queuedOpening ? structuredClone(saved.queuedOpening) : undefined;
+    this.whiteboard = saved.whiteboard ? structuredClone(saved.whiteboard) : undefined;
+    this.queuedWhiteboard = saved.queuedWhiteboard ? structuredClone(saved.queuedWhiteboard) : undefined;
     this.teamAEconomy = { ...saved.teamAEconomy };
     this.teamBEconomy = { ...saved.teamBEconomy };
     this.coachBuyOrderA = saved.coachBuyOrderA;

@@ -93,6 +93,28 @@ export interface CoachDefault extends CoachPose {
   intentLabel?: string;
 }
 
+export type WhiteboardSlot = 'C' | 'Q' | 'E';
+export type WhiteboardUtility = 'smoke' | 'flash' | 'recon';
+export interface WhiteboardMark {
+  slot: WhiteboardSlot;
+  point: Point2D;
+  snap: boolean;
+  after: number;
+}
+export interface WhiteboardOrder {
+  playerId: string;
+  agentId: string;
+  route: Point2D[];
+  marks: WhiteboardMark[];
+  watch?: Point2D;
+}
+export interface WhiteboardPlan {
+  mapId: MapId;
+  roundNumber: number;
+  attacking: boolean;
+  orders: WhiteboardOrder[];
+}
+
 export interface PlayerBuyDetail {
   startingCredits: number;
   primaryWeaponId: string | null;
