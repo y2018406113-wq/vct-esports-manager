@@ -1,7 +1,8 @@
 import { WorkshopButton } from './components/lobby/PlayerWorkshop';
 import type { CoachingEdition } from './data/eras/historicalSeasons';
 import { isCircuit2024 } from './store/format2024';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { MarketEntry, OpenMarket } from './components/lobby/manager/MarketEntry';
 import { canLeaveDraft } from './components/bp';
 import { BarChart3, Map, Radio, Trophy } from 'lucide-react';
 import { LiveMatchView } from './components/broadcast/LiveMatchView';
@@ -15,7 +16,8 @@ import { HistoricalSeasonHub } from './components/lobby/HistoricalSeasonHub';
 import { DynastyOffseason, DynastySeasonEnd } from './components/lobby/DynastyOffseason';
 import type { HeatmapKillPoint, MapScoreRecord, ScheduleMatch, Team } from './types';
 
-type AppWorkspaceView = 'CAREER' | 'LIVE_MATCH' | 'MAP_LAB' | 'STATS';
+const TransferHub = lazy(() => import('./components/lobby/manager/TransferHub'));
+type AppWorkspaceView = 'CAREER' | 'LIVE_MATCH' | 'MAP_LAB' | 'STATS' | 'MARKET';
 type AppWorkspace = { scope: string; view: AppWorkspaceView; match: ScheduleMatch | null };
 
 export function App() {
@@ -70,6 +72,12 @@ export function App() {
     showWorkspace('CAREER');
   };
 
+  const openMarket = () => {
+    if (workspaceView === 'MARKET' || !canLeaveDraft(draftDirty.current)) return;
+    showWorkspace('MARKET');
+    window.scrollTo(0, 0);
+  };
+
   const handleFinishCareerMatch = (
     matchId: string,
     mapResults: MapScoreRecord[],
@@ -85,6 +93,7 @@ export function App() {
 
   return (
     <MatchReportProvider scope={scope}>
+    <OpenMarket.Provider value={openMarket}>
     <div className="min-h-screen bg-void text-ink">
       {/* Global Broadcast Top Switcher */}
       <nav aria-label="主导航" className="circuit-nav">
@@ -107,6 +116,7 @@ export function App() {
               <Trophy className="h-4 w-4" />
               <span>生涯大厅</span>
             </button>
+            <MarketEntry nav current={workspaceView === 'MARKET'} />
 
             {activeLiveMatch && workspaceView !== 'LIVE_MATCH' ? (
               <button
@@ -153,7 +163,11 @@ export function App() {
         </div>
       </nav>
 
-      {workspaceView === 'STATS' && activeSlotId ? (
+      {workspaceView === 'MARKET' ? (
+        <Suspense fallback={<p className="p-6" role="status">正在打开转会市场…</p>}>
+          <TransferHub key={scope} onExit={handleExitToCareer} />
+        </Suspense>
+      ) : workspaceView === 'STATS' && activeSlotId ? (
         <SeasonStats key={scope} />
       ) : workspaceView === 'MAP_LAB' ? (
         <MapLabView />
@@ -202,7 +216,7 @@ export function App() {
         </>
       )}
 
-      {workspaceView === 'CAREER' && (
+      {(workspaceView === 'CAREER' || workspaceView === 'MARKET') && (
         <footer aria-label="电竞经理">
           <FooterFanDisclaimer />
         </footer>
@@ -224,6 +238,7 @@ export function App() {
       />
       <FirstVisitFanNotice />
     </div>
+    </OpenMarket.Provider>
     </MatchReportProvider>
   );
 }

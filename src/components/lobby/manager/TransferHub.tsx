@@ -1,0 +1,180 @@
+import { ArrowLeft, ArrowRight, ArrowRightLeft, ChevronLeft, ChevronRight, Eye, Inbox, Search, Sprout, UserPlus } from 'lucide-react';
+import { useMemo, useRef, useState, type ComponentType } from 'react';
+import { REGION_IDS } from '../../../data';
+import { useCareerStore } from '../../../store';
+import { importCount, isImport, MAX_IMPORTS } from '../../../store/playerRegions';
+import type { PlayerRole, Team } from '../../../types';
+import { ClubMark } from '../ClubMark';
+import { playerRoleLabel } from '../TransferMarket';
+import type { MarketRegion } from '../transferPreview';
+import { engineFor, listPlayers, marketLock, money, pendingOffers, type Listing } from './market';
+import { Dossier } from './Dossier';
+import { OfferCount } from './MarketEntry';
+import { NegotiationRoom } from './NegotiationRoom';
+import { IncomingOffers } from './IncomingOffers';
+import { PlayerDraft } from './PlayerDraft';
+import './manager.css';
+
+// Keep 014 independently buildable. In a combined tree the actual panels
+// own their commands, validation and saves; do not emulate their store.
+const panels = import.meta.glob<Record<string, ComponentType>>('../{YouthAcademy,CustomPlayerPanel}.tsx', { eager: true });
+const Academy = panels['../YouthAcademy.tsx']?.YouthAcademy;
+const Creator = panels['../CustomPlayerPanel.tsx']?.CustomPlayerPanel;
+const tabs = [
+  ['market','转会市场',ArrowRightLeft], ['offers','收到报价',Inbox],
+  ['youth','青训营',Sprout], ['custom','自创选手',UserPlus],
+] as const;
+type Tab = typeof tabs[number][0];
+
+export default function TransferHub({ onExit }: { onExit: () => void }) {
+  const state = useCareerStore();
+  const home = state.activeSlotId && state.userTeamId ? state.teams[state.userTeamId] : undefined;
+  const count = pendingOffers(state).length;
+  const [tab, setTab] = useState<Tab>('market');
+  const lock = marketLock(state);
+  const available = !!home && !lock;
+  const ids = useRef<(HTMLButtonElement|null)[]>([]);
+  const [deal, setDeal] = useState<Listing>();
+  function choose(index:number) {
+    const next = (index + tabs.length) % tabs.length;
+    setTab(tabs[next]![0]); ids.current[next]?.focus();
+  }
+  return <main className="mx-shell">
+    <div className="mx-hub">
+      <header className="mx-banner">
+        <div className="mx-line">
+          {home && <ClubMark team={home}/>}
+          <div><p className="mx-eyebrow">{home ? state.seasonYear + ' · ' + home.shortName + ' / ' + home.region : '经典赛季 · 公开名册'}</p>
+            <h1>转会中心</h1></div>
+        </div>
+        {home ? <div className="mx-balance">
+          <div><span>俱乐部资金</span><strong>{money(state.clubFinance.balance)}</strong></div>
+          <div><span>外援名额</span><strong>{importCount(home)} <small>/ {MAX_IMPORTS}</small></strong></div>
+        </div> : <button className="mx-primary" onClick={onExit}>选队开档 <ArrowRight size={17}/></button>}
+      </header>
+
+      <div className="mx-tabs" role="tablist" aria-label="经理中心">
+        {tabs.map(([id,label,Icon],i) => <button type="button" role="tab" id={'mgr-' + id} key={id}
+          ref={el => {ids.current[i] = el;}} aria-selected={tab === id} aria-controls="mgr-pane"
+          tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)}
+          onKeyDown={e => {
+            const next = ({ArrowLeft:i-1, ArrowRight:i+1, Home:0, End:tabs.length-1} as Record<string,number>)[e.key];
+            if (next !== undefined) { e.preventDefault(); choose(next); }
+          }}>
+          <Icon size={18} aria-hidden="true"/>{label}
+          {id === 'offers' && <><small>AI 挖角</small><OfferCount count={count}/></>}
+        </button>)}
+      </div>
+      {lock && <p role="status" className="mx-notice"><Eye size={16}/> {lock}
+        <button onClick={onExit}><ArrowLeft size={14}/> 返回生涯大厅</button></p>}
+      <section id="mgr-pane" role="tabpanel" aria-labelledby={'mgr-' + tab}>
+        {tab === 'market' && <Directory home={home} disabled={!available} onTalk={setDeal}/>}
+        {tab === 'offers' && <IncomingOffers home={home} disabled={!available}/>}
+        {tab === 'youth' && (Academy && available ? <Academy /> :
+          <div className="mx-empty"><Sprout size={38}/><h2>青训营</h2><p>{!available ? lock :
+            '当前版本未启用青训营，暂不能派遣球探。'}</p>
+            <button className="mx-secondary" onClick={() => choose(0)}>浏览转会市场</button></div>)}
+        {tab === 'custom' && <PlayerDraft Creator={available ? Creator : undefined}/>}
+      </section>
+      {deal && home && <NegotiationRoom listing={deal} home={home} onClose={() => setDeal(undefined)}/>}
+    </div>
+  </main>;
+}
+
+const pageSize = 7;
+function Directory({ home, disabled, onTalk }: {home?:Team; disabled:boolean; onTalk:(listing:Listing)=>void}) {
+  const state = useCareerStore();
+  const [query, setQuery] = useState('');
+  const [role, setRole] = useState<PlayerRole|'ALL'>('ALL');
+  const [region, setRegion] = useState<MarketRegion>('ALL');
+  const [selected, select] = useState('');
+  const [page, go] = useState(0);
+  const [order, sort] = useState('OVR');
+  const results = useMemo(() => {
+    const list = listPlayers(state, region, role, query);
+    if (order === 'price') list.sort((a,b) => a.value - b.value);
+    if (order === 'local' && home) list.sort((a,b) => Number(isImport(a.player,home)) - Number(isImport(b.player,home)));
+    return list;
+  }, [state, region, role, query, order, home]);
+  const total = Math.ceil(results.length / pageSize);
+  const index = Math.min(page, Math.max(0, total - 1));
+  const rows = results.slice(index * pageSize, (index + 1) * pageSize);
+  const focus = rows.find(x => x.player.id === selected) ?? rows[0];
+  const details = useRef<HTMLElement>(null);
+  function inspect(id:string) {
+    select(id);
+    if (window.matchMedia('(max-width: 54rem)').matches) {
+      requestAnimationFrame(() => {
+        details.current?.focus({ preventScroll:true });
+        details.current?.scrollIntoView({block:'start'});
+      });
+    }
+  }
+
+  const talk = engineFor(state)?.transferMarket.talk;
+  function reset(p=0) { go(p); select(''); }
+  function resume() {
+    if (!talk) return;
+    const open = listPlayers(state,'ALL','ALL','').find(r => r.player.id === talk.targetId);
+    if (open) onTalk(open);
+  }
+  return <>
+    {talk && <div className="mx-notice">有一笔谈判尚未结束
+      <button disabled={disabled} onClick={resume}>继续谈判 <ArrowRight size={16}/></button></div>}
+    <div className="mx-grid">
+      <div className="mx-panel">
+        <div className="mx-top">
+          <h2>球探名单 <small>{results.length} 人</small></h2>
+          <label className="mx-search"><Search size={16} aria-hidden="true"/>
+            <input type="search" aria-label="搜索选手或俱乐部" placeholder="搜索选手或俱乐部" value={query}
+              onChange={e => { setQuery(e.target.value); reset(); }}/></label>
+        </div>
+        <div className="mx-filter">
+          <div className="mx-pills" role="group" aria-label="俱乐部赛区">
+            {(['ALL', ...REGION_IDS] as const).map(id => <button key={id} aria-pressed={region === id}
+              onClick={() => { setRegion(id); reset(); }}>{id === 'ALL' ? '全部' : id}</button>)}
+          </div>
+          <select aria-label="位置" value={role} onChange={e => {setRole(e.target.value as PlayerRole|'ALL'); reset();}}>
+            <option value="ALL">全部位置</option>
+            {Object.entries(playerRoleLabel).map(([key,name]) => <option key={key} value={key}>{name}</option>)}
+          </select>
+          <select aria-label="排序" value={order} onChange={e => {sort(e.target.value); reset();}}>
+            <option value="OVR">评分优先</option><option value="price">低价优先</option>
+            {home && <option value="local">本土优先</option>}
+          </select>
+        </div>
+        {focus ? <>
+          <div className="mx-row mx-row-title" aria-hidden="true">
+            <span>OVR</span><span>选手</span><span>俱乐部</span><span>位置</span><span>参考身价</span>
+          </div>
+          {rows.map(row => {
+            const {player,seller,value} = row;
+            return <button key={player.id} type="button" className="mx-row" aria-pressed={player.id === focus.player.id}
+              onClick={() => inspect(player.id)}>
+              <b>{player.rating}</b>
+              <span className="mx-name">{player.handle} {player.isIgl && <small>IGL</small>}</span>
+              <span className="mx-club">{seller && <ClubMark team={seller} size="sm"/>}{seller?.shortName ?? '自由身'}
+                <small>{seller?.region ?? player.originRegion}</small></span>
+              <span>{playerRoleLabel[player.role]}</span>
+              <strong>{money(value)}</strong><ChevronRight size={16} aria-hidden="true"/>
+            </button>;
+          })}
+          <div className="mx-pages">
+            <span>第 {index + 1} / {total} 页</span>
+            <button className="mx-secondary" disabled={index === 0} aria-label="上一页" onClick={() => reset(index-1)}><ChevronLeft size={17}/></button>
+            <button className="mx-secondary" disabled={index+1 >= total} aria-label="下一页" onClick={() => reset(index+1)}><ChevronRight size={17}/></button>
+          </div>
+        </> : <div className="mx-empty"><p>没有符合条件的选手。</p><button className="mx-secondary" onClick={() => {
+          setRegion('ALL'); setRole('ALL'); setQuery(''); reset();
+        }}>重置筛选</button></div>}
+      </div>
+      {focus && <aside className="mx-panel" ref={details} tabIndex={-1} aria-label="球探报告">
+        <Dossier listing={focus} home={home}/>
+        <div className="mx-trade">
+          <div><span>参考身价</span><strong>{money(focus.value)}</strong></div>
+          <button className="mx-primary" disabled={disabled || !!talk} onClick={() => onTalk(focus)}>进入谈判室 <ArrowRight size={17}/></button>
+        </div>
+      </aside>}
+    </div>
+  </>;
+}
