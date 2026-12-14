@@ -2416,6 +2416,7 @@ export class MatchSimulator {
         targetSite: plan.targetSite,
         secondarySite: plan.secondarySite,
         defaultDurationSec: plan.defaultDurationSec,
+        ...(plan.splitThroughMid ? { splitThroughMid: true } : {}),
       } : {}),
       uidCounter: this.uidCounter,
       totalClockSec: this.totalClockSec,
@@ -2605,6 +2606,7 @@ export class MatchSimulator {
         this.teamBIglStats.calling,
       );
     }
+    this.tacticalAI.getPlan().splitThroughMid = saved.splitThroughMid === true;
     this.tacticalAI.syncPositionsToCurrent(this.players);
     this.winProbTeamA = this.computeBaselineWinProbA();
 

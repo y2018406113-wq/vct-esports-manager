@@ -1,10 +1,12 @@
 import { AGENTS_BY_ID } from '../data';
 import { EXTENDED_PLANS } from '../data/extendedAgents';
+import { attackSmokeSpots } from '../data/maps/smokes';
 import type {
   LivePlayerState,
   Player,
   Point2D,
   SiteId,
+  SmokeSpot,
   TacticalMapData,
   TacticalMarker,
   TacticalPhase,
@@ -77,7 +79,10 @@ export interface RoundPlan {
   attackingStyleRating: number;
   defendingStyleRating: number;
   executeStartSec: number | null;
+  splitThroughMid: boolean;
+  executeSmokeAttempted: boolean;
   executeSmokesThrown: boolean;
+  retakeSmokeThrown: boolean;
   executeFlashThrown: boolean;
   executeEntryLaunched: boolean;
   executeTradeLaunched: boolean;
@@ -418,7 +423,10 @@ export class TacticalAI {
       attackingStyleRating,
       defendingStyleRating,
       executeStartSec: null,
+      splitThroughMid: false,
+      executeSmokeAttempted: false,
       executeSmokesThrown: false,
+      retakeSmokeThrown: false,
       executeFlashThrown: false,
       executeEntryLaunched: false,
       executeTradeLaunched: false,
@@ -522,12 +530,14 @@ export class TacticalAI {
     }
 
     if (isAttacking && !spikePlanted) {
+      this.plan.splitThroughMid = false;
       if (siteMatch && map.sites.includes(siteMatch)) {
         const oldTarget = this.plan.targetSite;
         this.plan.targetSite = siteMatch;
         this.plan.secondarySite =
           map.sites.find((s) => s !== siteMatch) ?? oldTarget;
         if (oldTarget !== siteMatch) {
+          this.plan.executeSmokeAttempted = false;
           this.plan.executeSmokesThrown = false;
           this.plan.executeFlashThrown = false;
           this.plan.executeEntryLaunched = false;
@@ -600,6 +610,9 @@ export class TacticalAI {
     );
 
     const execMult = getTacticExecutionMultiplier(iglCalling, derivedTactic);
+    if (side === attackingSide && !spikePlanted) {
+      this.plan.splitThroughMid = playbook.paceStyle === 'DEFAULT_SPLIT';
+    }
     if (playbook.paceStyle === 'FAST_EXEC') {
       this.plan.paceMultiplierBySide[side] = 1.12 * execMult;
     } else if (playbook.paceStyle === 'AGGRO_CONTROL') {
@@ -863,6 +876,14 @@ export class TacticalAI {
     };
   }
 
+  private splitThroughMid(map: TacticalMapData, attackingSide: TeamSide, markers: TacticalMarker[]): boolean {
+    if (this.plan.splitThroughMid || this.plan.teamTactics[attackingSide] === 'AGGRO_INFO') return true;
+    // 路网的自动转角 wp-* 也可能标成 Mid，不能当成教练点名的中路。
+    return markers.some(m => (m.teamSide ?? 'A') === attackingSide &&
+      map.navNodes.some(n => n.zone === 'Mid' && !n.id.startsWith('wp-') && !n.id.startsWith('atk-') &&
+        distance(n.position, m.position) < 55));
+  }
+
   public buildTelestratorRoutes(
     map: TacticalMapData,
     attackingSide: TeamSide,
@@ -905,12 +926,11 @@ export class TacticalAI {
       }
 
       const lobbyPos = findSiteApproachNode(map, activeSite, false);
-      const smokes = map.smokeSpots
-        .filter((s) => s.side === 'Attack' && s.targetSite === activeSite)
-        .slice(0, 2);
+      const smokes = attackSmokeSpots(map, activeSite, this.splitThroughMid(map, attackingSide, tacticalMarkers));
       smokes.forEach((s, i) => {
         routes.push({
           id: `tel-smk-${i}`,
+          label: s.nameZh,
           kind: 'smoke_arc',
           color: '#38BDF8',
           points: [lobbyPos, s.position],
@@ -1198,6 +1218,19 @@ export class TacticalAI {
       this.spikePlantProgress = 0;
     }
     const retakers = spikePosition ? defenders.filter(d => !redirected(d)) : [];
+    const castSmoke = (spot: SmokeSpot, onlyCaster?: LivePlayerState, label?: string) => {
+      const attack = spot.side === 'Attack';
+      const side = attack ? attackingSide : defendingSide;
+      if (tacticalMarkers.some(m => (m.teamSide ?? 'A') === side &&
+          distance(m.position, spot.position) <= spot.radius)) return;
+      const allies = attack ? attackers : defenders;
+      const casters = (onlyCaster ? [onlyCaster] : allies)
+        .filter(p => !redirected(p) && !this.isPlayerBusyWithSpike(p.playerId));
+      const target = spot.targetSite === 'Mid' ? this.plan.targetSite : spot.targetSite;
+      return utilities.queueControllerSmoke({
+        map, spot, allies, casters, label, objective: spikePosition ?? getSiteZone(map, target).plantPoint,
+      });
+    };
     const fake = this.plan.fakeDefuseState;
     if (fake.defuserId && defenders.some(d => d.playerId === fake.defuserId && redirected(d))) {
       this.defusingPlayerId = null;
@@ -1254,25 +1287,10 @@ export class TacticalAI {
         const fakeElapsed = roundTimeSec - this.plan.fakeStartSec;
         if (!this.plan.fakeUtilityThrown && fakeElapsed >= 0.3) {
           this.plan.fakeUtilityThrown = true;
-          const smoker = attackers.find((p) => AGENTS_BY_ID[p.agentId]?.role === 'Controller');
-          const fakeSpots = utilities.selectSmokePositions(
-            map,
-            'Attack',
-            this.plan.secondarySite,
-            1,
-          );
-          if (smoker && fakeSpots[0]) {
-            utilities.queueAbilityCast({
-              caster: smoker,
-              slot: 'E',
-              targetPos: fakeSpots[0].position,
-              overrideRadius: fakeSpots[0].radius,
-              delaySec: 0.2,
-              label: `假打诱敌烟 (${this.plan.secondarySite})`,
-            });
-          }
+          const [spot] = utilities.selectSmokePositions(map, 'Attack', this.plan.secondarySite, 1);
+          const smoker = spot && castSmoke(spot, undefined, `假打诱敌烟 · ${spot.nameZh}`);
           output.commentaryMessages.push({
-            text: `进攻方在 ${this.plan.secondarySite} 区佯攻交技能吸引轮转，主力伺机转点 ${this.plan.targetSite}！`,
+            text: `进攻方在 ${this.plan.secondarySite} 区佯攻${smoker ? '交烟' : ''}吸引轮转，主力伺机转点 ${this.plan.targetSite}！`,
             category: 'TACTIC',
             importance: 'highlight',
           });
@@ -1402,6 +1420,11 @@ export class TacticalAI {
 
     if (!this.plan.earlyReconThrown && roundTimeSec >= 3.2) {
       this.plan.earlyReconThrown = true;
+      if (!spikePlanted && this.plan.executeStartSec === null &&
+          this.plan.teamTactics[attackingSide] === 'AGGRO_INFO') {
+        const [mid] = utilities.selectSmokePositions(map, 'Attack', 'Mid', 1);
+        if (mid) castSmoke(mid);
+      }
       const reconCaster =
         attackers.find((p) => p.agentId === 'sova' || p.agentId === 'fade') ??
         attackers.find((p) => AGENTS_BY_ID[p.agentId]?.role === 'Initiator');
@@ -1455,46 +1478,33 @@ export class TacticalAI {
       (retakeDisciplineBuffTeam === defendingSide ? 1.12 : 1.0) *
       (spikePlanted ? POST_PLANT_CALIBRATION.retakeMoveSpeedMult / 1.12 : 1.0);
 
+    const knownAtTarget = Array.from(this.plan.knownEnemiesByTeam[defendingSide].values())
+      .filter(k => roundTimeSec - k.lastSeenRoundSec < 7 && distance(k.position, siteZone.center) < 260);
+
     if (!spikePlanted && this.plan.executeStartSec !== null) {
       const execElapsed = roundTimeSec - this.plan.executeStartSec;
       const attackerNearSite = attackers.some(
         (a) => distance(a.position, siteZone.center) < 250,
       );
 
-      // 0.0s: Controller Smokes
-      if (!this.plan.executeSmokesThrown && execElapsed >= 0) {
-        this.plan.executeSmokesThrown = true;
-        const smoker =
-          attackers.find(
-            (p) => this.plan.attackerRoles.get(p.playerId) === 'CONTROLLER',
-          ) ?? attackers.find((p) => AGENTS_BY_ID[p.agentId]?.role === 'Controller');
-        if (smoker) {
-          const spots = utilities.selectSmokePositions(
-            map,
-            'Attack',
-            this.plan.targetSite,
-            2,
-          );
-          let thrownAny = false;
-          for (const sp of spots) {
-            if (utilities.queueAbilityCast({
-              caster: smoker,
-              slot: 'E',
-              targetPos: sp.position,
-              overrideRadius: sp.radius,
-              delaySec: 0.25,
-              label: sp.nameZh,
-            })) {
-              thrownAny = true;
-            }
-          }
-          if (thrownAny) {
-            output.commentaryMessages.push({
-              text: `${smoker.handle} 精准封出 ${spots.map((s) => s.nameZh).join(' + ')}！`,
-              category: 'UTILITY',
-              importance: 'highlight',
-            });
-          }
+      if (!this.plan.executeSmokeAttempted && execElapsed >= 0) {
+        this.plan.executeSmokeAttempted = true;
+        const split = this.splitThroughMid(map, attackingSide, tacticalMarkers);
+        const spots = utilities.selectSmokePositions(map, 'Attack', this.plan.targetSite, 2,
+          split ? 'split' : 'standard');
+        const thrown: string[] = [];
+        for (const spot of spots) {
+          const smoker = castSmoke(spot);
+          if (!smoker) continue;
+          if (spot.targetSite === this.plan.targetSite) this.plan.executeSmokesThrown = true;
+          thrown.push(`${smoker.handle} · ${spot.nameZh}`);
+        }
+        if (thrown.length) {
+          output.commentaryMessages.push({
+            text: `进攻方封烟：${thrown.join(' + ')}`,
+            category: 'UTILITY',
+            importance: 'highlight',
+          });
         }
       }
 
@@ -1581,29 +1591,18 @@ export class TacticalAI {
         this.plan.executeTradeLaunched = true;
       }
 
-      // Defenders respond to execute with a tactical counter-smoke at the site mouth
+      // 只根据已报点的敌人或进攻方落在该包点的烟作出反应，不透视敌方站位。
       if (
         !this.plan.defenseCounterUtilThrown &&
-        (execElapsed >= 0.85 || attackerNearSite)
+        (knownAtTarget.length || (execElapsed >= 0.85 && this.plan.executeSmokesThrown))
       ) {
         this.plan.defenseCounterUtilThrown = true;
-        const mouthTarget: Point2D = {
-          x: siteZone.center.x * 0.35 + approachChoke.x * 0.65,
-          y: siteZone.center.y * 0.35 + approachChoke.y * 0.65,
-        };
-        const defSmoker = defenders.find(
-          (d) => AGENTS_BY_ID[d.agentId]?.role === 'Controller' && utilities.canCastAbility(d, 'E'),
-        );
-        if (defSmoker) {
-          utilities.queueAbilityCast({
-            caster: defSmoker,
-            slot: 'E',
-            targetPos: mouthTarget,
-            overrideRadius: 32,
-            delaySec: 0.2,
-            label: '防线反封烟阻滞进点',
-          });
+        const spots = utilities.selectSmokePositions(map, 'Defense', this.plan.targetSite);
+        if (knownAtTarget.length && spots.length > 1) {
+          const gap = (s: SmokeSpot) => Math.min(...knownAtTarget.map(k => distance(k.position, s.position)));
+          spots.sort((a, b) => gap(a) - gap(b));
         }
+        for (const spot of spots) if (castSmoke(spot)) break;
       }
     }
 
@@ -2243,20 +2242,11 @@ export class TacticalAI {
       this.currentTacticalPhase = isClutch ? 'CLUTCH' : 'RETAKE';
     }
 
-    // Check if defenders have confirmed info on targetSite before plant
-    const knownAtkNearTarget = Array.from(
-      this.plan.knownEnemiesByTeam[defendingSide].values(),
-    ).filter(
-      (k) =>
-        roundTimeSec - k.lastSeenRoundSec < 7 &&
-        distance(k.position, siteZone.center) < 260,
-    ).length;
-
     const execElapsedPrePlant =
       this.plan.executeStartSec !== null ? roundTimeSec - this.plan.executeStartSec : -1;
     const shouldDefendersRotatePrePlant =
       !spikePlanted &&
-      (knownAtkNearTarget >= 1 ||
+      (knownAtTarget.length >= 1 ||
         (this.plan.executeSmokesThrown && execElapsedPrePlant > 0.8));
 
     const defPaceMult = this.plan.paceMultiplierBySide[defendingSide] ?? 1.0;
@@ -2377,7 +2367,7 @@ export class TacticalAI {
         if (
           shouldDefendersRotatePrePlant &&
           assigned !== this.plan.targetSite &&
-          (!isLastAnchorOnOppositeSite || knownAtkNearTarget >= 2 || execElapsedPrePlant > 2.4)
+          (!isLastAnchorOnOppositeSite || knownAtTarget.length >= 2 || execElapsedPrePlant > 2.4)
         ) {
           def.aiState = 'RETAKE_STAGING';
           def.intentLabel = `收到情报，收刀急速回防 ${this.plan.targetSite} 区`;
@@ -2503,15 +2493,9 @@ export class TacticalAI {
         }
 
         // Retake smoke or flash before pushing
-        if (AGENTS_BY_ID[def.agentId]?.role === 'Controller' && utilities.canCastAbility(def, 'E')) {
-          utilities.queueAbilityCast({
-            caster: def,
-            slot: 'E',
-            targetPos: approachChoke,
-            overrideRadius: 44,
-            delaySec: 0.25,
-            label: '回防封烟断后',
-          });
+        if (!this.plan.retakeSmokeThrown && AGENTS_BY_ID[def.agentId]?.role === 'Controller') {
+          const [spot] = utilities.selectSmokePositions(map, 'Defense', activeTargetSite, 1, 'retake');
+          if (spot && castSmoke(spot, def)) this.plan.retakeSmokeThrown = true;
         }
         if (AGENTS_BY_ID[def.agentId]?.role === 'Initiator' && utilities.canCastAbility(def, 'Q')) {
           utilities.queueAbilityCast({

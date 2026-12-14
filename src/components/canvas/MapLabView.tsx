@@ -16,6 +16,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { ALL_MAPS, MAPS_BY_ID, TEAMS_BY_ID, isMapActiveInPool } from '../../data';
+import { attackSmokeSpots } from '../../data/maps/smokes';
 import {
   checkLineOfSight,
   distance,
@@ -90,7 +91,7 @@ function buildTelestratorRoutes(map: TacticalMapData): TelestratorRoute[] {
     });
   }
 
-  const aSmokes = map.smokeSpots.filter((s) => s.targetSite === 'A' && s.side === 'Attack').slice(0, 2);
+  const aSmokes = attackSmokeSpots(map, 'A');
   aSmokes.forEach((smk, idx) => {
     routes.push({
       id: `${map.id}-tel-smk-${idx}`,
@@ -291,9 +292,7 @@ export function MapLabView() {
   // VFX trigger helpers
   const triggerProSmokes = useCallback(
     (targetSite: SiteId = 'A') => {
-      const spots = map.smokeSpots
-        .filter((s) => s.targetSite === targetSite || s.targetSite === 'Mid')
-        .slice(0, 3);
+      const spots = attackSmokeSpots(map, targetSite);
       const now = Date.now();
       setActiveUtilities((prev) => [
         ...prev.filter((u) => u.utilityType !== 'smoke'),
