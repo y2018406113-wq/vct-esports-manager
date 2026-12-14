@@ -4,7 +4,8 @@ import type {
   PlayerBuyDetail, Point2D, TacticalMapData,
 } from '../types';
 import {
-  HEAVY_ARMOR_COST, LIGHT_ARMOR_COST, MAX_CREDITS, initializeAbilityCharges, openingInventory, shareSavedPrimaries,
+  HEAVY_ARMOR_COST, LIGHT_ARMOR_COST, MAX_CREDITS, getWeaponCost, initializeAbilityCharges,
+  openingInventory, shareSavedPrimaries, withDropCost,
 } from './EconomyManager';
 import {
   distance, findNearestWalkablePoint, isPointWalkable, isSegmentWalkable, segmentsIntersect,
@@ -67,6 +68,7 @@ export function makeCoachBoard(
 export function loadoutFrom(detail?: PlayerBuyDetail): CoachLoadout {
   return {
     primaryWeaponId: detail?.primaryWeaponId ?? null, sidearmId: detail?.sidearmId ?? 'classic',
+    ...(detail?.primaryPayerId && { primaryPayerId: detail.primaryPayerId }),
     armorTier: detail?.armorTier ?? 'NONE', keepArmor: !!detail?.armorAmount && !detail.armorSpent,
     utilityPurchased: detail ? { ...detail.utilityPurchased } : { C: 0, Q: 0, E: 0 },
   };
@@ -82,7 +84,10 @@ export function quoteBuy(p: CoachPlayer, buy: CoachLoadout): PlayerBuyDetail | n
       !['NONE', 'LIGHT', 'HEAVY'].includes(armorTier) || !quantities ||
       Object.keys(quantities).some(slot => !BUY_SLOTS.some(s => s === slot))) return null;
   const { stock } = p;
-  const weaponSpent = (primary && primary.id !== stock.weaponId ? primary.cost : 0) +
+  const payer = buy.primaryPayerId;
+  if (payer !== undefined && (!primary || primary.id === stock.weaponId ||
+    typeof payer !== 'string' || !payer || payer === p.playerId)) return null;
+  const weaponSpent = (!payer && primary && primary.id !== stock.weaponId ? primary.cost : 0) +
     (pistol.id === stock.sidearmId ? 0 : pistol.cost);
   const tier = stock.armor >= 35 ? 'HEAVY' : stock.armor > 0 ? 'LIGHT' : 'NONE';
   if (buy.keepArmor && (stock.armor <= 0 || armorTier !== tier)) return null;
@@ -102,9 +107,49 @@ export function quoteBuy(p: CoachPlayer, buy: CoachLoadout): PlayerBuyDetail | n
   const creditsSpent = weaponSpent + armorSpent + utilitySpent;
   return {
     startingCredits: stock.credits, primaryWeaponId, sidearmId, armorTier, armorAmount,
+    ...(payer && { primaryPayerId: payer }),
     utilityPurchased: { ...quantities }, utilityTotalCharges: charges,
     weaponSpent, armorSpent, utilitySpent, creditsSpent, creditsRemaining: stock.credits - creditsSpent,
   };
+}
+
+// 编辑器与引擎共用一份整队报价。每次都从无发枪的 AI 底单重算，手动单优先，绝不叠扣。
+export function quoteTeam(board: CoachBoard, orders: CoachOrder[]): Map<string, PlayerBuyDetail> | null {
+  const result = new Map<string, PlayerBuyDetail>();
+  const manual = new Map(orders.filter(o => o.buy).map(o => [o.playerId, o.buy!]));
+  const gifts = board.players.filter(p => p.autoBuy?.autoBuyFallback);
+  for (const p of board.players) {
+    const buy = manual.get(p.playerId);
+    const detail = buy ? quoteBuy(p, buy) : p.autoBuy?.autoBuyFallback ?? p.autoBuy ?? quoteBuy(p, loadoutFrom());
+    if (!detail || detail.creditsRemaining < 0) return null;
+    result.set(p.playerId, detail);
+  }
+  for (const { autoBuy } of gifts) {
+    const id = autoBuy!.primaryPayerId!;
+    if (!manual.has(id) && result.has(id)) {
+      result.set(id, withDropCost(result.get(id)!, -getWeaponCost(autoBuy!.primaryWeaponId!)));
+    }
+  }
+  const charge = (buy: Pick<CoachLoadout, 'primaryWeaponId' | 'primaryPayerId'>) => {
+    const id = buy.primaryPayerId!;
+    const payer = result.get(id);
+    const cost = getWeaponCost(buy.primaryWeaponId!);
+    if (!payer || cost <= 0 || payer.creditsRemaining < cost) return false;
+    result.set(id, withDropCost(payer, cost));
+    return true;
+  };
+  const payers = new Set<string>();
+  for (const buy of manual.values()) {
+    if (!buy.primaryPayerId) continue;
+    if (!charge(buy)) return null;
+    payers.add(buy.primaryPayerId);
+  }
+  for (const { playerId, autoBuy } of gifts) {
+    if (!manual.has(playerId) && !payers.has(playerId) && !manual.has(autoBuy!.primaryPayerId!) && charge(autoBuy!)) {
+      result.set(playerId, autoBuy!);
+    }
+  }
+  return result;
 }
 
 // 仅开放己方出生与备战点周围可直达、未越屏障的地面；与编辑器共用同一判定。
@@ -127,7 +172,7 @@ export function openingArea(map: TacticalMapData, attacking: boolean) {
 
 export function validateOpening(
   map: TacticalMapData, board: CoachBoard, orders: CoachOrder[], allowPartial = false,
-): { orders: CoachOrder[]; skipped: string[] } | null {
+): { orders: CoachOrder[]; skipped: string[]; quotes: Map<string, PlayerBuyDetail> } | null {
   if (!Array.isArray(orders) || orders.length > board.players.length) return null;
   const valid = openingArea(map, board.attacking);
   const accepted: CoachOrder[] = [];
@@ -151,17 +196,29 @@ export function validateOpening(
     }
     if (next.buy || next.pose) accepted.push(next);
   }
-  return skipped.length && !allowPartial ? null : { orders: accepted, skipped };
+  if (skipped.length && !allowPartial) return null;
+  const quotes = quoteTeam(board, accepted);
+  if (quotes) return { orders: accepted, skipped, quotes };
+  if (!allowPartial) return null;
+
+  // 预案结算时余额可能已变；失效代买整笔退回 AI，仍保留站位和其他自购项目。
+  const fallback = accepted.filter(o => {
+    if (!o.buy?.primaryPayerId) return true;
+    skipped.push(board.players.find(p => p.playerId === o.playerId)!.handle + ' 队友发枪');
+    delete o.buy;
+    return !!o.pose;
+  });
+  const retry = quoteTeam(board, fallback);
+  return retry ? { orders: fallback, skipped, quotes: retry } : null;
 }
 
 export function applyOpening(
-  players: LivePlayerState[], defaults: CoachDefault[], board: CoachBoard, orders: CoachOrder[],
+  players: LivePlayerState[], defaults: CoachDefault[], orders: CoachOrder[], quotes: Map<string, PlayerBuyDetail>,
 ) {
   for (const p of players) {
     const ai = defaults.find(d => d.playerId === p.playerId)!;
     const order = orders.find(o => o.playerId === p.playerId);
-    const row = board.players.find(r => r.playerId === p.playerId)!;
-    const detail = order?.buy ? quoteBuy(row, order.buy)! : ai.buyDetail;
+    const detail = quotes.get(p.playerId)!;
     const pose = order?.pose ?? ai;
     p.position = { ...pose.position };
     p.facingRad = pose.facingRad;

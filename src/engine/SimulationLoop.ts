@@ -62,6 +62,7 @@ import {
   executeTeamBuyPhase,
   type ExecuteBuyPhaseParams,
   getPlayerLoadoutValue,
+  getWeaponCost,
   teamBuyTotals,
 } from './EconomyManager';
 import { findNearestWalkablePoint } from './Navigation';
@@ -379,6 +380,7 @@ export class MatchSimulator {
   private players: LivePlayerState[] = [];
   private playerAgentFitBonus: Record<string, number> = {};
   private droppedWeapons: DroppedWeapon[] = [];
+  private readonly teamRecoveries = new Map<string, string>();
   private killFeed: KillFeedEvent[] = [];
   private commentaryFeed: CommentaryEntry[] = [];
   private abilityHighlights: { playerId: string; label: string }[] = [];
@@ -731,6 +733,7 @@ export class MatchSimulator {
     this.spikePosition = null;
     this.spikeTimerSec = SPIKE_DURATION_SEC;
     this.droppedWeapons = [];
+    this.teamRecoveries.clear();
     this.tacticalMarkers = [];
     this.firstBloodTakenInRound = false;
     this.activeClutch = null;
@@ -1203,7 +1206,7 @@ export class MatchSimulator {
     if (valid.skipped.length) {
       this.addCommentary('下回合预案不符合实际预算或站位，改用自动：' + valid.skipped.join('、'), 'TACTIC');
     }
-    applyOpening(players, defaults, board, valid.orders);
+    applyOpening(players, defaults, valid.orders, valid.quotes);
     this.coachOpening = valid.orders.length ? {
       defaults,
       plan: { mapId: board.mapId, roundNumber: board.roundNumber, attacking: board.attacking, orders: valid.orders },
@@ -1229,9 +1232,6 @@ export class MatchSimulator {
     if (this.phase === 'BUY_PHASE') {
       const baseline = side === 'A' ? this.preBuyBaselineA : this.preBuyBaselineB;
       if (baseline.length === 0) return false;
-      if (side === 'A') this.coachBuyOrderA = order;
-      else this.coachBuyOrderB = order;
-
       const seedForSide = side === 'A' ? this.pistolSeedA : this.pistolSeedB;
       const rebuy = this.executeBuy({
         players: baseline.map((p) => ({
@@ -1261,6 +1261,14 @@ export class MatchSimulator {
         })(),
       });
 
+      // 团队改购改变了代买人的余款；不可让自动方案挤掉已提交的手动单。
+      if (side === this.controlledSide && this.coachOpening?.plan.orders.some(o => o.buy?.primaryPayerId)) {
+        const board = makeCoachBoard(this.currentMap, this.attackingSide === side,
+          this.roundNumber, baseline, defaultOpening(rebuy.players), []);
+        if (!validateOpening(this.currentMap, board, this.coachOpening.plan.orders)) return false;
+      }
+      if (side === 'A') this.coachBuyOrderA = order;
+      else this.coachBuyOrderB = order;
       if (side === 'A') this.teamAEconomy = rebuy.economy;
       else this.teamBEconomy = rebuy.economy;
 
@@ -1565,6 +1573,13 @@ export class MatchSimulator {
       'normal',
     );
     for (const player of this.players) {
+      const payer = player.buyDetail?.primaryPayerId;
+      const primary = player.buyDetail?.primaryWeaponId;
+      if (payer && primary) {
+        const donor = this.players.find(p => p.teamSide === player.teamSide && p.playerId === payer);
+        if (donor) this.addCommentary(donor.handle + ' 为 ' + player.handle + ' 发枪 · ' +
+          WEAPONS_BY_ID[primary]!.nameZh + ' $' + getWeaponCost(primary), 'TACTIC');
+      }
       if (!shouldUseWeaponUlt(player, this.coachOpening?.plan.orders) ||
           !this.utilitySystem.queueAbilityCast({ caster: player, slot: 'X', targetPos: player.position })) continue;
       this.addCommentary(player.handle + ' 省下主武器预算，启用「' + ultFor(player.agentId)!.nameZh + '」',
@@ -1742,6 +1757,7 @@ export class MatchSimulator {
       if (shouldDropWeapon(p.weaponId)) {
         this.droppedWeapons.push({
           id: this.nextId('drop'),
+          ownerSide: p.teamSide,
           weaponId: p.weaponId,
           position: { ...p.position },
           droppedAtRound: this.roundNumber,
@@ -2068,22 +2084,7 @@ export class MatchSimulator {
     }
 
     // 3. Dropped Weapon Auto-Pickup
-    const pickups = this.combatResolver.processWeaponPickups(
-      this.players,
-      this.droppedWeapons,
-      (pid) => this.tacticalAI.isPlayerBusyWithSpike(pid),
-    );
-    for (const pk of pickups) {
-      const player = this.players.find((p) => p.playerId === pk.playerId);
-      const wName = WEAPONS_BY_ID[pk.pickedWeaponId]?.nameZh ?? pk.pickedWeaponId;
-      if (player) {
-        this.addCommentary(
-          `${player.handle} 顺手捡起地面掉落的 ${wName} 完成换枪！`,
-          'TACTIC',
-          'normal',
-        );
-      }
-    }
+    this.pickupWeapons(false);
 
     // 4. Combat Resolution (strict Wall LOS, Holding Angle, Refrag, Smoke/Flash penalties, Side Bias, Mastery)
     const teamAMastery = this.teamA.mapMastery[this.currentMap.id] ?? 80;
@@ -2325,6 +2326,21 @@ export class MatchSimulator {
     this.updateWinProbability(aliveA, aliveB);
   }
 
+  private pickupWeapons(cleanup: boolean, unsafeSpike?: Point2D | null): void {
+    if (!this.droppedWeapons.length) return;
+    const pickups = this.combatResolver.processWeaponPickups(
+      this.players, this.droppedWeapons, id => this.tacticalAI.isPlayerBusyWithSpike(id),
+      { map: this.currentMap, cleanup, unsafeSpike, utilities: this.utilitySystem.activeUtilities,
+        pending: this.utilitySystem.pendingCasts },
+    );
+    for (const { playerId, pickedWeaponId, teammate } of pickups) {
+      const player = this.players.find(p => p.playerId === playerId)!;
+      if (teammate && getWeaponCost(pickedWeaponId) >= 2900) this.teamRecoveries.set(playerId, pickedWeaponId);
+      if (!cleanup) this.addCommentary(player.handle + ' 顺手捡起地面掉落的 ' +
+        (WEAPONS_BY_ID[pickedWeaponId]?.nameZh ?? pickedWeaponId) + ' 完成换枪！', 'TACTIC');
+    }
+  }
+
   private finishRound(
     winnerSide: TeamSide,
     reason: RoundHistoryEntry['reason'],
@@ -2341,6 +2357,19 @@ export class MatchSimulator {
       this.lossStreakA = Math.min(3, this.lossStreakA + 1);
     }
     this.lastRoundWinner = winnerSide;
+
+    // 最后一击后没有下一帧。只在能继承装备时结算，并核实先前捡到的人仍然存活持枪。
+    const savedWeapons: string[] = [];
+    if (this.roundNumber !== HALF_ROUNDS && this.roundNumber < 24 && !this.hasMapWinner()) {
+      this.pickupWeapons(true, this.spikePlanted && reason !== 'SPIKE_DEFUSED' ? this.spikePosition : null);
+      for (const p of this.players) {
+        if (!p.alive || this.teamRecoveries.get(p.playerId) !== p.weaponId) continue;
+        const label = p.weaponId === 'operator' ? '保狙' : '保枪';
+        const line = p.handle + ' 拾取队友的' + WEAPONS_BY_ID[p.weaponId]!.nameZh + ' · ' + label + '成功';
+        savedWeapons.push(line);
+        this.addCommentary(line, 'TACTIC', 'highlight');
+      }
+    }
 
     // Award post-round credits to every player (kills were already rewarded mid-round)
     for (const p of this.players) {
@@ -2408,6 +2437,7 @@ export class MatchSimulator {
       attackingSide: this.attackingSide,
       badge,
       clutchPlayerHandle: clutchHandle,
+      ...(savedWeapons.length && { savedWeapons }),
     };
     this.roundHistory = [...this.roundHistory, entry];
 

@@ -2,7 +2,7 @@ import { useMemo, useState, type PointerEvent } from 'react';
 import { Crosshair, MapPin, RotateCcw } from 'lucide-react';
 import { AGENTS_BY_ID, WEAPONS } from '../../data';
 import {
-  BUY_SLOTS, OPENING_HOLD_SEC, loadoutFrom, openingArea, quoteBuy,
+  BUY_SLOTS, OPENING_HOLD_SEC, loadoutFrom, openingArea, quoteBuy, quoteTeam,
   validateOpening, type CoachBoard,
 } from '../../engine/CoachControl';
 import { HEAVY_ARMOR_COST, LIGHT_ARMOR_COST } from '../../engine/EconomyManager';
@@ -50,8 +50,20 @@ export function CoachControlDialog({ board, map, teamId, initialPlayerId, onAppl
   const { playerId, agentId, stock } = player;
   const agent = AGENTS_BY_ID[agentId]!;
   const active = orders.find(o => o.playerId === playerId);
-  const buy = active?.buy ?? loadoutFrom(player.autoBuy);
-  const detail = active?.buy || !player.autoBuy ? quoteBuy(player, buy)! : player.autoBuy;
+  const ledger = quoteTeam(board, orders)!;
+  const detail = ledger.get(playerId)!;
+  const buy = active?.buy ?? loadoutFrom(detail);
+  const teammates = board.players.filter(p => p.playerId !== playerId);
+  const funded = teammates.map(p => {
+    const choices = WEAPONS.flatMap(w => {
+      if (w.category === 'Sidearm' || w.id === stock.weaponId) return [];
+      const gift = { ...buy, primaryWeaponId: w.id, primaryPayerId: p.playerId };
+      const next = quoteTeam(board, [...orders.filter(o => o.playerId !== playerId), { playerId, agentId, buy: gift }]);
+      return next ? [{ weapon: w, gift, left: next.get(p.playerId)!.creditsRemaining }] : [];
+    });
+    return { player: p, choices };
+  }).filter(group => group.choices.length);
+  const recipients = teammates.filter(p => ledger.get(p.playerId)?.primaryPayerId === playerId);
   const pose = active?.pose ?? player.autoPose;
   const area = useMemo(() => openingArea(map, board.attacking), [map, board.attacking]);
   const mask = useMemo(() => areaPath(area), [area]);
@@ -69,7 +81,7 @@ export function CoachControlDialog({ board, map, teamId, initialPlayerId, onAppl
   function apply(next: CoachOrder[], message = '') {
     const { mapId, roundNumber, attacking } = board;
     if (!onApply({ mapId, roundNumber, attacking, orders: next })) {
-      setNotice('方案未生效，请检查余额、站位或当前回合。');
+      setNotice('方案未生效，请检查本人及发枪队友余额、站位或当前回合。');
       return;
     }
     setOrders(next);
@@ -165,13 +177,41 @@ export function CoachControlDialog({ board, map, teamId, initialPlayerId, onAppl
                 <div>{board.unsettled ? '上限余量' : '剩余'}<b data-testid="coach-balance">${detail.creditsRemaining}</b></div>
               </div>
               {board.unsettled && <p>战局未结算，按无保枪预估。下回合余额不足时该选手自动购买。</p>}
+              <label>由队友发枪
+                <select data-testid="coach-drop" disabled={!funded.length}
+                  value={buy.primaryPayerId ? JSON.stringify([buy.primaryPayerId, buy.primaryWeaponId]) : ''}
+                  onChange={e => {
+                    if (!e.target.value) {
+                      purchase({ ...buy, primaryWeaponId: null, primaryPayerId: undefined });
+                      return;
+                    }
+                    const [id, weapon] = JSON.parse(e.target.value);
+                    const choice = funded.find(g => g.player.playerId === id)?.choices.find(c => c.weapon.id === weapon);
+                    if (choice) purchase(choice.gift);
+                  }}>
+                  <option value="">{buy.primaryPayerId ? '取消发枪 · 清空主武器' :
+                    funded.length ? '自购 · 选择队友和主武器' : '暂无余额足够的队友'}</option>
+                  {funded.map(({ player: giver, choices }) => (
+                    <optgroup key={giver.playerId} label={giver.handle}>
+                      {choices.map(({ weapon, left }) => (
+                        <option key={weapon.id} value={JSON.stringify([giver.playerId, weapon.id])}>
+                          {giver.handle} · {weapon.nameZh} ${weapon.cost} · 余 ${left}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+              </label>
+              {recipients.map(p => <p key={p.playerId}>已为 {p.handle} 发枪：{WEAPONS.find(
+                w => w.id === ledger.get(p.playerId)!.primaryWeaponId)?.nameZh}</p>)}
               {(['primary', 'sidearm'] as const).map(slot => {
                 const primary = slot === 'primary';
                 const kept = primary ? stock.weaponId : stock.sidearmId;
                 return (
                   <label key={slot}>{primary ? '主武器' : '副武器'}
                     <select data-testid={'coach-' + slot} value={primary ? buy.primaryWeaponId ?? '' : buy.sidearmId}
-                      onChange={e => purchase(primary ? { ...buy, primaryWeaponId: e.target.value || null }
+                      onChange={e => purchase(primary ? { ...buy, primaryWeaponId: e.target.value || null,
+                        primaryPayerId: !e.target.value || e.target.value === kept ? undefined : buy.primaryPayerId }
                         : { ...buy, sidearmId: e.target.value })}>
                       {primary && <option value="">无主武器</option>}
                       {WEAPONS.filter(w => (w.category !== 'Sidearm') === primary).map(w =>

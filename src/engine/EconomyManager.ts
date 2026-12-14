@@ -529,6 +529,14 @@ export function shareSavedPrimaries(prepared: (LivePlayerState & { sidearmId: st
   }
 }
 
+// 发枪只改变付款人的支出，不把钱转给收枪人，也不改付款人的实际持枪。
+export function withDropCost(detail: PlayerBuyDetail, cost: number): PlayerBuyDetail {
+  return {
+    ...detail, weaponSpent: detail.weaponSpent + cost,
+    creditsSpent: detail.creditsSpent + cost, creditsRemaining: detail.creditsRemaining - cost,
+  };
+}
+
 export function teamBuyTotals(players: LivePlayerState[]) {
   const totalCredits = players.reduce((sum, p) => sum + p.credits, 0);
   return {
@@ -612,11 +620,11 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
   shareSavedPrimaries(prepared);
   let operatorBought = prepared.some((p) => p.weaponId === 'operator');
 
-  const boughtPlayers = prepared.map((p) => {
+  const buyPlayer = (p: typeof prepared[number], gift?: string) => {
     const profile = rosterById[p.playerId];
     const startingCredits = p.credits;
     let credits = p.credits;
-    let weaponId = p.weaponId;
+    let weaponId = gift ?? p.weaponId;
     let sidearmId = p.sidearmId ?? 'classic';
     let armor = p.armor;
     const charges: Record<'C' | 'Q' | 'E', number> = {
@@ -751,7 +759,7 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
     } else if (strategy === 'FULL_BUY' || strategy === 'OVERTIME') {
       // Buy armor first or primary weapon first
       const currentTier = WEAPON_TIER_ORDER[weaponId] ?? 0;
-      const targetWeapon = selectPrimaryRifleForPlayer(
+      const targetWeapon = gift ?? selectPrimaryRifleForPlayer(
         { ...p, credits },
         profile,
         !operatorBought,
@@ -903,7 +911,29 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
       utilityCharges: charges,
       buyDetail,
     };
-  });
+  };
+
+  const boughtPlayers = prepared.map(p => buyPlayer(p));
+  // 先配齐自己再用余款补枪。穷队友从原始库存重算甲/技能，不为淘汰的过渡枪付费。
+  if (strategy === 'FULL_BUY' || (strategy === 'FORCE_BUY' && (!antiEcoBoost || overrideOrder === 'FORCE_BUY'))) {
+    const targets = prepared.filter(p => p.credits < 2900 && !readyWeaponUlt(p) &&
+      !HIGH_VALUE_WEAPONS.has(p.weaponId)).sort((a, b) => a.credits - b.credits);
+    for (const p of targets) {
+      const rifle = selectPrimaryRifleForPlayer(p, rosterById[p.playerId], false, rng);
+      const price = getWeaponCost(rifle);
+      const payer = boughtPlayers.filter(d => d.teamSide === p.teamSide && d.playerId !== p.playerId &&
+        d.armor >= 45 && !readyWeaponUlt(d) && getWeaponCost(d.weaponId) >= 2900 &&
+        d.credits >= price + reserveFloor).sort((a, b) => b.credits - a.credits)[0];
+      if (!payer) continue;
+      const index = prepared.indexOf(p);
+      const gift = buyPlayer(p, rifle);
+      gift.buyDetail.primaryPayerId = payer.playerId;
+      gift.buyDetail.autoBuyFallback = boughtPlayers[index]!.buyDetail;
+      payer.buyDetail = withDropCost(payer.buyDetail, price);
+      payer.credits = payer.buyDetail.creditsRemaining;
+      boughtPlayers[index] = gift;
+    }
+  }
 
   const lossBonusTier = getLossStreakBonus(lossStreak) as 1900 | 2400 | 2900;
   const nextLossBonusTier = getLossStreakBonus(lossStreak + 1) as 1900 | 2400 | 2900;
