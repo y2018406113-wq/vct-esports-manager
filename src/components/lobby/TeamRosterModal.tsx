@@ -12,6 +12,7 @@ import { useCareerStore } from '../../store';
 import type { Player, PlayerRole, Team } from '../../types';
 import { PlayerMoraleBadge, TeamChemistryPanel } from '../clubhouse';
 import { RosterEdit, useInspectedTeam } from './PlayerWorkshop';
+import { ImportSlots, RegionBadge } from './PlayerRegion';
 import { ClubMark } from './ClubMark';
 import { getTeamMapMastery } from './teamMapMastery';
 
@@ -94,6 +95,7 @@ function PlayerCard({ player, team }: { player: Player; team: Team }) {
               <span className="rounded bg-hover px-1.5 py-0.5 font-mono text-[11px] font-semibold text-copy">
                 {player.nationality}
               </span>
+              <RegionBadge player={player} team={team} />
             </div>
             <p className="text-xs text-muted">{player.name}</p>
             {player.isIgl && (
@@ -303,9 +305,10 @@ export function TeamRosterModal({
               {/* 5-Man Roster */}
               <section>
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-xs font-bold tracking-wider text-copy uppercase">
+                  <div className="flex flex-wrap items-center gap-2 text-xs font-bold tracking-wider text-copy uppercase">
                     <Shield className="h-4 w-4 text-good" />
                     <span>首发五人名单 Starting Roster ({team.roster.length}/5)</span>
+                    <ImportSlots team={team} />
                   </div>
                   <div className="flex items-center gap-1.5 text-xs text-muted">
                     <Award className="h-3.5 w-3.5 text-warn" />

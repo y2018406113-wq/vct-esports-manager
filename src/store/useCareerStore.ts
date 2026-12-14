@@ -11,7 +11,8 @@ import { hasTacticalLayout } from '../data/maps';
 import { isPlayableMapId } from '../data/maps/seriesPool';
 import { historicalStartData, parseHistoricalYear } from '../data/eras/historicalSeasons';
 import { historicalChampionsRule, historicalMastersRule } from '../data/eras/historicalTournamentRules';
-import { carryDynastyRosters, clubKey, dynastyOpeningYear, moveDynastyPlayer, nextDynastySeason, transferFee } from './dynasty';
+import { carryDynastyRosters, clubKey, dynastyOpeningYear, nextDynastySeason, planStarterTrade } from './dynasty';
+import { restorePlayerRegions } from './playerRegions';
 import { historicalKickoff } from './historicalKickoff';
 import {
   FREE_AGENTS_2026,
@@ -1883,20 +1884,14 @@ export const useCareerStore = create<CareerStore>((set, get) => {
 
     tradeDynastyStarter: (outgoingId, partnerId, targetId) => {
       const state = get();
-      // Trades are open at any point in a career (Tao, 2026-12-09): no dynasty-offseason
-      // gate. The one hard block is a live match in progress, whose roster snapshot
-      // must not change underneath it.
+      // No offseason gate. A live match must keep its roster snapshot.
       if (!state.userTeamId || partnerId === state.userTeamId) return false;
       if (state.activeLiveMatch) return false;
       const user = state.teams[state.userTeamId], partner = state.teams[partnerId];
-      if (!user || !partner || user.region !== partner.region) return false;
-      const outgoing = user.roster.find((entry) => entry.id === outgoingId);
-      const target = partner.roster.find((entry) => entry.id === targetId);
-      if (!outgoing || !target) return false;
-      const fee = transferFee(target,outgoing);
-      if (fee > state.clubFinance.balance) return false;
-      const incomingTeam = {...user, roster:user.roster.map((entry) => entry.id === outgoingId ? moveDynastyPlayer(target,user.id) : entry)};
-      const partnerTeam = {...partner, roster:partner.roster.map((entry) => entry.id === targetId ? moveDynastyPlayer(outgoing,partner.id) : entry)};
+      if (!user || !partner) return false;
+      const plan = planStarterTrade(user, outgoingId, partner, targetId);
+      if (!plan || plan.limitError || plan.fee > state.clubFinance.balance) return false;
+      const { outgoing, target, fee, home: { after: incomingTeam }, away: { after: partnerTeam } } = plan;
       const now = new Date().toISOString();
       set({
         ...carryEdits({
@@ -2324,6 +2319,7 @@ export const useCareerStore = create<CareerStore>((set, get) => {
       const restored = isHistory ? restoreHistorical(snapshot) : null;
       if (isHistory && !restored) return false;
       const migrated = restored ?? { ...createInitialState(), ...migrateLoadedSnapshot(snapshot) };
+      migrated.teams = restorePlayerRegions(migrated.teams, migrated.historical?.dynasty?.openingYear);
       migrated.globalPlayerPatches = get().globalPlayerPatches;
       if (isHistory) migrated.freeAgents = [];
       let badOverlay = false;
