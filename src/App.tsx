@@ -3,17 +3,19 @@ import type { CoachingEdition } from './data/eras/historicalSeasons';
 import { isCircuit2024 } from './store/format2024';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { canLeaveDraft } from './components/bp';
-import { Map, Radio, Trophy } from 'lucide-react';
+import { BarChart3, Map, Radio, Trophy } from 'lucide-react';
 import { LiveMatchView } from './components/broadcast/LiveMatchView';
 import { MapLabView } from './components/canvas/MapLabView';
 import { SeasonHub, TeamRosterModal, TeamSelectLobby } from './components/lobby';
 import { FirstVisitFanNotice, FooterFanDisclaimer } from './components/lobby/FanWorkDisclaimer';
+import { MatchReportProvider } from './components/reports/MatchReportDialog';
+import { SeasonStats } from './components/reports/SeasonStats';
 import { getActiveStageMatches, liveMatchScope, useCareerStore, useMatchStore } from './store';
 import { HistoricalSeasonHub } from './components/lobby/HistoricalSeasonHub';
 import { DynastyOffseason, DynastySeasonEnd } from './components/lobby/DynastyOffseason';
 import type { HeatmapKillPoint, MapScoreRecord, ScheduleMatch, Team } from './types';
 
-type AppWorkspaceView = 'CAREER' | 'LIVE_MATCH' | 'MAP_LAB';
+type AppWorkspaceView = 'CAREER' | 'LIVE_MATCH' | 'MAP_LAB' | 'STATS';
 type AppWorkspace = { scope: string; view: AppWorkspaceView; match: ScheduleMatch | null };
 
 export function App() {
@@ -72,15 +74,17 @@ export function App() {
     matchId: string,
     mapResults: MapScoreRecord[],
     heatmapPoints: HeatmapKillPoint[],
+    source?: 'simulated',
   ) => {
     if (liveMatchScope(useCareerStore.getState()) !== scope) return false;
-    if (!recordManualMatchResult(matchId, mapResults, heatmapPoints)) return false;
+    if (!recordManualMatchResult(matchId, mapResults, heatmapPoints, source)) return false;
     clearActiveLiveMatch(matchId, scope);
     handleExitToCareer();
     return true;
   };
 
   return (
+    <MatchReportProvider scope={scope}>
     <div className="min-h-screen bg-void text-ink">
       {/* Global Broadcast Top Switcher */}
       <nav aria-label="主导航" className="circuit-nav">
@@ -139,12 +143,19 @@ export function App() {
               <Map className="h-3.5 w-3.5" />
               <span>战术地图</span>
             </button>
+            {activeSlotId && <button type="button" className="circuit-link"
+              onClick={() => { if (canLeaveDraft(draftDirty.current)) showWorkspace('STATS'); }}
+              aria-current={workspaceView === 'STATS' ? 'page' : undefined}>
+              <BarChart3 className="h-4 w-4" aria-hidden="true" /><span>赛季数据</span>
+            </button>}
             {workspaceView === 'CAREER' && <WorkshopButton edition={activeSlotId ? historical?.year ?? 'classic' : lobbyEdition} />}
           </div>
         </div>
       </nav>
 
-      {workspaceView === 'MAP_LAB' ? (
+      {workspaceView === 'STATS' && activeSlotId ? (
+        <SeasonStats key={scope} />
+      ) : workspaceView === 'MAP_LAB' ? (
         <MapLabView />
       ) : workspaceView === 'LIVE_MATCH' ? (
         historical && !watchedMatch && !activeLiveMatch ? (
@@ -213,6 +224,7 @@ export function App() {
       />
       <FirstVisitFanNotice />
     </div>
+    </MatchReportProvider>
   );
 }
 

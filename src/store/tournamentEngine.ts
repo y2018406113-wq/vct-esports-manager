@@ -1,4 +1,5 @@
 import { draftAgentsForMap, simulationAgentFit } from '../engine/BPEngine';
+import { quickReport } from '../engine/reportTelemetry';
 import { EXTENDED_PLANS, extendedQuickFit } from '../data/extendedAgents';
 import { originalDraft } from './playerEditor';
 import { validateSeriesMapPool } from '../data/maps/seriesPool';
@@ -523,7 +524,7 @@ export function simulateSingleMapScore(
   mapId: MapId,
   rng: RandomFn,
   upperBracketAdvantageTeamA = false,
-  options?: { forceStartingAttackSide?: 'A' | 'B' },
+  options?: { forceStartingAttackSide?: 'A' | 'B'; reportSeed?: string },
 ): MapScoreRecord {
   const mapData = mapForTeams(MAPS_BY_ID[mapId], teamA, teamB);
   const ratingA = quickMapRating(teamA, mapId);
@@ -559,6 +560,7 @@ export function simulateSingleMapScore(
   let lossStreakA = 0;
   let lossStreakB = 0;
   let round = 1;
+  const report = options?.reportSeed ? quickReport(teamA, teamB, options.reportSeed + ':' + mapId) : undefined;
 
   while (!hasMapFinished(scoreA, scoreB) && round <= 60) {
     if (round === 13 || round === 25) {
@@ -644,6 +646,7 @@ export function simulateSingleMapScore(
 
     const roundWinner: 'A' | 'B' = atkWon ? atkSide : atkIsA ? 'B' : 'A';
     prevRoundWinner = roundWinner;
+    report?.round(roundWinner);
 
     if (roundWinner === 'A') {
       scoreA += 1;
@@ -668,9 +671,11 @@ export function simulateSingleMapScore(
     if (rng() < 0.5) {
       scoreA += 1;
       otA += 1;
+      report?.round('A');
     } else {
       scoreB += 1;
       otB += 1;
+      report?.round('B');
     }
   }
 
@@ -689,6 +694,7 @@ export function simulateSingleMapScore(
     ...(otA + otB > 0 ? { overtimeScore: { teamA: otA, teamB: otB } } : {}),
     attackerRoundsWon,
     defenderRoundsWon,
+    ...(report ? { reportStats: report.finish() } : {}),
   };
 }
 
@@ -697,7 +703,7 @@ export function simulateSeriesResult(
   teamB: Team,
   bestOf: 3 | 5,
   rng: RandomFn = Math.random,
-  options?: { upperBracketAdvantageTeamA?: boolean; mapPool?: readonly MapId[]; mapDrafts?: readonly {mapId:MapId; startingAttackSide:'A'|'B'}[] },
+  options?: { upperBracketAdvantageTeamA?: boolean; mapPool?: readonly MapId[]; mapDrafts?: readonly {mapId:MapId; startingAttackSide:'A'|'B'}[]; reportSeed?: string },
 ): {
   teamAMapsWon: number;
   teamBMapsWon: number;
@@ -728,7 +734,7 @@ export function simulateSeriesResult(
       mapId,
       rng,
       upperBracketAdvantageTeamA,
-      {forceStartingAttackSide:options?.mapDrafts?.[i]?.startingAttackSide},
+      {forceStartingAttackSide:options?.mapDrafts?.[i]?.startingAttackSide, reportSeed:options?.reportSeed},
     );
     mapResults.push(result);
     if (result.winnerId === teamA.id) {

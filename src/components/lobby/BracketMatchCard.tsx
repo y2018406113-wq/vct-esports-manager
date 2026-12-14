@@ -3,6 +3,7 @@ import { MAPS_BY_ID, REGIONS_BY_ID } from '../../data';
 import type { BracketSlotId, ScheduleMatch, Team } from '../../types';
 import { ClubMark } from './ClubMark';
 import { SavedCoachReview } from '../coach/CoachReview';
+import { MatchReportButton } from '../reports/MatchReportDialog';
 
 export const SLOT_LABELS: Record<
   BracketSlotId,
@@ -215,7 +216,7 @@ export function BracketMatchCard({
             </button>
           </div>
         ) : match.status === 'COMPLETED' ? (
-          <span className="text-good">已完赛</span>
+          <MatchReportButton match={match} />
         ) : (
           <span className="text-muted">{isActiveLive ? '未结算' : teamA && teamB ? '待赛' : '待晋级'}</span>
         )}

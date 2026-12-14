@@ -297,6 +297,12 @@ export interface LivePlayerState {
   intentLabel?: string;
   aiState?: PlayerAIState;
   damageDealt?: number;
+  /** Read-only match report counters. Absent in older checkpoints. */
+  reportDamage?: number;
+  reportShotHits?: number;
+  reportHeadshotHits?: number;
+  reportFirstDeaths?: number;
+  reportKillPoints?: number;
   firstKills?: number;
   clutchesWon?: number;
   holdingAngle?: boolean;

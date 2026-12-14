@@ -52,6 +52,7 @@ import {
   applyOpening, defaultOpening, makeCoachBoard, validateOpening, type CoachBoard,
 } from './CoachControl';
 import { allowRecentDamage, DamageAssists } from './DamageAssists';
+import { killCombatPoints } from './reportTelemetry';
 import {
   KILL_CREDIT_REWARD,
   calculatePostRoundCredits,
@@ -315,6 +316,7 @@ export class MatchSimulator {
   private readonly utilitySystem = new UtilitySystem((owner, victim, damage) => {
     victim.damageRecoverySec = 1;
     this.combatResolver.damageAssists.record(owner, victim, damage, this.roundElapsedSec);
+    if (owner.reportDamage !== undefined && owner.teamSide !== victim.teamSide) owner.reportDamage += damage;
   });
   private readonly combatResolver: CombatResolver;
   private readonly tacticalAI = new TacticalAI();
@@ -379,6 +381,8 @@ export class MatchSimulator {
 
   private priorMapsTotalsById: Map<string, SeriesPlayerTotals> = new Map();
   private killsInCurrentRoundByPlayer: Map<string, number> = new Map();
+  private readonly reportRoundKills = new Map<string, number>();
+  private readonly reportGunDamageBefore: number[] = [];
   private firstBloodTakenInRound = false;
   private activeClutch: ClutchState | null = null;
   private clutchWasActiveInRound = false;
@@ -677,6 +681,11 @@ export class MatchSimulator {
           facingRad: side === this.initialAttackingSide ? -Math.PI / 2 : Math.PI / 2,
           microCommand: 'AUTO',
           damageDealt: 0,
+          reportDamage: 0,
+          reportShotHits: 0,
+          reportHeadshotHits: 0,
+          reportFirstDeaths: 0,
+          reportKillPoints: 0,
           firstKills: 0,
           clutchesWon: 0,
         };
@@ -719,6 +728,7 @@ export class MatchSimulator {
     this.activeClutch = null;
     this.clutchWasActiveInRound = false;
     this.killsInCurrentRoundByPlayer.clear();
+    this.reportRoundKills.clear();
     this.abilityHighlights = [];
     this.tracers = [];
     this.damagePopups = [];
@@ -1601,6 +1611,15 @@ export class MatchSimulator {
     return true;
   }
 
+  private countReportKill(killer: LivePlayerState | undefined, victim: LivePlayerState | undefined, aliveBefore: number, first: boolean): void {
+    if (!victim) return;
+    if (first && victim.reportFirstDeaths !== undefined) victim.reportFirstDeaths++;
+    if (!killer || killer.teamSide === victim.teamSide || killer.reportKillPoints === undefined) return;
+    const before = this.reportRoundKills.get(killer.playerId) ?? 0;
+    killer.reportKillPoints += killCombatPoints(aliveBefore, before);
+    this.reportRoundKills.set(killer.playerId, before + 1);
+  }
+
   private handleUtilityKills(): void {
     for (const p of this.players) {
       if (!p.alive || p.hp > 0 || this.returnBeforeDeath(p)) continue;
@@ -1633,6 +1652,8 @@ export class MatchSimulator {
           this.firstBloodTakenInRound = true;
           killer.firstKills = (killer.firstKills ?? 0) + 1;
         }
+        const aliveBefore = 1 + this.players.filter(other => other.teamSide === p.teamSide && other.alive).length;
+        this.countReportKill(killer.playerId === src?.ownerPlayerId ? killer : undefined, p, aliveBefore, isFirstBlood);
         this.combatResolver.recordExternalDeath({
           victimId: p.playerId,
           victimSide: p.teamSide,
@@ -2034,6 +2055,8 @@ export class MatchSimulator {
     const teamBStyleRating =
       this.attackingSide === 'B' ? this.teamB.attackRating : this.teamB.defenseRating;
 
+    const gunDamageBefore = this.reportGunDamageBefore;
+    for (let i = 0; i < this.players.length; i++) gunDamageBefore[i] = this.players[i]!.damageDealt ?? 0;
     const combatOut = this.combatResolver.step(
       dt,
       {
@@ -2100,6 +2123,16 @@ export class MatchSimulator {
     );
 
     for (const shot of combatOut.shots) {
+      if (shot.hit && shot.damage > 0) {
+        const index = this.players.findIndex(p => p.playerId === shot.shooterId);
+        const player = this.players[index];
+        if (player?.reportDamage !== undefined && gunDamageBefore[index] !== undefined) {
+          player.reportDamage += Math.max(0, (player.damageDealt ?? 0) - gunDamageBefore[index]!);
+          gunDamageBefore[index] = player.damageDealt ?? 0;
+        }
+        if (player?.reportShotHits !== undefined) player.reportShotHits++;
+        if (shot.headshot && player?.reportHeadshotHits !== undefined) player.reportHeadshotHits++;
+      }
       this.pendingAudioCues.push({ type: 'SHOT', weaponId: shot.weaponId });
       if (shot.hit && shot.headshot) {
         this.pendingAudioCues.push({ type: 'HEADSHOT' });
@@ -2129,8 +2162,17 @@ export class MatchSimulator {
       }
     }
 
+    // The resolver gives kills in order. Reconstruct each victim side's headcount
+    // from the post-step survivors and the kills already emitted this frame.
+    const aliveAtShot = { A: 0, B: 0 };
+    if (combatOut.kills.length) {
+      for (const p of this.players) if (p.alive) aliveAtShot[p.teamSide]++;
+      for (const { event } of combatOut.kills) aliveAtShot[event.victimSide]++;
+    }
     for (const kill of combatOut.kills) {
       const ev = kill.event;
+      this.countReportKill(this.players.find(p => p.playerId === ev.killerId),
+        this.players.find(p => p.playerId === ev.victimId), aliveAtShot[ev.victimSide]--, Boolean(ev.isFirstBlood));
       if (ev.isFirstBlood) {
         this.firstBloodTakenInRound = true;
       }
@@ -2484,6 +2526,18 @@ export class MatchSimulator {
       ...(otA + otB > 0 ? { overtimeScore: { teamA: otA, teamB: otB } } : {}),
       attackerRoundsWon,
       defenderRoundsWon,
+      ...(this.roundHistory.length > 0 ? { reportStats: {
+        source: 'live',
+        players: this.players.map(p => ({
+          playerId: p.playerId, roundsPlayed: this.roundHistory.length,
+          kills: p.kills, deaths: p.deaths, assists: p.assists,
+          damageDealt: p.reportDamage,
+          shotHits: p.reportShotHits, headshotHits: p.reportHeadshotHits,
+          firstKills: p.firstKills, firstDeaths: p.reportFirstDeaths,
+          acsPoints: p.reportDamage === undefined || p.reportKillPoints === undefined
+            ? undefined : p.reportDamage + p.reportKillPoints,
+        })),
+      } } : {}),
     });
 
     // Roll current map stats into priorMapsTotalsById before transitioning to next map or MATCH_END

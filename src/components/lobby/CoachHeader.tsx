@@ -4,6 +4,7 @@ import { MAPS_BY_ID, REGIONS_BY_ID, getTeamAverageRating } from '../../data';
 import { useCareerStore } from '../../store';
 import type { Team } from '../../types';
 import { ClubMark } from './ClubMark';
+import { LatestMatchReportButton } from '../reports/MatchReportDialog';
 import './coach-season.css';
 
 interface CoachHeaderProps {
@@ -80,6 +81,7 @@ export function CoachHeader({ team, stageLabel, points, onPoints, onSchedule, on
           <button type="button" className="circuit-link" onClick={() => onInspect(team)}>
             <Eye size={16} aria-hidden="true"/>我队阵容
           </button>
+          <LatestMatchReportButton teamId={team.id} />
           <button type="button" className="circuit-link" onClick={handleSave} disabled={saving}>
             <Save size={16} aria-hidden="true"/>保存存档
           </button>
