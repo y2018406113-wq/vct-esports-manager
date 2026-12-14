@@ -4,7 +4,7 @@ import type { TacticalMapProps } from './TacticalMap';
 import type { HoloFrame } from './holo/projection';
 import './holo/view.css';
 
-type Props = TacticalMapProps & Pick<HoloFrame,'abilityHighlights'> & { onEnableHolo?: () => void };
+type Props = TacticalMapProps & Pick<HoloFrame,'abilityHighlights' | 'spikeTimerSec'> & { onEnableHolo?: () => void };
 const HoloMap = lazy(() => import('./holo/HoloMap').then(module => ({ default: module.HoloMap })));
 
 class HoloBoundary extends Component<{ fallback: ReactNode; fail: () => void; children: ReactNode }, { failed: boolean }> {
@@ -14,7 +14,7 @@ class HoloBoundary extends Component<{ fallback: ReactNode; fail: () => void; ch
   render() { return this.state.failed ? this.props.fallback : this.props.children; }
 }
 
-function HavenMap({ abilityHighlights, onEnableHolo, ...props }: Props) {
+function HavenMap({ abilityHighlights, spikeTimerSec, onEnableHolo, ...props }: Props) {
   const [preferred, setPreferred] = useState<'2d' | 'holo'>('2d');
   const [failed, setFailed] = useState(false);
   const fallback = useCallback(() => setFailed(true), []);
@@ -25,7 +25,7 @@ function HavenMap({ abilityHighlights, onEnableHolo, ...props }: Props) {
       {hologram ? (
         <HoloBoundary fallback={tactical} fail={fallback}>
           <Suspense fallback={tactical}>
-            <HoloMap frame={{ ...props, abilityHighlights }} onUnavailable={fallback} />
+            <HoloMap frame={{ ...props, abilityHighlights, spikeTimerSec }} onUnavailable={fallback} />
           </Suspense>
         </HoloBoundary>
       ) : tactical}
@@ -40,8 +40,8 @@ function HavenMap({ abilityHighlights, onEnableHolo, ...props }: Props) {
   );
 }
 
-export function LiveArenaMap({ abilityHighlights, onEnableHolo, ...props }: Props) {
+export function LiveArenaMap({ abilityHighlights, spikeTimerSec, onEnableHolo, ...props }: Props) {
   return props.map.id === 'haven' && !props.map.scoreOnly
-    ? <HavenMap {...props} abilityHighlights={abilityHighlights} onEnableHolo={onEnableHolo} />
+    ? <HavenMap {...props} abilityHighlights={abilityHighlights} spikeTimerSec={spikeTimerSec} onEnableHolo={onEnableHolo} />
     : <LazyTacticalMap {...props} />;
 }

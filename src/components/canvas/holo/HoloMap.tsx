@@ -1,9 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { HoloFocus, HoloFrame } from './projection';
 import { createHoloStage } from './stage.mjs';
-import mit from './vendor/LICENSE?raw';
-
-const license = 'data:text/plain;charset=utf-8,' + encodeURIComponent(mit);
 
 export function HoloMap({ frame, onUnavailable }: { frame: HoloFrame; onUnavailable: () => void }) {
   const canvasHost = useRef<HTMLDivElement>(null);
@@ -29,9 +26,9 @@ export function HoloMap({ frame, onUnavailable }: { frame: HoloFrame; onUnavaila
     <div className="holo-surface" ref={canvasHost} data-testid="holo-stage" />
     <div className="holo-labels" ref={labelHost} aria-hidden="true" />
     <header className="holo-ident">
-      <span><i /> 实时对局投影</span>
+      <span><i /> 实时沙盘</span>
       <b>隐世修所</b>
-      <small>HAVEN <span> / 2.5D</span></small>
+      <small>HAVEN <span> / PRO</span></small>
     </header>
     <div className="holo-legend">
       <span data-side="attack">进攻</span><span data-side="defense">防守</span>
@@ -48,6 +45,5 @@ export function HoloMap({ frame, onUnavailable }: { frame: HoloFrame; onUnavaila
       </div>
       <p>拖动旋转 · 滚轮缩放</p>
     </div>
-    <a className="holo-license" href={license} download="Three-LICENSE.txt">Three.js · MIT</a>
   </section>;
 }
