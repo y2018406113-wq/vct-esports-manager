@@ -1,0 +1,60 @@
+/** Manager-only currency, not in-match credits. Keys survive transfers via playerKey. */
+export type PromiseRole = 'core' | 'starter' | 'rotation';
+export type DealKind = 'cash' | 'swap' | 'loan' | 'clause' | 'free';
+export type ClubStyle = '豪门' | '务实' | '重建';
+export interface Terms {
+  salary: number;
+  years: number;
+  promise: PromiseRole;
+  clause: number;
+}
+export interface MarketContract extends Terms {
+  value: number;
+}
+export interface IncomingBid {
+  id: string;
+  buyerId: string;
+  playerId: string;
+  cash: number;
+  swapId?: string;
+  expires: number;
+  acs?: number;
+  estimated: boolean;
+  ceiling: number;
+}
+export interface Talk {
+  id: string;
+  targetId: string;
+  sellerId: string | null;
+  outgoingId: string;
+  kind: DealKind;
+  personality: ClubStyle;
+  stage: 'club' | 'personal';
+  patience: number;
+  asking: number;
+  cash: number;
+  bonus: number;
+  message: string;
+}
+export interface TransferBook {
+  round: number; // Completed managed series, not global weeks (those restart between stages).
+  serial: number;
+  contracts: Record<string, MarketContract>;
+  cooldowns: Record<string, number>;
+  declinedBuyers: Record<string, number>;
+  inbox: IncomingBid[];
+  talk: Talk | null;
+  loan: { partnerId: string; outgoingId: string; targetId: string; due: number } | null;
+  bonusReserve: number;
+  bonusClaims: Record<string, number>;
+}
+export type TransferCommand =
+  | { type: 'start'; targetId: string; sellerId: string | null; outgoingId: string; kind: DealKind }
+  | { type: 'club'; id: string; cash: number; bonus: number }
+  | ({ type: 'personal'; id: string; confirmReleaseId?: string } & Terms)
+  | { type: 'cancel'; id: string }
+  | { type: 'reply'; id: string; action: 'reject' | 'accept' | 'counter'; cash?: number; swapId?: string; confirmReplacementId?: string };
+export interface TransferResult {
+  ok: boolean;
+  message: string;
+}

@@ -14,6 +14,7 @@ import {
 import { AGENTS_BY_ID, TRAIT_DEFINITIONS } from '../../data';
 import { getPlayerTraits } from '../../engine/TraitModifiers';
 import { useCareerStore } from '../../store';
+import { marketRegion } from '../../store/transferEngine';
 import type { CareerPhase, ScheduleMatch, Team } from '../../types';
 import { ChampionshipPointsPanel } from './ChampionshipPointsPanel';
 import { ChampionsTournamentPanel } from './ChampionsTournamentPanel';
@@ -450,7 +451,7 @@ export function SeasonHub({
                     <span>{seasonYear} 自由人资料库 ({freeAgents.length})</span>
                   </div>
                   <span className="text-caption text-muted">
-                    仅供查阅，不参与首发交换。点击卡片查看能力与特质。
+                    点击卡片查看能力与特质；请在转会市场洽谈免签。
                   </span>
                 </div>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -489,7 +490,7 @@ export function SeasonHub({
                             OVR {fa.rating}
                           </span>
                         </div>
-                        {userTeam && <RegionBadge player={fa} team={userTeam} showLocal />}
+                        {userTeam && <RegionBadge player={{ ...fa, originRegion: marketRegion(fa) }} team={userTeam} showLocal />}
                         <div className="mt-1 flex items-center justify-between text-caption text-slate-400">
                           <span>
                             {fa.role} · ${(Number(fa.marketValue ?? 0) / 1000).toFixed(0)}K

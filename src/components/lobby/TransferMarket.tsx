@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import { CustomMark } from './PlayerWorkshop';
 import { ImportSlots, RegionBadge } from './PlayerRegion';
 import { useCoachDialog } from './useCoachDialog';
+import { TransferDesk } from './TransferDesk';
 import { AGENTS_BY_ID, REGION_IDS, TRAIT_DEFINITIONS } from '../../data';
 import { getPlayerTraits } from '../../engine/TraitModifiers';
 import { liveMatchScope, useCareerStore } from '../../store';
@@ -154,7 +155,7 @@ function Preview({ offer }: { offer: TradePreview }) {
 
 function Price({ offer }: { offer: TradePreview }) {
   return <div className="wrap-anywhere">
-    <strong className="text-ink">报价 · {offer.outgoing.handle} 换入 {offer.away.team.shortName} 的 {offer.target.handle} · 补差 {money.format(offer.fee)}</strong>
+    <strong className="text-ink">参考估值 · {offer.outgoing.handle} 换入 {offer.away.team.shortName} 的 {offer.target.handle} · 补差 {money.format(offer.fee)}，最终以谈判金额为准</strong>
     {offer.limitError && <p role="alert" className="mt-1 font-semibold text-warn">{offer.limitError}</p>}
     <p>{offer.remaining < 0 ? <span className="text-warn">余额不足，还差 {money.format(-offer.remaining)}</span> :
       <>预算 {money.format(offer.balance)} → {money.format(offer.remaining)}</>}</p>
@@ -169,19 +170,21 @@ function ConfirmTrade({ quote, onClose }: { quote: TradePreview; onClose: (resul
     if (!dialog.current?.open) return;
     dialog.current.close();
     const state = useCareerStore.getState();
-    onClose(isCurrentTrade(state, quote) && state.tradeDynastyStarter(quote.outgoing.id, quote.away.team.id, quote.target.id));
+    onClose(isCurrentTrade(state, quote) && state.negotiateTransfer({
+      type: 'start', kind: 'swap', outgoingId: quote.outgoing.id, sellerId: quote.away.team.id, targetId: quote.target.id,
+    }).ok);
   }
 
   return (
     <dialog ref={dialog} aria-label="确认交换" onCancel={() => onClose()}
       className="wrap-anywhere fixed inset-0 m-auto max-h-[85dvh] w-[min(30rem,calc(100%-2rem))] overflow-y-auto rounded-board border border-rule bg-panel p-5 text-body text-copy backdrop:bg-black/75">
-      <h3 className="mb-3 text-lg font-bold text-ink">确认签约后立即交换首发</h3>
+      <h3 className="mb-3 text-lg font-bold text-ink">核对拟交换首发，进入谈判后另议金额</h3>
       <Price offer={quote} />
       <div className="my-3 border-t border-line pt-3"><Consequences offer={quote} /></div>
       {!current && <p role="alert" className="mb-2 text-warn">报价已过期，请返回重新核对。</p>}
       <div className="flex flex-wrap justify-between gap-2">
         <button type="button" className="circuit-link min-h-11" data-dialog-start onClick={() => onClose()}>取消</button>
-        <button type="button" className="circuit-cta min-h-11 px-4" disabled={!current} onClick={e => { if (e.detail < 2) confirm(); }}>确认选手交换</button>
+        <button type="button" className="circuit-cta min-h-11 px-4" disabled={!current} onClick={e => { if (e.detail < 2) confirm(); }}>进入互换谈判</button>
       </div>
     </dialog>
   );
@@ -213,12 +216,12 @@ function Market({ defaultOpen }: { defaultOpen: boolean }) {
   const outgoing = team.roster.find(p => p.id === outgoingId);
   const offer = previewTrade(state, outgoingId, partnerId, targetId);
   const trades = clubFinance.ledger.filter(e => e.category === 'TRANSFER').slice(-5).reverse();
-  const blocked = !!activeLiveMatch || !partners.length;
+  const blocked = !!activeLiveMatch || !!state.preparation || !!state.transferMarket.loan || !partners.length;
 
   function closeQuote(result?: boolean) {
     setQuote(null);
     if (result === undefined) return;
-    setNotice(result ? `交易完成：${quote?.target.handle} 加盟，${quote?.outgoing.handle} 离队。` : '交易未完成，请重新核对阵容和余额。');
+    setNotice(result ? '' : '未能发起谈判，请核对阵容、余额与冷却状态。');
     setOutgoing(''); setTarget('');
     requestAnimationFrame(() => outgoingSelect.current?.focus());
   }
@@ -228,6 +231,7 @@ function Market({ defaultOpen }: { defaultOpen: boolean }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="flex flex-wrap items-center gap-2 text-base font-bold text-ink"><ArrowRightLeft className="size-4 text-muted" />转会市场 <span className="text-caption text-muted">{team.region} · <ImportSlots team={team} /></span></h2>
         <div className="flex flex-wrap items-center gap-2">
+          {!!state.transferMarket.inbox.length && <span className="font-bold text-warn">收到报价 {state.transferMarket.inbox.length}</span>}
           {!defaultOpen && <span>转会余额 {money.format(clubFinance.balance)} 游戏币</span>}
           <button type="button" className="circuit-link trade-toggle min-h-11 px-3" aria-expanded={open} onClick={() => setOpen(!open)}>
             {open ? '收起' : '展开交易'}
@@ -235,7 +239,7 @@ function Market({ defaultOpen }: { defaultOpen: boolean }) {
         </div>
       </div>
       {open && <>
-        <p className="border-t border-line pt-3 leading-6 text-muted">首发一换一，可跨赛区报价。选手原属赛区与签入球队不同即为外援，每队最多 {MAX_IMPORTS} 名。推演仅反映阵容变化，不预测赛果。</p>
+        <p className="border-t border-line pt-3 leading-6 text-muted">选择要替下的首发，再选择转会或免签。首发保持五人，注册赛区不同即为外援，每队最多 {MAX_IMPORTS} 名。下方互换估值不含薪资，最终以谈判为准。</p>
         <div role="group" aria-label="交易俱乐部赛区" className="my-3 flex flex-wrap items-center gap-1.5">
           <span className="mr-1 text-caption text-muted">俱乐部赛区</span>
           {(['ALL', ...REGION_IDS] as const).map(id => (
@@ -247,9 +251,9 @@ function Market({ defaultOpen }: { defaultOpen: boolean }) {
               }}>{id === 'ALL' ? '全部' : id}</button>
           ))}
         </div>
-        {blocked && <p className="my-2 text-warn">{activeLiveMatch ? '当前有一场对局进行中，结束后再交易。' : '该赛区暂无俱乐部可交换，请切换赛区。'}</p>}
+        {(activeLiveMatch || !partners.length) && <p className="my-2 text-warn">{activeLiveMatch ? '当前有一场对局进行中，结束后再交易。' : '该赛区暂无俱乐部可交换，请切换赛区。'}</p>}
         <fieldset disabled={blocked} className="grid min-w-0 gap-3 text-caption font-semibold sm:grid-cols-3" onChange={() => setNotice('')}>
-          <label className="min-w-0">送出选手<select ref={outgoingSelect} className={selectStyle} value={outgoingId} onChange={e => setOutgoing(e.target.value)}>
+          <label className="min-w-0">替下首发<select ref={outgoingSelect} className={selectStyle} value={outgoingId} onChange={e => setOutgoing(e.target.value)}>
             <option value="">选择本队选手</option>{team.roster.map(p => <option key={p.id} value={p.id}>{optionLabel(p, team)}</option>)}
           </select></label>
           <label className="min-w-0">交易俱乐部<select className={selectStyle} value={partnerId} onChange={e => { setPartner(e.target.value); setTarget(''); }}>
@@ -259,6 +263,8 @@ function Market({ defaultOpen }: { defaultOpen: boolean }) {
             <option value="">选择目标选手</option>{partner?.roster.map(p => <option key={p.id} value={p.id}>{optionLabel(p, team)}</option>)}
           </select></label>
         </fieldset>
+        <TransferDesk outgoing={outgoing} partner={partner} target={partner?.roster.find(p => p.id === targetId)}
+          onSettlement={() => { setOutgoing(''); setTarget(''); setNotice(''); }} />
         {!blocked && outgoing && <Candidates key={`${outgoing.id}:${region}`} offers={tradeCandidates(state, outgoingId, region)} targetId={targetId}
           onPick={o => {
             pick.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -271,7 +277,7 @@ function Market({ defaultOpen }: { defaultOpen: boolean }) {
           }} />}
         {!blocked && ((outgoingId && !outgoing) || (targetId && !partner?.roster.some(p => p.id === targetId))) &&
           <p className="mt-3 text-warn">首发已变动，请重新选择。</p>}
-        {offer && <div tabIndex={-1} ref={preview}>
+        {offer && !blocked && <div tabIndex={-1} ref={preview}>
           <Preview offer={offer} />
           <div className="my-3 flex flex-wrap items-center justify-between gap-3 border-t border-rule pt-3">
             <Price offer={offer} />
@@ -287,7 +293,7 @@ function Market({ defaultOpen }: { defaultOpen: boolean }) {
         </div>}
         {quote && <ConfirmTrade quote={quote} onClose={closeQuote} />}
         <p className="my-3 empty:hidden" role="status">{notice}</p>
-        {trades.length > 0 && <ul className="my-3 divide-y divide-line border-t border-line text-muted">{trades.map(t => <li key={t.id} className="wrap-anywhere py-2">{t.note} · 支出 {money.format(-t.amount)}</li>)}</ul>}
+        {trades.length > 0 && <ul className="my-3 divide-y divide-line border-t border-line text-muted">{trades.map(t => <li key={t.id} className="wrap-anywhere py-2">{t.note} · 净变动 {money.format(t.amount)}</li>)}</ul>}
       </>}
     </div>
   );
