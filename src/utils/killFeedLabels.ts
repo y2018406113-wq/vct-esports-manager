@@ -1,4 +1,4 @@
-import { AGENTS_BY_ID, WEAPONS_BY_ID } from '../data';
+import { AGENTS_BY_ID, WEAPONS, WEAPONS_BY_ID } from '../data';
 
 export type AbilityIconCategory =
   | 'smoke'
@@ -11,51 +11,11 @@ export type AbilityIconCategory =
   | 'blade'
   | 'lockdown';
 
-export const WEAPON_ZH_NAMES: Record<string, string> = {
-  classic: '标配',
-  shorty: '短炮',
-  frenzy: '狂怒',
-  ghost: '鬼魅',
-  sheriff: '正义',
-  stinger: '蜂刺',
-  spectre: '骇灵',
-  bucky: '雄鹿',
-  judge: '判官',
-  bulldog: '獠犬',
-  guardian: '戍卫',
-  phantom: '幻影',
-  vandal: '狂徒',
-  marshal: '飞将',
-  outlaw: '莽侠',
-  operator: '冥驹',
-  ares: '战神',
-  odin: '奥丁',
-  melee: '近战',
-};
-
-export const ALL_19_WEAPON_IDS = [
-  'classic',
-  'shorty',
-  'frenzy',
-  'ghost',
-  'sheriff',
-  'stinger',
-  'spectre',
-  'bucky',
-  'judge',
-  'bulldog',
-  'guardian',
-  'phantom',
-  'vandal',
-  'marshal',
-  'outlaw',
-  'operator',
-  'ares',
-  'odin',
-  'melee',
-] as const;
-
-const KNOWN_WEAPON_SET = new Set<string>(ALL_19_WEAPON_IDS);
+export const WEAPON_ZH_NAMES: Record<string, string> = Object.fromEntries([
+  ...WEAPONS.map(w => [w.id, w.nameZh] as const), ['melee', '近战'],
+]);
+export const WEAPON_ICON_IDS = [...WEAPONS.map(w => w.id), 'melee'];
+const KNOWN_WEAPON_SET = new Set(WEAPON_ICON_IDS);
 
 export const ABILITY_BY_ID: Record<
   string,

@@ -8,6 +8,8 @@ import type {
   CoachBuyOrder,
   CoachDefault,
   CoachPlan,
+  CombatAwards,
+  CombatPlayerTotals,
   CommentaryEntry,
   KillFeedEvent,
   LivePlayerState,
@@ -130,6 +132,8 @@ export interface MapScoreRecord {
   teamBScore: number;
   winnerId: string;
   mvpPlayerId: string;
+  playerTotals?: CombatPlayerTotals[];
+  combatAwards?: CombatAwards;
   startingAttackTeamId?: string;
   half1Score?: { teamA: number; teamB: number };
   half2Score?: { teamA: number; teamB: number };
@@ -400,19 +404,7 @@ export interface SerializedLiveMatchState {
   killFeed: KillFeedEvent[];
   commentaryFeed: CommentaryEntry[];
   heatmapPoints: HeatmapKillPoint[];
-  priorMapsTotals: Array<{
-    playerId: string;
-    handle: string;
-    teamSide: TeamSide;
-    agentId: string;
-    kills: number;
-    deaths: number;
-    assists: number;
-    damageDealt: number;
-    firstKills: number;
-    clutchesWon: number;
-    roundsPlayed: number;
-  }>;
+  priorMapsTotals: CombatPlayerTotals[];
   players: LivePlayerState[];
   preBuyBaselineA: LivePlayerState[];
   preBuyBaselineB: LivePlayerState[];

@@ -110,6 +110,11 @@ export interface Weapon {
   effectiveRangeMeters: number;
   fireRate: number;
   magazineSize: number;
+  adsZoom?: number;
+  /** Magazine downtime used by the simulation for these weapons. */
+  reloadSec?: number;
+  /** In-game hit probability added to a settled first shot, not real spread in degrees. */
+  firstShotBonus?: number;
   wallPenetration: WallPenetration;
   svgPath: string;
 }

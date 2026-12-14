@@ -51,11 +51,12 @@ export class DamageAssists {
     else if (this.allowRecent) row.hits.push({ time, damage });
   }
 
-  settle(victim: LivePlayerState, killer: LivePlayerState | undefined, players: LivePlayerState[], time: number): void {
+  settle(victim: LivePlayerState, killer: LivePlayerState | undefined, players: LivePlayerState[], time: number): string[] {
     const sources = this.byVictim.get(victim.playerId);
     this.byVictim.delete(victim.playerId);
-    if (!sources || !killer || killer.teamSide === victim.teamSide || killer.playerId === victim.playerId) return;
+    if (!sources || !killer || killer.teamSide === victim.teamSide || killer.playerId === victim.playerId) return [];
 
+    const credited: string[] = [];
     for (const [id, row] of sources) {
       if (id === killer.playerId) continue;
       const player = players.find(p => p.playerId === id);
@@ -66,7 +67,11 @@ export class DamageAssists {
       for (const hit of row.hits) {
         if (hit.time <= time && time - hit.time <= 3 + 1e-9) recent += hit.damage;
       }
-      if (row.total >= 50 || recent > 10) player.assists += 1;
+      if (row.total >= 50 || recent > 10) {
+        player.assists += 1;
+        credited.push(id);
+      }
     }
+    return credited;
   }
 }

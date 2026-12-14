@@ -1,5 +1,6 @@
 import { WEAPONS_BY_ID } from '../data';
 import { DamageAssists } from './DamageAssists';
+import { addCombatDamage } from './CombatScore';
 import { armedUltimate, ultFor } from './ProAbilities';
 import type {
   ActiveUtilityInstance,
@@ -87,6 +88,8 @@ export interface CombatStepContext {
   isPlayerMoving: (playerId: string) => boolean;
   onShot?: (player: LivePlayerState, target: Point2D) => void;
   onFatal?: (player: LivePlayerState) => boolean;
+  onKill?: (killer: LivePlayerState, victim: LivePlayerState, enemyAlive: number,
+    firstBlood: boolean, damageAssists: string[]) => void;
   isPlayerPlantingOrDefusing: (playerId: string) => boolean;
   rng?: () => number;
   clutchPlayerId?: string | null;
@@ -175,6 +178,7 @@ export function computeShotModifiers(params: {
   timeoutAmplifier?: number;
   traitAccuracyDelta?: number;
   iglAccuracyBonus?: number;
+  settledFirstShot?: boolean;
   throughSmokeMode?: 'none' | 'blind' | 'info' | 'revealed' | 'return_fire';
   ownBuyTier?: BuyTier;
   opponentBuyTier?: BuyTier;
@@ -205,6 +209,7 @@ export function computeShotModifiers(params: {
     timeoutAmplifier = 1,
     traitAccuracyDelta = 0,
     iglAccuracyBonus = 0,
+    settledFirstShot = false,
     throughSmokeMode = los === 'smoke'
       ? (target.revealedTimer ?? 0) > 0
         ? 'revealed'
@@ -234,6 +239,7 @@ export function computeShotModifiers(params: {
 
   // Base hit probability from aim & weapon type
   let hitChance = (0.34 + (aim - 65) * 0.0085) * rangeFactor;
+  if (settledFirstShot && !shooterMoving) hitChance += (weapon?.firstShotBonus ?? 0) * rangeFactor;
   if (weapon?.category === 'Sniper') {
     hitChance = shooterMoving ? 0.16 : (0.58 + (aim - 70) * 0.009) * rangeFactor;
   } else if (weapon?.category === 'SMG' && meters > 24) {
@@ -374,7 +380,7 @@ export function computeShotModifiers(params: {
 }
 
 export function shouldDropWeapon(weaponId: string): boolean {
-  if (HIGH_VALUE_WEAPONS.has(weaponId)) return true;
+  if (HIGH_VALUE_WEAPONS.has(weaponId) || weaponId === 'bucky') return true;
   return (WEAPON_TIER_ORDER[weaponId] ?? 0) >= 4;
 }
 
@@ -404,6 +410,7 @@ export class CombatResolver {
   private reactionDelaySec: Map<string, number> = new Map();
   private recentDeaths: RecentDeathRecord[] = [];
   private recentGunfireTime: Map<string, number> = new Map();
+  private magazineState = new Map<string, { remaining: number; reloadUntil: number; lastShot: number }>();
   private uidCounter = 0;
 
   public resetRound(): void {
@@ -412,6 +419,7 @@ export class CombatResolver {
     this.reactionDelaySec.clear();
     this.recentDeaths = [];
     this.recentGunfireTime.clear();
+    this.magazineState.clear();
   }
 
   private nextId(prefix: string): string {
@@ -728,8 +736,23 @@ export class CombatResolver {
 
       // Weapon fire rate burst pacing (valorant burst cadence ~0.18s-0.35s for rifles, 1.3s for op)
       const weapon = shooterWeapon;
+      let settledFirstShot = false;
+      if (!armed && weapon?.reloadSec) {
+        const magId = shooter.playerId + ':' + equipmentId;
+        let magazine = this.magazineState.get(magId);
+        if (!magazine) {
+          magazine = { remaining: weapon.magazineSize, reloadUntil: 0, lastShot: -Infinity };
+          this.magazineState.set(magId, magazine);
+        }
+        if (ctx.roundTimeSec < magazine.reloadUntil) continue;
+        if (!magazine.remaining) magazine.remaining = weapon.magazineSize;
+        settledFirstShot = ctx.roundTimeSec - magazine.lastShot >= 0.45;
+        magazine.lastShot = ctx.roundTimeSec;
+        magazine.remaining -= 1;
+        if (!magazine.remaining) magazine.reloadUntil = ctx.roundTimeSec + weapon.reloadSec;
+      }
       const fireInterval = armed?.interval ?? (
-        weapon?.category === 'Sniper'
+        weapon && (weapon.category === 'Sniper' || weapon.id === 'bucky')
           ? 1 / Math.max(0.5, weapon.fireRate)
           : Math.max(0.16, Math.min(0.32, 2.2 / Math.max(4, weapon?.fireRate ?? 10)))
       ) * (shooter.agentId === 'reyna' && shooter.ultimateSec ? 0.8 : 1);
@@ -833,6 +856,7 @@ export class CombatResolver {
         timeoutAmplifier: timeoutAmp,
         traitAccuracyDelta: traitAdj.accuracyDelta,
         iglAccuracyBonus: iglBonus,
+        settledFirstShot,
         throughSmokeMode: bestSmokeMode,
         ownBuyTier: shooterOwnBuyTier,
         opponentBuyTier,
@@ -867,7 +891,13 @@ export class CombatResolver {
         bestTarget.hp = Math.max(0, bestTarget.hp - hpDamage);
         bestTarget.damageRecoverySec = 1;
         shooter.damageDealt = (shooter.damageDealt ?? 0) + appliedDmg + absorbed;
+        addCombatDamage(shooter, appliedDmg + absorbed);
         this.damageAssists.record(shooter, bestTarget, appliedDmg + absorbed, ctx.roundTimeSec);
+      }
+
+      if (didHit && shooter.acsPoints !== undefined) {
+        shooter.shotHits = (shooter.shotHits ?? 0) + 1;
+        if (isHeadshot) shooter.headshotHits = (shooter.headshotHits ?? 0) + 1;
       }
 
       shots.push({
@@ -887,7 +917,7 @@ export class CombatResolver {
         bestTarget.hp = 0;
         bestTarget.deaths += 1;
         shooter.kills += 1;
-        this.damageAssists.settle(bestTarget, shooter, ctx.players, ctx.roundTimeSec);
+        const damageAssists = this.damageAssists.settle(bestTarget, shooter, ctx.players, ctx.roundTimeSec);
         shooter.credits = clampCredits(shooter.credits + KILL_CREDIT_REWARD);
         shooter.ultPoints = Math.min(shooter.maxUltPoints, shooter.ultPoints + 1);
         bestTarget.ultPoints = Math.min(
@@ -900,6 +930,7 @@ export class CombatResolver {
           firstBloodAwarded = true;
           shooter.firstKills = (shooter.firstKills ?? 0) + 1;
         }
+        ctx.onKill?.(shooter, bestTarget, aliveOppSide.length, isFirstBlood, damageAssists);
 
         // Record for Refrag window detection
         this.recentDeaths.push({

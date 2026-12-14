@@ -10,6 +10,36 @@ export type MatchPhase =
   | 'MATCH_END';
 
 export type TeamSide = 'A' | 'B';
+
+export interface CombatCounters {
+  /** Sum before dividing, and the number of completed rounds with verified events. */
+  acsPoints?: number;
+  acsRounds?: number;
+  nonDamageAssists?: number;
+  shotHits?: number;
+  headshotHits?: number;
+  firstDeaths?: number;
+}
+
+export interface CombatPlayerTotals extends CombatCounters {
+  playerId: string;
+  handle: string;
+  teamSide: TeamSide;
+  agentId: string;
+  kills: number;
+  deaths: number;
+  assists: number;
+  damageDealt: number;
+  firstKills: number;
+  clutchesWon: number;
+  roundsPlayed: number;
+}
+
+export interface CombatAwards {
+  mvpPlayerId: string;
+  svpPlayerId?: string;
+  teamMvpPlayerIds: Partial<Record<TeamSide, string>>;
+}
 export type TacticalStance = 'ATTACK' | 'DEFEND';
 export type MicroCommandType =
   | 'AUTO'
@@ -259,7 +289,7 @@ export type PlayerAIState =
   | 'SAVE'
   | 'CLUTCH';
 
-export interface LivePlayerState {
+export interface LivePlayerState extends CombatCounters {
   playerId: string;
   handle: string;
   teamSide: TeamSide;
@@ -297,6 +327,8 @@ export interface LivePlayerState {
   intentLabel?: string;
   aiState?: PlayerAIState;
   damageDealt?: number;
+  /** Actual removed HP + armor. Legacy engine display can include overkill. */
+  acsDamageDealt?: number;
   firstKills?: number;
   clutchesWon?: number;
   holdingAngle?: boolean;

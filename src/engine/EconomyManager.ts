@@ -1,4 +1,4 @@
-import { AGENTS_BY_ID, WEAPONS_BY_ID } from '../data';
+import { AGENTS_BY_ID, WEAPONS, WEAPONS_BY_ID } from '../data';
 import { canonicalAgentId } from '../data/agentCatalog';
 import { readyWeaponUlt } from './ProAbilities';
 import { shouldTraitBuyOperator } from './TraitModifiers';
@@ -29,34 +29,39 @@ export const HEAVY_ARMOR_COST = 1000;
 
 export const WEAPON_TIER_ORDER: Record<string, number> = {
   classic: 0,
+  shorty: 1,
+  frenzy: 1,
   ghost: 1,
+  bandit: 2,
   stinger: 2,
+  bucky: 3,
   marshal: 3,
   sheriff: 3,
   spectre: 4,
+  ares: 4,
   judge: 4,
   bulldog: 5,
   guardian: 6,
+  outlaw: 6,
   odin: 7,
   phantom: 8,
   vandal: 8,
+  warden: 8,
   operator: 9,
 };
 
 export const HIGH_VALUE_WEAPONS = new Set<string>([
   'vandal',
   'phantom',
+  'warden',
   'operator',
   'odin',
   'guardian',
+  'outlaw',
   'bulldog',
 ]);
 
-export const SIDEARM_WEAPON_IDS = new Set<string>([
-  'classic',
-  'ghost',
-  'sheriff',
-]);
+export const SIDEARM_WEAPON_IDS = new Set(WEAPONS.filter(w => w.category === 'Sidearm').map(w => w.id));
 
 /** Chamber 兼容：canonical ID 为 'chamber'（中文名「尚勃勒」经 agentCatalog 归一）。 */
 export function isChamberAgent(agentId: string): boolean {
@@ -318,6 +323,7 @@ function selectPrimaryRifleForPlayer(
   player: LivePlayerState,
   profile: Player | undefined,
   canUseOperator: boolean,
+  rng: () => number,
 ): string {
   const agent = AGENTS_BY_ID[player.agentId];
   const role = agent?.role ?? 'Flex';
@@ -325,13 +331,19 @@ function selectPrimaryRifleForPlayer(
   // Primary AWPer (Jett / Chamber / operator_ace trait / high-aim Duelist) buys Operator when affordable
   if (
     canUseOperator &&
-    (shouldTraitBuyOperator(profile, player.credits, 'Full') ||
+    (shouldTraitBuyOperator(profile, player.credits, 'Full', rng) ||
       ((player.agentId === 'jett' ||
         isChamberAgent(player.agentId) ||
         (role === 'Duelist' && (profile?.aim ?? 82) >= 90)) &&
         player.credits >= 5700))
   ) {
     return 'operator';
+  }
+
+  // 偏定点/中长线的枪手可选第三把 2900 步枪；默认控场仍优先幻影。
+  if ((profile?.traits?.includes('operator_ace') && (profile.aim ?? 80) >= 84) ||
+      (role === 'Initiator' && (profile?.gameSense ?? 80) >= 89 && (profile?.aim ?? 80) >= 86)) {
+    return 'warden';
   }
 
   // Controllers and smoke-spam Sentinels favor Phantom; aggressive duelists/initiators favor Vandal
@@ -644,6 +656,19 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
       weaponSpent += cost;
       spend(cost);
     };
+    const buyCatalogWeapon = (id: string) => buyWeapon(id, getWeaponCost(id));
+    const role = agent?.role ?? 'Flex';
+    const aim = profile?.aim ?? 80;
+    const sniper = profile?.traits?.includes('operator_ace') || (role === 'Duelist' && aim >= 92);
+    const heavySupport = (role === 'Controller' || role === 'Sentinel') && (profile?.utility ?? 80) >= 87;
+    const supportPrimary = heavySupport ? 'ares' : 'spectre';
+    const buyEconomySidearm = () => {
+      if (canSpend(800)) buyWeapon('sheriff', 800);
+      else if (aim >= 85 && canSpend(getWeaponCost('bandit'))) buyCatalogWeapon('bandit');
+      else if (canSpend(500)) buyWeapon('ghost', 500);
+      else if (role === 'Duelist' && canSpend(getWeaponCost('frenzy'))) buyCatalogWeapon('frenzy');
+      else if (role === 'Sentinel' && heavySupport && canSpend(getWeaponCost('shorty'))) buyCatalogWeapon('shorty');
+    };
 
     const buyArmor = (nextArmor: number, cost: number) => {
       armor = nextArmor;
@@ -676,7 +701,6 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
       if (armor < 45 && canSpend(HEAVY_ARMOR_COST)) buyArmor(50, HEAVY_ARMOR_COST);
       else if (armor < 25 && canSpend(LIGHT_ARMOR_COST)) buyArmor(25, LIGHT_ARMOR_COST);
     } else if (strategy === 'PISTOL') {
-      const role = agent?.role ?? 'Flex';
       const aggressivePistol =
         overrideOrder === 'FULL_BUY' || overrideOrder === 'FORCE_BUY';
       const rRoll = rng();
@@ -694,9 +718,9 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
           buyWeapon('ghost', 500);
         }
       } else if (role === 'Duelist') {
-        // Variety of legal <= $800 pistol builds: Ghost+Util, LightArmor+Classic+Util, or Sheriff glass cannon
+        // 保持半场重置后的默认手枪局模板；教练仍可手动选全目录。
         if (rRoll < 0.45 && credits >= 500) {
-            buyWeapon('ghost', 500);
+          buyWeapon('ghost', 500);
         } else if (rRoll < 0.72 && credits >= LIGHT_ARMOR_COST) {
           buyArmor(25, LIGHT_ARMOR_COST);
         } else if (rRoll < 0.9 && credits >= 800 && ((profile?.aim ?? 80) >= 84 || isChamberAgent(p.agentId))) {
@@ -731,6 +755,7 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
         { ...p, credits },
         profile,
         !operatorBought,
+        rng,
       );
       const targetCost = getWeaponCost(targetWeapon);
 
@@ -745,12 +770,14 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
         } else if (credits >= 2900) {
           const rifle = targetWeapon === 'operator' ? 'vandal' : targetWeapon;
           buyWeapon(rifle, getWeaponCost(rifle));
+        } else if (sniper && credits >= getWeaponCost('outlaw') + LIGHT_ARMOR_COST && currentTier < 6) {
+          buyCatalogWeapon('outlaw');
         } else if (credits >= 2250 && currentTier < 6) {
           buyWeapon('guardian', 2250);
         } else if (credits >= 2050 && currentTier < 5) {
           buyWeapon('bulldog', 2050);
         } else if (credits >= 1600 && currentTier < 4) {
-          buyWeapon('spectre', 1600);
+          buyCatalogWeapon(supportPrimary);
         }
       }
 
@@ -764,17 +791,23 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
       const currentTier = WEAPON_TIER_ORDER[weaponId] ?? 0;
       if (currentTier < 4) {
         if (credits >= 2900 + LIGHT_ARMOR_COST && (!antiEcoBoost || overrideOrder === 'FORCE_BUY')) {
-          let rifle = selectPrimaryRifleForPlayer({ ...p, credits }, profile, false);
+          let rifle = selectPrimaryRifleForPlayer({ ...p, credits }, profile, false, rng);
           if (rifle === 'operator') rifle = 'vandal';
           buyWeapon(rifle, getWeaponCost(rifle));
+        } else if (sniper && credits >= getWeaponCost('outlaw') + LIGHT_ARMOR_COST) {
+          buyCatalogWeapon('outlaw');
         } else if (credits >= 2050 + LIGHT_ARMOR_COST) {
           buyWeapon('bulldog', 2050);
         } else if (credits >= 1600) {
-          buyWeapon('spectre', 1600);
+          buyCatalogWeapon(supportPrimary);
         } else if (credits >= 1100) {
           buyWeapon('stinger', 1100);
+        } else if (role === 'Sentinel' && credits >= getWeaponCost('bucky')) {
+          buyCatalogWeapon('bucky');
         } else if (credits >= 800) {
           buyWeapon('sheriff', 800);
+        } else if (aim >= 85 && credits >= getWeaponCost('bandit')) {
+          buyCatalogWeapon('bandit');
         }
       }
       if (armor < 45 && credits >= HEAVY_ARMOR_COST) {
@@ -785,14 +818,14 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
     } else if (strategy === 'BONUS' || strategy === 'HALF_BUY') {
       const currentTier = WEAPON_TIER_ORDER[weaponId] ?? 0;
       if (currentTier < 3 && !hookPlan?.signatureBullets) {
-        if (canSpend(2050 + LIGHT_ARMOR_COST)) {
+        if (sniper && canSpend(getWeaponCost('outlaw') + LIGHT_ARMOR_COST)) {
+          buyCatalogWeapon('outlaw');
+        } else if (canSpend(2050 + LIGHT_ARMOR_COST)) {
           buyWeapon('bulldog', 2050);
         } else if (canSpend(1600)) {
-          buyWeapon('spectre', 1600);
-        } else if (canSpend(800)) {
-          buyWeapon('sheriff', 800);
-        } else if (canSpend(500)) {
-          buyWeapon('ghost', 500);
+          buyCatalogWeapon(supportPrimary);
+        } else {
+          buyEconomySidearm();
         }
       }
       if (armor < 25 && canSpend(LIGHT_ARMOR_COST)) {
@@ -805,11 +838,7 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
         // 尚勃勒合适ECO优先猎头子弹（不破坏留钱地板时），不另买 sheriff/ghost 与护甲
         buyHookBullets(hookPlan.signatureBullets, hookPlan.bulletCost ?? 100, true);
       } else if (overrideOrder !== 'ECO' && currentTier < 1) {
-        if (canSpend(800)) {
-          buyWeapon('sheriff', 800);
-        } else if (canSpend(500)) {
-          buyWeapon('ghost', 500);
-        }
+        buyEconomySidearm();
       } else if (overrideOrder === 'ECO' && currentTier < 1 && canSpend(500) && startingCredits >= 4400) {
         buyWeapon('ghost', 500);
       }

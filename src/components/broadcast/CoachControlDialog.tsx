@@ -175,7 +175,8 @@ export function CoachControlDialog({ board, map, teamId, initialPlayerId, onAppl
                         : { ...buy, sidearmId: e.target.value })}>
                       {primary && <option value="">无主武器</option>}
                       {WEAPONS.filter(w => (w.category !== 'Sidearm') === primary).map(w =>
-                        <option key={w.id} value={w.id}>{w.nameZh} · {w.id === kept && w.cost ? '保留' : '$' + w.cost}</option>
+                        <option key={w.id} value={w.id}>{w.nameZh} · {w.id === kept && w.cost ? '保留' : '$' + w.cost}
+                          {w.reloadSec ? ' · ' + w.magazineSize + ' 发' : ''}{w.adsZoom ? ' · ' + w.adsZoom + '×' : ''}</option>
                       )}
                     </select>
                   </label>

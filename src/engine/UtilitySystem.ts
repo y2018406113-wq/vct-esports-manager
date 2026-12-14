@@ -1,5 +1,6 @@
 import { AGENTS_BY_ID } from '../data';
 import { PRO_KITS } from './ProAbilities';
+import { UtilityAssists } from './UtilityAssists';
 import { attackSmokeSpots } from '../data/maps/smokes';
 import type {
   ActiveUtilityInstance,
@@ -90,6 +91,7 @@ export class UtilitySystem {
   constructor(private readonly onDamage?: (owner: LivePlayerState, victim: LivePlayerState, damage: number) => void) {}
 
   public activeUtilities: ActiveUtilityInstance[] = [];
+  public readonly utilityAssists = new UtilityAssists();
   public pendingCasts: PendingUtilityCast[] = [];
   public lockdownOwners: Map<string, string> = new Map(); // utilityId -> ownerPlayerId
   public lastUtilityDamageByVictim: Map<
@@ -114,6 +116,7 @@ export class UtilitySystem {
     this.lastUtilityDamageByVictim.clear();
     this.returns.clear();
     this.whiteboardReserve.clear();
+    this.utilityAssists.clear();
   }
 
   public reserveWhiteboardSlots(playerId: string, slots: readonly WhiteboardSlot[]): void {
@@ -321,6 +324,7 @@ export class UtilitySystem {
       if (!p.alive || p.teamSide === ownerSide) continue;
       if (distance(origin, p.position) <= radius) {
         p.silencedTimer = Math.max(p.silencedTimer ?? 0, silenceDurationSec);
+        this.utilityAssists.affected(p, ownerPlayerId, ownerSide, silenceDurationSec);
         silencedPlayerIds.add(p.playerId);
         silencedCount += 1;
       }
@@ -377,6 +381,7 @@ export class UtilitySystem {
     ) => void,
   ): UtilityEventNotification[] {
     const notifications: UtilityEventNotification[] = [];
+    this.utilityAssists.tick(dt);
 
     // 1. Decay player utility status timers
     for (const p of players) {
@@ -526,7 +531,8 @@ export class UtilitySystem {
           for (const p of targets) {
             if (effect !== 'scan' && !seek && distance(p.position, cast.targetPos) > cast.radius) continue;
             if (effect === 'seize' && owner.agentId === 'deadlock' && hits > 0) break;
-            if (effect === 'scan' || seek || effect === 'decay' || owner.agentId === 'harbor') {
+            const reveals = effect === 'scan' || seek || effect === 'decay' || owner.agentId === 'harbor';
+            if (reveals) {
               p.revealedTimer = Math.max(p.revealedTimer ?? 0, 3);
               onKnownEnemy?.(owner.teamSide, p.playerId, p.position);
             }
@@ -537,6 +543,10 @@ export class UtilitySystem {
               p.utilitySlow = Math.max(p.utilitySlow ?? 0, Math.min(4, cast.durationSec));
             }
             if (seek || effect === 'seize' || effect === 'stun') p.blindTimer = Math.max(p.blindTimer ?? 0, 1.5);
+            const affectedSec = Math.max(reveals || effect === 'seize' ? 3 : 0,
+              effect === 'jam' ? cast.durationSec : 0,
+              effect === 'hinder' || effect === 'seize' || effect === 'stun' ? Math.min(4, cast.durationSec) : 0);
+            this.utilityAssists.affected(p, cast.ownerPlayerId, cast.ownerSide, affectedSec);
             hits++;
           }
           zone(seek || effect === 'scan' ? 'recon' : 'suppress', cast.radius, 1);
@@ -587,6 +597,7 @@ export class UtilitySystem {
               ? cast.durationSec
               : Math.min(0.5, cast.durationSec * 0.25);
           p.blindTimer = Math.max(p.blindTimer ?? 0, blindSec);
+          this.utilityAssists.affected(p, cast.ownerPlayerId, cast.ownerSide, blindSec);
           flashedEnemies += 1;
         }
         this.activeUtilities.push({
@@ -618,6 +629,7 @@ export class UtilitySystem {
             continue;
           }
           p.revealedTimer = Math.max(p.revealedTimer ?? 0, 3.0);
+          this.utilityAssists.affected(p, cast.ownerPlayerId, cast.ownerSide, 3);
           scannedCount += 1;
           onKnownEnemy?.(cast.ownerSide, p.playerId, p.position);
         }
@@ -657,6 +669,7 @@ export class UtilitySystem {
             if (!p.alive || p.teamSide === cast.ownerSide) continue;
             if (distance(cast.targetPos, p.position) <= cast.radius) {
               p.revealedTimer = Math.max(p.revealedTimer ?? 0, 2.0);
+              this.utilityAssists.affected(p, cast.ownerPlayerId, cast.ownerSide, 2);
               onKnownEnemy?.(cast.ownerSide, p.playerId, p.position);
             }
           }
@@ -835,6 +848,7 @@ export class UtilitySystem {
           const amount = Math.min(100 - target.hp, owner.agentId === 'sage' && owner !== target ? 60 : 25);
           if (amount <= 0) continue;
           target.hp += amount;
+          this.utilityAssists.healed(target, owner);
           notifications.push({
             kind: 'HEALED', ownerPlayerId: owner.playerId, ownerSide: owner.teamSide, agentId: owner.agentId,
             label: cast.label + ' · ' + target.handle + ' +' + Math.round(amount) + ' 生命',
@@ -909,6 +923,7 @@ export class UtilitySystem {
         for (const p of players) {
           if (p.alive && p.teamSide !== util.ownerSide && distance(util.position, p.position) <= util.radius) {
             p.utilitySlow = Math.max(p.utilitySlow ?? 0, 0.35);
+            this.utilityAssists.affected(p, util.ownerPlayerId, util.ownerSide, 0.35);
           }
         }
       }
@@ -922,6 +937,7 @@ export class UtilitySystem {
               p.utilitySlow = Math.max(p.utilitySlow ?? 0, 1.4);
             }
             p.revealedTimer = Math.max(p.revealedTimer ?? 0, 2.5);
+            this.utilityAssists.affected(p, util.ownerPlayerId, util.ownerSide, 2.5);
             onKnownEnemy?.(
               util.ownerSide ?? 'B',
               p.playerId,
@@ -944,6 +960,7 @@ export class UtilitySystem {
             if (distance(util.position, p.position) <= util.radius) {
               p.silencedTimer = Math.max(p.silencedTimer ?? 0, 6.0);
               p.blindTimer = Math.max(p.blindTimer ?? 0, 2.5);
+              this.utilityAssists.affected(p, util.ownerPlayerId, util.ownerSide, 6);
               detained += 1;
             }
           }
