@@ -236,6 +236,8 @@ function selectDefenderHoldSpot(
 
   const targetSite: SiteId = site === 'Mid' ? map.sites[0]! : site;
   const siteZone = getSiteZone(map, targetSite);
+  const placed = siteZone.defenseHoldPositions;
+  if (placed?.length) return placed[slotIndex % placed.length]!;
   const retakeForSite = map.retakeNodes.filter((r) => r.targetSite === targetSite);
   const siteNodes = map.navNodes.filter((n) => n.zone === targetSite);
 
