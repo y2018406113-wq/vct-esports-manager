@@ -19,6 +19,7 @@ import {
   HIGH_VALUE_WEAPONS,
   KILL_CREDIT_REWARD,
   WEAPON_TIER_ORDER,
+  getWeaponCost,
   clampCredits,
 } from './EconomyManager';
 import {
@@ -26,7 +27,7 @@ import {
   getIglModifiersSummary,
   type TeamIglStats,
 } from './IglModifiers';
-import { checkLineOfSight, distance } from './Navigation';
+import { checkLineOfSight, distance, isSegmentWalkable, segmentIntersectsCircle, segmentToSegmentDistance } from './Navigation';
 import {
   DUEL_AND_SNOWBALL_CALIBRATION,
   ECONOMY_TIER_CALIBRATION,
@@ -45,6 +46,27 @@ import {
 export const MAP_UNITS_TO_METERS = 0.085;
 export const REFRAG_WINDOW_SEC: number = DUEL_AND_SNOWBALL_CALIBRATION.refragWindowSec;
 export const WEAPON_PICKUP_RANGE = 28;
+const CLEANUP_RANGE = 64; // 约 5.4 米，只在结算的短窗口内顺路回收。
+
+interface PickupContext {
+  map: TacticalMapData;
+  cleanup: boolean;
+  utilities: ActiveUtilityInstance[];
+  pending?: readonly { utilityType: string; targetPos: Point2D; radius: number }[];
+  unsafeSpike?: Point2D | null;
+}
+
+function safeRecovery(p: LivePlayerState, drop: DroppedWeapon, players: LivePlayerState[], ctx: PickupContext) {
+  const a = p.position, b = drop.position;
+  if (ctx.unsafeSpike && segmentIntersectsCircle(a, b, ctx.unsafeSpike, 140)) return false;
+  if (ctx.pending?.some(u => (u.utilityType === 'blast' || u.utilityType === 'molly') &&
+    segmentIntersectsCircle(a, b, u.targetPos, u.radius))) return false;
+  if (ctx.utilities.some(u => u.remainingSec > 0 && ['molly', 'blast', 'trap', 'lockdown'].includes(u.utilityType)
+    && segmentIntersectsCircle(a, b, u.position, u.radius))) return false;
+  const middle = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  return !players.some(e => e.alive && e.teamSide !== p.teamSide && [a, middle, b].some(point =>
+    checkLineOfSight(ctx.map, e.position, point) === 'clear'));
+}
 
 export interface ShotVisualEvent {
   id: string;
@@ -449,10 +471,16 @@ export class CombatResolver {
     players: LivePlayerState[],
     droppedWeapons: DroppedWeapon[],
     isBusy: (playerId: string) => boolean,
-  ): Array<{ playerId: string; pickedWeaponId: string }> {
-    const pickups: Array<{ playerId: string; pickedWeaponId: string }> = [];
-
-    for (const p of players) {
+    context?: PickupContext,
+  ) {
+    const pickups: Array<{ playerId: string; pickedWeaponId: string; teammate?: boolean }> = [];
+    if (!droppedWeapons.length) return pickups;
+    const cleanup = context?.cleanup;
+    // 同时经过冥驹时，让低配队友先选；不改变战斗或阵容的原始迭代顺序。
+    const prioritize = cleanup || droppedWeapons.some(d => d.weaponId === 'operator' && d.ownerSide);
+    const eligible = prioritize ? players.filter(p => !cleanup || getWeaponCost(p.weaponId) < 2900)
+      .sort((a, b) => getWeaponCost(a.weaponId) - getWeaponCost(b.weaponId)) : players;
+    for (const p of eligible) {
       if (!p.alive || isBusy(p.playerId) || (p.blindTimer ?? 0) > 0) continue;
 
       const currentTier = WEAPON_TIER_ORDER[p.weaponId] ?? 0;
@@ -463,10 +491,15 @@ export class CombatResolver {
         const drop = droppedWeapons[i]!;
         const dropTier = WEAPON_TIER_ORDER[drop.weaponId] ?? 0;
         if (dropTier <= bestTier) continue;
-        if (distance(p.position, drop.position) <= WEAPON_PICKUP_RANGE) {
-          bestTier = dropTier;
-          bestIdx = i;
-        }
+        if (distance(p.position, drop.position) > (cleanup ? CLEANUP_RANGE : WEAPON_PICKUP_RANGE)) continue;
+        if (cleanup && (drop.ownerSide !== p.teamSide || getWeaponCost(drop.weaponId) < 2900)) continue;
+        if (context && !isSegmentWalkable(context.map, p.position, drop.position)) continue;
+        if (context?.utilities.some(u => u.utilityType === 'wall' && u.remainingSec > 0 && u.endPosition &&
+          (u.agentId === 'sage' || u.agentId === 'deadlock') &&
+          segmentToSegmentDistance(p.position, drop.position, u.position, u.endPosition) <= u.radius)) continue;
+        if (context && cleanup && !safeRecovery(p, drop, players, context)) continue;
+        bestTier = dropTier;
+        bestIdx = i;
       }
 
       if (bestIdx !== -1) {
@@ -479,11 +512,12 @@ export class CombatResolver {
           droppedWeapons.push({
             id: this.nextId('drop'),
             weaponId: oldWeapon,
+            ownerSide: p.teamSide,
             position: { ...p.position },
             droppedAtRound: picked.droppedAtRound,
           });
         }
-        pickups.push({ playerId: p.playerId, pickedWeaponId: picked.weaponId });
+        pickups.push({ playerId: p.playerId, pickedWeaponId: picked.weaponId, teammate: picked.ownerSide === p.teamSide });
       }
     }
 
@@ -947,6 +981,7 @@ export class CombatResolver {
           droppedWeapon = {
             id: this.nextId('drop'),
             weaponId: bestTarget.weaponId,
+            ownerSide: bestTarget.teamSide,
             position: { ...bestTarget.position },
             droppedAtRound: ctx.roundNumber,
           };

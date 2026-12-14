@@ -103,7 +103,7 @@ export type BuyTagLabel =
 export type ArmorTier = 'NONE' | 'LIGHT' | 'HEAVY';
 
 export type CoachLoadout = Pick<PlayerBuyDetail,
-  'primaryWeaponId' | 'sidearmId' | 'armorTier' | 'utilityPurchased'> & { keepArmor?: boolean };
+  'primaryWeaponId' | 'primaryPayerId' | 'sidearmId' | 'armorTier' | 'utilityPurchased'> & { keepArmor?: boolean };
 export interface CoachPose { position: Point2D; facingRad: number }
 export interface CoachOrder {
   playerId: string;
@@ -148,6 +148,9 @@ export interface WhiteboardPlan {
 export interface PlayerBuyDetail {
   startingCredits: number;
   primaryWeaponId: string | null;
+  /** 未指定时由持有人自付。自动发枪保留未获代买的报价，供教练撤销或改购。 */
+  primaryPayerId?: string;
+  autoBuyFallback?: PlayerBuyDetail;
   sidearmId: string;
   armorTier: ArmorTier;
   armorAmount: number;
@@ -179,6 +182,7 @@ export interface DroppedWeapon {
   weaponId: string;
   position: Point2D;
   droppedAtRound: number;
+  ownerSide?: TeamSide;
 }
 
 export interface ClutchState {
@@ -232,6 +236,7 @@ export interface RoundHistoryEntry {
   attackingSide?: TeamSide;
   badge?: RoundMedalBadge;
   clutchPlayerHandle?: string;
+  savedWeapons?: string[];
 }
 
 export interface SideSwapBannerState {

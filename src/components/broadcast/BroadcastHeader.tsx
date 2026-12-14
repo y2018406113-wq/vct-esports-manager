@@ -477,7 +477,8 @@ export function BroadcastHeader({
                 <span className={rh.winnerSide === rh.attackingSide ? 'text-attack' : 'text-good'}>
                   {rh.winnerSide === rh.attackingSide ? '进攻' : '防守'}得分
                 </span>
-                <span>{reasonName[rh.reason]}{rh.clutchPlayerHandle && ` · ${rh.clutchPlayerHandle} 残局`}</span>
+                <span>{reasonName[rh.reason]}{rh.clutchPlayerHandle && ` · ${rh.clutchPlayerHandle} 残局`}
+                  {rh.savedWeapons?.map(line => <small className="block" key={line}>{line}</small>)}</span>
               </li>
             ))}
           </ol>
