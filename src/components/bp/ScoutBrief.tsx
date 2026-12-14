@@ -1,5 +1,6 @@
 import { ChevronDown, ChevronRight, Compass, ScanSearch, Undo2 } from 'lucide-react';
 import { AGENTS_BY_ID, MAPS_BY_ID } from '../../data';
+import { getTeamIgl } from '../../engine/IglModifiers';
 import type { BPVetoSessionState } from '../../engine/BPEngine';
 import type { MapId, Team, TeamTacticCommand } from '../../types';
 import { commandName } from '../coach/matchday';
@@ -84,7 +85,7 @@ export function OpponentFile({ us, them, historical, hasFixture }: {
         <ul>
           {them.roster.map(player => (
             <li key={player.id}>
-              <div><strong>{player.handle}</strong>{player.isIgl && <b>指挥</b>}</div>
+              <div><strong>{player.handle}</strong>{getTeamIgl(them)?.id === player.id && <b>指挥</b>}</div>
               <span>{player.agentPool.slice(0, 3).map(id => AGENTS_BY_ID[id]?.nameZh ?? id).join(' / ') || '暂无特工记录'}</span>
             </li>
           ))}

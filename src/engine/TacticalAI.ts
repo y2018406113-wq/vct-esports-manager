@@ -25,7 +25,8 @@ import type {
   WhiteboardPlan,
 } from '../types';
 import { HIGH_VALUE_WEAPONS, isChamberAgent, isKeyBuyRound } from './EconomyManager';
-import { getTacticExecutionMultiplier } from './IglModifiers';
+import { getTacticExecutionMultiplier, type TeamIglStats } from './IglModifiers';
+import { IglRound } from './IglCalls';
 import {
   checkLineOfSight,
   distance,
@@ -290,6 +291,16 @@ function selectDefenderHoldSpot(
 }
 
 export class TacticalAI {
+  private callers: Partial<Record<TeamSide, IglRound>> = {};
+
+  public getIglCall(side: TeamSide, attacking: boolean): string | undefined {
+    const igl = this.callers[side];
+    if (!igl) return;
+    const name = igl.stats.iglPlayer!.handle;
+    const action = igl.message || igl.opening(attacking, this.plan.targetSite);
+    return '👑 ' + name + (igl.out ? ' 已出局 · 队友接续：' : ' 呼叫 · ') + action;
+  }
+
   private plan!: RoundPlan;
   private nextPersonalCast = new Map<string, number>();
   private nextProDecision = new Map<string, number>();
@@ -324,6 +335,7 @@ export class TacticalAI {
     defendingMastery?: number;
     attackingStyleRating?: number;
     defendingStyleRating?: number;
+    captains?: Record<TeamSide, TeamIglStats>;
     teamAScore?: number;
     teamBScore?: number;
     rng?: () => number;
@@ -348,6 +360,11 @@ export class TacticalAI {
       rng = Math.random,
       overrideTargets,
     } = params;
+    this.callers = {};
+    for (const side of ['A', 'B'] as const) {
+      const stats = params.captains?.[side];
+      if (stats?.iglPlayer) this.callers[side] = new IglRound(stats);
+    }
     this.movements.clear();
     this.whiteboardPlayers.clear();
     this.whiteboardStarted = false;
@@ -1411,6 +1428,7 @@ export class TacticalAI {
     spikeTimerSec: number;
     utilities: UtilitySystem;
     tacticalMarkers: TacticalMarker[];
+    coachOverrides?: Partial<Record<TeamSide, boolean>>;
     openingOrders?: readonly CoachOrder[];
     whiteboard?: WhiteboardPlan;
     controlledSide?: TeamSide;
@@ -1439,6 +1457,17 @@ export class TacticalAI {
     const attackers = players.filter((p) => p.teamSide === attackingSide && p.alive);
     const defenders = players.filter((p) => p.teamSide === defendingSide && p.alive);
 
+    // Track the captain even while the coach owns this round. Only autonomous calls affect timing.
+    const command = (side: TeamSide, alive: LivePlayerState[]) => {
+      const igl = this.callers[side];
+      if (!igl) return;
+      igl.update(alive.some(p => p.playerId === igl.stats.iglPlayer!.id), roundTimeSec);
+      if (params.coachOverrides?.[side] || this.plan.teamTactics[side] !== 'DEFAULT' ||
+          (params.whiteboard?.orders.length && params.controlledSide === side)) return;
+      return igl;
+    };
+    const atkCall = command(attackingSide, attackers);
+    const defCall = command(defendingSide, defenders);
     // 明确改令时先解除交互占用，再决定这一帧的动作。安装不能继承进度，拆除保留半程。
     const defTeamTactic = this.plan.teamTactics[defendingSide];
     const redirected = (p: LivePlayerState) =>
@@ -1527,10 +1556,7 @@ export class TacticalAI {
       }
     }
 
-    const activeTargetSite = spikeSite ?? this.plan.targetSite;
-    const siteZone = getSiteZone(map, activeTargetSite);
-    const approachLobby = findSiteApproachNode(map, activeTargetSite, false);
-    const approachChoke = findSiteApproachNode(map, activeTargetSite, true);
+    const executeAt = this.plan.defaultDurationSec + (atkCall?.openingOffset ?? 0);
 
     // =========================================================================
     // 1. Determine Macro Tactical Phase (DEFAULT -> EXECUTE -> POST_PLANT / RETAKE -> SAVE / CLUTCH)
@@ -1566,12 +1592,14 @@ export class TacticalAI {
 
       // Check if attackers should transition DEFAULT -> EXECUTE
       if (this.plan.executeStartSec === null) {
+        const intelZone = getSiteZone(map, this.plan.targetSite);
         const confirmedOnTarget = Array.from(
           this.plan.knownEnemiesByTeam[attackingSide].values(),
         ).filter(
           (info) =>
             roundTimeSec - info.lastSeenRoundSec < 8 &&
-            distance(info.position, siteZone.center) < 190,
+            distance(info.position, intelZone.center) < 190 &&
+            (!atkCall || defenders.some(p => p.playerId === info.playerId)),
         ).length;
 
         // Pro IGL rotate if defenders stack target site during Default (unless coach explicitly locked a site)
@@ -1579,11 +1607,11 @@ export class TacticalAI {
           atkTactic === 'EXECUTE_A' ||
           atkTactic === 'EXECUTE_B' ||
           atkTactic === 'EXECUTE_C';
-        if (
-          !coachLockedSite &&
-          confirmedOnTarget >= 3 &&
-          roundTimeSec < this.plan.defaultDurationSec - 2
-        ) {
+        const rotate = atkCall
+          ? atkCall.shouldRotate(confirmedOnTarget, executeAt - roundTimeSec)
+          : !this.callers[attackingSide] && confirmedOnTarget >= 3 && roundTimeSec < executeAt - 2;
+        if (!coachLockedSite && rotate) {
+          if (atkCall) atkCall.rotated = true;
           const prev = this.plan.targetSite;
           this.plan.targetSite = this.plan.secondarySite;
           this.plan.secondarySite = prev;
@@ -1597,7 +1625,7 @@ export class TacticalAI {
         const shouldExecute =
           atkTactic !== 'FAKE_ROTATE' &&
           atkTactic !== 'SAVE' &&
-          (roundTimeSec >= this.plan.defaultDurationSec ||
+          (roundTimeSec >= executeAt ||
             phaseTimeRemainingSec <= 42 ||
             (attackers.length >= 3 && defenders.length <= 3 && roundTimeSec >= 6));
 
@@ -1618,6 +1646,19 @@ export class TacticalAI {
     } else {
       this.currentTacticalPhase = isClutch ? 'CLUTCH' : 'POST_PLANT';
     }
+
+    // Resolve all movement and utility goals against the new site on the very same tick.
+    const activeTargetSite = spikeSite ?? this.plan.targetSite;
+    const siteZone = getSiteZone(map, activeTargetSite);
+    const approachLobby = findSiteApproachNode(map, activeTargetSite, false);
+    const approachChoke = findSiteApproachNode(map, activeTargetSite, true);
+    if (atkCall) {
+      if (spikePlanted) atkCall.message = activeTargetSite + ' 区交叉站位，守住包点';
+      else if (this.plan.executeStartSec !== null) atkCall.message = '同步爆弹，跟进补枪 · ' + activeTargetSite + ' 区';
+      else if (atkCall.rotated) atkCall.message = '避开重防，转点 ' + activeTargetSite + ' 区';
+    }
+    if (defCall && spikePlanted) defCall.message = '集合回防 ' + activeTargetSite + ' 区';
+    else if (defCall?.style === 'tempo' && roundTimeSec >= 4) defCall.message = '收回前点，交叉补防';
 
     // Check SAVE conditions —— 关键局/残局禁止主动保枪，唯一例外：物理时间绝不够下包/拆包
     const keyRound = this.isKeyRoundPlan();
@@ -1646,13 +1687,13 @@ export class TacticalAI {
       spikePosition !== null &&
       !canDefusePhysically &&
       ((defenders.length === 1 && attackers.length >= 3) ||
-        spikeTimerSec < minDefTimeNeeded + minDefDistance / BASE_MOVE_SPEED - 0.8);
+        spikeTimerSec < minDefTimeNeeded + minDefDistance / BASE_MOVE_SPEED - 0.8 + (defCall?.saveMargin ?? 0));
 
     const attackerSavingCondition =
       !spikePlanted &&
       attackers.length === 1 &&
       defenders.length >= 4 &&
-      phaseTimeRemainingSec < 16 &&
+      phaseTimeRemainingSec < 16 + (atkCall?.saveMargin ?? 0) &&
       !canPlantPhysically;
 
     // =========================================================================
@@ -1727,9 +1768,10 @@ export class TacticalAI {
     );
 
     const syncBonus = utilitySyncBuffTeam === attackingSide ? 0.25 : 0;
-    const flashDelay = Math.max(0.35, 0.8 - syncBonus - atkEdge * 0.65);
-    const entryDelay = Math.max(0.45, 1.0 - syncBonus - atkEdge * 0.45);
-    const tradeDelay = Math.max(0.95, 1.6 - syncBonus - atkEdge * 0.65);
+    const sync = atkCall?.sync ?? 0;
+    const flashDelay = Math.max(0.35, 0.8 - syncBonus - atkEdge * 0.65 - 0.05 * sync);
+    const entryDelay = Math.max(0.45, 1.0 - syncBonus - atkEdge * 0.45 - 0.10 * sync);
+    const tradeDelay = Math.max(0.95, 1.6 - syncBonus - atkEdge * 0.65 - 0.25 * sync);
     const atkPaceMult = this.plan.paceMultiplierBySide[attackingSide] ?? 1.0;
     const atkExecSpeedBoost = (utilitySyncBuffTeam === attackingSide ? 1.1 : 1.0) * atkPaceMult;
     const defRetakeSpeedBoost =
@@ -2276,6 +2318,7 @@ export class TacticalAI {
         (attackerSavingCondition && HIGH_VALUE_WEAPONS.has(atk.weaponId) && !atk.hasSpike) ||
         atkSaveInstinct
       ) {
+        if (atkCall) atkCall.message = '局势不利，保枪撤退';
         atk.aiState = 'SAVE';
         this.playerSaveFlags.add(atk.playerId);
         atk.intentLabel =
@@ -2627,10 +2670,10 @@ export class TacticalAI {
 
     const execElapsedPrePlant =
       this.plan.executeStartSec !== null ? roundTimeSec - this.plan.executeStartSec : -1;
-    const shouldDefendersRotatePrePlant =
-      !spikePlanted &&
-      (knownAtTarget.length >= 1 ||
-        (this.plan.executeSmokesThrown && execElapsedPrePlant > 0.8));
+    const hasIntel = knownAtTarget.length >= 1 ||
+      (this.plan.executeSmokesThrown && execElapsedPrePlant > 0.8);
+    const shouldDefendersRotatePrePlant = !spikePlanted &&
+      (defCall ? defCall.defend(activeTargetSite, hasIntel, roundTimeSec) : hasIntel);
 
     const defPaceMult = this.plan.paceMultiplierBySide[defendingSide] ?? 1.0;
 
@@ -2665,6 +2708,7 @@ export class TacticalAI {
         (defenderSavingCondition && HIGH_VALUE_WEAPONS.has(def.weaponId)) ||
         defSaveInstinct
       ) {
+        if (defCall) defCall.message = '放弃回防，保枪撤退';
         def.aiState = 'SAVE';
         this.playerSaveFlags.add(def.playerId);
         def.intentLabel =
@@ -2762,6 +2806,7 @@ export class TacticalAI {
           (!isLastAnchorOnOppositeSite || knownAtTarget.length >= 2 || execElapsedPrePlant > 2.4)
         ) {
           def.aiState = 'RETAKE_STAGING';
+          if (defCall) defCall.message = '确认来人，协同回防 ' + activeTargetSite + ' 区';
           def.intentLabel = `收到情报，收刀急速回防 ${this.plan.targetSite} 区`;
           const siteRetakes = map.retakeNodes.filter(
             (r) => r.targetSite === this.plan.targetSite,
@@ -2784,13 +2829,14 @@ export class TacticalAI {
             map.retakeNodes[0]?.stagingPosition ??
             siteZone.center;
           this.setGoal(map, def, dest, siteZone.center, 1.12 * defRetakeSpeedBoost);
-        } else if (defTeamTactic === 'AGGRO_INFO') {
+        } else if (defTeamTactic === 'AGGRO_INFO' ||
+            (defCall?.style === 'tempo' && dIdx === 0 && roundTimeSec < 4 && !hasIntel)) {
           const aggroSpot =
             assigned === 'Mid' && midNode
               ? midNode.position
               : findSiteApproachNode(map, assignedSiteId, true);
           def.aiState = 'ENTRY';
-          def.intentLabel = `全队前压抢信息 (${assigned})`;
+          def.intentLabel = defCall ? '前点探查收集信息' : `全队前压抢信息 (${assigned})`;
           this.setGoal(map, def, aggroSpot, map.attackerSpawn, 1.08 * defPaceMult);
         } else {
           def.aiState = 'DEFAULT';
@@ -2857,7 +2903,7 @@ export class TacticalAI {
 
         const retakeSyncBase = Math.max(
           0.4,
-          POST_PLANT_CALIBRATION.retakeSyncWaitBaseSec - defEdge * 0.65,
+          POST_PLANT_CALIBRATION.retakeSyncWaitBaseSec - defEdge * 0.65 - 0.18 * (defCall?.sync ?? 0),
         );
         const retakeSyncWaitSec =
           retakeDisciplineBuffTeam === defendingSide ? retakeSyncBase * 0.65 : retakeSyncBase;

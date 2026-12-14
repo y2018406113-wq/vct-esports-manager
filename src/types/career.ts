@@ -424,6 +424,7 @@ export interface SerializedLiveMatchState {
   coachBuyOrderB: CoachBuyOrder;
   nextRoundBuyOrderA: CoachBuyOrder;
   nextRoundBuyOrderB: CoachBuyOrder;
+  coachOverrides?: Partial<Record<TeamSide, boolean>>;
   teamTacticA: TeamTacticCommand;
   teamTacticB: TeamTacticCommand;
   tacticalMarkers: TacticalMarker[];

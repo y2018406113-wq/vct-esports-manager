@@ -1,0 +1,77 @@
+import type { CoachBuyOrder, SiteId } from '../types';
+import { determineTeamBuyStrategy, isKeyBuyRound, openingInventory, type DetermineBuyStrategyParams } from './EconomyManager';
+import { callStyle, type TeamIglStats } from './IglModifiers';
+
+// Rating changes the timing of decisions, never a player's accuracy, speed or rewards.
+function level(stat: number) {
+  return Math.max(-1, Math.min(1, (stat - 80) / 16));
+}
+
+/** Submit ordinary orders only in marginal buy rounds. Pricing, rewards and hard gates stay in EconomyManager. */
+export function iglBuyOrder(stats: TeamIglStats, buy: DetermineBuyStrategyParams): CoachBuyOrder {
+  const order = buy.overrideOrder ?? 'AUTO';
+  if (order !== 'AUTO' || !stats.iglPlayer || isKeyBuyRound(buy) ||
+      (buy.roundNumber - 1) % 12 < 3 || buy.roundNumber >= 25 || !buy.players.length) return order;
+  // Match the buy phase's retained inventory: equipment lost last round is not purchasing power.
+  const players = buy.players.map(p => ({ ...p, ...openingInventory(p, buy.roundNumber) }));
+  const avg = players.reduce((s, p) => s + p.credits, 0) / players.length;
+  const style = callStyle(stats);
+  const base = determineTeamBuyStrategy({ ...buy, players });
+  if (base === 'HALF_BUY' && style === 'tempo' && buy.oppScore - buy.ownScore >= 2 &&
+      avg >= 2850 - 120 * level(stats.calling)) return 'FORCE_BUY';
+  if (base === 'FORCE_BUY' && style === 'patient' && buy.ownScore > buy.oppScore &&
+      avg < 3200 + 120 * level(stats.reading)) return 'HALF_BUY';
+  return order;
+}
+
+/** One per side per round. The captain stays pinned even after elimination. */
+export class IglRound {
+  readonly style;
+  readonly stats: TeamIglStats;
+  private intel?: { site: SiteId; since: number };
+  earlyLoss = false;
+  out = false;
+  rotated = false;
+  message = '';
+
+  constructor(stats: TeamIglStats) {
+    this.stats = stats;
+    this.style = callStyle(stats);
+  }
+
+  update(alive: boolean, seconds: number) {
+    this.out = !alive;
+    if (!alive && seconds < 15) this.earlyLoss = true;
+    this.message = '';
+  }
+
+  get read() { return level(this.stats.reading) - (this.earlyLoss ? 0.25 : 0); }
+  get sync() { return level(this.stats.calling) - (this.earlyLoss ? 0.25 : 0); }
+  get openingOffset() {
+    return (this.style === 'tempo' ? -0.85 : this.style === 'patient' ? 0.85 : 0) - 0.2 * this.sync;
+  }
+  get saveMargin() {
+    return (this.style === 'patient' ? 0.75 : this.style === 'tempo' ? -0.3 : 0) + 0.2 * this.read;
+  }
+
+  // Allow a good reader to still pivot on late information, once. No new RNG draws.
+  shouldRotate(confirmed: number, secondsLeft: number) {
+    return !this.rotated && confirmed >= 3 && secondsLeft > 2 - 1.3 * this.read;
+  }
+
+  defend(site: SiteId, hasIntel: boolean, seconds: number) {
+    if (!hasIntel) {
+      this.intel = undefined;
+      return false;
+    }
+    if (this.intel?.site !== site) this.intel = { site, since: seconds };
+    const latency = 0.34 - 0.26 * this.read + (this.style === 'patient' ? 0.06 : 0);
+    return seconds - this.intel.since >= latency;
+  }
+
+  opening(attacking: boolean, site: SiteId) {
+    if (!attacking) return this.style === 'tempo' ? '前点探查，见人补防' :
+      this.style === 'patient' ? '守住包点，等信息再动' : '分区落位，互相补防';
+    return (this.style === 'tempo' ? '提速试探 ' : this.style === 'patient' ? '慢控侦察 ' : '默认控图，主攻 ') + site + ' 区';
+  }
+}

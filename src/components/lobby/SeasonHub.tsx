@@ -89,6 +89,8 @@ export function SeasonHub({
   const stage2Playoffs = useCareerStore((s) => s.stage2Playoffs);
   const championsShanghai = useCareerStore((s) => s.championsShanghai);
   const championshipHistory = useCareerStore((s) => s.championshipHistory);
+  const iglNotice = useCareerStore(s => s.iglNotice);
+  const dismissIglNotice = useCareerStore(s => s.dismissIglNotice);
   const migrationNotice = useCareerStore((s) => s.migrationNotice);
   const freeAgents = useCareerStore((s) => s.freeAgents);
   const dismissMigrationNotice = useCareerStore((s) => s.dismissMigrationNotice);
@@ -169,6 +171,12 @@ export function SeasonHub({
   return (
     <div className="season-hub min-h-screen">
       <div className="season-stack mx-auto max-w-7xl">
+        {iglNotice && (
+          <div role="status" className="flex items-center justify-between gap-2 rounded-board border border-warn/40 bg-warn/10 px-4 text-sm text-warn">
+            <span>👑 {iglNotice}</span>
+            <button type="button" aria-label="关闭指挥递补提示" onClick={dismissIglNotice} className="p-3"><X size={16} /></button>
+          </div>
+        )}
         {/* Legacy Save Migration Banner */}
         {migrationNotice && (
           <div className="flex items-start justify-between gap-3 rounded-xl border border-amber-400/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">

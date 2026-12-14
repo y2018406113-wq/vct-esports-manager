@@ -357,6 +357,8 @@ export interface Player extends PlayerAttributes {
 }
 
 export interface Team {
+  /** Per-save starting caller. Player.isIgl remains source data, not mutable team state. */
+  designatedIglId?: string;
   id: string;
   name: string;
   shortName: string;

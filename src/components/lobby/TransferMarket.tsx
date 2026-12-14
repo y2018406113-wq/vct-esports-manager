@@ -19,7 +19,7 @@ const selectStyle = 'mt-2 block min-h-11 w-full rounded-control border border-ru
 const dimensions = { aim: '枪法', gameSense: '意识', clutch: '残局', utility: '道具', composure: '抗压' } as const;
 
 function profile(player: Player) {
-  return `${player.handle} · ${playerRoleLabel[player.role]}${player.isIgl ? ' / 指挥' : ''} · ${player.rating}`;
+  return `${player.handle} · ${playerRoleLabel[player.role]}${player.isIgl ? ' / 指挥经验' : ''} · ${player.rating}`;
 }
 
 function optionLabel(player: Player, team: Team) {
@@ -50,7 +50,7 @@ function Candidates({ offers, targetId, onPick }: {
       <div className="mb-2 flex flex-wrap items-center gap-x-2">
         <strong className="mr-auto text-ink">预算内候选 · {matches.length} 人</strong>
         <label className="flex min-h-11 items-center gap-1"><input type="checkbox" checked={sameRole} onChange={() => { setSameRole(!sameRole); setPage(0); }} />同位置</label>
-        <label className="flex min-h-11 items-center gap-1"><input type="checkbox" checked={withIgl} onChange={() => { setWithIgl(!withIgl); setPage(0); }} />换后有指挥</label>
+        <label className="flex min-h-11 items-center gap-1"><input type="checkbox" checked={withIgl} onChange={() => { setWithIgl(!withIgl); setPage(0); }} />换后保留指挥或有指挥经验</label>
         <select aria-label="候选排序" className="min-h-11 bg-panel text-copy" value={lowFee ? 'fee' : 'rating'} onChange={e => { setLowFee(e.target.value === 'fee'); setPage(0); }}>
           <option value="rating">评分从高到低</option><option value="fee">补差从低到高</option>
         </select>
@@ -69,7 +69,7 @@ function Candidates({ offers, targetId, onPick }: {
             </span>
             <span className="block text-muted">{o.away.team.shortName} · {o.away.team.region} · 补差 {money.format(o.fee)} · {traits(o.home.incoming)}</span>
             <span className={o.home.lostRole || !o.home.nextIgl.iglPlayer ? 'text-warn' : 'text-copy'}>
-              指挥 {o.home.nextIgl.iglPlayer?.handle ?? '空缺'} · {positionChange(o.home)}
+              指挥 {o.home.successor.iglPlayer?.handle ?? '待定'} · {positionChange(o.home)}
             </span>
           </button>
         ))}
@@ -94,8 +94,9 @@ function Lineup({ side }: { side: Side }) {
     <div className="space-y-1">
       <p className="font-bold text-ink">{side.team.shortName} 首发均分 {side.average.toFixed(1)} → {side.nextAverage.toFixed(1)}</p>
       <p className={side.limitError ? 'text-warn' : 'text-copy'}>外援 {side.imports}/{MAX_IMPORTS} → {side.nextImports}/{MAX_IMPORTS}</p>
-      <p className={!side.nextIgl.iglPlayer ? 'text-warn' : ''}>指挥（阅读/战术） {command(side.igl)} → {command(side.nextIgl)}</p>
-      {side.after.roster.filter(p => p.isIgl).length > 1 && <p className="text-warn">多名指挥，按首发顺序取第一位。</p>}
+      <p className={!side.nextIgl.iglPlayer ? 'text-warn' : ''}>指挥（阅读/战术） {command(side.igl)} → {command(side.successor)}</p>
+      {side.igl.iglPlayer?.id !== side.successor.iglPlayer?.id &&
+        <p className="text-warn">原指挥离开首发，{side.successor.iglPlayer?.handle} 将顺位接任。</p>}
       <p className={side.lostRole ? 'text-warn' : ''}>{positionChange(side)}</p>
       <p className="text-muted">换后首发 · {side.after.roster.map(p => isImport(p, side.after) ? `${p.handle}（外援）` : p.handle).join(' / ')}</p>
     </div>
@@ -123,7 +124,7 @@ function Preview({ offer }: { offer: TradePreview }) {
         </div>
         <div data-risk={!home.nextIgl.iglPlayer}>
           <span>换后指挥</span>
-          <strong>{home.nextIgl.iglPlayer?.handle ?? '空缺'}</strong>
+          <strong>{home.successor.iglPlayer?.handle ?? '待定'}</strong>
         </div>
         <div data-risk={Boolean(home.lostRole)}>
           <span>位置覆盖</span><strong>{positionChange(home)}</strong>
