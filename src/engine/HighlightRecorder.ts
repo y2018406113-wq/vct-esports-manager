@@ -24,7 +24,8 @@ export type HighlightType =
   | 'FOUR_KILL'
   | 'FAST_TRIPLE'
   | 'SNIPER_MULTI'
-  | 'ENTRY_DOUBLE';
+  | 'ENTRY_DOUBLE'
+  | 'ABILITY_PLAY';
 
 export interface ReplayFrame {
   roundElapsedSec: number;
@@ -109,6 +110,7 @@ interface ActiveRoundBuffer {
   lastSpikePlanted: boolean;
   killsById: Map<string, HighlightKillMoment>;
   clutchBySide: Partial<Record<TeamSide, TrackedClutchCandidate>>;
+  abilityTags: Map<string, string[]>;
   finalized: boolean;
 }
 
@@ -215,6 +217,9 @@ export function formatHighlightBadgeLabel(
       break;
     case 'ENTRY_DOUBLE':
       base = '破点首杀双杀';
+      break;
+    case 'ABILITY_PLAY':
+      base = '技能高光';
       break;
     default:
       base = vsText;
@@ -386,6 +391,7 @@ export class HighlightRecorder {
         lastSpikePlanted: false,
         killsById: new Map(),
         clutchBySide: {},
+        abilityTags: new Map(),
         finalized: false,
       };
     }
@@ -420,6 +426,21 @@ export class HighlightRecorder {
       }
     }
 
+    let newAction = false;
+    for (const { playerId, label } of snapshot.abilityHighlights ?? []) {
+      const labels = buf.abilityTags.get(playerId) ?? [];
+      if (labels.includes(label)) continue;
+      labels.push(label);
+      buf.abilityTags.set(playerId, labels);
+      newAction = true;
+    }
+    // 复活令 1vX 暂时结束时，不能将随后多人赢下的团战计为单人残局。
+    for (const side of ['A', 'B'] as const) {
+      if (buf.clutchBySide[side] && snapshot.players.filter(p => p.teamSide === side && p.alive).length > 1) {
+        delete buf.clutchBySide[side];
+      }
+    }
+
     // 2. Track 1vX clutch candidates during active combat phases
     if (snapshot.phase === 'LIVE_ROUND' || snapshot.phase === 'POST_PLANT') {
       this.updateClutchTracking(buf, snapshot);
@@ -439,7 +460,7 @@ export class HighlightRecorder {
         buf.frames.length === 0 ||
         elapsedSec - buf.lastSampledElapsedSec >= FRAME_SAMPLE_INTERVAL_SEC;
 
-      if (newKillDetected || phaseChanged || spikeChanged || cadenceDue) {
+      if (newKillDetected || newAction || phaseChanged || spikeChanged || cadenceDue) {
         buf.frames.push(buildReplayFrame(snapshot, elapsedSec));
         buf.lastSampledElapsedSec = elapsedSec;
         buf.lastPhase = snapshot.phase;
@@ -693,6 +714,18 @@ export class HighlightRecorder {
       }
     }
 
+    for (const [playerId, labels] of buf.abilityTags) {
+      if (heroFeats.has(playerId) || labels.length === 0) continue;
+      const p = snapshot.playersById[playerId];
+      if (!p) continue;
+      heroFeats.set(playerId, {
+        playerId, handle: p.handle, agentId: p.agentId, teamSide: p.teamSide,
+        kills: killsByPlayer.get(playerId) ?? [], isAce: false, isFourKill: false,
+        fastTriple: false, fastSpanSec: null, operatorKills: 0, firstBloodDouble: false,
+        sniperQuality: false, heroWonRound: p.teamSide === winnerSide,
+      });
+    }
+
     if (heroFeats.size === 0) {
       buf.frames = [];
       return [];
@@ -725,7 +758,7 @@ export class HighlightRecorder {
                   ? 'FAST_TRIPLE'
                   : hero.sniperQuality
                     ? 'SNIPER_MULTI'
-                    : 'ENTRY_DOUBLE';
+                    : hero.firstBloodDouble ? 'ENTRY_DOUBLE' : 'ABILITY_PLAY';
 
       const tags: string[] = [];
       if (hero.isAce) tags.push('五杀');
@@ -737,7 +770,10 @@ export class HighlightRecorder {
       } else if (hero.firstBloodDouble) {
         tags.push('破点首杀双杀');
       }
+      const skillTags = buf.abilityTags.get(hero.playerId) ?? [];
+      tags.push(...skillTags);
       const excitementScore =
+        12 * skillTags.length +
         hero.kills.length * 20 +
         (hero.clutchVsCount ? (hero.clutchVsCount - 1) * 30 : 0) +
         (hero.fastTriple

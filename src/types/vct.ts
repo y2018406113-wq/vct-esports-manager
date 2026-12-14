@@ -26,6 +26,7 @@ export type UtilityType =
   | 'trap'
   | 'wall'
   | 'heal'
+  | 'revive'
   | 'shield'
   | 'projectile';
 

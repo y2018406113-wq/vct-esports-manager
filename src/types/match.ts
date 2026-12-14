@@ -242,6 +242,13 @@ export interface LivePlayerState {
   blindTimer?: number;
   utilitySlow?: number;
   utilityHaste?: number;
+  /** 回合内临时效果；不是购买装备，不能掉落、转交或跨回合保留。 */
+  ultimateSec?: number;
+  ultimateAmmo?: number;
+  disarmedSec?: number;
+  focusShieldSec?: number;
+  duelAgainst?: string;
+  damageRecoverySec?: number;
   revealedTimer?: number;
   silencedTimer?: number;
   intentLabel?: string;
