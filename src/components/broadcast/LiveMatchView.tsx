@@ -1181,6 +1181,7 @@ function NativeLiveMatchView({
           map={snapshot.map}
           bo3={snapshot.bo3}
           round={snapshot.round}
+          iglCall={snapshot.iglCall}
           teamARounds={snapshot.teamARounds}
           teamBRounds={snapshot.teamBRounds}
           timeout={snapshot.timeout}

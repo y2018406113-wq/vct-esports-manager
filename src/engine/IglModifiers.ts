@@ -27,12 +27,21 @@ function clamp(value: number, min: number, max: number): number {
 
 export function getTeamIgl(team?: Team | null): Player | null {
   if (!team || !team.roster.length) return null;
-  const designated = team.roster.find((p) => p.isIgl);
-  return designated ?? null;
+  const starters = team.roster.slice(0, 5);
+  return starters.find(p => p.id === team.designatedIglId) ?? starters.find(p => p.isIgl) ?? null;
+}
+
+/** Only a vacant seat elects a successor. Never re-rank starters on form, edits or a side swap. */
+export function pinTeamIgl(team: Team): Team {
+  const id = getTeamIgl(team)?.id ?? team.roster[0]?.id;
+  return id === team.designatedIglId ? team : { ...team, designatedIglId: id };
 }
 
 export function getTeamIglStats(team?: Team | null): TeamIglStats {
-  const iglPlayer = getTeamIgl(team);
+  return getIglStats(getTeamIgl(team));
+}
+
+export function getIglStats(iglPlayer: Player | null): TeamIglStats {
   if (!iglPlayer) {
     return {
       iglPlayer: null,
@@ -45,6 +54,13 @@ export function getTeamIglStats(team?: Team | null): TeamIglStats {
     reading: clamp(iglPlayer.iglReading ?? iglPlayer.gameSense ?? IGL_BASELINE_STAT, 0, 99),
     calling: clamp(iglPlayer.iglCalling ?? iglPlayer.gameSense ?? IGL_BASELINE_STAT, 0, 99),
   };
+}
+
+export function callStyle({ iglPlayer, reading, calling }: TeamIglStats) {
+  if (calling - reading >= 4) return 'tempo';
+  if (reading - calling >= 4) return 'patient';
+  if (iglPlayer?.role === 'Duelist' || iglPlayer?.role === 'Initiator') return 'tempo';
+  return iglPlayer?.role === 'Sentinel' ? 'patient' : 'balanced';
 }
 
 export function getIglModifiersSummary(stats: Pick<TeamIglStats, 'reading' | 'calling'>): IglModifiersSummary {

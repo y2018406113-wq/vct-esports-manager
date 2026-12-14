@@ -1,6 +1,7 @@
 import { captureHistoricalMatchPool, fitsStrictMapOrder, periodPool2024, readHistoricalMatchPool, type HistoricalMatchPoolSnapshot, type MatchPoolCheck } from './historicalMatchPool';
 import { advance2024FourTeamBracket, advanceKickoff2024, isCircuit2024, kickoff2024, make2024Playoffs, makeEightTeamMasters, standings2024 } from './format2024';
 import { create } from 'zustand';
+import { getTeamIgl, pinTeamIgl } from '../engine/IglModifiers';
 import { canonicalSavedAgents } from '../data/agentMigration';
 import {
   applyLibrary, baseRoster, carryEdits, changeEdit, libraryOf, readGlobalLibrary, readLibrary, writeGlobalLibrary,
@@ -101,6 +102,7 @@ import {
 } from './moraleSystem';
 
 export interface CareerState {
+  iglNotice?: string;
   historicalMapPools: Record<string, HistoricalMatchPoolSnapshot>;
   historical: HistoricalCareerMeta | null;
   activeSlotId: string | null;
@@ -151,6 +153,8 @@ export interface CareerState {
 }
 
 export interface CareerActions {
+  designateIgl: (playerId: string) => boolean;
+  dismissIglNotice: () => void;
   savePlayerEdit: (scope: EditorScope, id: string, edit: PlayerEdit) => Promise<void>;
   resetPlayerEdit: (scope: EditorScope, id: string) => Promise<void>;
   resetPlayerLibrary: (scope: EditorScope) => Promise<void>;
@@ -1636,7 +1640,31 @@ function restoreHistorical(snapshot: CareerSaveSnapshot): CareerState | null {
   return restored;
 }
 
-export const useCareerStore = create<CareerStore>((set, get) => {
+export const useCareerStore = create<CareerStore>((commit, get) => {
+  // Reconcile every lineup write (including sales or a demotion) before subscribers or autosave.
+  // Never mutate a source roster, a save on disk, or a frozen live-match snapshot.
+  const set = (patch: Partial<CareerStore> | ((s: CareerStore) => Partial<CareerStore>)) => commit(state => {
+    const next = typeof patch === 'function' ? patch(state) : patch;
+    if (!next.teams || next.teams === state.teams) return next;
+    const id = 'userTeamId' in next ? next.userTeamId : state.userTeamId;
+    if (!id || next.activeSlotId === null) return { ...next, iglNotice: undefined };
+    const teams = { ...next.teams };
+    const sameSave = !('activeSlotId' in next);
+    let iglNotice = sameSave ? state.iglNotice : undefined;
+    for (const [key, team] of Object.entries(teams)) {
+      const previous = sameSave ? state.teams[key] : undefined;
+      const priorId = team.designatedIglId ?? previous?.designatedIglId;
+      const pinned = pinTeamIgl(priorId && !team.designatedIglId ? { ...team, designatedIglId: priorId } : team);
+      teams[key] = pinned;
+      if (key === id && priorId && priorId !== pinned.designatedIglId) {
+        const prior = previous?.roster.find(p => p.id === priorId);
+        iglNotice = (prior?.handle ?? '原指挥') + ' 已离开首发，' +
+          (getTeamIgl(pinned)?.handle ?? '新队员') + ' 顺位接任指挥。可在「我队阵容」重新指定。';
+      }
+    }
+    return { iglNotice, ...next, teams };
+  });
+
   const pendingHistory = new Map<string, CareerSaveSnapshot>();
   let historyFlushQueued = false;
   let automaticBatchDepth = 0;
@@ -1735,6 +1763,18 @@ export const useCareerStore = create<CareerStore>((set, get) => {
 
   return {
     ...createInitialState(),
+
+    designateIgl: (playerId) => {
+      const state = get();
+      const team = state.userTeamId && state.teams[state.userTeamId];
+      if (!team || !state.activeSlotId || state.preparation || state.activeLiveMatch ||
+          !team.roster.slice(0, 5).some(p => p.id === playerId) || hydrateCheckpoint()) return false;
+      if (team.designatedIglId === playerId) return true;
+      set({ teams: { ...state.teams, [team.id]: { ...team, designatedIglId: playerId } }, iglNotice: undefined });
+      triggerAutoSave();
+      return true;
+    },
+    dismissIglNotice: () => set({ iglNotice: undefined }),
 
     savePlayerEdit: (scope, id, edit) => updateLibrary(scope, (current, slot) => changeEdit(current, id, edit, slot)),
     resetPlayerEdit: (scope, id) => updateLibrary(scope, (current, slot) => changeEdit(current, id, null, slot)),

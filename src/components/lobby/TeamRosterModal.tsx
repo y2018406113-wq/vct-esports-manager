@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useCoachDialog } from './useCoachDialog';
 import { Award, Crown, MapPin, Shield, Sparkles, X } from 'lucide-react';
 import {
@@ -6,7 +7,7 @@ import {
   TRAIT_DEFINITIONS,
   getTeamAverageRating,
 } from '../../data';
-import { getTeamIglStats } from '../../engine/IglModifiers';
+import { callStyle, getIglStats, getTeamIgl, getTeamIglStats } from '../../engine/IglModifiers';
 import { getPlayerTraits } from '../../engine/TraitModifiers';
 import { useCareerStore } from '../../store';
 import type { Player, PlayerRole, Team } from '../../types';
@@ -70,20 +71,26 @@ function StatBar({ label, value }: { label: string; value: number }) {
   );
 }
 
-function PlayerCard({ player, team }: { player: Player; team: Team }) {
+function PlayerCard({ player, team, onPin, locked }: {
+  player: Player; team: Team; onPin?: (id: string) => void; locked: boolean;
+}) {
+  const isIgl = getTeamIgl(team)?.id === player.id;
+  const stats = getIglStats(player);
+  const style = { tempo: '快攻', patient: '运营', balanced: '均衡' }[callStyle(stats)];
   const roleMeta = ROLE_STYLES[player.role];
   const traits = getPlayerTraits(player);
 
   return (
-    <div className="player-card flex min-w-0 flex-col justify-between bg-panel p-3">
+    <div data-captain={!!onPin && isIgl}
+      className="player-card flex min-w-0 flex-col justify-between bg-panel p-3 data-[captain=true]:bg-linear-to-b data-[captain=true]:from-warn/10 data-[captain=true]:to-transparent data-[captain=true]:inset-ring-1 data-[captain=true]:inset-ring-warn/60">
       <div>
-        <div className="flex items-start justify-between gap-3">
+        <div className={onPin ? "flex min-h-20 items-start justify-between gap-2" : "flex items-start justify-between gap-3"}>
           <div>
             <div className="flex flex-wrap items-center gap-1.5">
               <h4 className="player-handle text-ink">
                 {player.handle}
               </h4>
-              {player.isIgl && (
+              {isIgl && (
                 <span
                   title={`队内指挥 IGL · 阅读 ${player.iglReading ?? player.gameSense} / 战术 ${player.iglCalling ?? player.gameSense}`}
                   className="inline-flex items-center gap-1 rounded border border-warn/70 bg-warn/20 px-1.5 py-0.5 font-mono text-[11px] font-black text-warn"
@@ -98,7 +105,7 @@ function PlayerCard({ player, team }: { player: Player; team: Team }) {
               <RegionBadge player={player} team={team} />
             </div>
             <p className="text-xs text-muted">{player.name}</p>
-            {player.isIgl && (
+            {isIgl && !onPin && (
               <div className="mt-1 inline-flex items-center gap-2 rounded bg-warn/10 px-2 py-0.5 font-mono text-[11px] text-warn">
                 <span>阅读 {player.iglReading ?? player.gameSense}</span>
                 <span className="text-amber-500/60">/</span>
@@ -116,6 +123,20 @@ function PlayerCard({ player, team }: { player: Player; team: Team }) {
           </div>
         </div>
 
+        {onPin && <div className="flex flex-wrap items-center justify-between gap-1 text-xs tabular-nums text-copy">
+          <strong className="text-warn">{style}</strong>
+          <span>阅读 {stats.reading}</span>
+          <span>战术 {stats.calling}</span>
+        </div>}
+        {onPin && (
+          <button type="button" data-testid={'pin-igl-' + player.id} aria-pressed={isIgl}
+            aria-label={player.handle + (isIgl ? ' 已锁定指挥' : ' 设为指挥')}
+            disabled={isIgl || locked} onClick={() => onPin(player.id)}
+            className="mt-3 flex min-h-10 w-full items-center justify-center gap-2 rounded-control border border-rule bg-raised text-sm font-bold text-copy transition hover:enabled:border-warn hover:enabled:text-warn aria-pressed:border-warn/50 aria-pressed:bg-warn/10 aria-pressed:text-warn disabled:cursor-default">
+            <Crown size={16} aria-hidden="true" fill={isIgl ? 'currentColor' : 'none'}/>
+            {isIgl ? '已锁定指挥' : '设为指挥'}
+          </button>
+        )}
         <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
           <span
             className={`inline-block rounded border px-2 py-0.5 text-[11px] font-bold tracking-wider uppercase ${roleMeta.colorClass}`}
@@ -189,11 +210,16 @@ export function TeamRosterModal({
   onSelectTeam,
   isUserTeam,
 }: TeamRosterModalProps) {
+  const [error, setError] = useState('');
   const team = useInspectedTeam(inspected);
   const career = useCareerStore(state => team ? state : undefined);
   const mastery = team && getTeamMapMastery(team, career);
   const dialog = useCoachDialog(Boolean(team && mastery));
   if (!team || !mastery) return null;
+  const onPin = isUserTeam && career?.activeSlotId && team.id === career.userTeamId
+    ? (id: string) => setError(career.designateIgl(id) ? '' : '当前无法切换指挥，请确认本场已结束。')
+    : undefined;
+  const locked = Boolean(career?.activeLiveMatch || career?.preparation);
   return (
     <dialog ref={dialog} aria-labelledby="roster-team-title" onCancel={onClose}
       onClick={e => { if (e.target === e.currentTarget) onClose(); }}
@@ -307,7 +333,7 @@ export function TeamRosterModal({
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2 text-xs font-bold tracking-wider text-copy uppercase">
                     <Shield className="h-4 w-4 text-good" />
-                    <span>首发五人名单 Starting Roster ({team.roster.length}/5)</span>
+                    <span>首发五人名单 Starting Roster ({Math.min(team.roster.length, 5)}/5)</span>
                     <ImportSlots team={team} />
                   </div>
                   <div className="flex items-center gap-1.5 text-xs text-muted">
@@ -315,9 +341,13 @@ export function TeamRosterModal({
                     <span>数值范围 0-99 · 综合评分为五维加权派生</span>
                   </div>
                 </div>
+                {onPin && <p role="status" className="mb-3 text-xs leading-5 text-muted">
+                  <strong className="mr-2 text-warn">固定指挥 · {getTeamIglStats(team).iglPlayer?.handle}</strong>
+                  {locked ? '本场已进入备战或实战，赛后可更换。' : error || '随存档锁定。阅读影响转点与回防，战术影响爆弹与补枪。教练接管仅限当回合。'}
+                </p>}
                 <div className="grid grid-cols-1 gap-px bg-line md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
-                  {team.roster.map((player) => (
-                    <PlayerCard key={player.id} player={player} team={team} />
+                  {team.roster.map((player, index) => (
+                    <PlayerCard key={player.id} player={player} team={team} onPin={index < 5 ? onPin : undefined} locked={locked} />
                   ))}
                 </div>
               </section>

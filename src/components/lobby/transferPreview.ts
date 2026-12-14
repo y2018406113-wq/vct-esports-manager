@@ -1,5 +1,5 @@
 import { getTeamAverageRating } from '../../data';
-import { getTeamIglStats } from '../../engine/IglModifiers';
+import { getTeamIglStats, pinTeamIgl } from '../../engine/IglModifiers';
 import { planStarterTrade } from '../../store/dynasty';
 import { createClubhouseForRoster } from '../../store/moraleSystem';
 import { liveMatchScope, type CareerState } from '../../store/useCareerStore';
@@ -13,6 +13,8 @@ function lineupImpact(side: Side, leaving: Player) {
     ...side,
     average: getTeamAverageRating(team), nextAverage: getTeamAverageRating(after),
     igl: getTeamIglStats(team), nextIgl: getTeamIglStats(after),
+    // nextIgl retains the specialist/vacancy filter; after succession the slot cannot be empty.
+    successor: getTeamIglStats(pinTeamIgl(after)),
     lostRole: after.roster.some(p => p.role === leaving.role) ? null : leaving.role,
     addedRole: team.roster.some(p => p.role === incoming.role) ? null : incoming.role,
   };

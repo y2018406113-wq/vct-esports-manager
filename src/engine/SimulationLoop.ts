@@ -60,17 +60,21 @@ import {
   calculatePostRoundCredits,
   clampCredits,
   executeTeamBuyPhase,
+  type ExecuteBuyPhaseParams,
   getPlayerLoadoutValue,
   teamBuyTotals,
 } from './EconomyManager';
 import { findNearestWalkablePoint } from './Navigation';
 import { TacticalAI } from './TacticalAI';
+import { iglBuyOrder } from './IglCalls';
 import { adaptWhiteboardPlaybook, validateWhiteboard, type WhiteboardState } from './TacticalWhiteboard';
 import { UtilitySystem } from './UtilitySystem';
 import { armedUltimate, shouldUseWeaponUlt, ultFor } from './ProAbilities';
 import {
   getIglModifiersSummary,
   getTeamIglStats,
+  getTeamIgl,
+  pinTeamIgl,
   type TeamIglStats,
 } from './IglModifiers';
 import {
@@ -152,6 +156,7 @@ export interface SimulationSnapshot {
   coachBuyOrder: CoachBuyOrder;
   nextRoundBuyOrder: CoachBuyOrder;
   teamTactic: TeamTacticCommand;
+  iglCall?: string;
   timeout: TacticalTimeoutState;
   tacticalMarkers: TacticalMarker[];
   bo3: Bo3ProgressState;
@@ -367,6 +372,7 @@ export class MatchSimulator {
   private nextRoundBuyOrderB: CoachBuyOrder = 'AUTO';
   private pistolSeedA = 1;
   private pistolSeedB = 2;
+  private coachOverrides: Partial<Record<TeamSide, boolean>> = {};
   private teamTacticA: TeamTacticCommand = 'DEFAULT';
   private teamTacticB: TeamTacticCommand = 'DEFAULT';
 
@@ -417,8 +423,11 @@ export class MatchSimulator {
     this.matchId = options.matchId;
     this.historicalMapPool = options.restoreState?.historicalMapPool ?? options.historicalMapPool;
     this.combatResolver = new CombatResolver(new DamageAssists(allowRecentDamage(this.matchId, this.historicalMapPool)));
-    this.teamA = completeMapProfile(options.teamA);
-    this.teamB = completeMapProfile(options.teamB);
+    const matchTeam = (team: Team) => completeMapProfile(
+      getTeamIgl(team) || team.designatedIglId || options.restoreState?.isCareerMatch ? pinTeamIgl(team) : team,
+    );
+    this.teamA = matchTeam(options.teamA);
+    this.teamB = matchTeam(options.teamB);
     if (options.rng) {
       this.rng = options.rng;
     } else {
@@ -448,8 +457,8 @@ export class MatchSimulator {
     this.scoreOnlyMap = options.scoreOnlyMap;
     this.controlledSide = options.controlledSide ?? 'A';
     this.isHighStakesMatch = Boolean(options.isHighStakesMatch);
-    this.teamAIglStats = getTeamIglStats(options.teamA);
-    this.teamBIglStats = getTeamIglStats(options.teamB);
+    this.teamAIglStats = getTeamIglStats(this.teamA);
+    this.teamBIglStats = getTeamIglStats(this.teamB);
 
     for (const team of [options.teamA, options.teamB]) {
       // 士气 / 状态 / 化学反应只作用于本场运行时副本，绝不写回 Player 基础属性
@@ -734,8 +743,35 @@ export class MatchSimulator {
     this.utilitySystem.resetRound();
     this.combatResolver.resetRound();
 
+    this.coachOverrides = {};
     this.teamTacticA = 'DEFAULT';
     this.teamTacticB = 'DEFAULT';
+  }
+
+  private executeBuy(params: ExecuteBuyPhaseParams) {
+    const stats = params.side === 'A' ? this.teamAIglStats : this.teamBIglStats;
+    return executeTeamBuyPhase({ ...params, overrideOrder: iglBuyOrder(stats, params) });
+  }
+
+  // Manual plans belong to this round only; queued timeout orders activate at the next setup.
+  private coachInCharge(side: TeamSide): boolean {
+    if (this.coachOverrides[side] || (side === 'A' ? this.teamTacticA : this.teamTacticB) !== 'DEFAULT') return true;
+    if (side === this.controlledSide && (this.whiteboard?.orders.length ||
+        this.coachOpening?.plan.orders.some(o => o.pose))) return true;
+    return this.tacticalMarkers.some(m => (m.teamSide ?? 'A') === side) ||
+      this.players.some(p => p.teamSide === side && !!p.microCommand && p.microCommand !== 'AUTO');
+  }
+
+  private currentIglCall(): string | undefined {
+    if (this.phase !== 'BUY_PHASE' && this.phase !== 'LIVE_ROUND' && this.phase !== 'POST_PLANT') return;
+    const side = this.controlledSide;
+    if (this.coachInCharge(side)) return '教练接管 · 本回合执行手动战术，下回合交回指挥';
+    const call = this.tacticalAI.getIglCall(side, side === this.attackingSide);
+    if (!call || this.phase !== 'BUY_PHASE') return call;
+    const manual = (side === 'A' ? this.coachBuyOrderA : this.coachBuyOrderB) !== 'AUTO';
+    if (manual || this.coachOpening?.plan.orders.some(o => o.buy)) return call + ' · 教练指定配装';
+    const strategy = (side === 'A' ? this.teamAEconomy : this.teamBEconomy).buyStrategy;
+    return call + (strategy === 'FORCE_BUY' ? ' · 本局强起' : strategy === 'HALF_BUY' ? ' · 经济半起' : '');
   }
 
   private setupRound(roundNumber: number): void {
@@ -804,7 +840,7 @@ export class MatchSimulator {
       };
     };
 
-    const buyA = executeTeamBuyPhase({
+    const buyA = this.executeBuy({
       players: teamAPlayers,
       rosterById: this.rosterById,
       side: 'A',
@@ -817,7 +853,7 @@ export class MatchSimulator {
       overrideOrder: this.coachBuyOrderA,
       rng: makeRoundBuyRng(this.pistolSeedA),
     });
-    const buyB = executeTeamBuyPhase({
+    const buyB = this.executeBuy({
       players: teamBPlayers,
       rosterById: this.rosterById,
       side: 'B',
@@ -900,6 +936,7 @@ export class MatchSimulator {
       defendingMastery: defTeam.mapMastery[this.currentMap.id] ?? 80,
       attackingStyleRating: atkTeam.attackRating,
       defendingStyleRating: defTeam.defenseRating,
+      captains: { A: this.teamAIglStats, B: this.teamBIglStats },
       rng: this.rng,
     });
 
@@ -1196,7 +1233,7 @@ export class MatchSimulator {
       else this.coachBuyOrderB = order;
 
       const seedForSide = side === 'A' ? this.pistolSeedA : this.pistolSeedB;
-      const rebuy = executeTeamBuyPhase({
+      const rebuy = this.executeBuy({
         players: baseline.map((p) => ({
           ...p,
           position: { ...p.position },
@@ -1272,6 +1309,7 @@ export class MatchSimulator {
   }
 
   public setTeamTactic(side: TeamSide, tactic: TeamTacticCommand): void {
+    this.coachOverrides[side] = true;
     if (side === 'A') this.teamTacticA = tactic;
     else this.teamTacticB = tactic;
     const callingStat =
@@ -1329,6 +1367,7 @@ export class MatchSimulator {
             ? 'EXECUTE_A'
             : 'DEFAULT');
 
+    this.coachOverrides[side] = true;
     if (side === 'A') this.teamTacticA = resolvedTactic;
     else this.teamTacticB = resolvedTactic;
 
@@ -1977,6 +2016,7 @@ export class MatchSimulator {
       utilities: this.utilitySystem,
       tacticalMarkers: this.tacticalMarkers,
       openingOrders: this.coachOpening?.plan.orders,
+      coachOverrides: { A: this.coachInCharge('A'), B: this.coachInCharge('B') },
       whiteboard: this.whiteboard,
       controlledSide: this.whiteboard ? this.controlledSide : undefined,
       utilitySyncBuffTeam:
@@ -2655,6 +2695,7 @@ export class MatchSimulator {
       coachBuyOrderB: this.coachBuyOrderB,
       nextRoundBuyOrderA: this.nextRoundBuyOrderA,
       nextRoundBuyOrderB: this.nextRoundBuyOrderB,
+      coachOverrides: { ...this.coachOverrides },
       teamTacticA: this.teamTacticA,
       teamTacticB: this.teamTacticB,
       tacticalMarkers: this.tacticalMarkers.map((m) => ({
@@ -2778,6 +2819,7 @@ export class MatchSimulator {
     this.coachBuyOrderB = saved.coachBuyOrderB;
     this.nextRoundBuyOrderA = saved.nextRoundBuyOrderA;
     this.nextRoundBuyOrderB = saved.nextRoundBuyOrderB;
+    this.coachOverrides = { ...saved.coachOverrides };
     this.teamTacticA = saved.teamTacticA;
     this.teamTacticB = saved.teamTacticB;
     this.tacticalMarkers = saved.tacticalMarkers.map((m) => ({
@@ -2842,6 +2884,7 @@ export class MatchSimulator {
       defendingMastery: defTeam.mapMastery[this.currentMap.id] ?? 80,
       attackingStyleRating: atkTeam.attackRating,
       defendingStyleRating: defTeam.defenseRating,
+      captains: { A: this.teamAIglStats, B: this.teamBIglStats },
       rng: this.rng,
       overrideTargets: saved.targetSite && saved.secondarySite && saved.defaultDurationSec !== undefined ? {
         targetSite: saved.targetSite,
@@ -3006,6 +3049,7 @@ export class MatchSimulator {
       coachBuyOrder: controlledBuyOrder,
       nextRoundBuyOrder: controlledNextBuyOrder,
       teamTactic: controlledTactic,
+      iglCall: aiSnap ? this.currentIglCall() : undefined,
       timeout: {
         teamATimeoutsLeft: this.timeoutsLeftA,
         teamBTimeoutsLeft: this.timeoutsLeftB,

@@ -21,6 +21,7 @@ interface BroadcastHeaderProps {
   map: TacticalMapData;
   bo3: Bo3ProgressState;
   round: LiveRoundState;
+  iglCall?: string;
   teamARounds: number;
   teamBRounds: number;
   timeout?: TacticalTimeoutState;
@@ -67,6 +68,7 @@ export function BroadcastHeader({
   map,
   bo3,
   round,
+  iglCall,
   teamARounds,
   teamBRounds,
   timeout,
@@ -394,6 +396,11 @@ export function BroadcastHeader({
           </div>
         </div>
 
+        {iglCall && !settled && (
+          <div data-testid="igl-call" className="border-t border-amber-300/20 bg-gradient-to-r from-transparent via-amber-400/10 to-transparent px-3 py-1 text-center text-xs font-bold tracking-wide text-amber-200">
+            {iglCall}
+          </div>
+        )}
         {/* Live Win Probability Bar */}
         <div className="mdm-odds border-t border-line bg-void px-3 py-1.5">
           {settled ? (

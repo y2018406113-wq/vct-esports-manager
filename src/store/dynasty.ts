@@ -1,4 +1,5 @@
 import { historicalEdition, historicalStartData, parseHistoricalYear } from '../data/eras/historicalSeasons';
+import { getTeamIgl } from '../engine/IglModifiers';
 import type { HistoricalYear, Player, Team } from '../types';
 import { importCount, isImport, MAX_IMPORTS, playerKey, playerRegion } from './playerRegions';
 
@@ -51,7 +52,12 @@ export function carryDynastyRosters(previous: Record<string, Team>, annual: Reco
   for (const team of ordered) {
     const continuing = clubs.get(clubKey(team.id));
     team.roster = [];
-    if (continuing) continuing.roster.forEach((player) => add(team, player, true));
+    if (continuing) {
+      continuing.roster.forEach((player) => add(team, player, true));
+      // Historical season prefixes change. Match the retained person, not the old ID string.
+      const leader = getTeamIgl(continuing);
+      if (leader) team.designatedIglId = team.roster.find(p => playerKey(p) === playerKey(leader))?.id;
+    }
   }
   for (const team of ordered) {
     known.filter((player) => player.teamId === team.id).forEach((player) => add(team, player));

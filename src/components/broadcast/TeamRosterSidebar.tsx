@@ -40,6 +40,7 @@ export function TeamRosterSidebar({
   onSelectPov,
   onUnlockPov,
 }: TeamRosterSidebarProps) {
+  const iglStats = getTeamIglStats(team);
   const isAtk = side === attackingSide;
   const accentColor = isAtk ? 'var(--color-attack)' : 'var(--color-good)';
   const alignRight = side === 'B';
@@ -61,14 +62,13 @@ export function TeamRosterSidebar({
             {team.shortName}
           </span>
           {(() => {
-            const iglStats = getTeamIglStats(team);
             if (!iglStats.iglPlayer) return null;
             return (
               <span
                 title={`队内指挥 ${iglStats.iglPlayer.handle} · 阅读 ${iglStats.reading} / 战术 ${iglStats.calling}`}
                 className="rounded border border-warn/40 bg-warn/10 px-1 py-0.2 font-mono text-[11px] font-bold text-warn"
               >
-                IGL {iglStats.reading}/{iglStats.calling}
+                👑 {iglStats.iglPlayer.handle}
               </span>
             );
           })()}
@@ -88,7 +88,7 @@ export function TeamRosterSidebar({
           const weapon = WEAPONS_BY_ID[p.weaponId];
           const rosterProfile = team.roster.find((r) => r.id === p.playerId);
           const playerTraits = rosterProfile ? getPlayerTraits(rosterProfile) : [];
-          const isIgl = Boolean(rosterProfile?.isIgl);
+          const isIgl = p.playerId === iglStats.iglPlayer?.id;
           const isPov = povPlayerId === p.playerId;
           const isCoachSelected = isControlledSide && selectedCoachPlayerId === p.playerId;
           const microMeta = MICRO_BADGE_MAP[p.microCommand];
@@ -102,6 +102,7 @@ export function TeamRosterSidebar({
               key={p.playerId}
               type="button"
               data-testid={`roster-player-${p.playerId}`}
+              data-igl={isIgl}
               data-weapon-id={p.weaponId}
               data-armor={Math.round(p.armor)}
               data-credits={p.credits}
@@ -139,7 +140,7 @@ export function TeamRosterSidebar({
                       </span>
                       {isIgl && (
                         <span
-                          title={`队内指挥 IGL · 阅读 ${rosterProfile?.iglReading ?? 80} / 战术 ${rosterProfile?.iglCalling ?? 80}`}
+                          title={`队内指挥 IGL · 阅读 ${iglStats.reading} / 战术 ${iglStats.calling}`}
                           className="inline-flex shrink-0 items-center gap-0.5 rounded border border-warn/70 bg-warn/20 px-1 py-0.2 font-mono text-[10px] font-black text-warn"
                         >
                           <Crown className="h-2.5 w-2.5" />
