@@ -1640,6 +1640,7 @@ function restoreHistorical(snapshot: CareerSaveSnapshot): CareerState | null {
 export const useCareerStore = create<CareerStore>((set, get) => {
   const pendingHistory = new Map<string, CareerSaveSnapshot>();
   let historyFlushQueued = false;
+  let automaticBatchDepth = 0;
   const persistAutoSave = (snapshot: CareerSaveSnapshot) => {
     void saveCareerSnapshot(snapshot)
       .then(async (backend) => {
@@ -1654,19 +1655,29 @@ export const useCareerStore = create<CareerStore>((set, get) => {
         // Non-blocking background persistence
       });
   };
+  const flushAutoSaves = () => {
+    const queued = [...pendingHistory.values()];
+    pendingHistory.clear();
+    queued.forEach(persistAutoSave);
+  };
+  const withAutosaveBatch = <T>(simulate: () => T): T => {
+    automaticBatchDepth++;
+    try {
+      return simulate();
+    } finally {
+      // One write for a completed simulation batch, without delaying a classic
+      // new slot, a single fixture or a scrim beyond the action's return.
+      if (--automaticBatchDepth === 0) flushAutoSaves();
+    }
+  };
   const triggerAutoSave = () => {
     const snapshot = createSnapshotFromState(get());
     if (!snapshot) return;
-    // Simulating a week on one click need not serialize one growing archive per match.
-    pendingHistory.set(snapshot.slotId,snapshot);
-    if (!historyFlushQueued) {
+    if (!snapshot.historical && !automaticBatchDepth) { persistAutoSave(snapshot); return; }
+    pendingHistory.set(snapshot.slotId, snapshot);
+    if (!automaticBatchDepth && !historyFlushQueued) {
       historyFlushQueued = true;
-      queueMicrotask(() => {
-        historyFlushQueued=false;
-        const queued=[...pendingHistory.values()];
-        pendingHistory.clear();
-        queued.forEach(persistAutoSave);
-      });
+      queueMicrotask(() => { historyFlushQueued = false; flushAutoSaves(); });
     }
   };
   const hydrateCheckpoint = (legacyHistoricalSlot = false) => {
@@ -2149,7 +2160,7 @@ export const useCareerStore = create<CareerStore>((set, get) => {
       return get().simulateMatch(next.id, rng);
     },
 
-    simulateCurrentRound: (rng = Math.random) => {
+    simulateCurrentRound: (rng = Math.random) => withAutosaveBatch(() => {
       const ready = getActiveStageMatches(get()).filter(
         (m) => m.status === 'PENDING' && m.teamAId !== null && m.teamBId !== null,
       );
@@ -2166,9 +2177,9 @@ export const useCareerStore = create<CareerStore>((set, get) => {
         if (res) completed.push(res);
       }
       return completed;
-    },
+    }),
 
-    skipNonUserRegionMatches: (rng = Math.random) => {
+    skipNonUserRegionMatches: (rng = Math.random) => withAutosaveBatch(() => {
       const state = get();
       const userRegion =
         (state.userTeamId && state.teams[state.userTeamId]?.region) || null;
@@ -2199,9 +2210,9 @@ export const useCareerStore = create<CareerStore>((set, get) => {
       }
 
       return completed;
-    },
+    }),
 
-    simulateCurrentStage: (rng = Math.random) => {
+    simulateCurrentStage: (rng = Math.random) => withAutosaveBatch(() => {
       if (liveFixture(get())) return;
       const startPhase = get().phase;
       if (startPhase === 'LOBBY' || startPhase === 'COMPLETED') return;
@@ -2228,7 +2239,7 @@ export const useCareerStore = create<CareerStore>((set, get) => {
         }
         if (!advanced) break;
       }
-    },
+    }),
 
     simulateNextRegularMatch: (rng = Math.random) => {
       const state = get();
@@ -2254,7 +2265,7 @@ export const useCareerStore = create<CareerStore>((set, get) => {
       return get().simulateMatch(userMatch.id, rng);
     },
 
-    simulateRegularRound: (round, rng = Math.random) => {
+    simulateRegularRound: (round, rng = Math.random) => withAutosaveBatch(() => {
       const state = get();
       const schedule =
         state.phase === 'STAGE_2_REGULAR' ? state.stage2Regular : state.stage1Regular;
@@ -2270,9 +2281,9 @@ export const useCareerStore = create<CareerStore>((set, get) => {
         if (res) completed.push(res);
       }
       return completed;
-    },
+    }),
 
-    simulateAllRegularSeason: (rng = Math.random) => {
+    simulateAllRegularSeason: (rng = Math.random) => withAutosaveBatch(() => {
       const state = get();
       const schedule =
         state.phase === 'STAGE_2_REGULAR' ? state.stage2Regular : state.stage1Regular;
@@ -2284,7 +2295,7 @@ export const useCareerStore = create<CareerStore>((set, get) => {
       for (const id of pendingIds) {
         get().simulateMatch(id, rng);
       }
-    },
+    }),
 
     simulateNextPlayoffMatch: (rng = Math.random) => {
       const ready = getActiveStageMatches(get())
