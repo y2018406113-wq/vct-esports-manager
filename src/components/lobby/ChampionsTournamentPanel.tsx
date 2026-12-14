@@ -180,7 +180,10 @@ export function ChampionsTournamentPanel({
       {/* 16 Qualified Teams by Region */}
       <section className="rounded-xl border border-white/10 bg-[#10161F] p-4">
         <h4 className="mb-3 text-xs font-black tracking-wider text-slate-300 uppercase">
-          16 强出征名单 {champions.circuit2024 ? '（每赛区 Stage 2 前三直通 + 未直通积分第一）' : invitationReplay ? '（2024 实录席位）' : '（每赛区 Stage 2 前 2 直通 + 其余队伍积分前 2）'}
+          16 强出征名单 {invitationReplay ? '（2024 实录席位）'
+            : champions.qualifiers.some(q => q.seed === 3 && q.method === 'CHAMPIONSHIP_POINTS')
+              ? '（旧档：每赛区 Stage 2 前 2 直通 + 其余队伍积分前 2）'
+              : '（每赛区 Stage 2 前三直通 + 未直通积分第一）'}
         </h4>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {REGION_IDS.map((region) => {

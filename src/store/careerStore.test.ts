@@ -178,21 +178,22 @@ describe('useCareerStore Full 6-Stage VCT 2026 Circuit', () => {
     expect(champions).not.toBeNull();
     expect(champions.qualifiers).toHaveLength(16);
 
-    // Verify official Champions qualification per region: 2 STAGE_2_DIRECT + 2 CHAMPIONSHIP_POINTS
+    // Career rule: regional Stage 2 podium, then the highest-ranked remaining team.
     for (const region of REGION_IDS) {
       const regQuals = champions.qualifiers.filter((q) => q.region === region);
       expect(regQuals).toHaveLength(4);
-      expect(regQuals.filter((q) => q.method === 'STAGE_2_DIRECT')).toHaveLength(2);
-      expect(regQuals.filter((q) => q.method === 'CHAMPIONSHIP_POINTS')).toHaveLength(2);
+      expect(regQuals.filter((q) => q.method === 'STAGE_2_DIRECT')).toHaveLength(3);
+      expect(regQuals.filter((q) => q.method === 'CHAMPIONSHIP_POINTS')).toHaveLength(1);
 
       // Verify Championship Points board matches the qualifiers strictly
       const board = state.getChampionshipPointsBoard(region);
-      expect(board.filter((r) => r.qualificationStatus === 'STAGE_2_DIRECT')).toHaveLength(
-        2,
-      );
-      expect(board.filter((r) => r.qualificationStatus === 'POINTS_QUALIFIED')).toHaveLength(
-        2,
-      );
+      const playoff = state.stage2Playoffs![region];
+      const gf = playoff.find(m => m.bracketSlot === 'GF')!;
+      const podium = [gf.winnerId, gf.loserId, playoff.find(m => m.bracketSlot === 'LB_F')!.loserId];
+      expect(regQuals.map(q => q.seed)).toEqual([1, 2, 3, 4]);
+      expect(regQuals.map(q => q.teamId)).toEqual([...podium, board.find(row => !podium.includes(row.teamId))?.teamId]);
+      expect(board.filter((r) => r.qualificationStatus === 'STAGE_2_DIRECT')).toHaveLength(3);
+      expect(board.filter((r) => r.qualificationStatus === 'POINTS_QUALIFIED')).toHaveLength(1);
       const ptsQualIds = board
         .filter((r) => r.qualificationStatus === 'POINTS_QUALIFIED')
         .map((r) => r.teamId)

@@ -680,13 +680,26 @@ function championshipPointsInput(state: CareerState, stage2Playoffs = state.stag
     mastersLondon: state.mastersLondon,
     stage2Regular: state.stage2Regular,
     stage2Playoffs: stage2Playoffs ?? undefined,
+    championsShanghai: state.championsShanghai,
   };
 }
 
 function championsForCareer(state: CareerState, stage2Playoffs: Record<RegionId, ScheduleMatch[]>) {
-  return state.historical?.year === 2024
-    ? createChampionsSeoul2024State(state.teams)
-    : createChampionsShanghaiState(championshipPointsInput(state, stage2Playoffs));
+  return createChampionsShanghaiState(championshipPointsInput(state, stage2Playoffs));
+}
+
+// Only upgrade an untouched 015 draw, after both sources of live checkpoints
+// have been restored. Do not write to the slot here or change any played series.
+function upgradeUnopenedChampions(state: CareerState) {
+  const draw = state.championsShanghai;
+  if (state.phase !== 'CHAMPIONS_SHANGHAI' || !draw || state.activeLiveMatch || state.preparation ||
+      draw.championTeamId || draw.playoffMatches.length || draw.gslMatches.length !== 20 ||
+      !regionalPlayoffsComplete(state.stage2Playoffs)) return;
+  const legacy = state.historical?.year === 2024 ? !draw.circuit2024 :
+    draw.qualifiers.some(q => q.seed === 3 && q.method === 'CHAMPIONSHIP_POINTS');
+  if (!legacy || draw.gslMatches.some(m => m.status !== 'PENDING' || m.winnerId || m.mapResults?.length ||
+      state.matchReports[m.id])) return;
+  return createChampionsShanghaiState(championshipPointsInput(state), draw);
 }
 
 function finalHistoricalPoints(state: CareerState) {
@@ -1622,7 +1635,7 @@ function restoreHistorical(snapshot: CareerSaveSnapshot): CareerState | null {
   const groupIds = ch ? GSL_GROUPS.flatMap((g) => ch.gslGroups[g] ?? []) : [];
   if (inChampions && (!ch || ch.gslMatches.length !== 20
     || (ch.playoffMatches.length !== 0 && ch.playoffMatches.length !== 14)
-    || (history.year === 2024 ? !hasRecordedSeoulField(ch, snapshot.teams) : ch.historicalYear !== history.year)
+    || (history.year === 2024 && !ch.circuit2024 ? !hasRecordedSeoulField(ch, snapshot.teams) : ch.historicalYear !== history.year)
     || ch.qualifiers.length !== 16 || qualifiedIds.size !== 16
     || new Set(groupIds).size !== 16 || groupIds.some((id) => !qualifiedIds.has(id))
     || GSL_GROUPS.some((g) => ch.gslGroups[g]?.length !== 4 || new Set(ch.gslGroups[g].map((id) => snapshot.teams[id]?.region)).size !== 4)
@@ -2554,6 +2567,8 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       });
       // Closing a tab can save a newer match checkpoint before the full career finishes writing.
       hydrateCheckpoint(isHistory && !snapshot.careerId);
+      const upgraded = upgradeUnopenedChampions(get());
+      if (upgraded && upgraded !== get().championsShanghai) set({ championsShanghai: upgraded });
       return true;
     },
 

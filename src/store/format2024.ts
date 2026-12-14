@@ -218,8 +218,6 @@ export function points2024(input:PointsComputationInput, filter?:RegionId): Cham
     const table = rank(ids,[...s1,...s2]);
     const post=(t:string,x:ScheduleMatch[],bonus:boolean)=>stat(t,x)[0]+Number(x.some(m=>
       (m.bracketSlot==='UB_SF1'||m.bracketSlot==='UB_SF2')&&m.teamAId===t))+(bonus && extractBracketTopPlacements(x).first===t?3:0);
-    const direct=extractBracketTopPlacements(p2);
-    const directSet=[direct.first,direct.second,direct.third];
     const regional=ids.map(teamId=>{
       const kickoff=extractBracketTopPlacements(ko).first===teamId?3:0;
       const mastersSantiago=input.mastersSantiago?.championTeamId===teamId?3:0;
@@ -237,11 +235,7 @@ export function points2024(input:PointsComputationInput, filter?:RegionId): Cham
       const games=(tied.length===2?pool:[...s1,...s2]).filter(m=>tied.some(r=>r.teamId===m.teamAId)&&tied.some(r=>r.teamId===m.teamBId));
       return tied.sort((a,b)=>cmp(stat(a.teamId,games),stat(b.teamId,games))||table.indexOf(a.teamId)-table.indexOf(b.teamId));
     });
-    const pointsTeam=ranked.find(r=>!directSet.includes(r.teamId));
-    ranked.forEach((r,i)=>{
-      r.rank=i+1;
-      if(allDone(p2)) r.qualificationStatus=directSet.includes(r.teamId)?'STAGE_2_DIRECT':r===pointsTeam?'POINTS_QUALIFIED':'ELIMINATED';
-    });
+    ranked.forEach((r,i)=>{ r.rank=i+1; });
     rows.push(...ranked);
   }
   return rows;

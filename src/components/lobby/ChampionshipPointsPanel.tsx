@@ -51,7 +51,7 @@ export function ChampionshipPointsPanel({
   const teams = useCareerStore((s) => s.teams);
   const currentUserTeam = useCareerStore((s) => s.userTeamId);
   const getChampionshipPointsBoard = useCareerStore((s) => s.getChampionshipPointsBoard);
-  const dynamicSeoul = useCareerStore((s) => s.championsShanghai?.circuit2024 === true);
+  const champions = useCareerStore((s) => s.championsShanghai);
 
   const seasonYear = archivedSeason?.seasonYear ?? currentYear;
   const historicalYear = archivedSeason?.seasonYear ?? historical?.year;
@@ -59,7 +59,7 @@ export function ChampionshipPointsPanel({
   const city = rule?.city ?? '上海';
   const firstMasters = historicalMastersRule(historicalYear, 'MASTERS_SANTIAGO')?.city ?? '圣地亚哥';
   const secondMasters = historicalMastersRule(historicalYear, 'MASTERS_LONDON')?.city ?? '伦敦';
-  const invitationReplay = historicalYear === 2024 && (archivedSeason ? archivedSeason.invitationReplay : !dynamicSeoul);
+  const invitationReplay = historicalYear === 2024 && (archivedSeason ? archivedSeason.invitationReplay : champions && !champions.circuit2024);
   const userTeamId = archivedSeason?.userTeamId ?? currentUserTeam;
   const userRegion = archivedSeason?.finalPoints?.find((row) => row.teamId === userTeamId)?.region || (userTeamId && teams[userTeamId]?.region) || 'CN';
   const [selectedRegion, setSelectedRegion] = useState<RegionId>(userRegion);
@@ -69,6 +69,7 @@ export function ChampionshipPointsPanel({
   const stage2DirectCount = rows.filter(
     (r) => r.qualificationStatus === 'STAGE_2_DIRECT',
   ).length;
+  const legacyTwo = stage2DirectCount === 2 && rows.some(r => r.qualificationStatus === 'POINTS_QUALIFIED');
 
   return (
     <div className="space-y-4">
@@ -82,7 +83,7 @@ export function ChampionshipPointsPanel({
           </div>
           <p className="mt-1 text-xs text-muted">
             {invitationReplay ? '积分与排名按本档赛果计算，首尔席位采用实录名单。' :
-              `每赛区四席，Stage 2 季后赛前 ${rule?.direct ?? 2} 名直通${city}，剩余席位按积分顺延。`}
+              `每赛区四席，Stage 2 季后赛前 ${legacyTwo ? 2 : 3} 名直通${city}，剩余席位按积分顺延。`}
             {!rule && '同分依序比大场净胜、净胜图和净胜回合。'}
           </p>
           {rule && <p className="mt-1 text-xs text-muted">
@@ -241,7 +242,7 @@ export function ChampionshipPointsPanel({
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-board border border-line bg-void px-4 py-2 text-[11px] text-muted">
         <span>
           当前显示：<strong className="text-ink">{REGIONS_BY_ID[selectedRegion].nameZh}</strong>
-          {!invitationReplay && ' · 青色分割线以上为实时 Top 4 门票线参考区'}
+          {!invitationReplay && ' · 青色分割线以上为实时积分前四，并非晋级线'}
         </span>
         <span className="font-mono">
           {rule?.points ?? '启点(4/3/2/1) · 圣地亚哥(6/4/3/2/1) · S1(胜场+1, 季后6/4/3/2) · 伦敦(8/6/5/4/3) · S2(胜场+1, 季后8/6/5/4)'}

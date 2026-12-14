@@ -152,7 +152,7 @@ export function HistoricalSeasonHub({onInspectTeam,onWatchMatch,activeMatchId,on
               onWatchMatch={onWatchMatch} activeMatchId={activeMatchId} readOnly={protectedCareer || isReviewing}/>
           : viewedStage === 'CHAMPIONS_SHANGHAI' && worlds ? <>
           <div className="circuit-panel p-4 text-sm text-copy">
-            {history.year === 2024 ? '此旧档保留 2024 首尔的真实 16 队和小组首战。' : '参赛席位由本档第二赛段季后赛及全年积分决定。'}
+            {history.year === 2024 && !worlds.circuit2024 ? '此旧档保留 2024 首尔的真实 16 队和小组首战。' : '参赛席位由本档第二赛段季后赛及全年积分决定。'}
             {!worlds.qualifiers.some((q)=>q.teamId===team.id) && ' 你执教的队伍未获得参赛席位，可观战或模拟。'}
           </div>
           <ChampionsTournamentPanel readOnly={protectedCareer} champions={worlds} onInspectTeam={onInspectTeam} onWatchMatch={onWatchMatch} activeMatchId={activeMatchId}/>
