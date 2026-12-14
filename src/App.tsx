@@ -9,6 +9,7 @@ import { LiveMatchView } from './components/broadcast/LiveMatchView';
 import { MapLabView } from './components/canvas/MapLabView';
 import { SeasonHub, TeamRosterModal, TeamSelectLobby } from './components/lobby';
 import { FirstVisitFanNotice, FooterFanDisclaimer } from './components/lobby/FanWorkDisclaimer';
+import { UpdateChangelog } from './components/lobby/UpdateChangelog';
 import { MatchReportProvider } from './components/reports/MatchReportDialog';
 import { SeasonStats } from './components/reports/SeasonStats';
 import { getActiveStageMatches, liveMatchScope, useCareerStore, useMatchStore } from './store';
@@ -37,6 +38,8 @@ export function App() {
   const clearActiveLiveMatch = useCareerStore((s) => s.clearActiveLiveMatch);
 
   const [lobbyEdition, setLobbyEdition] = useState<CoachingEdition>('classic');
+  const [noticeReady, setNoticeReady] = useState(false);
+  const readyAfterDisclaimer = useCallback(() => setNoticeReady(true), []);
   const [inspectedTeam, setInspectedTeam] = useState<Team | null>(null);
   const draftDirty = useRef(false);
   const onDraftChange = useCallback((dirty: boolean) => { draftDirty.current = dirty; }, []);
@@ -159,6 +162,7 @@ export function App() {
               <BarChart3 className="h-4 w-4" aria-hidden="true" /><span>赛季数据</span>
             </button>}
             {workspaceView === 'CAREER' && <WorkshopButton edition={activeSlotId ? historical?.year ?? 'classic' : lobbyEdition} />}
+            <UpdateChangelog ready={noticeReady}/>
           </div>
         </div>
       </nav>
@@ -236,7 +240,7 @@ export function App() {
             : undefined
         }
       />
-      <FirstVisitFanNotice />
+      <FirstVisitFanNotice onReady={readyAfterDisclaimer} />
     </div>
     </OpenMarket.Provider>
     </MatchReportProvider>

@@ -1,0 +1,83 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { APP_VERSION, CHANGELOG } from '../../data/changelog';
+import { ChangelogDialog, UpdateChangelog } from './UpdateChangelog';
+import { CHANGELOG_SEEN_KEY, initialChangelogMode, nextChangelogMode } from './changelogState';
+
+function fakeStorage(initial?: string) {
+  const records = new Map([['career-local-sentinel', 'untouched']]);
+  if (initial) records.set(CHANGELOG_SEEN_KEY, initial);
+  return {
+    records,
+    getItem: vi.fn((key: string) => records.get(key) ?? null),
+    setItem: vi.fn((key: string, value: string) => records.set(key, value)),
+  };
+}
+
+describe('version announcement', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('opens automatically only after the first-visit disclaimer is dismissed', () => {
+    vi.stubGlobal('window', { localStorage: fakeStorage() });
+    expect(renderToStaticMarkup(<UpdateChangelog ready={false}/>)).not.toContain('<dialog');
+    const next = renderToStaticMarkup(<UpdateChangelog ready/>);
+    expect(next).toContain('《电竞经理》版本更新公告');
+    expect(next).toContain('进入游戏');
+    expect(next).not.toMatch(/<details[^>]*open/);
+  });
+
+  it('shows a newer version, then remembers exactly its version without touching the career', () => {
+    const localStorage = fakeStorage('v2.3');
+    vi.stubGlobal('window', { localStorage });
+    expect(initialChangelogMode()).toBe('auto');
+    expect(nextChangelogMode('auto', 'dismiss')).toBeNull();
+    expect(localStorage.setItem.mock.calls).toEqual([[CHANGELOG_SEEN_KEY, APP_VERSION]]);
+    expect(localStorage.records.get('career-local-sentinel')).toBe('untouched');
+    expect(initialChangelogMode()).toBeNull();
+    expect(initialChangelogMode('v999.0.0')).toBe('auto');
+    expect(renderToStaticMarkup(<UpdateChangelog ready/>)).not.toContain('<dialog');
+  });
+
+  it('opens the entire version history by hand even if the release was already seen', () => {
+    const localStorage = fakeStorage(APP_VERSION);
+    vi.stubGlobal('window', { localStorage });
+    const mode = nextChangelogMode(initialChangelogMode(), 'open');
+    expect(mode).toBe('manual');
+    const active = renderToStaticMarkup(<ChangelogDialog manual={mode === 'manual'} onDismiss={vi.fn()}/>);
+    expect(active).toMatch(/<details[^>]*open/);
+    for (const version of ['v2.3.1', 'v2.3', 'v2.2', 'v2.1', 'v2.0']) {
+      expect(active).toContain(version);
+    }
+    expect(nextChangelogMode(mode, 'dismiss')).toBeNull();
+    expect(localStorage.setItem).not.toHaveBeenCalled();
+  });
+
+  it('falls back to session storage when local storage rejects writes', () => {
+    const localStorage = fakeStorage();
+    const sessionStorage = fakeStorage();
+    localStorage.setItem.mockImplementation(() => { throw new Error('Quota exceeded'); });
+    vi.stubGlobal('window', { localStorage, sessionStorage });
+    expect(nextChangelogMode(initialChangelogMode(), 'dismiss')).toBeNull();
+    expect(sessionStorage.records.get(CHANGELOG_SEEN_KEY)).toBe(APP_VERSION);
+    expect(initialChangelogMode()).toBeNull();
+  });
+
+  it('works in the current visit even when both browser stores are blocked', () => {
+    vi.stubGlobal('window', {
+      get localStorage() { throw new Error('Blocked preference'); },
+      get sessionStorage() { throw new Error('Blocked session'); },
+    });
+    expect(initialChangelogMode()).toBe('auto');
+    const mode = nextChangelogMode('auto', 'dismiss');
+    expect(mode).toBeNull();
+    expect(nextChangelogMode(mode, 'open')).toBe('manual');
+  });
+
+  it('keeps the app version at the top, historical entries complete, and each version unique', () => {
+    const versions = CHANGELOG.map(release => release.version);
+    expect(versions[0]).toBe(APP_VERSION);
+    expect(new Set(versions).size).toBe(versions.length);
+    expect(versions).toEqual(expect.arrayContaining(['v2.3.1', 'v2.3', 'v2.2', 'v2.1', 'v2.0']));
+    expect(CHANGELOG.find(release => release.version === 'v2.3.1')?.entries).toHaveLength(3);
+  });
+});
