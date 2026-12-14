@@ -1,5 +1,6 @@
 import { SPLIT_VOID_WALLS, SPLIT_WALKABLE_GRID } from './expansionGrids';
 import { buildExpansionMap } from './expansionFactory';
+import { smoke } from './smokes';
 import { rectPoly } from './helpers';
 
 /**
@@ -191,14 +192,15 @@ export const SPLIT_MAP = buildExpansionMap({
     },
   ],
   smokeSpots: [
-    ['split-smk-a-entry', 'A Entry', 'A 入口烟', 'Attack', 'A', 465, 157, 44, 1],
-    ['split-smk-a-lobby', 'A Lobby', 'A 大厅烟', 'Attack', 'A', 455, 218, 42, 2],
-    ['split-smk-b-back', 'B Back', 'B 后点烟', 'Attack', 'B', 308, 778, 44, 1],
-    ['split-smk-b-lobby', 'B Lobby', 'B 大厅烟', 'Attack', 'B', 402, 772, 42, 2],
-    ['split-smk-mid', 'Mid Courtyard', '中庭烟', 'Attack', 'Mid', 555, 535, 42, 1],
-    ['split-smk-a-def', 'A CT Defense', 'A 警家防守烟', 'Defense', 'A', 252, 205, 40, 1],
-    ['split-smk-b-def', 'B Entry Defense', 'B 入口防守烟', 'Defense', 'B', 358, 802, 40, 1],
-    ['split-smk-mid-def', 'Mid Top Defense', '中路上层防守烟', 'Defense', 'Mid', 523, 362, 40, 2],
+    smoke('split-smk-a-ct', 'A', 'ct', 'A CT Link', 'A 警家连廊烟', 209, 216, ['a-ct', 'wp-s-37']),
+    smoke('split-smk-a-lobby', 'A', 'cross', 'A Lobby', 'A 大厅过点烟', 303, 208, ['a-lobby', 'a-ct']),
+    smoke('split-smk-a-def', 'A', 'delay', 'A Entry', 'A 入口拖延烟', 480, 153, ['a-entry', 'wp-s-21']),
+    smoke('split-smk-a-cut', 'A', 'retake', 'A Lobby Cut', 'A 回防切断大厅', 459, 223, ['a-lobby', 'wp-s-20']),
+    smoke('split-smk-b-ct', 'B', 'ct', 'B CT Link', 'B 警家连廊烟', 245, 708, ['b-ct', 'def-mid']),
+    smoke('split-smk-b-lobby', 'B', 'cross', 'B Lobby', 'B 大厅过点烟', 405, 720, ['b-lobby', 'wp-s-44']),
+    smoke('split-smk-b-def', 'B', 'delay', 'B Main', 'B 大道拖延烟', 562, 821, ['wp-s-46', 'wp-s-47']),
+    smoke('split-smk-b-cut', 'B', 'retake', 'B Main Cut', 'B 回防切断南侧架点', 432, 879, ['b-lobby', 'wp-s-45']),
+    smoke('split-smk-mid', 'Mid', 'mid', 'Mid Courtyard', '中路 中庭封视野', 541, 533, ['mid-courtyard', 'wp-s-16']),
   ],
   retakeNodes: [
     ['split-ret-a-ct', 'A', 'A CT Staging', 'A 警家回防集结', 202, 320, 252, 205, 2.0],

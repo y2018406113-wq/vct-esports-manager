@@ -3,6 +3,8 @@ import { ALL_MAPS, MAPS_BY_ID, TEAMS_BY_ID } from '../data';
 import type { LivePlayerState, SiteId, TacticalMapData, TacticalPlaybook, TeamSide } from '../types';
 import { checkLineOfSight, distance, findPath, isPointWalkable } from './Navigation';
 import { MatchSimulator } from './SimulationLoop';
+import { loadoutFrom } from './CoachControl';
+import { armedUltimate, ultFor } from './ProAbilities';
 import { TacticalAI } from './TacticalAI';
 import { UtilitySystem } from './UtilitySystem';
 
@@ -193,7 +195,7 @@ describe('2D 游戏内烟位校验', () => {
     expect(brim.utilityCharges.E).toBe(1);
   });
 
-  function gameOn(map: TacticalMapData) {
+  function gameOn(map: TacticalMapData, overtime = false) {
     const teamA = TEAMS_BY_ID.xlg!;
     const teamAAgents = Object.fromEntries(teamA.roster.map((p, i) =>
       [p.id, ['omen', 'jett', 'sova', 'killjoy', 'kayo'][i]!]));
@@ -201,6 +203,7 @@ describe('2D 游戏内烟位校验', () => {
       matchId: 'p3-smoke', teamA, teamB: TEAMS_BY_ID.nova!, bestOf: 3,
       mapOrder: [map.id], mapDrafts: [{ mapId: map.id, startingAttackSide: 'A', teamAAgents }],
       buyPhaseDurationSec: 3, rng: () => .12,
+      initialScore: overtime ? { roundNumber: 25, teamARounds: 12, teamBRounds: 12 } : undefined,
     });
   }
 
@@ -217,6 +220,29 @@ describe('2D 游戏内烟位校验', () => {
     expect(actual).toHaveLength(2);
     expect(actual.map(s => s.position)).toEqual(map.smokeSpots
       .filter(s => s.targetSite === site && s.side === 'Attack').map(s => s.position));
+  });
+
+  it.each([true, false])('裂变峡谷加时续赛：夹中封烟、逐人经济和捷风开大共存（手动主武器 %s）', manual => {
+    const map = MAPS_BY_ID.fracture;
+    const saved = gameOn(map, true).exportSessionState(false)!;
+    const max = ultFor('jett')!.ultPoints!;
+    const actor = saved.players.find(p => p.teamSide === 'A' && p.agentId === 'jett')!;
+    for (const rows of [saved.players, saved.preBuyBaselineA]) {
+      Object.assign(rows.find(p => p.playerId === actor.playerId)!, { maxUltPoints: max, ultPoints: max });
+    }
+    const sim = MatchSimulator.restore(saved);
+    sim.applyPlaybook('A', split(map, 'B'));
+    const board = sim.getCoachBoard()!;
+    const buy = { ...loadoutFrom(), armorTier: 'LIGHT' as const, primaryWeaponId: manual ? 'vandal' : null };
+    expect(sim.setCoachPlan({ ...board, orders: [{ playerId: actor.playerId, agentId: 'jett', buy }] })).toBe(true);
+    const restored = MatchSimulator.restore(JSON.parse(JSON.stringify(sim.exportSessionState(true))));
+    const smokes = firstSmokes(restored);
+    expect(smokes.map(s => s.label)).toEqual(['中路 东口封视野', 'B 警家连廊烟']);
+    const p = restored.getSnapshot().playersById[actor.playerId]!;
+    expect(p.credits).toBe(5000 - 400 - (manual ? 2900 : 0));
+    expect(p.ultPoints).toBe(manual ? max : 0);
+    expect(Boolean(armedUltimate(p))).toBe(!manual);
+    if (manual) expect(p.weaponId).toBe('vandal');
   });
 
   it('买枪时存档保留夹击意图；旧断点无字段按原普通爆弹恢复', () => {

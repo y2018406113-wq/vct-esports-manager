@@ -233,6 +233,7 @@ describe('P2 经济与战术事件串接', () => {
     const { actor, step } = scene(id);
     step();
     const skill = ultFor(id)!.nameZh;
+    if (id === 'jett') expect(skill).toBe('飓刃');
     const render = () => [
       renderToStaticMarkup(createElement(PovFocusCard, {
         player: actor, team: TEAMS_BY_ID.xlg!, attackingSide: 'A', manualOverride: false,

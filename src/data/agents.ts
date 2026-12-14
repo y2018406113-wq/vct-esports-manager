@@ -35,7 +35,7 @@ export const AGENTS: Agent[] = [
         charges: 1,
         cost: 150,
         castTimeSec: 0.2,
-        description: '垂直升空抢占非常规架枪高台或配合飓风破点。',
+        description: '垂直升空抢占非常规架枪高台或配合飓刃破点。',
       },
       {
         slot: 'E',
@@ -55,7 +55,7 @@ export const AGENTS: Agent[] = [
         slot: 'X',
         id: 'jett-bladestorm',
         name: 'Blade Storm',
-        nameZh: '飓风',
+        nameZh: '飓刃',
         utilityType: 'projectile',
         durationSec: 45,
         rangeMeters: 60,

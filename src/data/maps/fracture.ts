@@ -1,5 +1,6 @@
 import { FRACTURE_VOID_WALLS, FRACTURE_WALKABLE_GRID } from './expansionGrids';
 import { buildExpansionMap } from './expansionFactory';
+import { smoke } from './smokes';
 
 /**
  * Fracture （裂变峡谷） tactical layout, calibrated to the user-supplied
@@ -141,14 +142,17 @@ export const FRACTURE_MAP = buildExpansionMap({
     },
   ],
   smokeSpots: [
-    ['fracture-smk-a-ct', 'A CT Link', 'A 警家连廊烟', 'Attack', 'A', 760, 472, 44, 1],
-    ['fracture-smk-a-lobby', 'A Lobby Entry', 'A 大厅入口烟', 'Attack', 'A', 812, 500, 42, 2],
-    ['fracture-smk-b-ct', 'B CT Link', 'B 警家连廊烟', 'Attack', 'B', 248, 560, 44, 1],
-    ['fracture-smk-b-lobby', 'B Lobby', 'B 大厅烟', 'Attack', 'B', 205, 505, 42, 2],
-    ['fracture-smk-mid-east', 'Mid East', '中路东口烟', 'Attack', 'Mid', 625, 454, 40, 1],
-    ['fracture-smk-a-main', 'A Main Choke', 'A 大道防守烟', 'Defense', 'A', 845, 485, 40, 1],
-    ['fracture-smk-b-entry', 'B Entry Choke', 'B 入口防守烟', 'Defense', 'B', 150, 540, 40, 1],
-    ['fracture-smk-mid-def', 'Mid Courtyard', '中庭防守烟', 'Defense', 'Mid', 445, 458, 40, 2],
+    smoke('fracture-smk-a-ct', 'A', 'ct', 'A CT Link', 'A 警家连廊烟', 705, 502, ['a-lobby', 'wp-f-7']),
+    smoke('fracture-smk-a-lobby', 'A', 'cross', 'A Lobby', 'A 大厅过点烟', 789, 542, ['a-ct', 'wp-f-12']),
+    smoke('fracture-smk-a-main', 'A', 'delay', 'A North Main', 'A 北侧大道拖延烟', 782, 385, ['e-arm-mid', 'a-main']),
+    smoke('fracture-smk-a-south', 'A', 'delay', 'A South', 'A 南侧入口拖延烟', 838, 617, ['a-site', 'e-lobe'], 2),
+    smoke('fracture-smk-a-cut', 'A', 'retake', 'A South Cut', 'A 回防切断南侧架点', 822, 580, ['a-lobby', 'wp-f-12']),
+    smoke('fracture-smk-b-ct', 'B', 'ct', 'B CT Link', 'B 警家连廊烟', 276, 542, ['b-ct', 'mid-west']),
+    smoke('fracture-smk-b-back', 'B', 'cross', 'B Back', 'B 后点过点烟', 90, 483, ['b-entry', 'b-back']),
+    smoke('fracture-smk-b-entry', 'B', 'delay', 'B North Main', 'B 北侧大道拖延烟', 320, 389, ['b-main', 'mid-west']),
+    smoke('fracture-smk-b-south', 'B', 'delay', 'B South', 'B 南连廊拖延烟', 239, 664, ['b-south', 'sw-arm'], 2),
+    smoke('fracture-smk-b-cut', 'B', 'retake', 'B South Cut', 'B 回防切断南连廊', 228, 638, ['b-south', 'wp-f-3']),
+    smoke('fracture-smk-mid-east', 'Mid', 'mid', 'Mid East', '中路 东口封视野', 625, 454, ['mid-courtyard', 'mid-east']),
   ],
   retakeNodes: [
     ['fracture-ret-a-ct', 'A', 'A CT Staging', 'A 警家回防集结', 744, 473, 832, 503, 2.0],

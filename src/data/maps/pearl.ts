@@ -1,5 +1,6 @@
 import { PEARL_VOID_WALLS, PEARL_WALKABLE_GRID } from './expansionGrids';
 import { buildExpansionMap } from './expansionFactory';
+import { smoke } from './smokes';
 import { rectPoly } from './helpers';
 
 /**
@@ -167,14 +168,15 @@ export const PEARL_MAP = buildExpansionMap({
     },
   ],
   smokeSpots: [
-    ['pearl-smk-a-ct', 'A CT Link', 'A 警家连廊烟', 'Attack', 'A', 797, 302, 44, 1],
-    ['pearl-smk-a-entry', 'A Entry', 'A 入口烟', 'Attack', 'A', 862, 352, 42, 2],
-    ['pearl-smk-b-ct', 'B CT Link', 'B 警家连廊烟', 'Attack', 'B', 291, 337, 44, 1],
-    ['pearl-smk-b-lobby', 'B Lobby', 'B 大厅烟', 'Attack', 'B', 135, 457, 42, 2],
-    ['pearl-smk-mid', 'Mid Courtyard', '中庭广场烟', 'Attack', 'Mid', 500, 510, 42, 1],
-    ['pearl-smk-a-def', 'A Site Defense', 'A 包点防守烟', 'Defense', 'A', 850, 315, 40, 1],
-    ['pearl-smk-b-def', 'B Entry Defense', 'B 入口防守烟', 'Defense', 'B', 162, 432, 40, 1],
-    ['pearl-smk-mid-def', 'Mid Top Defense', '中路上坡防守烟', 'Defense', 'Mid', 565, 335, 40, 2],
+    smoke('pearl-smk-a-ct', 'A', 'ct', 'A CT Link', 'A 警家连廊烟', 797, 302, ['a-entry', 'a-ct']),
+    smoke('pearl-smk-a-back', 'A', 'cross', 'A Back', 'A 后点过点烟', 870, 248, ['a-ct', 'wp-p-38']),
+    smoke('pearl-smk-a-def', 'A', 'delay', 'A Lobby', 'A 大厅拖延烟', 841, 426, ['a-lobby', 'wp-p-37']),
+    smoke('pearl-smk-a-cut', 'A', 'retake', 'A Main Cut', 'A 回防切断大道', 878, 494, ['wp-p-36', 'wp-p-37']),
+    smoke('pearl-smk-b-ct', 'B', 'ct', 'B CT Link', 'B 警家连廊烟', 281, 344, ['b-site', 'b-ct']),
+    smoke('pearl-smk-b-west', 'B', 'cross', 'B West Fork', 'B 西岔过点烟', 231, 434, ['b-back', 'wp-p-19']),
+    smoke('pearl-smk-b-def', 'B', 'delay', 'B Lobby', 'B 大厅拖延烟', 131, 454, ['b-lobby', 'b-back']),
+    smoke('pearl-smk-b-cut', 'B', 'retake', 'B Main Cut', 'B 回防切断大道', 114, 568, ['b-main', 'b-lobby']),
+    smoke('pearl-smk-mid', 'Mid', 'mid', 'Mid Top', '中路 上坡封视野', 538, 353, ['mid-top', 'wp-p-23']),
   ],
   retakeNodes: [
     ['pearl-ret-a-ct', 'A', 'A CT Staging', 'A 警家回防集结', 774, 122, 797, 302, 2.0],

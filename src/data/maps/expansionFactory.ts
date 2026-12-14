@@ -18,10 +18,6 @@ import { barrier, buildNavGraph, highBox, lowBox, prepSpot, rectPoly } from './h
 export type NavTuple = [string, number, number, NavNodeZone, string?, string?];
 /** Compact cover rect: ['low'|'high', id, label, labelZh, x1, y1, x2, y2] */
 export type CoverTuple = ['low' | 'high', string, string, string, number, number, number, number];
-/** Compact smoke spot: [id, name, nameZh, side, targetSite, x, y, radius, priority] */
-export type SmokeTuple = [
-  string, string, string, 'Attack' | 'Defense', SiteId | 'Mid', number, number, number, number,
-];
 /** Compact retake: [id, targetSite, callout, calloutZh, stagingX, stagingY, entryX, entryY, waitSyncSec] */
 export type RetakeTuple = [
   string, SiteId, string, string, number, number, number, number, number,
@@ -68,7 +64,7 @@ export interface ExpansionMapSpec {
   navNodes: NavTuple[];
   navEdges: Array<[string, string]>;
   sites: ExpansionSiteSpec[];
-  smokeSpots: SmokeTuple[];
+  smokeSpots: SmokeSpot[];
   retakeNodes: RetakeTuple[];
   postPlantSpots: PostPlantTuple[];
   attackBarriers: BarrierTuple[];
@@ -152,11 +148,7 @@ export function buildExpansionMap(spec: ExpansionMapSpec): TacticalMapData {
         defaultPostPlantPositions: s.defaultPostPlantPositions,
       }),
     ),
-    smokeSpots: spec.smokeSpots.map(
-      ([id, name, nameZh, side, targetSite, x, y, radius, priority]): SmokeSpot => ({
-        id, name, nameZh, side, targetSite, position: pt(x, y), radius, priority,
-      }),
-    ),
+    smokeSpots: spec.smokeSpots,
     retakeNodes: spec.retakeNodes.map(
       ([id, targetSite, callout, calloutZh, sx, sy, ex, ey, waitSyncSec]): RetakeNode => ({
         id,
