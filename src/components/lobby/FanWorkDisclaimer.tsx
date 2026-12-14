@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import { useCoachDialog } from './useCoachDialog';
 
 const noticeKey = 'esports-manager:fan-notice-acknowledged';
@@ -61,12 +61,13 @@ export function FooterFanDisclaimer() {
   );
 }
 
-export function FirstVisitFanNotice() {
+export function FirstVisitFanNotice({ onReady }: { onReady?: () => void }) {
   const [visible, setVisible] = useState(() => {
     try { return window.localStorage.getItem(noticeKey) !== '1'; }
     catch { return true; }
   });
 
+  useEffect(() => { if (!visible) onReady?.(); }, [onReady, visible]);
   if (!visible) return null;
   function dismiss() {
     try { window.localStorage.setItem(noticeKey, '1'); }
