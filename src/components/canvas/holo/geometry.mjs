@@ -1,5 +1,6 @@
 import * as T from './vendor/three.module.js';
 import { floorMask, mapToStage } from './projection';
+import { clipSiteSurface } from './siteSurface';
 
 export const MINT = '#65eed4';
 export const CORAL = '#ff787e';
@@ -119,6 +120,8 @@ function floorSkirt(data,size,space) {
   return new T.Mesh(geometry,new T.MeshBasicMaterial({color:'#192e3c',side:T.DoubleSide}));
 }
 
+const isVoidWall=poly=>poly.kind==='wall'&&poly.id.includes('-void-');
+
 function shadowEdges(polys,space,bits){
   const position=[], weights=[];
   for(const p of polys){
@@ -127,7 +130,7 @@ function shadowEdges(polys,space,bits){
       const a=pts[(i+pts.length-1)%pts.length];
       return area+a.x*b.y-b.x*a.y;
     },0));
-    const range=p.id.startsWith('haven-void-') ? 17 : 10;
+    const range=isVoidWall(p) ? 17 : 10;
     pts.forEach((a,i)=>{
       const b=pts[(i+1)%pts.length], dx=b.x-a.x, dz=b.y-a.y, k=range/Math.max(.1,Math.hypot(dx,dz));
       const u=dz*orientation*k, v=-dx*orientation*k;
@@ -151,7 +154,7 @@ function shadowEdges(polys,space,bits){
 }
 
 function wallMesh(poly,space) {
-  const chamber=poly.id.startsWith('haven-void-');
+  const chamber=isVoidWall(poly);
   const tall=chamber ? 19.5 : poly.kind==='box' ? 11.5 : 23;
   const shape=shapeOf(poly.points,space);
   const geo=new T.ExtrudeGeometry(shape,{
@@ -182,12 +185,14 @@ function wallMesh(poly,space) {
   return g;
 }
 
-function siteGlass(site,space) {
+function siteGlass(site,space,step,surface) {
   const pts=top(site.plantPolygon,space);
+  const segments=surface ? surface.outline.map(edge=>top(edge,space))
+    : pts.map((a,i)=>[a,pts[(i+1)%pts.length]]);
   const position=[],params=[];
   const height=7;
-  pts.forEach((a,i)=>{
-    const b=pts[(i+1)%pts.length], length=Math.hypot(b.x-a.x,b.y-a.y);
+  segments.forEach(([a,b])=>{
+    const length=Math.hypot(b.x-a.x,b.y-a.y);
     position.push(a.x,1,a.y,b.x,1,b.y,b.x,height,b.y,a.x,1,a.y,b.x,height,b.y,a.x,height,a.y);
     params.push(0,0,length,0,length,1,0,0,length,1,0,1);
   });
@@ -204,25 +209,39 @@ function siteGlass(site,space) {
     transparent:true,depthWrite:false,side:T.DoubleSide,blending:T.AdditiveBlending,
   }));
   glass.renderOrder=2;
-  const rim=line(pts,height+.12,'#ffcf83',.65,true);
+  const rim=line(surface ? segments.flat():pts,height+.12,'#ffcf83',.65,!surface);
   const corners=[];
-  for(let i=0;i<pts.length;i++){
+  const along=(a,b)=>({x:a.x+(b.x-a.x)*.17,y:a.y+(b.y-a.y)*.17});
+  if(surface){
+    // Only a few long, valid contour segments contribute a soft accent.
+    const metric=([a,b])=>Math.hypot(a.x-b.x,a.y-b.y);
+    const longest=segments.filter(edge=>metric(edge)>=18).sort((a,b)=>metric(b)-metric(a)).slice(0,4);
+    for(const [a,b] of longest)corners.push(a,along(a,b),b,along(b,a));
+  }else for(let i=0;i<pts.length;i++){
     const a=pts[i], b=pts[(i+1)%pts.length], c=pts[(i+pts.length-1)%pts.length];
-    const along=v=>({x:a.x+(v.x-a.x)*.17,y:a.y+(v.y-a.y)*.17});
-    corners.push(a,along(b),a,along(c));
+    corners.push(a,along(a,b),a,along(a,c));
   }
   const beacons=line(corners,height+.42,'#ffe1aa',.94);
   beacons.layers.enable(1);
-  const dim=line(top(site.boundsPolygon,space),.6,'#ad8956',.5,true);
   const g=new T.Group();
-  const zone=flat(shapeOf(site.plantPolygon,space),new T.MeshBasicMaterial({
-    color:'#a66c2d',transparent:true,opacity:.18,depthWrite:false,
-  }),.71);
-  g.add(zone,glass,dim,rim,beacons);
+  const tint=new T.MeshBasicMaterial({color:'#a66c2d',transparent:true,opacity:.18,depthWrite:false});
+  if(surface){
+    const cells=[];
+    for(const tile of surface.tiles){
+      const [x,,z]=mapToStage(tile,space), r=x+tile.length, near=z+step, h=.71;
+      cells.push(x,h,z,r,h,near,r,h,z, x,h,z,x,h,near,r,h,near);
+    }
+    const geo=new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(cells,3));
+    g.add(new T.Mesh(geo,tint));
+  }else{
+    g.add(flat(shapeOf(site.plantPolygon,space),tint,.71),line(top(site.boundsPolygon,space),.6,'#ad8956',.5,true));
+  }
+  g.add(glass,rim,beacons);
   return g;
 }
 
-function siteDecal(site,space) {
+function siteDecal(site,space,surface) {
+  if(surface && !surface.decal)return null;
   const canvas=document.createElement('canvas');
   canvas.width=256;canvas.height=126;
   const ctx=canvas.getContext('2d');
@@ -235,17 +254,17 @@ function siteDecal(site,space) {
   ctx.fillText('PLANT',107,62);ctx.font='17px Consolas,monospace';ctx.fillText('SECTOR '+site.site,107,87);
   const texture=new T.CanvasTexture(canvas);
   texture.colorSpace=T.SRGBColorSpace;
-  const mesh=new T.Mesh(new T.PlaneGeometry(55,27),new T.MeshBasicMaterial({
+  const mesh=new T.Mesh(new T.PlaneGeometry(surface?.decal?.width??55,surface?.decal?.height??27),new T.MeshBasicMaterial({
     map:texture,transparent:true,opacity:.94,depthWrite:false,
   }));
   mesh.material.userData.holoStaticDecal=true;
   mesh.rotation.x=-Math.PI*.5;
   const lo=site.plantPolygon[0];
-  mesh.position.set(...mapToStage({x:lo.x+32,y:lo.y+20},space,.92));
+  mesh.position.set(...mapToStage(surface?.decal?.center??{x:lo.x+32,y:lo.y+20},space,.92));
   return mesh;
 }
 
-export function addStageGeometry(scene,map) {
+export function addStageGeometry(scene,map,displaySolids=map.collisionPolygons) {
   const sceneBuilt=new T.Group();
   scene.add(sceneBuilt);
   const space=map.coordinateSpace, half=space/2, size=map.walkableGrid.resolution;
@@ -291,18 +310,23 @@ export function addStageGeometry(scene,map) {
   led.layers.enable(1);
   sceneBuilt.add(led);
   const sitePos=id=>{
-    const p=map.siteZones.find(site=>site.site===id).center;
-    return new T.Vector2(p.x/space,p.y/space);
+    const p=map.siteZones.find(site=>site.site===id)?.center;
+    return p ? new T.Vector2(p.x/space,p.y/space) : new T.Vector2(-16,-16);
   };
   const floorMaterial=new T.ShaderMaterial({
     uniforms:{floorBits:{value:bits},texel:{value:1/size},aSite:{value:sitePos('A')},bSite:{value:sitePos('B')},cSite:{value:sitePos('C')}},
     vertexShader:uvVertex,fragmentShader:floorFragment});
   const board=new T.Mesh(new T.PlaneGeometry(space,space),floorMaterial);
   board.rotation.x=-Math.PI*.5;
-  sceneBuilt.add(board,floorSkirt(data,size,space),shadowEdges(map.collisionPolygons,space,bits));
-  for(const poly of map.collisionPolygons)sceneBuilt.add(wallMesh(poly,space));
+  sceneBuilt.add(board,floorSkirt(data,size,space),shadowEdges(displaySolids,space,bits));
+  for(const poly of displaySolids)sceneBuilt.add(wallMesh(poly,space));
   for(const site of map.siteZones){
-    sceneBuilt.add(siteGlass(site,space),siteDecal(site,space));
+    // Leave the accepted Haven look intact; the seven new layouts use valid source-grid plate contours.
+    const surface=map.id==='haven' ? null : clipSiteSurface(map,site);
+    if(surface && !surface.tiles.length)throw new Error('No valid original plant surface for '+map.id+'/'+site.site);
+    const decal=siteDecal(site,space,surface);
+    sceneBuilt.add(siteGlass(site,space,space/size,surface));
+    if(decal)sceneBuilt.add(decal);
     const accent=new T.PointLight('#ffc98b',9200,182,2);
     accent.position.set(...mapToStage(site.center,space,51));
     sceneBuilt.add(accent);
