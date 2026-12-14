@@ -1,10 +1,8 @@
 import { MatchdayDialog } from './MatchdayDialog';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Crosshair,
   Eye,
   Film,
-  Flame,
   Pause,
   Play,
   RotateCcw,
@@ -17,33 +15,22 @@ import {
 import { AGENTS_BY_ID, MAPS_BY_ID } from '../../data';
 import {
   formatHighlightBadgeLabel,
-  interpolateReplayFrame,
+  replaySmokeWindows,
+  sampleReplayClip,
   type HighlightClip,
-  type HighlightKillMoment,
 } from '../../engine';
-import type {
-  RoundHistoryEntry,
-  SimSpeed,
-  TacticalMarker,
-} from '../../types';
-import { getKillFeedDisplayLabelZh } from '../../utils/killFeedLabels';
+import type { RoundHistoryEntry } from '../../types';
+import { getKillFeedDisplayLabelZh, recordedKillSource } from '../../utils/killFeedLabels';
 import { LazyTacticalMap } from '../canvas/LazyTacticalMap';
-import type { DamagePopupEvent, WeaponTracerEvent } from '../canvas/TacticalMap';
+import { KillFeedOverlay } from './KillFeedOverlay';
 
 interface HighlightReplayModalProps {
   clip: HighlightClip;
   onClose: () => void;
 }
 
-interface ActiveKillFlash {
-  index: number;
-  total: number;
-  moment: HighlightKillMoment;
-}
-
-const REPLAY_SPEEDS: SimSpeed[] = [0.5, 1, 2];
-const KILL_HIT_STOP_SEC = 0.85;
-const KILL_EMPHASIS_WINDOW_SEC = 1.8;
+const REPLAY_SPEEDS = [0.25, 0.5, 1, 2] as const;
+type ReplaySpeed = typeof REPLAY_SPEEDS[number];
 
 const REASON_LABELS: Record<RoundHistoryEntry['reason'], string> = {
   ELIMINATION: '歼灭敌方全员',
@@ -64,213 +51,87 @@ export function HighlightReplayModal({
   clip,
   onClose,
 }: HighlightReplayModalProps) {
+  const fullRound = clip.type === 'FULL_ROUND';
+  const start = clip.frames[0]?.roundElapsedSec ?? 0;
   const [playing, setPlaying] = useState(true);
-  const [ended, setEnded] = useState(false);
-  const [speed, setSpeed] = useState<SimSpeed>(1);
-  const [followHero, setFollowHero] = useState(true);
-  const [currentTimeSec, setCurrentTimeSec] = useState(0);
-  const [isHitStop, setIsHitStop] = useState(false);
-  const [activeKillFlash, setActiveKillFlash] =
-    useState<ActiveKillFlash | null>(null);
-
-  const timeRef = useRef(0);
+  const [speed, setSpeed] = useState<ReplaySpeed>(1);
+  const [followHero, setFollowHero] = useState(!fullRound);
+  const [currentTimeSec, setCurrentTimeSec] = useState(start);
+  const [seekRevision, setSeekRevision] = useState(0);
+  const timeRef = useRef(start);
   const playingRef = useRef(true);
-  const speedRef = useRef<SimSpeed>(1);
-  const hitStopRemainingRef = useRef(0);
-  const lastTriggeredKillIdxRef = useRef(-1);
-
-  playingRef.current = playing;
+  const speedRef = useRef<ReplaySpeed>(1);
   speedRef.current = speed;
 
   const mapMeta = MAPS_BY_ID[clip.mapId];
   const heroAgent = AGENTS_BY_ID[clip.heroAgentId];
   const heroTeam = clip.heroSide === 'A' ? clip.teamA : clip.teamB;
   const badgeLabel = formatHighlightBadgeLabel(clip.type, clip.clutchVsCount, clip.tags);
-
-  const syncTriggeredKillPointer = useCallback(
-    (targetTimeSec: number) => {
-      let lastIdx = -1;
-      for (let i = 0; i < clip.heroKills.length; i++) {
-        const km = clip.heroKills[i]!;
-        if (km.replayTimeSec <= targetTimeSec) {
-          lastIdx = i;
-        }
-      }
-      lastTriggeredKillIdxRef.current = lastIdx;
-    },
-    [clip.heroKills],
-  );
-
-  const seekTo = useCallback(
-    (targetTimeSec: number, autoPlay?: boolean) => {
-      const clamped = Math.max(0, Math.min(clip.durationSec, targetTimeSec));
-      timeRef.current = clamped;
-      hitStopRemainingRef.current = 0;
-      setIsHitStop(false);
-      setActiveKillFlash(null);
-      setCurrentTimeSec(clamped);
-      setEnded(clamped >= clip.durationSec);
-      syncTriggeredKillPointer(clamped);
-      if (typeof autoPlay === 'boolean') {
-        setPlaying(autoPlay);
-      }
-    },
-    [clip.durationSec, syncTriggeredKillPointer],
-  );
-
-  const handleRestart = useCallback(() => {
-    timeRef.current = 0;
-    hitStopRemainingRef.current = 0;
-    lastTriggeredKillIdxRef.current = -1;
-    setIsHitStop(false);
-    setActiveKillFlash(null);
-    setCurrentTimeSec(0);
-    setEnded(false);
-    setPlaying(true);
+  const ended = currentTimeSec >= clip.durationSec;
+  const setTransport = useCallback((run: boolean) => {
+    playingRef.current = run;
+    setPlaying(run);
   }, []);
 
-  const handleTogglePlay = useCallback(() => {
-    if (ended) {
-      handleRestart();
-      return;
-    }
-    if (hitStopRemainingRef.current > 0) {
-      hitStopRemainingRef.current = 0;
-      setIsHitStop(false);
-      return;
-    }
-    setPlaying((prev) => !prev);
-  }, [ended, handleRestart]);
+  const seekTo = useCallback((targetTimeSec: number, autoPlay = false) => {
+    const clamped = Math.max(start, Math.min(clip.durationSec, targetTimeSec));
+    timeRef.current = clamped;
+    setCurrentTimeSec(clamped);
+    setSeekRevision(value => value + 1);
+    setTransport(autoPlay && clamped < clip.durationSec);
+  }, [clip.durationSec, setTransport, start]);
 
-  const jumpToHeroKill = useCallback(
-    (killIdx: number) => {
-      const km = clip.heroKills[killIdx];
-      if (!km) return;
-      const leadInSec = Math.max(0, km.replayTimeSec - 1.2);
-      timeRef.current = leadInSec;
-      hitStopRemainingRef.current = 0;
-      lastTriggeredKillIdxRef.current = killIdx - 1;
-      setIsHitStop(false);
-      setActiveKillFlash(null);
-      setCurrentTimeSec(leadInSec);
-      setEnded(false);
-      setPlaying(true);
-    },
-    [clip.heroKills],
-  );
+  const handleRestart = useCallback(() => seekTo(start, true), [seekTo, start]);
+  const handleTogglePlay = useCallback(() => {
+    if (timeRef.current >= clip.durationSec) handleRestart();
+    else setTransport(!playingRef.current);
+  }, [clip.durationSec, handleRestart, setTransport]);
+
+  const jumpToHeroKill = useCallback((i: number) => {
+    const kill = clip.heroKills[i];
+    if (kill) seekTo(kill.replayTimeSec);
+  }, [clip.heroKills, seekTo]);
 
   const handlePrevKill = useCallback(() => {
-    if (clip.heroKills.length === 0) return;
-    const t = timeRef.current;
-    let targetIdx = 0;
-    for (let i = clip.heroKills.length - 1; i >= 0; i--) {
-      if (clip.heroKills[i]!.replayTimeSec < t - 1.5) {
-        targetIdx = i;
-        break;
-      }
-    }
-    jumpToHeroKill(targetIdx);
+    let i = clip.heroKills.length - 1;
+    while (i > 0 && clip.heroKills[i]!.replayTimeSec >= timeRef.current - 0.01) i--;
+    jumpToHeroKill(i);
   }, [clip.heroKills, jumpToHeroKill]);
 
   const handleNextKill = useCallback(() => {
-    if (clip.heroKills.length === 0) return;
-    const t = timeRef.current;
-    const nextIdx = clip.heroKills.findIndex(
-      (km) => km.replayTimeSec > t + 0.15,
-    );
-    if (nextIdx >= 0) {
-      jumpToHeroKill(nextIdx);
-    }
+    const i = clip.heroKills.findIndex(k => k.replayTimeSec > timeRef.current + 0.01);
+    if (i >= 0) jumpToHeroKill(i);
   }, [clip.heroKills, jumpToHeroKill]);
 
-  // Reset playback state if clip changes
   useEffect(() => {
     handleRestart();
-  }, [clip.id, handleRestart]);
+    setFollowHero(!fullRound);
+    setSpeed(1);
+  }, [clip.id, fullRound, handleRestart]);
 
-  // 60fps replay clock with dramatic hit-stop pause on every hero kill
   useEffect(() => {
+    if (!playing) return;
     let rafId = 0;
-    let lastPerf = performance.now();
-
-    const tick = (nowPerf: number) => {
-      const realDt = Math.min(0.05, Math.max(0, (nowPerf - lastPerf) / 1000));
-      lastPerf = nowPerf;
-
-      if (playingRef.current) {
-        if (hitStopRemainingRef.current > 0) {
-          hitStopRemainingRef.current = Math.max(
-            0,
-            hitStopRemainingRef.current - realDt,
-          );
-          if (hitStopRemainingRef.current <= 0) {
-            setIsHitStop(false);
-          }
-        } else {
-          const prevTime = timeRef.current;
-          let nextTime = Math.min(
-            clip.durationSec,
-            prevTime + realDt * speedRef.current,
-          );
-
-          // Check if playback crossed a hero kill moment
-          const nextKillIdx = lastTriggeredKillIdxRef.current + 1;
-          const nextKill = clip.heroKills[nextKillIdx];
-          if (
-            nextKill &&
-            nextKill.replayTimeSec >= prevTime &&
-            nextKill.replayTimeSec <= nextTime
-          ) {
-            nextTime = nextKill.replayTimeSec;
-            lastTriggeredKillIdxRef.current = nextKillIdx;
-            hitStopRemainingRef.current = KILL_HIT_STOP_SEC;
-            setIsHitStop(true);
-            setActiveKillFlash({
-              index: nextKillIdx + 1,
-              total: clip.heroKills.length,
-              moment: nextKill,
-            });
-          }
-
-          timeRef.current = nextTime;
-          setCurrentTimeSec(nextTime);
-
-          if (nextTime >= clip.durationSec) {
-            playingRef.current = false;
-            setPlaying(false);
-            setEnded(true);
-          }
-        }
-      }
-
-      rafId = requestAnimationFrame(tick);
+    let previous = performance.now();
+    const tick = (now: number) => {
+      if (!playingRef.current) return;
+      const delta = Math.max(0, Math.min(0.1, (now - previous) / 1000));
+      previous = now;
+      const time = Math.min(clip.durationSec, timeRef.current + delta * speedRef.current);
+      timeRef.current = time;
+      setCurrentTimeSec(time);
+      if (time >= clip.durationSec) setTransport(false);
+      else rafId = requestAnimationFrame(tick);
     };
-
     rafId = requestAnimationFrame(tick);
-    return () => {
-      cancelAnimationFrame(rafId);
-    };
-  }, [clip.durationSec, clip.heroKills]);
+    return () => cancelAnimationFrame(rafId);
+  }, [clip.durationSec, playing, setTransport]);
 
-  // Clear kill flash banner once playback moves past the emphasis window
-  useEffect(() => {
-    if (!activeKillFlash) return;
-    if (
-      currentTimeSec >
-        activeKillFlash.moment.replayTimeSec + KILL_EMPHASIS_WINDOW_SEC ||
-      currentTimeSec < activeKillFlash.moment.replayTimeSec - 0.05
-    ) {
-      setActiveKillFlash(null);
-    }
-  }, [activeKillFlash, currentTimeSec]);
-
-  // Keyboard shortcuts: Esc to exit, Space to play/pause, Left/Right to jump kills
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-      } else if (e.key === ' ') {
+      if (e.defaultPrevented || (e.target instanceof HTMLElement &&
+          e.target.closest('button, input, textarea, select, [contenteditable]'))) return;
+      if (e.key === ' ') {
         e.preventDefault();
         handleTogglePlay();
       } else if (e.key === 'ArrowLeft') {
@@ -283,64 +144,11 @@ export function HighlightReplayModal({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleNextKill, handlePrevKill, handleTogglePlay, onClose]);
+  }, [handleNextKill, handlePrevKill, handleTogglePlay]);
 
-  const currentFrame = useMemo(
-    () => interpolateReplayFrame(clip.frames, currentTimeSec),
-    [clip.frames, currentTimeSec],
-  );
-
-  // Build emphasized hero kill overlays (markers, golden tracers, floating popups)
-  const { emphasizedMarkers, emphasizedTracers, emphasizedPopups } =
-    useMemo(() => {
-      const markers: TacticalMarker[] = [];
-      const tracers: WeaponTracerEvent[] = [];
-      const popups: DamagePopupEvent[] = [];
-
-      for (let i = 0; i < clip.heroKills.length; i++) {
-        const km = clip.heroKills[i]!;
-        const age = currentTimeSec - km.replayTimeSec;
-        if (age >= 0 && age <= KILL_EMPHASIS_WINDOW_SEC) {
-          if (km.victimPosition) {
-            markers.push({
-              id: `hl-mk-${km.event.id}`,
-              teamSide: clip.heroSide,
-              targetPlayerId: clip.heroPlayerId,
-              position: km.victimPosition,
-              label: `KILL #${i + 1}`,
-              createdAtMs: 0,
-            });
-            popups.push({
-              id: `hl-pop-${km.event.id}`,
-              position: km.victimPosition,
-              amount: 150,
-              headshot: true,
-              label: `★ KILL #${i + 1} · ${km.event.victimHandle}`,
-              createdAtMs: 0,
-              durationMs: 1400,
-            });
-          }
-          if (km.killerPosition && km.victimPosition && age <= 0.9) {
-            tracers.push({
-              id: `hl-tr-${km.event.id}`,
-              from: km.killerPosition,
-              to: km.victimPosition,
-              color: '#FACC15',
-              headshot: true,
-              createdAtMs: 0,
-              durationMs: 650,
-            });
-          }
-        }
-      }
-
-      return {
-        emphasizedMarkers: markers,
-        emphasizedTracers: tracers,
-        emphasizedPopups: popups,
-      };
-    }, [clip.heroKills, clip.heroPlayerId, clip.heroSide, currentTimeSec]);
-
+  const currentFrame = useMemo(() => sampleReplayClip(clip, currentTimeSec), [clip, currentTimeSec]);
+  const smokeWindows = useMemo(() => replaySmokeWindows(clip.frames), [clip.frames]);
+  const percentAt = (time: number) => 100 * Math.max(0, Math.min(1, (time - start) / Math.max(0.01, clip.durationSec - start)));
   const visibleKillFeed = useMemo(
     () =>
       clip.allKills
@@ -350,28 +158,22 @@ export function HighlightReplayModal({
     [clip.allKills, currentTimeSec],
   );
 
-  const heroKillsSoFar = useMemo(
-    () =>
-      clip.heroKills.filter((km) => km.replayTimeSec <= currentTimeSec).length,
-    [clip.heroKills, currentTimeSec],
-  );
-
   if (!currentFrame) {
     return null;
   }
 
   return (
-    <MatchdayDialog label={`精彩回放 · ${clip.heroHandle}`} replay onDismiss={onClose}>
-      <div className="flex max-h-[94dvh] w-full max-w-6xl flex-col overflow-auto rounded-lg border border-amber-400/35 bg-[#0B111B] shadow-2xl">
+    <MatchdayDialog label={fullRound ? '单回合回看' : `精彩回放 · ${clip.heroHandle}`} replay onDismiss={onClose}>
+      <div data-testid="broadcast-replay" className="flex max-h-[94dvh] w-full max-w-6xl flex-col overflow-auto rounded-lg border border-amber-400/35 bg-[#0B111B] shadow-2xl">
         {/* Top Replay Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-gradient-to-r from-[#1D1318] via-[#111824] to-[#0D1A21] px-4 py-3">
           <div className="flex flex-wrap items-center gap-3">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/60 bg-amber-400/20 px-3 py-1 font-mono text-[11px] font-black text-amber-200">
               <Film className="h-3.5 w-3.5" />
-              <span>精彩回放 · {badgeLabel}</span>
+              <span>{fullRound ? '战况回放' : `精彩回放 · ${badgeLabel}`}</span>
             </span>
             <div>
-              <div className="flex flex-wrap items-center gap-2 text-sm font-black text-white">
+              {!fullRound && <div className="flex flex-wrap items-center gap-2 text-sm font-black text-white">
                 <span className="text-amber-300">{clip.heroHandle}</span>
                 <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] text-slate-200">
                   {heroTeam.shortName}
@@ -381,7 +183,7 @@ export function HighlightReplayModal({
                     {heroAgent.nameZh}
                   </span>
                 )}
-              </div>
+              </div>}
               <div className="mt-0.5 font-mono text-[11px] text-slate-400">
                 MAP {clip.mapIndex + 1} · {mapMeta.nameZh} ·{' '}
                 {clip.half === 'OT' ? `OT 第 ${clip.roundNumber} 回合` : `第 ${clip.roundNumber} 回合`}{' '}
@@ -410,10 +212,12 @@ export function HighlightReplayModal({
               players={currentFrame.players}
               activeUtilities={currentFrame.activeUtilities}
               droppedWeapons={currentFrame.droppedWeapons}
-              tacticalMarkers={emphasizedMarkers}
-              tracers={emphasizedTracers}
-              damagePopups={emphasizedPopups}
-              povPlayerId={clip.heroPlayerId}
+              tracers={currentFrame.tracers}
+              damagePopups={currentFrame.damagePopups}
+              positionCuts={currentFrame.positionCuts}
+              replayClockSec={currentTimeSec}
+              replayRevision={seekRevision}
+              povPlayerId={clip.heroPlayerId || null}
               attackingSide={clip.attackingSide}
               teamAColor="#FF4655"
               teamBColor="#00E5CC"
@@ -431,55 +235,13 @@ export function HighlightReplayModal({
               roundElapsedSec={currentFrame.roundElapsedSec}
               killFeed={visibleKillFeed}
               simSpeed={speed}
-              paused={!playing || isHitStop}
+              paused={!playing}
               pingModeEnabled={false}
             />
 
-            {/* Top-Left Hero Focus Pill */}
-            <div className="pointer-events-none absolute top-3 left-3 z-20 flex items-center gap-2 rounded-full border border-amber-400/60 bg-[#0D131D]/90 px-3 py-1 text-[11px] font-black text-amber-200 shadow-lg backdrop-blur-sm">
-              <Crosshair className="h-3.5 w-3.5 text-amber-300" />
-              <span>主角视角：{clip.heroHandle}</span>
-              <span className="h-3 w-px bg-white/20" />
-              <span className="font-mono text-white">
-                击杀 {heroKillsSoFar}/{clip.heroKills.length}
-              </span>
+            <div className="pointer-events-none absolute top-12 right-3 z-20 max-w-[93%] sm:top-3">
+              <KillFeedOverlay killFeed={visibleKillFeed} attackingSide={clip.attackingSide} replay />
             </div>
-
-            {/* Hero Kill Moment Flash Banner (with hit-stop indicator) */}
-            {activeKillFlash && (
-              <div
-                data-testid="replay-kill-flash-banner"
-                className="pointer-events-none absolute top-14 left-1/2 z-30 -translate-x-1/2"
-              >
-                <div className="flex items-center gap-2.5 rounded-xl border border-amber-300/80 bg-[#1B120C]/95 px-4 py-2 shadow-[0_0_28px_rgba(250,204,21,0.45)] backdrop-blur-md">
-                  <Flame className="h-4 w-4 motion-safe:animate-pulse text-amber-300" />
-                  <span className="rounded bg-amber-400 px-1.5 py-0.5 font-mono text-[10px] font-black text-[#080C12]">
-                    KILL #{activeKillFlash.index}/{activeKillFlash.total}
-                  </span>
-                  <span className="text-xs font-black text-amber-200">
-                    {clip.heroHandle}
-                  </span>
-                  <span className="font-mono text-[11px] text-slate-300">
-                    [
-                    {getKillFeedDisplayLabelZh(
-                      activeKillFlash.moment.event.weaponId,
-                      activeKillFlash.moment.event.killerAgentId,
-                      activeKillFlash.moment.event.abilityId,
-                      activeKillFlash.moment.event.abilityNameZh,
-                    )}
-                    ]
-                  </span>
-                  <span className="text-xs font-black text-rose-300">
-                    {activeKillFlash.moment.event.victimHandle}
-                  </span>
-                  {activeKillFlash.moment.event.headshot && (
-                    <span className="rounded bg-rose-500/25 px-1.5 py-0.5 font-mono text-[10px] font-bold text-rose-200">
-                      爆头
-                    </span>
-                  )}
-                </div>
-              </div>
-            )}
 
             {/* Replay Completed Overlay Bar */}
             {ended && (
@@ -487,7 +249,7 @@ export function HighlightReplayModal({
                 <div className="flex items-center gap-2 text-xs font-bold text-white">
                   <Sparkles className="h-4 w-4 text-amber-300" />
                   <span>
-                    本回合精彩回放已播完 · {clip.result.winnerShortName} 获胜
+                    回放结束 · {clip.result.winnerShortName} 获胜
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
@@ -504,7 +266,7 @@ export function HighlightReplayModal({
                     onClick={onClose}
                     className="rounded-lg bg-[#00E5CC] px-3.5 py-1.5 text-xs font-black text-[#080C12] hover:brightness-110"
                   >
-                    返回赛后结算
+                    关闭回放
                   </button>
                 </div>
               </div>
@@ -516,26 +278,26 @@ export function HighlightReplayModal({
             <div className="rounded-xl border border-amber-400/30 bg-black/35 p-3">
               <div className="flex items-center justify-between">
                 <span className="font-mono text-[11px] font-black tracking-wider text-amber-300 uppercase">
-                  主角击杀时刻 · {clip.heroHandle}
+                  {fullRound ? '本回合淘汰时刻' : `主角击杀时刻 · ${clip.heroHandle}`}
                 </span>
                 <span className="font-mono text-[10px] text-slate-400">
-                  点击跳转击杀前
+                  点击定位
                 </span>
               </div>
 
               {clip.heroKills.length === 0 ? (
                 <p className="mt-2 text-xs text-slate-400">
-                  本回合通过爆能器或时间策略赢下残局，无直接击杀记录。
+                  此记录没有对应的击杀事件。
                 </p>
               ) : (
                 <div className="mt-2.5 space-y-1.5">
                   {clip.heroKills.map((km, idx) => {
                     const reached = currentTimeSec >= km.replayTimeSec;
                     const isActive =
-                      activeKillFlash?.moment.event.id === km.event.id;
+                      reached && currentTimeSec - km.replayTimeSec < 0.6;
                     const weaponName = getKillFeedDisplayLabelZh(
-                      km.event.weaponId,
-                      km.event.killerAgentId,
+                      recordedKillSource(km.event),
+                      undefined,
                       km.event.abilityId,
                       km.event.abilityNameZh,
                     );
@@ -558,7 +320,7 @@ export function HighlightReplayModal({
                               #{idx + 1}
                             </span>
                             <span className="truncate">
-                              击杀 {km.event.victimHandle}
+                              {fullRound ? km.event.killerHandle + ' → ' : '击杀 '}{km.event.victimHandle}
                             </span>
                           </div>
                           <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-[10px] text-slate-300">
@@ -582,7 +344,7 @@ export function HighlightReplayModal({
             </div>
 
             {/* Full Round Kill Context (Non-Hero Kills Dimmed) */}
-            <div className="flex-1 rounded-xl border border-white/10 bg-black/30 p-3">
+            {!fullRound && <div className="flex-1 rounded-xl border border-white/10 bg-black/30 p-3">
               <div className="font-mono text-[10px] font-bold tracking-wider text-slate-400 uppercase">
                 本回合完整击杀进程（其他选手已弱化）
               </div>
@@ -609,7 +371,7 @@ export function HighlightReplayModal({
                   );
                 })}
               </div>
-            </div>
+            </div>}
           </div>
         </div>
 
@@ -623,31 +385,36 @@ export function HighlightReplayModal({
             <div className="relative flex-1">
               <input
                 type="range"
-                min={0}
+                min={start}
                 max={clip.durationSec}
-                step={0.05}
+                step={0.01}
                 value={currentTimeSec}
+                onPointerDown={() => setTransport(false)}
                 onChange={(e) => seekTo(Number(e.target.value))}
                 aria-label="回放时间轴"
+                aria-valuetext={formatTimeSec(currentTimeSec)}
+                data-testid="round-replay-slider"
                 className="w-full cursor-pointer accent-amber-400"
               />
               {/* Hero kill diamond markers along scrubber */}
               <div className="pointer-events-none absolute inset-x-1 top-1/2 -translate-y-1/2">
-                {clip.heroKills.map((km, idx) => {
-                  const pct =
-                    clip.durationSec > 0
-                      ? (km.replayTimeSec / clip.durationSec) * 100
-                      : 0;
-                  return (
+                {clip.heroKills.map((km, idx) => (
                     <span
                       key={`pip-${km.event.id}`}
                       title={`击杀 #${idx + 1}: ${km.event.victimHandle}`}
-                      style={{ left: `${Math.max(0, Math.min(100, pct))}%` }}
+                      style={{ left: `${percentAt(km.replayTimeSec)}%` }}
                       className="absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rotate-45 border border-[#080C12] bg-amber-300 shadow-[0_0_8px_rgba(250,204,21,0.9)]"
                     />
-                  );
-                })}
+                ))}
               </div>
+              {smokeWindows.length > 0 && (
+                <div className="pointer-events-none absolute -bottom-1 inset-x-1 h-0.5 rounded bg-white/10" aria-label="青色区段为烟幕持续区间">
+                  {smokeWindows.map(window => (
+                    <span key={window.start} className="absolute h-full rounded bg-cyan-300/85"
+                      style={{ left: `${percentAt(window.start)}%`, width: `${percentAt(window.end) - percentAt(window.start)}%` }} />
+                  ))}
+                </div>
+              )}
             </div>
             <span className="w-12 shrink-0 text-right font-mono text-[11px] text-slate-400 tabular-nums">
               {formatTimeSec(clip.durationSec)}
@@ -715,6 +482,7 @@ export function HighlightReplayModal({
                     key={`rspd-${spd}`}
                     type="button"
                     onClick={() => setSpeed(spd)}
+                    aria-pressed={speed === spd}
                     className={`rounded px-2 py-1 font-mono text-[11px] font-black transition ${
                       speed === spd
                         ? 'bg-[#00E5CC] text-[#080C12]'
@@ -727,8 +495,9 @@ export function HighlightReplayModal({
               </div>
 
               {/* Camera Focus Toggle */}
-              <button
+              {!fullRound && <button
                 type="button"
+                aria-pressed={followHero}
                 onClick={() => setFollowHero((v) => !v)}
                 className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
                   followHero
@@ -747,7 +516,7 @@ export function HighlightReplayModal({
                     <span>全景视角</span>
                   </>
                 )}
-              </button>
+              </button>}
             </div>
           </div>
         </div>

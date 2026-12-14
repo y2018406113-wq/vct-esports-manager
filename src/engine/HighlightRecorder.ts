@@ -15,7 +15,23 @@ import type {
   Team,
   TeamSide,
 } from '../types';
+import { blendPose, canBlendPose, roundEffectsAt } from './BroadcastPresentation';
 import type { SimulationSnapshot } from './SimulationLoop';
+
+export type ReplayObservation = Pick<SimulationSnapshot,
+  'matchId' | 'map' | 'teamA' | 'teamB' | 'phase' | 'players' | 'activeUtilities' |
+  'droppedWeapons' | 'killFeed' | 'abilityHighlights' | 'tracers' | 'damagePopups' |
+  'lastRoundBanner' | 'teamARounds' | 'teamBRounds' | 'presentation'> & {
+    bo3: Pick<SimulationSnapshot['bo3'], 'currentMapIndex'>;
+    round: Pick<SimulationSnapshot['round'], 'roundNumber' | 'roundElapsedSec' | 'half' |
+      'attackingSide' | 'phaseTimeRemainingSec' | 'spikePlanted' | 'spikePosition' | 'spikeTimerSec' |
+      'defuseProgress' | 'isFakeDefuse' | 'clutchState' | 'roundHistory'>;
+  };
+
+interface ReplayEffects {
+  tracers: WeaponTracerEvent[];
+  damagePopups: DamagePopupEvent[];
+}
 
 export type HighlightType =
   | 'ACE'
@@ -25,7 +41,8 @@ export type HighlightType =
   | 'FAST_TRIPLE'
   | 'SNIPER_MULTI'
   | 'ENTRY_DOUBLE'
-  | 'ABILITY_PLAY';
+  | 'ABILITY_PLAY'
+  | 'FULL_ROUND';
 
 export interface ReplayFrame {
   roundElapsedSec: number;
@@ -41,6 +58,36 @@ export interface ReplayFrame {
   droppedWeapons: DroppedWeapon[];
   tracers: WeaponTracerEvent[];
   damagePopups: DamagePopupEvent[];
+  positionCuts?: Readonly<Record<string, number>>;
+}
+
+/** 烟幕时间带来自已记录的生效/移除边界；重叠时合并，不叠出虚假延长。 */
+export function replaySmokeWindows(frames: readonly ReplayFrame[]): { start: number; end: number }[] {
+  const windows: { start: number; end: number }[] = [];
+  let active = new Map<string, { start: number; end: number }>();
+  for (const frame of frames) {
+    const now = frame.roundElapsedSec;
+    const next = new Map<string, { start: number; end: number }>();
+    for (const util of frame.activeUtilities) {
+      if (util.utilityType !== 'smoke' || util.remainingSec <= 0) continue;
+      const interval = active.get(util.id) ?? { start: now, end: now + util.remainingSec };
+      next.set(util.id, interval);
+    }
+    for (const [id, interval] of active) {
+      if (!next.has(id)) windows.push({ ...interval, end: Math.min(now, interval.end) });
+    }
+    active = next;
+  }
+  const last = frames.at(-1)?.roundElapsedSec ?? 0;
+  for (const interval of active.values()) windows.push({ ...interval, end: Math.min(last, interval.end) });
+  const merged: typeof windows = [];
+  for (const window of windows.sort((a, b) => a.start - b.start)) {
+    if (window.end <= window.start) continue;
+    const prior = merged.at(-1);
+    if (prior && prior.end >= window.start) prior.end = Math.max(prior.end, window.end);
+    else merged.push(window);
+  }
+  return merged;
 }
 
 export interface HighlightKillMoment {
@@ -84,6 +131,8 @@ export interface HighlightClip {
   result: HighlightRoundResult;
   durationSec: number;
   frames: ReplayFrame[];
+  /** 独立于关键帧的固定步事件；旧的回放内存对象可以没有。 */
+  effects?: ReplayEffects;
 }
 
 interface TrackedClutchCandidate {
@@ -109,6 +158,8 @@ interface ActiveRoundBuffer {
   lastPhase: MatchPhase | null;
   lastSpikePlanted: boolean;
   killsById: Map<string, HighlightKillMoment>;
+  effectIds: Set<string>;
+  effects: ReplayEffects;
   clutchBySide: Partial<Record<TeamSide, TrackedClutchCandidate>>;
   abilityTags: Map<string, string[]>;
   finalized: boolean;
@@ -162,7 +213,7 @@ function cloneDamagePopup(d: DamagePopupEvent): DamagePopupEvent {
 }
 
 function buildReplayFrame(
-  snapshot: SimulationSnapshot,
+  snapshot: ReplayObservation,
   elapsedSec: number,
 ): ReplayFrame {
   return {
@@ -175,18 +226,49 @@ function buildReplayFrame(
     defuseProgress: snapshot.round.defuseProgress ?? 0,
     isFakeDefuse: snapshot.round.isFakeDefuse ?? false,
     players: snapshot.players.map(clonePlayer),
-    activeUtilities: snapshot.activeUtilities.map(cloneUtility),
+    activeUtilities: [...snapshot.activeUtilities, ...(snapshot.presentation?.warnings ?? [])].map(cloneUtility),
+    positionCuts: snapshot.presentation && { ...snapshot.presentation.positionCuts },
     droppedWeapons: snapshot.droppedWeapons.map(cloneDroppedWeapon),
-    tracers: snapshot.tracers.map(cloneTracer),
-    damagePopups: snapshot.damagePopups.map(cloneDamagePopup),
+    tracers: [],
+    damagePopups: [],
   };
 }
 
-function lerpAngleRad(from: number, to: number, t: number): number {
-  let diff = to - from;
-  while (diff > Math.PI) diff -= Math.PI * 2;
-  while (diff < -Math.PI) diff += Math.PI * 2;
-  return from + diff * t;
+function collectEffects(buf: ActiveRoundBuffer, snap: ReplayObservation, seconds: number): void {
+  for (const tracer of snap.tracers) {
+    if (buf.effectIds.has(tracer.id)) continue;
+    buf.effectIds.add(tracer.id);
+    buf.effects.tracers.push(cloneTracer({
+      ...tracer, createdAtMs: 0, createdAtRoundSec: tracer.createdAtRoundSec ?? seconds,
+    }));
+  }
+  for (const popup of snap.damagePopups) {
+    if (buf.effectIds.has(popup.id)) continue;
+    buf.effectIds.add(popup.id);
+    buf.effects.damagePopups.push(cloneDamagePopup({
+      ...popup, createdAtMs: 0, createdAtRoundSec: popup.createdAtRoundSec ?? seconds,
+    }));
+  }
+}
+
+function importantSceneChange(prev: ReplayFrame, snap: ReplayObservation): boolean {
+  const warns = snap.presentation?.warnings ?? [];
+  if (prev.activeUtilities.length !== snap.activeUtilities.length + warns.length ||
+      snap.activeUtilities.some((u, i) => u.id !== prev.activeUtilities[i]?.id) ||
+      warns.some((u, i) => u.id !== prev.activeUtilities[snap.activeUtilities.length + i]?.id) ||
+      prev.droppedWeapons.length !== snap.droppedWeapons.length ||
+      snap.droppedWeapons.some((w, i) => w.id !== prev.droppedWeapons[i]?.id)) return true;
+  return snap.players.some((p, i) => {
+    const old = prev.players[i];
+    return !old || old.playerId !== p.playerId || old.alive !== p.alive || old.deaths !== p.deaths ||
+      old.hp !== p.hp || old.armor !== p.armor || old.weaponId !== p.weaponId ||
+      old.hasSpike !== p.hasSpike || old.ultimateAmmo !== p.ultimateAmmo ||
+      Boolean(old.ultimateSec) !== Boolean(p.ultimateSec) ||
+      Boolean(old.blindTimer) !== Boolean(p.blindTimer) ||
+      Boolean(old.silencedTimer) !== Boolean(p.silencedTimer) ||
+      old.duelAgainst !== p.duelAgainst ||
+      prev.positionCuts?.[p.playerId] !== snap.presentation?.positionCuts[p.playerId];
+  });
 }
 
 export function formatHighlightBadgeLabel(
@@ -218,6 +300,9 @@ export function formatHighlightBadgeLabel(
     case 'ENTRY_DOUBLE':
       base = '破点首杀双杀';
       break;
+    case 'FULL_ROUND':
+      base = '单回合回看';
+      break;
     case 'ABILITY_PLAY':
       base = '技能高光';
       break;
@@ -242,6 +327,7 @@ function compareHighlightExcitement(a: HighlightClip, b: HighlightClip): number 
 export function interpolateReplayFrame(
   frames: ReplayFrame[],
   timeSec: number,
+  map?: TacticalMapData,
 ): ReplayFrame | null {
   if (frames.length === 0) return null;
   const first = frames[0]!;
@@ -280,40 +366,44 @@ export function interpolateReplayFrame(
 
   const interpolatedPlayers: LivePlayerState[] = prev.players.map((p) => {
     const np = nextById.get(p.playerId);
-    if (!np || !p.alive || !np.alive) {
-      return p;
-    }
-    return {
-      ...p,
-      position: {
-        x: p.position.x + (np.position.x - p.position.x) * alpha,
-        y: p.position.y + (np.position.y - p.position.y) * alpha,
-      },
-      facingRad: lerpAngleRad(p.facingRad, np.facingRad, alpha),
-    };
+    if (!np || !canBlendPose(p, np, span, map, prev.positionCuts?.[p.playerId], next.positionCuts?.[p.playerId])) return p;
+    return { ...p, ...blendPose(p, np, alpha) };
   });
 
   return {
     ...prev,
     roundElapsedSec: timeSec,
-    defuseProgress:
-      prev.defuseProgress + (next.defuseProgress - prev.defuseProgress) * alpha,
+    defuseProgress: prev.isFakeDefuse === next.isFakeDefuse
+      ? prev.defuseProgress + (next.defuseProgress - prev.defuseProgress) * alpha
+      : prev.defuseProgress,
+    activeUtilities: prev.activeUtilities
+      .map(u => ({ ...u, remainingSec: u.remainingSec - (timeSec - prev.roundElapsedSec) }))
+      .filter(u => u.remainingSec > 0),
     players: interpolatedPlayers,
   };
 }
 
-/**
- * Pure read-only observer attached outside MatchSimulator.
- * Captures per-round replay frames in memory and retains only ACE / 1vX clutch rounds.
- */
+export function sampleReplayClip(clip: HighlightClip, timeSec: number): ReplayFrame | null {
+  const frame = interpolateReplayFrame(clip.frames, timeSec, clip.map);
+  if (!frame || !clip.effects) return frame;
+  return {
+    ...frame,
+    tracers: roundEffectsAt(clip.effects.tracers, timeSec, 240),
+    damagePopups: roundEffectsAt(clip.effects.damagePopups, timeSec, 1100),
+  };
+}
+
+/** 只读观察器：固定步收事件，保留稀疏姿态关键帧。同一回合的高光共用一份记录。 */
 export class HighlightRecorder {
   private clips: HighlightClip[] = [];
+  private latestRound: HighlightClip | null = null;
   private activeBuffer: ActiveRoundBuffer | null = null;
   private finalizedRoundKeys = new Set<string>();
   private currentMatchId: string | null = null;
 
   public reset(): void {
     this.clips = [];
+    this.latestRound = null;
     this.activeBuffer = null;
     this.finalizedRoundKeys.clear();
     this.currentMatchId = null;
@@ -332,7 +422,17 @@ export class HighlightRecorder {
       .sort(compareHighlightExcitement);
   }
 
-  public observe(snapshot: SimulationSnapshot): HighlightClip[] {
+  public getLatestRound(): HighlightClip | null {
+    return this.latestRound;
+  }
+
+  public discardUnfinishedRound(): void {
+    if (!this.activeBuffer) return;
+    this.finalizedRoundKeys.add(`${this.activeBuffer.mapIndex}:${this.activeBuffer.roundNumber}`);
+    this.activeBuffer = null;
+  }
+
+  public observe(snapshot: ReplayObservation): HighlightClip[] {
     if (this.currentMatchId !== snapshot.matchId) {
       this.reset();
       this.currentMatchId = snapshot.matchId;
@@ -370,7 +470,8 @@ export class HighlightRecorder {
       return emitted;
     }
 
-    if (snapshot.phase === 'PRE_MATCH_BP' || snapshot.phase === 'BUY_PHASE') {
+    if (snapshot.map.scoreOnly || snapshot.phase === 'PRE_MATCH_BP' || snapshot.phase === 'BUY_PHASE' ||
+        snapshot.phase === 'TACTICAL_TIMEOUT') {
       return emitted;
     }
 
@@ -390,6 +491,8 @@ export class HighlightRecorder {
         lastPhase: null,
         lastSpikePlanted: false,
         killsById: new Map(),
+        effectIds: new Set(),
+        effects: { tracers: [], damagePopups: [] },
         clutchBySide: {},
         abilityTags: new Map(),
         finalized: false,
@@ -397,7 +500,7 @@ export class HighlightRecorder {
     }
 
     const buf = this.activeBuffer;
-    const rawElapsed = snapshot.round.roundElapsedSec ?? 0;
+    const rawElapsed = snapshot.presentation?.roundSec ?? snapshot.round.roundElapsedSec ?? 0;
     const elapsedSec =
       buf.frames.length > 0
         ? Math.max(
@@ -407,15 +510,16 @@ export class HighlightRecorder {
         : Math.max(0, rawElapsed);
 
     // 1. Capture new kills belonging to this round
+    collectEffects(buf, snapshot, elapsedSec);
     let newKillDetected = false;
     const roundKills = snapshot.killFeed
-      .filter((k) => k.roundNumber === buf.roundNumber)
-      .sort((a, b) => a.timestampSec - b.timestampSec);
+      .filter((k) => k.roundNumber === buf.roundNumber && !buf.killsById.has(k.id))
+      .reverse();
 
     for (const k of roundKills) {
       if (!buf.killsById.has(k.id)) {
-        const killerState = snapshot.playersById[k.killerId];
-        const victimState = snapshot.playersById[k.victimId];
+        const killerState = snapshot.players.find(p => p.playerId === k.killerId);
+        const victimState = snapshot.players.find(p => p.playerId === k.victimId);
         buf.killsById.set(k.id, {
           event: { ...k },
           replayTimeSec: elapsedSec,
@@ -460,8 +564,12 @@ export class HighlightRecorder {
         buf.frames.length === 0 ||
         elapsedSec - buf.lastSampledElapsedSec >= FRAME_SAMPLE_INTERVAL_SEC;
 
-      if (newKillDetected || newAction || phaseChanged || spikeChanged || cadenceDue) {
-        buf.frames.push(buildReplayFrame(snapshot, elapsedSec));
+      const previous = buf.frames.at(-1);
+      if (newKillDetected || newAction || phaseChanged || spikeChanged || cadenceDue ||
+          (previous && importantSceneChange(previous, snapshot))) {
+        const frame = buildReplayFrame(snapshot, elapsedSec);
+        if (previous?.roundElapsedSec === elapsedSec) buf.frames[buf.frames.length - 1] = frame;
+        else buf.frames.push(frame);
         buf.lastSampledElapsedSec = elapsedSec;
         buf.lastPhase = snapshot.phase;
         buf.lastSpikePlanted = snapshot.round.spikePlanted;
@@ -492,7 +600,7 @@ export class HighlightRecorder {
 
   private updateClutchTracking(
     buf: ActiveRoundBuffer,
-    snapshot: SimulationSnapshot,
+    snapshot: ReplayObservation,
   ): void {
     const aliveA = snapshot.players.filter(
       (p) => p.teamSide === 'A' && p.alive,
@@ -528,7 +636,7 @@ export class HighlightRecorder {
     // Cross-check engine's clutchState in case a sub-frame kill dropped enemies to 1
     const cs = snapshot.round.clutchState;
     if (cs && cs.active && cs.enemyCount >= 2) {
-      const p = snapshot.playersById[cs.playerId];
+      const p = snapshot.players.find(p => p.playerId === cs.playerId);
       if (p) {
         this.recordClutchCandidate(
           buf,
@@ -569,7 +677,7 @@ export class HighlightRecorder {
 
   private finalizeBuffer(
     buf: ActiveRoundBuffer,
-    snapshot: SimulationSnapshot,
+    snapshot: ReplayObservation,
     historyEntry: RoundHistoryEntry | null,
   ): HighlightClip[] {
     const roundKey = `${buf.mapIndex}:${buf.roundNumber}`;
@@ -643,7 +751,7 @@ export class HighlightRecorder {
 
     for (const [playerId, playerKills] of killsByPlayer.entries()) {
       const firstKill = playerKills[0]!;
-      const pState = snapshot.playersById[playerId];
+      const pState = snapshot.players.find(p => p.playerId === playerId);
       const teamSide = pState?.teamSide ?? firstKill.event.killerSide;
       const heroWonRound = winnerSide === teamSide;
       // 5 秒极速三杀：任意连续三杀时间跨度 <= 5s（按击杀事件时间戳）
@@ -716,7 +824,7 @@ export class HighlightRecorder {
 
     for (const [playerId, labels] of buf.abilityTags) {
       if (heroFeats.has(playerId) || labels.length === 0) continue;
-      const p = snapshot.playersById[playerId];
+      const p = snapshot.players.find(p => p.playerId === playerId);
       if (!p) continue;
       heroFeats.set(playerId, {
         playerId, handle: p.handle, agentId: p.agentId, teamSide: p.teamSide,
@@ -724,11 +832,6 @@ export class HighlightRecorder {
         fastTriple: false, fastSpanSec: null, operatorKills: 0, firstBloodDouble: false,
         sniperQuality: false, heroWonRound: p.teamSide === winnerSide,
       });
-    }
-
-    if (heroFeats.size === 0) {
-      buf.frames = [];
-      return [];
     }
 
     const lastFrame = buf.frames[buf.frames.length - 1]!;
@@ -742,6 +845,21 @@ export class HighlightRecorder {
       teamARoundsAfter: snapshot.teamARounds,
       teamBRoundsAfter: snapshot.teamBRounds,
     };
+
+    const roundClip = {
+      matchId: buf.matchId, mapIndex: buf.mapIndex, mapId: buf.mapId, map: buf.map,
+      roundNumber: buf.roundNumber, half: buf.half, attackingSide: buf.attackingSide,
+      teamA: buf.teamA, teamB: buf.teamB, allKills, result, durationSec,
+      frames: sharedFrames, effects: buf.effects,
+    };
+    // 续档、接管快进时不能把未录制的前半段当成完整回合。
+    if (sharedFrames[0]!.roundElapsedSec <= 0.1) {
+      this.latestRound = {
+        ...roundClip, id: `round-${buf.matchId}-m${buf.mapIndex}-r${buf.roundNumber}`,
+        type: 'FULL_ROUND', heroPlayerId: '', heroAgentId: '', heroHandle: '', heroSide: winnerSide,
+        heroKills: allKills, tags: [], excitementScore: 0,
+      };
+    }
 
     const created: HighlightClip[] = [];
     for (const hero of heroFeats.values()) {
@@ -785,15 +903,7 @@ export class HighlightRecorder {
 
       const clip: HighlightClip = {
         id: `hl-${buf.matchId}-m${buf.mapIndex}-r${buf.roundNumber}-${hero.playerId}`,
-        matchId: buf.matchId,
-        mapIndex: buf.mapIndex,
-        mapId: buf.mapId,
-        map: buf.map,
-        roundNumber: buf.roundNumber,
-        half: buf.half,
-        attackingSide: buf.attackingSide,
-        teamA: buf.teamA,
-        teamB: buf.teamB,
+        ...roundClip,
         heroPlayerId: hero.playerId,
         heroHandle: hero.handle,
         heroAgentId: hero.agentId,
@@ -803,10 +913,6 @@ export class HighlightRecorder {
         excitementScore,
         tags,
         heroKills: hero.kills,
-        allKills,
-        result,
-        durationSec,
-        frames: sharedFrames,
       };
       if (this.clips.some((c) => c.id === clip.id)) continue;
       this.clips.push(clip);
