@@ -2,7 +2,7 @@ import { captureHistoricalMatchPool, readHistoricalMatchPool } from '../../store
 import { describe, it, expect } from 'vitest';
 import { createChampionsSeoul2024State } from '../../store/tournamentEngine';
 import { useCareerStore } from '../../store/useCareerStore';
-import { loadCareerSnapshot } from '../../store/storage';
+import { loadCareerSnapshot, saveCareerSnapshot } from '../../store/storage';
 import { historicalStartData } from './historicalSeasons';
 
 const store = () => useCareerStore.getState();
@@ -11,7 +11,7 @@ const seeded = () => {
   let n = 73;
   return () => {n=(Math.imul(n,1664525)+1013904223)>>>0;return n/2**32};
 };
-describe('Seoul as a historical invitation in the same career',()=>{
+describe('Seoul career seeding and legacy invitations',()=>{
   it('uses the sixteen actual seeds, all eight opening series and no real-world results',()=>{
     const teams = Object.fromEntries(historicalStartData(eid('edg'))!.teams.map(t => [t.id, t]));
     const ch = createChampionsSeoul2024State(teams)!;
@@ -26,7 +26,49 @@ describe('Seoul as a historical invitation in the same career',()=>{
     expect(ch.gslMatches.every(m=>m.status==='PENDING'&&!m.winnerId)).toBe(true);
     expect(createChampionsSeoul2024State({...teams,[eid('edg')]:undefined!})).toBeNull();
   });
-  it('runs the full circuit into the recorded Seoul field and restores independent saves', async ()=>{
+  it('repairs an unplayed old Seoul draw in memory, but never redraws a started group', async () => {
+    const slot = eid('legacy-unopened-draw');
+    const rng = seeded();
+    store().startNewCareer(eid('edg'), slot);
+    for (let stage = 0; stage < 7; stage++) store().simulateCurrentStage(rng);
+    await store().saveCurrentCareer();
+    const saved = structuredClone((await loadCareerSnapshot(slot))!);
+    const fixed = createChampionsSeoul2024State(saved.teams)!;
+    // A played final won by the non-invited team must outrank the actual 2024 invite.
+    const final = saved.stage2Playoffs!.CN.find(m => m.bracketSlot === 'GF')!;
+    const champion = final.winnerId!;
+    const swap = (id: string | null) => id === champion ? eid('tec') : id === eid('tec') ? champion : id;
+    for (const game of saved.stage2Playoffs!.CN) {
+      game.teamAId = swap(game.teamAId);
+      game.teamBId = swap(game.teamBId);
+      game.winnerId = swap(game.winnerId);
+      if (game.loserId) game.loserId = swap(game.loserId);
+    }
+    saved.championsShanghai = fixed;
+    await saveCareerSnapshot(saved);
+    store().returnToLobby();
+    expect(await store().loadCareerFromSlot(slot)).toBe(true);
+    const repaired = structuredClone(store().championsShanghai!);
+    expect(repaired.circuit2024).toBe(true);
+    expect(repaired.qualifiers.find(q => q.region === 'CN' && q.seed === 1)?.teamId).toBe(eid('tec'));
+    expect(repaired.gslGroups.D[0]).toBe(eid('tec'));
+    expect(repaired.gslMatches.find(m => m.gslGroup === 'D' && m.bracketSlot === 'GSL_OP1')?.teamAId).toBe(eid('tec'));
+    expect((await loadCareerSnapshot(slot))!.championsShanghai).toEqual(fixed);
+    store().returnToLobby();
+    expect(await store().loadCareerFromSlot(slot)).toBe(true);
+    expect(store().championsShanghai).toEqual(repaired);
+
+    useCareerStore.setState({ championsShanghai: structuredClone(fixed) });
+    store().simulateCurrentRound(rng);
+    const started = structuredClone(store().championsShanghai!);
+    expect(started.gslMatches.some(m => m.status === 'COMPLETED')).toBe(true);
+    await store().saveCurrentCareer();
+    store().returnToLobby();
+    expect(await store().loadCareerFromSlot(slot)).toBe(true);
+    expect(store().championsShanghai).toEqual(started);
+  });
+
+  it('seeds Seoul from the played Stage 2 podium and next points team and restores independent saves', async ()=>{
     store().resetStore();
     store().startNewCareer('edg','worlds-classic-control');
     await store().saveCurrentCareer();
@@ -76,7 +118,7 @@ describe('Seoul as a historical invitation in the same career',()=>{
     expect(store().championsShanghai).toBeNull();
     finish('STAGE_2_PLAYOFFS','CHAMPIONS_SHANGHAI');
     const ch=store().championsShanghai!;
-    expect(ch).toEqual(createChampionsSeoul2024State(store().teams));
+    expect(new Set(ch.qualifiers.map(q=>q.teamId)).size).toBe(16);
     expect(ch.gslMatches).toHaveLength(20);
     for(const region of ['CN','Pacific','Americas','EMEA'] as const) {
       const q=ch.qualifiers.filter(x=>x.region===region);
@@ -86,6 +128,8 @@ describe('Seoul as a historical invitation in the same career',()=>{
       const gf=stage2.find(m=>m.bracketSlot==='GF')!;
       const lower=stage2.find(m=>m.bracketSlot==='LB_F')!;
       const topThree=[gf.winnerId,gf.loserId,lower.loserId];
+      expect(q.map(x=>x.seed)).toEqual([1,2,3,4]);
+      expect(q.map(x=>x.teamId)).toEqual([...topThree,points.find(row=>!topThree.includes(row.teamId))?.teamId]);
       expect(points.filter(row=>row.qualificationStatus==='STAGE_2_DIRECT').map(row=>row.teamId)).toEqual(expect.arrayContaining(topThree));
       expect(points.find(row=>row.qualificationStatus==='POINTS_QUALIFIED')?.teamId).toBe(points.find(row=>!topThree.includes(row.teamId))?.teamId);
     }
@@ -116,7 +160,8 @@ describe('Seoul as a historical invitation in the same career',()=>{
     expect(seoul.every(id=>['abyss','ascent','bind','haven','icebox','lotus','sunset'].includes(id))).toBe(true);
     expect(store().championTeamId).toMatch(/^hist-2024:/);
     expect(store().championshipHistory).toHaveLength(1);
-    expect(store().championshipHistory[0]).toMatchObject({seasonYear:2024,championTeamId:store().championTeamId,invitationReplay:true});
+    expect(store().championshipHistory[0]).toMatchObject({seasonYear:2024,championTeamId:store().championTeamId});
+    expect(store().championshipHistory[0]?.invitationReplay).toBeFalsy();
     expect(store().championshipHistory[0]?.finalPoints?.some(row=>row.totalPoints>0)).toBe(true);
     await store().saveCurrentCareer();
     const champion=store().championTeamId;

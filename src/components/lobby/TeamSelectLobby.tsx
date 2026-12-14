@@ -313,7 +313,7 @@ export function TeamSelectLobby({ onInspectTeam, onEditionChange }: TeamSelectLo
         <details className="season-guide" key={edition} open={previewOnly}>
           <summary>
             <span>{previewOnly ? '赛区资料核验进度' : historical
-              ? edition === 2024 ? '2024 赛制 · 首尔冠军赛沿用实录 16 席' : '历史赛制 · 晋级由本档成绩决定'
+              ? '历史赛制 · 晋级由本档成绩决定'
               : '经典赛制 · 模拟年份不等同于历史赛季'}</span>
             <span>{previewOnly ? '查看进度' : '赛季资料'}<ChevronDown size={15}/></span>
           </summary>
@@ -337,7 +337,7 @@ export function TeamSelectLobby({ onInspectTeam, onEditionChange }: TeamSelectLo
             </div>
           </div>}
           {historical ? <>
-            <p className="text-sm text-copy">可开档：{historical.playableTeams.length} 支队伍 / {historical.regions.filter((r)=>r.stage1).length} 个赛区。{edition===2024?'从当年启点赛开档。大师赛资格由本档成绩决定，首尔冠军赛沿用实录 16 席。':historical.playableTeams.length>0?'从当年赛区启点赛开档，本档成绩决定晋级。':''}</p>
+            <p className="text-sm text-copy">可开档：{historical.playableTeams.length} 支队伍 / {historical.regions.filter((r)=>r.stage1).length} 个赛区。{historical.playableTeams.length>0?'从当年赛区启点赛开档。全球冠军赛每赛区由第二赛段季后赛前三和其余队伍中全年积分最高者晋级。':''}</p>
             <ul className="region-sheet grid gap-3 text-xs sm:grid-cols-2 xl:grid-cols-4">
               {historical.regions.map((r)=>(
                 <li key={r.region} className="min-w-0 wrap-anywhere">

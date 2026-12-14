@@ -1945,6 +1945,7 @@ export interface PointsComputationInput {
   mastersLondon?: MastersTournamentState | null;
   stage2Regular?: ScheduleMatch[];
   stage2Playoffs?: Record<RegionId, ScheduleMatch[]>;
+  championsShanghai?: ChampionsTournamentState | null;
 }
 
 const POINTS_2026 = {
@@ -2029,7 +2030,7 @@ function rankHistoricalPoints(input: PointsComputationInput, region: RegionId, r
   });
 }
 
-export function computeChampionshipPointsBoard(
+function rankChampionshipPoints(
   input: PointsComputationInput,
   regionFilter?: RegionId,
 ): ChampionshipPointsRow[] {
@@ -2138,23 +2139,11 @@ export function computeChampionshipPointsBoard(
       }
     }
   }
-  const directTeamsByRegion = new Map<RegionId, Set<string>>();
-  const stage2DoneByRegion = new Map<RegionId, boolean>();
   for (const region of REGION_IDS) {
     const bracket = input.stage2Playoffs?.[region];
     if (!bracket) continue;
     recordMatchStats(bracket);
     award(bracket, 'stage2Playoffs');
-
-    const gf = bracket.find((m) => m.bracketSlot === 'GF');
-    const directSet = new Set<string>();
-    if (gf?.teamAId) directSet.add(gf.teamAId);
-    if (gf?.teamBId) directSet.add(gf.teamBId);
-    directTeamsByRegion.set(region, directSet);
-    stage2DoneByRegion.set(
-      region,
-      bracket.length > 0 && bracket.every((m) => m.status === 'COMPLETED'),
-    );
   }
 
   for (const row of Object.values(rowsById)) {
@@ -2186,33 +2175,7 @@ export function computeChampionshipPointsBoard(
     const rows = Object.values(rowsById).filter((r) => r.region === region);
     const regionRows = input.historicalYear ? rankHistoricalPoints(input, region, rows) : rows.sort(comparePoints);
 
-    const directSet = directTeamsByRegion.get(region) ?? new Set<string>();
-    const s2Done = stage2DoneByRegion.get(region) ?? false;
-
-    if (s2Done && directSet.size >= 2) {
-      const remaining = regionRows.filter((r) => !directSet.has(r.teamId));
-      const pointsTop2 = new Set(remaining.slice(0, 2).map((r) => r.teamId));
-      regionRows.forEach((r, idx) => {
-        r.rank = idx + 1;
-        if (directSet.has(r.teamId)) {
-          r.qualificationStatus = 'STAGE_2_DIRECT';
-        } else if (pointsTop2.has(r.teamId)) {
-          r.qualificationStatus = 'POINTS_QUALIFIED';
-        } else {
-          r.qualificationStatus = 'ELIMINATED';
-        }
-      });
-    } else {
-      regionRows.forEach((r, idx) => {
-        r.rank = idx + 1;
-        if (directSet.has(r.teamId)) {
-          r.qualificationStatus = 'STAGE_2_DIRECT';
-        } else {
-          r.qualificationStatus = 'IN_POINTS_RACE';
-        }
-      });
-    }
-
+    regionRows.forEach((row, i) => { row.rank = i + 1; });
     output.push(...regionRows);
   }
 
@@ -2221,71 +2184,88 @@ export function computeChampionshipPointsBoard(
     : comparePoints);
 }
 
+// Career qualification is intentionally 3 + 1 for ALL editions. Only point
+// values and tie-breaks vary by year. The table and the draw share this selection.
+function championsSeeds(
+  region: RegionId, bracket: ScheduleMatch[], ranked: ChampionshipPointsRow[],
+): ChampionsQualifierEntry[] {
+  if (!bracket.length || !bracket.every(m => m.status === 'COMPLETED')) return [];
+  const { first, second, third } = extractBracketTopPlacements(bracket);
+  if (!first || !second || !third || new Set([first, second, third]).size !== 3) return [];
+  const podium = [first, second, third];
+  const next = ranked.find(row => !podium.includes(row.teamId));
+  if (!next || !podium.every(id => ranked.some(r => r.teamId === id))) return [];
+  return [...podium, next.teamId].map((teamId, i) => ({
+    teamId, region, seed: (i + 1) as ChampionsQualifierEntry['seed'],
+    method: i < 3 ? 'STAGE_2_DIRECT' : 'CHAMPIONSHIP_POINTS',
+    totalPoints: ranked.find(row => row.teamId === teamId)!.totalPoints,
+  }));
+}
+
+export function computeChampionshipPointsBoard(
+  input: PointsComputationInput, regionFilter?: RegionId,
+): ChampionshipPointsRow[] {
+  const board = rankChampionshipPoints(input, regionFilter);
+  for (const region of regionFilter ? [regionFilter] : REGION_IDS) {
+    const rows = board.filter(row => row.region === region).sort((a, b) => a.rank - b.rank);
+    const bracket = input.stage2Playoffs?.[region] ?? [];
+    // Keep a started legacy tournament's actual tickets, not a retroactive redraw.
+    const seeds = input.championsShanghai?.qualifiers.filter(q => q.region === region)
+      ?? championsSeeds(region, bracket, rows);
+    const gf = bracket.find(m => m.bracketSlot === 'GF');
+    const third = extractBracketTopPlacements(bracket).third;
+    for (const row of rows) {
+      if (seeds.length === 4) {
+        const ticket = seeds.find(q => q.teamId === row.teamId);
+        row.qualificationStatus = !ticket ? 'ELIMINATED'
+          : ticket.method === 'STAGE_2_DIRECT' ? 'STAGE_2_DIRECT' : 'POINTS_QUALIFIED';
+      } else if ([gf?.teamAId, gf?.teamBId, third].includes(row.teamId)) {
+        row.qualificationStatus = 'STAGE_2_DIRECT';
+      }
+    }
+  }
+  return board;
+}
+
 // ============================================================================
 // Stage 6: VALORANT Champions Shanghai (16 Teams -> 4×4 GSL -> 8-Team Double Elim)
 // ============================================================================
 
 export function createChampionsShanghaiState(
   input: PointsComputationInput,
+  unopenedDraw?: ChampionsTournamentState,
 ): ChampionsTournamentState {
   const qualifiersByRegion = {} as Record<RegionId, ChampionsQualifierEntry[]>;
   const allQualifiers: ChampionsQualifierEntry[] = [];
 
   for (const region of REGION_IDS) {
-    const s2Bracket = input.stage2Playoffs?.[region] ?? [];
-    const placements = extractBracketTopPlacements(s2Bracket);
-    const pointsBoard = computeChampionshipPointsBoard(input, region);
-    const pointsMap = new Map(pointsBoard.map((r) => [r.teamId, r.totalPoints]));
-
-    if (!placements.first || !placements.second) {
-      throw new Error(`Stage 2 Playoffs for ${region} must finish before Champions qualification`);
+    const entries = championsSeeds(region, input.stage2Playoffs?.[region] ?? [], rankChampionshipPoints(input, region));
+    if (entries.length !== 4) {
+      if (unopenedDraw) return unopenedDraw; // Incomplete legacy playoff data: never discard the original draw.
+      throw new Error('Stage 2 podium and points qualifier missing for ' + region);
     }
+    qualifiersByRegion[region] = entries;
+    allQualifiers.push(...entries);
+  }
 
-    const direct1 = placements.first;
-    const direct2 = placements.second;
-    const remainingByPoints = pointsBoard.filter(
-      (r) => r.teamId !== direct1 && r.teamId !== direct2,
-    );
-
-    const pts1 = remainingByPoints[0]?.teamId;
-    const pts2 = remainingByPoints[1]?.teamId;
-    if (!pts1 || !pts2) {
-      throw new Error(`Region ${region} missing Championship Points qualifiers`);
+  if (unopenedDraw) {
+    // Keep the original draw of regional seed slots. Reloading must never re-roll opponents.
+    const groups = {} as Record<GslGroupId, ChampionsQualifierEntry[]>;
+    for (const group of GSL_GROUPS) {
+      const ids = unopenedDraw.gslGroups[group];
+      if (ids?.length !== 4) return unopenedDraw;
+      groups[group] = [];
+      for (const id of ids) {
+        const slot = unopenedDraw.qualifiers.find(q => q.teamId === id);
+        const replacement = slot && qualifiersByRegion[slot.region]?.[slot.seed - 1];
+        if (!replacement) return unopenedDraw;
+        groups[group].push(replacement);
+      }
     }
-
-    const regionEntries: ChampionsQualifierEntry[] = [
-      {
-        teamId: direct1,
-        region,
-        seed: 1,
-        method: 'STAGE_2_DIRECT',
-        totalPoints: pointsMap.get(direct1) ?? 0,
-      },
-      {
-        teamId: direct2,
-        region,
-        seed: 2,
-        method: 'STAGE_2_DIRECT',
-        totalPoints: pointsMap.get(direct2) ?? 0,
-      },
-      {
-        teamId: pts1,
-        region,
-        seed: 3,
-        method: 'CHAMPIONSHIP_POINTS',
-        totalPoints: pointsMap.get(pts1) ?? 0,
-      },
-      {
-        teamId: pts2,
-        region,
-        seed: 4,
-        method: 'CHAMPIONSHIP_POINTS',
-        totalPoints: pointsMap.get(pts2) ?? 0,
-      },
-    ];
-
-    qualifiersByRegion[region] = regionEntries;
-    allQualifiers.push(...regionEntries);
+    if (new Set(Object.values(groups).flat()).size !== 16) return unopenedDraw;
+    return input.historicalYear
+      ? historicalChampionsState(allQualifiers, input.historicalYear, groups)
+      : createChampionsGroupState(allQualifiers, groups);
   }
 
   if (input.historicalYear) return drawHistoricalChampionsGroups(allQualifiers, input.historicalYear);
@@ -2329,7 +2309,16 @@ function drawHistoricalChampionsGroups(all: ChampionsQualifierEntry[], year: His
   for (const [i, group] of order.entries()) {
     groups[group] = offsets.map((offset, seed) => all.find((q) => q.region === regions[(i + offset) % 4] && q.seed === seed + 1)!);
   }
-  return { ...createChampionsGroupState(all, groups, `hist-${year}:`), historicalYear: year };
+  return historicalChampionsState(all, year, groups);
+}
+
+function historicalChampionsState(
+  all: ChampionsQualifierEntry[], year: HistoricalYear, groups: Record<GslGroupId, ChampionsQualifierEntry[]>,
+): ChampionsTournamentState {
+  return {
+    ...createChampionsGroupState(all, groups, 'hist-' + year + ':'), historicalYear: year,
+    ...(year === 2024 ? { circuit2024: true } : {}),
+  };
 }
 
 /**

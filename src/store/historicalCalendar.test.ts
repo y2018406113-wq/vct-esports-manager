@@ -274,6 +274,32 @@ describe('historical calendar', () => {
     expect(career().championsShanghai?.qualifiers).toHaveLength(16);
   });
 
+  it('upgrades unopened 2+2 legacy slots, preserving the draw, and keeps played 2+2 results', async () => {
+    const slot = 'hist-2026:legacy-2plus2';
+    const rng = seeded();
+    career().startNewCareer('hist-2026:edg', slot);
+    for (let stage = 0; stage < 7; stage++) career().simulateCurrentStage(rng);
+    const current = structuredClone(career().championsShanghai!);
+    const previous = structuredClone(current);
+    for (const entry of previous.qualifiers) {
+      if (entry.seed === 3) entry.method = 'CHAMPIONSHIP_POINTS';
+    }
+    useCareerStore.setState({ championsShanghai: previous });
+    await career().saveCurrentCareer();
+    career().returnToLobby();
+    expect(await career().loadCareerFromSlot(slot)).toBe(true);
+    expect(career().championsShanghai).toEqual(current);
+    expect((await loadCareerSnapshot(slot))!.championsShanghai).toEqual(previous);
+    useCareerStore.setState({ championsShanghai: previous });
+    career().simulateCurrentRound(rng);
+    const started = structuredClone(career().championsShanghai!);
+    await career().saveCurrentCareer();
+    career().returnToLobby();
+    expect(await career().loadCareerFromSlot(slot)).toBe(true);
+    expect(career().championsShanghai).toEqual(started);
+    expect(career().getChampionshipPointsBoard('CN').filter(r => r.qualificationStatus === 'POINTS_QUALIFIED')).toHaveLength(2);
+  });
+
   it.each([2025, 2026] as const)('uses %i points and completing the world championship archives them once', async (year) => {
     const slot = `hist-${year}:champions-save`;
     const rng = seeded();
@@ -293,9 +319,12 @@ describe('historical calendar', () => {
       const {first, second, third, fourth} = extractBracketTopPlacements(state.stage2Playoffs![region]);
       const finalFour = [first, second, third, fourth];
       expect(qualifiers.map(q => q.teamId)).toEqual([
-        first, second, ...rows.filter(row => row.teamId !== first && row.teamId !== second).slice(0, 2).map(row => row.teamId),
+        first, second, third, rows.find(row => ![first, second, third].includes(row.teamId))?.teamId,
       ]);
-      expect(qualifiers.map(q => q.method)).toEqual(['STAGE_2_DIRECT', 'STAGE_2_DIRECT', 'CHAMPIONSHIP_POINTS', 'CHAMPIONSHIP_POINTS']);
+      expect(qualifiers.map(q => q.seed)).toEqual([1, 2, 3, 4]);
+      expect(qualifiers.map(q => q.method)).toEqual(['STAGE_2_DIRECT', 'STAGE_2_DIRECT', 'STAGE_2_DIRECT', 'CHAMPIONSHIP_POINTS']);
+      expect(qualifiers.map(q => rows.find(r => r.teamId === q.teamId)?.qualificationStatus))
+        .toEqual(['STAGE_2_DIRECT', 'STAGE_2_DIRECT', 'STAGE_2_DIRECT', 'POINTS_QUALIFIED']);
       expect(qualifiers.map(q => q.totalPoints)).toEqual(qualifiers.map(q => rows.find(row => row.teamId === q.teamId)?.totalPoints));
       expect(finalFour.map(id => rows.find(row => row.teamId === id)?.stage2Playoffs)).toEqual(year === 2025 ? [7, 5, 4, 3] : [8, 6, 5, 4]);
       const kickoff = extractBracketTopPlacements(state.kickoffBrackets![region]);
