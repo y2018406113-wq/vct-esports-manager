@@ -37,6 +37,7 @@ import {
 import { useCareerStore, useMatchStore } from '../../store';
 import type {
   CoachBuyOrder,
+  CoachPlan,
   CoachMapNote,
   HeatmapKillPoint,
   MapId,
@@ -60,6 +61,8 @@ import { MatchNotebook, reasonName, withNotes } from '../coach/matchday';
 import { TeamBadge } from '../lobby/TeamBadge';
 import { BroadcastHeader } from './BroadcastHeader';
 import { BuyPhasePanel } from './BuyPhasePanel';
+import { CoachControlDialog } from './CoachControlDialog';
+import type { CoachBoard } from '../../engine/CoachControl';
 import { HighlightReplayModal } from './HighlightReplayModal';
 import { RoundKillFeedOverlay } from './KillFeedOverlay';
 import { PostMatchSummaryModal } from './PostMatchSummaryModal';
@@ -176,6 +179,9 @@ function NativeLiveMatchView({
   const scope = useCareerStore(liveMatchScope);
   const notebook = useRef(new MatchNotebook());
   const [buyCollapsed, setBuyCollapsed] = useState(true);
+  const [coachEditor, setCoachEditor] = useState<{
+    board: CoachBoard; playerId?: string; wasPaused: boolean;
+  } | null>(null);
   const [confirmError, setConfirmError] = useState(false);
   const persistLive = useCareerStore((s) => s.saveActiveLiveMatch);
   const removeLive = useCareerStore((s) => s.clearActiveLiveMatch);
@@ -329,6 +335,7 @@ function NativeLiveMatchView({
       notebook.current = new MatchNotebook(cfg.coachNotes, cfg.restoreState);
       const snap = notebook.current.read(sim);
       setBuyCollapsed(true);
+      setCoachEditor(null);
       setConfirmError(false);
       setSnapshot(snap);
       setPaused(snap.paused);
@@ -602,6 +609,7 @@ function NativeLiveMatchView({
     const snap = notebook.current.read(sim);
     setSnapshot(snap);
     setPaused(snap.paused);
+    setStorePaused(snap.paused);
     const newlyRecorded = highlightRecorderRef.current.observe(snap);
     if (newlyRecorded.length > 0) {
       setHighlights(previous => [...previous, ...newlyRecorded]);
@@ -625,11 +633,35 @@ function NativeLiveMatchView({
     }
   }, [
     applyTickSnapshot,
+    setStorePaused,
     activeMatchConfig,
     historicalSlot,
     saveActiveLiveMatch,
     clearActiveLiveMatch,
   ]);
+
+  const openCoach = (playerId?: string) => {
+    const sim = simRef.current;
+    const board = sim?.getCoachBoard();
+    if (!sim || !board || skipRef.current) return;
+    setCoachEditor({ board, playerId: playerId ?? selectedCoachPlayerId ?? undefined, wasPaused: sim.getSnapshot().paused });
+    sim.setPaused(true);
+    setStorePaused(true);
+    setPaused(true);
+  };
+
+  const applyCoach = (plan: CoachPlan) => {
+    if (!simRef.current?.setCoachPlan(plan)) return false;
+    syncImmediate();
+    return true;
+  };
+
+  const closeCoach = () => {
+    if (!coachEditor) return;
+    simRef.current?.setPaused(coachEditor.wasPaused);
+    setCoachEditor(null);
+    syncImmediate();
+  };
 
   const handleSkipBuyPhase = () => {
     handleUnlockAudio();
@@ -819,7 +851,7 @@ function NativeLiveMatchView({
     if (roundClips.length === 0) return undefined;
     return roundClips.map((h) => ({
       heroHandle: h.heroHandle,
-      label: formatHighlightBadgeLabel(h.type, h.clutchVsCount),
+      label: formatHighlightBadgeLabel(h.type, h.clutchVsCount, h.tags),
     }));
   }, [highlights, snapshot?.bo3.currentMapIndex, snapshot?.lastRoundBanner]);
 
@@ -1060,6 +1092,8 @@ function NativeLiveMatchView({
     povPlayer?.teamSide === 'A' ? snapshot.teamA : snapshot.teamB;
   const latestComment = snapshot.commentaryFeed[0];
   const lastRound = snapshot.round.roundHistory.at(-1);
+  const timeoutBoard = snapshot.phase === 'TACTICAL_TIMEOUT'
+    ? coachEditor?.board ?? simRef.current?.getCoachBoard() : undefined;
 
   return (
     <div
@@ -1239,6 +1273,7 @@ function NativeLiveMatchView({
             controlledSide={controlledSide}
             coachBuyOrder={snapshot.coachBuyOrder}
             onSetCoachBuyOrder={handleSetCoachBuyOrder}
+            onOpenCoach={openCoach}
             onSelectPov={handleSelectPov}
           />
         )}
@@ -1556,8 +1591,14 @@ function NativeLiveMatchView({
               }
               roundNumber={snapshot.round.roundNumber}
               onSelectBuff={handleApplyTimeoutBuff}
+              onOpenCoach={timeoutBoard ? () => openCoach() : undefined}
+              nextRound={timeoutBoard?.next}
             />
           )}
+        {coachEditor && (
+          <CoachControlDialog board={coachEditor.board} map={snapshot.map} teamId={controlledTeam.id}
+            initialPlayerId={coachEditor.playerId} onApply={applyCoach} onDismiss={closeCoach}/>
+        )}
       </div>}
 
       {/* Post-Match MVP & Scoreboard Modal */}

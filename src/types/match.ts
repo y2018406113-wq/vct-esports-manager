@@ -72,6 +72,27 @@ export type BuyTagLabel =
 
 export type ArmorTier = 'NONE' | 'LIGHT' | 'HEAVY';
 
+export type CoachLoadout = Pick<PlayerBuyDetail,
+  'primaryWeaponId' | 'sidearmId' | 'armorTier' | 'utilityPurchased'> & { keepArmor?: boolean };
+export interface CoachPose { position: Point2D; facingRad: number }
+export interface CoachOrder {
+  playerId: string;
+  agentId: string;
+  buy?: CoachLoadout;
+  pose?: CoachPose;
+}
+export interface CoachPlan {
+  mapId: MapId;
+  roundNumber: number;
+  attacking: boolean;
+  orders: CoachOrder[];
+}
+export interface CoachDefault extends CoachPose {
+  playerId: string;
+  buyDetail: PlayerBuyDetail;
+  intentLabel?: string;
+}
+
 export interface PlayerBuyDetail {
   startingCredits: number;
   primaryWeaponId: string | null;
@@ -242,6 +263,13 @@ export interface LivePlayerState {
   blindTimer?: number;
   utilitySlow?: number;
   utilityHaste?: number;
+  /** 回合内临时效果；不是购买装备，不能掉落、转交或跨回合保留。 */
+  ultimateSec?: number;
+  ultimateAmmo?: number;
+  disarmedSec?: number;
+  focusShieldSec?: number;
+  duelAgainst?: string;
+  damageRecoverySec?: number;
   revealedTimer?: number;
   silencedTimer?: number;
   intentLabel?: string;

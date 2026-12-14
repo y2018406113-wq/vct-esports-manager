@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { REGION_IDS } from '../../data';
 import { useCareerStore } from '../../store';
-import { isCurrentTrade, previewTrade, tradeCandidates } from './transferPreview';
+import { isCurrentTrade, previewTrade, tradeCandidates, tradePartners } from './transferPreview';
 
 const get = useCareerStore.getState;
 function setup() {
@@ -27,26 +28,37 @@ describe('transfer preview', () => {
     expect(isCurrentTrade(s, o)).toBe(true);
   });
 
-  it('offers an IGL-preserving candidate and only same-region budget offers', () => {
+  it('offers budget candidates across all four leagues and filters clubs and cards together', () => {
     const { s, outgoing } = setup();
     const c = tradeCandidates(s, outgoing.id);
     expect(c.length).toBeGreaterThan(0);
-    expect(c.every(o => o.remaining >= 0 && o.away.team.region === s.teams[s.userTeamId!]!.region && o.away.team.id !== s.userTeamId)).toBe(true);
+    expect(c.every(o => o.remaining >= 0 && o.away.team.id !== s.userTeamId)).toBe(true);
+    expect(new Set(c.map(o => o.away.team.region))).toEqual(new Set(REGION_IDS));
+    expect(tradePartners(s, 'ALL')).toHaveLength(47);
+    for (const region of REGION_IDS) {
+      const clubs = tradePartners(s, region);
+      expect(clubs).toHaveLength(region === 'CN' ? 11 : 12);
+      const filtered = tradeCandidates(s, outgoing.id, region);
+      expect(new Set(filtered.map(o => o.away.team.id))).toEqual(new Set(clubs.map(t => t.id)));
+      expect(filtered.every(o => o.away.team.region === region)).toBe(true);
+    }
     const preserving = c.find(o => o.home.nextIgl.iglPlayer && o.target.id !== 'edg-stew');
     console.log('PRESERVE', preserving && { handle: preserving.target.handle, fee: preserving.fee, igl: preserving.home.nextIgl.iglPlayer?.handle, chem: preserving.nextMorale.chemistry, roster: preserving.home.after.roster.map(p => p.handle) });
     expect(preserving).toBeTruthy();
   });
 
-  it('rejects same team, cross-region, over-budget confirmation and stale quotes', () => {
+  it('accepts an affordable cross-league quote but rejects same team, overspend and live games', () => {
     const { s, outgoing, edg, stew } = setup();
     expect(previewTrade(s, outgoing.id, s.userTeamId!, outgoing.id)).toBeNull();
     const otherRegion = Object.values(s.teams).find(t => t.region !== s.teams[s.userTeamId!]!.region && t.roster.length)!;
-    expect(previewTrade(s, outgoing.id, otherRegion.id, otherRegion.roster[0]!.id)).toBeNull();
+    const cross = previewTrade(s, outgoing.id, otherRegion.id, otherRegion.roster[0]!.id)!;
+    expect(isCurrentTrade(s, cross)).toBe(true);
+    expect([cross.home.nextImports, cross.away.nextImports]).toEqual([1, 1]);
     const o = previewTrade(s, outgoing.id, edg.id, stew.id)!;
     const broke = { ...s, clubFinance: { ...s.clubFinance, balance: o.fee - 1 } };
     expect(previewTrade(broke as typeof s, outgoing.id, edg.id, stew.id)!.remaining).toBeLessThan(0);
     expect(isCurrentTrade(broke as typeof s, o)).toBe(false);
-    expect(tradeCandidates(broke as typeof s, outgoing.id)).not.toContain(o);
+    expect(tradeCandidates(broke, outgoing.id).some(candidate => candidate.target.id === stew.id)).toBe(false);
     const live = { ...s, activeLiveMatch: { matchId: 'x' } as unknown as typeof s.activeLiveMatch };
     expect(previewTrade(live as typeof s, outgoing.id, edg.id, stew.id)).toBeNull();
   });

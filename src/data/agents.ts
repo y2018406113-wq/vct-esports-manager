@@ -1463,7 +1463,7 @@ export const AGENTS: Agent[] = [
         slot: 'X',
         id: 'chamber-tourdeforce',
         name: 'Tour De Force',
-        nameZh: '冥途狙击',
+        nameZh: '孤高狙击',
         utilityType: 'projectile',
         durationSec: 120,
         rangeMeters: 90,
@@ -1472,7 +1472,7 @@ export const AGENTS: Agent[] = [
         ultPoints: 8,
         cost: 0,
         castTimeSec: 0.3,
-        description: '极快开镜射速的专属狙击枪，命中任意部位秒杀并留减速区。',
+        description: '无需购买主武器的限次大招；淘汰对手后留下减速区。',
       },
     ],
     counters: [

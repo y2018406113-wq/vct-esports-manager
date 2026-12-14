@@ -3,8 +3,9 @@ import './MatchdayDialog.css';
 
 // Native top-layer dialogs keep browser focus and pointer events off the still-mounted arena.
 // When a replay closes the browser returns focus to its own trigger in the results sheet.
-export function MatchdayDialog({ label, replay = false, onDismiss, children }: {
+export function MatchdayDialog({ label, replay = false, testId, onDismiss, children }: {
   label: string;
+  testId?: string;
   replay?: boolean;
   onDismiss?: () => void;
   children: ReactNode;
@@ -19,7 +20,7 @@ export function MatchdayDialog({ label, replay = false, onDismiss, children }: {
 
   return (
     <dialog ref={ref} className="mdm-modal" aria-modal="true" aria-label={label}
-      data-testid={replay ? 'highlight-replay-modal' : 'match-results-dialog'} data-replay={replay}
+      data-testid={testId ?? (replay ? 'highlight-replay-modal' : 'match-results-dialog')} data-replay={replay}
       onCancel={event => {
         // Closing the layer must never confirm or discard an uncommitted result.
         event.preventDefault();

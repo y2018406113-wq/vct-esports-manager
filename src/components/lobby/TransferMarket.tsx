@@ -1,12 +1,14 @@
 import { ArrowRightLeft } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { CustomMark } from './PlayerWorkshop';
+import { ImportSlots, RegionBadge } from './PlayerRegion';
 import { useCoachDialog } from './useCoachDialog';
-import { AGENTS_BY_ID, TRAIT_DEFINITIONS } from '../../data';
+import { AGENTS_BY_ID, REGION_IDS, TRAIT_DEFINITIONS } from '../../data';
 import { getPlayerTraits } from '../../engine/TraitModifiers';
 import { liveMatchScope, useCareerStore } from '../../store';
-import type { Player } from '../../types';
-import { isCurrentTrade, previewTrade, tradeCandidates, type TradePreview } from './transferPreview';
+import { isImport, MAX_IMPORTS, playerRegion } from '../../store/playerRegions';
+import type { Player, Team } from '../../types';
+import { isCurrentTrade, previewTrade, tradeCandidates, tradePartners, type MarketRegion, type TradePreview } from './transferPreview';
 
 export const playerRoleLabel = { Duelist: '决斗', Initiator: '先锋', Controller: '控场', Sentinel: '哨位', Flex: '自由人' };
 const money = new Intl.NumberFormat('zh-CN');
@@ -15,6 +17,11 @@ const dimensions = { aim: '枪法', gameSense: '意识', clutch: '残局', utili
 
 function profile(player: Player) {
   return `${player.handle} · ${playerRoleLabel[player.role]}${player.isIgl ? ' / 指挥' : ''} · ${player.rating}`;
+}
+
+function optionLabel(player: Player, team: Team) {
+  const region = playerRegion(player);
+  return `${profile(player)} · ${isImport(player, team) ? '外援 ' : ''}${region ?? '赛区待核'}`;
 }
 
 function traits(player: Player) {
@@ -46,13 +53,18 @@ function Candidates({ offers, targetId, onPick }: {
         </select>
         {pages > 1 && <button type="button" className="circuit-link min-h-11" onClick={() => setPage((current + 1) % pages)}>换一组 {current + 1}/{pages}</button>}
       </div>
-      {!matches.length && <p className="text-warn">{offers.length ? '没有符合条件的首发，请调整筛选。' : '当前没有预算内的同赛区首发可交换。'}</p>}
+      {!matches.length && <p className="text-warn">{offers.length ? '没有符合条件的首发，请调整筛选。' : '当前筛选下没有预算内的首发可交换。'}</p>}
       <div className="grid gap-2 md:grid-cols-3">
         {matches.slice(current * 3, current * 3 + 3).map(o => (
           <button key={o.target.id} type="button" aria-pressed={targetId === o.target.id} onClick={() => onPick(o)}
             className="trade-choice wrap-anywhere rounded-board border border-rule bg-raised px-3 py-2 text-left hover:bg-hover aria-pressed:border-good">
             <span className="flex flex-wrap justify-between gap-x-2"><strong className="text-ink">{profile(o.target)} <CustomMark id={o.target.id} /></strong><span className="text-good">{targetId === o.target.id ? '已带入' : '带入预览'}</span></span>
-            <span className="block text-muted">{o.away.team.shortName} · 补差 {money.format(o.fee)} · {traits(o.home.incoming)}</span>
+            <span className="flex flex-wrap items-center gap-x-2">
+              <RegionBadge player={o.target} team={o.home.team} showLocal />
+              <span className={o.limitError ? 'text-warn' : 'text-copy'}>签后外援 {o.home.nextImports}/{MAX_IMPORTS}</span>
+              {o.limitError && <span className="text-warn">{o.home.limitError ? '我方' : '对方'}暂不可签</span>}
+            </span>
+            <span className="block text-muted">{o.away.team.shortName} · {o.away.team.region} · 补差 {money.format(o.fee)} · {traits(o.home.incoming)}</span>
             <span className={o.home.lostRole || !o.home.nextIgl.iglPlayer ? 'text-warn' : 'text-copy'}>
               指挥 {o.home.nextIgl.iglPlayer?.handle ?? '空缺'} · {positionChange(o.home)}
             </span>
@@ -78,10 +90,11 @@ function Lineup({ side }: { side: Side }) {
   return (
     <div className="space-y-1">
       <p className="font-bold text-ink">{side.team.shortName} 首发均分 {side.average.toFixed(1)} → {side.nextAverage.toFixed(1)}</p>
+      <p className={side.limitError ? 'text-warn' : 'text-copy'}>外援 {side.imports}/{MAX_IMPORTS} → {side.nextImports}/{MAX_IMPORTS}</p>
       <p className={!side.nextIgl.iglPlayer ? 'text-warn' : ''}>指挥（阅读/战术） {command(side.igl)} → {command(side.nextIgl)}</p>
       {side.after.roster.filter(p => p.isIgl).length > 1 && <p className="text-warn">多名指挥，按首发顺序取第一位。</p>}
       <p className={side.lostRole ? 'text-warn' : ''}>{positionChange(side)}</p>
-      <p className="text-muted">换后首发 · {side.after.roster.map(p => p.handle).join(' / ')}</p>
+      <p className="text-muted">换后首发 · {side.after.roster.map(p => isImport(p, side.after) ? `${p.handle}（外援）` : p.handle).join(' / ')}</p>
     </div>
   );
 }
@@ -123,7 +136,7 @@ function Preview({ offer }: { offer: TradePreview }) {
           ))}
         </div>
         {[outgoing, home.incoming].map(p => <p key={p.id} className="mt-2">
-          <strong>{p.handle}</strong> <CustomMark id={p.id} /> · {traits(p)}<br />
+          <strong>{p.handle}</strong> <RegionBadge player={p} team={home.team} showLocal /> <CustomMark id={p.id} /> · {traits(p)}<br />
           <span className="text-muted">擅长 {p.agentPool.map(id => AGENTS_BY_ID[id]?.nameZh ?? id).join('、') || '未标注'}</span>
         </p>)}
       </div>
@@ -141,7 +154,8 @@ function Preview({ offer }: { offer: TradePreview }) {
 
 function Price({ offer }: { offer: TradePreview }) {
   return <div className="wrap-anywhere">
-    <strong className="text-ink">{offer.outgoing.handle} 换入 {offer.away.team.shortName} 的 {offer.target.handle} · 补差 {money.format(offer.fee)}</strong>
+    <strong className="text-ink">报价 · {offer.outgoing.handle} 换入 {offer.away.team.shortName} 的 {offer.target.handle} · 补差 {money.format(offer.fee)}</strong>
+    {offer.limitError && <p role="alert" className="mt-1 font-semibold text-warn">{offer.limitError}</p>}
     <p>{offer.remaining < 0 ? <span className="text-warn">余额不足，还差 {money.format(-offer.remaining)}</span> :
       <>预算 {money.format(offer.balance)} → {money.format(offer.remaining)}</>}</p>
   </div>;
@@ -161,7 +175,7 @@ function ConfirmTrade({ quote, onClose }: { quote: TradePreview; onClose: (resul
   return (
     <dialog ref={dialog} aria-label="确认交换" onCancel={() => onClose()}
       className="wrap-anywhere fixed inset-0 m-auto max-h-[85dvh] w-[min(30rem,calc(100%-2rem))] overflow-y-auto rounded-board border border-rule bg-panel p-5 text-body text-copy backdrop:bg-black/75">
-      <h3 className="mb-3 text-lg font-bold text-ink">交换确认后立即生效</h3>
+      <h3 className="mb-3 text-lg font-bold text-ink">确认签约后立即交换首发</h3>
       <Price offer={quote} />
       <div className="my-3 border-t border-line pt-3"><Consequences offer={quote} /></div>
       {!current && <p role="alert" className="mb-2 text-warn">报价已过期，请返回重新核对。</p>}
@@ -186,6 +200,7 @@ function Market({ defaultOpen }: { defaultOpen: boolean }) {
   const preview = useRef<HTMLDivElement>(null);
   const pick = useRef<HTMLElement | null>(null);
   const [outgoingId, setOutgoing] = useState('');
+  const [region, setRegion] = useState<MarketRegion>('ALL');
   const [partnerId, setPartner] = useState('');
   const [targetId, setTarget] = useState('');
   const [notice, setNotice] = useState('');
@@ -193,7 +208,7 @@ function Market({ defaultOpen }: { defaultOpen: boolean }) {
 
   const team = userTeamId ? teams[userTeamId] : undefined;
   if (!team) return null;
-  const partners = Object.values(teams).filter(t => t.id !== team.id && t.region === team.region);
+  const partners = tradePartners(state, region);
   const partner = partners.find(t => t.id === partnerId);
   const outgoing = team.roster.find(p => p.id === outgoingId);
   const offer = previewTrade(state, outgoingId, partnerId, targetId);
@@ -211,7 +226,7 @@ function Market({ defaultOpen }: { defaultOpen: boolean }) {
   return (
     <div className="trade-panel circuit-panel px-4 py-2 text-body text-copy tabular-nums sm:px-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="flex items-center gap-2 text-base font-bold text-ink"><ArrowRightLeft className="size-4 text-muted" />同赛区转会市场</h2>
+        <h2 className="flex flex-wrap items-center gap-2 text-base font-bold text-ink"><ArrowRightLeft className="size-4 text-muted" />转会市场 <span className="text-caption text-muted">{team.region} · <ImportSlots team={team} /></span></h2>
         <div className="flex flex-wrap items-center gap-2">
           {!defaultOpen && <span>转会余额 {money.format(clubFinance.balance)} 游戏币</span>}
           <button type="button" className="circuit-link trade-toggle min-h-11 px-3" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -220,20 +235,31 @@ function Market({ defaultOpen }: { defaultOpen: boolean }) {
         </div>
       </div>
       {open && <>
-        <p className="mb-3 border-t border-line pt-3 leading-6 text-muted">同赛区首发一换一。选好送出选手即可比较候选，也可手动选择。推演仅反映阵容变化，不预测赛果。</p>
-        {blocked && <p className="my-2 text-warn">{activeLiveMatch ? '当前有一场对局进行中，结束后再交易。' : '暂无同赛区俱乐部可交换。'}</p>}
+        <p className="border-t border-line pt-3 leading-6 text-muted">首发一换一，可跨赛区报价。选手原属赛区与签入球队不同即为外援，每队最多 {MAX_IMPORTS} 名。推演仅反映阵容变化，不预测赛果。</p>
+        <div role="group" aria-label="交易俱乐部赛区" className="my-3 flex flex-wrap items-center gap-1.5">
+          <span className="mr-1 text-caption text-muted">俱乐部赛区</span>
+          {(['ALL', ...REGION_IDS] as const).map(id => (
+            <button key={id} type="button" aria-pressed={region === id}
+              className="min-h-11 rounded-control border border-rule px-3 font-semibold hover:bg-hover aria-pressed:border-good aria-pressed:bg-good/10 aria-pressed:text-good"
+              onClick={() => {
+                if (id === region) return;
+                setRegion(id); setPartner(''); setTarget(''); setNotice('');
+              }}>{id === 'ALL' ? '全部' : id}</button>
+          ))}
+        </div>
+        {blocked && <p className="my-2 text-warn">{activeLiveMatch ? '当前有一场对局进行中，结束后再交易。' : '该赛区暂无俱乐部可交换，请切换赛区。'}</p>}
         <fieldset disabled={blocked} className="grid min-w-0 gap-3 text-caption font-semibold sm:grid-cols-3" onChange={() => setNotice('')}>
           <label className="min-w-0">送出选手<select ref={outgoingSelect} className={selectStyle} value={outgoingId} onChange={e => setOutgoing(e.target.value)}>
-            <option value="">选择本队选手</option>{team.roster.map(p => <option key={p.id} value={p.id}>{profile(p)}</option>)}
+            <option value="">选择本队选手</option>{team.roster.map(p => <option key={p.id} value={p.id}>{optionLabel(p, team)}</option>)}
           </select></label>
           <label className="min-w-0">交易俱乐部<select className={selectStyle} value={partnerId} onChange={e => { setPartner(e.target.value); setTarget(''); }}>
-            <option value="">选择俱乐部</option>{partners.map(t => <option key={t.id} value={t.id}>{t.shortName}</option>)}
+            <option value="">选择俱乐部</option>{partners.map(t => <option key={t.id} value={t.id}>{t.shortName} · {t.region}</option>)}
           </select></label>
           <label className="min-w-0">引进选手<select className={selectStyle} value={targetId} disabled={!partner} onChange={e => setTarget(e.target.value)}>
-            <option value="">选择目标选手</option>{partner?.roster.map(p => <option key={p.id} value={p.id}>{profile(p)}</option>)}
+            <option value="">选择目标选手</option>{partner?.roster.map(p => <option key={p.id} value={p.id}>{optionLabel(p, team)}</option>)}
           </select></label>
         </fieldset>
-        {!blocked && outgoing && <Candidates key={outgoing.id} offers={tradeCandidates(state, outgoingId)} targetId={targetId}
+        {!blocked && outgoing && <Candidates key={`${outgoing.id}:${region}`} offers={tradeCandidates(state, outgoingId, region)} targetId={targetId}
           onPick={o => {
             pick.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
             setPartner(o.away.team.id);
@@ -255,7 +281,7 @@ function Market({ defaultOpen }: { defaultOpen: boolean }) {
                 target?.focus({ preventScroll: true });
                 target?.scrollIntoView({ block: 'center' });
               }}>重新挑选</button>
-              <button type="button" className="circuit-cta min-h-11 px-5" disabled={offer.remaining < 0} onClick={() => setQuote(offer)}>核对交易</button>
+              <button type="button" className="circuit-cta min-h-11 px-5" disabled={offer.remaining < 0 || !!offer.limitError} onClick={() => setQuote(offer)}>核对交易</button>
             </div>
           </div>
         </div>}

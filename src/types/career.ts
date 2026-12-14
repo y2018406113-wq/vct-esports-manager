@@ -6,6 +6,8 @@ import type {
   ActiveTimeoutBuffState,
   Bo3ProgressState,
   CoachBuyOrder,
+  CoachDefault,
+  CoachPlan,
   CommentaryEntry,
   KillFeedEvent,
   LivePlayerState,
@@ -411,6 +413,8 @@ export interface SerializedLiveMatchState {
   players: LivePlayerState[];
   preBuyBaselineA: LivePlayerState[];
   preBuyBaselineB: LivePlayerState[];
+  coachOpening?: { defaults: CoachDefault[]; plan: CoachPlan };
+  queuedOpening?: CoachPlan;
   teamAEconomy: TeamEconomyState;
   teamBEconomy: TeamEconomyState;
   coachBuyOrderA: CoachBuyOrder;
