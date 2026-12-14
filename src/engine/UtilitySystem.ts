@@ -1,10 +1,12 @@
 import { AGENTS_BY_ID } from '../data';
 import { PRO_KITS } from './ProAbilities';
+import { attackSmokeSpots } from '../data/maps/smokes';
 import type {
   ActiveUtilityInstance,
   LivePlayerState,
   Point2D,
   SiteId,
+  SmokeSpot,
   TacticalMapData,
   TeamSide,
 } from '../types';
@@ -141,36 +143,52 @@ export class UtilitySystem {
     return charges > 0;
   }
 
-  /**
-   * Smart smoke spot selection from map.smokeSpots for Execute or Defense.
-   */
+  /** 不跨阵营或用途兜底；没有对应通道时留烟。 */
   public selectSmokePositions(
     map: TacticalMapData,
     side: 'Attack' | 'Defense',
     targetSite: SiteId | 'Mid',
     maxCount = 2,
-  ): Array<{ position: Point2D; radius: number; nameZh: string }> {
-    const spots = map.smokeSpots
-      .filter((s) => s.side === side && s.targetSite === targetSite)
-      .sort((a, b) => a.priority - b.priority);
+    mode: 'standard' | 'split' | 'retake' = 'standard',
+  ): SmokeSpot[] {
+    const spots = side === 'Attack'
+      ? attackSmokeSpots(map, targetSite, mode === 'split')
+      : map.smokeSpots.filter(s => s.side === side && s.targetSite === targetSite &&
+          s.purpose === (mode === 'retake' ? 'retake' : 'delay'))
+        .sort((a, b) => a.priority - b.priority);
+    return spots.slice(0, maxCount);
+  }
 
-    if (spots.length > 0) {
-      return spots.slice(0, maxCount).map((s) => ({
-        position: { ...s.position },
-        radius: s.radius,
-        nameZh: s.nameZh,
-      }));
+  public queueControllerSmoke(params: {
+    map: TacticalMapData;
+    spot: SmokeSpot;
+    allies: LivePlayerState[];
+    casters: LivePlayerState[];
+    objective: Point2D;
+    label?: string;
+  }): LivePlayerState | undefined {
+    const { map, spot, allies, casters, objective } = params;
+    const { position, radius } = spot;
+    if (!isPointWalkable(map, position, 4) || distance(position, objective) <= radius) return;
+    // 既不盖在队友脚下，也不切断队友已经建立的包点视线。
+    if (allies.some(p => p.alive && (distance(position, p.position) <= radius ||
+      (pointToSegmentDistance(position, p.position, objective) <= radius &&
+        checkLineOfSight(map, p.position, objective) === 'clear')))) return;
+    const overlaps = (center: Point2D, r: number) => distance(position, center) < Math.max(radius, r);
+    if (this.pendingCasts.some(c => c.utilityType === 'smoke' && overlaps(c.targetPos, c.radius)) ||
+        this.activeUtilities.some(u => u.utilityType === 'smoke' && u.remainingSec > 0 &&
+          overlaps(u.position, u.radius))) return;
+
+    for (const caster of casters) {
+      const agent = AGENTS_BY_ID[caster.agentId];
+      if (agent?.role !== 'Controller') continue;
+      // 蝰蛇是 Q 瘴云而非 E 毒幕，不能按角色硬编码技能槽。
+      const smoke = agent.abilities.find(a => a.utilityType === 'smoke' && a.slot !== 'X');
+      if (smoke && this.queueAbilityCast({
+        caster, slot: smoke.slot, targetPos: position, overrideRadius: radius,
+        delaySec: spot.purpose === 'delay' ? 0.2 : 0.25, label: params.label ?? spot.nameZh,
+      })) return caster;
     }
-
-    // Fallback to any smoke spot for targetSite
-    const anyForSite = map.smokeSpots
-      .filter((s) => s.targetSite === targetSite)
-      .slice(0, maxCount);
-    return anyForSite.map((s) => ({
-      position: { ...s.position },
-      radius: s.radius,
-      nameZh: s.nameZh,
-    }));
   }
 
   public queueAbilityCast(params: {

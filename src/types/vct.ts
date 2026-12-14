@@ -189,6 +189,9 @@ export interface SmokeSpot {
   nameZh: string;
   side: 'Attack' | 'Defense';
   targetSite: SiteId | 'Mid';
+  purpose: 'ct' | 'cross' | 'mid' | 'delay' | 'retake';
+  /** 需要封住的通视线，两端是本图的导航节点。 */
+  sightline: [string, string];
   position: Point2D;
   radius: number;
   priority: number;

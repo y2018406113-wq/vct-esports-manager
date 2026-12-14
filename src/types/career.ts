@@ -436,6 +436,8 @@ export interface SerializedLiveMatchState {
   targetSite?: SiteId;
   secondarySite?: SiteId;
   defaultDurationSec?: number;
+  /** 夹中战术本和普通爆弹共用 EXECUTE 指令，旧断点不含此项。 */
+  splitThroughMid?: boolean;
   awaitingConfirmation?: boolean;
   pendingTimeoutTeam?: TeamSide;
   paused?: boolean;
