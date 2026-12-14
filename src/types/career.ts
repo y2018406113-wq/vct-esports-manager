@@ -2,6 +2,7 @@ import type { PlayerLibrary } from '../store/playerEditor';
 import type { HistoricalMatchPoolSnapshot } from '../store/historicalMatchPool';
 import type { MapId, Player, Point2D, RegionId, SeasonGroup, SiteId, Team } from './vct';
 import type { ClubhouseState } from './morale';
+import type { MapReportStats, MatchReport } from './report';
 import type {
   ActiveTimeoutBuffState,
   Bo3ProgressState,
@@ -127,6 +128,8 @@ export interface CoachMapNote {
 }
 
 export interface MapScoreRecord {
+  /** One map's unrounded player totals, present only when recorded by a simulator. */
+  reportStats?: MapReportStats;
   mapId: MapId;
   teamAScore: number;
   teamBScore: number;
@@ -507,6 +510,8 @@ export interface CareerSaveSnapshot {
   freeAgents: Player[];
   customPlaybooks: TacticalPlaybook[];
   matchHeatmaps: Record<string, MatchHeatmapRecord>;
+  /** Optional for existing v1–v4 saves; these reports are scoped to this career. */
+  matchReports?: Record<string, MatchReport>;
   activeLiveMatch?: SerializedLiveMatchState | null;
   preparation?: MatchPreparation;
   /**

@@ -20,10 +20,15 @@ export function addCombatDamage(player: LivePlayerState, actualDamage: number): 
   player.acsDamageDealt = (player.acsDamageDealt ?? 0) + actualDamage;
 }
 
+/** Shared weighting; quick simulation still uses its own independent estimated events. */
+export function killCombatPoints(aliveBeforeKill: number, previousRoundKills: number): number {
+  const base = KILL_BY_ALIVE[Math.min(5, Math.max(0, aliveBeforeKill))] ?? 0;
+  return base + (previousRoundKills > 0 ? MULTIKILL_BONUS : 0);
+}
+
 export function addCombatKill(player: LivePlayerState, aliveBeforeKill: number, roundKills: number): void {
   if (player.acsPoints === undefined) return;
-  const base = KILL_BY_ALIVE[Math.min(5, Math.max(0, aliveBeforeKill))] ?? 0;
-  player.acsPoints += base + (roundKills > 1 ? MULTIKILL_BONUS : 0);
+  player.acsPoints += killCombatPoints(aliveBeforeKill, roundKills - 1);
 }
 
 export function addCombatUtilityAssist(player: LivePlayerState): void {

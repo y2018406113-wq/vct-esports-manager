@@ -1,0 +1,47 @@
+import type { MapId, RegionId } from './vct';
+import type { TeamSide } from './match';
+
+export type ReportSource = 'live' | 'quick';
+export const REPORT_METRICS = [
+  'kills', 'deaths', 'assists', 'damageDealt', 'shotHits', 'headshotHits', 'firstKills', 'firstDeaths', 'acsPoints',
+] as const;
+export type ReportMetric = typeof REPORT_METRICS[number];
+
+export interface MapReportPlayer extends Partial<Record<ReportMetric, number>> {
+  playerId: string;
+  roundsPlayed: number;
+}
+
+export interface MapReportStats {
+  source: ReportSource;
+  players: MapReportPlayer[];
+}
+
+/** Retain exact played rounds rather than rounded averages. Null in a stored row means unrecorded. */
+export type ReportPlayer = [
+  id: string, handle: string, side: TeamSide, rounds: number,
+  ...metrics: Array<number | null | undefined>,
+];
+
+export interface ReportTeam {
+  id: string;
+  shortName: string;
+  name: string;
+  region?: RegionId;
+}
+
+export interface MatchReport {
+  id: string;
+  year: number;
+  at?: string;
+  scoreOnly?: 'legacy' | 'manual' | 'simulated';
+  /** Series-only K/D/A evidence from a pre-report live checkpoint. */
+  recoveredLive?: true;
+  teamA: ReportTeam;
+  teamB: ReportTeam;
+  userTeamId?: string;
+  score: [number, number];
+  /** Map id is null for an anonymous historical score. */
+  maps: Array<[map: MapId | null, a: number, b: number, source?: ReportSource]>;
+  players: ReportPlayer[];
+}

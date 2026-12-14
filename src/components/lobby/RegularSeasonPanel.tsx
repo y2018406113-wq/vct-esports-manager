@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import {
-  CheckCircle2,
   Edit3,
   FastForward,
   Play,
@@ -14,6 +13,7 @@ import { MAPS_BY_ID, MAP_IDS, REGIONS, REGIONS_BY_ID } from '../../data';
 import { getTeamGroupForStage, matchPoolForCareer, useCareerStore } from '../../store';
 import { cumulativeStandings2024 } from '../../store/format2024';
 import { SavedCoachReview } from '../coach/CoachReview';
+import { MatchReportButton } from '../reports/MatchReportDialog';
 import type {
   MapId,
   MapScoreRecord,
@@ -904,10 +904,7 @@ export function RegularSeasonPanel({
                   </div>
 
                   {match.status === 'COMPLETED' ? (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-good">
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      <span>已完赛</span>
-                    </span>
+                    <MatchReportButton match={match} />
                   ) : readOnly ? (
                     <span className="text-[11px] text-muted">{isActiveLive ? '未结算' : '待赛'}</span>
                   ) : (

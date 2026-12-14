@@ -2469,14 +2469,16 @@ export class MatchSimulator {
       return;
     }
 
-    const roundsPlayed = this.teamARounds + this.teamBRounds;
+    const mapRounds = this.teamARounds + this.teamBRounds;
+    const roundsPlayed = this.roundHistory.length;
     const playerTotals = this.players.map(p => addCombatCounters<CombatPlayerTotals>({
       playerId: p.playerId, teamSide: p.teamSide, handle: p.handle, agentId: p.agentId,
       kills: p.kills, deaths: p.deaths, assists: p.assists, roundsPlayed,
-      damageDealt: this.mapDamage(p, roundsPlayed),
+      damageDealt: this.mapDamage(p, mapRounds),
       firstKills: p.firstKills ?? 0, clutchesWon: p.clutchesWon ?? 0,
     }, p));
-    const combatAwards = chooseCombatAwards(playerTotals, mapWinner);
+    // A fixture entering on a non-zero score did not observe the earlier rounds.
+    const combatAwards = roundsPlayed === mapRounds ? chooseCombatAwards(playerTotals, mapWinner) : null;
 
     const half1A = this.roundHistory.filter((r) => r.roundNumber <= 12 && r.winnerSide === 'A').length;
     const half1B = this.roundHistory.filter((r) => r.roundNumber <= 12 && r.winnerSide === 'B').length;
@@ -2517,7 +2519,7 @@ export class MatchSimulator {
         prev.kills += p.kills;
         prev.deaths += p.deaths;
         prev.assists += p.assists;
-        prev.damageDealt += this.mapDamage(p, roundsPlayed);
+        prev.damageDealt += this.mapDamage(p, mapRounds);
         prev.firstKills += p.firstKills ?? 0;
         prev.clutchesWon += p.clutchesWon ?? 0;
         addCombatCounters(prev, p);
