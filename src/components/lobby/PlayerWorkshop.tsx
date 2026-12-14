@@ -104,6 +104,8 @@ function AgentGrid({ pool, onChange }: { pool: string[]; onChange: (pool: string
   </section>;
 }
 
+export { Sheet as WorkshopSheet, AgentGrid };
+
 function PlayerEditor({ player, team, scope, onClose }: Entry & {
   scope: EditorScope; onClose: (result?: Notice) => void;
 }) {

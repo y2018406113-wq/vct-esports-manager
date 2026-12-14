@@ -1,0 +1,149 @@
+import { canonicalAgentPool } from '../data/agentCatalog';
+import { RATING_DIMENSIONS } from '../data/playerRatingsV23';
+import { REGION_IDS } from '../data/regions';
+import { computeLegacyPlayerRating } from '../data/teams2026';
+import { TRAIT_IDS } from '../data/traits';
+import type { Player, PlayerAttributes, PlayerRole, ScheduleMatch, Team } from '../types';
+import { clubKey, moveDynastyPlayer } from './dynasty';
+import { isImport, MAX_IMPORTS, playerKey, playerRegion } from './playerRegions';
+import type { CareerState } from './useCareerStore';
+
+export type CustomDraft = PlayerAttributes & Pick<Player, 'handle' | 'nationality' | 'role' | 'agentPool' | 'traits'> & {
+  age: number;
+  originRegion: NonNullable<Player['originRegion']>;
+  leadership: number;
+};
+export type Destination = { kind: 'market' } | { kind: 'starter'; outgoingId: string };
+export type CustomRegistration = { draft: CustomDraft } | { freeAgentId: string };
+export type RegistrationResult = { ok: false; reason: string } | { ok: true; player: Player };
+export const customRoles: Record<PlayerRole, string> = {
+  Duelist: '决斗', Initiator: '先锋', Controller: '控场', Sentinel: '哨位', Flex: '自由人',
+};
+export const templates = {
+  rookie: { aim: 78, gameSense: 78, clutch: 76, utility: 79, composure: 77, leadership: 76 },
+  star: { aim: 95, gameSense: 90, clutch: 91, utility: 86, composure: 92, leadership: 87 },
+};
+
+type Market = Pick<CareerState, 'teams' | 'freeAgents' | 'userTeamId'>;
+const starters = (teams: Market['teams']) => Object.values(teams).flatMap(t => t.roster);
+const clean = (s: string) => typeof s === 'string' ? s.normalize('NFKC').trim() : '';
+const fail = (reason: string) => ({ ok: false as const, reason });
+
+function createPlayer(state: CareerState, d: CustomDraft): RegistrationResult {
+  const handle = clean(d.handle), nationality = clean(d.nationality);
+  if (!/^[\p{L}\p{N}_.-]{1,16}$/u.test(handle) || !/[\p{L}\p{N}]/u.test(handle))
+    return fail('ID 限 1–16 字，可用文字、数字、下划线、点和短横线。');
+  if (starters(state.teams).concat(state.freeAgents).some(p => clean(p.handle).toLowerCase() === handle.toLowerCase()))
+    return fail('该 ID 已在联盟或自由市场注册，请换一个。');
+  if (!/^[\p{L}][\p{L}\p{M} ·.'-]{0,23}$/u.test(nationality)) return fail('请填写国籍，限 24 字。');
+  if (!REGION_IDS.includes(d.originRegion) || !Object.hasOwn(customRoles, d.role)) return fail('请选择有效赛区与定位。');
+  if (!Number.isInteger(d.age) || d.age < 16 || d.age > 45) return fail('年龄需为 16–45 的整数。');
+  if ([...RATING_DIMENSIONS, 'leadership' as const].some(k => !Number.isInteger(d[k]) || d[k] < 50 || d[k] > 99))
+    return fail('六维需为 50–99 的整数。');
+  const agentPool = canonicalAgentPool(d.agentPool);
+  if (!agentPool) return fail('请至少选择一名特工，不能重复。');
+  if (!Array.isArray(d.traits) || !d.traits.length || d.traits.length > 2 ||
+      new Set(d.traits).size !== d.traits.length || d.traits.some(id => !TRAIT_IDS.includes(id)))
+    return fail('请选择 1–2 个不同的有效特质。');
+
+  // A display ID is not an editor patch key. Trades and leaderboard aggregation use the immutable suffix.
+  const key = globalThis.crypto?.randomUUID?.() ?? Date.now() + '-' + Math.random().toString(36).slice(2);
+  const rating = computeLegacyPlayerRating(d); // Same as an unpublished free agent; no international record.
+  return { ok: true, player: {
+    id: 'created-' + key, handle, name: handle, nationality, originRegion: d.originRegion, teamId: 'free-agent',
+    role: d.role, agentPool, traits: [...d.traits], rating, marketValue: rating * 1800,
+    aim: d.aim, gameSense: d.gameSense, clutch: d.clutch, utility: d.utility, composure: d.composure,
+    iglReading: d.leadership, iglCalling: d.leadership, customProfile: { birthYear: state.seasonYear - d.age },
+  } };
+}
+
+export function eligibility(team: Team, outgoingId: string, region: CustomDraft['originRegion']) {
+  if (team.roster.length !== 5 || !team.roster.some(p => p.id === outgoingId)) return '请选择需要空出首发席位的选手。';
+  const kept = team.roster.filter(p => p.id !== outgoingId);
+  if (kept.some(p => !playerRegion(p))) return '有选手所属赛区不明，暂时无法签约。';
+  const count = kept.filter(p => isImport(p, team)).length + Number(region !== team.region);
+  return count > MAX_IMPORTS ? '签约后将有 ' + count + ' 名外援，每队最多 ' + MAX_IMPORTS + ' 名。请调整替换人选。' : null;
+}
+
+function install(team: Team, entrant: Player, outgoingId: string, freeAgents: Player[]) {
+  const outgoing = team.roster.find(p => p.id === outgoingId)!;
+  const player = moveDynastyPlayer(entrant, team.id);
+  // A returning former captain may not displace a caller who is still starting.
+  player.isIgl = !team.roster.some(p => p.id !== outgoingId && p.isIgl);
+  delete player.customRelease;
+  const roster = team.roster.map(p => p.id === outgoingId ? player : p);
+  // Preserve released players' original IDs: old workshop edits may still be bound to this exact edition.
+  const released = { ...outgoing, teamId: 'free-agent', originRegion: playerRegion(outgoing),
+    customRelease: outgoing.customProfile ? undefined : clubKey(team.id) };
+  return { player, team: { ...team, roster }, freeAgents: [...freeAgents.filter(p => p.id !== entrant.id), released] };
+}
+
+export function planRegistration(state: CareerState, input: CustomRegistration, dest: Destination) {
+  const team = state.userTeamId && state.teams[state.userTeamId];
+  if (!team || !state.activeSlotId || state.phase === 'LOBBY') return fail('请先进入生涯。');
+  if (state.activeLiveMatch || state.preparation) return fail('本场备战或比赛已开始，请在结束后调整。');
+  let player: Player;
+  if ('draft' in input) {
+    const created = createPlayer(state, input.draft);
+    if (!created.ok) return created;
+    player = created.player;
+    if (dest.kind === 'market') return { ok: true as const, player, freeAgents: [...state.freeAgents, player] };
+  } else {
+    const agent = state.freeAgents.find(p => p.id === input.freeAgentId && (p.customProfile || p.customRelease === clubKey(team.id)));
+    if (!agent) return fail('自由选手已签约或不在当前存档。');
+    player = agent;
+  }
+  if (dest.kind !== 'starter' || !player.originRegion) return fail('请选择有效去向。');
+  const error = eligibility(team, dest.outgoingId, player.originRegion);
+  if (error) return fail(error);
+  return { ok: true as const, ...install(team, player, dest.outgoingId, state.freeAgents) };
+}
+
+/** AI clubs bid only for a genuine starter upgrade. No score RNG, no alteration of a match in progress. */
+export function customSuitors(state: Market, player: Player) {
+  if (!player.customProfile || !player.originRegion) return [];
+  const bids: { team: Team; outgoingId: string; fit: number }[] = [];
+  for (const team of Object.values(state.teams)) {
+    if (team.id === state.userTeamId) continue;
+    let best: typeof bids[number] | undefined;
+    for (const p of team.roster) {
+      const gain = player.rating - p.rating;
+      if (gain <= 0 || (p.role !== player.role && p.role !== 'Flex' && player.role !== 'Flex')) continue;
+      if (eligibility(team, p.id, player.originRegion)) continue;
+      const fit = gain + (team.region === player.originRegion ? 3 : 0) + (p.role === player.role ? 2 : 0)
+        + (p.isIgl ? ((player.iglCalling ?? 80) - (p.iglCalling ?? 80)) / 4 : 0);
+      if (fit > (best?.fit ?? 0)) best = { team, outgoingId: p.id, fit };
+    }
+    if (best) bids.push(best);
+  }
+  return bids.sort((a,b) => b.fit - a.fit || a.team.id.localeCompare(b.team.id));
+}
+
+export function settleCustomMarket(state: CareerState, match: ScheduleMatch): Partial<Market> {
+  if (!state.userTeamId || ![match.teamAId, match.teamBId].includes(state.userTeamId) ||
+      (state.activeLiveMatch && state.activeLiveMatch.matchId !== match.id) ||
+      (state.preparation && state.preparation.matchId !== match.id)) return {};
+  const available = state.freeAgents.filter(p => p.customProfile).sort((a,b) => b.rating - a.rating);
+  if (!available.length) return {};
+  const teams = { ...state.teams };
+  const signed = new Set<string>();
+  let freeAgents = state.freeAgents;
+  for (const player of available) {
+    const bid = customSuitors(state, player).find(b => !signed.has(b.team.id));
+    if (!bid) continue;
+    const result = install(bid.team, player, bid.outgoingId, freeAgents);
+    teams[bid.team.id] = result.team;
+    freeAgents = result.freeAgents;
+    signed.add(bid.team.id);
+  }
+  return signed.size ? { teams, freeAgents } : {};
+}
+
+// Dynasty rollover can re-register an official player or dissolve a club. Never duplicate a starter.
+export function carryCustomMarket(previous: Pick<Market, 'teams' | 'freeAgents'>, teams: Market['teams']) {
+  const active = new Set(starters(teams).map(playerKey));
+  const displaced = starters(previous.teams).filter(p => p.customProfile && !active.has(playerKey(p)));
+  return previous.freeAgents.filter(p => !active.has(playerKey(p))).concat(
+    displaced.map(p => ({ ...p, teamId: 'free-agent' })),
+  );
+}

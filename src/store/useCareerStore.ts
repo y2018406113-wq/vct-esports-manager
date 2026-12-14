@@ -20,6 +20,10 @@ import { advanceTransfers, negotiate, transferBook } from './transferEngine';
 import type { TransferBook, TransferCommand, TransferResult } from '../types/transfer';
 import { allMatchReports, readMatchReports, reportKey, withMatchReport } from './matchReports';
 import { academyAfterSeries, emptyAcademy, manageAcademy, restoreAcademy, type AcademyAction, type YouthAcademyState } from './youthAcademy';
+import {
+  carryCustomMarket, planRegistration, settleCustomMarket,
+  type CustomRegistration, type Destination, type RegistrationResult,
+} from './customPlayer';
 import { historicalKickoff } from './historicalKickoff';
 import {
   FREE_AGENTS_2026,
@@ -170,6 +174,7 @@ export interface CareerActions {
   startNextSeason: () => void;
   openDynastyOffseason: (takeoverTeamId?: string) => boolean;
   completeDynastyOffseason: () => boolean;
+  registerCustomPlayer: (input: CustomRegistration, destination: Destination) => RegistrationResult;
   tradeDynastyStarter: (outgoingId: string, partnerId: string, targetId: string) => boolean;
   proceedHistoricalMasters: () => boolean;
   proceedHistoricalChampions: () => boolean;
@@ -1909,11 +1914,11 @@ export const useCareerStore = create<CareerStore>((set, get) => {
         userTeamId = takeoverTeamId;
       }
       if (!source || !userTeamId) return false;
-      const original = baseRoster(state);
-      const annual = carryDynastyRosters(original.teams, cloneTeamsMap(source.teams), userTeamId);
-      const activeKeys = new Set(Object.values(annual).flatMap(t => t.roster.map(playerKey)));
+      const previous = baseRoster(state);
+      const inherited = carryDynastyRosters(previous.teams, cloneTeamsMap(source.teams), userTeamId);
       const roster = carryEdits({
-        teams: annual, freeAgents: original.freeAgents.filter(p => !activeKeys.has(playerKey(p))),
+        teams: inherited,
+        freeAgents: carryCustomMarket(previous, inherited),
       }, state.playerPatches);
       const { teams } = roster;
       const team = teams[userTeamId];
@@ -1952,6 +1957,23 @@ export const useCareerStore = create<CareerStore>((set, get) => {
         triggerAutoSave();
       }
       return { ok, message };
+    },
+
+    registerCustomPlayer: (input, destination) => {
+      const state = get();
+      const plan = planRegistration(state, input, destination);
+      if (!plan.ok) return plan;
+      if ('team' in plan) {
+        const team = plan.team;
+        set({
+          ...carryEdits({ teams: { ...state.teams, [team.id]: team }, freeAgents: plan.freeAgents }, state.playerPatches),
+          clubhouse: createClubhouseForRoster(team.id, buildMoraleRoster(team)),
+        });
+      } else {
+        set({ freeAgents: plan.freeAgents });
+      }
+      triggerAutoSave();
+      return { ok: true, player: plan.player };
     },
 
     tradeDynastyStarter: (outgoingId, partnerId, targetId) => {
@@ -2097,6 +2119,7 @@ export const useCareerStore = create<CareerStore>((set, get) => {
       const matchReports = withMatchReport(state, updatedMatch, simResult.mapResults);
       finishSeries(state, updatedMatch, {
         ...nextState,
+        ...settleCustomMarket(state, updatedMatch),
         matchReports,
         ...academyAfterSeries(state, matchReports[reportKey(state.seasonYear, matchId)]),
         scrimQuota: computeWeeksAdvanced(state, nextState) ? refreshScrimQuota(state.scrimQuota) : state.scrimQuota,
@@ -2182,6 +2205,7 @@ export const useCareerStore = create<CareerStore>((set, get) => {
         ...nextState,
         scrimQuota: computeWeeksAdvanced(state, nextState) ? refreshScrimQuota(state.scrimQuota) : state.scrimQuota,
         matchHeatmaps: nextHeatmaps,
+        ...settleCustomMarket(state, updatedMatch),
         matchReports,
         ...academyAfterSeries(state, matchReports[reportKey(state.seasonYear, matchId)]),
         clubhouse: applyClubhouseAfterMatch(
@@ -2442,6 +2466,10 @@ export const useCareerStore = create<CareerStore>((set, get) => {
         migrated.freeAgents = snapshot.transferMarket && Array.isArray(snapshot.freeAgents)
           ? cloneFreeAgents(snapshot.freeAgents) : [];
       }
+      // Old historical slots excluded the classic free-agent pool. Only restore career-local entries.
+      else if (isHistory) migrated.freeAgents = cloneFreeAgents(
+        Array.isArray(snapshot.freeAgents) ? snapshot.freeAgents.filter(p => p?.customProfile || p?.customRelease) : [],
+      );
       let badOverlay = false;
       if (snapshot.playerPatches) {
         try {

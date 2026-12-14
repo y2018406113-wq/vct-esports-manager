@@ -71,6 +71,7 @@ function StatBar({ label, value }: { label: string; value: number }) {
 }
 
 function PlayerCard({ player, team }: { player: Player; team: Team }) {
+  const season = useCareerStore(s => s.seasonYear);
   const roleMeta = ROLE_STYLES[player.role];
   const traits = getPlayerTraits(player);
 
@@ -97,7 +98,9 @@ function PlayerCard({ player, team }: { player: Player; team: Team }) {
               </span>
               <RegionBadge player={player} team={team} />
             </div>
-            <p className="text-xs text-muted">{player.name}</p>
+            <p className="text-xs text-muted">{player.customProfile
+              ? '自创选手 · ' + (season - player.customProfile.birthYear) + ' 岁 · 指挥 ' + player.iglCalling
+              : player.name}</p>
             {player.isIgl && (
               <div className="mt-1 inline-flex items-center gap-2 rounded bg-warn/10 px-2 py-0.5 font-mono text-[11px] text-warn">
                 <span>阅读 {player.iglReading ?? player.gameSense}</span>

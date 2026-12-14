@@ -350,6 +350,10 @@ export interface Player extends PlayerAttributes {
   iglReading?: number;
   iglCalling?: number;
   marketValue?: number;
+  /** Career-local entrant. The season determines age; the sixth skill uses native IGL stats. */
+  customProfile?: { birthYear: number };
+  /** Original club key if a starter vacated a seat for a created player. */
+  customRelease?: string;
 }
 
 export interface Team {
