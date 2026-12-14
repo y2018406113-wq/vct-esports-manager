@@ -19,7 +19,7 @@ export const SLOT_LABELS: Record<
   UB_QF4: { title: 'UB QF4', winHint: '胜者 → UB SF2', loseHint: '败者 → LB R1' },
   UB_SF1: { title: 'UB SF1', winHint: '胜者 → UB Final', loseHint: '败者交叉 → LB QF2' },
   UB_SF2: { title: 'UB SF2', winHint: '胜者 → UB Final', loseHint: '败者交叉 → LB QF1' },
-  UB_F: { title: 'UB Final', winHint: '直通总决赛(BP优先)', loseHint: '败者 → LB Final' },
+  UB_F: { title: 'UB Final', winHint: '直通总决赛（2 Ban）', loseHint: '败者 → LB Final' },
   MB_F: { title: '中组决赛', winHint: '取得二号种子', loseHint: '败者 → 败者组决赛' },
   LB_R1_1: { title: 'LB R1-1', winHint: '胜者 → LB R2/QF', loseHint: '淘汰出局' },
   LB_R1_2: { title: 'LB R1-2', winHint: '胜者 → LB R2/QF', loseHint: '淘汰出局' },
@@ -131,7 +131,7 @@ export function BracketMatchCard({
               {isUpperAdvantageSlot && (
                 <span className="inline-flex items-center gap-0.5 rounded bg-warn/20 px-1 py-0.5 text-[11px] font-bold text-warn">
                   <ShieldCheck className="h-2.5 w-2.5" />
-                  <span>BP优先</span>
+                  <span>2 Ban 优势</span>
                 </span>
               )}
             </div>
@@ -322,7 +322,7 @@ export function DoubleElim8View({
             </h4>
           </div>
           <span className="text-[11px] text-muted">
-            胜者组跌落拥有复活机会 · 胜者组冠军享总决赛图池 BP 优先权
+            胜者组跌落拥有复活机会 · 胜者组冠军享总决赛 2 Ban 优势
           </span>
         </div>
 

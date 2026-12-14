@@ -91,6 +91,7 @@ import {
   generateRegularSeasonSchedule,
   generateStageRegionalPlayoffs,
   getMatchLoserId,
+  hasUpperFinalist,
   isDoubleEliminationBracket,
   isKickoff12Bracket,
   propagateBracketWinners,
@@ -2160,6 +2161,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const simResult = simulateSeriesResult(teamA, teamB, target.bestOf, rng, {
         mapPool: pool.kind === 'ready' ? pool.maps : state.historical?.year === 2024 ? periodPool2024(target) : undefined,
         upperBracketAdvantageTeamA: Boolean(target.upperBracketAdvantage),
+        doubleBan: target.bracketSlot === 'GF' && hasUpperFinalist(target, getActiveStageMatches(state)),
         reportSeed: state.seasonYear + ':' + target.id,
       });
       const { nextState, updatedMatch } = applyCompletedMatchResult(

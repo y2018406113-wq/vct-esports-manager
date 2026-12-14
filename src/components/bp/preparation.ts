@@ -1,6 +1,6 @@
 import { canonicalSavedAgents } from '../../data/agentMigration';
 import { AGENTS_BY_ID, MAPS_BY_ID } from '../../data';
-import { applyBPVetoAction, type BPVetoSessionState } from '../../engine/BPEngine';
+import { applyBPVetoAction, buildBPSteps, type BPVetoSessionState } from '../../engine/BPEngine';
 import type { MatchPreparation, Team } from '../../types';
 
 export function preparationKey(initial: BPVetoSessionState, phase: string, week: number) {
@@ -20,6 +20,7 @@ export function packPreparation(
     return step.kind === 'SIDE' ? { stance: entry.stance } : { mapId: entry.mapId };
   });
   return { scope, matchId, signature, actions, undoSteps: trail.map(s => s.currentStepIndex),
+    ...(veto.bestOf === 5 && veto.steps[1]?.actor === 'A' ? { bo5FirstPick: veto.steps[2]!.actor } : {}),
     activeMap, drafts, openings };
 }
 
@@ -31,16 +32,29 @@ function validAgents(team: Team, agents: Record<string, string>) {
 
 /** 用当前规则重放 BP；旧阵容、坏数据、其他存档均不参与本场。 */
 export function restorePreparation(
-  initial: BPVetoSessionState, scope: string, matchId: string, signature: string, saved?: MatchPreparation,
+  initial: BPVetoSessionState, scope: string, matchId: string, signature: string, saved?: MatchPreparation, legacyUpper = initial.upperBracketAdvantageTeamA,
 ) {
   if (!saved || saved.scope !== scope || saved.matchId !== matchId || saved.signature !== signature ||
     !Array.isArray(saved.actions) || !saved.actions.length || saved.actions.length > initial.steps.length ||
     !Array.isArray(saved.undoSteps) || !saved.undoSteps.length || saved.undoSteps.length > saved.actions.length) return;
   try {
     let veto = initial;
+    const final = initial.bestOf === 5 && initial.upperBracketAdvantageTeamA;
+    const legacy = final && !saved.bo5FirstPick && saved.actions.length >= 2;
+    if (legacy) {
+      // Both bans were already submitted under 015. Preserve their owners and the decider side.
+      const steps = buildBPSteps(5);
+      if (legacyUpper) steps[10] = buildBPSteps(5, true, 'B')[10]!;
+      veto = { ...initial, steps };
+    } else if (final && saved.bo5FirstPick === 'B') {
+      veto = { ...initial, steps: buildBPSteps(5, true, 'B') };
+    }
     const trail: BPVetoSessionState[] = [];
     for (const [i, action] of saved.actions.entries()) {
-      if (saved.undoSteps[trail.length] === i) trail.push(veto);
+      if (saved.undoSteps[trail.length] === i) {
+        // Undoing the second ban or restarting the veto opts into the new rule.
+        trail.push(legacy && i < 2 ? { ...veto, steps: initial.steps } : veto);
+      }
       if (initial.steps[i]?.kind === 'SIDE' && action.stance !== 'ATTACK' && action.stance !== 'DEFEND') return;
       veto = applyBPVetoAction(veto, action);
     }

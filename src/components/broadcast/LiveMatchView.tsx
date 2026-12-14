@@ -1367,6 +1367,14 @@ function NativeLiveMatchView({
           {/* Tactical Broadcast Feed + Overlays */}
           <div className="order-1 min-w-0 lg:order-2">
             <div className="relative">
+              <div className="mdm-kill-dock pointer-events-none absolute top-12 right-3 z-20 max-w-[90%] xl:top-3">
+                <RoundKillFeedOverlay
+                  mapIndex={snapshot.bo3.currentMapIndex}
+                  roundNumber={snapshot.round.roundNumber}
+                  attackingSide={snapshot.round.attackingSide}
+                  killFeed={snapshot.killFeed}
+                />
+              </div>
               {activeReplayClip ? <div className="aspect-square w-full rounded-xl bg-panel" /> : <LiveArenaMap
                 map={snapshot.map}
                 abilityHighlights={snapshot.abilityHighlights}
@@ -1405,14 +1413,6 @@ function NativeLiveMatchView({
                 onPlayerClick={handleSelectPov}
               />}
 
-              <div className="pointer-events-none absolute top-12 right-3 z-20 max-w-[90%] xl:top-3">
-                <RoundKillFeedOverlay
-                  mapIndex={snapshot.bo3.currentMapIndex}
-                  roundNumber={snapshot.round.roundNumber}
-                  attackingSide={snapshot.round.attackingSide}
-                  killFeed={snapshot.killFeed}
-                />
-              </div>
 
               {/* Round End, Barrier Drop & Halftime Side-Swap Banners */}
               <BarrierDropBannerOverlay banner={snapshot.round.barrierDropBanner} />

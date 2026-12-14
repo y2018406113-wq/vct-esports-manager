@@ -207,6 +207,9 @@ export function HighlightReplayModal({
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto p-3 lg:grid-cols-12">
           {/* Left/Center: Reused PixiJS TacticalMap */}
           <div className="relative lg:col-span-8">
+            <div className="mdm-kill-dock pointer-events-none absolute top-12 right-3 z-20 max-w-[93%] sm:top-3">
+              <KillFeedOverlay killFeed={visibleKillFeed} attackingSide={clip.attackingSide} replay />
+            </div>
             <LazyTacticalMap
               map={clip.map}
               players={currentFrame.players}
@@ -239,9 +242,6 @@ export function HighlightReplayModal({
               pingModeEnabled={false}
             />
 
-            <div className="pointer-events-none absolute top-12 right-3 z-20 max-w-[93%] sm:top-3">
-              <KillFeedOverlay killFeed={visibleKillFeed} attackingSide={clip.attackingSide} replay />
-            </div>
 
             {/* Replay Completed Overlay Bar */}
             {ended && (
