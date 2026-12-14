@@ -54,6 +54,7 @@ import {
 import { findNearestWalkablePoint } from './Navigation';
 import { TacticalAI } from './TacticalAI';
 import { UtilitySystem } from './UtilitySystem';
+import { armedUltimate, readyWeaponUlt, ultFor } from './ProAbilities';
 import {
   getIglModifiersSummary,
   getTeamIglStats,
@@ -149,6 +150,7 @@ export interface SimulationSnapshot {
   droppedWeapons: DroppedWeapon[];
   killFeed: KillFeedEvent[];
   commentaryFeed: CommentaryEntry[];
+  abilityHighlights?: { playerId: string; label: string }[];
   tracers: WeaponTracerEvent[];
   damagePopups: DamagePopupEvent[];
   telestratorRoutes: TelestratorRoute[];
@@ -300,6 +302,7 @@ export class MatchSimulator {
   private readonly controlledSide: TeamSide;
 
   private readonly utilitySystem = new UtilitySystem((owner, victim, damage) => {
+    victim.damageRecoverySec = 1;
     this.combatResolver.damageAssists.record(owner, victim, damage, this.roundElapsedSec);
   });
   private readonly combatResolver: CombatResolver;
@@ -350,6 +353,7 @@ export class MatchSimulator {
   private droppedWeapons: DroppedWeapon[] = [];
   private killFeed: KillFeedEvent[] = [];
   private commentaryFeed: CommentaryEntry[] = [];
+  private abilityHighlights: { playerId: string; label: string }[] = [];
   private tracers: WeaponTracerEvent[] = [];
   private damagePopups: DamagePopupEvent[] = [];
   private heatmapPoints: HeatmapKillPoint[] = [];
@@ -691,6 +695,7 @@ export class MatchSimulator {
     this.activeClutch = null;
     this.clutchWasActiveInRound = false;
     this.killsInCurrentRoundByPlayer.clear();
+    this.abilityHighlights = [];
     this.utilitySystem.resetRound();
     this.combatResolver.resetRound();
 
@@ -1357,6 +1362,12 @@ export class MatchSimulator {
       'ROUND',
       'normal',
     );
+    for (const player of this.players) {
+      if (!readyWeaponUlt(player) ||
+          !this.utilitySystem.queueAbilityCast({ caster: player, slot: 'X', targetPos: player.position })) continue;
+      this.addCommentary(player.handle + ' 省下主武器预算，启用「' + ultFor(player.agentId)!.nameZh + '」',
+        'UTILITY', 'highlight');
+    }
   }
 
   public skipBuyPhase(): void {
@@ -1415,13 +1426,29 @@ export class MatchSimulator {
     }
   }
 
+  private markAbility(playerId: string, label: string): void {
+    if (!this.abilityHighlights.some(e => e.playerId === playerId && e.label === label)) {
+      this.abilityHighlights.push({ playerId, label });
+    }
+  }
+
+  private returnBeforeDeath(p: LivePlayerState): boolean {
+    if (!this.utilitySystem.returnToMark(p)) return false;
+    this.combatResolver.damageAssists.settle(p, undefined, this.players, this.roundElapsedSec);
+    this.tacticalAI.syncPositionsToCurrent([p]);
+    this.addCommentary(p.handle + ' · 再战返回标记，保住性命', 'UTILITY', 'highlight');
+    this.markAbility(p.playerId, '再战回归');
+    return true;
+  }
+
   private handleUtilityKills(): void {
     for (const p of this.players) {
-      if (!p.alive || p.hp > 0) continue;
+      if (!p.alive || p.hp > 0 || this.returnBeforeDeath(p)) continue;
 
       p.alive = false;
       p.hp = 0;
       p.deaths += 1;
+      p.ultPoints = Math.min(p.maxUltPoints, p.ultPoints + 1);
 
       const src = this.utilitySystem.lastUtilityDamageByVictim.get(p.playerId);
       const killer =
@@ -1477,6 +1504,11 @@ export class MatchSimulator {
           victimPosition: { ...p.position },
         };
         this.killFeed = [killEvent, ...this.killFeed].slice(0, 14);
+        const skill = src?.abilityNameZh ?? '技能';
+        this.addCommentary(killer.handle + ' 使用 ' + skill + ' 击杀 ' + p.handle, 'KILL', 'highlight');
+        if (src?.abilityId && src.abilityId === ultFor(killer.agentId)?.id) {
+          this.markAbility(killer.playerId, skill + '击杀');
+        }
         this.heatmapPoints.push({
           mapId: this.currentMap.id,
           roundNumber: this.roundNumber,
@@ -1500,9 +1532,10 @@ export class MatchSimulator {
     }
   }
 
-  private updateClutchAndPov(): void {
-    const aliveA = this.players.filter((p) => p.teamSide === 'A' && p.alive);
-    const aliveB = this.players.filter((p) => p.teamSide === 'B' && p.alive);
+  private updateClutchAndPov(
+    aliveA = this.players.filter((p) => p.teamSide === 'A' && p.alive),
+    aliveB = this.players.filter((p) => p.teamSide === 'B' && p.alive),
+  ): void {
 
     let nextClutch: ClutchState | null = null;
     if (aliveA.length === 1 && aliveB.length >= 1) {
@@ -1606,14 +1639,12 @@ export class MatchSimulator {
     return Math.max(0.22, Math.min(0.78, 1 / (1 + Math.exp(-logit))));
   }
 
-  private updateWinProbability(): void {
-    const aliveA = this.players.filter((p) => p.teamSide === 'A' && p.alive);
-    const aliveB = this.players.filter((p) => p.teamSide === 'B' && p.alive);
+  private updateWinProbability(aliveA: LivePlayerState[], aliveB: LivePlayerState[]): void {
 
     const powerOf = (list: LivePlayerState[]) =>
       list.reduce((sum, p) => {
         const hpFactor = (p.hp + p.armor * 0.65) / 132;
-        const gunScore = Math.min(1.4, 0.45 + getPlayerLoadoutValue(p) / 4200);
+        const gunScore = armedUltimate(p) ? 1.3 : Math.min(1.4, 0.45 + getPlayerLoadoutValue(p) / 4200);
         return sum + hpFactor * gunScore * 16;
       }, 0);
 
@@ -1652,10 +1683,11 @@ export class MatchSimulator {
 
     // Prune visual tracers & popups
     const nowMs = Date.now();
-    if (this.tracers.length > 0) {
+    // 事件按时间追加。队首尚未过期时不要在每个仿真步重建整条视觉队列。
+    if (this.tracers[0] && nowMs - this.tracers[0].createdAtMs >= 400) {
       this.tracers = this.tracers.filter((t) => nowMs - t.createdAtMs < 400);
     }
-    if (this.damagePopups.length > 0) {
+    if (this.damagePopups[0] && nowMs - this.damagePopups[0].createdAtMs >= 1500) {
       this.damagePopups = this.damagePopups.filter(
         (d) => nowMs - d.createdAtMs < 1500,
       );
@@ -1719,7 +1751,16 @@ export class MatchSimulator {
       },
     );
     for (const ue of utilEvents) {
-      if (ue.kind === 'LOCKDOWN_CANCELLED') {
+      const owner = this.players.find(p => p.playerId === ue.ownerPlayerId);
+      if (owner && (ue.kind === 'HEALED' || ue.kind === 'REVIVED' || ue.kind === 'RELOCATED' ||
+          (ue.kind === 'ULT_CAST' && ue.affectedCount > 0))) {
+        if (ue.kind === 'RELOCATED') this.tacticalAI.syncPositionsToCurrent([owner]);
+        if (ue.kind === 'REVIVED') {
+          this.markAbility(owner.playerId, ue.label);
+          this.updateClutchAndPov();
+        }
+        this.addCommentary(owner.handle + ' · ' + ue.label, 'UTILITY', ue.kind === 'HEALED' ? 'normal' : 'highlight');
+      } else if (ue.kind === 'LOCKDOWN_CANCELLED') {
         this.addCommentary(
           `反制名场面！${ue.label}！`,
           'UTILITY',
@@ -1765,6 +1806,7 @@ export class MatchSimulator {
 
     for (const msg of aiOut.commentaryMessages) {
       this.addCommentary(msg.text, msg.category, msg.importance);
+      if (msg.pressurePlay) this.markAbility(msg.pressurePlay.playerId, msg.pressurePlay.label);
     }
 
     if (aiOut.fakeDefuseTriggered) {
@@ -1833,6 +1875,13 @@ export class MatchSimulator {
         roundNumber: this.roundNumber,
         roundTimeSec: this.roundElapsedSec,
         firstBloodTaken: this.firstBloodTakenInRound,
+        onFatal: p => this.returnBeforeDeath(p),
+        onShot: (p, target) => {
+          const label = this.tacticalAI.afterOpeningShot(this.currentMap, p, target, this.utilitySystem, this.roundElapsedSec);
+          if (!label) return;
+          this.addCommentary(p.handle + ' 打完第一枪，' + label, 'UTILITY', 'highlight');
+          this.markAbility(p.playerId, label);
+        },
         isPlayerMoving: (pid) => this.tacticalAI.isPlayerMoving(pid),
         isPlayerPlantingOrDefusing: (pid) =>
           this.tacticalAI.isPlayerBusyWithSpike(pid),
@@ -1925,6 +1974,7 @@ export class MatchSimulator {
       const rKills =
         (this.killsInCurrentRoundByPlayer.get(ev.killerId) ?? 0) + 1;
       this.killsInCurrentRoundByPlayer.set(ev.killerId, rKills);
+      if (ev.abilityNameZh) this.markAbility(ev.killerId, ev.abilityNameZh + '击杀');
 
       const weaponName = getKillFeedDisplayLabelZh(
         ev.weaponId,
@@ -1943,7 +1993,7 @@ export class MatchSimulator {
       this.addCommentary(
         `${ev.killerHandle} 使用 ${weaponName} 击杀 ${ev.victimHandle}${tagStr}`,
         'KILL',
-        ev.isFirstBlood || ev.isRefrag || ev.throughSmoke || rKills >= 3
+        ev.abilityId || ev.isFirstBlood || ev.isRefrag || ev.throughSmoke || rKills >= 3
           ? 'highlight'
           : 'normal',
       );
@@ -2038,8 +2088,8 @@ export class MatchSimulator {
       }
     }
 
-    this.updateClutchAndPov();
-    this.updateWinProbability();
+    this.updateClutchAndPov(aliveA, aliveB);
+    this.updateWinProbability(aliveA, aliveB);
   }
 
   private finishRound(
@@ -2102,7 +2152,8 @@ export class MatchSimulator {
         clutchWinner.clutchesWon = (clutchWinner.clutchesWon ?? 0) + 1;
       }
       this.pendingAudioCues.push({ type: 'CROWD_CHEER', intensity: 'huge' });
-    } else if (winnerPlayers.every((p) => p.alive)) {
+    } else if (winnerPlayers.every((p) => p.alive) &&
+        !this.killFeed.some(e => e.roundNumber === this.roundNumber && e.victimSide === winnerSide)) {
       badge = 'FLAWLESS';
     } else if (
       (winnerBuy === 'Eco' || winnerBuy === 'Half') &&
@@ -2770,6 +2821,7 @@ export class MatchSimulator {
       })),
       killFeed: [...this.killFeed],
       commentaryFeed: [...this.commentaryFeed],
+      abilityHighlights: this.abilityHighlights.map(e => ({ ...e })),
       tracers: [...this.tracers],
       damagePopups: [...this.damagePopups],
       telestratorRoutes: this.cachedTelestratorRoutes,

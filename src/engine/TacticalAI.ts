@@ -1,5 +1,6 @@
 import { AGENTS_BY_ID } from '../data';
 import { EXTENDED_PLANS } from '../data/extendedAgents';
+import { armedUltimate, PRO_KITS, ultFor } from './ProAbilities';
 import type {
   LivePlayerState,
   Player,
@@ -21,6 +22,7 @@ import {
   findNearestWalkablePoint,
   findPath,
   isPointWalkable,
+  isSegmentWalkable,
 } from './Navigation';
 import {
   getTraitMoveSpeedMultiplier,
@@ -128,6 +130,7 @@ export interface TacticalEventOutput {
     text: string;
     category: 'TACTIC' | 'UTILITY' | 'SPIKE';
     importance: 'normal' | 'highlight';
+    pressurePlay?: { playerId: string; label: string };
   }>;
 }
 
@@ -137,7 +140,22 @@ function getSiteZone(map: TacticalMapData, site: SiteId) {
   );
 }
 
-function findSiteApproachNode(
+// 点位只依赖静态地图。按地图对象隔离，避免每次技能决策重新筛选、排序导航节点。
+const approachCache = new WeakMap<TacticalMapData, Map<string, Point2D>>();
+const holdCache = new WeakMap<TacticalMapData, Map<string, { position: Point2D; watch: Point2D }>>();
+
+function findSiteApproachNode(map: TacticalMapData, site: SiteId, preferDeep = false): Point2D {
+  let cache = approachCache.get(map);
+  if (!cache) approachCache.set(map, cache = new Map());
+  const key = preferDeep ? site + ':deep' : site;
+  const point = cache.get(key);
+  if (point) return point;
+  const selected = selectSiteApproachNode(map, site, preferDeep);
+  cache.set(key, selected);
+  return selected;
+}
+
+function selectSiteApproachNode(
   map: TacticalMapData,
   site: SiteId,
   preferDeep = false,
@@ -175,7 +193,18 @@ function findSiteApproachNode(
   return sorted[0]?.position ?? siteZone.center;
 }
 
-function findDefenderHoldSpot(
+function findDefenderHoldSpot(map: TacticalMapData, site: SiteId | 'Mid', slotIndex: number) {
+  let cache = holdCache.get(map);
+  if (!cache) holdCache.set(map, cache = new Map());
+  const key = site + slotIndex;
+  const point = cache.get(key);
+  if (point) return point;
+  const selected = selectDefenderHoldSpot(map, site, slotIndex);
+  cache.set(key, selected);
+  return selected;
+}
+
+function selectDefenderHoldSpot(
   map: TacticalMapData,
   site: SiteId | 'Mid',
   slotIndex: number,
@@ -240,6 +269,10 @@ function findDefenderHoldSpot(
 export class TacticalAI {
   private plan!: RoundPlan;
   private nextPersonalCast = new Map<string, number>();
+  private nextProDecision = new Map<string, number>();
+  private anchors = new Map<string, Point2D>();
+  private withdrawUntil = new Map<string, number>();
+  private pressureReports = new Map<string, number>();
   private roundStartKills = new Map<string, number>();
   private movements: Map<string, ActorMovementState> = new Map();
   private spikePlantProgress = 0;
@@ -292,6 +325,10 @@ export class TacticalAI {
     } = params;
     this.movements.clear();
     this.nextPersonalCast.clear();
+    this.nextProDecision.clear();
+    this.anchors.clear();
+    this.withdrawUntil.clear();
+    this.pressureReports.clear();
     this.roundStartKills.clear();
     for (const p of players) {
       if (p.agentId === 'reyna') this.roundStartKills.set(p.playerId, p.kills);
@@ -633,6 +670,7 @@ export class TacticalAI {
         existing.waypoints = [{ ...p.position }];
         existing.waypointIndex = 0;
         existing.isMoving = false;
+        existing.repathCooldownSec = 0;
       }
     }
   }
@@ -974,6 +1012,77 @@ export class TacticalAI {
     return routes;
   }
 
+  /** 找一段连通的退路，优先能切掉来敌视线的位置。只用已见敌人或公开的落点。 */
+  private escapePoint(map: TacticalMapData, origin: Point2D, threat: Point2D): Point2D | null {
+    const away = Math.atan2(origin.y - threat.y, origin.x - threat.x);
+    let fallback: Point2D | null = null;
+    for (const step of [86, 56, 30]) {
+      for (const angle of [0, 0.85, -0.85, 1.55, -1.55]) {
+        const pos = { x: origin.x + Math.cos(away + angle) * step, y: origin.y + Math.sin(away + angle) * step };
+        if (!isSegmentWalkable(map, origin, pos, 1)) continue;
+        if (checkLineOfSight(map, threat, pos) === 'wall') return pos;
+        fallback ??= pos;
+      }
+    }
+    return fallback;
+  }
+
+  /** 在下一位选手结算前返回，未命中也要撤；不可利用未命中的结果决定是否交技能。 */
+  public afterOpeningShot(map: TacticalMapData, p: LivePlayerState, target: Point2D,
+    utilities: UtilitySystem, now: number): string | undefined {
+    if (PRO_KITS[p.agentId]?.core !== 'escape' || !utilities.canCastAbility(p, 'E') ||
+        p.microCommand === 'HOLD_ANGLE' || this.isPlayerBusyWithSpike(p.playerId)) return;
+    if (p.agentId === 'jett' && !armedUltimate(p) && p.weaponId !== 'operator' &&
+        p.microCommand !== 'AGGRESSIVE_PEEK') return;
+    const dest = p.agentId === 'chamber' ? this.anchors.get(p.playerId) : this.escapePoint(map, p.position, target);
+    if (!dest || distance(p.position, dest) > 145 || !isPointWalkable(map, dest, 1)) return;
+    if (p.agentId === 'jett' && !isSegmentWalkable(map, p.position, dest, 1)) return;
+    p.utilityCharges!.E = p.utilityCharges!.E! - 1;
+    this.anchors.delete(p.playerId);
+    this.withdrawUntil.set(p.playerId, now + 0.65);
+    p.position = { ...dest };
+    this.syncPositionsToCurrent([p]);
+    p.intentLabel = p.agentId === 'jett' ? '逐风撤身' : '瞬影转移，撤回锚点';
+    return p.intentLabel;
+  }
+
+  private evadePressure(p: LivePlayerState, enemies: LivePlayerState[], utilities: UtilitySystem,
+    map: TacticalMapData, dt: number, now: number, canRetreat: boolean, output: TacticalEventOutput): boolean {
+    if (this.isPlayerBusyWithSpike(p.playerId)) return false;
+    if (now < (this.withdrawUntil.get(p.playerId) ?? 0)) return true;
+    if (this.withdrawUntil.size) this.withdrawUntil.delete(p.playerId);
+    if (!canRetreat || p.microCommand !== 'AUTO' || (p.blindTimer ?? 0) > 0) return false;
+    const blast = utilities.pendingCasts.length === 0 ? undefined : utilities.pendingCasts.find(c => c.utilityType === 'blast' && c.ownerSide !== p.teamSide &&
+      distance(c.targetPos, p.position) < c.radius && checkLineOfSight(map, c.targetPos, p.position) === 'clear');
+    const neon = enemies.find(e => e.agentId === 'neon' && armedUltimate(e) &&
+      distance(e.position, p.position) < 158 &&
+      checkLineOfSight(map, p.position, e.position, utilities.activeUtilities) === 'clear');
+    const threat = blast?.targetPos ?? neon?.position;
+    if (!threat) return false;
+    const move = this.movements.get(p.playerId);
+    if (!move) return false;
+    const label = blast ? '撤离晚安焰火落点' : '拉开距离，避让超限脉冲';
+    if (p.intentLabel !== label || move.waypointIndex >= move.waypoints.length) {
+      const dest = this.escapePoint(map, p.position, threat);
+      if (!dest) return false;
+      this.syncPositionsToCurrent([p]);
+      move.repathCooldownSec = 0;
+      this.setGoal(map, p, dest, threat, 1.15);
+      const source = blast?.ownerPlayerId ?? neon!.playerId;
+      if ((this.pressureReports.get(source) ?? 0) <= now) {
+        this.pressureReports.set(source, now + 4);
+        output.commentaryMessages.push({
+          text: p.handle + ' ' + label, category: 'TACTIC', importance: 'highlight',
+          pressurePlay: { playerId: source, label: blast ? '晚安焰火清角' : '超限脉冲突破' },
+        });
+      }
+    }
+    p.intentLabel = label;
+    p.facingRad = Math.atan2(threat.y - p.position.y, threat.x - p.position.x);
+    this.advancePlayerMovement(dt, map, p, true);
+    return true;
+  }
+
   private setGoal(
     map: TacticalMapData,
     player: LivePlayerState,
@@ -1064,7 +1173,8 @@ export class TacticalAI {
     }
 
     // Counter-strafe / stutter-step: stop moving during clear mid-range gunfights to avoid perpetual run-and-gun nerf
-    if (pauseForCombatTarget) {
+    const overdrive = player.agentId === 'neon' && Boolean(armedUltimate(player));
+    if (pauseForCombatTarget && !overdrive) {
       move.isMoving = false;
       player.holdingAngle = move.waypointIndex >= move.waypoints.length;
       if (!preserveFacing) {
@@ -1094,7 +1204,7 @@ export class TacticalAI {
     const dy = wp.y - player.position.y;
     const dist = Math.hypot(dx, dy);
 
-    const boost = move.speedBoostTimer > 0 ? 1.75 : 1.0;
+    const boost = overdrive ? 1.85 : move.speedBoostTimer > 0 ? 1.75 : 1.0;
     const flashSlow = (player.blindTimer ?? 0) > 0 ? 0.55 : 1.0;
     const traitSpeed = getTraitMoveSpeedMultiplier(
       this.rosterCacheById[player.playerId],
@@ -1609,16 +1719,109 @@ export class TacticalAI {
 
     // Ultimate & Defensive Utility triggers
     for (const p of players) {
-      if (!p.alive || (p.silencedTimer ?? 0) > 0) continue;
+      const kit = PRO_KITS[p.agentId];
+      const ownAttack = p.teamSide === attackingSide;
+      const friends = ownAttack ? attackers : defenders;
+      const others = ownAttack ? defenders : attackers;
+      const clear = (target: LivePlayerState, range: number) => distance(p.position, target.position) <= range &&
+        checkLineOfSight(map, p.position, target.position, utilities.activeUtilities) === 'clear';
+      const useUlt = (targetPos: Point2D, targetPlayerId?: string, radius?: number, delaySec?: number) => {
+        if (!utilities.queueAbilityCast({ caster: p, slot: 'X', targetPos, targetPlayerId, overrideRadius: radius,
+          delaySec })) return false;
+        output.commentaryMessages.push({
+          text: p.handle + ' · ' + AGENTS_BY_ID[p.agentId]!.nameZh + ' 开启「' + ultFor(p.agentId)!.nameZh + '」',
+          category: 'UTILITY', importance: 'highlight',
+        });
+        return true;
+      };
+      if (!p.alive) {
+        if (kit?.trigger === 'ownDeath' && friends.length && others.length && utilities.canCastAbility(p, 'X')) {
+          useUlt(p.position, p.playerId, 32, 0.65);
+        }
+        continue;
+      }
+      if (!kit || p.silencedTimer || this.isPlayerBusyWithSpike(p.playerId)) continue;
+      if (kit.trigger === 'round' && utilities.canCastAbility(p, 'X')) useUlt(p.position);
+
+      // 开枪前布好尚勃勒锚点。原锚超距时重新选择；不按射击命中结果临时造点。
+      if (p.agentId === 'chamber' && utilities.canCastAbility(p, 'E')) {
+        const anchor = this.anchors.get(p.playerId);
+        if (!anchor || distance(p.position, anchor) > 130 || distance(p.position, anchor) < 20) {
+          const threat = others.find(o => !p.blindTimer && clear(o, 400))?.position ??
+            (ownAttack ? map.defenderSpawn : map.attackerSpawn);
+          const exit = this.escapePoint(map, p.position, threat);
+          if (exit) this.anchors.set(p.playerId, exit);
+        }
+      }
+
+      if (roundTimeSec >= 2.2 && !redirected(p) && !p.blindTimer &&
+          roundTimeSec >= (this.nextProDecision.get(p.playerId) ?? 0)) {
+        this.nextProDecision.set(p.playerId, roundTimeSec + 0.18);
+        const contact = utilities.canCastAbility(p, 'E') || utilities.canCastAbility(p, 'X')
+          ? others.find(o => clear(o, 245)) : undefined;
+        const executing = this.plan.executeStartSec !== null && (ownAttack ||
+          this.plan.executeSmokesThrown || this.plan.knownEnemiesByTeam[p.teamSide].size > 0);
+        const objective = spikePosition ?? (executing && distance(p.position, siteZone.center) < 255 ? siteZone.center : null);
+        if (utilities.canCastAbility(p, 'X')) {
+          if (kit.trigger === 'down') {
+            const fallen = players.filter(a => a.teamSide === p.teamSide && !a.alive && clear(a, 150))
+              .sort((a, b) => distance(p.position, a.position) - distance(p.position, b.position))[0];
+            if (fallen && others.length && useUlt(fallen.position, fallen.playerId, 32, 0.65)) continue;
+          } else if (kit.trigger === 'enemyDown') {
+            const fallen = players.find(a => a.teamSide !== p.teamSide && !a.alive && clear(a, 135));
+            if (fallen && others.length && useUlt(fallen.position)) continue;
+          } else if (kit.trigger === 'fight' || kit.trigger === 'objective') {
+            const aim = contact?.position ?? objective;
+            if (kit.effect === 'blast') {
+              // 未见人时只清已进入视野的包点入口，不读取角落中未被看见的防守者。
+              const corner = contact?.position ?? (objective ? approachChoke : undefined);
+              if (corner && distance(p.position, corner) < 345 &&
+                checkLineOfSight(map, p.position, corner, utilities.activeUtilities) === 'clear' &&
+                useUlt(corner, undefined, 72, 0.52)) continue;
+            } else if (aim && (kit.effect !== 'duel' || contact)) {
+              const target = kit.effect === 'warp' ? (objective ?? null) :
+                kit.effect === 'mist' ? p.position : aim;
+              const radius = kit.effect === 'seize' ? 64 : kit.effect === 'stun' || kit.effect === 'decay' ||
+                kit.effect === 'jam' || kit.effect === 'hinder' ? 115 : undefined;
+              if (target && useUlt(target, contact?.playerId, radius)) continue;
+            }
+          }
+        }
+
+        if (utilities.canCastAbility(p, 'E') && !armedUltimate(p)) {
+          let target: Point2D | undefined;
+          let ally: LivePlayerState | undefined;
+          if (kit.core === 'heal') {
+            // 交火刚停，优先治疗可见残血队友；没有合适对象才自疗。
+            ally = friends.filter(a => a !== p && a.hp > 0 && a.hp <= 75 && !a.damageRecoverySec && clear(a, 230))
+              .sort((a, b) => a.hp - b.hp)[0] ?? (p.hp <= 75 && !p.damageRecoverySec ? p : undefined);
+            target = ally?.position;
+          } else if (kit.core === 'trap') {
+            if (contact || objective) target = p.position;
+          } else if (kit.core === 'self' || kit.core === 'sprint') {
+            if (contact || objective) target = p.position;
+          } else if (kit.core === 'intel' || kit.core === 'contact') {
+            target = contact?.position ?? objective ?? undefined;
+          } else if (kit.core === 'screen' && contact && !objective) {
+            target = contact.position;
+          }
+          if (target && utilities.queueAbilityCast({ caster: p, slot: 'E', targetPos: target,
+            targetPlayerId: ally?.playerId })) {
+            const sig = AGENTS_BY_ID[p.agentId]!.abilities.find(a => a.slot === 'E')!;
+            if (kit.core !== 'heal') output.commentaryMessages.push({
+              text: p.handle + ' · ' + sig.nameZh, category: 'UTILITY', importance: 'normal',
+            });
+            this.nextPersonalCast.set(p.playerId, roundTimeSec + 1.2);
+            continue;
+          }
+        }
+      }
 
       // Manager-mode actions for the expanded roster. Target a visible contact or
       // the announced objective only; the AI must not inspect hidden positions.
       const plan = EXTENDED_PLANS[p.agentId];
       if (plan && roundTimeSec >= 1.2 && !redirected(p) &&
           roundTimeSec >= (this.nextPersonalCast.get(p.playerId) ?? 0)) {
-        const ownAttack = p.teamSide === attackingSide;
-        const friends = ownAttack ? attackers : defenders;
-        const others = ownAttack ? defenders : attackers;
         const cast = (slot: 'C' | 'Q' | 'E', targetPos: Point2D) => {
           if (!utilities.queueAbilityCast({ caster: p, slot, targetPos })) return false;
           this.nextPersonalCast.set(p.playerId, roundTimeSec + 3);
@@ -1628,9 +1831,8 @@ export class TacticalAI {
           });
           return true;
         };
-        const canHeal = (p.agentId === 'sage' || p.agentId === 'miks');
-        const healSlot = p.agentId === 'sage' ? 'E' : 'C';
-        if (canHeal && utilities.canCastAbility(p, healSlot)) {
+        const healSlot = 'C';
+        if (p.agentId === 'miks' && utilities.canCastAbility(p, healSlot)) {
           const ally = friends.filter(a => a.hp <= 75 && distance(p.position, a.position) < 235 &&
             checkLineOfSight(map, p.position, a.position, utilities.activeUtilities) === 'clear')
             .sort((a, b) => a.hp - b.hp)[0];
@@ -1658,7 +1860,7 @@ export class TacticalAI {
 
       // 尚勃勒猎头手枪：有充能子弹且敌人进入直视射程时实际开火（UtilitySystem 投射物真实结算伤害）
       if (
-        isChamberAgent(p.agentId) &&
+        isChamberAgent(p.agentId) && !armedUltimate(p) &&
         !redirected(p) &&
         roundTimeSec >= (this.nextPersonalCast.get(p.playerId) ?? 0)
       ) {
@@ -1821,14 +2023,12 @@ export class TacticalAI {
       for (const opp of opponents) {
         if (!opp.alive) continue;
         const d = distance(actor.position, opp.position);
-        if (d > maxRange) continue;
+        if (d > maxRange || (best && d >= best.dist)) continue;
         if (
           checkLineOfSight(map, actor.position, opp.position, utilities.activeUtilities) ===
           'clear'
         ) {
-          if (!best || d < best.dist) {
-            best = { pos: opp.position, dist: d };
-          }
+          best = { pos: opp.position, dist: d };
         }
       }
       return best?.pos ?? null;
@@ -1837,6 +2037,10 @@ export class TacticalAI {
     // =========================================================================
     // 3. Attacker Behavior (Default / Execute / Plant / Post-Plant / Save)
     // =========================================================================
+    // 通常没有终极技能威胁，不必给每位选手反复扫描对方阵容和待结算队列。
+    const pressureActive = this.withdrawUntil.size > 0 ||
+      utilities.pendingCasts.some(c => c.utilityType === 'blast') ||
+      players.some(p => p.agentId === 'neon' && armedUltimate(p));
     const midNodes = map.navNodes.filter((n) => n.zone === 'Mid');
     const midNode = midNodes[Math.floor(midNodes.length / 2)] ?? midNodes[0];
     const atkTeamTactic = this.plan.teamTactics[attackingSide];
@@ -1870,6 +2074,8 @@ export class TacticalAI {
 
     for (const atk of attackers) {
       const role = this.plan.attackerRoles.get(atk.playerId) ?? 'SUPPORT';
+      if (pressureActive && this.evadePressure(atk, defenders, utilities, map, dt, roundTimeSec,
+        !redirected(atk) && !atk.hasSpike && phaseTimeRemainingSec > 8, output)) continue;
 
       // Check coach marker override (personal first, then team marker for player's side)
       const personalMarker = tacticalMarkers.find(
@@ -2264,6 +2470,8 @@ export class TacticalAI {
     const siteSlotCounts = new Map<SiteId | 'Mid', number>();
     for (let dIdx = 0; dIdx < defenders.length; dIdx++) {
       const def = defenders[dIdx]!;
+      if (pressureActive && this.evadePressure(def, attackers, utilities, map, dt, roundTimeSec,
+        !redirected(def) && (!spikePlanted || spikeTimerSec > 12), output)) continue;
 
       const defPersonalMarker = tacticalMarkers.find(
         (m) => m.targetPlayerId === def.playerId && (m.teamSide ?? 'A') === def.teamSide,
@@ -2343,10 +2551,13 @@ export class TacticalAI {
           this.advancePlayerMovement(dt, map, def, false, defLurkTarget);
           continue;
         }
-        if (def.microCommand === 'AGGRESSIVE_PEEK') {
+        const freePeek = def.microCommand === 'AUTO' && PRO_KITS[def.agentId]?.core === 'escape' &&
+          utilities.canCastAbility(def, 'E') && (armedUltimate(def) || def.weaponId === 'operator') &&
+          !shouldDefendersRotatePrePlant && !defTeamMarker;
+        if (def.microCommand === 'AGGRESSIVE_PEEK' || freePeek) {
           const peekPos = findSiteApproachNode(map, assignedSiteId, true);
           def.aiState = 'ENTRY';
-          def.intentLabel = `教练微操：主动前顶探点 (${assignedSiteId})`;
+          def.intentLabel = freePeek ? `前顶架点，预留撤身 (${assignedSiteId})` : `教练微操：主动前顶探点 (${assignedSiteId})`;
           this.setGoal(map, def, peekPos, map.attackerSpawn, 1.1 * defPaceMult);
           const defPeekTarget = findClearDuelTarget(def, attackers, 320);
           this.advancePlayerMovement(dt, map, def, false, defPeekTarget);
@@ -2635,6 +2846,7 @@ export class TacticalAI {
 
             if (this.spikeDefuseProgress >= DEFUSE_DURATION_SEC) {
               output.spikeDefusedNow = { defuserId: def.playerId };
+              def.ultPoints = Math.min(def.maxUltPoints, def.ultPoints + 1);
               this.defusingPlayerId = null;
             }
           }

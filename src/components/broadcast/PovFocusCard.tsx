@@ -1,3 +1,4 @@
+import { activeWeaponLabel } from '../../engine/ProAbilities';
 import { Crosshair, Radio, Shield, Sliders, Sparkles } from 'lucide-react';
 import { AGENTS_BY_ID, WEAPONS_BY_ID } from '../../data';
 import type { LivePlayerState, MicroCommandType, Team, TeamSide } from '../../types';
@@ -136,7 +137,7 @@ export function PovFocusCard({
       <div className="vct-inset mt-2 flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-[11px]">
         <div className="flex items-center gap-1.5 font-bold text-white">
           <Crosshair className="h-3.5 w-3.5 text-[#00E5CC]" />
-          <span>{weapon?.nameZh ?? player.weaponId}</span>
+          <span>{activeWeaponLabel(player) ?? weapon?.nameZh ?? player.weaponId}</span>
         </div>
         <span className="truncate font-medium text-amber-200">
           {player.alive ? player.intentLabel ?? '战术执行中' : '观战队友视角中'}

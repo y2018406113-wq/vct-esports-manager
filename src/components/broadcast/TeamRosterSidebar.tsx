@@ -1,3 +1,4 @@
+import { activeWeaponLabel } from '../../engine/ProAbilities';
 import { Bomb, Crown, Crosshair, Eye, Shield, Sliders, Sparkles, VolumeX, Zap } from 'lucide-react';
 import { AGENTS_BY_ID, TRAIT_DEFINITIONS, WEAPONS_BY_ID } from '../../data';
 import { getPlayerTraits, getTeamIglStats } from '../../engine';
@@ -246,7 +247,7 @@ export function TeamRosterSidebar({
                 <div className="flex items-center gap-1.5 wrap-anywhere">
                   <span className="inline-flex items-center gap-1 rounded bg-raised px-1.5 py-0.5 font-semibold text-copy">
                     <Crosshair className="h-2.5 w-2.5 text-muted" />
-                    {weapon?.nameZh ?? p.weaponId}
+                    {activeWeaponLabel(p) ?? weapon?.nameZh ?? p.weaponId}
                   </span>
                   <span className="font-mono text-muted tabular-nums">
                     ${p.credits}

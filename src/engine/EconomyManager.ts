@@ -1,5 +1,6 @@
 import { AGENTS_BY_ID, WEAPONS_BY_ID } from '../data';
 import { canonicalAgentId } from '../data/agentCatalog';
+import { readyWeaponUlt } from './ProAbilities';
 import { shouldTraitBuyOperator } from './TraitModifiers';
 import type {
   ArmorTier,
@@ -540,6 +541,12 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
       armor: retainedArmor,
       maxArmor: retainedArmor > 25 ? 50 : retainedArmor > 0 ? 25 : 0,
       ultPoints: shouldClearUlt ? 0 : p.ultPoints,
+      ultimateSec: undefined,
+      ultimateAmmo: undefined,
+      duelAgainst: undefined,
+      disarmedSec: undefined,
+      focusShieldSec: undefined,
+      damageRecoverySec: undefined,
       utilityCharges: baseCharges,
       blindTimer: 0,
       revealedTimer: 0,
@@ -568,6 +575,16 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
     oppScore,
   );
 
+  // 只转交已保下的主武器，不凭空发枪或重复计费。
+  for (const donor of prepared) {
+    if (!readyWeaponUlt(donor) || SIDEARM_WEAPON_IDS.has(donor.weaponId)) continue;
+    const receiver = prepared.filter(t => !readyWeaponUlt(t) && t.credits < 2900 && SIDEARM_WEAPON_IDS.has(t.weaponId))
+      .sort((a, b) => a.credits - b.credits)[0];
+    if (receiver) {
+      receiver.weaponId = donor.weaponId;
+      donor.weaponId = donor.sidearmId;
+    }
+  }
   let operatorBought = prepared.some((p) => p.weaponId === 'operator');
 
   const boughtPlayers = prepared.map((p) => {
@@ -641,7 +658,11 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
       }
     };
 
-    if (strategy === 'PISTOL') {
+    if (readyWeaponUlt(p)) {
+      // 已有免费主战技能；仍保留教练 ECO 的下回合底线和下方技能计费。
+      if (armor < 45 && canSpend(HEAVY_ARMOR_COST)) buyArmor(50, HEAVY_ARMOR_COST);
+      else if (armor < 25 && canSpend(LIGHT_ARMOR_COST)) buyArmor(25, LIGHT_ARMOR_COST);
+    } else if (strategy === 'PISTOL') {
       const role = agent?.role ?? 'Flex';
       const aggressivePistol =
         overrideOrder === 'FULL_BUY' || overrideOrder === 'FORCE_BUY';

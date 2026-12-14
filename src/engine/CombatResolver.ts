@@ -1,5 +1,6 @@
 import { WEAPONS_BY_ID } from '../data';
 import { DamageAssists } from './DamageAssists';
+import { armedUltimate, ultFor } from './ProAbilities';
 import type {
   ActiveUtilityInstance,
   BuyTier,
@@ -84,6 +85,8 @@ export interface CombatStepContext {
   roundTimeSec: number;
   firstBloodTaken: boolean;
   isPlayerMoving: (playerId: string) => boolean;
+  onShot?: (player: LivePlayerState, target: Point2D) => void;
+  onFatal?: (player: LivePlayerState) => boolean;
   isPlayerPlantingOrDefusing: (playerId: string) => boolean;
   rng?: () => number;
   clutchPlayerId?: string | null;
@@ -530,23 +533,29 @@ export class CombatResolver {
         REFRAG_WINDOW_SEC +
         Math.max(-0.35, Math.min(0.45, ((shooterMastery - 80) / 100) * 2.2));
 
-      const enemies = alivePlayers.filter(
-        (e) => e.alive && e.teamSide !== shooter.teamSide,
-      );
-      if (enemies.length === 0) continue;
+      // 逐对判断，保留本帧先手淘汰和单挑隔离；无需为每个射手另建一份敌人数组。
+      let hasOpponent = false;
 
       // Find best visible / actionable enemy
       let bestTarget: LivePlayerState | null = null;
       let bestLos: 'clear' | 'smoke' = 'clear';
       let bestSmokeMode: 'none' | 'blind' | 'info' | 'revealed' | 'return_fire' = 'none';
       let bestScore = -Infinity;
-      const shooterWeapon = WEAPONS_BY_ID[shooter.weaponId] ?? WEAPONS_BY_ID.vandal;
+      const armed = armedUltimate(shooter);
+      const ability = armed ? ultFor(shooter.agentId) : undefined;
+      const equipmentId = armed?.profile ?? (shooter.disarmedSec ? shooter.sidearmId ?? 'classic' : shooter.weaponId);
+      const shooterWeapon = WEAPONS_BY_ID[equipmentId] ?? WEAPONS_BY_ID.vandal;
       const canBlindSpam =
         shooterWeapon?.category !== 'Sniper' &&
         (this.fireCooldownSec.get(shooter.playerId) ?? 0) <= 0;
 
-      for (const enemy of enemies) {
+      for (const enemy of alivePlayers) {
+        if (!enemy.alive || enemy.teamSide === shooter.teamSide ||
+            (shooter.duelAgainst && shooter.duelAgainst !== enemy.playerId) ||
+            (enemy.duelAgainst && enemy.duelAgainst !== shooter.playerId)) continue;
+        hasOpponent = true;
         const dist = distance(shooter.position, enemy.position);
+        if (ability && dist > ability.rangeMeters / MAP_UNITS_TO_METERS) continue;
         const angleToEnemy = Math.atan2(
           enemy.position.y - shooter.position.y,
           enemy.position.x - shooter.position.x,
@@ -632,7 +641,7 @@ export class CombatResolver {
       }
 
       if (!bestTarget) {
-        this.reactionDelaySec.delete(shooter.playerId);
+        if (hasOpponent) this.reactionDelaySec.delete(shooter.playerId);
         continue;
       }
 
@@ -718,11 +727,12 @@ export class CombatResolver {
       if ((this.fireCooldownSec.get(shooter.playerId) ?? 0) > 0) continue;
 
       // Weapon fire rate burst pacing (valorant burst cadence ~0.18s-0.35s for rifles, 1.3s for op)
-      const weapon = WEAPONS_BY_ID[shooter.weaponId] ?? WEAPONS_BY_ID.vandal;
-      const fireInterval =
+      const weapon = shooterWeapon;
+      const fireInterval = armed?.interval ?? (
         weapon?.category === 'Sniper'
           ? 1 / Math.max(0.5, weapon.fireRate)
-          : Math.max(0.16, Math.min(0.32, 2.2 / Math.max(4, weapon?.fireRate ?? 10)));
+          : Math.max(0.16, Math.min(0.32, 2.2 / Math.max(4, weapon?.fireRate ?? 10)))
+      ) * (shooter.agentId === 'reyna' && shooter.ultimateSec ? 0.8 : 1);
       const effectiveInterval =
         bestLos === 'smoke'
           ? fireInterval * SMOKE_COMBAT_CALIBRATION.smokeFireCooldownScale
@@ -759,7 +769,7 @@ export class CombatResolver {
       const traitAdj = computeTraitCombatAdjustments({
         shooterProfile,
         targetProfile,
-        shooterWeaponId: shooter.weaponId,
+        shooterWeaponId: equipmentId,
         roundNumber: ctx.roundNumber,
         teamAScore: ctx.teamAScore ?? 0,
         teamBScore: ctx.teamBScore ?? 0,
@@ -802,12 +812,12 @@ export class CombatResolver {
         : 1;
 
       const mods = computeShotModifiers({
-        shooter,
+        shooter: equipmentId === shooter.weaponId ? shooter : { ...shooter, weaponId: equipmentId },
         target: bestTarget,
         shooterProfile,
         distanceUnits: distUnits,
         los: bestLos,
-        shooterMoving,
+        shooterMoving: armed?.mobile ? false : shooterMoving,
         targetMoving,
         isRefragOpportunity: isRefragOpp,
         isClutchPlayer: ctx.clutchPlayerId === shooter.playerId,
@@ -836,12 +846,14 @@ export class CombatResolver {
       let isHeadshot = false;
       let rawDamage = 0;
 
-      if (didHit) {
+      if (didHit && bestTarget.focusShieldSec) {
+        bestTarget.focusShieldSec = 0;
+      } else if (didHit) {
         isHeadshot = rng() <= mods.headshotChance;
         const bodyOrLeg = rng() < 0.84 ? 'body' : 'leg';
         const hitRegion = isHeadshot ? 'head' : bodyOrLeg;
         rawDamage = Math.round(
-          getDamageForDistance(shooter.weaponId, distUnits, hitRegion) *
+          (armed?.damage[hitRegion] ?? getDamageForDistance(equipmentId, distUnits, hitRegion)) *
             traitAdj.damageMultiplier,
         );
 
@@ -853,6 +865,7 @@ export class CombatResolver {
         const hpDamage = Math.max(1, rawDamage - absorbed);
         const appliedDmg = Math.min(bestTarget.hp, hpDamage);
         bestTarget.hp = Math.max(0, bestTarget.hp - hpDamage);
+        bestTarget.damageRecoverySec = 1;
         shooter.damageDealt = (shooter.damageDealt ?? 0) + appliedDmg + absorbed;
         this.damageAssists.record(shooter, bestTarget, appliedDmg + absorbed, ctx.roundTimeSec);
       }
@@ -861,7 +874,7 @@ export class CombatResolver {
         id: this.nextId('shot'),
         from: { ...shooter.position },
         to: { ...bestTarget.position },
-        weaponId: shooter.weaponId,
+        weaponId: ability?.id ?? equipmentId,
         shooterSide: shooter.teamSide,
         shooterId: shooter.playerId,
         headshot: isHeadshot,
@@ -869,7 +882,7 @@ export class CombatResolver {
         hit: didHit,
       });
 
-      if (didHit && bestTarget.hp <= 0) {
+      if (didHit && bestTarget.hp <= 0 && !ctx.onFatal?.(bestTarget)) {
         bestTarget.alive = false;
         bestTarget.hp = 0;
         bestTarget.deaths += 1;
@@ -919,7 +932,9 @@ export class CombatResolver {
           victimId: bestTarget.playerId,
           victimHandle: bestTarget.handle,
           victimSide: bestTarget.teamSide,
-          weaponId: shooter.weaponId,
+          weaponId: ability?.id ?? equipmentId,
+          abilityId: ability?.id,
+          abilityNameZh: ability?.nameZh,
           headshot: isHeadshot,
           throughSmoke: mods.throughSmoke,
           killerAgentId: shooter.agentId,
@@ -939,6 +954,21 @@ export class CombatResolver {
           droppedWeapon,
           triggeredTraits: traitAdj.triggeredTraits,
         });
+        if (ability && shooter.agentId === 'chamber') {
+          ctx.activeUtilities.push({
+            id: this.nextId('slow'), ownerPlayerId: shooter.playerId, ownerSide: shooter.teamSide,
+            agentId: shooter.agentId, utilityType: 'slow', position: { ...bestTarget.position },
+            radius: 48, totalSec: 3.5, remainingSec: 3.5,
+          });
+        }
+        if (ability && shooter.agentId === 'neon') shooter.ultimateSec = ability.durationSec;
+        if (shooter.agentId === 'reyna' && shooter.ultimateSec) shooter.hp = Math.min(100, shooter.hp + 30);
+      }
+      ctx.onShot?.(shooter, shots[shots.length - 1]!.to);
+      if (ability && shooter.agentId !== 'neon') {
+        shooter.ultimateAmmo = !bestTarget.alive && shooter.agentId === 'jett'
+          ? ability.charges : Math.max(0, (shooter.ultimateAmmo ?? 0) - 1);
+        if (!shooter.ultimateAmmo) shooter.ultimateSec = 0;
       }
     }
 

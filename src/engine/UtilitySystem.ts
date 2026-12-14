@@ -1,5 +1,5 @@
 import { AGENTS_BY_ID } from '../data';
-import { EXTENDED_PLANS } from '../data/extendedAgents';
+import { PRO_KITS } from './ProAbilities';
 import type {
   ActiveUtilityInstance,
   LivePlayerState,
@@ -11,6 +11,8 @@ import type {
 import {
   checkLineOfSight,
   distance,
+  findNearestWalkablePoint,
+  isPointWalkable,
   pointToSegmentDistance,
 } from './Navigation';
 
@@ -25,6 +27,7 @@ export interface PendingUtilityCast {
   origin: Point2D;
   targetPos: Point2D;
   endPos?: Point2D;
+  targetPlayerId?: string;
   angleRad?: number;
   radius: number;
   durationSec: number;
@@ -41,6 +44,9 @@ export interface UtilityEventNotification {
     | 'SUPPRESS_HIT'
     | 'LOCKDOWN_CANCELLED'
     | 'LOCKDOWN_DETONATED'
+    | 'REVIVED'
+    | 'HEALED'
+    | 'RELOCATED'
     | 'ULT_CAST';
   ownerPlayerId: string;
   ownerSide: TeamSide;
@@ -94,12 +100,14 @@ export class UtilitySystem {
     }
   > = new Map();
   private uidCounter = 0;
+  private readonly returns = new Map<string, Point2D>();
 
   public resetRound(): void {
     this.activeUtilities = [];
     this.pendingCasts = [];
     this.lockdownOwners.clear();
     this.lastUtilityDamageByVictim.clear();
+    this.returns.clear();
   }
 
   private nextId(prefix: string): string {
@@ -107,15 +115,27 @@ export class UtilitySystem {
     return `${prefix}-${this.uidCounter}`;
   }
 
+  public returnToMark(player: LivePlayerState): boolean {
+    const mark = this.returns.get(player.playerId);
+    if (!mark) return false;
+    this.returns.delete(player.playerId);
+    player.position = mark;
+    player.hp = 100;
+    player.ultimateSec = 0;
+    this.lastUtilityDamageByVictim.delete(player.playerId);
+    return true;
+  }
+
   public canCastAbility(
     player: LivePlayerState,
     slot: 'C' | 'Q' | 'E' | 'X',
   ): boolean {
-    if (!player.alive) return false;
+    const selfRevive = slot === 'X' && PRO_KITS[player.agentId]?.trigger === 'ownDeath';
+    if (selfRevive ? player.alive : !player.alive) return false;
     if ((player.silencedTimer ?? 0) > 0) return false;
 
     if (slot === 'X') {
-      return player.ultPoints >= player.maxUltPoints;
+      return player.maxUltPoints > 0 && player.ultPoints >= player.maxUltPoints && !player.ultimateSec;
     }
     const charges = player.utilityCharges?.[slot] ?? 0;
     return charges > 0;
@@ -158,6 +178,7 @@ export class UtilitySystem {
     slot: 'C' | 'Q' | 'E' | 'X';
     targetPos: Point2D;
     endPos?: Point2D;
+    targetPlayerId?: string;
     delaySec?: number;
     overrideUtilityType?: string;
     overrideRadius?: number;
@@ -171,8 +192,16 @@ export class UtilitySystem {
     const ability = agent?.abilities.find((a) => a.slot === slot);
     if (!ability) return false;
 
+    // 捷风自施装备可续刀的临时攻击模式；保留既有指定落点的一次性齐射接口，不能同时装备。
+    const aimedVolley = ability.id === 'jett-bladestorm' && distance(caster.position, targetPos) > 0;
+    const effect = slot === 'X' && !aimedVolley ? PRO_KITS[caster.agentId]?.effect : undefined;
     if (slot === 'X') {
       caster.ultPoints = 0;
+      if (effect === 'arm') {
+        caster.ultimateSec = ability.durationSec;
+        caster.ultimateAmmo = ability.charges;
+        return true;
+      }
     } else {
       const charges = caster.utilityCharges ?? {};
       charges[slot] = Math.max(0, (charges[slot] ?? 0) - 1);
@@ -180,7 +209,7 @@ export class UtilitySystem {
     }
 
     const utilType =
-      params.overrideUtilityType ??
+      params.overrideUtilityType ?? effect ??
       (ability.id === 'sova-huntersfury' ? 'hunters_fury' : ability.utilityType);
 
     const radius =
@@ -214,6 +243,7 @@ export class UtilitySystem {
       origin: { ...caster.position },
       targetPos: { ...targetPos },
       endPos: endPos ? { ...endPos } : undefined,
+      targetPlayerId: params.targetPlayerId,
       angleRad,
       radius,
       durationSec,
@@ -315,10 +345,30 @@ export class UtilitySystem {
     for (const p of players) {
       if (!p.alive) {
         p.blindTimer = 0;
+        p.ultimateSec = 0;
+        p.ultimateAmmo = 0;
+        p.duelAgainst = undefined;
+        p.focusShieldSec = 0;
         p.revealedTimer = 0;
         p.silencedTimer = 0;
         continue;
       }
+      if (p.ultimateSec) {
+        p.ultimateSec = Math.max(0, p.ultimateSec - dt);
+        if (!p.ultimateSec && this.returnToMark(p)) {
+          notifications.push({
+            kind: 'RELOCATED', ownerPlayerId: p.playerId, ownerSide: p.teamSide, agentId: p.agentId,
+            label: '再战结束，返回标记', affectedCount: 1, position: p.position,
+          });
+        }
+      }
+      if (p.duelAgainst && !players.some(o => o.playerId === p.duelAgainst && o.alive &&
+          o.duelAgainst === p.playerId && (p.agentId === 'iso' ? p.ultimateSec : o.ultimateSec))) {
+        p.duelAgainst = undefined;
+      }
+      if (p.disarmedSec) p.disarmedSec = Math.max(0, p.disarmedSec - dt);
+      if (p.focusShieldSec) p.focusShieldSec = Math.max(0, p.focusShieldSec - dt);
+      if (p.damageRecoverySec) p.damageRecoverySec = Math.max(0, p.damageRecoverySec - dt);
       if (p.utilitySlow) p.utilitySlow = Math.max(0, p.utilitySlow - dt);
       if (p.utilityHaste) p.utilityHaste = Math.max(0, p.utilityHaste - dt);
       if ((p.blindTimer ?? 0) > 0) {
@@ -352,6 +402,111 @@ export class UtilitySystem {
 
     for (const cast of readyToDetonate) {
       const owner = players.find((p) => p.playerId === cast.ownerPlayerId);
+      if (cast.isUltimate && cast.utilityType === PRO_KITS[cast.agentId]?.effect && owner) {
+        const emit = (kind: UtilityEventNotification['kind'], label: string, affectedCount = 1) => {
+          notifications.push({ kind, label, affectedCount, ownerPlayerId: owner.playerId, ownerSide: owner.teamSide,
+            agentId: owner.agentId, position: cast.targetPos });
+        };
+        const zone = (utilityType: string, radius: number, seconds: number) => {
+          this.activeUtilities.push({
+            id: cast.id, ownerPlayerId: owner.playerId, ownerSide: owner.teamSide, agentId: owner.agentId,
+            utilityType, position: { ...cast.targetPos }, radius, remainingSec: seconds, totalSec: seconds,
+            label: cast.label,
+          });
+        };
+        const effect = cast.utilityType;
+        const enemies = players.filter(p => p.alive && p.hp > 0 && p.teamSide !== owner.teamSide);
+        if (effect === 'revive') {
+          const self = owner.agentId === 'clove';
+          const target = self ? owner : players.find(p =>
+            p.teamSide === owner.teamSide && p !== owner && !p.alive &&
+            (cast.targetPlayerId ? p.playerId === cast.targetPlayerId : distance(p.position, cast.targetPos) <= 28));
+          if (!target || target.alive || !isPointWalkable(map, target.position, 0)) continue;
+          if (!self && (!owner.alive || owner.hp <= 0 || owner.silencedTimer ||
+            distance(owner.position, target.position) > 180 ||
+            checkLineOfSight(map, owner.position, target.position, this.activeUtilities) !== 'clear')) continue;
+          // 不复制此前掉落的枪/包，不抹掉已经结算的击杀、死亡、经济或助攻。
+          Object.assign(target, {
+            alive: true, hp: self ? 70 : 100, armor: 0, maxArmor: 0, weaponId: 'classic', sidearmId: 'classic',
+            hasSpike: false, blindTimer: 0, silencedTimer: 0, revealedTimer: 0, utilityHaste: 0, utilitySlow: 0,
+            ultimateSec: 0, ultimateAmmo: 0, duelAgainst: undefined, disarmedSec: 0,
+            focusShieldSec: 0, damageRecoverySec: 0,
+            aiState: 'DEFAULT', holdingAngle: false,
+          });
+          this.lastUtilityDamageByVictim.delete(target.playerId);
+          zone('heal', 32, 1);
+          emit('REVIVED', self ? '再接再厉 · 重返战局' : '复活 ' + target.handle);
+        } else if (effect === 'blast') {
+          if (checkLineOfSight(map, cast.origin, cast.targetPos) === 'wall') continue;
+          let hits = 0;
+          for (const victim of enemies) {
+            const d = distance(victim.position, cast.targetPos);
+            if (d >= cast.radius || checkLineOfSight(map, cast.targetPos, victim.position) === 'wall') continue;
+            const dmg = Math.round(165 * Math.min(1, (1 - d / cast.radius) * 1.45));
+            const absorbed = Math.min(victim.armor, Math.round(dmg * 0.66));
+            const applied = Math.min(victim.hp, dmg - absorbed);
+            victim.armor -= absorbed;
+            victim.hp -= applied;
+            victim.damageRecoverySec = 1;
+            owner.damageDealt = (owner.damageDealt ?? 0) + absorbed + applied;
+            this.onDamage?.(owner, victim, absorbed + applied);
+            this.lastUtilityDamageByVictim.set(victim.playerId, {
+              ownerPlayerId: owner.playerId, ownerSide: owner.teamSide, agentId: owner.agentId,
+              utilityId: cast.id, abilityId: cast.abilityId, abilityNameZh: cast.label,
+            });
+            hits++;
+          }
+          zone('flash', cast.radius, 0.45);
+          emit('ULT_CAST', cast.label + '清角 · 命中 ' + hits + ' 人', hits);
+        } else if (effect === 'mist') {
+          zone('smoke', 118, Math.min(cast.durationSec, 26));
+        } else if (effect === 'return' || effect === 'stim' || effect === 'duel' || effect === 'warp') {
+          if (!owner.alive || owner.hp <= 0 || owner.silencedTimer) continue;
+          if (effect === 'warp') {
+            const landing = findNearestWalkablePoint(map, cast.targetPos, 3);
+            if (!landing) continue;
+            owner.position = landing;
+            emit('RELOCATED', cast.label + ' · 完成转点');
+          } else if (effect === 'duel') {
+            const opponent = enemies.find(p => p.playerId === cast.targetPlayerId && !p.duelAgainst);
+            if (!opponent || owner.duelAgainst) continue;
+            owner.duelAgainst = opponent.playerId;
+            opponent.duelAgainst = owner.playerId;
+            owner.ultimateSec = cast.durationSec;
+          } else {
+            owner.ultimateSec = cast.durationSec;
+            if (effect === 'return') this.returns.set(owner.playerId, { ...owner.position });
+            else {
+              owner.utilityHaste = cast.durationSec;
+              if (owner.agentId === 'veto') owner.hp = 100;
+            }
+          }
+        } else {
+          const seek = effect === 'seek';
+          const targets = seek ? enemies.sort((a, b) => distance(a.position, owner.position) -
+            distance(b.position, owner.position)).slice(0, 3) : enemies;
+          let hits = 0;
+          for (const p of targets) {
+            if (effect !== 'scan' && !seek && distance(p.position, cast.targetPos) > cast.radius) continue;
+            if (effect === 'seize' && owner.agentId === 'deadlock' && hits > 0) break;
+            if (effect === 'scan' || seek || effect === 'decay' || owner.agentId === 'harbor') {
+              p.revealedTimer = Math.max(p.revealedTimer ?? 0, 3);
+              onKnownEnemy?.(owner.teamSide, p.playerId, p.position);
+            }
+            if (effect === 'jam') p.disarmedSec = cast.durationSec;
+            if (effect === 'decay') p.hp = Math.max(1, p.hp - 25);
+            if (effect === 'seize') p.silencedTimer = Math.max(p.silencedTimer ?? 0, 3);
+            if (effect === 'hinder' || effect === 'seize' || effect === 'stun') {
+              p.utilitySlow = Math.max(p.utilitySlow ?? 0, Math.min(4, cast.durationSec));
+            }
+            if (seek || effect === 'seize' || effect === 'stun') p.blindTimer = Math.max(p.blindTimer ?? 0, 1.5);
+            hits++;
+          }
+          zone(seek || effect === 'scan' ? 'recon' : 'suppress', cast.radius, 1);
+          emit('ULT_CAST', cast.label + ' · 影响 ' + hits + ' 人', hits);
+        }
+        continue;
+      }
       if (cast.utilityType === 'smoke') {
         this.activeUtilities.push({
           id: cast.id,
@@ -548,7 +703,7 @@ export class UtilitySystem {
         cast.utilityType === 'projectile'
       ) {
         const ang = cast.angleRad ?? 0;
-        const beamEnd = cast.endPos ?? {
+        const beamEnd = cast.endPos ?? (cast.utilityType === 'projectile' ? cast.targetPos : undefined) ?? {
           x: cast.origin.x + Math.cos(ang) * 760,
           y: cast.origin.y + Math.sin(ang) * 760,
         };
@@ -560,6 +715,9 @@ export class UtilitySystem {
             cast.origin,
             beamEnd,
           );
+          // 只有猎枭的大招允许贯穿；指向型技能不能穿墙或沿整条射线命中多人。
+          if (cast.utilityType !== 'hunters_fury' && (distance(p.position, cast.targetPos) > 28 ||
+              checkLineOfSight(map, cast.origin, p.position) === 'wall' || hitCount > 0)) continue;
           if (distToBeam <= 28) {
             const dmg = 80;
             const absorbed = Math.min(p.armor, Math.round(dmg * 0.66));
@@ -586,7 +744,7 @@ export class UtilitySystem {
         }
         // Hunter's Fury also destroys enemy Killjoy Lockdown along beam
         this.activeUtilities = this.activeUtilities.filter((util) => {
-          if (util.utilityType !== 'lockdown' || util.ownerSide === cast.ownerSide) {
+          if (cast.utilityType !== 'hunters_fury' || util.utilityType !== 'lockdown' || util.ownerSide === cast.ownerSide) {
             return true;
           }
           const hitDevice =
@@ -610,7 +768,7 @@ export class UtilitySystem {
           ownerPlayerId: cast.ownerPlayerId,
           ownerSide: cast.ownerSide,
           agentId: cast.agentId,
-          utilityType: 'hunters_fury',
+          utilityType: cast.utilityType,
           position: { ...cast.origin },
           endPosition: beamEnd,
           angleRad: ang,
@@ -627,28 +785,35 @@ export class UtilitySystem {
           affectedCount: hitCount,
           position: cast.origin,
         });
-      } else if (Object.hasOwn(EXTENDED_PLANS, cast.agentId) &&
-           (cast.utilityType === 'heal' || cast.utilityType === 'mobility' || cast.utilityType === 'shield')) {
+      } else if (cast.utilityType === 'heal' || cast.utilityType === 'mobility' || cast.utilityType === 'shield') {
         if (!owner?.alive) continue;
         const target = cast.utilityType !== 'heal' || cast.agentId === 'reyna' ? owner :
-          players.filter(p => p.alive && p.teamSide === cast.ownerSide && distance(p.position, cast.targetPos) < cast.radius &&
-            checkLineOfSight(map, owner.position, p.position, this.activeUtilities) !== 'wall')
+          players.filter(p => p.alive && p.teamSide === cast.ownerSide &&
+            (cast.targetPlayerId ? p.playerId === cast.targetPlayerId && distance(owner.position, p.position) < 235
+              : distance(p.position, cast.targetPos) < cast.radius) &&
+            (owner === p || checkLineOfSight(map, owner.position, p.position, this.activeUtilities) === 'clear'))
             .sort((a, b) => a.hp - b.hp)[0];
         if (!target || target.hp <= 0) continue;
         if (cast.utilityType === 'heal') {
-          target.hp = Math.min(100, target.hp + (cast.isUltimate ? 45 : 25));
+          const amount = Math.min(100 - target.hp, owner.agentId === 'sage' && owner !== target ? 60 : 25);
+          if (amount <= 0) continue;
+          target.hp += amount;
+          notifications.push({
+            kind: 'HEALED', ownerPlayerId: owner.playerId, ownerSide: owner.teamSide, agentId: owner.agentId,
+            label: cast.label + ' · ' + target.handle + ' +' + Math.round(amount) + ' 生命',
+            position: target.position, affectedCount: 1,
+          });
         } else if (cast.utilityType === 'mobility') {
-          target.utilityHaste = Math.max(target.utilityHaste ?? 0, cast.durationSec);
+          target.utilityHaste = Math.max(target.utilityHaste ?? 0, Math.min(8, cast.durationSec));
         } else {
-          target.armor = Math.min(50, target.armor + 15);
-          target.maxArmor = Math.max(target.maxArmor ?? 0, target.armor);
+          target.focusShieldSec = cast.durationSec;
         }
         this.activeUtilities.push({
           id: cast.id, ownerPlayerId: cast.ownerPlayerId, ownerSide: cast.ownerSide, agentId: cast.agentId,
           utilityType: cast.utilityType, position: { ...target.position }, radius: 23,
           remainingSec: 0.75, totalSec: 0.75, label: cast.label,
         });
-      } else if (cast.utilityType === 'trap' && Object.hasOwn(EXTENDED_PLANS, cast.agentId) && cast.durationSec < 30) {
+      } else if (cast.utilityType === 'trap' && cast.durationSec < 30) {
         this.activeUtilities.push({
           id: cast.id, ownerPlayerId: cast.ownerPlayerId, ownerSide: cast.ownerSide, agentId: cast.agentId,
           utilityType: 'slow', position: { ...cast.targetPos }, radius: cast.radius,
@@ -716,7 +881,7 @@ export class UtilitySystem {
         for (const p of players) {
           if (!p.alive || p.teamSide === util.ownerSide) continue;
           if (distance(util.position, p.position) <= util.radius) {
-            if (util.agentId === 'deadlock' || util.agentId === 'veto') {
+            if (['deadlock', 'veto', 'chamber', 'cypher'].includes(util.agentId)) {
               p.utilitySlow = Math.max(p.utilitySlow ?? 0, 1.4);
             }
             p.revealedTimer = Math.max(p.revealedTimer ?? 0, 2.5);

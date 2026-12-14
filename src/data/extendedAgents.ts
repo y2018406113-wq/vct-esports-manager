@@ -82,7 +82,7 @@ export const EXTENDED_PLANS: Readonly<Record<string, AgentPlan>> = {
       C: ['Barrier Orb', '屏障', 'wall', 12, 1, 300],
       Q: ['Slow Orb', '减速领域', 'trap', 6, 2, 100],
       E: ['Healing Orb', '治愈', 'heal', 2, 1, 0],
-      X: ['Resurrection', '复苏支援', 'heal', 3, 1, 0, 8],
+      X: ['Resurrection', '复活', 'revive', 3, 1, 0, 8],
     },
   },
   deadlock: {
