@@ -36,7 +36,7 @@ describe('historical calendar', () => {
     const roundDiff = match.mapResults.reduce((diff, map) => diff + map.teamAScore - map.teamBScore, 0);
     const winner = match.winnerId === match.teamAId;
     expect(firstRows.find(row => row.teamId === match.teamAId)).toMatchObject({ played: 1, wins: Number(winner), losses: Number(!winner), mapDiff, roundDiff });
-    expect(firstRows.find(row => row.teamId === match.teamBId)).toMatchObject({ played: 1, wins: Number(!winner), losses: Number(winner), mapDiff: -mapDiff, roundDiff: -roundDiff });
+    expect(firstRows.find(row => row.teamId === match.teamBId)).toMatchObject({ played: 1, wins: Number(!winner), losses: Number(winner), mapDiff: -mapDiff || 0, roundDiff: -roundDiff || 0 });
     expect(firstRows.find(row => row.wins === 1)?.rank).toBe(1);
     expect(standings('Pacific').every(row => row.played === 0)).toBe(true);
     expect(standings('CN', 'STAGE_2').every(row => row.played === 0)).toBe(true);

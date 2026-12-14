@@ -31,7 +31,7 @@ describe('frozen V2.3 classic ratings', () => {
       p.rating >= lo && p.rating < (bands[i - 1] ?? 97)).length)).toEqual([8,35,95,61]);
   });
 
-  it('keeps named historical players at their year-specific rating; the classic roster is not a name-based join', () => {
+  it('keeps 2024/2025 historical players year-specific while 2026 aligns with the classic V2.3 snapshot', () => {
     const classic = player('xlg-zmjjkk');
     expect(classic).toMatchObject({ rating: 87, aim: 93 });
     const prior: Player[] = [2024, 2025, 2026].flatMap(year =>
@@ -39,7 +39,11 @@ describe('frozen V2.3 classic ratings', () => {
         team.roster.filter(p => p.handle === classic.handle)));
     expect(prior).toHaveLength(3);
     expect(prior.every(p => /^hist-/.test(p.id) && starterRatingV23(p.id) === undefined)).toBe(true);
-    expect(prior.map(p => [p.rating, p.aim, p.utility])).toEqual([[78, 92, 75], [78, 92, 74], [78, 91, 62]]);
+    // 2024/2025 are recomputed on the V2.3 pyramid from that year's data;
+    // the 2026 historical entry is the frozen classic snapshot row itself.
+    expect(prior.map(p => [p.rating, p.aim, p.utility])).toEqual([[94, 96, 82], [94, 96, 81], [87, 93, 77]]);
+    const source = starterRatingV23(classic.id)!;
+    expect(prior[2]).toMatchObject({ ...source.stats, rating: source.overall });
   });
 
   it('uses the role/IGL weights and the unchanged international caps for a single-player workshop edit', () => {

@@ -3,6 +3,8 @@ import { historicalEdition, historicalStartData, inspectHistoricalEdition, type 
 import { loadCareerSnapshot, listCareerSaveSlots } from '../../store/storage';
 import { useCareerStore } from '../../store/useCareerStore';
 import source2024 from './season-2024.json';
+import { PLAYERS_2026 } from '../teams2026';
+import { starterRatingV23 } from '../playerRatingsV23';
 
 describe('real historical edition access from the same normal game', () => {
   beforeEach(() => useCareerStore.getState().resetStore());
@@ -54,7 +56,32 @@ describe('real historical edition access from the same normal game', () => {
     expect(a?.rating).toBeDefined();
     expect(b?.rating).toBeDefined();
     expect(a?.utility).not.toBe(b?.utility);
-    expect([2024,2025,2026].map((year)=>club(year as 2024|2025|2026).roster.reduce((n,p)=>n+p.rating,0)/5)).toEqual([77.8,77.4,76.4]);
+    expect([2024,2025,2026].map((year)=>club(year as 2024|2025|2026).roster.reduce((n,p)=>n+p.rating,0)/5)).toEqual([87,86.4,84.2]);
+  });
+
+  it('rates every historical player on the V2.3 72-96 pyramid with aligned 2026 values', () => {
+    const bands = (players: Array<{rating:number}>) => [93,88,81,72].map((lo,i,all) =>
+      players.filter(p=>p.rating>=lo && p.rating<(all[i-1]??97)).length);
+    const expectedBands = {2024:[9,39,104,68],2025:[10,42,114,74]} as const;
+    for(const year of [2024,2025,2026] as const){
+      const players = historicalEdition(year).playableTeams.flatMap(t=>t.roster);
+      expect(players.every(p=>Number.isInteger(p.rating) && p.rating>=72 && p.rating<=96)).toBe(true);
+      expect(players.every(p=>p.marketValue===p.rating*1800)).toBe(true);
+      if(year!==2026) expect(bands(players)).toEqual(expectedBands[year]);
+    }
+    // 2026 historical players who are classic V2.3 starters carry the frozen
+    // snapshot dims and overall verbatim (matched by unique handle).
+    const classicByHandle = new Map(PLAYERS_2026.map(p=>[p.handle.toLowerCase(),p]));
+    let aligned = 0;
+    for(const team of historicalEdition(2026).playableTeams) for(const p of team.roster){
+      const classic = classicByHandle.get(p.handle.toLowerCase());
+      const source = classic && starterRatingV23(classic.id);
+      if(!source) continue;
+      aligned++;
+      expect([p.aim,p.gameSense,p.clutch,p.utility,p.composure,p.rating])
+        .toEqual([source.stats.aim,source.stats.gameSense,source.stats.clutch,source.stats.utility,source.stats.composure,source.overall]);
+    }
+    expect(aligned).toBe(152);
   });
 
   it('ignores incomplete/ambiguous rosters and never adds a 2024 twelfth club', () => {
