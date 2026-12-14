@@ -3,14 +3,14 @@ import { addStageGeometry, disposeTree, INK } from './geometry.mjs';
 import { createAccentBloom } from './bloom.mjs';
 import { createHoloDynamics } from './dynamics.mjs';
 import { clamp, mapToStage, orbitView, smoothTo } from './projection';
-
-const YAW0=-.32;
+import { proMapProfile } from './mapProfiles';
 const PITCH0=Math.PI/4;
 const DPR_MAX=1.45;
 const frameKeys=['yaw','pitch','zoom'];
 const v=()=>new T.Vector3();
 
-export function createHoloStage(host,labels,map,getFrame,onUnavailable) {
+export function createHoloStage(host,labels,map,getFrame,onUnavailable,onFocusChange) {
+  const profile=proMapProfile(map.id), yaw0=profile.overviewYaw??-.32;
   let renderer, geometryMask, bloom, dynamics, ro, observer;
   let disposed=false, raf=0;
   const scene=new T.Scene();
@@ -22,10 +22,10 @@ export function createHoloStage(host,labels,map,getFrame,onUnavailable) {
   const rayHits=[];
   const mouse=new T.Vector2();
   const focusPoint=v();
-  const orbit={yaw:YAW0,pitch:PITCH0,zoom:1};
+  const orbit={yaw:yaw0,pitch:PITCH0,zoom:1};
   const target={...orbit};
   const mark=v();
-  let flight=null, hover=null, activePointer=null;
+  let flight=null, hover=null, activePointer=null, activeFocus='overview';
   let prior, last=performance.now(), eventClock=0, width=0, height=0, inView=true, dirty=true;
 
   function listen(element,type,fn,opts){
@@ -57,9 +57,11 @@ export function createHoloStage(host,labels,map,getFrame,onUnavailable) {
   }
   function setFocus(id){
     const overview=id==='overview';
-    if(overview){target.yaw=YAW0;target.pitch=PITCH0}
-    target.zoom=overview?1:2.45;
-    flight={start:performance.now(),point0:focusPoint.clone(),point1:goalFor(id),zoom0:orbit.zoom};
+    if(!overview && !map.siteZones.some(zone=>zone.site===id))return;
+    if(overview){target.yaw=yaw0;target.pitch=PITCH0}
+    target.zoom=overview?1:(profile.siteZoom?.[id]??2.32);
+    flight={start:performance.now(),point0:focusPoint.clone(),point1:goalFor(id),zoom0:orbit.zoom,id};
+    onFocusChange?.(id);
     dirty=true;
   }
   function project(pos){
@@ -105,7 +107,7 @@ export function createHoloStage(host,labels,map,getFrame,onUnavailable) {
         const ease=p*p*(3-2*p);
         focusPoint.lerpVectors(flight.point0,flight.point1,ease);
         orbit.zoom=T.MathUtils.lerp(flight.zoom0,target.zoom,ease);
-        if(p===1)flight=null;
+        if(p===1){activeFocus=flight.id;flight=null;}
       } else orbit.zoom=smoothTo(orbit.zoom,target.zoom,dt);
       orbit.yaw=smoothTo(orbit.yaw,target.yaw,dt);
       orbit.pitch=smoothTo(orbit.pitch,target.pitch,dt);
@@ -123,7 +125,7 @@ export function createHoloStage(host,labels,map,getFrame,onUnavailable) {
       const stats=dynamics.update(frame,{dt,time:eventClock,frozen,width,height,changed,zoom:orbit.zoom,hover,reserved,isOccluded});
       bloom.render(width>=300);
       for(const [key,val] of Object.entries({
-        view:'ready',...stats,zoom:orbit.zoom.toFixed(3),yaw:orbit.yaw.toFixed(3),round:frame.roundNumber??0,
+        view:'ready',...stats,mapId:map.id,focus:activeFocus,zoom:orbit.zoom.toFixed(3),yaw:orbit.yaw.toFixed(3),round:frame.roundNumber??0,
         time:(frame.roundElapsedSec??0).toFixed(2),
       }))if(host.dataset[key]!==String(val))host.dataset[key]=String(val);
       prior=frame;
@@ -140,7 +142,7 @@ export function createHoloStage(host,labels,map,getFrame,onUnavailable) {
     renderer.setClearColor(INK);
     canvas.dataset.testid='holo-webgl';
     canvas.tabIndex=0;
-    canvas.setAttribute('aria-label','隐世修所全息沙盘，只读观赛，拖动旋转，滚轮或正负键缩放');
+    canvas.setAttribute('aria-label',map.nameZh+'全息沙盘，只读观赛，拖动旋转，滚轮或正负键缩放');
     for(const site of map.siteZones){
       const el=document.createElement('span');
       el.className='holo-site';

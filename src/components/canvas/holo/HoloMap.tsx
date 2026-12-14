@@ -14,7 +14,7 @@ export function HoloMap({ frame, onUnavailable }: { frame: HoloFrame; onUnavaila
   useEffect(() => {
     if (!canvasHost.current || !labelHost.current) return;
     try {
-      const stage = createHoloStage(canvasHost.current, labelHost.current, map, () => current.current, onUnavailable);
+      const stage = createHoloStage(canvasHost.current, labelHost.current, map, () => current.current, onUnavailable, setFocus);
       instance.current = stage;
       return () => { instance.current = null; stage.dispose(); };
     } catch {
@@ -22,13 +22,13 @@ export function HoloMap({ frame, onUnavailable }: { frame: HoloFrame; onUnavaila
     }
   }, [map, onUnavailable]);
 
-  return <section className="holo-rig" aria-label="隐世修所全息演播沙盘">
+  return <section className="holo-rig" aria-label={map.nameZh + '全息演播沙盘'}>
     <div className="holo-surface" ref={canvasHost} data-testid="holo-stage" />
     <div className="holo-labels" ref={labelHost} aria-hidden="true" />
     <header className="holo-ident">
       <span><i /> 实时沙盘</span>
-      <b>隐世修所</b>
-      <small>HAVEN <span> / PRO</span></small>
+      <b>{map.nameZh}</b>
+      <small>{map.name.toUpperCase()} <span> / PRO</span></small>
     </header>
     <div className="holo-legend">
       <span data-side="attack">进攻</span><span data-side="defense">防守</span>

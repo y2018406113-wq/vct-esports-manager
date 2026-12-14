@@ -2,6 +2,7 @@ import { Component, lazy, Suspense, useCallback, useState, type ReactNode } from
 import { LazyTacticalMap } from './LazyTacticalMap';
 import type { TacticalMapProps } from './TacticalMap';
 import type { HoloFrame } from './holo/projection';
+import { supportsProMap } from './holo/mapProfiles';
 import './holo/view.css';
 
 type Props = TacticalMapProps & Pick<HoloFrame,'abilityHighlights' | 'spikeTimerSec'> & { onEnableHolo?: () => void };
@@ -14,14 +15,14 @@ class HoloBoundary extends Component<{ fallback: ReactNode; fail: () => void; ch
   render() { return this.state.failed ? this.props.fallback : this.props.children; }
 }
 
-function HavenMap({ abilityHighlights, spikeTimerSec, onEnableHolo, ...props }: Props) {
+function ProMapToggle({ abilityHighlights, spikeTimerSec, onEnableHolo, ...props }: Props) {
   const [preferred, setPreferred] = useState<'2d' | 'holo'>('2d');
   const [failed, setFailed] = useState(false);
   const fallback = useCallback(() => setFailed(true), []);
   const hologram = !failed && !props.pingModeEnabled && preferred === 'holo';
   const tactical = <LazyTacticalMap {...props} />;
   return (
-    <div className="holo-wrapper" data-testid="haven-view" data-mode={hologram ? 'holo' : '2d'}>
+    <div className="holo-wrapper" data-testid="arena-holo-view" data-map-id={props.map.id} data-mode={hologram ? 'holo' : '2d'}>
       {hologram ? (
         <HoloBoundary fallback={tactical} fail={fallback}>
           <Suspense fallback={tactical}>
@@ -29,7 +30,7 @@ function HavenMap({ abilityHighlights, spikeTimerSec, onEnableHolo, ...props }: 
           </Suspense>
         </HoloBoundary>
       ) : tactical}
-      <div className="holo-switch" role="group" aria-label="隐世修所视图">
+      <div className="holo-switch" role="group" aria-label={props.map.nameZh + '视图'}>
         <button type="button" data-testid="arena-mode-2d" aria-pressed={!hologram} onClick={() => setPreferred('2d')}>2D</button>
         <button type="button" data-testid="arena-mode-holo" aria-pressed={hologram} disabled={failed} title="全息视图只读，标点须使用 2D"
           onClick={() => { onEnableHolo?.(); setPreferred('holo'); }}>2.5D</button>
@@ -41,7 +42,7 @@ function HavenMap({ abilityHighlights, spikeTimerSec, onEnableHolo, ...props }: 
 }
 
 export function LiveArenaMap({ abilityHighlights, spikeTimerSec, onEnableHolo, ...props }: Props) {
-  return props.map.id === 'haven' && !props.map.scoreOnly
-    ? <HavenMap {...props} abilityHighlights={abilityHighlights} spikeTimerSec={spikeTimerSec} onEnableHolo={onEnableHolo} />
+  return supportsProMap(props.map)
+    ? <ProMapToggle key={props.map.id} {...props} abilityHighlights={abilityHighlights} spikeTimerSec={spikeTimerSec} onEnableHolo={onEnableHolo} />
     : <LazyTacticalMap {...props} />;
 }
