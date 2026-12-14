@@ -179,6 +179,8 @@ export interface SpawnZone {
 export interface SiteZone {
   /** Independent staging routes when attackers start on opposite sides. */
   attackApproaches?: { lobby: Point2D; choke: Point2D }[];
+  /** Optional default defensive angles for maps where inferred slots overlap. */
+  defenseHoldPositions?: readonly { position: Point2D; watch: Point2D }[];
   site: SiteId;
   nameZh?: string;
   center: Point2D;

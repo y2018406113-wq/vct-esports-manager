@@ -569,6 +569,11 @@ export const ABYSS_MAP: TacticalMapData = {
     {
       site: 'B',
       nameZh: 'B 包点',
+      // 塔楼内侧与南后点分开架住入口，避免默认两名守方重叠在安包点。
+      defenseHoldPositions: [
+        { position: { x: 348, y: 808 }, watch: { x: 480, y: 865 } },
+        { position: { x: 348, y: 936 }, watch: { x: 480, y: 865 } },
+      ],
       center: { x: 375, y: 895 },
       plantPoint: { x: 368, y: 886 },
       plantPolygon: rectPoly(338, 868, 436, 912),
