@@ -1,4 +1,5 @@
 import type { PlayerLibrary } from '../store/playerEditor';
+import type { TransferBook } from './transfer';
 import type { HistoricalMatchPoolSnapshot } from '../store/historicalMatchPool';
 import type { MapId, Player, Point2D, RegionId, SeasonGroup, SiteId, Team } from './vct';
 import type { ClubhouseState } from './morale';
@@ -476,6 +477,7 @@ export interface MatchPreparation {
 }
 
 export interface CareerSaveSnapshot {
+  transferMarket?: TransferBook;
   /** Strict fixture bindings only. Absent in all classic and pre-feature preview slots. */
   historicalMapPools?: Record<string, HistoricalMatchPoolSnapshot>;
   version: 1 | 2 | 3 | 4;
