@@ -55,7 +55,7 @@ import type {
   TimeoutBuffType,
 } from '../../types';
 import { PreMatchBPStage, type PreMatchBPResult } from '../bp';
-import { LazyTacticalMap } from '../canvas/LazyTacticalMap';
+import { LiveArenaMap } from '../canvas/LiveArenaMap';
 import { CoachConsole, TacticalTimeoutModal } from '../coach';
 import { MatchNotebook, reasonName, withNotes } from '../coach/matchday';
 import { TeamBadge } from '../lobby/TeamBadge';
@@ -1297,11 +1297,13 @@ function NativeLiveMatchView({
             />
           </div>
 
-          {/* Center PixiJS 2D Tactical Broadcast Feed + Overlays */}
+          {/* Tactical Broadcast Feed + Overlays */}
           <div className="order-1 min-w-0 lg:order-2">
             <div className="relative">
-              <LazyTacticalMap
+              <LiveArenaMap
                 map={snapshot.map}
+                abilityHighlights={snapshot.abilityHighlights}
+                onEnableHolo={() => setPingModeEnabled(false)}
                 players={snapshot.players}
                 activeUtilities={snapshot.activeUtilities}
                 droppedWeapons={snapshot.droppedWeapons}
