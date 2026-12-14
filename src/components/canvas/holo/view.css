@@ -1,0 +1,76 @@
+.holo-wrapper { position: relative; }
+.holo-switch {
+  position: absolute; z-index: 24; right: .75rem; bottom: .7rem; display: flex;
+  padding: 3px; gap: 3px; background: #07121b; border: 1px solid #31505b; border-radius: 6px;
+}
+.holo-switch button, .holo-focus button {
+  padding-inline: .65rem; min-height: 2rem; border-radius: 3px; color: #adc4cb; font-size: .748rem;
+  font-weight: 750; border: 1px solid transparent;
+}
+.holo-switch button:hover:not(:disabled), .holo-focus button:hover { background: #1c343f; color: #ecfffc; }
+.holo-switch button[aria-pressed=true], .holo-focus button[aria-pressed=true] {
+  color: #b2f8ec; background: #183941; border-color: #427b7d;
+}
+.holo-switch button:disabled { color: #77939b; opacity: .55; }
+.holo-unavailable {
+  position: absolute; z-index: 21; right: .75rem; bottom: 3.35rem; pointer-events: none;
+  font-size: .72rem; color: #ffdfa7; background: #121b23; border: 1px solid #545a5c; border-radius: 4px;
+  padding: .32rem .5rem;
+}
+.holo-rig {
+  position: relative; width: 100%; aspect-ratio: 1; isolation: isolate; overflow: hidden;
+  background: #07101a; border: 1px solid #354e60; border-radius: 10px;
+}
+.holo-surface, .holo-labels { position: absolute; inset: 0; }
+.holo-surface canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+.holo-surface canvas:active { cursor: grabbing; }
+.holo-surface canvas:focus-visible { outline: 2px solid #79e4d2; outline-offset: -3px; }
+.holo-labels { color: #e4f3f4; pointer-events: none; }
+.holo-player, .holo-site, .holo-smoke {
+  position: absolute; top: 0; left: 0; white-space: nowrap; pointer-events: none;
+}
+.holo-player {
+  background: #09141de8; border: 1px solid #779eaa66; border-top: 1px solid var(--holo-side);
+  border-radius: 4px; padding: .12rem .23rem .17rem; min-width: 36px;
+  display: flex; flex-direction: column; align-items: stretch; gap: 2px;
+  box-shadow: 0 2px 10px #0008;
+}
+.holo-player[data-pov=true] { z-index: 2; border-color: var(--holo-side); }
+.holo-labels [hidden] { display: none; }
+.holo-player-name { font: 750 clamp(9px,1vw,12px)/1.0 var(--font-mono, monospace); text-align: center; color: #f4fbfa; }
+.holo-health { height: 2px; width: 100%; background: #364d53; }
+.holo-health__now { display: block; height: 100%; background: var(--holo-side); transform-origin: left; }
+.holo-site {
+  padding: .13rem .30rem .14rem; border: 1px solid #d0a968b3; border-radius: 4px; background: #1d2327bd;
+  color: #ffe3af; font: 870 .80rem/1 var(--font-mono, monospace);
+}
+.holo-smoke { z-index: 3; color: #ecdeff; background: #16122ad9; border: 1px solid #b9a3ed90;
+  border-radius: 10px; padding: .09rem .3rem; font: 730 .58rem/1.28 var(--font-mono, monospace);
+}
+
+.holo-ident, .holo-focus, .holo-legend { position: absolute; z-index: 4; }
+.holo-ident { top: .85rem; left: .85rem; display: grid; color: #e3f1f4; gap: .22rem; pointer-events: none; }
+.holo-ident > span { color: #a0cbcf; font-size: .65rem; letter-spacing: .15em; font-weight: 720; }
+.holo-ident i { float: left; margin: .31em .49em 0 0; width: .46em; height: .46em; border-radius: 50%; background: #81efde; box-shadow: 0 0 8px #83f6ca8c; }
+.holo-ident b { font-size: clamp(.93rem,2.3vw,1.55rem); letter-spacing: .06em; line-height: 1.12; }
+.holo-ident small { color: #b7d1d8; font: 800 .61rem/1.2 var(--font-mono,monospace); letter-spacing: .23em; }
+.holo-ident small span { color: #74949f; letter-spacing: .06em; }
+.holo-focus { left: .65rem; bottom: .53rem; }
+.holo-focus > div { display: flex; padding: 2px; gap: 2px; border: 1px solid #294653; border-radius: 5px; background: #09141de8; }
+.holo-focus p { color: #a8c2c8; font-size: .60rem; text-align: center; margin-top: .20rem; pointer-events: none; }
+.holo-legend {
+  display: flex; gap: .8rem; left: 50%; bottom: 1.63rem; transform: translateX(-50%);
+  white-space: nowrap; pointer-events: none; color: #c6d8df; font-size: .66rem;
+}
+.holo-legend span::before {
+  content: ''; display: inline-block; width: .42rem; height: .42rem; border-radius: 50%; margin-right: .25rem;
+  background: var(--dot); box-shadow: 0 0 7px color-mix(in srgb,var(--dot) 60%,transparent);
+}
+.holo-legend [data-side=attack] { --dot: #ff787e; }
+.holo-legend [data-side=defense] { --dot: #65eed4; }
+.holo-legend [data-side=smoke] { --dot: #c0adf5; }
+@media(max-width: 33rem) {
+  .holo-legend { display: none; }
+  .holo-ident b { font-size: 1rem; }
+  .holo-ident small { display: none; }
+}

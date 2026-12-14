@@ -1,0 +1,225 @@
+import * as T from './vendor/three.module.js';
+import { addStageGeometry, disposeTree, INK } from './geometry.mjs';
+import { createAccentBloom } from './bloom.mjs';
+import { createHoloDynamics } from './dynamics.mjs';
+import { clamp, mapToStage, orbitView, smoothTo } from './projection';
+import { proMapProfile } from './mapProfiles';
+import { extraProfiles } from './edgeProfiles.mjs';
+import { visualCollisionPolygons } from './overlap.mjs';
+const PITCH0=Math.PI/4;
+const DPR_MAX=1.45;
+const frameKeys=['yaw','pitch','zoom'];
+const v=()=>new T.Vector3();
+
+export function createHoloStage(host,labels,map,getFrame,onUnavailable,onFocusChange) {
+  const profile=proMapProfile(map.id,extraProfiles), yaw0=profile.overviewYaw??-.32;
+  let renderer, geometryMask, bloom, dynamics, ro, observer;
+  let disposed=false, raf=0;
+  const scene=new T.Scene();
+  const cleanups=[];
+  const camera=new T.OrthographicCamera(-1,1,1,-1,1,4100);
+  const sites=[];
+  const obstructions=[];
+  const occluderRay=new T.Raycaster();
+  const rayHits=[];
+  const mouse=new T.Vector2();
+  const focusPoint=v();
+  const orbit={yaw:yaw0,pitch:PITCH0,zoom:1};
+  const target={...orbit};
+  const mark=v();
+  let flight=null, hover=null, activePointer=null, activeFocus='overview';
+  let prior, last=performance.now(), eventClock=0, width=0, height=0, inView=true, dirty=true;
+
+  function listen(element,type,fn,opts){
+    element.addEventListener(type,fn,opts);
+    cleanups.push(()=>element.removeEventListener(type,fn,opts));
+  }
+  function dispose(){
+    if(disposed)return;
+    disposed=true;
+    cancelAnimationFrame(raf);
+    ro?.disconnect();
+    observer?.disconnect();
+    cleanups.forEach(clean=>clean());
+    dynamics?.dispose();
+    disposeTree(scene);
+    geometryMask?.dispose();
+    bloom?.dispose();
+    if(renderer){
+      renderer.dispose();
+      if(!renderer.getContext().isContextLost())renderer.forceContextLoss();
+      renderer.domElement.remove();
+    }
+    labels.replaceChildren();
+  }
+  function fallback(){dispose();onUnavailable();}
+  function goalFor(id){
+    const site=map.siteZones.find(z=>z.site===id);
+    return new T.Vector3(...(site ? mapToStage(site.center,map.coordinateSpace) : [0,0,0]));
+  }
+  function setFocus(id){
+    const overview=id==='overview';
+    if(!overview && !map.siteZones.some(zone=>zone.site===id))return;
+    if(overview){target.yaw=yaw0;target.pitch=PITCH0}
+    target.zoom=overview?1:(profile.siteZoom?.[id]??2.32);
+    flight={start:performance.now(),point0:focusPoint.clone(),point1:goalFor(id),zoom0:orbit.zoom,id};
+    onFocusChange?.(id);
+    dirty=true;
+  }
+  function project(pos){
+    mark.copy(pos).project(camera);
+    return {x:(mark.x*.5+.5)*width,y:(.5-mark.y*.5)*height};
+  }
+  function isOccluded(pos){
+    mark.copy(pos).project(camera);
+    if(Math.abs(mark.x)>1 || Math.abs(mark.y)>1)return false;
+    mouse.set(mark.x,mark.y);
+    occluderRay.setFromCamera(mouse,camera);
+    occluderRay.far=Math.max(0,occluderRay.ray.origin.distanceTo(pos)-1);
+    rayHits.length=0;
+    return occluderRay.intersectObjects(obstructions,false,rayHits).length>0;
+  }
+  function positionSites() {
+    const reserved=[{left:8,top:6,right:130,bottom:78},
+      {left:5,top:height-60,right:177,bottom:height},{left:width-98,top:height-48,right:width,bottom:height}];
+    for (const s of sites) {
+      const xy=project(s.at), el=s.el;
+      el.hidden=xy.x<24||xy.y<27||xy.x>width-24||xy.y>height-24;
+      if(el.hidden)continue;
+      el.style.transform='translate('+xy.x.toFixed(1)+'px,'+xy.y.toFixed(1)+'px) translate(-50%,-100%)';
+      reserved.push({left:xy.x-12,right:xy.x+12,top:xy.y-20,bottom:xy.y});
+    }
+    return reserved;
+  }
+  function draw(now){
+    if(disposed)return;
+    raf=requestAnimationFrame(draw);
+    const dt=clamp((now-last)/1000,0,.071);
+    last=now;
+    if(!width || !height || !inView)return;
+    try {
+      const frame=getFrame();
+      const frozen=frame.paused||frame.roundPhase==='TACTICAL_TIMEOUT';
+      const moving=flight||frameKeys.some(k=>orbit[k]!==target[k]);
+      const changed=frame!==prior;
+      if(frozen && !changed && !moving && !dirty)return;
+      if(!frozen)eventClock+=dt;
+      if(flight){
+        const p=clamp((now-flight.start)/675,0,1);
+        const ease=p*p*(3-2*p);
+        focusPoint.lerpVectors(flight.point0,flight.point1,ease);
+        orbit.zoom=T.MathUtils.lerp(flight.zoom0,target.zoom,ease);
+        if(p===1){activeFocus=flight.id;flight=null;}
+      } else orbit.zoom=smoothTo(orbit.zoom,target.zoom,dt);
+      orbit.yaw=smoothTo(orbit.yaw,target.yaw,dt);
+      orbit.pitch=smoothTo(orbit.pitch,target.pitch,dt);
+      const planar=Math.cos(orbit.pitch)*1800;
+      camera.position.set(focusPoint.x+Math.sin(orbit.yaw)*planar,Math.sin(orbit.pitch)*1800,focusPoint.z+Math.cos(orbit.yaw)*planar);
+      camera.lookAt(focusPoint);
+      const view=orbitView(orbit.zoom,width/height,orbit.yaw,map.coordinateSpace);
+      camera.left=-view.halfWidth;
+      camera.right=view.halfWidth;
+      camera.top=view.halfHeight;
+      camera.bottom=-view.halfHeight;
+      camera.updateProjectionMatrix();
+      camera.updateMatrixWorld();
+      const reserved=positionSites();
+      const stats=dynamics.update(frame,{dt,time:eventClock,frozen,width,height,changed,zoom:orbit.zoom,hover,reserved,isOccluded});
+      bloom.render(width>=300);
+      for(const [key,val] of Object.entries({
+        view:'ready',...stats,mapId:map.id,focus:activeFocus,zoom:orbit.zoom.toFixed(3),yaw:orbit.yaw.toFixed(3),round:frame.roundNumber??0,
+        time:(frame.roundElapsedSec??0).toFixed(2),
+      }))if(host.dataset[key]!==String(val))host.dataset[key]=String(val);
+      prior=frame;
+      dirty=false;
+    } catch {
+      fallback();
+    }
+  }
+  try {
+    renderer=new T.WebGLRenderer({antialias:true,alpha:false,powerPreference:'low-power'});
+    const canvas=renderer.domElement;
+    if(renderer.getContext().isContextLost() || renderer.capabilities.maxTextureSize<1024)throw new Error('WebGL resource limit');
+    renderer.debug.onShaderError=()=>{throw new Error('Haven WebGL shader compilation failed')};
+    renderer.setClearColor(INK);
+    canvas.dataset.testid='holo-webgl';
+    canvas.tabIndex=0;
+    canvas.setAttribute('aria-label',map.nameZh+'全息沙盘，只读观赛，拖动旋转，滚轮或正负键缩放');
+    for(const site of map.siteZones){
+      const el=document.createElement('span');
+      el.className='holo-site';
+      el.textContent=site.site;
+      labels.append(el);
+      const p=site.boundsPolygon[0];
+      const corner={x:p.x+9,y:p.y+11};
+      sites.push({el,at:new T.Vector3(...mapToStage(corner,map.coordinateSpace,8))});
+    }
+    geometryMask=addStageGeometry(scene,map,visualCollisionPolygons(map));
+    scene.traverse(o=>{if(o.isMesh&&o.userData.holoSolid)obstructions.push(o)});
+    scene.updateMatrixWorld(true);
+    bloom=createAccentBloom(renderer,scene,camera,INK);
+    dynamics=createHoloDynamics({scene,map,labelLayer:labels,project});
+    host.append(canvas);
+    listen(canvas,'webglcontextlost',event=>{event.preventDefault();fallback()});
+    listen(canvas,'wheel',event=>{
+      event.preventDefault();
+      const scaled=event.deltaY*(event.deltaMode===1?18:event.deltaMode===2?500:1);
+      if(flight){target.zoom=orbit.zoom;flight=null}
+      target.zoom=clamp(target.zoom*Math.exp(-scaled*.00155),.9,3.7);
+      dirty=true;
+    },{passive:false});
+    const pointer=event=>{
+      const bb=canvas.getBoundingClientRect();
+      return {x:event.clientX-bb.left,y:event.clientY-bb.top};
+    };
+    listen(canvas,'pointerdown',event=>{
+      if(!event.isPrimary||event.button!==0)return;
+      canvas.setPointerCapture(event.pointerId);
+      activePointer={x:event.clientX,y:event.clientY};
+    });
+    listen(canvas,'pointermove',event=>{
+      hover=pointer(event);
+      dirty=true;
+      if(!activePointer||!canvas.hasPointerCapture(event.pointerId))return;
+      if(flight){target.zoom=orbit.zoom;flight=null}
+      target.yaw=clamp(target.yaw-(event.clientX-activePointer.x)*.0066,-.78,.78);
+      target.pitch=clamp(target.pitch+(event.clientY-activePointer.y)*.0019,.65,.96);
+      activePointer={x:event.clientX,y:event.clientY};
+    });
+    listen(canvas,'pointerleave',()=>{hover=null;dirty=true});
+    listen(canvas,'lostpointercapture',()=>{activePointer=null});
+    listen(canvas,'keydown',event=>{
+      const amount=event.key==='+'||event.key==='=' ? 1 : event.key==='-' ? -1 : 0;
+      const turn=event.key==='ArrowLeft' ? -.14 : event.key==='ArrowRight' ? .14 : 0;
+      if(!amount&&!turn&&event.key!=='Home')return;
+      event.preventDefault();
+      if(event.key==='Home')setFocus('overview');
+      else{
+        if(flight){target.zoom=orbit.zoom;flight=null}
+        target.zoom=clamp(target.zoom+amount*.25,.9,3.7);
+        target.yaw=clamp(target.yaw+turn,-.78,.78);
+      }
+      dirty=true;
+    });
+    ro=new ResizeObserver(([entry])=>{
+      width=Math.round(entry.contentRect.width);
+      height=Math.round(entry.contentRect.height);
+      if(width&&height){
+        try{
+          renderer.setPixelRatio(Math.min(DPR_MAX,window.devicePixelRatio||1));
+          renderer.setSize(width,height,false);
+          bloom.resize(width,height);
+          dirty=true;
+        }catch{fallback()}
+      }
+    });
+    ro.observe(host);
+    observer=new IntersectionObserver(([entry])=>{inView=entry.isIntersecting;if(inView)dirty=true});
+    observer.observe(host);
+    raf=requestAnimationFrame(draw);
+    return {focus:setFocus,dispose};
+  }catch(error){
+    dispose();
+    throw error;
+  }
+}

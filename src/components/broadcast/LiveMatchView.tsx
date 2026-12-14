@@ -57,7 +57,7 @@ import type {
   WhiteboardPlan,
 } from '../../types';
 import { PreMatchBPStage, type PreMatchBPResult } from '../bp';
-import { LazyTacticalMap } from '../canvas/LazyTacticalMap';
+import { LiveArenaMap } from '../canvas/LiveArenaMap';
 import { CoachConsole, TacticalTimeoutModal } from '../coach';
 import { MatchNotebook, reasonName, withNotes } from '../coach/matchday';
 import { TeamBadge } from '../lobby/TeamBadge';
@@ -1363,11 +1363,14 @@ function NativeLiveMatchView({
             />
           </div>
 
-          {/* Center PixiJS 2D Tactical Broadcast Feed + Overlays */}
+          {/* Tactical Broadcast Feed + Overlays */}
           <div className="order-1 min-w-0 lg:order-2">
             <div className="relative">
-              {activeReplayClip ? <div className="aspect-square w-full rounded-xl bg-panel" /> : <LazyTacticalMap
+              {activeReplayClip ? <div className="aspect-square w-full rounded-xl bg-panel" /> : <LiveArenaMap
                 map={snapshot.map}
+                abilityHighlights={snapshot.abilityHighlights}
+                spikeTimerSec={snapshot.round.spikeTimerSec}
+                onEnableHolo={() => setPingModeEnabled(false)}
                 players={snapshot.players}
                 activeUtilities={[...snapshot.activeUtilities, ...(snapshot.presentation?.warnings ?? [])]}
                 positionCuts={snapshot.presentation?.positionCuts}
