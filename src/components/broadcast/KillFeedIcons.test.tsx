@@ -1,14 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
-  ALL_19_WEAPON_IDS,
+  WEAPON_ICON_IDS,
   KillFeedWeaponOrAbilityIcon,
 } from './KillFeedIcons';
 import { KillFeedOverlay, RoundKillFeedOverlay } from './KillFeedOverlay';
 import type { KillFeedEvent } from '../../types';
 
 describe('KillFeedIcons & KillFeedOverlay (Task 1 SVG Iconification)', () => {
-  it('renders offline inline SVG silhouettes for all 19 Valorant weapons with distinct paths for the 6 core guns', () => {
+  it('renders offline inline SVG silhouettes for all 20 guns and melee with distinct core-gun paths', () => {
+    expect(WEAPON_ICON_IDS).toHaveLength(21);
     const core6Paths = new Set<string>();
     const core6 = new Set([
       'vandal',
@@ -19,7 +20,7 @@ describe('KillFeedIcons & KillFeedOverlay (Task 1 SVG Iconification)', () => {
       'sheriff',
     ]);
 
-    for (const weaponId of ALL_19_WEAPON_IDS) {
+    for (const weaponId of WEAPON_ICON_IDS) {
       const html = renderToStaticMarkup(
         <KillFeedWeaponOrAbilityIcon weaponId={weaponId} />,
       );

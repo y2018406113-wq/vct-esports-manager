@@ -10,6 +10,7 @@ import type {
   ClutchState,
   CoachBuyOrder,
   CoachPlan,
+  CombatPlayerTotals,
   CommentaryEntry,
   DroppedWeapon,
   HeatmapKillPoint,
@@ -48,6 +49,8 @@ import type {
 import { canonicalSavedAgents } from '../data/agentMigration';
 import { simulationAgentFit } from './BPEngine';
 import { CombatResolver, shouldDropWeapon } from './CombatResolver';
+import { addCombatCounters, addCombatDamage, addCombatKill, addCombatUtilityAssist, chooseCombatAwards,
+  initCombatScore } from './CombatScore';
 import {
   applyOpening, defaultOpening, makeCoachBoard, validateOpening, type CoachBoard,
 } from './CoachControl';
@@ -91,6 +94,19 @@ export const BUY_PHASE_DURATION_SEC = 10.0;
 
 type ScoreOnlyMap = (mapId: MapId, side: TeamSide, rng: () => number) => MapScoreRecord;
 
+function cloneMapScore(score: MapScoreRecord): MapScoreRecord {
+  return {
+    ...score,
+    half1Score: score.half1Score ? { ...score.half1Score } : undefined,
+    half2Score: score.half2Score ? { ...score.half2Score } : undefined,
+    overtimeScore: score.overtimeScore ? { ...score.overtimeScore } : undefined,
+    ...(score.playerTotals ? { playerTotals: score.playerTotals.map(p => ({ ...p })) } : {}),
+    ...(score.combatAwards ? { combatAwards: { ...score.combatAwards,
+      teamMvpPlayerIds: { ...score.combatAwards.teamMvpPlayerIds },
+    } } : {}),
+  };
+}
+
 export interface MatchSimulatorOptions {
   matchId: string;
   teamA: Team;
@@ -119,19 +135,7 @@ export type SimAudioCue =
   | { type: 'CROWD_CHEER'; intensity: 'normal' | 'huge' }
   | { type: 'ROUND_WIN'; positive: boolean };
 
-export interface SeriesPlayerTotals {
-  playerId: string;
-  handle: string;
-  teamSide: TeamSide;
-  agentId: string;
-  kills: number;
-  deaths: number;
-  assists: number;
-  damageDealt: number;
-  firstKills: number;
-  clutchesWon: number;
-  roundsPlayed: number;
-}
+export type SeriesPlayerTotals = CombatPlayerTotals;
 
 export interface SimulationSnapshot {
   matchId: string;
@@ -314,6 +318,7 @@ export class MatchSimulator {
 
   private readonly utilitySystem = new UtilitySystem((owner, victim, damage) => {
     victim.damageRecoverySec = 1;
+    if (owner.teamSide !== victim.teamSide) addCombatDamage(owner, damage);
     this.combatResolver.damageAssists.record(owner, victim, damage, this.roundElapsedSec);
   });
   private readonly combatResolver: CombatResolver;
@@ -335,6 +340,7 @@ export class MatchSimulator {
   private phaseTimerSec = 0;
   private buyPhaseTotalSec = 0;
   private roundElapsedSec = 0;
+  private acsRoundVerified = true;
   private phaseTimeRemainingSec = ROUND_TIME_SEC;
 
   private spikePlanted = false;
@@ -687,6 +693,7 @@ export class MatchSimulator {
       ...buildTeamPlayers(this.teamA, 'A', agentsA),
       ...buildTeamPlayers(this.teamB, 'B', agentsB),
     ];
+    this.players.forEach(initCombatScore);
     this.povPlayerId = this.players[0]?.playerId ?? null;
   }
 
@@ -708,6 +715,7 @@ export class MatchSimulator {
     this.roundNumber = roundNumber;
     this.attackingSide = this.computeAttackingSideForRound(roundNumber);
     this.roundElapsedSec = 0;
+    this.acsRoundVerified = true;
     this.phaseTimeRemainingSec = ROUND_TIME_SEC;
     this.spikePlanted = false;
     this.spikeSite = null;
@@ -1594,6 +1602,7 @@ export class MatchSimulator {
   private returnBeforeDeath(p: LivePlayerState): boolean {
     if (!this.utilitySystem.returnToMark(p)) return false;
     this.combatResolver.damageAssists.settle(p, undefined, this.players, this.roundElapsedSec);
+    this.utilitySystem.utilityAssists.settle(p, undefined, this.players, []);
     this.tacticalAI.syncPositionsToCurrent([p]);
     this.cutPlayerPose(p.playerId);
     this.addCommentary(p.handle + ' · 再战返回标记，保住性命', 'UTILITY', 'highlight');
@@ -1601,10 +1610,22 @@ export class MatchSimulator {
     return true;
   }
 
+  private scoreKill(killer: LivePlayerState, victim: LivePlayerState, enemyAlive: number,
+    firstBlood: boolean, damageAssists: string[], verified = true): void {
+    const kills = (this.killsInCurrentRoundByPlayer.get(killer.playerId) ?? 0) + 1;
+    this.killsInCurrentRoundByPlayer.set(killer.playerId, kills);
+    if (firstBlood && victim.acsPoints !== undefined) victim.firstDeaths = (victim.firstDeaths ?? 0) + 1;
+    if (verified) addCombatKill(killer, enemyAlive, kills);
+    else this.acsRoundVerified = false;
+    for (const helper of this.utilitySystem.utilityAssists.settle(victim, verified ? killer : undefined,
+      this.players, damageAssists)) addCombatUtilityAssist(helper);
+  }
+
   private handleUtilityKills(): void {
     for (const p of this.players) {
       if (!p.alive || p.hp > 0 || this.returnBeforeDeath(p)) continue;
 
+      const enemyAlive = this.players.filter(row => row.teamSide === p.teamSide && row.alive).length;
       p.alive = false;
       p.hp = 0;
       p.deaths += 1;
@@ -1616,19 +1637,17 @@ export class MatchSimulator {
         this.players.find((k) => k.teamSide !== p.teamSide && k.alive) ??
         this.players.find((k) => k.teamSide !== p.teamSide);
 
-      // 无法核实来源时仍保留原来的击杀归属，但不为兜底击杀推算助攻。
-      this.combatResolver.damageAssists.settle(
-        p, killer?.playerId === src?.ownerPlayerId ? killer : undefined, this.players, this.roundElapsedSec,
+      // 无法核实来源时保留旧事件，但不据此推算 ACS 或助攻。
+      const verified = Boolean(killer && killer.playerId === src?.ownerPlayerId && killer.teamSide !== p.teamSide);
+      const damageAssists = this.combatResolver.damageAssists.settle(
+        p, verified ? killer : undefined, this.players, this.roundElapsedSec,
       );
       if (killer) {
         killer.kills += 1;
         killer.credits = clampCredits(killer.credits + KILL_CREDIT_REWARD);
         killer.ultPoints = Math.min(killer.maxUltPoints, killer.ultPoints + 1);
-        this.killsInCurrentRoundByPlayer.set(
-          killer.playerId,
-          (this.killsInCurrentRoundByPlayer.get(killer.playerId) ?? 0) + 1,
-        );
         const isFirstBlood = !this.firstBloodTakenInRound;
+        this.scoreKill(killer, p, enemyAlive, isFirstBlood, damageAssists, verified);
         if (isFirstBlood) {
           this.firstBloodTakenInRound = true;
           killer.firstKills = (killer.firstKills ?? 0) + 1;
@@ -2046,6 +2065,7 @@ export class MatchSimulator {
         roundTimeSec: this.roundElapsedSec,
         firstBloodTaken: this.firstBloodTakenInRound,
         onFatal: p => this.returnBeforeDeath(p),
+        onKill: (killer, victim, alive, first, assists) => this.scoreKill(killer, victim, alive, first, assists),
         onShot: (p, target) => {
           const label = this.tacticalAI.afterOpeningShot(this.currentMap, p, target, this.utilitySystem, this.roundElapsedSec);
           if (!label) return;
@@ -2146,9 +2166,7 @@ export class MatchSimulator {
         headshot: ev.headshot,
       });
 
-      const rKills =
-        (this.killsInCurrentRoundByPlayer.get(ev.killerId) ?? 0) + 1;
-      this.killsInCurrentRoundByPlayer.set(ev.killerId, rKills);
+      const rKills = this.killsInCurrentRoundByPlayer.get(ev.killerId) ?? 1;
       if (ev.abilityNameZh) this.markAbility(ev.killerId, ev.abilityNameZh + '击杀');
 
       const weaponName = getKillFeedDisplayLabelZh(
@@ -2286,6 +2304,7 @@ export class MatchSimulator {
 
     // Award post-round credits to every player (kills were already rewarded mid-round)
     for (const p of this.players) {
+      if (this.acsRoundVerified && p.acsPoints !== undefined) p.acsRounds = (p.acsRounds ?? 0) + 1;
       const won = p.teamSide === winnerSide;
       const lossStreakAfter = p.teamSide === 'A' ? this.lossStreakA : this.lossStreakB;
       p.credits = calculatePostRoundCredits({
@@ -2450,11 +2469,14 @@ export class MatchSimulator {
       return;
     }
 
-    // Compute map MVP
-    const winnerPlayers = [...this.players]
-      .filter((p) => p.teamSide === mapWinner)
-      .sort((a, b) => b.kills * 3 + (b.damageDealt ?? 0) * 0.02 - (a.kills * 3 + (a.damageDealt ?? 0) * 0.02));
-    const mvpId = winnerPlayers[0]?.playerId ?? (mapWinner === 'A' ? this.teamA.roster[0]!.id : this.teamB.roster[0]!.id);
+    const roundsPlayed = this.teamARounds + this.teamBRounds;
+    const playerTotals = this.players.map(p => addCombatCounters<CombatPlayerTotals>({
+      playerId: p.playerId, teamSide: p.teamSide, handle: p.handle, agentId: p.agentId,
+      kills: p.kills, deaths: p.deaths, assists: p.assists, roundsPlayed,
+      damageDealt: this.mapDamage(p, roundsPlayed),
+      firstKills: p.firstKills ?? 0, clutchesWon: p.clutchesWon ?? 0,
+    }, p));
+    const combatAwards = chooseCombatAwards(playerTotals, mapWinner);
 
     const half1A = this.roundHistory.filter((r) => r.roundNumber <= 12 && r.winnerSide === 'A').length;
     const half1B = this.roundHistory.filter((r) => r.roundNumber <= 12 && r.winnerSide === 'B').length;
@@ -2476,7 +2498,9 @@ export class MatchSimulator {
       teamAScore: this.teamARounds,
       teamBScore: this.teamBRounds,
       winnerId: mapWinner === 'A' ? this.teamA.id : this.teamB.id,
-      mvpPlayerId: mvpId,
+      mvpPlayerId: combatAwards?.mvpPlayerId ?? '',
+      playerTotals,
+      ...(combatAwards ? { combatAwards } : {}),
       startingAttackTeamId:
         this.initialAttackingSide === 'A' ? this.teamA.id : this.teamB.id,
       half1Score: { teamA: half1A, teamB: half1B },
@@ -2493,13 +2517,20 @@ export class MatchSimulator {
         prev.kills += p.kills;
         prev.deaths += p.deaths;
         prev.assists += p.assists;
-        prev.damageDealt += Math.round(p.damageDealt ?? 0);
+        prev.damageDealt += this.mapDamage(p, roundsPlayed);
         prev.firstKills += p.firstKills ?? 0;
         prev.clutchesWon += p.clutchesWon ?? 0;
+        addCombatCounters(prev, p);
       }
     }
 
     this.advanceSeries();
+  }
+
+  private mapDamage(p: LivePlayerState, roundsPlayed: number): number {
+    // Old checkpoints keep established statistics but never pretend they have exact ACS telemetry.
+    return p.acsRounds === roundsPlayed && p.acsDamageDealt !== undefined
+      ? p.acsDamageDealt : Math.round(p.damageDealt ?? 0);
   }
 
   private recordMapScore(score: MapScoreRecord): void {
@@ -2593,12 +2624,7 @@ export class MatchSimulator {
         mapOrder: [...this.bo3.mapOrder],
         mapScores: this.bo3.mapScores.map((s) => ({ ...s })),
       },
-      mapScoreRecords: this.mapScoreRecords.map((m) => ({
-        ...m,
-        half1Score: m.half1Score ? { ...m.half1Score } : undefined,
-        half2Score: m.half2Score ? { ...m.half2Score } : undefined,
-        overtimeScore: m.overtimeScore ? { ...m.overtimeScore } : undefined,
-      })),
+      mapScoreRecords: this.mapScoreRecords.map(cloneMapScore),
       initialAttackingSide: this.initialAttackingSide,
       roundNumber: this.roundNumber,
       teamARounds: this.teamARounds,
@@ -2729,19 +2755,17 @@ export class MatchSimulator {
     this.killFeed = [...saved.killFeed];
     this.commentaryFeed = [...saved.commentaryFeed];
     this.heatmapPoints = [...saved.heatmapPoints];
-    this.mapScoreRecords = saved.mapScoreRecords.map((m) => ({
-      ...m,
-      half1Score: m.half1Score ? { ...m.half1Score } : undefined,
-      half2Score: m.half2Score ? { ...m.half2Score } : undefined,
-      overtimeScore: m.overtimeScore ? { ...m.overtimeScore } : undefined,
-    }));
+    this.mapScoreRecords = saved.mapScoreRecords.map(cloneMapScore);
     this.priorMapsTotalsById.clear();
     for (const row of saved.priorMapsTotals) {
       this.priorMapsTotalsById.set(row.playerId, { ...row, assists: row.assists ?? 0 });
     }
     this.players = this.clonePlayerList(saved.players);
+    this.players.forEach(initCombatScore);
     this.preBuyBaselineA = this.clonePlayerList(saved.preBuyBaselineA);
     this.preBuyBaselineB = this.clonePlayerList(saved.preBuyBaselineB);
+    this.preBuyBaselineA.forEach(initCombatScore);
+    this.preBuyBaselineB.forEach(initCombatScore);
     this.coachOpening = saved.coachOpening ? structuredClone(saved.coachOpening) : undefined;
     this.queuedOpening = saved.queuedOpening ? structuredClone(saved.queuedOpening) : undefined;
     this.whiteboard = saved.whiteboard ? structuredClone(saved.whiteboard) : undefined;
@@ -2932,15 +2956,15 @@ export class MatchSimulator {
       }
       const cur = playersById[prev.playerId];
       if (!cur) return { ...prev };
-      return {
+      return addCombatCounters({
         ...prev,
         kills: prev.kills + cur.kills,
         deaths: prev.deaths + cur.deaths,
         assists: prev.assists + cur.assists,
-        damageDealt: prev.damageDealt + Math.round(cur.damageDealt ?? 0),
+        damageDealt: prev.damageDealt + this.mapDamage(cur, this.roundHistory.length),
         firstKills: prev.firstKills + (cur.firstKills ?? 0),
         clutchesWon: prev.clutchesWon + (cur.clutchesWon ?? 0),
-      };
+      }, cur);
     });
 
     const telKey = `${this.currentMap.id}:${this.roundNumber}:${this.attackingSide}:${this.spikePlanted}:${aiSnap?.targetSite}:${this.spikeSite ?? ''}:${this.teamTacticA}:${this.teamTacticB}:${this.tacticalMarkers.map((m) => m.id).join(',')}`;

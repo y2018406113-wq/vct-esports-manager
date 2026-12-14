@@ -1,6 +1,6 @@
 import type { JSX } from 'react';
 import {
-  ALL_19_WEAPON_IDS,
+  WEAPON_ICON_IDS,
   WEAPON_ZH_NAMES,
   getWeaponZhName,
   isKnownWeaponId,
@@ -9,7 +9,7 @@ import {
 } from '../../utils/killFeedLabels';
 
 export {
-  ALL_19_WEAPON_IDS,
+  WEAPON_ICON_IDS,
   WEAPON_ZH_NAMES,
   getWeaponZhName,
   isKnownWeaponId,
@@ -72,6 +72,15 @@ function WeaponSilhouetteSvg({
           <path d="M5 5.6 H24.5 V9.5 H17.5 V12.5 H12.8 V9.8 L10.2 17 H5.6 L8.2 9.5 H5 Z M13.5 9.8 V11.5 H16.5 V9.8 Z" fillRule="evenodd" />
           <rect x="24.5" y="6.8" width="1.6" height="1.8" />
           <rect x="26.3" y="5.8" width="21" height="3.6" rx="1.2" />
+        </svg>
+      );
+
+    case 'bandit':
+      return (
+        <svg viewBox="0 0 43 20" className={className} {...commonProps}>
+          <title>{title}</title>
+          <path d="M7 5L14 4H33L38 6V9H22L20 12H15L13 17H7L10 9H6Z M15 9.6V11H19L20 9.6Z" fillRule="evenodd"/>
+          <path d="M27 5L32 3.6H35V5.5Z"/>
         </svg>
       );
 
@@ -180,6 +189,16 @@ function WeaponSilhouetteSvg({
           <rect x="46" y="6.3" width="15" height="1.7" rx="0.3" />
           <path d="M53.5 6.3 L55 3.6 H56.6 V6.3 Z" />
           <path d="M60.5 5.8 L63.5 5.5 V8.2 H60.5 Z" />
+        </svg>
+      );
+
+    case 'warden':
+      return (
+        <svg viewBox="0 0 68 20" className={className} {...commonProps}>
+          <title>{title}</title>
+          <path d="M3 7L12 6H35L42 5.5H49V9H34L31 10V15H26L25 10H20L18 16H14L15 10H11L4 13Z"/>
+          <rect x="23" y="2" width="17" height="3" rx=".8"/>
+          <path d="M49 6.7H64V8.2H49Z M60 5.8H66V9H60Z"/>
         </svg>
       );
 
