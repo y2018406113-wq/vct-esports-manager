@@ -450,7 +450,7 @@ export function SeasonHub({
                     <span>{seasonYear} 自由人资料库 ({freeAgents.length})</span>
                   </div>
                   <span className="text-caption text-muted">
-                    仅供查阅，不参与首发交换。点击卡片查看能力与特质。
+                    点击卡片查看资料。自创选手与本队换下的首发可在「自创选手 → 注册去向」签入。
                   </span>
                 </div>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">

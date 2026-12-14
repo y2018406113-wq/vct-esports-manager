@@ -16,6 +16,10 @@ import { migrateClassicPlayerV23 } from '../data/teams2026';
 import { historicalChampionsRule, historicalMastersRule } from '../data/eras/historicalTournamentRules';
 import { carryDynastyRosters, clubKey, dynastyOpeningYear, nextDynastySeason, planStarterTrade } from './dynasty';
 import { restorePlayerRegions } from './playerRegions';
+import {
+  carryCustomMarket, planRegistration, settleCustomMarket,
+  type CustomRegistration, type Destination, type RegistrationResult,
+} from './customPlayer';
 import { allMatchReports, readMatchReports, withMatchReport } from './matchReports';
 import { historicalKickoff } from './historicalKickoff';
 import {
@@ -163,6 +167,7 @@ export interface CareerActions {
   startNextSeason: () => void;
   openDynastyOffseason: (takeoverTeamId?: string) => boolean;
   completeDynastyOffseason: () => boolean;
+  registerCustomPlayer: (input: CustomRegistration, destination: Destination) => RegistrationResult;
   tradeDynastyStarter: (outgoingId: string, partnerId: string, targetId: string) => boolean;
   proceedHistoricalMasters: () => boolean;
   proceedHistoricalChampions: () => boolean;
@@ -1879,9 +1884,11 @@ export const useCareerStore = create<CareerStore>((set, get) => {
         userTeamId = takeoverTeamId;
       }
       if (!source || !userTeamId) return false;
+      const previous = baseRoster(state);
+      const inherited = carryDynastyRosters(previous.teams, cloneTeamsMap(source.teams), userTeamId);
       const roster = carryEdits({
-        teams: carryDynastyRosters(baseRoster(state).teams, cloneTeamsMap(source.teams), userTeamId),
-        freeAgents: [],
+        teams: inherited,
+        freeAgents: carryCustomMarket(previous, inherited),
       }, state.playerPatches);
       const { teams } = roster;
       const team = teams[userTeamId];
@@ -1906,6 +1913,23 @@ export const useCareerStore = create<CareerStore>((set, get) => {
       });
       triggerAutoSave();
       return true;
+    },
+
+    registerCustomPlayer: (input, destination) => {
+      const state = get();
+      const plan = planRegistration(state, input, destination);
+      if (!plan.ok) return plan;
+      if ('team' in plan) {
+        const team = plan.team;
+        set({
+          ...carryEdits({ teams: { ...state.teams, [team.id]: team }, freeAgents: plan.freeAgents }, state.playerPatches),
+          clubhouse: createClubhouseForRoster(team.id, buildMoraleRoster(team)),
+        });
+      } else {
+        set({ freeAgents: plan.freeAgents });
+      }
+      triggerAutoSave();
+      return { ok: true, player: plan.player };
     },
 
     tradeDynastyStarter: (outgoingId, partnerId, targetId) => {
@@ -2040,6 +2064,7 @@ export const useCareerStore = create<CareerStore>((set, get) => {
 
       set({
         ...nextState,
+        ...settleCustomMarket(state, updatedMatch),
         matchReports: withMatchReport(state, updatedMatch, simResult.mapResults),
         scrimQuota: computeWeeksAdvanced(state, nextState) ? refreshScrimQuota(state.scrimQuota) : state.scrimQuota,
         clubhouse: applyClubhouseAfterMatch(
@@ -2122,6 +2147,7 @@ export const useCareerStore = create<CareerStore>((set, get) => {
         ...nextState,
         scrimQuota: computeWeeksAdvanced(state, nextState) ? refreshScrimQuota(state.scrimQuota) : state.scrimQuota,
         matchHeatmaps: nextHeatmaps,
+        ...settleCustomMarket(state, updatedMatch),
         matchReports: withMatchReport(state, updatedMatch, live?.matchId === matchId ? mapResults : undefined,
           live?.matchId === matchId ? live : undefined, live?.matchId === matchId ? 'simulated' : source),
         clubhouse: applyClubhouseAfterMatch(
@@ -2376,7 +2402,10 @@ export const useCareerStore = create<CareerStore>((set, get) => {
           [id, completeMapProfile(team)]));
       }
       migrated.globalPlayerPatches = get().globalPlayerPatches;
-      if (isHistory) migrated.freeAgents = [];
+      // Old historical slots excluded the classic free-agent pool. Only restore career-local entries.
+      if (isHistory) migrated.freeAgents = cloneFreeAgents(
+        Array.isArray(snapshot.freeAgents) ? snapshot.freeAgents.filter(p => p?.customProfile || p?.customRelease) : [],
+      );
       let badOverlay = false;
       if (snapshot.playerPatches) {
         try {

@@ -1,0 +1,31 @@
+.cp-launch { color: var(--color-good); }
+.cp-sheet { width: min(69rem, calc(100vw - 2rem)); }
+.cp-sheet .pw-fields { grid-template-columns: minmax(0, 36fr) minmax(0, 64fr); }
+.cp-id, .cp-signed { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; }
+.cp-id { padding: 1rem; margin-bottom: 1rem; border-left: .2rem solid var(--color-good); background: linear-gradient(120deg, #15343c, #101b2d 80%); }
+.cp-id strong, .cp-signed strong { color: var(--color-good); }
+.cp-data, .cp-traits > div { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: .7rem; }
+.cp-data label { color: var(--color-muted); font-size: var(--text-caption); }
+.cp-data select, .cp-data input { display: block; margin-top: .25rem; }
+.cp-data input { color: var(--color-ink); width: 100%; min-height: var(--spacing-tap); padding: 0 .75rem; background: #0b121c; border: 1px solid #344358; border-radius: var(--radius-control); }
+.cp-picks { min-width: 0; }
+.cp-traits { padding: var(--pad) var(--pad) 0; }
+.cp-traits > div { grid-template-columns: repeat(auto-fit,minmax(6.2rem,1fr)); gap: .4rem; margin-top: .75rem; }
+.cp-traits button { min-height: var(--spacing-tap); font-size: .83rem; background: var(--color-raised); color: var(--color-copy); border-radius: var(--radius-control); border: 1px solid var(--color-rule); }
+.cp-traits button[aria-pressed="true"] { color: var(--color-good); border-color: #36a794; background: #103137; }
+.cp-place { flex-wrap: wrap; }
+.cp-place p { width: 100%; }
+.cp-sheet .cp-place select { width: auto; flex: 1 1 12rem; }
+.cp-list { padding: var(--pad); }
+.cp-list h3 { padding: 1rem 0; }
+.cp-list p, .cp-signed small { color: var(--color-copy); }
+.cp-signed, .cp-list select { margin-top: .6rem; }
+.cp-signed { padding: .8rem; border: var(--border-board); border-radius: var(--radius-board); background: var(--color-raised); }
+.cp-signed b { color: var(--color-ink); overflow-wrap: anywhere; }
+.cp-signed small { display: block; margin-top: .33rem; }
+.cp-signed strong, .cp-signed button { margin-left: auto; }
+@media (max-width: 42rem) {
+  .cp-sheet .cp-place { padding-block: .55rem; }
+  .cp-place .pw-scope { width: 100%; }
+  .cp-sheet .cp-place select { flex-basis: 7rem; width: 0; }
+}

@@ -1,6 +1,7 @@
 import { ArrowRightLeft } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { CustomMark } from './PlayerWorkshop';
+import { CustomPlayerPanel } from './CustomPlayerPanel';
 import { ImportSlots, RegionBadge } from './PlayerRegion';
 import { useCoachDialog } from './useCoachDialog';
 import { AGENTS_BY_ID, REGION_IDS, TRAIT_DEFINITIONS } from '../../data';
@@ -228,6 +229,7 @@ function Market({ defaultOpen }: { defaultOpen: boolean }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="flex flex-wrap items-center gap-2 text-base font-bold text-ink"><ArrowRightLeft className="size-4 text-muted" />转会市场 <span className="text-caption text-muted">{team.region} · <ImportSlots team={team} /></span></h2>
         <div className="flex flex-wrap items-center gap-2">
+          <CustomPlayerPanel />
           {!defaultOpen && <span>转会余额 {money.format(clubFinance.balance)} 游戏币</span>}
           <button type="button" className="circuit-link trade-toggle min-h-11 px-3" aria-expanded={open} onClick={() => setOpen(!open)}>
             {open ? '收起' : '展开交易'}
