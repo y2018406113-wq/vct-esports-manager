@@ -388,6 +388,9 @@ export function TeamRosterModal({
                           </div>
                         )}
                         {emptyReason && <p className="mt-1 text-[11px] text-muted">{emptyReason}</p>}
+                        {mastery.historical && !mapMeta.scoreOnly && typeof team.mapMastery[mapMeta.id] === 'number' && (
+                          <p className="mt-1 text-[11px] text-muted">模拟熟练度 {team.mapMastery[mapMeta.id]}</p>
+                        )}
                         {score !== undefined && <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-hover">
                           <div
                             className={`h-full rounded-full ${

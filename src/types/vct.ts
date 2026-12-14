@@ -123,8 +123,10 @@ export type ActiveMapId =
   | 'summit'
   | 'sunset';
 
-export type LayoutMapId = ActiveMapId | 'ascent';
-export type MapId = LayoutMapId | 'icebox' | 'breeze' | 'split' | 'fracture' | 'pearl';
+// Legacy saves only guarantee mastery for the original eight maps.
+type BaseMapId = ActiveMapId | 'ascent';
+export type LayoutMapId = BaseMapId | 'split' | 'fracture' | 'pearl';
+export type MapId = LayoutMapId | 'icebox' | 'breeze';
 export type SiteId = 'A' | 'B' | 'C';
 
 export interface Point2D {
@@ -170,10 +172,13 @@ export interface NavEdge {
 export interface SpawnZone {
   side: 'Attack' | 'Defense';
   boundsPolygon: Point2D[];
+  secondSpawn?: { center: Point2D; boundsPolygon: Point2D[] };
   defaultPositions: Point2D[];
 }
 
 export interface SiteZone {
+  /** Independent staging routes when attackers start on opposite sides. */
+  attackApproaches?: { lobby: Point2D; choke: Point2D }[];
   site: SiteId;
   nameZh?: string;
   center: Point2D;
@@ -354,5 +359,5 @@ export interface Team {
   attackRating: number;
   defenseRating: number;
   roster: Player[];
-  mapMastery: Record<LayoutMapId, number> & Partial<Record<MapId, number>>;
+  mapMastery: Record<BaseMapId, number> & Partial<Record<MapId, number>>;
 }

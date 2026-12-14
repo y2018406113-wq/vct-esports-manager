@@ -1,4 +1,5 @@
 import { AGENTS, AGENTS_BY_ID, MAPS_BY_ID, MAP_IDS, WEAPONS_BY_ID } from '../data';
+import { completeMapProfile, mapForTeams } from '../data/maps/simulationProfiles';
 import { getKillFeedDisplayLabelZh } from '../utils/killFeedLabels';
 import type {
   ActiveTimeoutBuffState,
@@ -401,8 +402,8 @@ export class MatchSimulator {
     this.matchId = options.matchId;
     this.historicalMapPool = options.restoreState?.historicalMapPool ?? options.historicalMapPool;
     this.combatResolver = new CombatResolver(new DamageAssists(allowRecentDamage(this.matchId, this.historicalMapPool)));
-    this.teamA = options.teamA;
-    this.teamB = options.teamB;
+    this.teamA = completeMapProfile(options.teamA);
+    this.teamB = completeMapProfile(options.teamB);
     if (options.rng) {
       this.rng = options.rng;
     } else {
@@ -456,7 +457,11 @@ export class MatchSimulator {
       const curMapId =
         this.bo3.mapOrder[this.bo3.currentMapIndex] ?? 'abyss';
       this.validateMapOrder(this.bo3.mapOrder);
-      this.currentMap = MAPS_BY_ID[curMapId] ?? MAPS_BY_ID.abyss;
+      this.currentMap = mapForTeams(MAPS_BY_ID[curMapId], this.teamA, this.teamB);
+      // 旧档已打完的比分图不重开，也不生成虚假的场上数据。
+      if (options.restoreState.awaitingConfirmation && options.restoreState.players.length === 0) {
+        this.currentMap = { ...this.currentMap, scoreOnly: true };
+      }
       this.applyRestoredState(options.restoreState);
       const { pendingTimeoutTeam, paused, simSpeed } = options.restoreState;
       this.paused = Boolean(paused);
@@ -496,7 +501,7 @@ export class MatchSimulator {
       })),
     };
 
-    this.currentMap = MAPS_BY_ID[mapOrder[0]!] ?? MAPS_BY_ID.abyss;
+    this.currentMap = mapForTeams(MAPS_BY_ID[mapOrder[0] ?? 'abyss'], this.teamA, this.teamB);
     this.teamARounds = options.initialScore?.teamARounds ?? 0;
     this.teamBRounds = options.initialScore?.teamBRounds ?? 0;
     this.startMap(options.initialScore?.roundNumber ?? 1);
@@ -2438,7 +2443,7 @@ export class MatchSimulator {
     // Advance to next map in series
     this.bo3.currentMapIndex += 1;
     const nextMapId = this.bo3.mapOrder[this.bo3.currentMapIndex] ?? 'abyss';
-    this.currentMap = MAPS_BY_ID[nextMapId] ?? MAPS_BY_ID.abyss;
+    this.currentMap = mapForTeams(MAPS_BY_ID[nextMapId], this.teamA, this.teamB);
     this.teamARounds = 0;
     this.teamBRounds = 0;
     this.roundHistory = [];

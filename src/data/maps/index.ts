@@ -7,6 +7,9 @@ import { HAVEN_MAP } from './haven';
 import { LOTUS_MAP } from './lotus';
 import { SUMMIT_MAP } from './summit';
 import { SUNSET_MAP } from './sunset';
+import { FRACTURE_MAP } from './fracture';
+import { PEARL_MAP } from './pearl';
+import { SPLIT_MAP } from './split';
 
 // Register historical scores under their actual map, never substitute another minimap.
 function scoreOnly(id: MapId, name: string, nameZh: string): TacticalMapData {
@@ -54,6 +57,9 @@ export const ALL_MAPS: TacticalMapData[] = [
   SUMMIT_MAP,
   SUNSET_MAP,
   ASCENT_MAP,
+  FRACTURE_MAP,
+  PEARL_MAP,
+  SPLIT_MAP,
 ];
 
 export const ALL_MAP_IDS: MapId[] = [
@@ -65,6 +71,9 @@ export const ALL_MAP_IDS: MapId[] = [
   'summit',
   'sunset',
   'ascent',
+  'fracture',
+  'pearl',
+  'split',
 ];
 
 /** Active V26 Act 6 / Patch 13.08 7-map competitive pool */
@@ -83,9 +92,9 @@ export const MAPS_BY_ID: Record<MapId, TacticalMapData> = {
   sunset: SUNSET_MAP,
   icebox: scoreOnly('icebox','Icebox','森寒冬港'),
   breeze: scoreOnly('breeze','Breeze','微风岛屿'),
-  split: scoreOnly('split','Split','霓虹町'),
-  fracture: scoreOnly('fracture','Fracture','裂变峡谷'),
-  pearl: scoreOnly('pearl','Pearl','深海明珠'),
+  split: SPLIT_MAP,
+  fracture: FRACTURE_MAP,
+  pearl: PEARL_MAP,
 };
 
 export function hasTacticalLayout(mapId: MapId): boolean {
@@ -99,12 +108,16 @@ export interface MapSideBiasSpec {
   label: string;
 }
 
+function layoutBias({ id, attackWinBias, defenseWinBias, sideBiasLabel }: TacticalMapData): MapSideBiasSpec {
+  return { mapId: id, attackWinBias, defenseWinBias, label: sideBiasLabel ?? '' };
+}
+
 export const MAP_SIDE_BIAS: Record<MapId, MapSideBiasSpec> = {
   icebox: {mapId:'icebox',attackWinBias:0.5,defenseWinBias:0.5,label:'仅比分模拟 · 中性参数'},
   breeze: {mapId:'breeze',attackWinBias:0.5,defenseWinBias:0.5,label:'仅比分模拟 · 中性参数'},
-  split: {mapId:'split',attackWinBias:0.5,defenseWinBias:0.5,label:'仅比分模拟 · 中性参数'},
-  fracture: {mapId:'fracture',attackWinBias:0.5,defenseWinBias:0.5,label:'仅比分模拟 · 中性参数'},
-  pearl: {mapId:'pearl',attackWinBias:0.5,defenseWinBias:0.5,label:'仅比分模拟 · 中性参数'},
+  split: layoutBias(SPLIT_MAP),
+  fracture: layoutBias(FRACTURE_MAP),
+  pearl: layoutBias(PEARL_MAP),
   abyss: {
     mapId: 'abyss',
     attackWinBias: 0.515,
@@ -160,6 +173,9 @@ export function isMapActiveInPool(mapId: MapId): boolean {
 }
 
 export {
+  FRACTURE_MAP,
+  PEARL_MAP,
+  SPLIT_MAP,
   ABYSS_MAP,
   ASCENT_MAP,
   BIND_MAP,

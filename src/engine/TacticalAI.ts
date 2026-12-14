@@ -25,6 +25,7 @@ import {
   distance,
   findNearestWalkablePoint,
   findPath,
+  routeThrough,
   isPointWalkable,
   isSegmentWalkable,
 } from './Navigation';
@@ -938,7 +939,7 @@ export class TacticalAI {
 
     if (!spikePlanted) {
       const mainPath = findPath(map, map.attackerSpawn, siteZone.plantPoint, {
-        margin: 4,
+        margin: siteZone.attackApproaches ? 2 : 4,
         snapToWalkable: true,
       });
       if (mainPath.length >= 2) {
@@ -950,15 +951,16 @@ export class TacticalAI {
           points: mainPath,
         });
       }
-      const lurkApproach = findSiteApproachNode(map, this.plan.secondarySite, false);
-      const lurkPath = findPath(map, map.attackerSpawn, lurkApproach, {
-        margin: 4,
+      const secondSpawn = map.spawnZones.attack.secondSpawn;
+      const lurkApproach = secondSpawn ? siteZone.plantPoint : findSiteApproachNode(map, this.plan.secondarySite, false);
+      const lurkPath = findPath(map, secondSpawn?.center ?? map.attackerSpawn, lurkApproach, {
+        margin: secondSpawn ? 2 : 4,
         snapToWalkable: true,
       });
       if (lurkPath.length >= 2) {
         routes.push({
           id: 'tel-atk-lurk',
-          label: `${this.plan.secondarySite} 断后牵制`,
+          label: secondSpawn ? `${activeSite} 北翼夹击` : `${this.plan.secondarySite} 断后牵制`,
           kind: 'split',
           color: '#FACC15',
           points: lurkPath,
@@ -979,12 +981,15 @@ export class TacticalAI {
     } else {
       const retakes = map.retakeNodes.filter((r) => r.targetSite === activeSite);
       retakes.forEach((r, idx) => {
+        const stops = [map.defenderSpawn, r.stagingPosition, r.entryPosition, siteZone.plantPoint];
+        const points = siteZone.attackApproaches ? routeThrough(map, ...stops) : stops;
+        if (points.length < 2) return;
         routes.push({
           id: `tel-retake-${idx}`,
           label: r.calloutZh,
           kind: 'retake',
           color: '#00E5CC',
-          points: [map.defenderSpawn, r.stagingPosition, r.entryPosition, siteZone.plantPoint],
+          points,
         });
       });
     }
@@ -2088,6 +2093,11 @@ export class TacticalAI {
 
     for (const atk of attackers) {
       if (holdingOpening(atk)) continue;
+      // 从就近入口集结，避免隔着目标点绕到另一侧。
+      const lane = siteZone.attackApproaches?.reduce((a, b) =>
+        distance(atk.position, a.lobby) <= distance(atk.position, b.lobby) ? a : b,
+      );
+      const entryChoke = lane?.choke ?? approachChoke;
       const role = this.plan.attackerRoles.get(atk.playerId) ?? 'SUPPORT';
       if (pressureActive && this.evadePressure(atk, defenders, utilities, map, dt, roundTimeSec,
         !redirected(atk) && !atk.hasSpike && phaseTimeRemainingSec > 8, output)) continue;
@@ -2217,7 +2227,7 @@ export class TacticalAI {
         if (atk.microCommand === 'AGGRESSIVE_PEEK' && this.plan.executeStartSec === null) {
           atk.aiState = 'ENTRY';
           atk.intentLabel = `教练微操：前压探点 (${activeTargetSite})`;
-          this.setGoal(map, atk, approachChoke, siteZone.center, 1.12 * atkPaceMult);
+          this.setGoal(map, atk, entryChoke, siteZone.center, 1.12 * atkPaceMult);
           const peekDuel = findClearDuelTarget(atk, defenders, 240);
           this.advancePlayerMovement(dt, map, atk, false, peekDuel);
           continue;
@@ -2242,9 +2252,9 @@ export class TacticalAI {
           } else if (atkTeamTactic === 'AGGRO_INFO') {
             atk.intentLabel = `全队前压抢信息 (${this.plan.targetSite})`;
             const aggroDest =
-              role === 'SUPPORT' && midNode && !atk.hasSpike
+              role === 'SUPPORT' && midNode && !atk.hasSpike && !lane
                 ? midNode.position
-                : approachChoke;
+                : entryChoke;
             this.setGoal(map, atk, aggroDest, siteZone.center, 1.08 * atkPaceMult);
           } else if (
             (role === 'LURK' || atk.microCommand === 'LURK') &&
@@ -2262,13 +2272,13 @@ export class TacticalAI {
             const lurkPos = findSiteApproachNode(map, this.plan.secondarySite, false);
             atk.intentLabel = `边路单摸牵制 (${this.plan.secondarySite})`;
             this.setGoal(map, atk, lurkPos, getSiteZone(map, this.plan.secondarySite).center, 0.9);
-          } else if (role === 'SUPPORT' && !atk.hasSpike && midNode) {
+          } else if (role === 'SUPPORT' && !atk.hasSpike && midNode && !lane) {
             const midApproach = midNodes[0]?.position ?? midNode.position;
             atk.intentLabel = '中路默认控信息';
             this.setGoal(map, atk, midApproach, midNode.position, 0.92 * atkPaceMult);
           } else {
             atk.intentLabel = `${this.plan.targetSite} 外围集结推进`;
-            this.setGoal(map, atk, approachLobby, siteZone.center, 0.96 * atkPaceMult);
+            this.setGoal(map, atk, lane?.lobby ?? approachLobby, siteZone.center, 0.96 * atkPaceMult);
           }
         } else {
           // PHASE 2: EXECUTE 爆弹期
@@ -2328,7 +2338,7 @@ export class TacticalAI {
             } else {
               atk.aiState = 'EXECUTE';
               atk.intentLabel = `全速压向近点准备爆弹`;
-              this.setGoal(map, atk, approachChoke, siteZone.center, 1.02 * atkExecSpeedBoost);
+              this.setGoal(map, atk, entryChoke, siteZone.center, 1.02 * atkExecSpeedBoost);
             }
           } else if (role === 'SUPPORT') {
             if (execElapsed >= tradeDelay) {
@@ -2345,7 +2355,7 @@ export class TacticalAI {
             } else {
               atk.aiState = 'EXECUTE';
               atk.intentLabel = `集结抢点准备补枪`;
-              this.setGoal(map, atk, approachChoke, siteZone.center, 1.0 * atkExecSpeedBoost);
+              this.setGoal(map, atk, entryChoke, siteZone.center, 1.0 * atkExecSpeedBoost);
             }
           } else if (role === 'LURK') {
             if (this.isSentinel(role, atk.agentId) && !atk.hasSpike) {
@@ -2380,7 +2390,7 @@ export class TacticalAI {
             } else {
               atk.aiState = 'EXECUTE';
               atk.intentLabel = `推进近点交道具掩护`;
-              this.setGoal(map, atk, approachChoke, siteZone.center, 0.98 * atkPaceMult);
+              this.setGoal(map, atk, entryChoke, siteZone.center, 0.98 * atkPaceMult);
             }
           }
         }

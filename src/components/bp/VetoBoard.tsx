@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ArrowDownWideNarrow, Ban, Check, ChevronRight } from 'lucide-react';
-import { ALL_MAP_IDS, MAPS_BY_ID, MAP_IDS, MAP_SIDE_BIAS, getMapMasteryTier } from '../../data';
+import { RETIRED_MAP_IDS, MAPS_BY_ID, MAP_IDS, MAP_SIDE_BIAS, getMapMasteryTier } from '../../data';
 import type { BPVetoSessionState } from '../../engine/BPEngine';
 import type { MapId, ScheduleMatch, Team } from '../../types';
 import { BpScrimHint } from './BpScrimHint';
@@ -12,7 +12,7 @@ type SortOrder = 'pool' | 'advantage' | 'risk';
 export function mapComparisons(veto: BPVetoSessionState, mapPool: readonly MapId[] | undefined, order: SortOrder) {
   const ours = veto.userSide === 'A' ? veto.teamA : veto.teamB;
   const theirs = veto.userSide === 'A' ? veto.teamB : veto.teamA;
-  const rows = (mapPool ?? ALL_MAP_IDS).map(id => {
+  const rows = (mapPool ?? [...MAP_IDS, ...RETIRED_MAP_IDS]).map(id => {
     const a = simulationMastery(ours, id);
     const b = simulationMastery(theirs, id);
     const retired = !(mapPool ?? (MAP_IDS as readonly MapId[])).includes(id);

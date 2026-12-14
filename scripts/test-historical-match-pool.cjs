@@ -39,7 +39,16 @@ const assert = require('node:assert/strict');
       for (const map of ['ascent', 'fracture', 'haven', 'icebox', 'lotus', 'pearl', 'split']) {
         const card = bp.getByTestId('bp-map-card-' + map);
         assert.equal(await card.count(), 1);
-        if (['fracture','icebox','pearl','split'].includes(map)) assert.match(await card.innerText(), /比分模拟/);
+        if (map === 'icebox') {
+          assert.match(await card.innerText(), /比分模拟/);
+        } else {
+          assert.doesNotMatch(await card.innerText(), /比分模拟/);
+          const image = card.locator('img[src$="/assets/maps/' + map + '.png"]').first();
+          assert.deepEqual(await image.evaluate(async img => {
+            await img.decode();
+            return [img.naturalWidth, img.naturalHeight];
+          }), [1024, 1024]);
+        }
       }
       assert.equal(await bp.getByTestId('bp-map-card-summit').count(), 0);
       const overflow = await page.evaluate(() => ({page:document.documentElement.scrollWidth,viewport:window.innerWidth,
@@ -63,7 +72,7 @@ const assert = require('node:assert/strict');
       await page.locator('canvas').first().waitFor({timeout:20000});
       assert.deepEqual(errors,[]); assert.ok(external.every(origin => origin === 'https://busuanzi.ibruce.info'), 'unexpected off-site request: '+external.join(','));
       // The original app loads an optional visit counter. It is blocked above, never contacted.
-      console.log(width+'px: EMEA 官方七图、四张比分模拟、页面无横向溢出，BP → 实况画布 → 存档读回。');
+      console.log(width+'px: EMEA 七图、六张底图解码、仅森寒冬港比分模拟、页面无横向溢出，BP → 实况画布 → 存档读回。');
       await page.close();
     }
   } finally { await browser?.close(); await vite.close(); }

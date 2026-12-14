@@ -13,11 +13,29 @@
     />
     <title>电竞经理</title>
     <script>
-      // 本机试玩无需外部统计，也不应因离线而等待第三方连接。
-      if (location.protocol === 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
+      // 本机预览使用独立域名计数，第三方服务异常时不影响游戏加载。
+      if (location.protocol === 'https:' || ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
+        const originalFetch = window.fetch;
+        const restoreFetch = () => { if (window.fetch === counterFetch) window.fetch = originalFetch; };
+        const counterFetch = function (...args) {
+          if (String(args[0]) !== 'https://events.vercount.one/api/v2/log') return originalFetch.apply(this, args);
+          restoreFetch();
+          return originalFetch.apply(this, args).then((response) => {
+            if (response.ok) response.clone().json().then((body) => {
+              if (body.status === 'success' && Number.isFinite(Number(body.data?.site_pv)) && Number.isFinite(Number(body.data?.site_uv))) {
+                const display = document.getElementById('visit-counter');
+                if (display) display.style.visibility = 'visible';
+              }
+            }).catch(() => {});
+            return response;
+          });
+        };
+        window.fetch = counterFetch;
         const counter = document.createElement('script');
         counter.async = true;
-        counter.src = 'https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js';
+        counter.src = 'https://events.vercount.one/js';
+        counter.onerror = restoreFetch;
+        setTimeout(restoreFetch, 10000);
         document.head.append(counter);
       }
     </script>
@@ -25,7 +43,8 @@
   <body class="bg-[#0B0F14] text-[#ECE8E1] antialiased selection:bg-[#FF4655] selection:text-white">
     <div id="root"></div>
     <div
-      style="position:fixed;right:10px;bottom:8px;z-index:50;pointer-events:none;font-size:11px;line-height:1.5;color:rgba(236,232,225,0.45);font-family:inherit;text-align:right;"
+      id="visit-counter"
+      style="visibility:hidden;position:fixed;right:10px;bottom:8px;z-index:50;pointer-events:none;font-size:11px;line-height:1.5;color:rgba(236,232,225,0.45);font-family:inherit;text-align:right;"
     >
       <span id="busuanzi_container_site_pv" style="display:none;">访问 <span id="busuanzi_value_site_pv"></span></span>
       <span id="busuanzi_container_site_uv" style="display:none;"> · 访客 <span id="busuanzi_value_site_uv"></span></span>
