@@ -4,13 +4,15 @@ import { createAccentBloom } from './bloom.mjs';
 import { createHoloDynamics } from './dynamics.mjs';
 import { clamp, mapToStage, orbitView, smoothTo } from './projection';
 import { proMapProfile } from './mapProfiles';
+import { extraProfiles } from './edgeProfiles.mjs';
+import { visualCollisionPolygons } from './overlap.mjs';
 const PITCH0=Math.PI/4;
 const DPR_MAX=1.45;
 const frameKeys=['yaw','pitch','zoom'];
 const v=()=>new T.Vector3();
 
 export function createHoloStage(host,labels,map,getFrame,onUnavailable,onFocusChange) {
-  const profile=proMapProfile(map.id), yaw0=profile.overviewYaw??-.32;
+  const profile=proMapProfile(map.id,extraProfiles), yaw0=profile.overviewYaw??-.32;
   let renderer, geometryMask, bloom, dynamics, ro, observer;
   let disposed=false, raf=0;
   const scene=new T.Scene();
@@ -152,7 +154,7 @@ export function createHoloStage(host,labels,map,getFrame,onUnavailable,onFocusCh
       const corner={x:p.x+9,y:p.y+11};
       sites.push({el,at:new T.Vector3(...mapToStage(corner,map.coordinateSpace,8))});
     }
-    geometryMask=addStageGeometry(scene,map);
+    geometryMask=addStageGeometry(scene,map,visualCollisionPolygons(map));
     scene.traverse(o=>{if(o.isMesh&&o.userData.holoSolid)obstructions.push(o)});
     scene.updateMatrixWorld(true);
     bloom=createAccentBloom(renderer,scene,camera,INK);
