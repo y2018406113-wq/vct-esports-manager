@@ -6,6 +6,7 @@ import type {
   Bo3ProgressState,
   ClutchState,
   CoachBuyOrder,
+  CoachPlan,
   CommentaryEntry,
   DroppedWeapon,
   HeatmapKillPoint,
@@ -43,6 +44,9 @@ import type {
 import { canonicalSavedAgents } from '../data/agentMigration';
 import { simulationAgentFit } from './BPEngine';
 import { CombatResolver, shouldDropWeapon } from './CombatResolver';
+import {
+  applyOpening, defaultOpening, makeCoachBoard, validateOpening, type CoachBoard,
+} from './CoachControl';
 import { allowRecentDamage, DamageAssists } from './DamageAssists';
 import {
   KILL_CREDIT_REWARD,
@@ -50,11 +54,12 @@ import {
   clampCredits,
   executeTeamBuyPhase,
   getPlayerLoadoutValue,
+  teamBuyTotals,
 } from './EconomyManager';
 import { findNearestWalkablePoint } from './Navigation';
 import { TacticalAI } from './TacticalAI';
 import { UtilitySystem } from './UtilitySystem';
-import { armedUltimate, readyWeaponUlt, ultFor } from './ProAbilities';
+import { armedUltimate, shouldUseWeaponUlt, ultFor } from './ProAbilities';
 import {
   getIglModifiersSummary,
   getTeamIglStats,
@@ -337,6 +342,8 @@ export class MatchSimulator {
   private roundHistory: RoundHistoryEntry[] = [];
   private teamAEconomy!: TeamEconomyState;
   private teamBEconomy!: TeamEconomyState;
+  private coachOpening?: SerializedLiveMatchState['coachOpening'];
+  private queuedOpening?: CoachPlan;
   private preBuyBaselineA: LivePlayerState[] = [];
   private preBuyBaselineB: LivePlayerState[] = [];
   private coachBuyOrderA: CoachBuyOrder = 'AUTO';
@@ -681,6 +688,7 @@ export class MatchSimulator {
   }
 
   private resetRoundState(roundNumber: number): void {
+    this.coachOpening = undefined;
     this.roundNumber = roundNumber;
     this.attackingSide = this.computeAttackingSideForRound(roundNumber);
     this.roundElapsedSec = 0;
@@ -937,6 +945,12 @@ export class MatchSimulator {
       if (st) st.roundsPlayed += 1;
     }
 
+    const queued = this.queuedOpening;
+    this.queuedOpening = undefined;
+    if (queued?.mapId === this.currentMap.id && queued.roundNumber === roundNumber &&
+        queued.attacking === (this.attackingSide === this.controlledSide)) {
+      this.updateOpening(queued, true);
+    }
     this.tacticalAI.syncPositionsToCurrent(this.players);
 
     // Reset baseline live win probability based on map side bias & team mastery/style
@@ -1037,6 +1051,64 @@ export class MatchSimulator {
     }
   }
 
+  /** 战斗已经开始后的暂停只能操作下一回合，不可改活局坐标或余额。 */
+  public getCoachBoard(): CoachBoard | null {
+    if (this.currentMap.scoreOnly || this.hasMapWinner()) return null;
+    const timeout = this.phase === 'TACTICAL_TIMEOUT' && this.activeTimeoutTeam === this.controlledSide;
+    if (this.phase !== 'BUY_PHASE' && !timeout) return null;
+    const next = timeout && this.phaseBeforeTimeout !== 'BUY_PHASE';
+    if (next) {
+      const round = this.roundNumber + 1;
+      return makeCoachBoard(this.currentMap, this.computeAttackingSideForRound(round) === this.controlledSide,
+        round, this.players.filter(p => p.teamSide === this.controlledSide), undefined,
+        this.queuedOpening?.orders ?? [], this.phaseBeforeTimeout !== 'ROUND_END');
+    }
+    const defaults = this.coachOpening?.defaults ??
+      defaultOpening(this.players.filter(p => p.teamSide === this.controlledSide));
+    return makeCoachBoard(this.currentMap, this.attackingSide === this.controlledSide, this.roundNumber,
+      this.controlledSide === 'A' ? this.preBuyBaselineA : this.preBuyBaselineB,
+      structuredClone(defaults), this.coachOpening?.plan.orders ?? []);
+  }
+
+  public setCoachPlan(plan: CoachPlan): boolean {
+    const board = this.getCoachBoard();
+    if (!board || plan.mapId !== board.mapId || plan.roundNumber !== board.roundNumber ||
+        plan.attacking !== board.attacking) return false;
+    if (board.next) {
+      const valid = validateOpening(this.currentMap, board, plan.orders);
+      if (!valid) return false;
+      this.queuedOpening = valid.orders.length ? {
+        mapId: board.mapId, roundNumber: board.roundNumber, attacking: board.attacking, orders: valid.orders,
+      } : undefined;
+      return true;
+    }
+    if (!this.updateOpening(plan)) return false;
+    this.tacticalAI.syncPositionsToCurrent(this.players);
+    this.cachedTelestratorKey = '';
+    this.winProbTeamA = this.computeBaselineWinProbA();
+    this.captureRoundStartCheckpoint();
+    return true;
+  }
+
+  private updateOpening(plan: CoachPlan, fromQueue = false): boolean {
+    const players = this.players.filter(p => p.teamSide === this.controlledSide);
+    const defaults = this.coachOpening?.defaults ?? defaultOpening(players);
+    const board = makeCoachBoard(this.currentMap, this.attackingSide === this.controlledSide, this.roundNumber,
+      this.controlledSide === 'A' ? this.preBuyBaselineA : this.preBuyBaselineB, defaults, []);
+    const valid = validateOpening(this.currentMap, board, plan.orders, fromQueue);
+    if (!valid) return false;
+    if (valid.skipped.length) {
+      this.addCommentary('下回合预案不符合实际预算或站位，改用自动：' + valid.skipped.join('、'), 'TACTIC');
+    }
+    applyOpening(players, defaults, board, valid.orders);
+    this.coachOpening = valid.orders.length ? {
+      defaults,
+      plan: { mapId: board.mapId, roundNumber: board.roundNumber, attacking: board.attacking, orders: valid.orders },
+    } : undefined;
+    Object.assign(this.controlledSide === 'A' ? this.teamAEconomy : this.teamBEconomy, teamBuyTotals(players));
+    return true;
+  }
+
   public setCoachBuyOrder(
     side: TeamSide,
     order: CoachBuyOrder,
@@ -1103,6 +1175,13 @@ export class MatchSimulator {
           hasSpike: cur.hasSpike,
         };
       });
+      if (side === this.controlledSide && this.coachOpening) {
+        // 团队改购只更新自动方案；手动名单及其开局姿态优先。
+        for (const ai of this.coachOpening.defaults) {
+          ai.buyDetail = updatedMap.get(ai.playerId)!.buyDetail!;
+        }
+        this.updateOpening(this.coachOpening.plan);
+      }
       this.winProbTeamA = this.computeBaselineWinProbA();
       this.addCommentary(
         `教练经济指令生效：${team.shortName} 本回合即时调整为【${labelMap[order]}】！`,
@@ -1363,7 +1442,7 @@ export class MatchSimulator {
       'normal',
     );
     for (const player of this.players) {
-      if (!readyWeaponUlt(player) ||
+      if (!shouldUseWeaponUlt(player, this.coachOpening?.plan.orders) ||
           !this.utilitySystem.queueAbilityCast({ caster: player, slot: 'X', targetPos: player.position })) continue;
       this.addCommentary(player.handle + ' 省下主武器预算，启用「' + ultFor(player.agentId)!.nameZh + '」',
         'UTILITY', 'highlight');
@@ -1790,6 +1869,7 @@ export class MatchSimulator {
       spikeTimerSec: this.spikeTimerSec,
       utilities: this.utilitySystem,
       tacticalMarkers: this.tacticalMarkers,
+      openingOrders: this.coachOpening?.plan.orders,
       utilitySyncBuffTeam:
         this.timeoutBuffStateA?.buff === 'UTILITY_SYNC'
           ? 'A'
@@ -2439,6 +2519,8 @@ export class MatchSimulator {
       players: this.clonePlayerList(this.players),
       preBuyBaselineA: this.clonePlayerList(this.preBuyBaselineA),
       preBuyBaselineB: this.clonePlayerList(this.preBuyBaselineB),
+      ...(this.coachOpening ? { coachOpening: structuredClone(this.coachOpening) } : {}),
+      ...(this.queuedOpening ? { queuedOpening: structuredClone(this.queuedOpening) } : {}),
       teamAEconomy: { ...this.teamAEconomy },
       teamBEconomy: { ...this.teamBEconomy },
       coachBuyOrderA: this.coachBuyOrderA,
@@ -2502,6 +2584,7 @@ export class MatchSimulator {
     if (this.roundStartCheckpoint) {
       return {
         ...this.roundStartCheckpoint,
+        queuedOpening: this.queuedOpening ? structuredClone(this.queuedOpening) : undefined,
         isCareerMatch,
         updatedAt: new Date().toISOString(),
       };
@@ -2555,6 +2638,8 @@ export class MatchSimulator {
     this.players = this.clonePlayerList(saved.players);
     this.preBuyBaselineA = this.clonePlayerList(saved.preBuyBaselineA);
     this.preBuyBaselineB = this.clonePlayerList(saved.preBuyBaselineB);
+    this.coachOpening = saved.coachOpening ? structuredClone(saved.coachOpening) : undefined;
+    this.queuedOpening = saved.queuedOpening ? structuredClone(saved.queuedOpening) : undefined;
     this.teamAEconomy = { ...saved.teamAEconomy };
     this.teamBEconomy = { ...saved.teamBEconomy };
     this.coachBuyOrderA = saved.coachBuyOrderA;

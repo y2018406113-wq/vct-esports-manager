@@ -191,7 +191,8 @@ export function getWeaponCost(weaponId: string): number {
 }
 
 export function getPlayerLoadoutValue(player: LivePlayerState): number {
-  const weaponCost = getWeaponCost(player.weaponId);
+  const weaponCost = getWeaponCost(player.weaponId) +
+    (player.sidearmId && !SIDEARM_WEAPON_IDS.has(player.weaponId) ? getWeaponCost(player.sidearmId) : 0);
   const armorCost =
     player.armor >= 35 ? HEAVY_ARMOR_COST : player.armor > 0 ? LIGHT_ARMOR_COST : 0;
 
@@ -490,6 +491,42 @@ export interface ExecuteBuyPhaseParams {
   rng?: () => number;
 }
 
+// 自动购买与教练改购始终共用同一份开局库存；上回合保下的装备不折现。
+export function openingInventory(p: LivePlayerState, roundNumber: number) {
+  const keep = roundNumber !== 1 && roundNumber !== 13 && roundNumber < 25 && p.alive;
+  const weaponId = keep ? p.weaponId : 'classic';
+  const sidearmId = keep && p.sidearmId && SIDEARM_WEAPON_IDS.has(p.sidearmId)
+    ? p.sidearmId : SIDEARM_WEAPON_IDS.has(weaponId) ? weaponId : 'classic';
+  return {
+    credits: getRoundStartCredits(roundNumber, p.credits),
+    weaponId, sidearmId, armor: keep ? p.armor : 0,
+  };
+}
+
+// 先在开局库存副本上完成转交。自动购买、教练改购都以转交后的归属计价。
+export function shareSavedPrimaries(prepared: (LivePlayerState & { sidearmId: string })[]) {
+  // 只转交已保下的主武器，不凭空发枪或重复计费。
+  for (const donor of prepared) {
+    if (!readyWeaponUlt(donor) || SIDEARM_WEAPON_IDS.has(donor.weaponId)) continue;
+    const receiver = prepared.filter(t => !readyWeaponUlt(t) && t.credits < 2900 && SIDEARM_WEAPON_IDS.has(t.weaponId))
+      .sort((a, b) => a.credits - b.credits)[0];
+    if (receiver) {
+      receiver.weaponId = donor.weaponId;
+      donor.weaponId = donor.sidearmId;
+    }
+  }
+}
+
+export function teamBuyTotals(players: LivePlayerState[]) {
+  const totalCredits = players.reduce((sum, p) => sum + p.credits, 0);
+  return {
+    totalCredits,
+    avgCredits: Math.round(totalCredits / Math.max(1, players.length)),
+    totalSpent: players.reduce((sum, p) => sum + (p.buyDetail?.creditsSpent ?? 0), 0),
+    equipmentValue: players.reduce((sum, p) => sum + getPlayerLoadoutValue(p), 0),
+  };
+}
+
 export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
   players: LivePlayerState[];
   economy: TeamEconomyState;
@@ -508,8 +545,6 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
     rng = Math.random,
   } = params;
 
-  const isFreshResetRound =
-    roundNumber === 1 || roundNumber === 13 || roundNumber >= 25;
   const shouldClearUlt =
     roundNumber === 1 || roundNumber === 13 || roundNumber === 25;
 
@@ -517,17 +552,7 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
   const prepared = players.map((p) => {
     // 特工 ID 归一：'尚勃勒' / '尚博勒' 等别名统一为 canonical 'chamber'，保证技能表可查
     const agentId = canonicalAgentId(p.agentId) ?? p.agentId;
-    const startCredits = getRoundStartCredits(roundNumber, p.credits);
-    const keepGear = !isFreshResetRound && p.alive;
-    const retainedWeapon = keepGear ? p.weaponId : 'classic';
-    const retainedSidearm = keepGear
-      ? p.sidearmId && SIDEARM_WEAPON_IDS.has(p.sidearmId)
-        ? p.sidearmId
-        : SIDEARM_WEAPON_IDS.has(p.weaponId)
-          ? p.weaponId
-          : 'classic'
-      : 'classic';
-    const retainedArmor = keepGear ? p.armor : 0;
+    const stock = openingInventory(p, roundNumber);
     const baseCharges = initializeAbilityCharges(agentId);
 
     return {
@@ -535,11 +560,8 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
       agentId,
       alive: true,
       hp: 100,
-      credits: startCredits,
-      weaponId: retainedWeapon,
-      sidearmId: retainedSidearm,
-      armor: retainedArmor,
-      maxArmor: retainedArmor > 25 ? 50 : retainedArmor > 0 ? 25 : 0,
+      ...stock,
+      maxArmor: stock.armor > 25 ? 50 : stock.armor > 0 ? 25 : 0,
       ultPoints: shouldClearUlt ? 0 : p.ultPoints,
       ultimateSec: undefined,
       ultimateAmmo: undefined,
@@ -575,16 +597,7 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
     oppScore,
   );
 
-  // 只转交已保下的主武器，不凭空发枪或重复计费。
-  for (const donor of prepared) {
-    if (!readyWeaponUlt(donor) || SIDEARM_WEAPON_IDS.has(donor.weaponId)) continue;
-    const receiver = prepared.filter(t => !readyWeaponUlt(t) && t.credits < 2900 && SIDEARM_WEAPON_IDS.has(t.weaponId))
-      .sort((a, b) => a.credits - b.credits)[0];
-    if (receiver) {
-      receiver.weaponId = donor.weaponId;
-      donor.weaponId = donor.sidearmId;
-    }
-  }
+  shareSavedPrimaries(prepared);
   let operatorBought = prepared.some((p) => p.weaponId === 'operator');
 
   const boughtPlayers = prepared.map((p) => {
@@ -863,15 +876,6 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
     };
   });
 
-  const totalCredits = boughtPlayers.reduce((sum, p) => sum + p.credits, 0);
-  const totalSpent = boughtPlayers.reduce(
-    (sum, p) => sum + (p.buyDetail?.creditsSpent ?? 0),
-    0,
-  );
-  const equipmentValue = boughtPlayers.reduce(
-    (sum, p) => sum + getPlayerLoadoutValue(p),
-    0,
-  );
   const lossBonusTier = getLossStreakBonus(lossStreak) as 1900 | 2400 | 2900;
   const nextLossBonusTier = getLossStreakBonus(lossStreak + 1) as 1900 | 2400 | 2900;
 
@@ -879,10 +883,7 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
     players: boughtPlayers,
     economy: {
       side,
-      totalCredits,
-      avgCredits: Math.round(totalCredits / Math.max(1, boughtPlayers.length)),
-      totalSpent,
-      equipmentValue,
+      ...teamBuyTotals(boughtPlayers),
       buyStrategy: strategy,
       buyLabel,
       buyTier,

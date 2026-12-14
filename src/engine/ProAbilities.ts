@@ -1,5 +1,5 @@
 import { AGENTS_BY_ID } from '../data';
-import type { AgentAbility, LivePlayerState } from '../types';
+import type { AgentAbility, CoachOrder, LivePlayerState } from '../types';
 
 /**
  * 经理模式的战术意图，不复制游戏数值。具体技能名、点数、费用只读现有总表。
@@ -55,6 +55,12 @@ export function ultFor(agentId: string): AgentAbility | undefined {
 
 export function readyWeaponUlt(p: LivePlayerState): boolean {
   return Boolean(PRO_KITS[p.agentId]?.replacePrimary && p.maxUltPoints > 0 && p.ultPoints >= p.maxUltPoints);
+}
+
+// 仅手动指定主武器时留大招；站位、单买甲或技能均不占用主武器指令。
+// 同时用于落屏障和后续每次 AI 决策，避免下一帧或架枪结束后自动覆盖。
+export function shouldUseWeaponUlt(p: LivePlayerState, orders?: readonly CoachOrder[]): boolean {
+  return readyWeaponUlt(p) && !orders?.some(o => o.playerId === p.playerId && o.buy?.primaryWeaponId);
 }
 
 // 比赛中的临时攻击模式。命中判定沿用同一视线、反应、架点、致盲与伤害结算路径。

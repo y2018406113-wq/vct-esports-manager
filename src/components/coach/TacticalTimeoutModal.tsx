@@ -47,6 +47,8 @@ export interface TacticalTimeoutModalProps {
   timeoutsLeft: number;
   roundNumber: number;
   onSelectBuff: (buff: TimeoutBuffType) => void;
+  onOpenCoach?: () => void;
+  nextRound?: boolean;
 }
 
 export function TacticalTimeoutModal({
@@ -54,6 +56,8 @@ export function TacticalTimeoutModal({
   timeoutsLeft,
   roundNumber,
   onSelectBuff,
+  onOpenCoach,
+  nextRound,
 }: TacticalTimeoutModalProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -119,6 +123,13 @@ export function TacticalTimeoutModal({
             </div>
           </div>
         </div>
+
+        {onOpenCoach && (
+          <button type="button" data-testid="timeout-coach-open" onClick={onOpenCoach}
+            className="mx-5 mt-4 min-h-11 rounded-lg border border-good/50 bg-good/10 px-4 text-sm font-bold text-good hover:bg-good/20">
+            教练接管 · {nextRound ? '下回合预案' : '本回合配装与站位'}
+          </button>
+        )}
 
         {/* 4 Buff Choices */}
         <div className="grid grid-cols-1 gap-3 p-5 sm:grid-cols-2">

@@ -42,6 +42,7 @@ export interface BuyPhasePanelProps {
   controlledSide?: TeamSide;
   coachBuyOrder?: CoachBuyOrder;
   onSetCoachBuyOrder?: (order: CoachBuyOrder) => void;
+  onOpenCoach?: (playerId?: string) => void;
   onSelectPov?: (playerId: string) => void;
 }
 
@@ -407,6 +408,7 @@ export function BuyPhasePanel({
   controlledSide = 'A',
   coachBuyOrder = 'AUTO',
   onSetCoachBuyOrder,
+  onOpenCoach,
   onSelectPov,
 }: BuyPhasePanelProps) {
   const last = round.roundHistory.at(-1);
@@ -472,6 +474,12 @@ export function BuyPhasePanel({
           </div>
         )}
         <div className="mdm-buy-detail">
+          {onOpenCoach && (
+            <button type="button" data-testid="coach-open" onClick={() => onOpenCoach()}
+              className="min-h-11 rounded-board border border-good/60 bg-good/10 px-2 font-bold text-good hover:bg-good/20">
+              教练接管
+            </button>
+          )}
           <span data-testid="buy-phase-countdown" className="sr-only">
             {Math.max(0, round.buyPhaseRemainingSec ?? 0).toFixed(1)}s{paused ? ' (暂停)' : ''}
           </span>
@@ -502,7 +510,7 @@ export function BuyPhasePanel({
             economy={round.teamAEconomy}
             attackingSide={round.attackingSide}
             povPlayerId={povPlayerId}
-            onSelectPov={onSelectPov}
+            onSelectPov={controlledSide === 'A' && onOpenCoach ? onOpenCoach : onSelectPov}
           />
           <TeamBuyCard
             team={teamB}
@@ -511,7 +519,7 @@ export function BuyPhasePanel({
             economy={round.teamBEconomy}
             attackingSide={round.attackingSide}
             povPlayerId={povPlayerId}
-            onSelectPov={onSelectPov}
+            onSelectPov={controlledSide === 'B' && onOpenCoach ? onOpenCoach : onSelectPov}
           />
         </div>
       )}

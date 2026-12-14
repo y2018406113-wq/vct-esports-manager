@@ -1,7 +1,9 @@
 import { AGENTS_BY_ID } from '../data';
 import { EXTENDED_PLANS } from '../data/extendedAgents';
-import { armedUltimate, PRO_KITS, ultFor } from './ProAbilities';
+import { armedUltimate, PRO_KITS, shouldUseWeaponUlt, ultFor } from './ProAbilities';
+import { OPENING_HOLD_SEC } from './CoachControl';
 import type {
+  CoachOrder,
   LivePlayerState,
   Player,
   Point2D,
@@ -1272,6 +1274,7 @@ export class TacticalAI {
     spikeTimerSec: number;
     utilities: UtilitySystem;
     tacticalMarkers: TacticalMarker[];
+    openingOrders?: readonly CoachOrder[];
     utilitySyncBuffTeam?: TeamSide | null;
     retakeDisciplineBuffTeam?: TeamSide | null;
   }): TacticalEventOutput {
@@ -1741,7 +1744,8 @@ export class TacticalAI {
         continue;
       }
       if (!kit || p.silencedTimer || this.isPlayerBusyWithSpike(p.playerId)) continue;
-      if (kit.trigger === 'round' && utilities.canCastAbility(p, 'X')) useUlt(p.position);
+      if (kit.trigger === 'round' && shouldUseWeaponUlt(p, params.openingOrders) &&
+          utilities.canCastAbility(p, 'X')) useUlt(p.position);
 
       // 开枪前布好尚勃勒锚点。原锚超距时重新选择；不按射击命中结果临时造点。
       if (p.agentId === 'chamber' && utilities.canCastAbility(p, 'E')) {
@@ -2072,7 +2076,19 @@ export class TacticalAI {
         : findNearestWalkablePoint(map, trailRaw, 2) ?? leader.position;
     };
 
+    // 开局短暂锁站位与朝向；交火仍由对战系统结算，显式微操可提前接管。
+    const holdingOpening = (p: LivePlayerState) => {
+      if (!params.openingOrders || roundTimeSec > OPENING_HOLD_SEC || p.microCommand !== 'AUTO' || redirected(p)) return false;
+      const pose = params.openingOrders.find(o => o.playerId === p.playerId)?.pose;
+      if (!pose) return false;
+      p.holdingAngle = true;
+      p.facingRad = pose.facingRad;
+      p.intentLabel = '教练布置 · 开局架枪';
+      return true;
+    };
+
     for (const atk of attackers) {
+      if (holdingOpening(atk)) continue;
       const role = this.plan.attackerRoles.get(atk.playerId) ?? 'SUPPORT';
       if (pressureActive && this.evadePressure(atk, defenders, utilities, map, dt, roundTimeSec,
         !redirected(atk) && !atk.hasSpike && phaseTimeRemainingSec > 8, output)) continue;
@@ -2470,6 +2486,7 @@ export class TacticalAI {
     const siteSlotCounts = new Map<SiteId | 'Mid', number>();
     for (let dIdx = 0; dIdx < defenders.length; dIdx++) {
       const def = defenders[dIdx]!;
+      if (holdingOpening(def)) continue;
       if (pressureActive && this.evadePressure(def, attackers, utilities, map, dt, roundTimeSec,
         !redirected(def) && (!spikePlanted || spikeTimerSec > 12), output)) continue;
 
