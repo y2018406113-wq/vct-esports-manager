@@ -53,6 +53,7 @@ import type {
   TeamSide,
   TeamTacticCommand,
   TimeoutBuffType,
+  WhiteboardPlan,
 } from '../../types';
 import { PreMatchBPStage, type PreMatchBPResult } from '../bp';
 import { LazyTacticalMap } from '../canvas/LazyTacticalMap';
@@ -63,6 +64,8 @@ import { BroadcastHeader } from './BroadcastHeader';
 import { BuyPhasePanel } from './BuyPhasePanel';
 import { CoachControlDialog } from './CoachControlDialog';
 import type { CoachBoard } from '../../engine/CoachControl';
+import type { WhiteboardState } from '../../engine/TacticalWhiteboard';
+import { TacticalWhiteboardDialog } from './TacticalWhiteboardDialog';
 import { HighlightReplayModal } from './HighlightReplayModal';
 import { RoundKillFeedOverlay } from './KillFeedOverlay';
 import { PostMatchSummaryModal } from './PostMatchSummaryModal';
@@ -182,6 +185,7 @@ function NativeLiveMatchView({
   const [coachEditor, setCoachEditor] = useState<{
     board: CoachBoard; playerId?: string; wasPaused: boolean;
   } | null>(null);
+  const [whiteboardEditor, setWhiteboardEditor] = useState<{ board: WhiteboardState; wasPaused: boolean } | null>(null);
   const [confirmError, setConfirmError] = useState(false);
   const persistLive = useCareerStore((s) => s.saveActiveLiveMatch);
   const removeLive = useCareerStore((s) => s.clearActiveLiveMatch);
@@ -663,6 +667,31 @@ function NativeLiveMatchView({
     syncImmediate();
   };
 
+  const openWhiteboard = () => {
+    const sim = simRef.current;
+    const board = sim?.getWhiteboard();
+    if (!sim || !board || skipRef.current) return;
+    setWhiteboardEditor({ board, wasPaused: sim.getSnapshot().paused });
+    sim.setPaused(true);
+    setPaused(true);
+    setStorePaused(true);
+  };
+
+  const applyWhiteboard = (plan: WhiteboardPlan) => {
+    const sim = simRef.current;
+    if (!sim) return '当前比赛不可用。';
+    const error = sim.setWhiteboard(plan);
+    if (!error) syncImmediate();
+    return error;
+  };
+
+  const closeWhiteboard = () => {
+    if (!whiteboardEditor) return;
+    simRef.current?.setPaused(whiteboardEditor.wasPaused);
+    setWhiteboardEditor(null);
+    syncImmediate();
+  };
+
   const handleSkipBuyPhase = () => {
     handleUnlockAudio();
     const sim = simRef.current;
@@ -747,7 +776,11 @@ function NativeLiveMatchView({
     handleUnlockAudio();
     const sim = simRef.current;
     if (!sim || !snapshot) return;
-    sim.applyPlaybook(snapshot.controlledSide, pb);
+    const error = sim.applyPlaybook(snapshot.controlledSide, pb);
+    if (error) {
+      showBoardNotice(error);
+      return;
+    }
     showBoardNotice(`📋 已调用绝活战术：【${pb.name}】`);
     syncImmediate();
   };
@@ -1274,6 +1307,7 @@ function NativeLiveMatchView({
             coachBuyOrder={snapshot.coachBuyOrder}
             onSetCoachBuyOrder={handleSetCoachBuyOrder}
             onOpenCoach={openCoach}
+            onOpenWhiteboard={openWhiteboard}
             onSelectPov={handleSelectPov}
           />
         )}
@@ -1592,12 +1626,19 @@ function NativeLiveMatchView({
               roundNumber={snapshot.round.roundNumber}
               onSelectBuff={handleApplyTimeoutBuff}
               onOpenCoach={timeoutBoard ? () => openCoach() : undefined}
+              onOpenWhiteboard={timeoutBoard ? openWhiteboard : undefined}
               nextRound={timeoutBoard?.next}
+              whiteboardNextRound={whiteboardEditor?.board.next ?? simRef.current?.getWhiteboard()?.next}
             />
           )}
         {coachEditor && (
           <CoachControlDialog board={coachEditor.board} map={snapshot.map} teamId={controlledTeam.id}
             initialPlayerId={coachEditor.playerId} onApply={applyCoach} onDismiss={closeCoach}/>
+        )}
+        {whiteboardEditor && (
+          <TacticalWhiteboardDialog board={whiteboardEditor.board} map={snapshot.map}
+            initialPlayerId={selectedCoachPlayerId ?? undefined} playbooks={customPlaybooks} onSave={savePlaybook}
+            onApply={applyWhiteboard} onDismiss={closeWhiteboard}/>
         )}
       </div>}
 
