@@ -110,10 +110,9 @@ const write = (name,obj) => fs.writeFileSync(path.join(evidence,name),JSON.strin
     throw Error('No managed series settled');
   }
   async function startLive(hist=false) {
-    const row=test(/^watch-match-btn-/).first();
-    if(await row.isVisible())await row.click();
-    else if(hist)await test('nav-live-match-tab').click();
-    else throw Error('No actual pending user fixture');
+    const own=btn(/^(进入我队下场直播|进入直播观赛)$/);
+    if (hist) await test('nav-live-match-tab').click();
+    else await own.first().click();
     const launch=test('launch-live-match-btn');
     if(await launch.isVisible())await launch.click();
     const auto=test('quick-auto-bp-btn');
@@ -147,6 +146,7 @@ const write = (name,obj) => fs.writeFileSync(path.join(evidence,name),JSON.strin
       await career();
       old=await save(true);
       assert.ok(old.activeLiveMatch?.isCareerMatch);
+      assert([old.activeLiveMatch.teamA.id,old.activeLiveMatch.teamB.id].includes(old.userTeamId));
       assert.equal(old.activeLiveMatch.roundNumber,2);
       const oldDigest=sha(JSON.stringify(old));
       write('source-exact-014-summary.json',{release:'9e435d4',sha:oldDigest,slot,year:old.seasonYear,
@@ -176,7 +176,7 @@ const write = (name,obj) => fs.writeFileSync(path.join(evidence,name),JSON.strin
       const nameBox=by('textbox','选手 ID'), outgoing=by('combobox','自创替换首发');
       const create=btn('加入我队阵容'), queue=btn('投入自由市场');
       const keep=original.find(p=>p.id===s.teams.xlg.designatedIglId);
-      const replaceable=original.filter(p=>p.id!==keep?.id && p.originRegion==='CN');
+      const replaceable=original.filter(p=>p.id!==keep?.id && (p.originRegion ?? s.teams.xlg.region)==='CN');
       const existingImports=original.filter(p=>p.originRegion && p.originRegion!=='CN').length;
       const room=Math.max(0,2-existingImports);
       assert(replaceable.length>room,'need a local non-captain replacement');
@@ -279,7 +279,7 @@ const write = (name,obj) => fs.writeFileSync(path.join(evidence,name),JSON.strin
       await btn(next.handle+' 已锁定指挥').waitFor();await btn('关闭阵容详情').click();
       s=await save();assert.equal(s.teams.xlg.designatedIglId,next.id);
       await readAgain();
-      for(let i=0;i<9 && !(await test(/^watch-match-btn-/).first().isVisible());i++) await btn(/推进当前轮次|模拟本轮/).first().click();
+      for(let i=0;i<9 && !(await btn(/^(进入我队下场直播|进入直播观赛)$/).first().isVisible());i++) await btn(/推进当前轮次|模拟本轮/).first().click();
       await startLive();
       const badge=page.locator('[data-igl="true"]').filter({hasText:next.handle});await badge.waitFor();
       const call=await test('igl-call').innerText();assert(call.includes(next.handle),call);
