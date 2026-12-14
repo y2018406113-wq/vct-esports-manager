@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useCareerStore } from '../../store';
 import { dynastyOpeningYear, dynastyTakeoverClubs, nextDynastySeason } from '../../store/dynasty';
 import { playerRoleLabel, TransferMarketPanel } from './TransferMarket';
+import { ImportSlots, RegionBadge } from './PlayerRegion';
 
 const money = new Intl.NumberFormat('zh-CN');
 const selectStyle = 'mt-1 block w-full rounded border border-rule bg-panel p-2 text-ink';
@@ -69,7 +70,7 @@ export function DynastyOffseason({onInspect}: {onInspect: () => void}) {
       </header>
       <section aria-label="首发阵容">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-1">
-          <h2 className="text-base font-bold">首发阵容</h2>
+          <h2 className="text-base font-bold">首发阵容 · <ImportSlots team={team} /></h2>
           <div className="flex flex-wrap gap-1">
             <button type="button" className="circuit-link min-h-11" onClick={onInspect}><Users className="size-4" />查看我的阵容</button>
             <button type="button" className="circuit-link min-h-11" onClick={async () => {const saved = await state.saveCurrentCareer();setNotice(saved ? '已保存休赛期进度。' : '未能保存，请重试。');}}><Save className="size-4" />保存休赛期</button>
@@ -81,6 +82,7 @@ export function DynastyOffseason({onInspect}: {onInspect: () => void}) {
             <li key={player.id} className="flex min-w-0 items-center justify-between gap-2 bg-panel px-4 py-2 md:flex-col md:items-start md:py-3 xl:flex-row xl:items-center">
               <div className="flex min-w-0 max-w-full flex-wrap items-baseline gap-x-2 md:block">
                 <div className="starter-name player-handle">{player.handle}</div>
+                <RegionBadge player={player} team={team} />
                 <div className="text-caption text-muted md:mt-1">{playerRoleLabel[player.role]}</div>
               </div>
               <div className="flex items-baseline gap-1">

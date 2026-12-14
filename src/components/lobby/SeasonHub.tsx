@@ -24,6 +24,7 @@ import { PlayoffsBracketPanel } from './PlayoffsBracketPanel';
 import { RegularSeasonPanel } from './RegularSeasonPanel';
 import { ScrimPanel } from './ScrimPanel';
 import { TransferMarketPanel } from './TransferMarket';
+import { RegionBadge } from './PlayerRegion';
 import {
   SeasonStageUnavailable,
   SeasonTimelineStepper,
@@ -446,10 +447,10 @@ export function SeasonHub({
                 <div className="market-heading mb-4 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-base font-bold text-white">
                     <Users className="h-4 w-4 text-[#FF6270]" />
-                    <span>{seasonYear} 自由人转会市场池 ({freeAgents.length})</span>
+                    <span>{seasonYear} 自由人资料库 ({freeAgents.length})</span>
                   </div>
                   <span className="text-caption text-muted">
-                    点击卡片或悬停特质查看完整五维能力与特质效果
+                    仅供查阅，不参与首发交换。点击卡片查看能力与特质。
                   </span>
                 </div>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -488,6 +489,7 @@ export function SeasonHub({
                             OVR {fa.rating}
                           </span>
                         </div>
+                        {userTeam && <RegionBadge player={fa} team={userTeam} showLocal />}
                         <div className="mt-1 flex items-center justify-between text-caption text-slate-400">
                           <span>
                             {fa.role} · ${(Number(fa.marketValue ?? 0) / 1000).toFixed(0)}K

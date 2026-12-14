@@ -323,6 +323,8 @@ export interface Player extends PlayerAttributes {
   handle: string;
   name: string;
   teamId: string;
+  /** Registration league, independent of nationality or the current club. */
+  originRegion?: RegionId;
   nationality: string;
   role: PlayerRole;
   rating: number;
