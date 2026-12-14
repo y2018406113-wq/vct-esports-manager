@@ -1,0 +1,64 @@
+.coach-sheet {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  max-height: calc(100dvh - 1.5rem);
+  background: var(--color-panel);
+  border: var(--border-board);
+  border-top: 3px solid var(--color-good);
+  border-radius: 8px;
+  font-size: .825rem;
+  overflow-wrap: anywhere;
+}
+.coach-sheet header, .coach-sheet footer, .coach-sheet .coach-row, .coach-sheet .coach-tools {
+  display: flex; align-items: center; gap: .45rem; justify-content: space-between;
+}
+.coach-sheet header, .coach-sheet footer { padding: .65rem 1.1rem; }
+.coach-sheet header { border-bottom: var(--border-board); }
+.coach-sheet footer { border-top: var(--border-board); flex-wrap: wrap; }
+.coach-sheet h2, .coach-sheet h3 { font-weight: 800; font-size: 1rem; }
+.coach-sheet h2 span { color: var(--color-good); margin-left: .5rem; font-size: .825rem; }
+.coach-sheet p, .coach-sheet small { font-size: .75rem; color: var(--color-muted); }
+.coach-sheet [role=status] { color: var(--color-warn); }
+.coach-sheet button, .coach-sheet select {
+  min-height: 2.4rem; background: var(--color-raised); border: var(--border-board);
+  border-radius: 5px; padding: .3rem .75rem; color: var(--color-copy); font-weight: 700;
+}
+.coach-sheet button:enabled:hover, .coach-sheet select:hover { background: var(--color-hover); }
+.coach-sheet button:disabled { opacity: .5; }
+.coach-sheet button[aria-pressed=true] { border-color: var(--color-good); color: var(--color-good); background: #112c2e; }
+.coach-sheet button.coach-done { min-width: 4rem; color: var(--color-void); background: var(--color-good); }
+.coach-sheet button.coach-done:hover { background: #a5f7e1; }
+.coach-scroll { overflow: auto; overscroll-behavior: contain; padding: .85rem 1.1rem; }
+.coach-roster { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .5rem; }
+.coach-roster button { text-align: left; }
+.coach-roster small { display: block; font-size: .7rem; font-weight: 500; }
+.coach-columns { display: grid; grid-template-columns: .91fr 1.09fr; gap: 1.4rem; margin-top: .7rem; }
+.coach-columns section { min-width: 0; }
+.coach-columns label { display: grid; grid-template-columns: 4.4rem minmax(0,1fr); align-items: center; margin: .5rem 0; font-weight: 700; }
+.coach-account { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-radius: 5px; margin: .5rem 0; padding: .55rem .8rem; background: var(--color-void); color: var(--color-muted); }
+.coach-account b { display: block; font: 700 1.2rem/1.4 var(--font-mono); color: var(--color-copy); }
+.coach-account div:last-child b { color: var(--color-good); }
+.coach-ability { display: grid; align-items: center; grid-template-columns: 1fr 3.25rem 2.4rem 3rem 2.4rem; min-height: 2.8rem; }
+.coach-ability b { text-align: center; font-family: var(--font-mono); }
+.coach-sheet .coach-tools { justify-content: flex-start; flex-wrap: wrap; }
+.coach-columns .coach-tools { margin: .5rem 0; }
+.coach-sheet .coach-tools button { display: flex; align-items: center; gap: .3rem; justify-content: center; font-size: .78rem; }
+.coach-tools svg { width: 1rem; height: 1rem; }
+.coach-columns .coach-tools button { flex: 1; }
+.coach-map { display: block; width: min(100%, max(19rem, 42dvh)); margin: auto; aspect-ratio: 1; cursor: crosshair; border-radius: 6px; background: var(--color-void); }
+.coach-map + p { margin-top: .55rem; text-align: center; }
+@media (max-width: 48rem) {
+  .coach-columns { grid-template-columns: 1fr; gap: .9rem; }
+  .coach-sheet header, .coach-sheet footer, .coach-scroll { padding: .5rem; }
+  .coach-roster { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .3rem; }
+  .coach-sheet h2 span { display: block; margin: 0; }
+  .coach-sheet button, .coach-sheet select { min-height: 2.75rem; padding-inline: .4rem; }
+  .coach-ability { grid-template-columns: 1fr 2.65rem 2.75rem 2.3rem 2.75rem; margin: .25rem 0; }
+  .coach-sheet footer .coach-tools { gap: .2rem; }
+  .coach-tools svg { display: none; }
+  .mdm-buy-detail:has([data-testid="coach-open"]) { flex-direction: column; gap: .25rem; }
+}
+@media (max-height: 32rem) {
+  .coach-sheet header p, .coach-sheet h2 span { display: none; }
+  .coach-sheet header, .coach-sheet footer { padding-block: .2rem; }
+}

@@ -1,6 +1,7 @@
 import { AGENTS_BY_ID } from '../data';
 import { EXTENDED_PLANS } from '../data/extendedAgents';
 import type {
+  CoachOrder,
   LivePlayerState,
   Player,
   Point2D,
@@ -1162,6 +1163,7 @@ export class TacticalAI {
     spikeTimerSec: number;
     utilities: UtilitySystem;
     tacticalMarkers: TacticalMarker[];
+    openingOrders?: readonly CoachOrder[];
     utilitySyncBuffTeam?: TeamSide | null;
     retakeDisciplineBuffTeam?: TeamSide | null;
   }): TacticalEventOutput {
@@ -1868,7 +1870,19 @@ export class TacticalAI {
         : findNearestWalkablePoint(map, trailRaw, 2) ?? leader.position;
     };
 
+    // 开局短暂锁站位与朝向；交火仍由对战系统结算，显式微操可提前接管。
+    const holdingOpening = (p: LivePlayerState) => {
+      if (!params.openingOrders || p.microCommand !== 'AUTO' || redirected(p)) return false;
+      const pose = params.openingOrders.find(o => o.playerId === p.playerId)?.pose;
+      if (!pose) return false;
+      p.holdingAngle = true;
+      p.facingRad = pose.facingRad;
+      p.intentLabel = '教练布置 · 开局架枪';
+      return true;
+    };
+
     for (const atk of attackers) {
+      if (holdingOpening(atk)) continue;
       const role = this.plan.attackerRoles.get(atk.playerId) ?? 'SUPPORT';
 
       // Check coach marker override (personal first, then team marker for player's side)
@@ -2264,6 +2278,7 @@ export class TacticalAI {
     const siteSlotCounts = new Map<SiteId | 'Mid', number>();
     for (let dIdx = 0; dIdx < defenders.length; dIdx++) {
       const def = defenders[dIdx]!;
+      if (holdingOpening(def)) continue;
 
       const defPersonalMarker = tacticalMarkers.find(
         (m) => m.targetPlayerId === def.playerId && (m.teamSide ?? 'A') === def.teamSide,

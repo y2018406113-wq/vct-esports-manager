@@ -72,6 +72,27 @@ export type BuyTagLabel =
 
 export type ArmorTier = 'NONE' | 'LIGHT' | 'HEAVY';
 
+export type CoachLoadout = Pick<PlayerBuyDetail,
+  'primaryWeaponId' | 'sidearmId' | 'armorTier' | 'utilityPurchased'> & { keepArmor?: boolean };
+export interface CoachPose { position: Point2D; facingRad: number }
+export interface CoachOrder {
+  playerId: string;
+  agentId: string;
+  buy?: CoachLoadout;
+  pose?: CoachPose;
+}
+export interface CoachPlan {
+  mapId: MapId;
+  roundNumber: number;
+  attacking: boolean;
+  orders: CoachOrder[];
+}
+export interface CoachDefault extends CoachPose {
+  playerId: string;
+  buyDetail: PlayerBuyDetail;
+  intentLabel?: string;
+}
+
 export interface PlayerBuyDetail {
   startingCredits: number;
   primaryWeaponId: string | null;

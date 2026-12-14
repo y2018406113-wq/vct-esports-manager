@@ -1,0 +1,271 @@
+import { useMemo, useState } from 'react';
+import { Crosshair, MapPin, RotateCcw } from 'lucide-react';
+import { AGENTS_BY_ID, WEAPONS } from '../../data';
+import {
+  BUY_SLOTS, OPENING_HOLD_SEC, loadoutFrom, openingArea, quoteBuy,
+  validateOpening, type CoachBoard,
+} from '../../engine/CoachControl';
+import { HEAVY_ARMOR_COST, LIGHT_ARMOR_COST } from '../../engine/EconomyManager';
+import { findNearestCallout } from '../../engine/Navigation';
+import type { ArmorTier, CoachLoadout, CoachOrder, CoachPlan, CoachPose, Point2D, TacticalMapData } from '../../types';
+import { MatchdayDialog } from './MatchdayDialog';
+import './CoachControlDialog.css';
+
+interface Props {
+  board: CoachBoard;
+  map: TacticalMapData;
+  teamId: string;
+  initialPlayerId?: string;
+  onApply: (plan: CoachPlan) => boolean;
+  onDismiss: () => void;
+}
+
+export const openingPresetKey = (teamId: string, board: CoachBoard) =>
+  ['coach-opening-v1', teamId, board.mapId, board.attacking ? 'attack' : 'defense'].join(':');
+
+// 绿色范围是可用区域的近似轮廓。实际点击与引擎均按 1000 × 1000 原坐标复核。
+function areaPath(allowed: (pos: Point2D) => boolean) {
+  let d = '';
+  for (let y = 4; y < 1000; y += 8) {
+    let start = -1;
+    for (let x = 4; x <= 1004; x += 8) {
+      if (allowed({ x, y })) {
+        if (start < 0) start = x;
+      } else if (start >= 0) {
+        d += 'M' + (start - 4) + ' ' + (y - 4) + 'h' + (x - start) + 'v8H' + (start - 4) + 'Z';
+        start = -1;
+      }
+    }
+  }
+  return d;
+}
+
+export function CoachControlDialog({ board, map, teamId, initialPlayerId, onApply, onDismiss }: Props) {
+  const [selected, select] = useState(initialPlayerId ?? board.players[0]!.playerId);
+  const [orders, setOrders] = useState(board.orders);
+  const [aim, setAim] = useState(false);
+  const [notice, setNotice] = useState('');
+  const player = board.players.find(p => p.playerId === selected) ?? board.players[0]!;
+  const { playerId, agentId, stock } = player;
+  const agent = AGENTS_BY_ID[agentId]!;
+  const active = orders.find(o => o.playerId === playerId);
+  const buy = active?.buy ?? loadoutFrom(player.autoBuy);
+  const detail = active?.buy || !player.autoBuy ? quoteBuy(player, buy)! : player.autoBuy;
+  const pose = active?.pose ?? player.autoPose;
+  const area = useMemo(() => openingArea(map, board.attacking), [map, board.attacking]);
+  const mask = useMemo(() => areaPath(area), [area]);
+  const key = openingPresetKey(teamId, board);
+  const side = board.attacking ? '进攻' : '防守';
+  const forRound = board.next ? '下回合预案' : '本回合';
+  const { x, y } = pose.position;
+  const markers = board.players.map((p, i) => ({
+    i, id: p.playerId, chosen: p.playerId === playerId,
+    pos: orders.find(o => o.playerId === p.playerId)?.pose ?? p.autoPose,
+  }));
+  const longA = map.navNodes.find(n => n.zone === 'A' && /^(A (大道|长道|长廊|大门)|A大)$/.test(n.calloutZh));
+
+  function apply(next: CoachOrder[], message = '') {
+    const { mapId, roundNumber, attacking } = board;
+    if (!onApply({ mapId, roundNumber, attacking, orders: next })) {
+      setNotice('方案未生效，请检查余额、站位或当前回合。');
+      return;
+    }
+    setOrders(next);
+    setNotice(message);
+  }
+
+  function edit(nextBuy?: CoachLoadout, nextPose?: CoachPose) {
+    const next = orders.filter(o => o.playerId !== playerId);
+    if (nextBuy || nextPose) next.push({ playerId, agentId, buy: nextBuy, pose: nextPose });
+    apply(next);
+  }
+
+  function purchase(next: CoachLoadout) {
+    const cost = quoteBuy(player, next);
+    if (!cost) return setNotice('该配置不适用于当前选手。');
+    if (cost.creditsRemaining < 0) return setNotice('还差 $' + (-cost.creditsRemaining) + '，可先清空购买再选。');
+    edit(next, active?.pose);
+  }
+
+  function position(point: Point2D, facing = aim) {
+    const target = facing ? pose.position : point;
+    if (!area(target)) return setNotice('只能站在绿色备战区内，请避开墙体与屏障。');
+    if (facing && Math.hypot(point.x - x, point.y - y) < 1) return;
+    edit(active?.buy, {
+      position: target,
+      facingRad: facing ? Math.atan2(point.y - y, point.x - x) : pose.facingRad,
+    });
+  }
+
+  function save() {
+    try {
+      localStorage.setItem(key, JSON.stringify({ orders, mapId: map.id, attacking: board.attacking }));
+      setNotice(map.nameZh + ' · ' + side + '预设已保存在本机，仅手动设置会复用。');
+    } catch {
+      setNotice('浏览器未能保存预设，本回合调整仍有效。');
+    }
+  }
+
+  function load() {
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) return setNotice('这张图的' + side + '方还没有预设。');
+      const saved = JSON.parse(raw);
+      const check = saved?.mapId === map.id && saved.attacking === board.attacking &&
+        validateOpening(map, board, saved.orders, true);
+      if (!check || !check.orders.length) return setNotice('预设与当前阵容、预算或站位不匹配，未应用。');
+      apply(check.orders, check.skipped.length ? '以下项目改用 AI：' + check.skipped.join('、') : '已套用本图' + side + '预设。');
+    } catch {
+      setNotice('无法读取预设，请重新保存。');
+    }
+  }
+
+  return (
+    <MatchdayDialog label="教练接管" testId="coach-control-dialog" onDismiss={onDismiss}>
+      <div className="coach-sheet">
+        <header>
+          <div>
+            <h2>教练接管 <span>R{board.roundNumber} · {map.nameZh} · {side}</span></h2>
+            <p>{forRound} · {board.next ? '不改当前战局，下一局按实际余额执行。' : '调整时已停表，未手改的选手仍由 AI 负责。'}</p>
+          </div>
+          <button type="button" className="coach-done" data-testid="coach-done" onClick={onDismiss}>完成</button>
+        </header>
+        <div className="coach-scroll">
+          <div className="coach-roster" role="group" aria-label="我方选手">
+            {board.players.map((p, i) => {
+              const override = orders.find(o => o.playerId === p.playerId);
+              return (
+                <button type="button" key={p.playerId} data-testid={'coach-player-' + p.playerId}
+                  aria-pressed={playerId === p.playerId} onClick={() => { select(p.playerId); setNotice(''); }}>
+                  <b>{i + 1} · {p.handle}</b>
+                  <small>{override ? [override.buy && '配装', override.pose && '站位'].filter(Boolean).join(' + ') : 'AI 自动'}</small>
+                </button>
+              );
+            })}
+          </div>
+          <div className="coach-columns">
+            <section>
+              <div className="coach-row">
+                <h3>{player.handle} · {agent.nameZh}</h3>
+                <button type="button" data-testid="coach-player-reset" disabled={!active} onClick={() => edit()}>交还 AI</button>
+              </div>
+              <div className="coach-account" aria-live="polite">
+                <div>{board.unsettled ? '预算上限' : '回合初'}<b>${detail.startingCredits}</b></div>
+                <div>{board.unsettled ? '预计花费' : '花费'}<b>${detail.creditsSpent}</b></div>
+                <div>{board.unsettled ? '上限余量' : '剩余'}<b data-testid="coach-balance">${detail.creditsRemaining}</b></div>
+              </div>
+              {board.unsettled && <p>战局未结算，按无保枪预估。下回合余额不足时该选手自动购买。</p>}
+              {(['primary', 'sidearm'] as const).map(slot => {
+                const primary = slot === 'primary';
+                const kept = primary ? stock.weaponId : stock.sidearmId;
+                return (
+                  <label key={slot}>{primary ? '主武器' : '副武器'}
+                    <select data-testid={'coach-' + slot} value={primary ? buy.primaryWeaponId ?? '' : buy.sidearmId}
+                      onChange={e => purchase(primary ? { ...buy, primaryWeaponId: e.target.value || null }
+                        : { ...buy, sidearmId: e.target.value })}>
+                      {primary && <option value="">无主武器</option>}
+                      {WEAPONS.filter(w => (w.category !== 'Sidearm') === primary).map(w =>
+                        <option key={w.id} value={w.id}>{w.nameZh} · {w.id === kept && w.cost ? '保留' : '$' + w.cost}</option>
+                      )}
+                    </select>
+                  </label>
+                );
+              })}
+              <label>护甲
+                <select data-testid="coach-armor" value={buy.keepArmor ? 'KEEP' : buy.armorTier}
+                  onChange={e => {
+                    const keep = e.target.value === 'KEEP';
+                    purchase({ ...buy, keepArmor: keep, armorTier: keep ? (stock.armor >= 35 ? 'HEAVY' : 'LIGHT')
+                      : e.target.value as ArmorTier });
+                  }}>
+                  {stock.armor > 0 && <option value="KEEP">保留原甲（{stock.armor}）· $0</option>}
+                  <option value="NONE">无甲 · $0</option>
+                  <option value="LIGHT">轻甲 · ${stock.armor === 25 ? 0 : LIGHT_ARMOR_COST}</option>
+                  <option value="HEAVY">重甲 · ${stock.armor === 50 ? 0 : HEAVY_ARMOR_COST}</option>
+                </select>
+              </label>
+              <div className="coach-row">
+                <h3>技能</h3>
+                <button type="button" data-testid="coach-clear-buy" onClick={() => purchase(loadoutFrom())}>清空购买</button>
+              </div>
+              {BUY_SLOTS.map(slot => {
+                const ab = agent.abilities.find(a => a.slot === slot);
+                if (!ab) return null;
+                const n = detail.utilityTotalCharges[slot];
+                const change = (delta: number) => purchase({ ...buy, utilityPurchased: {
+                  ...buy.utilityPurchased, [slot]: buy.utilityPurchased[slot] + delta,
+                } });
+                return <div key={slot} className="coach-ability">
+                  <span>{slot} · {ab.nameZh}</span><small>{ab.cost ? '$' + ab.cost : '免费'}</small>
+                  <button type="button" aria-label={'减少' + ab.nameZh} disabled={!ab.cost || n <= 0} onClick={() => change(-1)}>−</button>
+                  <b>{n}/{ab.charges}</b>
+                  <button type="button" aria-label={'增加' + ab.nameZh} disabled={!ab.cost || n >= ab.charges} onClick={() => change(1)}>+</button>
+                </div>;
+              })}
+            </section>
+            <section>
+              <div className="coach-row">
+                <h3>开局布置</h3>
+                <button type="button" disabled={!active?.pose} onClick={() => edit(active?.buy)}>还原站位</button>
+              </div>
+              <div className="coach-tools">
+                <button type="button" data-testid="coach-place" aria-pressed={!aim} onClick={() => setAim(false)}><MapPin/> 点选站位</button>
+                <button type="button" data-testid="coach-aim" aria-pressed={aim} onClick={() => setAim(true)}><Crosshair/> 架枪朝向</button>
+                {longA && <button type="button" onClick={() => position(longA.position, true)}>看 A 大</button>}
+              </div>
+              <svg className="coach-map" viewBox="0 0 1000 1000" role="img" tabIndex={0}
+                aria-label="我方 2D 开局图，点击或用方向键调整" data-testid="coach-map"
+                onClick={event => {
+                  const box = event.currentTarget.getBoundingClientRect();
+                  position({ x: Math.round(1000 * (event.clientX - box.left) / box.width),
+                    y: Math.round(1000 * (event.clientY - box.top) / box.height) });
+                }}
+                onKeyDown={event => {
+                  const delta: Record<string, [number, number]> = {
+                    ArrowLeft: [-4, 0], ArrowRight: [4, 0], ArrowUp: [0, -4], ArrowDown: [0, 4],
+                  };
+                  const d = delta[event.key];
+                  if (!d) return;
+                  event.preventDefault();
+                  position({ x: x + d[0], y: y + d[1] });
+                }}>
+                <image href={import.meta.env.BASE_URL + map.assetPath.slice(1)} width="1000" height="1000" opacity=".73"/>
+                <path d={mask} fill="#28ecc8" opacity=".4"/>
+                {(board.attacking ? map.buyBarriers.attack : map.buyBarriers.defense).map(b =>
+                  <line key={b.id} x1={b.from.x} y1={b.from.y} x2={b.to.x} y2={b.to.y}
+                    stroke="#ffd391" strokeWidth="6" strokeLinecap="round"/>)}
+                {map.siteZones.map(s => <text key={s.site} x={s.center.x} y={s.center.y}
+                  fontSize="45" fontWeight="900" fill="white" textAnchor="middle">{s.site}</text>)}
+                {markers.map(({ i, id, chosen, pos }) => {
+                  // 个别地图有两个备战位仅相隔 5 单位。错开编号，保留真实坐标。
+                  const near = markers.find(m => i !== m.i &&
+                    Math.hypot(m.pos.position.x - pos.position.x, m.pos.position.y - pos.position.y) < 45);
+                  const shift = !chosen && near ? (i > near.i ? 1 : -1) * (near.chosen ? 50 : 24) : 0;
+                  return <g key={id} transform={'translate(' + pos.position.x + ' ' + pos.position.y + ')'}
+                    data-player={id} data-angle={pos.facingRad} opacity={chosen ? 1 : .82}>
+                    <g transform={'rotate(' + pos.facingRad * 180 / Math.PI + ')'}>
+                      {chosen && <path d="M0 0L160 -48V48Z" fill="#63fadc" opacity=".4"/>}
+                      <path d={chosen ? 'M0 0H140M120 -14L140 0L120 14' : 'M0 0H40'} stroke={chosen ? '#75ffe0' : 'white'} strokeWidth={chosen ? 6 : 4} fill="none"/>
+                    </g>
+                    {shift !== 0 && <line x2={shift} stroke="white" strokeWidth="2"/>}
+                    <circle cx={shift} r={chosen ? 25 : 19} stroke={chosen ? '#a3ffef' : 'white'} strokeWidth="4" fill={chosen ? '#26e8bc' : '#17263b'}/>
+                    <text x={shift} y="10" fontSize="28" fontWeight="900" textAnchor="middle" fill={chosen ? '#001b18' : 'white'}>{i + 1}</text>
+                  </g>;
+                })}
+              </svg>
+              <p>{findNearestCallout(map, pose.position)?.calloutZh} · {Math.round(pose.facingRad * 180 / Math.PI)}° · {aim ? '点击目标调整朝向' : '点击绿色区域移动'}，开局架枪 {OPENING_HOLD_SEC} 秒。</p>
+            </section>
+          </div>
+        </div>
+        <footer>
+          <p role="status">{notice || (board.next ? '仅下一回合生效，不改变当前装备或站位。' : '实时生效 · 预设按地图、攻守方与战队分别保存。')}</p>
+          <div className="coach-tools">
+            <button type="button" data-testid="coach-reset" onClick={() => apply([], '已恢复全队 AI 默认。')}><RotateCcw/> 恢复 AI 默认</button>
+            <button type="button" data-testid="coach-load" onClick={load}>套用预设</button>
+            <button type="button" data-testid="coach-save" disabled={!orders.length} onClick={save}>保存{side}预设</button>
+          </div>
+        </footer>
+      </div>
+    </MatchdayDialog>
+  );
+}
