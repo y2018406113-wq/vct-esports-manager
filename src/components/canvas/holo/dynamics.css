@@ -1,0 +1,45 @@
+/* Only the dynamic layer. Labels remain non-interactive so the existing stage owns orbit/focus. */
+.holo-pro-name,
+.holo-pro-smoke-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  height: 17px;
+  padding: 1px 5px;
+  transform-origin: 0 0;
+  font: 700 10px/13px var(--font-mono, "Microsoft YaHei", monospace);
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  pointer-events: none;
+  text-align: center;
+}
+.holo-pro-name {
+  color: #e7f5f6;
+  background: #07131bdc;
+  border: 1px solid #6c8a945e;
+  border-inline-start: 2px solid var(--holo-pro-team, #65eed4);
+  border-radius: 3px;
+}
+.holo-pro-name[data-pov="true"] {
+  z-index: 2;
+  color: #f8ffff;
+  background: #152630ee;
+  border-color: var(--holo-pro-team, #65eed4);
+}
+.holo-pro-name[data-ult-full="true"] {
+  color: #ffe9bb;
+  border-bottom-color: #e1bf83ae;
+}
+.holo-pro-name[data-occluded="true"] { opacity: .54; }
+.holo-pro-smoke-label {
+  z-index: 3;
+  color: #e2e4ff;
+  background: #131c32ef;
+  border: 1px solid #8392bfa1;
+  border-radius: 4px;
+  letter-spacing: .01em;
+}
+.holo-pro-name[hidden],
+.holo-pro-smoke-label[hidden] { display: none; }

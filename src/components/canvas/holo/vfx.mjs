@@ -1,197 +1,296 @@
 import * as T from './vendor/three.module.js';
 import { clamp, fraction } from './projection';
-import { GOLD, MINT } from './geometry.mjs';
 
-const particleVertex=/* glsl */`
+const volumeVertex = /* glsl */`
 varying vec3 world;
-void main(){
-  vec4 p=modelMatrix*vec4(position,1.);
-  world=p.xyz;
-  gl_Position=projectionMatrix*viewMatrix*p;
+void main() {
+  vec4 p = modelMatrix * vec4(position, 1.);
+  world = p.xyz;
+  gl_Position = projectionMatrix * viewMatrix * p;
 }`;
-const smokeFragment=/* glsl */`
+
+// 柔和的层叠密度，不用亮边描出烟球。正交镜头下沿真实半球截取观察线。
+const volumeFragment = /* glsl */`
 uniform vec3 center;
 uniform vec3 tint;
 uniform float radius;
 uniform float time;
 uniform float fade;
 varying vec3 world;
-float hash(vec3 p){
-  p=fract(p*vec3(.1031,.11369,.13787));
-  p+=dot(p,p.yzx+19.19);
+float hash(vec3 p) {
+  p = fract(p * vec3(.1031,.11369,.13787));
+  p += dot(p, p.yzx + 19.19);
   return fract((p.x+p.y)*p.z);
 }
-float noise(vec3 p){
-  vec3 i=floor(p),f=fract(p);
-  f=f*f*(3.-2.*f);
-  return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),
-    mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);
+float noise(vec3 p) {
+  vec3 i = floor(p), f = fract(p);
+  f = f*f*(3.-2.*f);
+  return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),
+      mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),
+    mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),
+      mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);
 }
-void main(){
-  // Orthographic camera: parallel viewing rays; length clipped to source hemisphere.
-  vec3 ray=normalize(-vec3(viewMatrix[0][2],viewMatrix[1][2],viewMatrix[2][2]));
-  vec3 p0=(world-center)/radius;
-  float path=min(max(-2.*dot(p0,ray),0.),-p0.y/min(ray.y,-.0001));
-  float opacity=0.,bright=0.;
-  for(int i=0;i<6;i++){
-    vec3 p=p0+ray*(float(i)+.5)*path/6.;
-    vec3 drift=vec3(time*.20,-time*.1,time*.14);
-    float cloud=.68*noise(p*3.7+drift)+.32*noise(p*8.7-drift);
-    float fog=smoothstep(.1,.82,cloud)*(1.-smoothstep(.70,1.0,length(p)));
-    opacity+=fog;
-    bright+=fog*(.42+max(0.,dot(normalize(p),vec3(-.4,.87,-.29)))*.54);
+void main() {
+  vec3 ray = normalize(-vec3(viewMatrix[0][2],viewMatrix[1][2],viewMatrix[2][2]));
+  vec3 entry = (world-center)/radius;
+  float path = min(max(-2.*dot(entry,ray),0.), -entry.y/min(ray.y,-.0001));
+  if (path <= .0001) discard;
+  float density = 0., light = 0.;
+  vec3 drift = vec3(time*.13,time*.045,-time*.085);
+  for (int i=0; i<5; i++) {
+    vec3 p = entry + ray*(float(i)+.50)*path/5.;
+    float broad = noise(p*3.1 + drift);
+    float fine = noise(p*6.5 - drift*.62);
+    float cloud = smoothstep(.19,.78,broad*.77+fine*.23);
+    float edge = 1.-smoothstep(.48,.99,length(p));
+    float sampleDensity = edge*(.29 + .71*cloud);
+    density += sampleDensity;
+    light += sampleDensity*(.26+.47*cloud+.32*clamp(p.y,0.,1.));
   }
-  float rim=pow(1.-clamp(-dot(p0,ray),0.,1.),2.5);
-  vec3 color=mix(tint*.36,tint*1.75,clamp(bright*.27+.42*rim,0.,1.));
-  color+=vec3(.073,.052,.15)*rim+vec3(.013,.029,.052);
-  float alpha=clamp(1.-exp(-opacity*path*.43)+rim*.18,0.,.9);
-  gl_FragColor=vec4(color,alpha*fade);
+  float grade = clamp(light/max(density,.001),0.,1.);
+  vec3 color = tint*mix(.19,1.10,grade)+vec3(.012,.010,.023);
+  float alpha = min(.82,1.-exp(-density*path*.78))*fade;
+  gl_FragColor = vec4(color,alpha);
   #include <colorspace_fragment>
 }`;
 
-const glow=(color,alpha,additive=true)=>new T.MeshBasicMaterial({
-  color, transparent:true, opacity:alpha, depthWrite:false, side:T.DoubleSide,
-  blending:additive ? T.AdditiveBlending : T.NormalBlending,
+const poolVertex = /* glsl */`
+varying vec2 point;
+void main() {
+  point=uv*2.-1.;
+  gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+}`;
+
+const poolFragment = /* glsl */`
+varying vec2 point;
+uniform float fade;
+void main() {
+  float s = 1. - smoothstep(.25,1.,length(point));
+  gl_FragColor=vec4(.048,.038,.097,s*.47*fade);
+  #include <colorspace_fragment>
+}`;
+
+export const glow = (color, opacity, additive = true) => new T.MeshBasicMaterial({
+  color, transparent: true, opacity, depthWrite: false, side: T.DoubleSide,
+  blending: additive ? T.AdditiveBlending : T.NormalBlending,
 });
 
-export function hoop(r,w,color,opacity,y,segments=64) {
-  const ring=new T.Mesh(new T.RingGeometry(Math.max(r-w,.01),r,segments,1,Math.PI*.5),glow(color,opacity));
-  ring.rotation.x=-Math.PI/2;
-  ring.position.y=y;
+export function hoop(r, w, color, opacity, y, segments = 64, additive = true) {
+  const ring = new T.Mesh(
+    new T.RingGeometry(Math.max(r-w,.01),r,segments,1,Math.PI*.5),
+    glow(color,opacity,additive),
+  );
+  ring.rotation.x = -Math.PI/2;
+  ring.position.y = y;
   return ring;
 }
 
-const axis=new T.Vector3(0,1,0);
-export function lightSegment(from,to,r,color,alpha,additive=true) {
-  const delta=to.clone().sub(from);
-  const length=delta.length();
-  const body=new T.Mesh(new T.CylinderGeometry(r,r,Math.max(length,.001),6),glow(color,alpha,additive));
+const axis = new T.Vector3(0,1,0);
+function lightSegment(from, to, r, color, opacity) {
+  const delta = to.clone().sub(from);
+  const body = new T.Mesh(new T.CylinderGeometry(r,r,Math.max(delta.length(),.001),6),glow(color,opacity));
   body.position.copy(from).lerp(to,.5);
   body.quaternion.setFromUnitVectors(axis,delta.normalize());
   return body;
 }
 
-export function smoke(u,position) {
-  const root=new T.Group();
+export function smoke(u, position) {
+  const root = new T.Group();
+  root.name = 'holo-pro-smoke';
   root.position.copy(position);
-  const r=u.radius;
-  const mat=new T.ShaderMaterial({uniforms:{
-    center:{value:position.clone()}, radius:{value:r}, time:{value:0}, fade:{value:1}, tint:{value:new T.Color('#af96ef')},
-  },vertexShader:particleVertex,fragmentShader:smokeFragment,
-  depthWrite:false,transparent:true});
-  const cloud=new T.Mesh(new T.SphereGeometry(r,32,18,0,Math.PI*2,0,Math.PI/2),mat);
-  cloud.renderOrder=9;
-  const ambient=hoop(r+4,3.6,'#9da1e4',.29,2.5);
-  const timeArc=hoop(r+6,2,'#c0c7ff',.97,3.4);
-  timeArc.renderOrder=10;
-  root.add(cloud,ambient,timeArc);
-  return {root, update(next,t){
-    mat.uniforms.time.value=t;
-    mat.uniforms.fade.value=Math.min(1,next.remainingSec*1.4);
+  const r = u.radius;
+  const tint = u.agentId === 'omen' ? '#9f86e7' : '#91a8de';
+  const mat = new T.ShaderMaterial({
+    uniforms: {
+      center: { value: position.clone() }, radius: { value: r }, time: { value: 0 },
+      fade: { value: 1 }, tint: { value: new T.Color(tint) },
+    },
+    vertexShader: volumeVertex, fragmentShader: volumeFragment, depthWrite: false, transparent: true,
+  });
+  const cloud = new T.Mesh(new T.SphereGeometry(r,28,16,0,Math.PI*2,0,Math.PI/2),mat);
+  cloud.renderOrder = 12;
+
+  const poolMat = new T.ShaderMaterial({
+    uniforms: { fade: { value: 1 } }, vertexShader: poolVertex, fragmentShader: poolFragment,
+    depthWrite: false, transparent: true, side: T.DoubleSide,
+  });
+  const pool = new T.Mesh(new T.PlaneGeometry(r*2.19,r*2.19),poolMat);
+  pool.rotation.x = -Math.PI/2;
+  pool.position.y = 2.05;
+  pool.renderOrder = 5;
+
+  const track = hoop(r+4.4,1.7,'#485381',.42,2.9,64,false);
+  const timeArc = hoop(r+4.4,2.7,'#9cafe9',.89,3.1,64,false);
+  timeArc.name = 'holo-pro-smoke-time';
+  track.renderOrder = 13;
+  timeArc.renderOrder = 14;
+  root.add(pool,cloud,track,timeArc);
+  return { root, update(next,time) {
+    const fade = clamp(next.remainingSec*1.45,.06,1);
+    mat.uniforms.center.value.copy(root.position);
+    mat.uniforms.time.value = time;
+    mat.uniforms.fade.value = fade;
+    poolMat.uniforms.fade.value = fade;
     timeArc.geometry.setDrawRange(0,6*Math.ceil(fraction(next.remainingSec,next.totalSec)*64));
   }};
 }
 
-const palette={
-  flash:'#fdecba', suppress:'#d2b2ff', recon:'#61d2ff', molly:'#ff9e55', blast:'#ffd08d',
-  heal:'#87ffe1', wall:'#7ae2ec', slow:'#addcff', lockdown:'#b8a3ff', hinder:'#e4a4dd',
+const palette = {
+  flash:'#f7f0e5', suppress:'#b6a1e5', recon:'#6bd5e8', molly:'#ff7750', blast:'#ff734a',
+  heal:'#87ffe1', wall:'#7ae2ec', slow:'#addcff', lockdown:'#a38cda', hinder:'#d494c1',
 };
 export function signal(u,position,end) {
-  const root=new T.Group();
+  const root = new T.Group();
   root.position.copy(position);
-  const color=palette[u.utilityType] ?? '#a5bcff';
+  const color = palette[u.utilityType] ?? '#80bdd7';
   if (end) {
-    const to=end.clone().sub(position);
-    if(u.utilityType==='wall'){
-      const block=new T.Mesh(new T.BoxGeometry(Math.hypot(to.x,to.z),18,u.radius*2),glow(color,.33,false));
+    const to = end.clone().sub(position);
+    if (u.utilityType === 'wall') {
+      const block = new T.Mesh(new T.BoxGeometry(Math.hypot(to.x,to.z),15,u.radius*2),glow(color,.22,false));
       block.position.copy(to).multiplyScalar(.5);
-      block.position.y=9;
-      block.rotation.y=-Math.atan2(to.z,to.x);
-      const edge=new T.LineSegments(new T.EdgesGeometry(block.geometry),new T.LineBasicMaterial({
-        color,transparent:true,opacity:.72,
-      }));
-      edge.position.copy(block.position);
-      edge.rotation.copy(block.rotation);
-      root.add(block,edge);
-    }else{
-      root.add(lightSegment(new T.Vector3(0,12,0),to.add(new T.Vector3(0,12,0)),1.5,color,.75));
+      block.position.y = 7.5;
+      block.rotation.y = -Math.atan2(to.z,to.x);
+      root.add(block);
+    } else {
+      root.add(lightSegment(new T.Vector3(0,12,0),to.add(new T.Vector3(0,12,0)),1.5,color,.64));
     }
   }
-  const radius=clamp(u.radius,6,220);
-  const disk=new T.Mesh(new T.CircleGeometry(radius,48),glow(color,.14));
-  disk.rotation.x=-Math.PI*.5;
-  disk.position.y=2;
-  const wave=hoop(radius,2.2,color,.68,3,48);
-  const rising=hoop(radius*.78,1.35,color,.40,15,48);
-  root.add(disk,wave,rising);
-  return {root,update(next,t) {
-    const progress=1-fraction(next.remainingSec,next.totalSec);
-    const k=(next.totalSec<2 ? progress : (progress*4)%1);
-    const scale=.24+.76*k;
-    wave.scale.set(scale,scale,1);
-    rising.scale.setScalar(.45+.55*k);
-    rising.position.y=4+46*k;
-    wave.material.opacity=.66*(1-k*.62);
-    rising.material.opacity=.39*(1-k);
-    disk.material.opacity=.06+.075*Math.sin(t*7)**2;
+  const radius = clamp(u.radius,4,220);
+  const redZone = u.utilityType === 'molly' || u.utilityType === 'blast' || u.utilityType === 'blast-warning';
+  const disk = new T.Mesh(new T.CircleGeometry(radius,40),glow(color,redZone ? .15 : .07));
+  disk.rotation.x = -Math.PI/2;
+  disk.position.y = 2.15;
+  const wave = hoop(radius,redZone ? 2.8 : 2.05,color,.64,3.0,40);
+  const echo = hoop(radius*.80,1.15,color,.41,6,40);
+  root.add(disk,wave,echo);
+  return { root, update(next,time) {
+    const progress = 1-fraction(next.remainingSec,next.totalSec);
+    const k = next.totalSec<2 ? progress : (progress*4)%1;
+    wave.scale.setScalar(redZone ? 1 : .31+.69*k);
+    echo.scale.setScalar(.36+.64*k);
+    echo.position.y = redZone ? 3.4 : 4+23*k;
+    wave.material.opacity = .62*(1-k*.57);
+    echo.material.opacity = .35*(1-k);
+    disk.material.opacity = (redZone ? .13 : .065) + .048*Math.sin(time*6)**2;
   }};
 }
 
-export function tracer(from,to,color,ttl){
-  const root=new T.Group();
-  const beam=lightSegment(from,to,1.35,'#fff1da',.99);
-  const core=lightSegment(from,to,3.1,color,.72);
-  const halo=lightSegment(from,to,7.5,color,.20);
-  const shot=new T.Mesh(new T.SphereGeometry(6,9,6),glow(GOLD,.83));
-  shot.position.copy(from);
-  root.add(halo,core,beam,shot);
-  root.renderOrder=13;
-  return {root,ttl,update(k){
-    beam.material.opacity=(1-k)*.99;
-    core.material.opacity=(1-k)*.73;
-    halo.material.opacity=(1-k)*.21;
-    shot.scale.setScalar(1.+.8*k);
-    shot.material.opacity=Math.max(0,1-k*2.5);
+// 每个射击只画已记录的一条枪线和一个枪口闪光；落点火花由确认的伤害事件绘制。
+export function tracer(from,to,color,ttl) {
+  const root = new T.Group();
+  root.name = 'holo-pro-shot';
+  const beam = lightSegment(from,to,1.30,'#edfffb',.96);
+  const edge = lightSegment(from,to,2.5,color,.63);
+  const haze = lightSegment(from,to,4.7,color,.14);
+  const flash = new T.Mesh(new T.OctahedronGeometry(4.9),glow('#eafdf9',.91));
+  flash.position.copy(from);
+  flash.scale.set(1.25,.86,.92);
+  flash.layers.enable(1);
+  const delta = to.clone().sub(from).normalize();
+  const cross = new T.Vector3(-delta.z,0,delta.x);
+  const coords = new Float32Array(18);
+  const tails = new T.BufferGeometry().setAttribute('position',new T.BufferAttribute(coords,3));
+  const streak = new T.LineSegments(tails,new T.LineBasicMaterial({
+    color:'#9bf5eb',transparent:true,depthWrite:false,opacity:.78,blending:T.AdditiveBlending,
+  }));
+  streak.frustumCulled = false;
+  root.add(haze,edge,beam,flash,streak);
+  root.renderOrder = 16;
+  return { root, ttl, update(k) {
+    const a = 1-k;
+    beam.material.opacity = a*.96;
+    edge.material.opacity = a*.61;
+    haze.material.opacity = a*.19;
+    flash.scale.setScalar(.85+.97*k);
+    flash.material.opacity = Math.max(0,1-2.7*k);
+    streak.material.opacity = .81*Math.max(0,1-1.5*k);
+    for (let i=0;i<3;i++){
+      const j=i*6, side=i-1, travel=4+k*(15+i*2);
+      const x=from.x+delta.x*travel+cross.x*side*(1+k*8);
+      const y=from.y+1+k*(i+1)*3;
+      const z=from.z+delta.z*travel+cross.z*side*(1+k*8);
+      coords[j]=x;
+      coords[j+1]=y;
+      coords[j+2]=z;
+      coords[j+3]=x+delta.x*5+cross.x*side*2;
+      coords[j+4]=y+1.4;
+      coords[j+5]=z+delta.z*5+cross.z*side*2;
+    }
+    tails.attributes.position.needsUpdate = true;
   }};
 }
 
-export function sparks(at,headshot){
-  const root=new T.Group();
+export const impactLife = headshot => headshot === true ? .39 : .25;
+
+export function sparks(at,headshot) {
+  const isHeadshot = headshot === true;
+  const root = new T.Group();
+  root.name = isHeadshot ? 'holo-pro-headshot' : 'holo-pro-impact';
   root.position.copy(at);
-  const pos=new Float32Array(24);
-  const velocities=Array.from({length:8},(_,i)=>new T.Vector3(
-    Math.cos(i*2.4)*(.46+(i%3)*.21),.34+(i%4)*.14,Math.sin(i*2.4)*(.46+(i%3)*.21),
-  ));
-  const geometry=new T.BufferGeometry().setAttribute('position',new T.BufferAttribute(pos,3));
-  const material=new T.PointsMaterial({color:headshot?'#fff0c0':'#ffbd71',size:headshot?7:4.6,transparent:true,
-    depthWrite:false,blending:T.AdditiveBlending});
-  const points=new T.Points(geometry,material);
-  points.frustumCulled=false;
-  root.add(points);
-  return {root,ttl:headshot?.40:.29,update(k){
-    velocities.forEach((v,i)=>{
-      pos[i*3]=v.x*k*40; pos[i*3+1]=Math.max(-10,v.y*k*32-22*k*k); pos[i*3+2]=v.z*k*40;
-    });
-    geometry.attributes.position.needsUpdate=true;
-    material.opacity=1-k;
+  const count = isHeadshot ? 10 : 6;
+  const coords = new Float32Array(count*3);
+  const geometry = new T.BufferGeometry().setAttribute('position',new T.BufferAttribute(coords,3));
+  const ring = hoop(isHeadshot ? 18 : 11,isHeadshot ? 2.2 : 1.2,isHeadshot ? '#ffd381' : '#a2e4ee',.85,0,32);
+  const core = new T.Mesh(new T.IcosahedronGeometry(isHeadshot ? 6.8 : 4.3,0),glow(isHeadshot ? '#fff0bb' : '#c2eaff',.88));
+  if (isHeadshot) core.layers.enable(1);
+  const material = new T.PointsMaterial({
+    color:isHeadshot ? '#ffd88c' : '#a2e8f4',size:isHeadshot ? 5.8 : 4.1,transparent:true,
+    depthWrite:false,blending:T.AdditiveBlending,
+  });
+  const points = new T.Points(geometry,material);
+  points.frustumCulled = false;
+  root.add(ring,core,points);
+  return { root, ttl:impactLife(isHeadshot), update(k) {
+    const spread = k*(isHeadshot ? 31 : 23);
+    for (let i=0;i<count;i++){
+      const r=spread*(.51+(i%4)*.15), a=i*2.39996;
+      coords[i*3]=Math.cos(a)*r;
+      coords[i*3+1]=k*(6+(i%4)*4)-k*k*8;
+      coords[i*3+2]=Math.sin(a)*r;
+    }
+    geometry.attributes.position.needsUpdate = true;
+    material.opacity = 1-k;
+    ring.scale.setScalar(.38+.81*k);
+    ring.material.opacity = .91*(1-k);
+    core.material.opacity = Math.max(0,1-2*k);
+    core.scale.setScalar(.8+.58*k);
   }};
 }
 
-export function pulse(at,color=MINT){
-  const root=new T.Group();
+export function pulse(at,color='#71d8ec') {
+  const root = new T.Group();
   root.position.copy(at);
-  const first=hoop(61,2.6,color,.92,2.3);
-  const lifted=hoop(53,1.8,color,.76,13);
-  const column=new T.Mesh(new T.CylinderGeometry(16,9,60,20,1,true),glow(color,.19));
-  column.position.y=32;
-  root.add(first,lifted,column);
-  return {root,ttl:.95,update(k){
-    first.scale.setScalar(.22+.98*k);
-    lifted.scale.setScalar(.3+.91*k);
-    lifted.position.y=8+48*k;
-    column.scale.set(k+.4,1+k*.27,k+.4);
-    column.material.opacity=(1-k)*.21;
-    first.material.opacity=(1-k)*.91;
-    lifted.material.opacity=(1-k)*.74;
+  const ring = hoop(45,1.7,color,.74,3.1,40);
+  const echo = hoop(37,1.2,color,.44,6.5,40);
+  root.add(ring,echo);
+  return { root, ttl:.68, update(k) {
+    ring.scale.setScalar(.3+.7*k);
+    echo.scale.setScalar(.4+.65*k);
+    echo.position.y = 5+13*k;
+    ring.material.opacity = .74*(1-k);
+    echo.material.opacity = .50*(1-k);
+  }};
+}
+
+export function plantedBeacon() {
+  const root = new T.Group();
+  root.name = 'holo-pro-planted-spike';
+  const base = new T.Mesh(new T.CylinderGeometry(8.1,10.6,3.5,6),glow('#781c33',.91,false));
+  base.position.y = 2.6;
+  const seed = new T.Mesh(new T.OctahedronGeometry(6.9),glow('#ff555d',.98));
+  seed.scale.y = 1.4;
+  seed.position.y = 9.7;
+  seed.layers.enable(1);
+  const ring = hoop(22,2.25,'#ff6671',.87,3.7,40);
+  const wave = hoop(33,1.45,'#f65368',.69,3.05,48);
+  root.add(base,seed,ring,wave);
+  return { root, update(time, remainingSec) {
+    const hurry = Number.isFinite(remainingSec) ? clamp((12-remainingSec)/12,0,1) : 0;
+    const phase = time*1.13 + hurry*1.44;
+    const k = phase%1;
+    seed.material.opacity = .78+.22*Math.sin(phase*Math.PI)**2;
+    ring.material.opacity = .57+.27*Math.sin(phase*Math.PI)**2;
+    wave.scale.setScalar(.46+.91*k);
+    wave.material.opacity = .72*(1-k);
   }};
 }
