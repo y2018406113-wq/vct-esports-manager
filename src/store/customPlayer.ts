@@ -129,7 +129,7 @@ export function settleCustomMarket(state: CareerState, match: ScheduleMatch): Pa
   const signed = new Set<string>();
   let freeAgents = state.freeAgents;
   for (const player of available) {
-    const bid = customSuitors(state, player).find(b => !signed.has(b.team.id));
+    const bid = customSuitors(state, player).find(b => b.team.id !== state.transferMarket.loan?.partnerId && !signed.has(b.team.id));
     if (!bid) continue;
     const result = install(bid.team, player, bid.outgoingId, freeAgents);
     teams[bid.team.id] = result.team;

@@ -10,12 +10,12 @@ export function OfferCount({ count }: { count: number }) {
   return count ? <span className="market-count" aria-label={count + ' 份待处理报价'}>{count}</span> : null;
 }
 
-export function MarketEntry({ nav = false, current = false }: { nav?: boolean; current?: boolean }) {
+export function MarketEntry({ current = false }: { current?: boolean }) {
   const open = useContext(OpenMarket);
   const count = useCareerStore(s => pendingOffers(s).length);
   if (!open) return null;
   return <button type="button" className="circuit-link market-entry" onClick={open}
-    data-testid={nav ? 'nav-market' : 'career-market'} aria-current={current ? 'page' : undefined}>
-    <ArrowRightLeft size={16} aria-hidden="true" /><span>转会市场</span><OfferCount count={count} />
+    data-testid="nav-market" aria-current={current ? 'page' : undefined}>
+    <ArrowRightLeft size={16} aria-hidden="true" /><span>管理中心</span><OfferCount count={count} />
   </button>;
 }

@@ -4,11 +4,11 @@ import { useCareerStore } from '../../../store';
 import { playerKey } from '../../../store/playerRegions';
 import type { Team } from '../../../types';
 import { ClubMark } from '../ClubMark';
-import { isCurrentTrade, previewTrade, type TradePreview } from '../transferPreview';
+import { getTeamIgl } from '../../../engine/IglModifiers';
 import { playerRoleLabel } from '../TransferMarket';
 import { useCoachDialog } from '../useCoachDialog';
 import { Dossier, Kit } from './Dossier';
-import { closeSwap, engineFor, marketHelpers, marketLock, money, pickOutgoing, releaseFor, type Contract, type DealKind, type Listing, type PromiseRole } from './market';
+import { engineFor, marketHelpers, marketLock, money, pickOutgoing, releaseFor, type Contract, type DealKind, type Listing, type PromiseRole } from './market';
 
 const kinds = { swap:'选手互换 + 现金', cash:'现金转会', clause:'支付违约金', loan:'短约租借', free:'自由身免签' };
 const positions = { core:'绝对核心', starter:'首发', rotation:'轮换' };
@@ -29,8 +29,8 @@ export function NegotiationRoom({ listing, home, onClose }: {listing:Listing; ho
   const dialog = useCoachDialog();
   const state = useCareerStore();
   const { player, seller, value } = listing;
-  const book = engineFor(state)?.transferMarket;
-  const talk = book?.talk;
+  const book = state.transferMarket;
+  const talk = book.talk;
   const release = releaseFor(talk);
   const [consent, setConsent] = useState<ReturnType<typeof releaseFor>>();
   const approved = !!release && release.talkId === consent?.talkId && release.outgoingId === consent.outgoingId;
@@ -41,36 +41,34 @@ export function NegotiationRoom({ listing, home, onClose }: {listing:Listing; ho
   const [counter, setCash] = useState<number|null>(null);
   const [bonus, setBonus] = useState(0);
   const [patience, setPatience] = useState(3);
-  const [accepted, setAccepted] = useState<TradePreview>();
   const [message, say] = useState('');
   const [signed, announce] = useState(false);
   const busy = useRef(false);
-  const contract = book && (marketHelpers?.contractOf(book,player) ?? book.contracts[playerKey(player)]);
+  const contract = marketHelpers.contractOf(book,player);
   const [terms, update] = useState<Contract>(() => ({
     value, salary: Math.ceil((contract?.salary ?? value * .12) * 1.25 / 100) * 100,
     years:2, promise:'starter', clause: Math.round(value * 1.55),
   }));
-  const step = signed ? 2 : accepted || talk?.stage === 'personal' ? 1 : 0;
+  const step = signed ? 2 : talk?.stage === 'personal' ? 1 : 0;
   const currentPatience = talk?.patience ?? patience;
-  const plan = seller && !book ? previewTrade(state, outId, seller.id, player.id) : null;
-  const ask = talk?.asking ?? plan?.fee ?? 0;
+  const ask = talk?.asking ?? 0;
   const cash = talk?.stage === 'personal' ? talk.cash :
     counter ?? (talk ? ask : Math.floor(ask * .85));
   const premium = kind === 'loan' ? 0 : talk?.bonus ?? bonus;
-  const salary = step === 1 && book && kind !== 'loan'
-    ? marketHelpers?.salaryRequest(state,player,terms).minimum : undefined;
-  const payroll = kind === 'loan' ? marketHelpers?.loanWages(contract?.salary ?? 0) ?? 0 : terms.salary * terms.years;
-  const expense = cash + (step === 1 && book ? payroll : 0)
+  const salary = step === 1 && kind !== 'loan'
+    ? marketHelpers.salaryRequest(state,player,terms).minimum : undefined;
+  const payroll = kind === 'loan' ? marketHelpers.loanWages(contract.salary) : terms.salary * terms.years;
+  const expense = cash + (step === 1 ? payroll : 0)
     + (step === 1 ? premium : bonus);
   const stale = state.teams[home.id] !== home || (seller && state.teams[seller.id] !== seller)
-    || (accepted && !isCurrentTrade(state,accepted)) || (talk && (talk.outgoingId !== outId || talk.targetId !== player.id));
+    || (talk && (talk.outgoingId !== outId || talk.targetId !== player.id));
   const block = marketLock(state) || (stale ? '阵容或报价已变，请关闭后重新核对。' : '')
-    || (!outgoing || (!book && !plan) ? '暂无可用首发。' : '') || plan?.limitError
+    || (!outgoing ? '暂无可用首发。' : '') || (book.loan ? '短租到期前锁定阵容。' : '')
     || (!currentPatience ? '谈判破裂，本次未成交。' : '')
-    || (expense > state.clubFinance.balance && !(book && !talk) ? '余额不足，请调整报价。' : '');
+    || (expense > state.clubFinance.balance && !!talk ? '余额不足，请调整报价。' : '');
   const exchange = kind === 'swap' || kind === 'loan';
   const action = block && !currentPatience ? '离开谈判室' : step === 1 ? '确认签约' :
-    book && !talk ? '开始谈判' : '提交报价';
+    !talk ? '开始谈判' : '提交报价';
 
   function submit() {
     if (busy.current || signed || (release && !approved)) return;
@@ -78,36 +76,23 @@ export function NegotiationRoom({ listing, home, onClose }: {listing:Listing; ho
     const s = useCareerStore.getState();
     if (block || marketLock(s) || s.teams[home.id] !== home || (seller && s.teams[seller.id] !== seller)) return;
     const engine = engineFor(s);
-    if (engine) {
-      if (engine.transferMarket.talk !== talk) return say('谈判已更新，请重新核对。');
-      if (!talk) {
-        const response = engine.negotiateTransfer({type:'start',targetId:player.id,sellerId:seller?.id ?? null,outgoingId:outId,kind});
-        say(response.message); setCash(null); return;
-      }
-      if (step === 0) {
-        const response = engine.negotiateTransfer({type:'club',id:talk.id,cash,bonus});
-        if (!engineFor(useCareerStore.getState())?.transferMarket.talk) setPatience(0);
-        say(response.message); return;
-      }
-      const response = engine.negotiateTransfer({type:'personal',id:talk.id,salary:terms.salary,
-        years:terms.years,promise:terms.promise,clause:terms.clause,
-        ...(approved ? { confirmReleaseId:release.outgoingId } : {})});
-      say(response.message);
-      if (!response.ok && !engineFor(useCareerStore.getState())?.transferMarket.talk) setPatience(0);
-      if (!response.ok || !useCareerStore.getState().teams[home.id]?.roster.some(p => playerKey(p) === playerKey(player))) return;
-    } else if (!accepted) {
-      if (!plan || !isCurrentTrade(s, plan)) return say('报价已失效，请刷新名单。');
-      if (cash !== plan.fee) {
-        setPatience(n => Math.max(0, n-1));
-        say(patience === 1 ? '差价没有谈拢，今天就到这里吧。' :
-          '你方的 ' + money(cash) + ' 不够。带上 ' + plan.outgoing.handle + '，再补 ' + money(ask) + ' 才能放行。');
-        return;
-      }
-      setAccepted(plan); say('');
-      return;
-    } else if (!closeSwap(s, accepted, cash)) {
-      return say('交换未完成。请重新核对双方阵容与预算。');
+    if (!engine) return;
+    if (engine.transferMarket.talk !== talk) return say('谈判已更新，请重新核对。');
+    if (!talk) {
+      const response = engine.negotiateTransfer({type:'start',targetId:player.id,sellerId:seller?.id ?? null,outgoingId:outId,kind});
+      say(response.message); setCash(null); return;
     }
+    if (step === 0) {
+      const response = engine.negotiateTransfer({type:'club',id:talk.id,cash,bonus});
+      if (!useCareerStore.getState().transferMarket.talk) setPatience(0);
+      say(response.message); return;
+    }
+    const response = engine.negotiateTransfer({type:'personal',id:talk.id,salary:terms.salary,
+      years:terms.years,promise:terms.promise,clause:terms.clause,
+      ...(approved && release ? { confirmReleaseId:release.outgoingId } : {})});
+    say(response.message);
+    if (!response.ok && !useCareerStore.getState().transferMarket.talk) setPatience(0);
+    if (!response.ok || !useCareerStore.getState().teams[home.id]?.roster.some(p => playerKey(p) === playerKey(player))) return;
     busy.current = true;
     announce(true);
     dialog.current?.scrollTo({top:0});
@@ -122,10 +107,8 @@ export function NegotiationRoom({ listing, home, onClose }: {listing:Listing; ho
     }
   }
 
-  const bubble = message || talk?.message || (accepted
-    ? '双方俱乐部已谈妥。我会接替 ' + outgoing?.handle + '，以首发身份加入 ' + home.shortName + '。'
-    : book ? '先确认转会形式和让出首发位置的选手。' :
-      '我们愿意谈。用 ' + outgoing?.handle + ' 交换 ' + player.handle + '，另补 ' + money(ask) + '，你看如何？');
+  const bubble = message || talk?.message || '先确认转会形式和让出首发位置的选手。';
+  const igl = getTeamIgl(home)?.id;
   return <dialog ref={dialog} aria-label="转会谈判室" className="mx-room"
     onCancel={e => { e.preventDefault(); onClose(); }}>
     <header className="mx-room-head">
@@ -154,38 +137,36 @@ export function NegotiationRoom({ listing, home, onClose }: {listing:Listing; ho
         </div>
         <p className="mx-bubble" aria-live="polite">{bubble}</p>
         {step === 0 ? <>
-          {book && !talk && seller && <label>转会形式<select value={kind} onChange={e => {setKind(e.target.value as DealKind); say('');}}>
+          {!talk && seller && <label>转会形式<select value={kind} onChange={e => {setKind(e.target.value as DealKind); say('');}}>
             {(['swap','cash','clause','loan'] as const).map(k => <option key={k} value={k}>{kinds[k]}</option>)}
           </select></label>}
           <label>{exchange ? '交换选手' : '解除合同的首发'}<select aria-label="交换选手" disabled={!!talk || !currentPatience}
             value={outId} onChange={e => { choose(e.target.value); setCash(null); say(''); }}>
             {home.roster.map(p => <option value={p.id} key={p.id}>
-              {p.handle} · {playerRoleLabel[p.role]}{p.isIgl ? ' / IGL' : ''} · OVR {p.rating}</option>)}</select></label>
-          {(!book || talk) && <div className="mx-price">
+              {p.handle} · {playerRoleLabel[p.role]}{p.id === igl ? ' / IGL' : ''} · OVR {p.rating}</option>)}</select></label>
+          {talk && <div className="mx-price">
             <div className="mx-line"><label htmlFor="mgr-range">现金报价</label>
               <output htmlFor="mgr-range">{money(cash)}</output>
               <button type="button" onClick={() => setCash(ask)} disabled={!currentPatience}>按要价</button>
             </div>
-            <input id="mgr-range" type="range" min={0} max={book ? Math.max(ask * 2, 1000) : ask}
+            <input id="mgr-range" type="range" min={0} max={Math.max(ask * 2, 1000)}
               step={1} disabled={!currentPatience} value={cash} onChange={e => setCash(Number(e.target.value))}/>
             <div className="mx-range-scale"><span>$0</span><span>要价 {money(ask)}</span></div>
           </div>}
           {talk && kind !== 'loan' && <label>夺冠奖金（预留）<input type="number" min={0} value={bonus}
             onChange={e => setBonus(Number(e.target.value))}/></label>}
         </> : <>
-          {book && kind !== 'loan' && <ContractFields terms={terms} update={update}/>}
+          {kind !== 'loan' && <ContractFields terms={terms} update={update}/>}
           <div className="mx-recap"><strong>{kinds[kind]} · {money(cash)}</strong>
             <span>首发：{outgoing?.handle} → {player.handle}</span>
             {salary != null && <span>对方期望年薪 {money(salary)}</span>}
-            {book && <span>预留奖金 {money(premium)} · 锁定薪资 {money(payroll)}</span>}
+            <span>预留奖金 {money(premium)} · 锁定薪资 {money(payroll)}</span>
             <span>签约后余额 {money(state.clubFinance.balance - expense)}</span>
           </div>
         </>}
-        {plan && <p className="mx-tip">外援 {plan.home.imports}/2 → {plan.home.nextImports}/2 · 换后指挥 {plan.home.nextIgl.iglPlayer?.handle ?? '空缺'}
-          {step === 1 ? '。签约即交换首发并重置更衣室，按现有规则只扣补差。' : ' · 首发一换一，仅按约定补差结算。'}</p>}
-        {book && <p className="mx-tip">{kind === 'loan' ? '双向租借 3 场后归队。' : exchange
+        <p className="mx-tip">{kind === 'loan' ? '双向租借 3 场后归队。' : exchange
           ? '签约后永久交换，双方首发立即变动。' : outgoing?.handle + ' 将解约成为自由人。'}
-          {kind === 'clause' && contract && ' 违约金 ' + money(contract.clause) + '。'}</p>}
+          {kind === 'clause' && ' 违约金 ' + money(contract.clause) + '。'}</p>
         {release && <label className="mx-release">
           <input required type="checkbox" checked={approved} onChange={e => setConsent(e.target.checked ? release : undefined)}/>
           我确认签约同时解除 {outgoing?.handle} 的合同，放入自由市场。
@@ -193,8 +174,7 @@ export function NegotiationRoom({ listing, home, onClose }: {listing:Listing; ho
         {block && <p role="alert">{block}</p>}
         <div className="mx-room-actions">
           {talk && <button type="button" className="mx-secondary" onClick={leaveTalk}>中止谈判（可能冷却）</button>}
-          {!talk && <button type="button" className="mx-secondary" onClick={() => accepted ? setAccepted(undefined) : onClose()}>
-            {accepted ? '返回报价' : '暂不考虑'}</button>}
+          {!talk && <button type="button" className="mx-secondary" onClick={onClose}>暂不考虑</button>}
           <button type="submit" className="mx-primary" disabled={(!!block && currentPatience > 0) || (!!release && !approved)}
             onClick={e => { if (e.detail > 1) e.preventDefault(); }}>{action}<ArrowRight size={17}/></button>
         </div>

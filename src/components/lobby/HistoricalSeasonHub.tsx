@@ -16,7 +16,6 @@ import { ChampionsTournamentPanel } from './ChampionsTournamentPanel';
 import { SeasonStageUnavailable, SeasonTimelineStepper, phaseToTimelineStage, type TimelineNodeId } from './SeasonTimelineStepper';
 import { CoachCheckpoint, CoachHeader } from './CoachHeader';
 import { useScrollToTopOnStageChange } from './TournamentStagePresentation';
-import { TransferMarketPanel } from './TransferMarket';
 
 function SeasonHonors({ record, onInspectTeam }: {record: ChampionshipRecord; onInspectTeam: (team: Team) => void}) {
   const year = record.seasonYear;
@@ -144,7 +143,6 @@ export function HistoricalSeasonHub({onInspectTeam,onWatchMatch,activeMatchId,on
         </button>}
         {showClub ? <div className="club-ops space-y-4">
           <ScrimPanel readOnly={isReviewing || regularReview}/>
-          {!isReviewing && !regularReview && <TransferMarketPanel />}
         </div> : showPoints ? <ChampionshipPointsPanel onInspectTeam={onInspectTeam}/> :
           !viewData ? <SeasonStageUnavailable /> :
           viewedStage === 'KICKOFF' ? <KickoffBracketPanel onOpenClub={() => setShowClub(true)} onInspectTeam={onInspectTeam} onWatchMatch={onWatchMatch}

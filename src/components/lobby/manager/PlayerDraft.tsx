@@ -1,18 +1,17 @@
-import { Download } from 'lucide-react';
-import { useState, type ComponentType } from 'react';
+import { useState } from 'react';
 import { computeLegacyPlayerRating, REGION_IDS, TRAIT_DEFINITIONS, TRAIT_IDS } from '../../../data';
 import { AGENT_CATALOG } from '../../../data/agentCatalog';
-import type { PlayerRole, PlayerTraitId, RegionId } from '../../../types';
+import type { PlayerRole, RegionId } from '../../../types';
+import { useCareerStore } from '../../../store';
+import { getTeamIgl } from '../../../engine/IglModifiers';
+import { eligibility, templates, type CustomDraft, type CustomRegistration, type Destination } from '../../../store/customPlayer';
+import { clubKey } from '../../../store/dynasty';
 import { playerRoleLabel } from '../TransferMarket';
 import { attributes } from './market';
 
 const axes = [...attributes, ['leadership','指挥']] as const;
-const rookie = {aim:78,gameSense:78,clutch:76,utility:79,composure:77,leadership:76};
-const star = {aim:95,gameSense:90,clutch:91,utility:86,composure:92,leadership:87};
-type Draft = typeof rookie & {
-  handle:string; originRegion:RegionId; nationality:string; age:number; role:PlayerRole;
-  agentPool:string[]; traits:PlayerTraitId[];
-};
+const { rookie, star } = templates;
+type Draft = CustomDraft;
 const initial: Draft = { ...rookie, handle:'', originRegion:'CN', nationality:'CN', age:18, role:'Duelist',
   agentPool:['jett','raze','neon'], traits:['entry_aggro'] };
 
@@ -41,14 +40,30 @@ function toggle<T>(list:T[], item:T) {
   return list.includes(item) ? list.filter(val => val !== item) : [...list,item];
 }
 
-// Standalone controls can export a local draft, never silently append an
-// ineligible player to an old career or save a draft as a completed signing.
-export function PlayerDraft({ Creator }: {Creator?: ComponentType<{ initialDraft?: Draft }>}) {
+export function PlayerDraft({ disabled }: { disabled: boolean }) {
+  const team = useCareerStore(s => s.userTeamId ? s.teams[s.userTeamId] : undefined);
+  const freeAgents = useCareerStore(s => s.freeAgents);
+  const loanLocked = useCareerStore(s => !!s.transferMarket.loan);
   const [draft, edit] = useState(initial);
   const [preset, choose] = useState('均衡新秀');
+  const [outgoingId, chooseOutgoing] = useState('');
+  const [agentId, chooseAgent] = useState('');
+  const [result, say] = useState('');
   const set = (fields:Partial<Draft>) => edit({...draft,...fields});
   const valid = /^[\p{L}\p{N}_.-]{1,16}$/u.test(draft.handle) && draft.nationality.trim()
     && Number.isInteger(draft.age) && draft.age >= 16 && draft.age <= 45;
+  const eligibleFree = team ? freeAgents.filter(p => p.originRegion && (p.customProfile || p.customRelease === clubKey(team.id))) : [];
+  const agent = eligibleFree.find(p => p.id === agentId);
+  const igl = team && getTeamIgl(team)?.id;
+  const error = team && eligibility(team, outgoingId, draft.originRegion);
+  const agentError = team && agent?.originRegion && eligibility(team, outgoingId, agent.originRegion);
+  function save(input: CustomRegistration, destination: Destination) {
+    if (disabled || !team) return;
+    const next = useCareerStore.getState().registerCustomPlayer(input, destination);
+    if (!next.ok) return say(next.reason);
+    say(destination.kind === 'market' ? next.player.handle + ' 已投入自由市场。' : next.player.handle + ' 已加入我队阵容。');
+    if ('freeAgentId' in input) chooseAgent('');
+  }
   return <div className="mx-grid mx-create">
     <section className="mx-panel mx-form">
       <div className="mx-top">
@@ -96,12 +111,31 @@ export function PlayerDraft({ Creator }: {Creator?: ComponentType<{ initialDraft
       <p>招牌特工 · {AGENT_CATALOG.find(a => a.id === draft.agentPool[0])?.nameZh}</p>
       <p>{draft.traits.map(t => TRAIT_DEFINITIONS[t].name).join(' / ')}</p>
       <div className="mx-export">
-        <p>{Creator ? '核对后可创建选手并选择去向。' : '草案预览，不写入阵容或存档。离开前请下载保留。'}</p>
-        {!valid && <p role="status">请填写有效的选手 ID、国籍及 16–45 岁年龄。</p>}
-        {Creator && valid && <Creator initialDraft={draft}/>}
-        <a className="mx-primary" aria-disabled={!valid} download="player-draft.json"
-          href={valid ? 'data:application/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(draft,null,2)) : undefined}>
-          <Download size={17}/> 下载选手草案</a>
+        {team && <label>替换首发
+          <select aria-label="自创替换首发" value={outgoingId} onChange={e => chooseOutgoing(e.target.value)}>
+            <option value="">请选择</option>
+            {team.roster.map(p => <option key={p.id} value={p.id}>{p.handle} · {playerRoleLabel[p.role]}{p.id === igl ? ' · 指挥' : ''}</option>)}
+          </select>
+        </label>}
+        {outgoingId === igl && <p className="text-warn">将换下当前指挥；新阵容会自动补任，可在阵容页重新指定。</p>}
+        {loanLocked && <p>短租到期前不可更换首发，仍可投入自由市场。</p>}
+        {outgoingId && error && <p role="status">{error}</p>}
+        {!valid && <p>请填写有效的选手 ID、国籍及 16–45 岁年龄。</p>}
+        <div className="mx-line">
+          <button type="button" className="mx-primary" disabled={disabled || loanLocked || !team || !valid || !!error}
+            onClick={() => save({draft},{kind:'starter',outgoingId})}>加入我队阵容</button>
+          <button type="button" className="mx-secondary" disabled={disabled || !team || !valid}
+            onClick={() => save({draft},{kind:'market'})}>投入自由市场</button>
+        </div>
+        {eligibleFree.length > 0 && <label>从自由市场补回阵容
+          <select aria-label="可直接注册的自由人" value={agentId} onChange={e => chooseAgent(e.target.value)}>
+            <option value="">请选择</option>
+            {eligibleFree.map(p => <option key={p.id} value={p.id}>{p.handle} · {p.originRegion}</option>)}
+          </select>
+        </label>}
+        {agent && <button type="button" className="mx-secondary" disabled={disabled || loanLocked || !!agentError}
+          onClick={() => save({freeAgentId:agent.id},{kind:'starter',outgoingId})}>注册该自由选手</button>}
+        <p role="status" className="empty:hidden" data-testid="custom-register-result">{result}</p>
       </div>
     </aside>
   </div>;

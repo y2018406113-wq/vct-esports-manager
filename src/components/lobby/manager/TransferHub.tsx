@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowRight, ArrowRightLeft, ChevronLeft, ChevronRight, Eye, Inbox, Search, Sprout, UserPlus } from 'lucide-react';
-import { useMemo, useRef, useState, type ComponentType } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { REGION_IDS } from '../../../data';
 import { useCareerStore } from '../../../store';
 import { importCount, isImport, MAX_IMPORTS } from '../../../store/playerRegions';
@@ -13,13 +13,9 @@ import { OfferCount } from './MarketEntry';
 import { NegotiationRoom } from './NegotiationRoom';
 import { IncomingOffers } from './IncomingOffers';
 import { PlayerDraft } from './PlayerDraft';
+import { YouthAcademy } from '../YouthAcademy';
 import './manager.css';
 
-// Keep 014 independently buildable. In a combined tree the actual panels
-// own their commands, validation and saves; do not emulate their store.
-const panels = import.meta.glob<Record<string, ComponentType>>('../{YouthAcademy,CustomPlayerPanel}.tsx', { eager: true });
-const Academy = panels['../YouthAcademy.tsx']?.YouthAcademy;
-const Creator = panels['../CustomPlayerPanel.tsx']?.CustomPlayerPanel;
 const tabs = [
   ['market','转会市场',ArrowRightLeft], ['offers','收到报价',Inbox],
   ['youth','青训营',Sprout], ['custom','自创选手',UserPlus],
@@ -45,7 +41,7 @@ export default function TransferHub({ onExit }: { onExit: () => void }) {
         <div className="mx-line">
           {home && <ClubMark team={home}/>}
           <div><p className="mx-eyebrow">{home ? state.seasonYear + ' · ' + home.shortName + ' / ' + home.region : '经典赛季 · 公开名册'}</p>
-            <h1>转会中心</h1></div>
+            <h1>管理中心</h1></div>
         </div>
         {home ? <div className="mx-balance">
           <div><span>俱乐部资金</span><strong>{money(state.clubFinance.balance)}</strong></div>
@@ -53,7 +49,7 @@ export default function TransferHub({ onExit }: { onExit: () => void }) {
         </div> : <button className="mx-primary" onClick={onExit}>选队开档 <ArrowRight size={17}/></button>}
       </header>
 
-      <div className="mx-tabs" role="tablist" aria-label="经理中心">
+      <div className="mx-tabs" role="tablist" aria-label="管理中心分区">
         {tabs.map(([id,label,Icon],i) => <button type="button" role="tab" id={'mgr-' + id} key={id}
           ref={el => {ids.current[i] = el;}} aria-selected={tab === id} aria-controls="mgr-pane"
           tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)}
@@ -70,11 +66,9 @@ export default function TransferHub({ onExit }: { onExit: () => void }) {
       <section id="mgr-pane" role="tabpanel" aria-labelledby={'mgr-' + tab}>
         {tab === 'market' && <Directory home={home} disabled={!available} onTalk={setDeal}/>}
         {tab === 'offers' && <IncomingOffers home={home} disabled={!available}/>}
-        {tab === 'youth' && (Academy && available ? <Academy /> :
-          <div className="mx-empty"><Sprout size={38}/><h2>青训营</h2><p>{!available ? lock :
-            '当前版本未启用青训营，暂不能派遣球探。'}</p>
-            <button className="mx-secondary" onClick={() => choose(0)}>浏览转会市场</button></div>)}
-        {tab === 'custom' && <PlayerDraft Creator={available ? Creator : undefined}/>}
+        {tab === 'youth' && (available ? <YouthAcademy /> :
+          <div className="mx-empty"><Sprout size={38}/><h2>青训营</h2><p>{lock}</p></div>)}
+        {tab === 'custom' && <PlayerDraft disabled={!available}/> }
       </section>
       {deal && home && <NegotiationRoom listing={deal} home={home} onClose={() => setDeal(undefined)}/>}
     </div>

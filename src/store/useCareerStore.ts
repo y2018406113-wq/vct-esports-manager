@@ -1724,7 +1724,11 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
     }
   };
   const finishSeries = (state: CareerState, match: ScheduleMatch, next: Partial<CareerState>) => {
-    set({ ...next, ...advanceTransfers({ ...state, ...next }, match) });
+    const completed = { ...state, ...next };
+    const training = academyAfterSeries(completed, completed.matchReports[reportKey(state.seasonYear, match.id)]);
+    const trained = { ...completed, ...training };
+    const customMoves = settleCustomMarket(trained, match);
+    set({ ...next, ...training, ...customMoves, ...advanceTransfers({ ...trained, ...customMoves }, match) });
   };
   const hydrateCheckpoint = (legacyHistoricalSlot = false) => {
     const state = get();
@@ -1787,6 +1791,9 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const state = get();
       if (state.activeLiveMatch || state.preparation || hydrateCheckpoint()) {
         return { ok: false, message: '备战或比赛中，青训操作已锁定。' };
+      }
+      if (state.transferMarket.loan && (action.kind === 'promote' || action.kind === 'restore')) {
+        return { ok: false, message: '短租到期前锁定阵容。' };
       }
       const { patch, message } = manageAcademy(state, action);
       if (patch) {
@@ -2000,6 +2007,12 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
 
     registerCustomPlayer: (input, destination) => {
       const state = get();
+      if (!state.activeLiveMatch && state.activeSlotId && hydrateCheckpoint()) {
+        return { ok: false, reason: '已恢复未结束的直播，请先完成本场。' };
+      }
+      if (destination.kind === 'starter' && state.transferMarket.loan) {
+        return { ok: false, reason: '短租到期前锁定阵容。' };
+      }
       const plan = planRegistration(state, input, destination);
       if (!plan.ok) return plan;
       if ('team' in plan) {
@@ -2158,9 +2171,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const matchReports = withMatchReport(state, updatedMatch, simResult.mapResults);
       finishSeries(state, updatedMatch, {
         ...nextState,
-        ...settleCustomMarket(state, updatedMatch),
         matchReports,
-        ...academyAfterSeries(state, matchReports[reportKey(state.seasonYear, matchId)]),
         scrimQuota: computeWeeksAdvanced(state, nextState) ? refreshScrimQuota(state.scrimQuota) : state.scrimQuota,
         clubhouse: applyClubhouseAfterMatch(
           state,
@@ -2244,9 +2255,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         ...nextState,
         scrimQuota: computeWeeksAdvanced(state, nextState) ? refreshScrimQuota(state.scrimQuota) : state.scrimQuota,
         matchHeatmaps: nextHeatmaps,
-        ...settleCustomMarket(state, updatedMatch),
         matchReports,
-        ...academyAfterSeries(state, matchReports[reportKey(state.seasonYear, matchId)]),
         clubhouse: applyClubhouseAfterMatch(
           state,
           nextState,

@@ -116,7 +116,7 @@ export function App() {
               <Trophy className="h-4 w-4" />
               <span>生涯大厅</span>
             </button>
-            <MarketEntry nav current={workspaceView === 'MARKET'} />
+            <MarketEntry current={workspaceView === 'MARKET'} />
 
             {activeLiveMatch && workspaceView !== 'LIVE_MATCH' ? (
               <button

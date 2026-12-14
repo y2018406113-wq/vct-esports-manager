@@ -3,7 +3,7 @@ import { Wallet, Users, Save, ArrowLeft } from 'lucide-react';
 import { useState } from 'react';
 import { useCareerStore } from '../../store';
 import { dynastyOpeningYear, dynastyTakeoverClubs, nextDynastySeason } from '../../store/dynasty';
-import { playerRoleLabel, TransferMarketPanel } from './TransferMarket';
+import { playerRoleLabel } from './TransferMarket';
 import { ImportSlots, RegionBadge } from './PlayerRegion';
 
 const money = new Intl.NumberFormat('zh-CN');
@@ -94,7 +94,7 @@ export function DynastyOffseason({onInspect}: {onInspect: () => void}) {
         </ul>
         {notice && <p className="mt-2 text-sm text-copy" role="status">{notice}</p>}
       </section>
-      <TransferMarketPanel defaultOpen />
+      <p className="text-muted">可在上方「管理中心」调整休赛期阵容。</p>
       <div className="flex flex-wrap items-center justify-between gap-4 border-t border-rule py-4">
         <div>
           <h2 className="text-lg font-bold">新赛季揭幕</h2>

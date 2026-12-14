@@ -1,7 +1,6 @@
 import { Inbox } from 'lucide-react';
 import { useState } from 'react';
 import { useCareerStore } from '../../../store';
-import { playerKey } from '../../../store/playerRegions';
 import type { Team } from '../../../types';
 import { ClubMark } from '../ClubMark';
 import { engineFor, marketHelpers, marketLock, money, pendingOffers, type Bid } from './market';
@@ -17,7 +16,7 @@ export function IncomingOffers({ home, disabled }: { home?:Team; disabled:boolea
     {home && offers.length ? offers.map(bid => <OfferCard key={bid.id + ':' + bid.cash + ':' + bid.swapId}
       home={home} buyer={state.teams[bid.buyerId]!} bid={bid} disabled={disabled} onResult={setResult}/>) :
       <div className="mx-empty"><Inbox size={38}/><h3>暂无待处理报价</h3>
-        <p>{engineFor(state) ? '其他俱乐部发来新报价时，转会入口会显示数量。' : '当前版本尚未接入 AI 挖角。'}</p></div>}
+        <p>其他俱乐部发来报价时，管理中心会显示数量。</p></div>}
     {ledger.length > 0 && <><h3>最近转会</h3>
       <ul>{ledger.map(item => <li key={item.id}>{item.note} <strong>{money(item.amount)}</strong></li>)}</ul></>}
   </div>;
@@ -26,21 +25,21 @@ export function IncomingOffers({ home, disabled }: { home?:Team; disabled:boolea
 function OfferCard({ home, buyer, bid, disabled, onResult }:{
   home:Team; buyer:Team; bid:Bid; disabled:boolean; onResult:(message:string)=>void;
 }) {
-  const target = home.roster.find(p => p.id === bid.playerId || playerKey(p) === bid.playerId)!;
-  const swap = buyer.roster.find(p => p.id === bid.swapId || playerKey(p) === bid.swapId);
+  const target = home.roster.find(p => p.id === bid.playerId)!;
+  const swap = buyer.roster.find(p => p.id === bid.swapId);
   const [cash, setCash] = useState(bid.cash);
   const [swapId, setSwap] = useState(swap?.id || '');
   const [reviewedId, review] = useState<string>();
   const edited = cash !== bid.cash || swapId !== (swap?.id || '');
   const expires = useCareerStore(s => bid.expires - (engineFor(s)?.transferMarket.round ?? 0));
-  const replacement = marketHelpers?.bidReplacement(useCareerStore.getState(),bid);
+  const replacement = marketHelpers.bidReplacement(useCareerStore.getState(),bid);
   const confirmed = !!replacement && replacement.incoming.id === reviewedId;
   function reply(action:'reject'|'counter'|'accept') {
     const s = useCareerStore.getState();
     const engine = engineFor(s);
     if (!engine || marketLock(s) || !pendingOffers(s).includes(bid) || s.teams[home.id] !== home || s.teams[buyer.id] !== buyer)
       return onResult('当前报价或阵容已更新，请重新核对。');
-    if (action === 'accept' && (!confirmed || marketHelpers?.bidReplacement(s,bid)?.incoming.id !== reviewedId))
+    if (action === 'accept' && (!confirmed || marketHelpers.bidReplacement(s,bid)?.incoming.id !== reviewedId))
       return onResult('补位人选已变，请返回核对。');
     const result = engine.negotiateTransfer({type:'reply', id:bid.id, action,
       ...(action === 'accept' ? {confirmReplacementId:reviewedId} : {}),

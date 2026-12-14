@@ -24,7 +24,6 @@ import { useScrollToTopOnStageChange } from './TournamentStagePresentation';
 import { PlayoffsBracketPanel } from './PlayoffsBracketPanel';
 import { RegularSeasonPanel } from './RegularSeasonPanel';
 import { ScrimPanel } from './ScrimPanel';
-import { TransferMarketPanel } from './TransferMarket';
 import { RegionBadge } from './PlayerRegion';
 import {
   SeasonStageUnavailable,
@@ -449,7 +448,7 @@ export function SeasonHub({
 
             {reviewing
               ? <p className="circuit-panel p-4 text-sm text-muted">正在回看过往赛段，无法交易。返回当前赛段后可调整首发。</p>
-              : <TransferMarketPanel />}
+              : <p className="text-muted">转会、青训和自创选手请进入上方「管理中心」。</p>}
 
             <div>
               <div className="circuit-panel min-w-0 p-4 sm:p-5">
@@ -459,7 +458,7 @@ export function SeasonHub({
                     <span>{seasonYear} 自由人资料库 ({freeAgents.length})</span>
                   </div>
                   <span className="text-caption text-muted">
-                    点击卡片查看能力与特质；请在转会市场洽谈免签。
+                    点击卡片查看能力与特质；请在管理中心洽谈免签。
                   </span>
                 </div>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">

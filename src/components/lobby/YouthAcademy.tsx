@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { GraduationCap, Radar, TrendingUp } from 'lucide-react';
 import { REGION_IDS, TRAIT_DEFINITIONS } from '../../data';
 import { AGENT_META_BY_ID } from '../../data/agentCatalog';
+import { getTeamIgl } from '../../engine/IglModifiers';
 import { liveMatchScope, useCareerStore } from '../../store';
 import {
   ACADEMY_CAPACITY, SCOUT_FEE, academyBid, academyPlayers, isYouth, trainingCost,
@@ -15,22 +16,23 @@ const select = 'min-h-11 w-full rounded-control border border-rule bg-panel px-2
 const button = 'min-h-11 rounded-control border border-rule px-3 font-bold hover:bg-hover disabled:opacity-50';
 type Run = (action: AcademyAction) => void;
 
-function Substitution({ incoming, team, run, restore = false }: {
-  incoming: Player; team: Team; run: Run; restore?: boolean;
+function Substitution({ incoming, team, run, restore = false, loanLocked }: {
+  incoming: Player; team: Team; run: Run; restore?: boolean; loanLocked: boolean;
 }) {
   const [selected, choose] = useState('');
-  const possible = [...team.roster].sort((a, b) => Number(!!a.isIgl) - Number(!!b.isIgl)
+  const iglId = getTeamIgl(team)?.id;
+  const possible = [...team.roster].sort((a, b) => Number(a.id === iglId) - Number(b.id === iglId)
     || Number(b.role === incoming.role) - Number(a.role === incoming.role) || a.rating - b.rating);
   const outgoing = possible.find(p => p.id === selected) ?? possible[0];
   if (!outgoing) return null;
   return <div className="grid min-w-0 gap-2">
     <label className="text-muted">换下首发 · {isYouth(outgoing) ? '回青训' : '转替补'}
       <select className={select} aria-label={incoming.handle + ' 替换首发'} value={outgoing.id} onChange={e => choose(e.target.value)}>
-        {team.roster.map(p => <option key={p.id} value={p.id}>{p.handle} · {roles[p.role]} {p.rating}{p.isIgl && ' · 指挥'}</option>)}
+        {team.roster.map(p => <option key={p.id} value={p.id}>{p.handle} · {roles[p.role]} {p.rating}{p.id === iglId && ' · 指挥'}</option>)}
       </select>
     </label>
-    {outgoing.isIgl && <p className="text-warn">将换下当前指挥。</p>}
-    <button type="button" className="circuit-cta min-h-11 px-3" onClick={() => run({
+    {outgoing.id === iglId && <p className="text-warn">将换下当前指挥。</p>}
+    <button type="button" className="circuit-cta min-h-11 px-3" disabled={loanLocked} onClick={() => run({
       kind: restore ? 'restore' : 'promote', id: incoming.id, outgoing: outgoing.id,
     })}>{restore ? '换回首发' : '一键提拔至一队'}</button>
   </div>;
@@ -79,6 +81,7 @@ function Academy({ team }: { team: Team }) {
   const sold = a.players.filter(p => p.teamId !== team.id);
   const cost = trainingCost(team, a);
   const locked = !!state.preparation || !!state.activeLiveMatch;
+  const loanLocked = !!state.transferMarket.loan;
   const unavailable = a.scouted ? '下场正赛后可再派球探' : used >= ACADEMY_CAPACITY ? '青训合约已满'
     : clubFinance.balance < SCOUT_FEE ? '派遣费不足' : '';
   return <section aria-label="青训营" className="circuit-panel my-3 min-w-0 space-y-3 p-4 text-body text-copy tabular-nums sm:p-5">
@@ -104,6 +107,7 @@ function Academy({ team }: { team: Team }) {
         实况 ACS 达 200 / 240 再加 20 / 60 XP，快算不加成。每 100 XP 提升 1 OVR，至 POT 封顶。
       </p>
       {locked && <p className="text-warn">备战或比赛中，暂时无法操作。</p>}
+      {loanLocked && <p className="text-warn">短租期间不可替换首发，其他青训操作仍可进行。</p>}
       {cost > clubFinance.balance && <p className="text-warn">余额不足以支付青训津贴，下场训练暂停。</p>}
       {(own.length > 0 || a.reserves.length > 0) && <p className="text-muted">调整首发后重新磨合阵容，原选手保留在替补席或青训营。</p>}
       <p role="status" className="font-semibold text-ink empty:hidden">{notice}</p>
@@ -119,7 +123,7 @@ function Academy({ team }: { team: Team }) {
                 <button className="circuit-cta min-h-11 px-3" type="button"
                   onClick={() => run({ kind: 'sell', id: p.id, buyer: bid.team.id, price: bid.price })}>确认出售给 {bid.team.shortName}</button>
               </> : <p>本赛区暂无合格买家。</p>}
-            </> : <Substitution incoming={p} team={team} run={run}/>}
+            </> : <Substitution incoming={p} team={team} run={run} loanLocked={loanLocked}/>}
             <button type="button" className={button} onClick={() => run({ kind: listed ? 'withdraw' : 'list', id: p.id })}>
               {listed ? '撤牌' : '挂牌出售'}
             </button>
@@ -139,7 +143,7 @@ function Academy({ team }: { team: Team }) {
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {a.reserves.map(({ player }) => <div className="space-y-2 rounded-board border border-rule p-3" key={player.id}>
             <strong>{player.handle} · {roles[player.role]} · {player.rating}</strong>
-            <Substitution incoming={player} team={team} run={run} restore/>
+            <Substitution incoming={player} team={team} run={run} restore loanLocked={loanLocked}/>
           </div>)}
         </div>
       </details>}

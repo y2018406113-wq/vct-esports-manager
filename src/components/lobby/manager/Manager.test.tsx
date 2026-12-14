@@ -2,9 +2,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { useCareerStore, type CareerStore } from '../../../store';
 import { playerKey } from '../../../store/playerRegions';
-import { previewTrade } from '../transferPreview';
+import { contractOf, salaryRequest } from '../../../store/transferEngine';
 import { MarketEntry, OfferCount, OpenMarket } from './MarketEntry';
-import { closeSwap, engineFor, listPlayers, marketLock, pendingOffers, pickOutgoing, releaseFor, type Talks } from './market';
+import { engineFor, listPlayers, marketLock, pendingOffers, pickOutgoing, releaseFor, type Talks } from './market';
 import TransferHub from './TransferHub';
 
 function fixture() {
@@ -14,18 +14,18 @@ function fixture() {
   const home = s.teams.xlg!;
   const target = s.teams.edg!.roster.find(p => p.handle === 'stew')!;
   const outgoing = pickOutgoing(home, target)!;
-  const quote = previewTrade(s, outgoing.id, 'edg', target.id)!;
-  return { s, home, target, outgoing, quote, get };
+  return { s, home, target, outgoing, get };
 }
 
 describe('transfer centre', () => {
-  it('offers independent global/coach controls and four pages without writing an old save', () => {
+  it('offers one global control and four pages without writing an old save', () => {
     const { s, get } = fixture();
     const html = renderToStaticMarkup(<OpenMarket.Provider value={vi.fn()}>
-      <MarketEntry nav/><MarketEntry/><TransferHub onExit={vi.fn()}/>
+      <MarketEntry/><TransferHub onExit={vi.fn()}/>
     </OpenMarket.Provider>);
     expect(html).toContain('nav-market');
-    expect(html).toContain('career-market');
+    expect(html).not.toContain('career-market');
+    expect(html).toContain('管理中心');
     expect(html.match(/role="tab"/g)).toHaveLength(4);
     for (const label of ['转会市场','收到报价','青训营','自创选手']) expect(html).toContain(label);
     expect(html).not.toContain('class="market-count"');
@@ -45,7 +45,7 @@ describe('transfer centre', () => {
   it('keeps pending badges scoped to open bids on the current roster, not an old slot', () => {
     const {s, outgoing} = fixture();
     const bid = {id:'bid', playerId:outgoing.id,buyerId:'edg',cash:100000,expires:8};
-    const current = {...s, transferMarket:{round:6,contracts:{},inbox:[
+    const current = {...s, transferMarket:{...s.transferMarket,round:6,inbox:[
       bid, {...bid, id:'stale',expires:6}, {...bid,id:'departed',playerId:'absent'},
     ]}, negotiateTransfer:vi.fn()} as unknown as CareerStore;
     expect(pendingOffers(current)).toEqual([bid]);
@@ -56,15 +56,12 @@ describe('transfer centre', () => {
     expect(engineFor({...current,activeSlotId:null})).toBeUndefined();
   });
 
-  it('refuses stale/underpaid swaps, active drafts and matches even before a live checkpoint', () => {
-    const {s,quote,get} = fixture();
-    expect(closeSwap(s,quote,quote.fee-1)).toBe(false);
-    expect(closeSwap({...s,clubFinance:{...s.clubFinance,balance:0}},quote,quote.fee)).toBe(false);
+  it('locks the manager in read-only, active prep or live modes and rejects a stale command', () => {
+    const {s,get} = fixture();
     for (const lock of [{activeSlotId:null},{preparation:{}},{activeLiveMatch:{}}]) {
-      const locked = {...s,...lock} as CareerStore;
-      expect(marketLock(locked)).toBeTruthy();
-      expect(closeSwap(locked,quote,quote.fee)).toBe(false);
+      expect(marketLock({...s,...lock} as CareerStore)).toBeTruthy();
     }
+    expect(s.negotiateTransfer({type:'club',id:'outdated',cash:0,bonus:0}).ok).toBe(false);
     expect(get()).toBe(s);
   });
 
@@ -81,18 +78,25 @@ describe('transfer centre', () => {
     expect(releaseFor(null)).toBeUndefined();
   });
 
-  it('014 settles exactly the displayed fee once and persists both rosters', async () => {
-    const {quote,get,target,outgoing} = fixture();
-    const legacy = () => ({...get(),transferMarket:undefined,negotiateTransfer:undefined}) as unknown as CareerStore;
+  it('real store settles cash and personal terms once and persists both rosters', async () => {
+    const {get} = fixture();
+    const target = get().teams.edg!.roster[0]!, outgoing = get().teams.xlg!.roster[0]!;
     const before = get().clubFinance.balance;
-    expect(closeSwap(legacy(),quote,quote.fee)).toBe(true);
-    expect(closeSwap(legacy(),quote,quote.fee)).toBe(false);
+    expect(get().negotiateTransfer({type:'start',kind:'swap',sellerId:'edg',targetId:target.id,outgoingId:outgoing.id}).ok).toBe(true);
+    const talk = get().transferMarket.talk!;
+    expect(get().negotiateTransfer({type:'club',id:talk.id,cash:talk.asking,bonus:0}).ok).toBe(true);
+    expect(get().clubFinance.balance).toBe(before);
+    const terms = {salary:40000,years:3,promise:'core',clause:Math.max(280000,contractOf(get().transferMarket,target).value)} as const;
+    const salary = Math.max(terms.salary,salaryRequest(get(),target,terms).minimum);
+    const sign = {type:'personal',id:talk.id,...terms,salary} as const;
+    expect(get().negotiateTransfer(sign).ok).toBe(true);
+    expect(get().negotiateTransfer(sign).ok).toBe(false);
     const slot = get().activeSlotId!;
     await get().saveCurrentCareer();
     get().returnToLobby();
     expect(await get().loadCareerFromSlot(slot)).toBe(true);
     expect(get().teams.xlg!.roster.map(playerKey)).toContain(playerKey(target));
     expect(get().teams.edg!.roster.map(playerKey)).toContain(playerKey(outgoing));
-    expect(get().clubFinance.balance).toBe(before-quote.fee);
+    expect(get().clubFinance.balance).toBe(before-talk.asking-salary*terms.years);
   });
 });

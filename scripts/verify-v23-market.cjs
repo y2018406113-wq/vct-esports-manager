@@ -1,164 +1,310 @@
-/* Run after npm run build -- --base=./ in the independent UI branch.
- * This runs against a fresh, ephemeral context. It cannot reach the live site or a real save. */
-const fs = require('node:fs');
-const path = require('node:path');
-const assert = require('node:assert/strict');
-const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
-const out = path.resolve(process.env.V23_SHOTS || 'v23-shots');
-const dist = path.resolve('dist');
-const base = 'https://manager-ui.test/';
-const mime = { '.js':'application/javascript', '.html':'text/html', '.css':'text/css',
-  '.woff2':'font/woff2','.webp':'image/webp','.svg':'image/svg+xml','.png':'image/png','.json':'application/json' };
-fs.mkdirSync(out,{recursive:true});
+/* Local production-package QA. A fresh Edge context runs the real application and reads
+ * its genuine IndexedDB writes; this script never inserts or edits save data. */
+const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
+const { createHash } = require('node:crypto');
+const { execFileSync } = require('node:child_process');
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE ||
+  'C:/Users/y2018/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
+const project = path.resolve(__dirname, '..'), dist = path.join(project,'dist');
+const mode = process.argv[2] || 'integrated', oldMode = mode === 'old';
+assert(['integrated','old'].includes(mode));
+const base = 'https://v23-integration-offline.test/';
+const output = path.resolve(process.env.V23_QA_OUTPUT || path.join(project,'..','evidence'));
+fs.mkdirSync(output,{recursive:true});
+const evidence = fs.mkdtempSync(path.join(output,mode+'-'));
+const head = execFileSync('git',['rev-parse','HEAD'],{cwd:project,encoding:'utf8'}).trim();
+let bodyRoot = oldMode ? process.env.V23_014_DIST : dist;
+assert.ok(bodyRoot && fs.existsSync(path.join(bodyRoot,'index.html')));
+const assetTypes = {'.html':'text/html; charset=utf-8','.js':'application/javascript','.css':'text/css',
+  '.png':'image/png','.webp':'image/webp','.svg':'image/svg+xml','.woff2':'font/woff2','.mp3':'audio/mpeg','.json':'application/json'};
+const sha = data => createHash('sha256').update(data).digest('hex');
+const stableKey = p => p.id.split(':p:').at(-1);
+const ro = (s,id) => s.teams[id].roster;
+let step = 'open';
+const record = {head,mode,evidence,steps:[],errors:[],blocked:[],realCounter:0,
+  distSha:sha(fs.readFileSync(path.join(dist,'index.html')))};
+const done = (name, more={}) => { step = name; record.steps.push({name,...more}); console.log('PASS',name,JSON.stringify(more)); };
+const write = (name,obj) => fs.writeFileSync(path.join(evidence,name),JSON.stringify(obj,null,2),{flag:'wx'});
 
 (async () => {
-  const browser = await chromium.launch({
-    executablePath:process.env.EDGE_BIN, headless:true, args:['--disable-background-networking','--disable-extensions','--disable-sync','--disable-gpu'],
-  });
-  const desktop = {width:1480,height:1000};
-  const context = await browser.newContext({viewport:desktop, locale:'zh-CN', reducedMotion:'reduce', serviceWorkers:'block'});
-  const page = await context.newPage();
-  page.setDefaultTimeout(10000);
-  const stray = [], errors = [];
-  page.on('pageerror',e => errors.push(e.message));
-  page.on('console',e => { if(e.type() === 'error') errors.push(e.text()); });
-  await context.route('**/*', route => {
-    const url = new URL(route.request().url());
-    if (url.href === 'https://events.vercount.one/js') return route.fulfill({ contentType:mime['.js'], body:'/* No live traffic in QA */' });
-    const filename = path.resolve(dist, '.' + (url.pathname === '/' ? '/index.html' : decodeURIComponent(url.pathname)));
-    if(url.origin !== new URL(base).origin || route.request().method() !== 'GET'
-      || !filename.startsWith(dist+path.sep) || !fs.existsSync(filename)) {
-      stray.push(url.pathname); return route.abort();
+  const browser = await chromium.launch({headless:true,executablePath:process.env.EDGE_BIN ||
+    'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',args:['--disable-background-networking','--disable-extensions',
+    '--disable-sync','--disable-gpu','--disable-component-update','--disable-breakpad','--renderer-process-limit=2']});
+  const ctx = await browser.newContext({viewport:{width:1480,height:1000},locale:'zh-CN',reducedMotion:'reduce',serviceWorkers:'block'});
+  const page = await ctx.newPage(); page.setDefaultTimeout(10000);
+  page.on('pageerror',e=>record.errors.push(e.message));
+  page.on('console',e=>{if(e.type()==='error')record.errors.push(e.text());});
+  await ctx.route('**/*', route => {
+    const req=route.request(), u=new URL(req.url());
+    if (u.href==='https://events.vercount.one/js') return route.fulfill({contentType:'application/javascript',body:'/* blocked in isolated V2.3 QA */'});
+    const file=path.resolve(bodyRoot,'.'+(u.pathname==='/'?'/index.html':decodeURIComponent(u.pathname)));
+    if (u.origin!==new URL(base).origin || req.method()!=='GET' || !file.startsWith(path.resolve(bodyRoot)+path.sep)
+      || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+      record.blocked.push(req.method()+' '+u.origin+u.pathname); return route.abort();
     }
-    return route.fulfill({body:fs.readFileSync(filename),contentType:mime[path.extname(filename)] || 'application/octet-stream'});
+    return route.fulfill({body:fs.readFileSync(file),contentType:assetTypes[path.extname(file)]||'application/octet-stream'});
   });
-  const by = (role,name) => page.getByRole(role,{name,exact:true});
-  const button = name => by('button',name);
-  const tab = name => by('tab',name);
-  const nav = page.getByTestId('nav-market');
-  const quick = page.getByTestId('career-market');
-  const room = by('dialog','转会谈判室');
-  const go = button('进入谈判室');
-  const search = by('searchbox','搜索选手或俱乐部');
+  const by=(role,name)=>page.getByRole(role,{name,exact:typeof name==='string'});
+  const btn=name=>by('button',name);
+  const tab=name=>by('tab',name);
+  const test=id=>page.getByTestId(id);
+  const nav=test('nav-market'), career=()=>btn('生涯大厅').click();
+  let slot;
+  async function snapshots(historical=false) {
+    return page.evaluate(async x => {
+      const db=await new Promise((yes,no)=>{
+        const request=indexedDB.open('vct_esports_manager_db' + (x ? '_history_v4' : ''),1);
+        request.onsuccess=()=>yes(request.result);request.onerror=()=>no(request.error);
+      });
+      try {
+        if(!db.objectStoreNames.contains('career_saves'))return [];
+        return await new Promise((yes,no)=>{
+          const r=db.transaction('career_saves','readonly').objectStore('career_saves').getAll();
+          r.onsuccess=()=>yes(r.result);r.onerror=()=>no(r.error);
+        });
+      }finally{db.close();}
+    },historical);
+  }
+  const read=async (hist=false)=>(await snapshots(hist)).find(s=>slot===s.slotId);
+  async function save(hist=false) {
+    await btn('保存存档').click();
+    await page.getByText('已保存存档',{exact:true}).waitFor();
+    const rows=await snapshots(hist);
+    if (!slot) { assert.equal(rows.length,1);slot=rows[0].slotId; }
+    const s=rows.find(t=>t.slotId===slot);assert.ok(s,'genuine saved slot missing');return s;
+  }
+  async function readAgain(hist=false) {
+    await page.reload();
+    await btn('读取').click();
+    await btn('保存存档').waitFor();
+    return read(hist);
+  }
+  async function choose(club,hist=false) {
+    if(hist)await btn('2024').click();
+    await by('textbox','搜索战队或选手').fill(club);
+    const id=club.toLowerCase();
+    const card=page.locator('[data-team-id="'+id+'"],[data-team-id$=":'+id+'"]');
+    await card.getByRole('button',{name:'选队开档'}).click();
+    await btn('保存存档').waitFor();
+  }
+  async function manage(section) {
+    if(await nav.getAttribute('aria-current')!=='page')await nav.click();
+    await by('heading','管理中心').waitFor();
+    if(section)await tab(section).click();
+  }
   async function shot(name) {
-    await page.evaluate(() => document.fonts.ready);
+    await page.evaluate(()=>document.fonts.ready);
     await page.mouse.move(1,1);
-    await page.screenshot({path:path.join(out,name+'.png'),animations:'disabled'});
+    await page.screenshot({path:path.join(evidence,name+'.png'),animations:'disabled'});
   }
-  async function fit(label) {
-    const dims = await page.evaluate(() => ({
-      width:innerWidth, real:document.documentElement.scrollWidth, over:[...document.querySelectorAll(
-        '.mx-panel,.mx-room[open],.mx-tabs,.mx-filter,.mx-bio,.circuit-nav-inner,.mx-negotiation,.coach-actions,.mx-pills,.mx-row'
-      )].filter(el => el.scrollWidth > el.clientWidth + 2).map(el => [el.className,el.scrollWidth,el.clientWidth])
-    }));
-    assert(dims.real <= dims.width+1 && !dims.over.length, label+': '+JSON.stringify(dims));
-  }
-  async function phone(label) {
-    for (const width of [390,320,768]) {
-      await page.setViewportSize({width,height:844});
-      await fit(label);
+  async function managed(s) {
+    const before=s.transferMarket.round;
+    for(let i=0;i<12;i++){
+      const sim=btn('模拟我队下场').first(), advance=btn(/推进当前轮次|模拟本轮/).first();
+      if(await sim.isVisible())await sim.click();
+      else if(await advance.isVisible())await advance.click();
+      else throw Error('No true scheduler control after '+i+' rounds');
+      s=await save();
+      if(s.transferMarket.round>before)return s;
     }
-    await page.setViewportSize(desktop);
+    throw Error('No managed series settled');
   }
-  const snapshots = () => page.evaluate(async () => {
-    const db = await new Promise((resolve,reject) => {
-      const open = indexedDB.open('vct_esports_manager_db',1);
-      open.onsuccess = () => resolve(open.result); open.onerror = () => reject(open.error);
-    });
-    const slots = await new Promise((resolve,reject) => {
-      const read = db.transaction('career_saves').objectStore('career_saves').getAll();
-      read.onsuccess = () => resolve(read.result); read.onerror = () => reject(read.error);
-    });
-    db.close(); return slots;
-  });
+  async function startLive(hist=false) {
+    const row=test(/^watch-match-btn-/).first();
+    if(await row.isVisible())await row.click();
+    else if(hist)await test('nav-live-match-tab').click();
+    else throw Error('No actual pending user fixture');
+    const launch=test('launch-live-match-btn');
+    if(await launch.isVisible())await launch.click();
+    const auto=test('quick-auto-bp-btn');
+    await auto.click({timeout:15000});
+    await test('tactical-map-canvas').waitFor({timeout:20000});
+  }
+  async function resume() {
+    await test('nav-resume-watch-btn').click();
+    await test('tactical-map-canvas').waitFor();
+  }
+  const academyPane=()=>by('region','青训营');
+  const scouts=()=>btn(/派出球探/);
+  const findByName=(s,name)=>Object.values(s.teams).flatMap(t=>t.roster).find(p=>p.handle===name);
   try {
     await page.goto(base);
     assert.equal(await page.title(),'电竞经理');
-    await button('我知道了').click();
-    await nav.click();
-    await by('heading','转会中心').waitFor();
-    assert(await go.isDisabled());
-    await button('选队开档').click();
-    await by('textbox','搜索战队或选手').fill('XLG');
-    await page.locator('[data-team-id="xlg"]').getByRole('button',{name:'选队开档'}).click();
-    await quick.waitFor();
-    await phone('career');
-    await button('保存存档').click();
-    await page.getByText('已保存存档',{exact:true}).waitFor();
-    const [before] = await snapshots();
-    assert.equal(before.userTeamId,'xlg');
-    await quick.click();
-    await tab('转会市场').waitFor();
-    assert.equal(await nav.getAttribute('aria-current'),'page');
-    assert.equal(await page.getByRole('tab').count(),4);
-    assert.equal(await page.locator('.market-count').count(),0);
-    await fit('hub'); await shot('transfer-market-hub');
-    await phone('market');
-    await button('Pacific').click();
-    for(const team of await page.locator('button.mx-row .mx-club').allTextContents()) assert.match(team,/Pacific/);
-    await button('下一页').click(); await button('上一页').click();
-    await button('全部').click();
-    await search.fill('stew');
-    await page.locator('button.mx-row').filter({hasText:'stew'}).click();
-    await go.click(); await room.waitFor();
-    const swap = by('combobox','交换选手');
-    assert.equal(await swap.inputValue(),'xlg-zmjjkk');
-    await swap.selectOption('xlg-wsleo');
-    assert.match(await room.innerText(),/换后指挥 空缺/);
-    await swap.selectOption('xlg-zmjjkk');
-    assert.equal(await room.locator('.mx-patience i[data-on="true"]').count(),3);
-    await fit('room'); await shot('transfer-negotiation-room');
-    await phone('room');
-    const slider = by('slider','现金报价');
-    await slider.focus(); await slider.press('Home'); assert.equal(await slider.inputValue(),'0');
-    for(const n of [2,1,0]) {
-      await button('提交报价').click();
-      assert.equal(await room.locator('.mx-patience i[data-on="true"]').count(),n);
+    await btn('我知道了').click();
+    if(oldMode) {
+      step='make old slot through 014 UI';
+      assert.equal(sha(fs.readFileSync(path.join(bodyRoot,'index.html'))),'842a1b6d55c60f6bb7af0757ab08072c999328baed86c2b0a16a70e9f96eeeda');
+      await choose('EDG',true);
+      let old=await save(true);
+      assert.equal(old.seasonYear,2024);
+      const priorRate=ro(old,old.userTeamId).find(p=>p.handle==='ZmjjKK').rating;
+      assert.equal(priorRate,94);
+      assert.equal(old.transferMarket,undefined);assert.equal(old.youthAcademy,undefined);
+      step='genuine ongoing 014 match';
+      await startLive(true);
+      await test('skip-round-btn').click();
+      await page.waitForFunction(()=>/ROUND 2/.test(document.body.innerText),{},{timeout:20000});
+      await career();
+      old=await save(true);
+      assert.ok(old.activeLiveMatch?.isCareerMatch);
+      assert.equal(old.activeLiveMatch.roundNumber,2);
+      const oldDigest=sha(JSON.stringify(old));
+      write('source-exact-014-summary.json',{release:'9e435d4',sha:oldDigest,slot,year:old.seasonYear,
+        checkpoint:old.activeLiveMatch.matchId,round:old.activeLiveMatch.roundNumber});
+      bodyRoot=dist;
+      const afterRead=await readAgain(true);
+      assert.equal(sha(JSON.stringify(afterRead)),oldDigest,'opening old slot should not overwrite it');
+      await resume();
+      await page.waitForFunction(()=>/ROUND 2/.test(document.body.innerText));
+      await shot('014-historical-resume-v23');
+      const frozen=(await read(true)).activeLiveMatch;
+      assert.deepEqual([frozen.teamARounds,frozen.teamBRounds],[old.activeLiveMatch.teamARounds,old.activeLiveMatch.teamBRounds]);
+      done('014 historical old file, read-only first load and real round resume',{year:2024,rating:priorRate,round:frozen.roundNumber,sha:oldDigest});
+    } else {
+      await manage('转会市场');
+      assert.equal(await nav.count(),1);assert.equal(await test('career-market').count(),0);
+      assert.equal(await page.getByRole('tab').count(),4);
+      assert(await btn('进入谈判室').isDisabled());
+      await btn('选队开档').click();
+      await choose('XLG');
+      let s=await save();
+      assert.equal(s.userTeamId,'xlg');
+      assert.equal(s.transferMarket.round,0);
+      const original=ro(s,'xlg');
+      await manage('自创选手');
+      assert.equal(await page.getByRole('link',{name:/下载选手草案/}).count(),0);
+      const nameBox=by('textbox','选手 ID'), outgoing=by('combobox','自创替换首发');
+      const create=btn('加入我队阵容'), queue=btn('投入自由市场');
+      const keep=original.find(p=>p.id===s.teams.xlg.designatedIglId);
+      const replaceable=original.filter(p=>p.id!==keep?.id && p.originRegion==='CN');
+      const existingImports=original.filter(p=>p.originRegion && p.originRegion!=='CN').length;
+      const room=Math.max(0,2-existingImports);
+      assert(replaceable.length>room,'need a local non-captain replacement');
+      const importSelect=by('combobox','所属赛区');
+      for(const [i,handle] of ['LintOne','LintTwo'].slice(0,room).entries()){
+        await nameBox.fill(handle);await importSelect.selectOption('Pacific');await outgoing.selectOption(replaceable[i].id);
+        await create.click();await test('custom-register-result').getByText(handle+' 已加入我队阵容。').waitFor();
+      }
+      await nameBox.fill('CapThird');await importSelect.selectOption('EMEA');await outgoing.selectOption(replaceable[room].id);
+      assert.equal(await create.isDisabled(),true);await page.getByText(/最多 2 名/).waitFor();
+      await importSelect.selectOption('CN');await nameBox.fill('ClubDraft');await create.click();
+      await test('custom-register-result').getByText('ClubDraft 已加入我队阵容。').waitFor();
+      await shot('custom-roster-wired');
+      await nameBox.fill('TrueFreeAgent');await btn('明星即战力').click();await by('combobox','定位').selectOption('Flex');await queue.click();
+      await test('custom-register-result').getByText('TrueFreeAgent 已投入自由市场。').waitFor();
+      await career();s=await save();
+      const starter=ro(s,'xlg').find(p=>p.handle==='ClubDraft'), fresh=s.freeAgents.find(p=>p.handle==='TrueFreeAgent');
+      assert.ok(starter&&fresh);assert.equal(ro(s,'xlg').length,5);
+      assert(!findByName(s,'CapThird'));assert(s.freeAgents.some(p=>p.id===replaceable[room].id));
+      done('custom direct, two import cap and genuine free-market insert',{starter:starter.handle,market:fresh.handle,displaced:replaceable[room].handle,imports:2});
+      await manage('青训营');await scouts().click();
+      await academyPane().getByRole('heading',{level:4}).first().waitFor();
+      const prospectName=await academyPane().getByRole('heading',{level:4}).first().innerText();
+      const selection=by('combobox',prospectName+' 替换首发');
+      const target=ro(s,'xlg').find(p=>p.id!==keep?.id && p.handle!=='ClubDraft');
+      assert.ok(target);await selection.selectOption(target.id);
+      await btn('一键提拔至一队').click();
+      await academyPane().getByRole('heading',{name:'一队 · 青训出品'}).waitFor();
+      await career();s=await save();
+      const youth=ro(s,'xlg').find(p=>p.handle===prospectName);
+      assert.ok(youth?.youth);assert(s.youthAcademy.reserves.some(p=>p.player.id===target.id));
+      const game=s.transferMarket.round;s=await managed(s);
+      assert.equal(s.transferMarket.round,game+1);
+      const natural=s.transferMarket.inbox[0];
+      assert.ok(natural && natural.acs>0 && natural.estimated===true,'a true AI bid must come from this played fixture');
+      assert(ro(s,'xlg').find(p=>p.id===youth.id)?.youth?.xp>0);
+      assert(findByName(s,'TrueFreeAgent')?.teamId!=='xlg' && findByName(s,'TrueFreeAgent')?.teamId!==undefined);
+      done('first genuine scheduled series, academy growth, AI signing and rated AI bid',{round:s.transferMarket.round,prospect:prospectName,from:natural.buyerId,offer:natural.cash,acs:natural.acs});
+      await manage(/收到报价/);
+      const card=page.locator('.mx-bid').first();
+      const cash=card.getByLabel('现金还价'), swap=card.getByLabel('要求互换');
+      await cash.fill(String(natural.cash+100));await card.getByRole('button',{name:'提交还价'}).click();
+      await page.getByText(/对方同意还价/).waitFor();
+      await career();const afterCash=await save();
+      const revisedCash=afterCash.transferMarket.inbox[0];
+      assert.equal(revisedCash.cash,natural.cash+100);assert.notEqual(revisedCash.id,natural.id);
+      assert.equal(afterCash.clubFinance.balance,s.clubFinance.balance);
+      await manage(/收到报价/);
+      let choice='';
+      for(const option of await swap.locator('option:not([value=""])').evaluateAll(a=>a.map(x=>x.value))){
+        await cash.fill('100');await swap.selectOption(option);
+        await card.getByRole('button',{name:'提交还价'}).click();
+        const success=page.getByText(/对方同意还价/);
+        if(await success.count() && await success.isVisible()){choice=option;break;}
+      }
+      assert.ok(choice,'no legal swap counter on the actual AI offer');
+      await shot('ai-counter-agreed');
+      await career();s=await save();
+      const agreed=s.transferMarket.inbox[0];assert.equal(agreed.swapId,choice);assert.equal(agreed.cash,100);
+      assert.notEqual(agreed.id,revisedCash.id);
+      done('real counter numeric and swap updates stored',{initial:natural.cash,raised:revisedCash.cash,cash:agreed.cash,swap:agreed.swapId,expires:agreed.expires});
+      await manage('青训营');await scouts().click();
+      const second=academyPane().locator('article').filter({has:btn('挂牌出售')});
+      const sellName=await second.getByRole('heading',{level:4}).innerText();
+      await second.getByRole('button',{name:'挂牌出售'}).click();
+      await career();const saleBefore=await save();await manage('青训营');
+      await academyPane().getByRole('button',{name:/确认出售给/}).click();
+      await academyPane().getByText(/外售追踪/).waitFor();
+      await career();const sold=await save();
+      const sale=sold.youthAcademy.players.find(p=>p.handle===sellName);
+      assert.ok(sale && sale.teamId!=='xlg');
+      const income=sold.clubFinance.balance-saleBefore.clubFinance.balance;
+      assert(income>0);assert.equal(saleBefore.teams[sale.teamId].budget-sold.teams[sale.teamId].budget,income);
+      assert(sold.clubFinance.ledger.some(e=>e.note.includes(sellName)&&e.amount===income));
+      s=await managed(sold);
+      await readAgain();
+      s=await save();
+      assert.equal(s.transferMarket.inbox.find(b=>b.id===agreed.id)?.swapId,choice);
+      assert.equal(s.transferMarket.inbox.find(b=>b.id===agreed.id)?.cash,100);
+      assert(s.youthAcademy.players.some(p=>p.id===sale.id&&p.teamId===sale.teamId));
+      assert(ro(s,'xlg').some(p=>p.id===youth.id&&p.youth?.xp>=40));
+      assert(ro(s,'xlg').some(p=>p.id===starter.id));assert.equal(findByName(s,'TrueFreeAgent')?.teamId!=='xlg',true);
+      done('academy promotion and real sale survived next match and full reload',{sold:sellName,buyer:sale.teamId,income,ownedId:youth.id,round:s.transferMarket.round});
+      await manage('青训营');await academyPane().getByText(/外售追踪/).click();await shot('academy-wired');
+      await manage(/收到报价/);
+      const completedCard=page.locator('.mx-bid').filter({hasText:s.teams[agreed.buyerId].shortName}).first();
+      await completedCard.getByRole('button',{name:'接受报价'}).click();
+      await completedCard.getByRole('button',{name:'确认接受'}).click();
+      await career();const accepted=await save();
+      assert.equal(accepted.clubFinance.balance-s.clubFinance.balance,100);
+      assert(!accepted.transferMarket.inbox.some(b=>b.id===agreed.id));
+      assert(ro(accepted,'xlg').some(p=>stableKey(p)===stableKey(ro(s,agreed.buyerId).find(p=>p.id===choice))));
+      assert(ro(accepted,agreed.buyerId).some(p=>stableKey(p)===stableKey(ro(s,'xlg').find(p=>p.id===agreed.playerId))));
+      await readAgain();s=await save();
+      assert.deepEqual(s.clubFinance.ledger,accepted.clubFinance.ledger);
+      assert.deepEqual(ro(s,'xlg'),ro(accepted,'xlg'));
+      done('accepted AI counter charges both real rosters exactly once',{cash:100,player:agreed.playerId,swap:choice});
+      const next=ro(s,'xlg').find(p=>p.id!==s.teams.xlg.designatedIglId);
+      await btn('我队阵容').click();await btn(next.handle+' 设为指挥').click();
+      await btn(next.handle+' 已锁定指挥').waitFor();await btn('关闭阵容详情').click();
+      s=await save();assert.equal(s.teams.xlg.designatedIglId,next.id);
+      await readAgain();
+      for(let i=0;i<9 && !(await test(/^watch-match-btn-/).first().isVisible());i++) await btn(/推进当前轮次|模拟本轮/).first().click();
+      await startLive();
+      const badge=page.locator('[data-igl="true"]').filter({hasText:next.handle});await badge.waitFor();
+      const call=await test('igl-call').innerText();assert(call.includes(next.handle),call);
+      await test('skip-round-btn').click();
+      await page.waitForFunction(()=>/ROUND 2/.test(document.body.innerText),{},{timeout:20000});
+      await career();const playing=await save();
+      assert(playing.activeLiveMatch?.isCareerMatch);
+      assert.equal(playing.activeLiveMatch.roundNumber,2);
+      const frozen=[playing.activeLiveMatch.teamA,playing.activeLiveMatch.teamB].find(t=>t.id==='xlg');
+      assert.equal(frozen.designatedIglId,next.id);
+      await btn('我队阵容').click();
+      const change=page.getByRole('button',{name:/ 设为指挥$/}).first();assert.equal(await change.isDisabled(),true);
+      await btn('关闭阵容详情').click();
+      await readAgain();await resume();
+      await badge.waitFor();await page.waitForFunction(()=>/ROUND 2/.test(document.body.innerText));
+      const restored=await read();assert.equal(restored.activeLiveMatch.roundNumber,2);
+      await shot('igl-real-live-after-restore');
+      done('fixed IGL real live call, in-match lock and real resume',{pinned:next.handle,call,round:2,match:playing.activeLiveMatch.matchId});
     }
-    await button('离开谈判室').click();
-    await go.click(); await button('按要价').click();
-    const fee = Number(await slider.inputValue());
-    await button('提交报价').click(); await button('确认签约').waitFor();
-    await page.keyboard.press('Escape');
-    await room.waitFor({state:'hidden'});
-    assert.deepEqual((await snapshots())[0].clubFinance,before.clubFinance);
-    await go.click(); await button('按要价').click(); await button('提交报价').click(); await button('确认签约').click();
-    await by('heading','HERE WE GO · 官宣加盟').waitFor();
-    await button('返回转会市场').click();
-    await page.getByRole('tab',{name:/收到报价/}).click();
-    assert.match(await page.locator('#mgr-pane').innerText(),/stew/);
-    await page.keyboard.press('ArrowRight');
-    assert.equal(await tab('青训营').getAttribute('aria-selected'),'true');
-    await tab('自创选手').click();
-    await button('明星即战力').click();
-    await by('textbox','选手 ID').fill('Orbit7');
-    await by('slider','指挥').press('ArrowRight');
-    await by('slider','枪法').press('ArrowRight');
-    await button('大狙手').click();
-    const draft = by('link','下载选手草案');
-    const raw = await draft.getAttribute('href');
-    const data = JSON.parse(decodeURIComponent(raw.slice(raw.indexOf(',')+1)));
-    assert.deepEqual([data.handle,data.leadership,data.aim,data.traits.length],['Orbit7',88,96,2]);
-    await fit('draft'); await shot('youth-and-custom-player');
-    await phone('draft');
-    await button('生涯大厅').click();
-    await button('保存存档').click();
-    await page.getByText('已保存存档',{exact:true}).waitFor();
-    const [after] = await snapshots();
-    assert.equal(after.clubFinance.balance,before.clubFinance.balance-fee);
-    assert.equal(after.clubFinance.ledger.filter(x=>x.category==='TRANSFER').length,1);
-    assert(after.teams.xlg.roster.some(p=>p.handle==='stew'));
-    assert(after.teams.edg.roster.some(p=>p.handle==='ZmjjKK'));
-    assert(!JSON.stringify(after).includes('Orbit7'));
-    await button('选队大厅').click(); await button('读取').click();
-    await quick.waitFor(); await nav.click();
-    await search.fill('ZmjjKK');
-    assert.match(await page.locator('button.mx-row').innerText(),/EDG/);
-    assert.deepEqual(errors,[]); assert.deepEqual(stray,[]);
-    console.log(JSON.stringify({ ok:true,entry:'014 swap',fee,after:after.clubFinance.balance,errors,stray,
-      methods:['navigation','quota-aware roster','three rejections','cancel','sign','save and reload','draft','320/390/768/1480'] }));
-  } catch (error) {
-    console.error({errors,stray,location:page.url()});
-    await shot('qa-failure'); throw error;
-  } finally { await browser.close(); }
-})().catch(e=>{ console.error(e); process.exitCode=1; });
+    assert.deepEqual(record.errors,[]);
+    assert.deepEqual(record.blocked,[]);
+    record.ok=true;write('result.json',record);console.log('EVIDENCE',evidence);
+  }catch(e){
+    console.error('Failed at:',step,e.message,JSON.stringify(record.errors));
+    record.error=String(e.stack||e);await shot('failure').catch(()=>{});write('result.json',record);
+    throw e;
+  }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});
