@@ -25,6 +25,7 @@ import {
   applyBPVetoAction,
   autoCompleteBPVeto,
   buildAutoMatchDrafts,
+  buildBPSteps,
   createInitialBPVetoState,
   diagnoseTeamComposition,
   draftAgentsForMap,
@@ -42,6 +43,7 @@ import type {
   TeamSide,
   TeamTacticCommand,
 } from '../../types';
+import { hasUpperFinalist } from '../../store/tournamentEngine';
 import { getActiveStageMatches, liveMatchScope, useCareerStore } from '../../store/useCareerStore';
 import { packPreparation, preparationKey, restorePreparation } from './preparation';
 import { TeamBadge } from '../lobby/TeamBadge';
@@ -101,6 +103,9 @@ export function PreMatchBPStage({
   onCancel,
   onDraftChange,
 }: PreMatchBPStageProps) {
+  const games = useMemo(() => getActiveStageMatches(useCareerStore.getState()), [matchId]);
+  const fixture = isCareerMatch ? games.find(game => game.id === matchId) : undefined;
+  const upperFinal = bestOf === 5 && (fixture ? hasUpperFinalist(fixture, games) : upperBracketAdvantageTeamA);
   const [session] = useState(() => {
     const initial = createInitialBPVetoState({
       bestOf,
@@ -108,13 +113,14 @@ export function PreMatchBPStage({
       teamB,
       userSide,
       mapPool,
-      upperBracketAdvantageTeamA,
+      upperBracketAdvantageTeamA: bestOf === 5 ? upperFinal : upperBracketAdvantageTeamA,
     });
     const career = useCareerStore.getState();
     const scope = liveMatchScope(career);
-    const signature = preparationKey(initial, career.phase, career.currentWeek);
+    // Use the original fixture flag in the key, including pre-2.3.1 four-team playoff saves.
+    const signature = preparationKey({ ...initial, upperBracketAdvantageTeamA }, career.phase, career.currentWeek);
     const saved = isCareerMatch && career.activeSlotId ? career.preparation : undefined;
-    const restored = restorePreparation(initial, scope, matchId, signature, saved);
+    const restored = restorePreparation(initial, scope, matchId, signature, saved, upperBracketAdvantageTeamA);
     return { initial, scope, signature, restored };
   });
   const [veto, setVeto] = useState(session.restored?.veto ?? session.initial);
@@ -128,8 +134,7 @@ export function PreMatchBPStage({
   const [roleFilter, setRoleFilter] = useState<AgentRole | 'ALL'>('ALL');
   const [trail, setTrail] = useState<BPVetoSessionState[]>(session.restored?.trail ?? []);
   const [openings, setOpenings] = useState<Partial<Record<MapId, TeamTacticCommand>>>(session.restored?.openings ?? {});
-  const games = useMemo(() => getActiveStageMatches(useCareerStore.getState()), [matchId]);
-  const fixture = isCareerMatch ? games.find(game => game.id === matchId) : undefined;
+
   const scoreOnly = mapPool?.filter(id => MAPS_BY_ID[id].scoreOnly) ?? [];
   const dirty = trail.length > 0;
   const canSave = isCareerMatch && session.scope !== 'preview' && fixture?.status === 'PENDING';
@@ -162,6 +167,8 @@ export function PreMatchBPStage({
     };
   }, [unsaved, onDraftChange]);
 
+  const twoBans = upperFinal && veto.steps[1]?.actor === 'A';
+  const firstPick = veto.steps[2]!.actor;
   const currentStep = veto.steps[veto.currentStepIndex] ?? null;
   const isUserTurn = Boolean(currentStep && currentStep.actor === veto.userSide);
 
@@ -399,12 +406,36 @@ export function PreMatchBPStage({
               </button>
             </div>
           </div>
+          {upperFinal && (
+            <div className="mdm-final-veto" data-testid="bp-ub-advantage-badge">
+              <strong><Crown size={15} />{teamA.shortName} · {twoBans ? '胜者组 2 Ban 优势' : '旧档 · 沿用已提交的禁图'}</strong>
+              {twoBans && (
+                <>
+                  <div className="mdm-ban-pair" aria-label="胜者组连续禁图">
+                    {[0, 1].map(n => {
+                      const map = veto.bannedMaps[n];
+                      return <span key={n} data-banned={!!map} aria-current={veto.currentStepIndex === n ? 'step' : undefined}>
+                        <b>BAN {n + 1}</b>{map ? MAPS_BY_ID[map].nameZh : '待禁用'}
+                      </span>;
+                    })}
+                  </div>
+                  <span>双方轮选 4 图 · 余图决胜</span>
+                  {veto.currentStepIndex === 0 && userSide === 'A' ? (
+                    <div role="group" aria-label="胜者组选图顺序" className="mdm-pick-order">
+                      {(['A', 'B'] as const).map(side =>
+                        <button key={side} type="button" aria-pressed={firstPick === side}
+                          onClick={() => setVeto({ ...veto, steps: buildBPSteps(5, true, side) })}>
+                          {side === 'A' ? '我方先选图' : '我方后选图'}
+                        </button>)}
+                    </div>
+                  ) : (
+                    <span>{(firstPick === 'A' ? teamA : teamB).shortName} 先选图 · {(firstPick === 'A' ? teamB : teamA).shortName} 决胜图选边</span>
+                  )}
+                </>
+              )}
+            </div>
+          )}
           <div className="mdm-series-row">
-            {upperBracketAdvantageTeamA && (
-              <span data-testid="bp-ub-advantage-badge" className="inline-flex items-center gap-1 text-warn">
-                <Crown size={13} />{teamA.shortName} 胜者组冠军 · BP 优先权
-              </span>
-            )}
             {!draftMode && (
               <div className="mdm-ribbon">
                 <span>对局顺序</span>

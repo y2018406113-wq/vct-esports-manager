@@ -97,6 +97,7 @@ export interface CompositionDiagnostic {
 export function buildBPSteps(
   bestOf: 3 | 5,
   upperBracketAdvantageTeamA = false,
+  firstPickSide: TeamSide = 'A',
 ): BPStepSpec[] {
   const deciderSideActor: TeamSide = upperBracketAdvantageTeamA ? 'A' : 'B';
 
@@ -120,25 +121,26 @@ export function buildBPSteps(
     ];
   }
 
-  return [
-    { index: 0, kind: 'BAN', actor: 'A', labelZh: '第一轮禁用 (Ban A)' },
-    { index: 1, kind: 'BAN', actor: 'B', labelZh: '第一轮禁用 (Ban B)' },
-    { index: 2, kind: 'PICK', actor: 'A', mapSlotIndex: 0, labelZh: '选图 Map 1 (Pick A)' },
-    { index: 3, kind: 'SIDE', actor: 'B', mapSlotIndex: 0, labelZh: 'Map 1 选攻/守边 (Side B)' },
-    { index: 4, kind: 'PICK', actor: 'B', mapSlotIndex: 1, labelZh: '选图 Map 2 (Pick B)' },
-    { index: 5, kind: 'SIDE', actor: 'A', mapSlotIndex: 1, labelZh: 'Map 2 选攻/守边 (Side A)' },
-    { index: 6, kind: 'PICK', actor: 'A', mapSlotIndex: 2, labelZh: '选图 Map 3 (Pick A)' },
-    { index: 7, kind: 'SIDE', actor: 'B', mapSlotIndex: 2, labelZh: 'Map 3 选攻/守边 (Side B)' },
-    { index: 8, kind: 'PICK', actor: 'B', mapSlotIndex: 3, labelZh: '选图 Map 4 (Pick B)' },
-    { index: 9, kind: 'SIDE', actor: 'A', mapSlotIndex: 3, labelZh: 'Map 4 选攻/守边 (Side A)' },
-    {
-      index: 10,
-      kind: 'SIDE',
-      actor: deciderSideActor,
-      mapSlotIndex: 4,
-      labelZh: `决胜图 Map 5 选边 (Side ${deciderSideActor})`,
-    },
+  // VCT 2026 §4.6.10: fixture A is the upper finalist. Choosing pick order
+  // changes veto roles only, never team IDs, the controlled side or the ban owner.
+  const first = upperBracketAdvantageTeamA ? firstPickSide : 'A';
+  const second = first === 'A' ? 'B' : 'A';
+  const steps: BPStepSpec[] = [
+    { index: 0, kind: 'BAN', actor: 'A', labelZh: upperBracketAdvantageTeamA ? '胜者组禁图 · 第 1 禁' : '第一轮禁用 (Ban A)' },
+    { index: 1, kind: 'BAN', actor: upperBracketAdvantageTeamA ? 'A' : 'B',
+      labelZh: upperBracketAdvantageTeamA ? '胜者组禁图 · 第 2 禁' : '第一轮禁用 (Ban B)' },
   ];
+  for (let i = 0; i < 4; i++) {
+    const picker = i % 2 === 0 ? first : second;
+    const chooser = i % 2 === 0 ? second : first;
+    steps.push({ index: steps.length, kind: 'PICK', actor: picker, mapSlotIndex: i,
+      labelZh: `选图 Map ${i + 1} (Pick ${picker})` });
+    steps.push({ index: steps.length, kind: 'SIDE', actor: chooser, mapSlotIndex: i,
+      labelZh: `Map ${i + 1} 选攻/守边 (Side ${chooser})` });
+  }
+  steps.push({ index: steps.length, kind: 'SIDE', actor: second, mapSlotIndex: 4,
+    labelZh: `决胜图 Map 5 选边 (Side ${second})` });
+  return steps;
 }
 
 export function createInitialBPVetoState(params: {
@@ -148,6 +150,7 @@ export function createInitialBPVetoState(params: {
   userSide?: TeamSide;
   mapPool?: readonly MapId[];
   upperBracketAdvantageTeamA?: boolean;
+  firstPickSide?: TeamSide;
 }): BPVetoSessionState {
   const {
     bestOf,
@@ -165,7 +168,7 @@ export function createInitialBPVetoState(params: {
     teamB,
     userSide,
     upperBracketAdvantageTeamA,
-    steps: buildBPSteps(bestOf, upperBracketAdvantageTeamA),
+    steps: buildBPSteps(bestOf, upperBracketAdvantageTeamA, params.firstPickSide),
     currentStepIndex: 0,
     availableMaps: [...pool],
     bannedMaps: [],
@@ -448,11 +451,9 @@ export function stepAIIfNeeded(state: BPVetoSessionState): BPVetoSessionState {
   if (!step || step.actor === state.userSide) return state;
   const aiAction = computeAIStepAction(state);
   const next = applyBPVetoAction(state, aiAction);
-  // Annotate the latest log entry with AI coach reasoning
-  if (next.vetoLog.length > state.vetoLog.length) {
-    const last = next.vetoLog[next.vetoLog.length - 1]!;
-    last.reasonZh = `${last.reasonZh} · ${aiAction.reasonZh}`;
-  }
+  // A single pick can also append an automatic decider. Only annotate the actual AI action.
+  const action = next.vetoLog[state.vetoLog.length];
+  if (action) action.reasonZh += ` · ${aiAction.reasonZh}`;
   return next;
 }
 

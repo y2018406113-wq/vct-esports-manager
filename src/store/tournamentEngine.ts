@@ -1,4 +1,4 @@
-import { draftAgentsForMap, simulationAgentFit } from '../engine/BPEngine';
+import { autoCompleteBPVeto, createInitialBPVetoState, draftAgentsForMap, simulationAgentFit } from '../engine/BPEngine';
 import { quickReport } from '../engine/reportTelemetry';
 import { EXTENDED_PLANS, extendedQuickFit } from '../data/extendedAgents';
 import { originalDraft } from './playerEditor';
@@ -407,6 +407,19 @@ export function buildStage2GroupOverrides(
 // Round-by-Round Authentic Map Simulation (Side Bias + Mastery + Attack/Def Style)
 // ============================================================================
 
+/** Older four-team events lack the flag. A GF alone is insufficient (2024 Kickoff was single elimination). */
+export function hasUpperFinalist(match: ScheduleMatch, stage: readonly ScheduleMatch[]): boolean {
+  if (match.bestOf !== 5 || match.bracketSlot !== 'GF') return false;
+  return match.upperBracketAdvantage ?? (!!match.teamAId && stage.some(m =>
+    m.tournamentId === match.tournamentId && m.region === match.region &&
+    m.bracketSlot === 'UB_F' && m.winnerId === match.teamAId));
+}
+
+function upperFinalDraft(teamA: Team, teamB: Team, mapPool?: readonly MapId[]) {
+  const veto = createInitialBPVetoState({ teamA, teamB, bestOf: 5, mapPool, upperBracketAdvantageTeamA: true });
+  return autoCompleteBPVeto(veto).pickedMaps;
+}
+
 export function selectSeriesMaps(
   teamA: Team,
   teamB: Team,
@@ -414,6 +427,9 @@ export function selectSeriesMaps(
   upperBracketAdvantageTeamA = false,
   mapPool?: readonly MapId[],
 ): MapId[] {
+  if (bestOf === 5 && upperBracketAdvantageTeamA) {
+    return upperFinalDraft(teamA, teamB, mapPool).map(draft => draft.mapId);
+  }
   const eligible = validateSeriesMapPool(mapPool);
   const byTeamAMastery = [...eligible].sort(
     (m1, m2) => (teamA.mapMastery[m2] ?? 75) - (teamA.mapMastery[m1] ?? 75),
@@ -454,11 +470,9 @@ export function selectSeriesMaps(
     return [pickA, pickB, decider];
   }
 
-  // 7-map pool BO5: Ban A -> Ban B (each bans 1, 5 left) -> alternate Pick 5 distinct maps (zero duplicates)
+  // Regular BO5 (including the lower final): one ban each, four picks, one decider.
   const bannedBo5 = new Set<MapId>();
-  const bo5BanA = upperBracketAdvantageTeamA
-    ? byTeamBMastery[0] ?? byTeamABan[0]
-    : byTeamABan[0];
+  const bo5BanA = byTeamABan[0];
   if (bo5BanA) bannedBo5.add(bo5BanA);
   const bo5BanB = byTeamBBan.find((m) => !bannedBo5.has(m));
   if (bo5BanB) bannedBo5.add(bo5BanB);
@@ -703,7 +717,7 @@ export function simulateSeriesResult(
   teamB: Team,
   bestOf: 3 | 5,
   rng: RandomFn = Math.random,
-  options?: { upperBracketAdvantageTeamA?: boolean; mapPool?: readonly MapId[]; mapDrafts?: readonly {mapId:MapId; startingAttackSide:'A'|'B'}[]; reportSeed?: string },
+  options?: { upperBracketAdvantageTeamA?: boolean; doubleBan?: boolean; mapPool?: readonly MapId[]; mapDrafts?: readonly {mapId:MapId; startingAttackSide:'A'|'B'}[]; reportSeed?: string },
 ): {
   teamAMapsWon: number;
   teamBMapsWon: number;
@@ -713,8 +727,10 @@ export function simulateSeriesResult(
 } {
   const upperBracketAdvantageTeamA = Boolean(options?.upperBracketAdvantageTeamA);
   const mapsToWin = Math.ceil(bestOf / 2);
-  const mapPool = options?.mapDrafts?.map(draft=>draft.mapId) ??
-    selectSeriesMaps(teamA, teamB, bestOf, upperBracketAdvantageTeamA, options?.mapPool);
+  const drafts = options?.mapDrafts ?? (bestOf === 5 && (options?.doubleBan ?? upperBracketAdvantageTeamA)
+    ? upperFinalDraft(teamA, teamB, options?.mapPool) : undefined);
+  const mapPool = drafts?.map(draft => draft.mapId) ??
+    selectSeriesMaps(teamA, teamB, bestOf, false, options?.mapPool);
   const allowed = validateSeriesMapPool(options?.mapPool);
   if (mapPool.length !== bestOf || new Set(mapPool).size !== bestOf || mapPool.some(id=>!allowed.includes(id))) {
     throw new Error('Series map order must match the tournament pool and format');
@@ -734,7 +750,7 @@ export function simulateSeriesResult(
       mapId,
       rng,
       upperBracketAdvantageTeamA,
-      {forceStartingAttackSide:options?.mapDrafts?.[i]?.startingAttackSide, reportSeed:options?.reportSeed},
+      {forceStartingAttackSide: drafts?.[i]?.startingAttackSide ?? undefined, reportSeed:options?.reportSeed},
     );
     mapResults.push(result);
     if (result.winnerId === teamA.id) {

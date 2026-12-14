@@ -139,3 +139,25 @@
 @media (prefers-reduced-motion: reduce) {
   .mdm-live *, .mdm-live *::before, .mdm-live *::after { animation: none; transition-duration: 0s; }
 }
+
+/* A fixed two-row dock stays in document flow. New eliminations never move or cover the map. */
+@media (width < 768px) {
+  .mdm-kill-dock {
+    position: static; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center;
+    gap: .5rem; max-width: none; height: 3.25rem; margin-bottom: .35rem; overflow: hidden;
+    background: linear-gradient(90deg, #17232f, #0e151f); border: var(--border-board);
+  }
+  .mdm-kill-dock::before {
+    content: "击杀播报"; width: 2.25rem; padding-left: .5rem; line-height: 1.15; text-align: center;
+    font-size: .6875rem; font-weight: 800; letter-spacing: .09em; color: var(--color-muted);
+  }
+  .mdm-kill-dock .mdm-kill-list { min-width: 0; gap: 2px; padding-right: 2px; }
+  .mdm-kill-dock .mdm-kill-list:empty::before {
+    content: "等待交火"; color: var(--color-muted); font-size: .75rem; padding-right: .65rem;
+  }
+  .mdm-kill-dock .mdm-kill-row {
+    width: 100%; height: 1.375rem; padding: 0 .35rem; font-size: .75rem; gap: .3rem;
+    box-shadow: none; justify-content: center;
+  }
+  .mdm-kill-dock .mdm-kill-row:nth-child(n + 3) { display: none; }
+}

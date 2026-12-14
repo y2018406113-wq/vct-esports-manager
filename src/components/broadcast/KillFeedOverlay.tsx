@@ -50,7 +50,7 @@ export function KillFeedOverlay({
         animate={{ opacity: 1, x: 0 }}
         exit={replay ? undefined : { opacity: 0, x: 12 }}
         transition={{ duration: replay ? 0 : 0.16 }}
-        className={`flex max-w-full items-center gap-1.5 border border-white/15 border-s-[3px] px-2 py-1 text-[11px] shadow-lg sm:gap-2 sm:text-xs ${
+        className={`mdm-kill-row flex max-w-full items-center gap-1.5 border border-white/15 border-s-[3px] px-2 py-1 text-[11px] shadow-lg sm:gap-2 sm:text-xs ${
           killerAtk
             ? 'border-s-[#FF6875] bg-linear-to-r from-[#351A25] to-[#101620]'
             : 'border-s-[#55ECD3] bg-linear-to-r from-[#10342F] to-[#101823]'
@@ -88,7 +88,7 @@ export function KillFeedOverlay({
   return (
     <div
       aria-label="淘汰记录"
-      className="pointer-events-none flex flex-col items-end gap-1"
+      className="mdm-kill-list pointer-events-none flex flex-col items-end gap-1"
       data-testid="kill-feed-overlay"
     >
       {replay ? rows : <AnimatePresence initial={false}>{rows}</AnimatePresence>}

@@ -471,6 +471,8 @@ export interface MatchPreparation {
   scope: string;
   matchId: string;
   signature: string;
+  /** 双败 BO5 胜者组选图顺序；旧档不存在。 */
+  bo5FirstPick?: TeamSide;
   actions: { mapId?: MapId; stance?: TacticalStance }[];
   undoSteps: number[];
   activeMap: number;

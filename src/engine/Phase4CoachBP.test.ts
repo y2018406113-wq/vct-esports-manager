@@ -102,7 +102,7 @@ describe('Phase 4: Pre-Match BO3 / BO5 BP, Side Pick & 5-Player Agent Draft', ()
     expect(veto.pickedMaps.some((p) => p.mapId === 'ascent')).toBe(false);
   });
 
-  it('completes 7-map BO5 veto (Ban A -> Ban B -> 5 unique picks) with zero duplicates or retired maps', () => {
+  it('completes upper-finalist BO5 veto (Ban A -> Ban A -> 4 picks + decider) with zero duplicates or retired maps', () => {
     const xlg = TEAMS_BY_ID.xlg!;
     const edg = TEAMS_BY_ID.edg!;
 
@@ -112,6 +112,7 @@ describe('Phase 4: Pre-Match BO3 / BO5 BP, Side Pick & 5-Player Agent Draft', ()
       teamB: edg,
       userSide: 'A',
       upperBracketAdvantageTeamA: true,
+      firstPickSide: 'B', // upper finalist elected to choose sides on maps 1, 3 and 5
     });
     expect(veto.steps[veto.steps.length - 1]?.actor).toBe('A');
 
