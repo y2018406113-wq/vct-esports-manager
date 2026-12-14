@@ -26,7 +26,7 @@ it('compares the XLG roster and active pool, then retires advice after a trade, 
   expect(best?.id).toBe('lotus');
   expect(weakest?.id).toBe('haven');
   const { closest, choices, specialist } = practicePartners(start, 'haven');
-  expect(closest.rating).toBe(84.4);
+  expect(closest.rating).toBe(86.8); // V2.3 XLG is 87.0; the nearest other lineup is 86.8.
   expect(specialist?.map.score).toBe(Math.max(...choices.map(c => c.map.score!)));
   expect(renderToStaticMarkup(<ScrimPanel readOnly/>)).not.toContain('安排训练赛');
   expect(renderToStaticMarkup(<ScrimPanel/>)).toContain('下场对手待定');

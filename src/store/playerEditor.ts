@@ -1,6 +1,7 @@
 import { canonicalAgentPool } from '../data/agentCatalog';
 import { historicalEdition, parseHistoricalYear, SEASON_YEARS } from '../data/eras/historicalSeasons';
-import { computePlayerRating, FREE_AGENTS_2026, PLAYERS_2026 } from '../data/teams2026';
+import { projectV23Edit, RATING_DIMENSIONS } from '../data/playerRatingsV23';
+import { computeLegacyPlayerRating, FREE_AGENTS_2026, PLAYERS_2026 } from '../data/teams2026';
 import type { Player, Team } from '../types';
 
 export type EditorScope = 'slot' | 'global';
@@ -11,7 +12,7 @@ export interface PlayerLibrary {
   players: (PlayerEdit & { id: string })[];
 }
 
-const attributes = ['aim', 'gameSense', 'clutch', 'utility', 'composure'] as const;
+const attributes = RATING_DIMENSIONS;
 const allowedFields = [...attributes, 'role', 'agentPool'];
 const roles = ['Duelist', 'Initiator', 'Controller', 'Sentinel', 'Flex'];
 const globalKey = 'vct_player_editor_v1';
@@ -142,9 +143,17 @@ export function writeGlobalLibrary(patches: PlayerPatches) {
   }
 }
 
+export function ratingForEdit(player: Player, edit: PlayerEdit): number {
+  const sameRatingInputs = (base: Player) => base.role === edit.role && attributes.every(key => base[key] === edit[key]);
+  if (sameRatingInputs(player)) return player.rating;
+  const source = sourcePlayer(player.id);
+  if (source && sameRatingInputs(source)) return source.rating;
+  return (source && projectV23Edit(source.id, edit, player.isIgl ?? false)) ?? computeLegacyPlayerRating(edit);
+}
+
 export function editedPlayer(player: Player, patches: PlayerPatches): Player {
   const edit = patches[player.id];
-  return edit ? { ...player, ...editOf(edit), rating: computePlayerRating(edit) } : player;
+  return edit ? { ...player, ...editOf(edit), rating: ratingForEdit(player, edit) } : player;
 }
 
 export function projectTeam(team: Team, patches: PlayerPatches): Team {

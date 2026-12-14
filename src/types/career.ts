@@ -478,6 +478,8 @@ export interface CareerSaveSnapshot {
   /** Strict fixture bindings only. Absent in all classic and pre-feature preview slots. */
   historicalMapPools?: Record<string, HistoricalMatchPoolSnapshot>;
   version: 1 | 2 | 3 | 4;
+  /** Classic roster baseline, independent of the save format and historical editions. */
+  classicRatingsVersion?: 'v2.3';
   historical?: HistoricalCareerMeta;
   slotId: string;
   /** Changes when a new career replaces the contents of the same slot. */

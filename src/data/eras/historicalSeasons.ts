@@ -125,6 +125,7 @@ function checkTeam(team: Team, region: RegionId): void {
 }
 
 function rosterForYear(year: HistoricalYear, team: Team): HistoricalTeam {
+  // The edition JSON owns these attributes and OVR, even for names on the classic roster.
   const id = prefix(year, team.id);
   return {
     ...completeMapProfile(team), id,

@@ -187,7 +187,7 @@ describe('VCT 2026 Core Database Integrity', () => {
     expect(faHandles.sort()).toEqual(['Marved', 'cNed', 'vo0kashu', 'yay'].sort());
   });
 
-  it('configures realistic V26 7-map pool side bias, calibrated OVR tiers, IGLs, traits, and map mastery', () => {
+  it('configures realistic V26 7-map pool side bias, IGLs, traits, and map mastery', () => {
     expect(MAPS_BY_ID.ascent.activeInPool).toBe(false);
     expect(MAPS_BY_ID.ascent.defenseWinBias).toBe(0.55);
     expect(MAPS_BY_ID.ascent.attackWinBias).toBe(0.45);
@@ -201,23 +201,8 @@ describe('VCT 2026 Core Database Integrity', () => {
     expect(MAPS_BY_ID.summit.defenseWinBias).toBe(0.52);
     expect(MAPS_BY_ID.sunset.defenseWinBias).toBe(0.52);
 
-    // Unified OVR tier checks across all 240 starters
-    const starterRatings = PLAYERS_2026.map((p) => p.rating);
-    const maxStarter = Math.max(...starterRatings);
-    const minStarter = Math.min(...starterRatings);
-    const sorted = [...starterRatings].sort((a, b) => a - b);
-    const medianStarter = (sorted[119]! + sorted[120]!) / 2;
-    const tier93Plus = starterRatings.filter((r) => r >= 93).length;
-    const tier89to92 = starterRatings.filter((r) => r >= 89 && r <= 92).length;
-
-    expect(maxStarter).toBeLessThanOrEqual(96);
-    expect(maxStarter - medianStarter).toBeGreaterThanOrEqual(8);
-    expect(tier93Plus).toBeGreaterThanOrEqual(1);
-    expect(tier93Plus).toBeLessThanOrEqual(3);
-    expect(tier89to92).toBeGreaterThanOrEqual(18);
-    expect(tier89to92).toBeLessThanOrEqual(26);
-    expect(minStarter).toBeGreaterThanOrEqual(65);
-    expect(minStarter).toBeLessThanOrEqual(72);
+    // V2.3 distribution is verified for its 199 scored starters in ratings2026.test.
+    // The 41 unscored starters and 4 free agents retain their legacy values.
 
     for (const player of [...PLAYERS_2026, ...FREE_AGENTS_2026]) {
       expect(player.traits.length).toBeGreaterThanOrEqual(1);

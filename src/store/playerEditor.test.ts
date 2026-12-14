@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { historicalEdition, SEASON_YEARS } from '../data/eras/historicalSeasons';
-import { computePlayerRating, FREE_AGENTS_2026, getTeamAverageRating, PLAYERS_2026, TEAMS_2026 } from '../data/teams2026';
+import { FREE_AGENTS_2026, getTeamAverageRating, PLAYERS_2026, TEAMS_2026 } from '../data/teams2026';
 import { draftAgentsForMap } from '../engine/BPEngine';
-import { editOf, MAX_PATCH_BYTES, officialPlayer, projectTeam, readLibrary } from './playerEditor';
+import { editOf, MAX_PATCH_BYTES, officialPlayer, projectTeam, ratingForEdit, readLibrary } from './playerEditor';
 import { loadCareerSnapshot, saveCareerSnapshot } from './storage';
 import { quickMapRating } from './tournamentEngine';
 import { useCareerStore } from './useCareerStore';
@@ -49,7 +49,7 @@ describe('player edit overlay', () => {
     expect(get().teams.edg!.roster[0]).toEqual(starter);
     get().resetStore();
     get().startNewCareer('edg', 'new');
-    expect(get().teams.edg!.roster[0]).toMatchObject({ ...update, rating: computePlayerRating(update) });
+    expect(get().teams.edg!.roster[0]).toMatchObject({ ...update, rating: ratingForEdit(starter, update) });
     await get().savePlayerEdit('slot', starter.id, { ...update, gameSense: 50 });
     await get().resetPlayerLibrary('global');
     const snapshot = await loadCareerSnapshot('new');

@@ -11,8 +11,10 @@ import type {
 import { ACTIVE_MAP_IDS } from './maps';
 import { completeMapProfile } from './maps/simulationProfiles';
 import { resolvePlayerTraits } from './traits';
+import { RATING_DIMENSIONS, starterRatingV23 } from './playerRatingsV23';
 
-export function computePlayerRating(attrs: PlayerAttributes): number {
+// Fallback for unpublished V2.3 rows, free agents, and legacy/historical edits.
+export function computeLegacyPlayerRating(attrs: PlayerAttributes): number {
   const weighted =
     attrs.aim * 0.28 +
     attrs.gameSense * 0.24 +
@@ -75,17 +77,19 @@ function p(
   };
 }
 
-function makePlayer(teamId: string, seed: PlayerSeed): Player {
-  const rating = computePlayerRating(seed);
+function makePlayer(teamId: string, seed: PlayerSeed, useV23 = true): Player {
+  const row = useV23 ? starterRatingV23(seed.id) : undefined;
+  const attributes = row?.stats ?? seed;
+  const rating = row?.overall ?? computeLegacyPlayerRating(seed);
   const traits =
     seed.traits && seed.traits.length > 0
       ? seed.traits.slice(0, 2)
       : resolvePlayerTraits({
           id: seed.id,
           role: seed.role,
-          aim: seed.aim,
-          clutch: seed.clutch,
-          utility: seed.utility,
+          aim: attributes.aim,
+          clutch: attributes.clutch,
+          utility: attributes.utility,
           agentPool: seed.agentPool,
         });
   return {
@@ -95,11 +99,11 @@ function makePlayer(teamId: string, seed: PlayerSeed): Player {
     teamId,
     nationality: seed.nationality,
     role: seed.role,
-    aim: seed.aim,
-    gameSense: seed.gameSense,
-    clutch: seed.clutch,
-    utility: seed.utility,
-    composure: seed.composure,
+    aim: attributes.aim,
+    gameSense: attributes.gameSense,
+    clutch: attributes.clutch,
+    utility: attributes.utility,
+    composure: attributes.composure,
     rating,
     agentPool: [...seed.agentPool],
     traits,
@@ -1185,6 +1189,31 @@ const TEAM_SEEDS: TeamSeed[] = [
     ],
   },
 ];
+
+const starterSeeds = new Map(TEAM_SEEDS.flatMap(team => team.roster.map(seed => [seed.id, seed] as const)));
+
+/** Upgrade the untouched official base of a classic save without replacing its roster. */
+export function migrateClassicPlayerV23(player: Player): Player {
+  if (player.id.startsWith('hist-')) return player;
+  // Classic transfers keep the original stable ID after :p:, irrespective of display club.
+  const seed = starterSeeds.get(player.id.split(':p:').at(-1)!);
+  const row = seed && starterRatingV23(seed.id);
+  if (!seed || !row || player.handle !== seed.handle || player.name !== seed.name || player.role !== seed.role ||
+      (player.isIgl ?? !!seed.igl) !== !!seed.igl ||
+      player.rating !== computeLegacyPlayerRating(seed) || RATING_DIMENSIONS.some(dim => player[dim] !== seed[dim])) return player;
+
+  const legacy = makePlayer(player.teamId, seed, false);
+  const current = makePlayer(player.teamId, seed);
+  // Preserve manually set traits, custom prices, agents, contract team and identity.
+  const inheritedTraits = !player.traits?.length ||
+    (player.traits.length === legacy.traits.length && player.traits.every((trait, index) => trait === legacy.traits[index]));
+  return {
+    ...player, ...row.stats, rating: current.rating,
+    traits: inheritedTraits ? current.traits : player.traits,
+    marketValue: player.marketValue === undefined || player.marketValue === legacy.marketValue
+      ? current.marketValue : player.marketValue,
+  };
+}
 
 export const TEAMS_2026: Team[] = TEAM_SEEDS.map((seed) => completeMapProfile({
   id: seed.id,

@@ -11,6 +11,8 @@ import { hasTacticalLayout } from '../data/maps';
 import { isPlayableMapId } from '../data/maps/seriesPool';
 import { completeMapProfile } from '../data/maps/simulationProfiles';
 import { historicalStartData, parseHistoricalYear } from '../data/eras/historicalSeasons';
+import { CLASSIC_RATINGS_VERSION } from '../data/playerRatingsV23';
+import { migrateClassicPlayerV23 } from '../data/teams2026';
 import { historicalChampionsRule, historicalMastersRule } from '../data/eras/historicalTournamentRules';
 import { carryDynastyRosters, clubKey, dynastyOpeningYear, nextDynastySeason, planStarterTrade } from './dynasty';
 import { restorePlayerRegions } from './playerRegions';
@@ -290,7 +292,9 @@ function createSnapshotFromState(state: CareerState): CareerSaveSnapshot | null 
   if (!state.activeSlotId) return null;
   return {
     version: state.historical ? 4 : 3,
-    ...(state.historical ? { historical: state.historical, ...(Object.keys(state.historicalMapPools).length ? { historicalMapPools: state.historicalMapPools } : {}) } : {}),
+    ...(state.historical
+      ? { historical: state.historical, ...(Object.keys(state.historicalMapPools).length ? { historicalMapPools: state.historicalMapPools } : {}) }
+      : { classicRatingsVersion: CLASSIC_RATINGS_VERSION }),
     slotId: state.activeSlotId,
     careerId: state.careerId ?? undefined,
     seasonYear: state.seasonYear,
@@ -2320,6 +2324,13 @@ export const useCareerStore = create<CareerStore>((set, get) => {
       const restored = isHistory ? restoreHistorical(snapshot) : null;
       if (isHistory && !restored) return false;
       const migrated = restored ?? { ...createInitialState(), ...migrateLoadedSnapshot(snapshot) };
+      // Upgrade only this opened classic slot in memory, before applying its overlay.
+      // The live checkpoint already has frozen team inputs and must resume with them.
+      if (!isHistory && snapshot.classicRatingsVersion === undefined) {
+        migrated.teams = Object.fromEntries(Object.entries(migrated.teams).map(([id, team]) =>
+          [id, { ...team, roster: team.roster.map(migrateClassicPlayerV23) }]));
+        migrated.freeAgents = migrated.freeAgents.map(migrateClassicPlayerV23);
+      }
       migrated.teams = restorePlayerRegions(migrated.teams, migrated.historical?.dynasty?.openingYear);
       if (isHistory) {
         migrated.teams = Object.fromEntries(Object.entries(migrated.teams).map(([id, team]) =>

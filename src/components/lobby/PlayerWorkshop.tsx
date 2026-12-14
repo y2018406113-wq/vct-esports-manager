@@ -5,11 +5,11 @@ import {
   SlidersHorizontal, Star, Upload, UserRound, X,
 } from 'lucide-react';
 import { AGENT_CATALOG } from '../../data/agentCatalog';
-import { AGENTS_BY_ID, FREE_AGENTS_2026, REGIONS, TEAMS_2026, computePlayerRating } from '../../data';
+import { AGENTS_BY_ID, FREE_AGENTS_2026, REGIONS, TEAMS_2026 } from '../../data';
 import { historicalEdition, parseHistoricalYear, type CoachingEdition } from '../../data/eras/historicalSeasons';
 import { useCareerStore } from '../../store';
 import {
-  MAX_PATCH_BYTES, editOf, editedPlayer, officialPlayer, projectTeam,
+  MAX_PATCH_BYTES, editOf, editedPlayer, officialPlayer, projectTeam, ratingForEdit,
   type EditorScope, type PlayerEdit,
 } from '../../store/playerEditor';
 import type { Player, PlayerRole, Team } from '../../types';
@@ -117,7 +117,7 @@ function PlayerEditor({ player, team, scope, onClose }: Entry & {
   const custom = useCareerStore(s => !!(scope === 'slot' ? s.playerPatches : s.globalPlayerPatches)[player.id]);
   const dirty = stats.some(([key]) => draft[key] !== player[key]) || draft.role !== player.role ||
     draft.agentPool.join(',') !== player.agentPool.join(',');
-  const rating = computePlayerRating(draft);
+  const rating = ratingForEdit(player, draft);
   const delta = rating - (official?.rating ?? player.rating);
 
   function update(edit: Partial<PlayerEdit>) {
