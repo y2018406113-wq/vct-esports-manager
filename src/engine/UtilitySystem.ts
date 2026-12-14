@@ -34,6 +34,7 @@ export interface PendingUtilityCast {
   radius: number;
   durationSec: number;
   remainingDelaySec: number;
+  totalDelaySec: number;
   isUltimate: boolean;
   label: string;
 }
@@ -266,6 +267,7 @@ export class UtilitySystem {
       radius,
       durationSec,
       remainingDelaySec: castDelay,
+      totalDelaySec: castDelay,
       isUltimate: slot === 'X',
       label: params.label ?? ability.nameZh,
     });
@@ -474,7 +476,7 @@ export class UtilitySystem {
             });
             hits++;
           }
-          zone('flash', cast.radius, 0.45);
+          zone('blast', cast.radius, 0.45);
           emit('ULT_CAST', cast.label + '清角 · 命中 ' + hits + ' 人', hits);
         } else if (effect === 'mist') {
           zone('smoke', 118, Math.min(cast.durationSec, 26));

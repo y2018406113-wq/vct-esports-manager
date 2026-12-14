@@ -127,6 +127,11 @@ export function getWeaponZhName(weaponId: string): string {
   );
 }
 
+/** V2 导播只用事件自带的技能/武器 ID；不凭击杀者角色推断。 */
+export function recordedKillSource(event: { weaponId: string; abilityId?: string }): string {
+  return event.abilityId && Object.hasOwn(ABILITY_BY_ID, event.abilityId) ? event.abilityId : event.weaponId;
+}
+
 export function isKnownWeaponId(weaponId: string): boolean {
   return KNOWN_WEAPON_SET.has(weaponId);
 }

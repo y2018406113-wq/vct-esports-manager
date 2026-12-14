@@ -8,6 +8,8 @@ import {
   Texture,
 } from 'pixi.js';
 import { AGENTS_BY_ID } from '../../data';
+import { blendPose, canBlendPose, effectAgeMs } from '../../engine/BroadcastPresentation';
+import { drawBlindBadge, drawFlash, drawHazard, drawPowerEdge, drawSmoke, drawTracer, durationRatio } from './BroadcastEffects';
 import {
   CameraDirector,
   computeVisionConePolygon,
@@ -36,8 +38,11 @@ export interface WeaponTracerEvent {
   from: Point2D;
   to: Point2D;
   color?: string;
+  weaponId?: string;
+  hit?: boolean;
   headshot?: boolean;
   createdAtMs: number;
+  createdAtRoundSec?: number;
   durationMs?: number;
 }
 
@@ -48,6 +53,7 @@ export interface DamagePopupEvent {
   headshot?: boolean;
   label?: string;
   createdAtMs: number;
+  createdAtRoundSec?: number;
   durationMs?: number;
 }
 
@@ -88,8 +94,11 @@ export interface TacticalMapProps {
   roundNumber?: number;
   roundElapsedSec?: number;
   killFeed?: KillFeedEvent[];
-  simSpeed?: SimSpeed;
+  simSpeed?: SimSpeed | 0.25;
   paused?: boolean;
+  positionCuts?: Readonly<Record<string, number>>;
+  replayClockSec?: number;
+  replayRevision?: number;
   pingModeEnabled?: boolean;
   pingTargetLabel?: string;
   renderMode?: 'auto' | 'blueprint' | 'hd';
@@ -98,27 +107,10 @@ export interface TacticalMapProps {
   className?: string;
 }
 
-interface SparkParticle {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  color: number;
-  lifeMs: number;
-  maxLifeMs: number;
-}
-
 interface LocalClickPulse {
   x: number;
   y: number;
   createdAtMs: number;
-}
-
-interface PopupNode {
-  text: Text;
-  createdAtMs: number;
-  durationMs: number;
-  origin: Point2D;
 }
 
 interface PlayerDisplayNode {
@@ -733,6 +725,9 @@ export function TacticalMap({
   killFeed = [],
   simSpeed = 1,
   paused = false,
+  positionCuts,
+  replayClockSec,
+  replayRevision,
   pingModeEnabled = false,
   pingTargetLabel,
   renderMode = 'auto',
@@ -777,6 +772,9 @@ export function TacticalMap({
     killFeed,
     simSpeed,
     paused,
+    positionCuts,
+    replayClockSec,
+    replayRevision,
     pingModeEnabled,
     renderMode,
     onMapClick,
@@ -815,6 +813,9 @@ export function TacticalMap({
     killFeed,
     simSpeed,
     paused,
+    positionCuts,
+    replayClockSec,
+    replayRevision,
     pingModeEnabled,
     renderMode,
     onMapClick,
@@ -870,10 +871,7 @@ export function TacticalMap({
 
     const playerNodes = new Map<string, PlayerDisplayNode>();
     const utilityLabelNodes = new Map<string, Text>();
-    const popupNodes = new Map<string, PopupNode>();
-    const seenTracerIds = new Set<string>();
-    const seenPopupIds = new Set<string>();
-    const sparks: SparkParticle[] = [];
+    const popupNodes = new Map<string, Text>();
 
     const cameraDirector = new CameraDirector();
     cameraDirectorRef.current = cameraDirector;
@@ -1070,15 +1068,55 @@ export function TacticalMap({
       });
       resizeObserver.observe(host);
 
-      let elapsedSec = 0;
+      let visualClockSec = 0;
       let lastBadgeText = '';
+      let lastScene: typeof latestPropsRef.current | undefined;
+      let blendStartMs = 0;
+      let blendDurationMs = 0;
+      const fromPoses = new Map<string, LivePlayerState>();
+      const setDrawProbe = (key: string, value: string) => {
+        if (host.dataset[key] !== value) host.dataset[key] = value;
+      };
 
       app.ticker.add((ticker) => {
         if (cancelled) return;
         const dtSec = Math.min(0.05, ticker.deltaMS / 1000);
-        elapsedSec += dtSec;
         const nowMs = Date.now();
+        const renderMs = performance.now();
         const state = latestPropsRef.current;
+        if (!state.paused) visualClockSec += dtSec;
+        const elapsedSec = state.replayClockSec ?? visualClockSec;
+
+        if (state !== lastScene) {
+          const prev = lastScene;
+          if (prev && state.replayRevision !== prev.replayRevision) {
+            // 拖动至任意时刻重新建立画面，不从旧视角飞过去。
+            cameraDirector.reset();
+            localPulsesRef.current = [];
+          }
+          lastScene = state;
+          fromPoses.clear();
+          const span = state.roundElapsedSec - (prev?.roundElapsedSec ?? 0);
+          if (prev && !state.paused && state.replayClockSec === undefined && !state.isBuyPhase &&
+              !prev.isBuyPhase && state.map === prev.map && state.roundNumber === prev.roundNumber &&
+              state.roundPhase === prev.roundPhase) {
+            for (const p of state.players) {
+              const source = prev.players.find(other => other.playerId === p.playerId);
+              if (source && canBlendPose(source, p, span, state.map,
+                prev.positionCuts?.[p.playerId], state.positionCuts?.[p.playerId])) fromPoses.set(p.playerId, source);
+            }
+          }
+          blendStartMs = renderMs;
+          blendDurationMs = Math.min(42, span * 1000 / state.simSpeed);
+        }
+
+        const blend = blendDurationMs > 0 ? Math.min(1, (renderMs - blendStartMs + dtSec * 500) / blendDurationMs) : 1;
+        const drawnPlayers = fromPoses.size && blend < 1
+          ? state.players.map(p => {
+              const source = fromPoses.get(p.playerId);
+              return source ? { ...p, ...blendPose(source, p, blend) } : p;
+            })
+          : state.players;
 
         // 0. Camera Director Smooth Viewport Transform & Clamping
         if (state.cameraDirectorEnabled !== undefined) {
@@ -1086,12 +1124,12 @@ export function TacticalMap({
           const camFrame = cameraDirector.update({
             enabled: state.cameraDirectorEnabled,
             phase: state.isBuyPhase ? 'BUY_PHASE' : state.roundPhase,
-            simSpeed: state.simSpeed,
+            simSpeed: state.simSpeed === 0.25 ? 0.5 : state.simSpeed,
             paused: state.paused,
             roundNumber: state.roundNumber,
             roundElapsedSec: state.roundElapsedSec,
             attackingSide: state.attackingSide,
-            players: state.players,
+            players: drawnPlayers,
             spikePlanted: state.spikePlanted,
             spikePosition: state.spikePosition,
             activeUtilities: state.activeUtilities,
@@ -1244,80 +1282,41 @@ export function TacticalMap({
         // 2. Utility Layer (Smokes w/ Duration Ring, Flash Starburst, Recon Wave, KJ Lockdown, Sova Fury)
         utilityLayer.clear();
         const activeLabelIds = new Set<string>();
+        const primedBlasts = new Set<string>();
+        const smokeLabels: string[] = [];
 
         for (const util of state.activeUtilities) {
           if (util.remainingSec <= 0) continue;
-          const ratio = Math.max(0, Math.min(1, util.remainingSec / Math.max(0.01, util.totalSec)));
+          const ratio = durationRatio(util);
           const progress = 1 - ratio;
           const pos = util.position;
 
           if (util.utilityType === 'smoke') {
-            const r = util.radius;
-            // Multi-layered billowing smoke spheres
-            utilityLayer
-              .circle(pos.x, pos.y, r)
-              .fill({ color: 0x334155, alpha: 0.42 });
-            for (let k = 0; k < 4; k++) {
-              const swirlAngle = elapsedSec * 0.65 + (k * Math.PI) / 2;
-              const ox = Math.cos(swirlAngle) * r * 0.22;
-              const oy = Math.sin(swirlAngle) * r * 0.22;
-              utilityLayer
-                .circle(pos.x + ox, pos.y + oy, r * 0.62)
-                .fill({ color: 0x94a3b8, alpha: 0.22 });
-            }
-            utilityLayer
-              .circle(pos.x, pos.y, r * 0.78)
-              .fill({ color: 0x1e293b, alpha: 0.55 });
-
-            // Base track ring
-            utilityLayer
-              .circle(pos.x, pos.y, r + 2)
-              .stroke({ width: 2, color: 0x475569, alpha: 0.45 });
-
-            // Remaining duration progress arc
-            const startAng = -Math.PI / 2;
-            const endAng = startAng + Math.PI * 2 * ratio;
-            utilityLayer
-              .moveTo(pos.x + Math.cos(startAng) * (r + 2), pos.y + Math.sin(startAng) * (r + 2))
-              .arc(pos.x, pos.y, r + 2, startAng, endAng)
-              .stroke({ width: 3.2, color: 0x38bdf8, alpha: 0.95 });
+            drawSmoke(utilityLayer, util, elapsedSec);
+            const timeLabel = `${(Math.ceil(util.remainingSec * 10) / 10).toFixed(1)}s`;
+            smokeLabels.push(timeLabel);
 
             activeLabelIds.add(util.id);
             let label = utilityLabelNodes.get(util.id);
             if (!label) {
               label = new Text({
-                text: `${util.remainingSec.toFixed(1)}s`,
+                text: timeLabel,
                 style: {
                   fontFamily: 'JetBrains Mono, monospace',
-                  fontSize: 10,
-                  fontWeight: '700',
-                  fill: 0xe2e8f0,
-                  stroke: { color: 0x06090e, width: 3 },
+                  fontSize: 15,
+                  fontWeight: '800',
+                  fill: 0xdcf6ff,
+                  stroke: { color: 0x06090e, width: 3.5 },
                 },
               });
               label.anchor.set(0.5);
               utilityLabelNodes.set(util.id, label);
               utilityLabelsLayer.addChild(label);
             }
-            label.text = `${util.remainingSec.toFixed(1)}s`;
+            label.text = timeLabel;
             label.position.set(pos.x, pos.y);
           } else if (util.utilityType === 'flash') {
-            const flashAlpha = Math.max(0, ratio);
-            const curR = util.radius * (0.35 + progress * 0.95);
-            const spikes = 10;
-            const starPts: Point2D[] = [];
-            for (let i = 0; i < spikes * 2; i++) {
-              const ang = (i * Math.PI) / spikes + elapsedSec * 3.5;
-              const rad = i % 2 === 0 ? curR : curR * 0.34;
-              starPts.push({ x: pos.x + Math.cos(ang) * rad, y: pos.y + Math.sin(ang) * rad });
-            }
-            utilityLayer
-              .poly(starPts)
-              .fill({ color: 0xfef08a, alpha: 0.72 * flashAlpha })
-              .stroke({ width: 1.5, color: 0xffffff, alpha: 0.9 * flashAlpha });
-            utilityLayer
-              .circle(pos.x, pos.y, curR * 1.12)
-              .stroke({ width: 2.5, color: 0xfde047, alpha: 0.75 * flashAlpha });
+            drawFlash(utilityLayer, pos, util.radius, ratio);
           } else if (util.utilityType === 'recon') {
             const color = util.agentId === 'fade' ? 0xa78bfa : 0x38bdf8;
             const wave1 = ((progress * 2.2) % 1) * util.radius;
@@ -1425,12 +1424,10 @@ export function TacticalMap({
             utilityLayer
               .circle(pos.x, pos.y, 14)
               .fill({ color: 0x38bdf8, alpha: 0.75 * fadeAlpha });
-          } else if (util.utilityType === 'molly') {
-            const flicker = 0.85 + 0.15 * Math.sin(elapsedSec * 14);
-            utilityLayer
-              .circle(pos.x, pos.y, util.radius * flicker)
-              .fill({ color: 0xf97316, alpha: 0.26 })
-              .stroke({ width: 2, color: 0xef4444, alpha: 0.85 });
+          } else if (util.utilityType === 'molly' || util.utilityType === 'blast-warning' ||
+                     util.utilityType === 'blast') {
+            drawHazard(utilityLayer, util, elapsedSec);
+            if (util.utilityType === 'blast-warning') primedBlasts.add(util.ownerPlayerId);
           } else if (util.utilityType === 'wall' && util.endPosition) {
             utilityLayer
               .moveTo(pos.x, pos.y)
@@ -1540,63 +1537,27 @@ export function TacticalMap({
           }
         }
 
-        // 4. Weapon Tracers & Sparks
+        // 4. 由真实射击事件生成曳光和命中特效；回放每次拖动都可重建。
         combatLayer.clear();
+        let visibleTracers = 0;
+        let visibleHeadshots = 0;
         for (const tracer of state.tracers) {
-          const dur = tracer.durationMs ?? 240;
-          const age = nowMs - tracer.createdAtMs;
-          if (!seenTracerIds.has(tracer.id)) {
-            seenTracerIds.add(tracer.id);
-            const sparkCount = tracer.headshot ? 12 : 7;
-            const baseAng = Math.atan2(tracer.to.y - tracer.from.y, tracer.to.x - tracer.from.x);
-            for (let i = 0; i < sparkCount; i++) {
-              const spread = baseAng + Math.PI + (Math.random() - 0.5) * 1.9;
-              const spd = 45 + Math.random() * 85;
-              sparks.push({
-                x: tracer.to.x,
-                y: tracer.to.y,
-                vx: Math.cos(spread) * spd,
-                vy: Math.sin(spread) * spd,
-                color: tracer.headshot ? 0xfacc15 : 0xfbbf24,
-                lifeMs: 0,
-                maxLifeMs: 280 + Math.random() * 140,
-              });
-            }
-          }
-          if (age < 0 || age > dur) continue;
-          const alpha = 1 - age / dur;
-          const color = hexToPixi(tracer.color, tracer.headshot ? 0xfacc15 : 0xfde047);
-          combatLayer
-            .moveTo(tracer.from.x, tracer.from.y)
-            .lineTo(tracer.to.x, tracer.to.y)
-            .stroke({ width: tracer.headshot ? 5 : 3.5, color, alpha: alpha * 0.45 });
-          combatLayer
-            .moveTo(tracer.from.x, tracer.from.y)
-            .lineTo(tracer.to.x, tracer.to.y)
-            .stroke({ width: 1.5, color: 0xffffff, alpha });
+          if (!drawTracer(combatLayer, tracer, effectAgeMs(tracer, state.replayClockSec, nowMs))) continue;
+          visibleTracers++;
+          if (tracer.hit === true && tracer.headshot === true) visibleHeadshots++;
         }
-
-        for (let i = sparks.length - 1; i >= 0; i--) {
-          const sp = sparks[i]!;
-          sp.lifeMs += dtSec * 1000;
-          if (sp.lifeMs >= sp.maxLifeMs) {
-            sparks.splice(i, 1);
-            continue;
-          }
-          sp.x += sp.vx * dtSec;
-          sp.y += sp.vy * dtSec;
-          sp.vx *= 0.92;
-          sp.vy *= 0.92;
-          const alpha = 1 - sp.lifeMs / sp.maxLifeMs;
-          combatLayer.circle(sp.x, sp.y, 2.3).fill({ color: sp.color, alpha });
-        }
+        setDrawProbe('smokeRings', String(smokeLabels.length));
+        setDrawProbe('smokeCountdowns', smokeLabels.join(','));
+        setDrawProbe('shotTracers', String(visibleTracers));
+        setDrawProbe('headshotRings', String(visibleHeadshots));
+        setDrawProbe('visualRoundSec', state.roundElapsedSec.toFixed(3));
 
         // 5. Players & Dynamic Wall-Clipped Vision Cones
         const activePlayerIds = new Set<string>();
         const atkColor = hexToPixi(state.teamAColor, 0xff4655);
         const defColor = hexToPixi(state.teamBColor, 0x00e5cc);
 
-        for (const p of state.players) {
+        for (const p of drawnPlayers) {
           if (
             !Number.isFinite(p.position.x) ||
             !Number.isFinite(p.position.y) ||
@@ -1650,7 +1611,8 @@ export function TacticalMap({
 
           if (p.alive) {
             // Vision cone clipped by sight-blocking walls
-            const conePts = computeVisionConePolygon(
+            const isBlind = (p.blindTimer ?? 0) > 0;
+            const conePts = isBlind ? [] : computeVisionConePolygon(
               state.map,
               p.position,
               p.facingRad,
@@ -1662,7 +1624,7 @@ export function TacticalMap({
               x: pt.x - p.position.x,
               y: pt.y - p.position.y,
             }));
-            node.coneGfx
+            if (localCone.length > 2) node.coneGfx
               .poly(localCone)
               .fill({ color: teamColor, alpha: isPov ? 0.22 : 0.12 })
               .stroke({ width: 1, color: teamColor, alpha: isPov ? 0.45 : 0.22 });
@@ -1726,11 +1688,8 @@ export function TacticalMap({
             }
 
             // Status rings: Blind / Silenced / Revealed
-            if ((p.blindTimer ?? 0) > 0) {
-              node.bodyGfx
-                .circle(0, 0, 19)
-                .stroke({ width: 2.2, color: 0xfef08a, alpha: 0.95 });
-            }
+            drawPowerEdge(node.bodyGfx, p, elapsedSec, primedBlasts.has(p.playerId));
+            if (isBlind) drawBlindBadge(node.bodyGfx);
             if ((p.silencedTimer ?? 0) > 0) {
               node.bodyGfx
                 .circle(0, 0, 18)
@@ -1846,45 +1805,40 @@ export function TacticalMap({
             .stroke({ width: 2, color: 0xfacc15, alpha: 0.95 });
         }
 
-        // 7. Floating Headshot / Damage Popups
+        // 7. 伤害弹字只跟随核实的伤害事件。不按杀人画面补造爆头/伤害。
+        const activePopups = new Set<string>();
         for (const popup of state.damagePopups) {
-          if (seenPopupIds.has(popup.id)) continue;
-          seenPopupIds.add(popup.id);
-          const textStr =
-            popup.label ??
-            (popup.headshot ? `★ HS -${popup.amount}` : `-${popup.amount}`);
-          const text = new Text({
-            text: textStr,
-            style: {
-              fontFamily: 'JetBrains Mono, sans-serif',
-              fontSize: popup.headshot ? 15 : 12.5,
-              fontWeight: '900',
-              fill: popup.headshot ? 0xfde047 : 0xf8fafc,
-              stroke: { color: popup.headshot ? 0xdc2626 : 0x0f172a, width: 4 },
-            },
-          });
-          text.anchor.set(0.5);
-          popupLayer.addChild(text);
-          popupNodes.set(popup.id, {
-            text,
-            createdAtMs: popup.createdAtMs,
-            durationMs: popup.durationMs ?? 1200,
-            origin: { ...popup.position },
-          });
+          const age = effectAgeMs(popup, state.replayClockSec, nowMs);
+          const duration = popup.durationMs ?? 1100;
+          if (age < 0 || age >= duration) continue;
+          activePopups.add(popup.id);
+          let label = popupNodes.get(popup.id);
+          if (!label) {
+            label = new Text({
+              text: popup.label ?? (popup.headshot ? `爆头 -${popup.amount}` : `-${popup.amount}`),
+              style: {
+                fontFamily: 'Inter, Microsoft YaHei, sans-serif',
+                fontSize: popup.headshot ? 15 : 13,
+                fontWeight: '900',
+                fill: popup.headshot ? 0xffe3a0 : 0xf8fafc,
+                stroke: { color: 0x10151d, width: 3.8 },
+              },
+            });
+            label.anchor.set(0.5);
+            popupLayer.addChild(label);
+            popupNodes.set(popup.id, label);
+          }
+          const progress = age / duration;
+          label.position.set(popup.position.x, popup.position.y - 18 - progress * 27);
+          label.alpha = Math.min(1, (1 - progress) / 0.32);
+          label.scale.set(1 + Math.max(0, 0.18 - progress));
         }
 
-        for (const [id, pNode] of popupNodes.entries()) {
-          const age = nowMs - pNode.createdAtMs;
-          if (age >= pNode.durationMs) {
-            pNode.text.destroy();
+        for (const [id, label] of popupNodes) {
+          if (!activePopups.has(id)) {
+            label.destroy();
             popupNodes.delete(id);
-            continue;
           }
-          const progress = Math.max(0, age / pNode.durationMs);
-          pNode.text.position.set(pNode.origin.x, pNode.origin.y - 16 - progress * 34);
-          pNode.text.alpha = progress > 0.65 ? Math.max(0, 1 - (progress - 0.65) / 0.35) : 1;
-          const popScale = progress < 0.15 ? 1.25 - progress : 1;
-          pNode.text.scale.set(popScale);
         }
       });
     };

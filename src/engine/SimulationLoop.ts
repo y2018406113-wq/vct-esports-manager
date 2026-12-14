@@ -1,6 +1,8 @@
 import { AGENTS, AGENTS_BY_ID, MAPS_BY_ID, MAP_IDS, WEAPONS_BY_ID } from '../data';
 import { completeMapProfile, mapForTeams } from '../data/maps/simulationProfiles';
 import { getKillFeedDisplayLabelZh } from '../utils/killFeedLabels';
+import type { BroadcastPresentation } from './BroadcastPresentation';
+import type { ReplayObservation } from './HighlightRecorder';
 import type {
   ActiveTimeoutBuffState,
   ActiveUtilityInstance,
@@ -159,6 +161,7 @@ export interface SimulationSnapshot {
   abilityHighlights?: { playerId: string; label: string }[];
   tracers: WeaponTracerEvent[];
   damagePopups: DamagePopupEvent[];
+  presentation?: BroadcastPresentation;
   telestratorRoutes: TelestratorRoute[];
   lastRoundBanner: {
     roundNumber: number;
@@ -364,6 +367,7 @@ export class MatchSimulator {
   private abilityHighlights: { playerId: string; label: string }[] = [];
   private tracers: WeaponTracerEvent[] = [];
   private damagePopups: DamagePopupEvent[] = [];
+  private positionCuts: Record<string, number> = {};
   private heatmapPoints: HeatmapKillPoint[] = [];
   private mapScoreRecords: MapScoreRecord[] = [];
   private tacticalMarkers: TacticalMarker[] = [];
@@ -709,6 +713,9 @@ export class MatchSimulator {
     this.clutchWasActiveInRound = false;
     this.killsInCurrentRoundByPlayer.clear();
     this.abilityHighlights = [];
+    this.tracers = [];
+    this.damagePopups = [];
+    this.positionCuts = {};
     this.utilitySystem.resetRound();
     this.combatResolver.resetRound();
 
@@ -1415,7 +1422,7 @@ export class MatchSimulator {
     return this.phase !== 'MATCH_END' && this.phase !== 'TACTICAL_TIMEOUT';
   }
 
-  public step(realDeltaSec: number): void {
+  public step(realDeltaSec: number, observeRoundTick?: (observation: ReplayObservation) => void): void {
     if (this.paused || !this.canAdvance()) return;
     const clampedDelta = Math.min(0.1, Math.max(0, realDeltaSec));
     this.accumulatorSec += clampedDelta * this.simSpeed;
@@ -1423,7 +1430,12 @@ export class MatchSimulator {
     let ticks = 0;
     const maxTicksPerStep = 32;
     while (this.accumulatorSec >= FIXED_DT && ticks < maxTicksPerStep) {
-      this.stepFixedTick(FIXED_DT);
+      const wasLive = this.phase === 'LIVE_ROUND' || this.phase === 'POST_PLANT';
+      this.stepFixedTick(FIXED_DT, observeRoundTick);
+      if (observeRoundTick && !this.currentMap.scoreOnly && (wasLive || this.phase === 'LIVE_ROUND')) {
+        // 同一个浏览器帧可能走多次固定步。逐步收事件，不能靠墙钟或最后一个画面猜。
+        observeRoundTick(this.readReplayObservation());
+      }
       this.accumulatorSec -= FIXED_DT;
       ticks += 1;
       if (!this.canAdvance()) {
@@ -1516,10 +1528,15 @@ export class MatchSimulator {
     }
   }
 
+  private cutPlayerPose(playerId: string): void {
+    this.positionCuts[playerId] = (this.positionCuts[playerId] ?? 0) + 1;
+  }
+
   private returnBeforeDeath(p: LivePlayerState): boolean {
     if (!this.utilitySystem.returnToMark(p)) return false;
     this.combatResolver.damageAssists.settle(p, undefined, this.players, this.roundElapsedSec);
     this.tacticalAI.syncPositionsToCurrent([p]);
+    this.cutPlayerPose(p.playerId);
     this.addCommentary(p.handle + ' · 再战返回标记，保住性命', 'UTILITY', 'highlight');
     this.markAbility(p.playerId, '再战回归');
     return true;
@@ -1761,7 +1778,7 @@ export class MatchSimulator {
     this.winProbTeamA = this.winProbTeamA * 0.88 + clamped * 0.12;
   }
 
-  public stepFixedTick(dt = FIXED_DT): void {
+  public stepFixedTick(dt = FIXED_DT, onInstantRoundEnd?: (observation: ReplayObservation) => void): void {
     if (!this.canAdvance()) return;
     this.totalClockSec += dt;
 
@@ -1808,14 +1825,14 @@ export class MatchSimulator {
     if (this.spikePlanted) {
       this.spikeTimerSec = Math.max(0, this.spikeTimerSec - dt);
       if (this.spikeTimerSec <= 0) {
-        this.finishRound(this.attackingSide, 'SPIKE_DETONATED');
+        this.finishRound(this.attackingSide, 'SPIKE_DETONATED', onInstantRoundEnd);
         return;
       }
     } else {
       this.phaseTimeRemainingSec = Math.max(0, this.phaseTimeRemainingSec - dt);
       if (this.phaseTimeRemainingSec <= 0) {
         const defendingSide: TeamSide = this.attackingSide === 'A' ? 'B' : 'A';
-        this.finishRound(defendingSide, 'TIME_EXPIRED');
+        this.finishRound(defendingSide, 'TIME_EXPIRED', onInstantRoundEnd);
         return;
       }
     }
@@ -1838,7 +1855,10 @@ export class MatchSimulator {
       const owner = this.players.find(p => p.playerId === ue.ownerPlayerId);
       if (owner && (ue.kind === 'HEALED' || ue.kind === 'REVIVED' || ue.kind === 'RELOCATED' ||
           (ue.kind === 'ULT_CAST' && ue.affectedCount > 0))) {
-        if (ue.kind === 'RELOCATED') this.tacticalAI.syncPositionsToCurrent([owner]);
+        if (ue.kind === 'RELOCATED') {
+          this.tacticalAI.syncPositionsToCurrent([owner]);
+          this.cutPlayerPose(owner.playerId);
+        }
         if (ue.kind === 'REVIVED') {
           this.markAbility(owner.playerId, ue.label);
           this.updateClutchAndPov();
@@ -1919,7 +1939,7 @@ export class MatchSimulator {
         'SPIKE',
         'highlight',
       );
-      this.finishRound(defendingSide, 'SPIKE_DEFUSED');
+      this.finishRound(defendingSide, 'SPIKE_DEFUSED', onInstantRoundEnd);
       return;
     }
 
@@ -1964,6 +1984,7 @@ export class MatchSimulator {
         onShot: (p, target) => {
           const label = this.tacticalAI.afterOpeningShot(this.currentMap, p, target, this.utilitySystem, this.roundElapsedSec);
           if (!label) return;
+          this.cutPlayerPose(p.playerId);
           this.addCommentary(p.handle + ' 打完第一枪，' + label, 'UTILITY', 'highlight');
           this.markAbility(p.playerId, label);
         },
@@ -2023,8 +2044,11 @@ export class MatchSimulator {
         from: shot.from,
         to: shot.to,
         color: shot.shooterSide === this.attackingSide ? '#FF4655' : '#00E5CC',
+        weaponId: shot.weaponId,
+        hit: shot.hit,
         headshot: shot.headshot,
         createdAtMs: nowMs,
+        createdAtRoundSec: this.roundElapsedSec,
         durationMs: 220,
       });
       if (shot.hit && shot.damage > 0) {
@@ -2034,6 +2058,7 @@ export class MatchSimulator {
           amount: shot.damage,
           headshot: shot.headshot,
           createdAtMs: nowMs,
+          createdAtRoundSec: this.roundElapsedSec,
           durationMs: 1100,
         });
       }
@@ -2151,11 +2176,11 @@ export class MatchSimulator {
       if (this.spikePlanted) {
         // If defenders all died while spike planted -> attackers win immediately
         if (aliveB.length === 0 && this.attackingSide === 'A') {
-          this.finishRound('A', 'ELIMINATION');
+          this.finishRound('A', 'ELIMINATION', onInstantRoundEnd);
           return;
         }
         if (aliveA.length === 0 && this.attackingSide === 'B') {
-          this.finishRound('B', 'ELIMINATION');
+          this.finishRound('B', 'ELIMINATION', onInstantRoundEnd);
           return;
         }
         // If attackers all died while spike planted, defenders still must defuse unless zero alive
@@ -2163,12 +2188,12 @@ export class MatchSimulator {
           (this.attackingSide === 'A' && aliveA.length === 0 && aliveB.length === 0) ||
           (this.attackingSide === 'B' && aliveB.length === 0 && aliveA.length === 0)
         ) {
-          this.finishRound(this.attackingSide, 'SPIKE_DETONATED');
+          this.finishRound(this.attackingSide, 'SPIKE_DETONATED', onInstantRoundEnd);
           return;
         }
       } else {
         const winnerSide: TeamSide = aliveA.length > 0 ? 'A' : 'B';
-        this.finishRound(winnerSide, 'ELIMINATION');
+        this.finishRound(winnerSide, 'ELIMINATION', onInstantRoundEnd);
         return;
       }
     }
@@ -2180,6 +2205,7 @@ export class MatchSimulator {
   private finishRound(
     winnerSide: TeamSide,
     reason: RoundHistoryEntry['reason'],
+    onInstantRoundEnd?: (observation: ReplayObservation) => void,
   ): void {
     this.combatResolver.damageAssists.clear();
     if (winnerSide === 'A') {
@@ -2301,6 +2327,8 @@ export class MatchSimulator {
       this.phase = 'ROUND_END';
       this.phaseTimerSec = this.roundEndDurationSec;
     } else {
+      // 某些对局配置没有赛后停顿；换图或开买前先交出真实的最后一帧。
+      onInstantRoundEnd?.({ ...this.readReplayObservation(), phase: 'ROUND_END' });
       this.advanceAfterRoundEnd();
     }
   }
@@ -2764,6 +2792,39 @@ export class MatchSimulator {
     this.captureRoundStartCheckpoint();
   }
 
+  private readPresentation(): BroadcastPresentation {
+    const warnings: ActiveUtilityInstance[] = [];
+    for (const cast of this.utilitySystem.pendingCasts) {
+      if (cast.utilityType !== 'blast') continue;
+      warnings.push({
+        id: 'warning-' + cast.id, ownerSide: cast.ownerSide, ownerPlayerId: cast.ownerPlayerId,
+        agentId: cast.agentId, utilityType: 'blast-warning', position: cast.targetPos,
+        label: cast.label, radius: cast.radius, remainingSec: cast.remainingDelaySec, totalSec: cast.totalDelaySec,
+      });
+    }
+    return { roundSec: this.roundElapsedSec, positionCuts: { ...this.positionCuts }, warnings };
+  }
+
+  /** 仅在有观战观察器时读。观察器同步复制所需字段，不接管仿真或时钟。 */
+  private readReplayObservation(): ReplayObservation {
+    const ai = this.tacticalAI.getSnapshotState(this.spikePlanted, this.spikeSite, this.spikePosition);
+    return {
+      matchId: this.matchId, map: this.currentMap, teamA: this.teamA, teamB: this.teamB,
+      phase: this.phase, bo3: this.bo3, teamARounds: this.teamARounds, teamBRounds: this.teamBRounds,
+      round: {
+        roundNumber: this.roundNumber, half: this.roundNumber <= 12 ? 1 : this.roundNumber <= 24 ? 2 : 'OT',
+        attackingSide: this.attackingSide, phaseTimeRemainingSec: this.phaseTimeRemainingSec,
+        roundElapsedSec: this.roundElapsedSec, roundHistory: this.roundHistory,
+        spikePlanted: this.spikePlanted, spikePosition: this.spikePosition, spikeTimerSec: this.spikeTimerSec,
+        defuseProgress: ai.defuseProgress, isFakeDefuse: ai.isFakeDefuse, clutchState: this.activeClutch,
+      },
+      players: this.players, activeUtilities: this.utilitySystem.activeUtilities,
+      droppedWeapons: this.droppedWeapons, killFeed: this.killFeed,
+      abilityHighlights: this.abilityHighlights, lastRoundBanner: this.lastRoundBanner,
+      tracers: this.tracers, damagePopups: this.damagePopups, presentation: this.readPresentation(),
+    };
+  }
+
   public getSnapshot(): SimulationSnapshot {
     const playersById: Record<string, LivePlayerState> = {};
     const clonedPlayers = this.players.map((p) => {
@@ -2916,6 +2977,7 @@ export class MatchSimulator {
       abilityHighlights: this.abilityHighlights.map(e => ({ ...e })),
       tracers: [...this.tracers],
       damagePopups: [...this.damagePopups],
+      presentation: this.readPresentation(),
       telestratorRoutes: this.cachedTelestratorRoutes,
       lastRoundBanner: this.lastRoundBanner ? { ...this.lastRoundBanner } : null,
       seriesTotals,

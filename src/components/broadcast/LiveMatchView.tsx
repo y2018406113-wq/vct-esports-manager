@@ -32,6 +32,7 @@ import {
   formatHighlightBadgeLabel,
   sharedAudioEngine,
   type HighlightClip,
+  type ReplayObservation,
   type SimulationSnapshot,
 } from '../../engine';
 import { useCareerStore, useMatchStore } from '../../store';
@@ -60,6 +61,7 @@ import { CoachConsole, TacticalTimeoutModal } from '../coach';
 import { MatchNotebook, reasonName, withNotes } from '../coach/matchday';
 import { TeamBadge } from '../lobby/TeamBadge';
 import { BroadcastHeader } from './BroadcastHeader';
+import { BroadcastTrendPanel } from './BroadcastTrendPanel';
 import { BuyPhasePanel } from './BuyPhasePanel';
 import { CoachControlDialog } from './CoachControlDialog';
 import type { CoachBoard } from '../../engine/CoachControl';
@@ -274,6 +276,7 @@ function NativeLiveMatchView({
   const highlightRecorderRef = useRef<HighlightRecorder>(new HighlightRecorder());
   const [snapshot, setSnapshot] = useState<SimulationSnapshot | null>(null);
   const [highlights, setHighlights] = useState<HighlightClip[]>([]);
+  const [lastRecordedRound, setLastRecordedRound] = useState<HighlightClip | null>(null);
   const [activeReplayClip, setActiveReplayClip] =
     useState<HighlightClip | null>(null);
   const [simSpeed, setSimSpeed] = useState<SimSpeed>(1);
@@ -312,6 +315,7 @@ function NativeLiveMatchView({
       highlightRecorderRef.current.reset();
       setHighlights([]);
       setActiveReplayClip(null);
+      setLastRecordedRound(null);
 
       const scoreOnlyMap = cfg.isCareerMatch ? (mapId: MapId, side: TeamSide, rng: () => number) =>
         simulateSingleMapScore(cfg.teamA, cfg.teamB, mapId, rng, cfg.upperBracketAdvantageTeamA, {forceStartingAttackSide: side}) : undefined;
@@ -377,6 +381,7 @@ function NativeLiveMatchView({
       highlightRecorderRef.current.reset();
       setHighlights([]);
       setActiveReplayClip(null);
+      setLastRecordedRound(null);
       setSnapshot(null);
       return;
     }
@@ -420,6 +425,20 @@ function NativeLiveMatchView({
     let prevMapIndex = simRef.current?.getSnapshot().bo3.currentMapIndex ?? 0;
     let prevPhase = simRef.current?.getSnapshot().phase ?? 'BUY_PHASE';
 
+    let observedFixedTick = false;
+    let lastPublishedRound: HighlightClip | null = null;
+    const observeRound = (observation: ReplayObservation) => {
+      observedFixedTick = true;
+      const recorder = highlightRecorderRef.current;
+      const clips = recorder.observe(observation);
+      if (clips.length > 0) setHighlights(previous => [...previous, ...clips]);
+      const latest = recorder.getLatestRound();
+      if (latest !== lastPublishedRound) {
+        lastPublishedRound = latest;
+        setLastRecordedRound(latest);
+      }
+    };
+
     const frame = (nowPerf: number) => {
       const realDt = Math.min(0.05, Math.max(0, (nowPerf - lastPerf) / 1000));
       lastPerf = nowPerf;
@@ -427,7 +446,8 @@ function NativeLiveMatchView({
       const sim = simRef.current;
       if (sim) {
         const skip = skipRef.current;
-        if (!skip) sim.step(realDt);
+        observedFixedTick = false;
+        if (!skip) sim.step(realDt, observeRound);
         const snap = skip ? notebook.current.advanceSlice(sim) : notebook.current.read(sim);
         const roundChanged = snap.round.roundNumber !== prevRoundNumber;
         const mapChanged = snap.bo3.currentMapIndex !== prevMapIndex;
@@ -445,11 +465,8 @@ function NativeLiveMatchView({
         }
         setSnapshot(snap);
 
-        // Read-only highlight observation (in-memory only, zero impact on simulation)
-        const newlyRecorded = skip ? [] : highlightRecorderRef.current.observe(snap);
-        if (newlyRecorded.length > 0) {
-          setHighlights(previous => [...previous, ...newlyRecorded]);
-        }
+        // 手动落屏障或暂停可能没有固定步；仍可用同一只读观察器领到起始帧。
+        if (!skip && !observedFixedTick) observeRound(snap);
 
         // Play discrete audio cues
         const cues = sim.consumeAudioCues();
@@ -557,6 +574,14 @@ function NativeLiveMatchView({
     setPaused(next);
     setStorePaused(next);
     setSnapshot(sim.getSnapshot());
+  };
+
+  const openLastRound = () => {
+    if (!lastRecordedRound) return;
+    simRef.current?.setPaused(true);
+    setPaused(true);
+    setStorePaused(true);
+    setActiveReplayClip(lastRecordedRound);
   };
 
   const handleSpeedChange = (speed: SimSpeed) => {
@@ -680,8 +705,8 @@ function NativeLiveMatchView({
     if (skipRef.current || !simRef.current || !snapshot ||
         snapshot.phase === 'TACTICAL_TIMEOUT' || snapshot.phase === 'MATCH_END') return;
     handleUnlockAudio();
-    // 已收录片段保留在 highlights，放弃未录完的当前回合。
-    highlightRecorderRef.current.reset();
+    // 已收录的回合和高光不动，不把跳过的时间补成回放。
+    highlightRecorderRef.current.discardUnfinishedRound();
     changeSkip(mode);
   };
 
@@ -1200,6 +1225,12 @@ function NativeLiveMatchView({
             className="mdm-console-jump">
             <ClipboardList size={16} />教练台
           </button>
+          {lastRecordedRound && (
+            <button type="button" data-testid="open-last-round-replay" onClick={openLastRound}
+              className="flex min-h-11 items-center gap-1.5 rounded-board border border-warn/35 bg-warn/10 px-3 text-xs font-bold text-warn hover:bg-warn/20">
+              <Film className="size-3.5" />回看 R{lastRecordedRound.roundNumber}
+            </button>
+          )}
           {snapshot.phase === 'BUY_PHASE' && (
             <button
               type="button"
@@ -1300,10 +1331,11 @@ function NativeLiveMatchView({
           {/* Center PixiJS 2D Tactical Broadcast Feed + Overlays */}
           <div className="order-1 min-w-0 lg:order-2">
             <div className="relative">
-              <LazyTacticalMap
+              {activeReplayClip ? <div className="aspect-square w-full rounded-xl bg-panel" /> : <LazyTacticalMap
                 map={snapshot.map}
                 players={snapshot.players}
-                activeUtilities={snapshot.activeUtilities}
+                activeUtilities={[...snapshot.activeUtilities, ...(snapshot.presentation?.warnings ?? [])]}
+                positionCuts={snapshot.presentation?.positionCuts}
                 droppedWeapons={snapshot.droppedWeapons}
                 tacticalMarkers={snapshot.tacticalMarkers}
                 tracers={snapshot.tracers}
@@ -1324,7 +1356,7 @@ function NativeLiveMatchView({
                 cameraManualPovLocked={snapshot.manualPovOverride}
                 roundPhase={snapshot.phase}
                 roundNumber={snapshot.round.roundNumber}
-                roundElapsedSec={snapshot.round.roundElapsedSec ?? 0}
+                roundElapsedSec={snapshot.presentation?.roundSec ?? snapshot.round.roundElapsedSec ?? 0}
                 killFeed={snapshot.killFeed}
                 simSpeed={simSpeed}
                 paused={paused}
@@ -1332,9 +1364,9 @@ function NativeLiveMatchView({
                 pingTargetLabel={pingTargetLabel}
                 onMapClick={handleMapClick}
                 onPlayerClick={handleSelectPov}
-              />
+              />}
 
-              <div className="pointer-events-none absolute top-3 right-3 z-20 max-w-[90%]">
+              <div className="pointer-events-none absolute top-12 right-3 z-20 max-w-[90%] xl:top-3">
                 <RoundKillFeedOverlay
                   mapIndex={snapshot.bo3.currentMapIndex}
                   roundNumber={snapshot.round.roundNumber}
@@ -1361,6 +1393,7 @@ function NativeLiveMatchView({
                 onResetAutoDirector={handleResetAutoDirector}
               />
             </div>
+            {!skipMode && <BroadcastTrendPanel snapshot={snapshot} />}
           </div>
 
           {/* Right Team B 5v5 Sidebar */}

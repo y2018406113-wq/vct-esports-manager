@@ -406,8 +406,8 @@ export function BroadcastHeader({
               {teamA.shortName}{' '}
               <span className={isTeamAAtk ? 'text-attack' : 'text-good'}>{winProbA}%</span>
             </span>
-            <span className="text-caption text-muted" title="每回合重新估计，交战中参考存活选手、装备与爆能器状态">
-              {isBuyPhaseActive ? '本回合开局估计 · 未计购买调整' : '本回合实时胜率估计'}
+            <span className="text-caption text-muted" title="模拟态势估计，未校准。仅展示，不参与胜负判定。">
+              {isBuyPhaseActive ? '开局模拟估计 · 未计购买调整' : '回合模拟估计 · 未校准'}
             </span>
             <span className="font-mono text-copy tabular-nums">
               <span className={isTeamAAtk ? 'text-good' : 'text-attack'}>{winProbB}%</span>{' '}

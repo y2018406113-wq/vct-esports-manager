@@ -1,11 +1,13 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { Cloud, Crosshair, EyeOff, Flame, Repeat } from 'lucide-react';
 import type { KillFeedEvent, TeamSide } from '../../types';
+import { recordedKillSource } from '../../utils/killFeedLabels';
 import { KillFeedWeaponOrAbilityIcon } from './KillFeedIcons';
 
 interface KillFeedOverlayProps {
   killFeed: KillFeedEvent[];
   attackingSide: TeamSide;
+  replay?: boolean;
 }
 
 interface RoundKillFeedOverlayProps extends KillFeedOverlayProps {
@@ -33,88 +35,63 @@ export function RoundKillFeedOverlay({
 export function KillFeedOverlay({
   killFeed,
   attackingSide,
+  replay = false,
 }: KillFeedOverlayProps) {
-  const recentKills = killFeed.slice(0, 6);
+  const rows = killFeed.slice(0, 6).map(ev => {
+    const killerAtk = ev.killerSide === attackingSide;
+    const victimAtk = ev.victimSide === attackingSide;
+    const attackerColor = 'text-[#FF8D95]';
+    const defenderColor = 'text-[#7EF6DE]';
+    return (
+      <motion.div
+        key={ev.id}
+        data-testid={`kill-feed-item-${ev.id}`}
+        initial={replay ? false : { opacity: 0, x: 16 }}
+        animate={{ opacity: 1, x: 0 }}
+        exit={replay ? undefined : { opacity: 0, x: 12 }}
+        transition={{ duration: replay ? 0 : 0.16 }}
+        className={`flex max-w-full items-center gap-1.5 border border-white/15 border-s-[3px] px-2 py-1 text-[11px] shadow-lg sm:gap-2 sm:text-xs ${
+          killerAtk
+            ? 'border-s-[#FF6875] bg-linear-to-r from-[#351A25] to-[#101620]'
+            : 'border-s-[#55ECD3] bg-linear-to-r from-[#10342F] to-[#101823]'
+        }`}
+      >
+        {ev.isFirstBlood === true && (
+          <span aria-label="首杀" title="首杀" className="inline-flex shrink-0 items-center gap-0.5 border border-amber-300/50 bg-amber-300/15 px-1 font-mono text-[9px] font-black tracking-wide text-amber-200">
+            <Flame className="size-2.5" aria-hidden="true" />FB
+          </span>
+        )}
+        {ev.isRefrag === true && (
+          <Repeat className="size-3 shrink-0 text-sky-300" aria-label="补枪" />
+        )}
 
+        <span className={`min-w-0 truncate font-black ${killerAtk ? attackerColor : defenderColor}`} title={ev.killerHandle}>
+          {ev.killerHandle}
+        </span>
+        <div className="flex shrink-0 items-center gap-1 border-x border-white/10 px-1.5 text-slate-100">
+          <KillFeedWeaponOrAbilityIcon
+            weaponId={recordedKillSource(ev)}
+            abilityId={ev.abilityId}
+            abilityNameZh={ev.abilityNameZh}
+            className="text-white"
+          />
+          {ev.headshot === true && <Crosshair className="size-3 text-amber-300" aria-label="爆头" />}
+          {ev.throughSmoke === true && <Cloud className="size-3 text-slate-200" aria-label="穿烟" />}
+          {ev.whileFlashed === true && <EyeOff className="size-3 text-yellow-200" aria-label="致盲击杀" />}
+        </div>
+        <span className={`min-w-0 truncate font-bold ${victimAtk ? attackerColor : defenderColor}`} title={ev.victimHandle}>
+          {ev.victimHandle}
+        </span>
+      </motion.div>
+    );
+  });
   return (
     <div
-      className="pointer-events-none flex flex-col items-end gap-1.5"
+      aria-label="淘汰记录"
+      className="pointer-events-none flex flex-col items-end gap-1"
       data-testid="kill-feed-overlay"
     >
-      <AnimatePresence initial={false}>
-        {recentKills.map((ev) => {
-          const killerAtk = ev.killerSide === attackingSide;
-          const victimAtk = ev.victimSide === attackingSide;
-
-          return (
-            <motion.div
-              key={ev.id}
-              data-testid={`kill-feed-item-${ev.id}`}
-              initial={{ opacity: 0, x: 36, scale: 0.95 }}
-              animate={{ opacity: 1, x: 0, scale: 1 }}
-              exit={{ opacity: 0, x: 24 }}
-              transition={{ duration: 0.2 }}
-              className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs shadow-lg backdrop-blur-md ${
-                killerAtk
-                  ? 'border-[#FF4655]/50 bg-[#1B1117]/90'
-                  : 'border-[#00E5CC]/50 bg-[#0D1A20]/90'
-              }`}
-            >
-              {/* Badges */}
-              {ev.isFirstBlood && (
-                <span className="inline-flex items-center gap-0.5 rounded bg-amber-400/25 px-1 py-0.5 font-mono text-[9px] font-black text-amber-300">
-                  <Flame className="h-2.5 w-2.5" />
-                  FB
-                </span>
-              )}
-              {ev.isRefrag && (
-                <span className="inline-flex items-center gap-0.5 rounded bg-sky-400/25 px-1 py-0.5 font-mono text-[9px] font-black text-sky-300">
-                  <Repeat className="h-2.5 w-2.5" />
-                  补枪
-                </span>
-              )}
-
-              {/* Killer */}
-              <span
-                className={`font-black ${
-                  killerAtk ? 'text-[#FF7A85]' : 'text-[#00E5CC]'
-                }`}
-              >
-                {ev.killerHandle}
-              </span>
-
-              {/* Weapon / Ability Inline SVG + Modifiers */}
-              <div className="flex items-center gap-1 rounded bg-black/45 px-1.5 py-0.5 text-[10px] text-slate-100">
-                <KillFeedWeaponOrAbilityIcon
-                  weaponId={ev.weaponId}
-                  killerAgentId={ev.killerAgentId}
-                  abilityId={ev.abilityId}
-                  abilityNameZh={ev.abilityNameZh}
-                  className="text-white"
-                />
-                {ev.headshot && (
-                  <Crosshair className="h-3 w-3 text-amber-400" aria-label="爆头" />
-                )}
-                {ev.throughSmoke && (
-                  <Cloud className="h-3 w-3 text-slate-300" aria-label="穿烟" />
-                )}
-                {ev.whileFlashed && (
-                  <EyeOff className="h-3 w-3 text-yellow-300" aria-label="致盲击杀" />
-                )}
-              </div>
-
-              {/* Victim */}
-              <span
-                className={`font-bold ${
-                  victimAtk ? 'text-[#FF7A85]/85' : 'text-[#00E5CC]/85'
-                }`}
-              >
-                {ev.victimHandle}
-              </span>
-            </motion.div>
-          );
-        })}
-      </AnimatePresence>
+      {replay ? rows : <AnimatePresence initial={false}>{rows}</AnimatePresence>}
     </div>
   );
 }
