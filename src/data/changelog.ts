@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.4.0';
+export const APP_VERSION = 'v2.5.0';
 
 export interface ChangelogRelease {
   version: string;
@@ -9,6 +9,16 @@ export interface ChangelogRelease {
 
 // Newest first. Add a release here and update APP_VERSION when publishing it.
 export const CHANGELOG: readonly ChangelogRelease[] = [
+  {
+    version: 'v2.5.0',
+    title: '比赛可复现、武器分工与临场协同',
+    note: '本次更新继续打磨比赛引擎。旧存档可继续使用。',
+    entries: [
+      { title: '可复现的对局与续档', description: '相同种子、阵容和操作能复现比分、击杀与十人 ACS；新存档会保存比赛随机进度，旧存档仍可续局。' },
+      { title: '20 把武器各有打法', description: '不同武器在射程、移速、站定首发和遮挡下各有取舍，架点会参考手里的枪；消音武器只保留音效和伤害，不再画出曳光。' },
+      { title: '指挥控图、补枪与背闪', description: '进攻开局按指挥分路控图，有有效信息才就近补枪；闪光会按朝向和选手反应区分全白与背闪减免。' },
+    ],
+  },
   {
     version: 'v2.4.0',
     title: '比赛引擎与经理体验',
