@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.5.0';
+export const APP_VERSION = 'v2.6.0';
 
 export interface ChangelogRelease {
   version: string;
@@ -9,6 +9,16 @@ export interface ChangelogRelease {
 
 // Newest first. Add a release here and update APP_VERSION when publishing it.
 export const CHANGELOG: readonly ChangelogRelease[] = [
+  {
+    version: 'v2.6.0',
+    title: '协同夹击、区域避险与选手跟随',
+    note: '本次更新继续打磨临场战术和直播观赛。旧存档可继续使用。',
+    entries: [
+      { title: '多路线夹击', description: '主路和侧路各自集结；按路程安排错峰起步，先用烟闪创造机会，再协同进入包点。' },
+      { title: '区域技能伤害与避险', description: '手雷、震击箭和火区按技能处理爆发或持续伤害。选手会根据预警主动避开危险区域、分散站位。' },
+      { title: '2.5D 选手跟随视角', description: '从沙盘切到低机位跟随指定选手，阵亡后可接到存活队友。切换观赛视角不会改变比赛进程。' },
+    ],
+  },
   {
     version: 'v2.5.0',
     title: '比赛可复现、武器分工与临场协同',
