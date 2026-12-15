@@ -25,12 +25,24 @@ function ContractFields({ terms, update }: {terms:Contract; update:(next:Contrac
   </div>;
 }
 
-export function NegotiationRoom({ listing, home, onClose }: {listing:Listing; home:Team; onClose:()=>void}) {
+// Only editable terms are retained in the hub. Never remember consent
+// to release a starter; require it again after closing a contract.
+export interface NegotiationDraft {
+  talkId: string;
+  counter: number | null;
+  bonus: number;
+  terms: Contract;
+}
+
+export function NegotiationRoom({ listing, home, draft, onClose }: {
+  listing:Listing; home:Team; draft?:NegotiationDraft; onClose:(draft?:NegotiationDraft)=>void;
+}) {
   const dialog = useCoachDialog();
   const state = useCareerStore();
   const { player, seller, value } = listing;
   const book = state.transferMarket;
   const talk = book.talk;
+  const saved = draft && draft.talkId === talk?.id ? draft : undefined;
   const release = releaseFor(talk);
   const [consent, setConsent] = useState<ReturnType<typeof releaseFor>>();
   const approved = !!release && release.talkId === consent?.talkId && release.outgoingId === consent.outgoingId;
@@ -38,14 +50,14 @@ export function NegotiationRoom({ listing, home, onClose }: {listing:Listing; ho
   const [outId, choose] = useState(talk?.outgoingId ?? starter?.id ?? '');
   const outgoing = home.roster.find(p => p.id === outId);
   const [kind, setKind] = useState<DealKind>(talk?.kind ?? (seller ? 'swap' : 'free'));
-  const [counter, setCash] = useState<number|null>(null);
-  const [bonus, setBonus] = useState(0);
+  const [counter, setCash] = useState<number|null>(saved?.counter ?? null);
+  const [bonus, setBonus] = useState(saved?.bonus ?? 0);
   const [patience, setPatience] = useState(3);
   const [message, say] = useState('');
   const [signed, announce] = useState(false);
   const busy = useRef(false);
   const contract = marketHelpers.contractOf(book,player);
-  const [terms, update] = useState<Contract>(() => ({
+  const [terms, update] = useState<Contract>(() => saved?.terms ?? ({
     value, salary: Math.ceil((contract?.salary ?? value * .12) * 1.25 / 100) * 100,
     years:2, promise:'starter', clause: Math.round(value * 1.55),
   }));
@@ -70,9 +82,16 @@ export function NegotiationRoom({ listing, home, onClose }: {listing:Listing; ho
   const action = block && !currentPatience ? '离开谈判室' : step === 1 ? '确认签约' :
     !talk ? '开始谈判' : '提交报价';
 
+  function close() {
+    // Leave the native top layer synchronously; useCoachDialog restores the
+    // original (still enabled) trigger and removes the tab loop on unmount.
+    dialog.current?.close();
+    onClose(talk && !signed ? {talkId:talk.id, counter, bonus, terms} : undefined);
+  }
+
   function submit() {
     if (busy.current || signed || (release && !approved)) return;
-    if (!currentPatience) return onClose();
+    if (!currentPatience) return close();
     const s = useCareerStore.getState();
     if (block || marketLock(s) || s.teams[home.id] !== home || (seller && s.teams[seller.id] !== seller)) return;
     const engine = engineFor(s);
@@ -100,20 +119,21 @@ export function NegotiationRoom({ listing, home, onClose }: {listing:Listing; ho
   function leaveTalk() {
     if (!talk || marketLock(state)) return;
     const result = engineFor(useCareerStore.getState())?.negotiateTransfer({type:'cancel',id:talk.id});
-    if (result?.ok) onClose();
-    else {
-      if (!engineFor(useCareerStore.getState())?.transferMarket.talk) setPatience(0);
-      say(result?.message ?? '谈判状态已更新。');
-    }
+    // Cancelling after a counter consumes the talk with ok:false (cooldown).
+    if (!useCareerStore.getState().transferMarket.talk) {
+      dialog.current?.close();
+      onClose();
+    } else say(result?.message ?? '谈判状态已更新。');
   }
 
   const bubble = message || talk?.message || '先确认转会形式和让出首发位置的选手。';
   const igl = getTeamIgl(home)?.id;
   return <dialog ref={dialog} aria-label="转会谈判室" className="mx-room"
-    onCancel={e => { e.preventDefault(); onClose(); }}>
+    onCancel={e => { e.preventDefault(); close(); }}>
     <header className="mx-room-head">
       <h2><Handshake size={20}/> 转会谈判室</h2>
-      <button type="button" className="mx-close" data-dialog-start aria-label="关闭谈判室" onClick={onClose}><X size={20}/></button>
+      <button type="button" className="mx-close" data-dialog-start aria-label="关闭谈判室"
+        title={talk ? '暂存谈判并关闭' : '关闭谈判室'} onClick={close}><X size={20}/></button>
     </header>
     <ol className="mx-steps" aria-label="签约进度">{steps.map((label,i) =>
       <li key={label} aria-current={i === step ? 'step' : undefined} data-done={i < step}>
@@ -121,7 +141,7 @@ export function NegotiationRoom({ listing, home, onClose }: {listing:Listing; ho
     {signed ? <section className="mx-signed" role="status">
       <Kit handle={player.handle} club={home}/><h3>HERE WE GO · 官宣加盟</h3>
       <p>{player.handle} <ArrowRight size={18}/> {home.shortName}</p>
-      <button className="mx-primary" onClick={onClose}>返回转会市场</button>
+      <button className="mx-primary" onClick={close}>返回转会市场</button>
     </section> : <div className="mx-negotiation">
       <aside><Dossier listing={listing} home={home}/>
         <p className="mx-funds">可用资金 <strong>{money(state.clubFinance.balance)}</strong></p>
@@ -173,8 +193,13 @@ export function NegotiationRoom({ listing, home, onClose }: {listing:Listing; ho
         </label>}
         {block && <p role="alert">{block}</p>}
         <div className="mx-room-actions">
-          {talk && <button type="button" className="mx-secondary" onClick={leaveTalk}>中止谈判（可能冷却）</button>}
-          {!talk && <button type="button" className="mx-secondary" onClick={onClose}>暂不考虑</button>}
+          {talk && <>
+            <button type="button" className="mx-secondary" onClick={close}>暂存谈判</button>
+            <button type="button" className="mx-abandon" onClick={leaveTalk} disabled={!!marketLock(state)}>
+              放弃谈判{talk.patience < 3 && '（冷却 2 场）'}
+            </button>
+          </>}
+          {!talk && <button type="button" className="mx-secondary" onClick={close}>暂不考虑</button>}
           <button type="submit" className="mx-primary" disabled={(!!block && currentPatience > 0) || (!!release && !approved)}
             onClick={e => { if (e.detail > 1) e.preventDefault(); }}>{action}<ArrowRight size={17}/></button>
         </div>

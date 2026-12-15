@@ -1,10 +1,11 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { useCareerStore, type CareerStore } from '../../../store';
+import { draftIssues, eligibility, templates } from '../../../store/customPlayer';
 import { playerKey } from '../../../store/playerRegions';
 import { contractOf, salaryRequest } from '../../../store/transferEngine';
 import { MarketEntry, OfferCount, OpenMarket } from './MarketEntry';
-import { engineFor, listPlayers, marketLock, pendingOffers, pickOutgoing, releaseFor, type Talks } from './market';
+import { engineFor, listPlayers, marketLock, pendingListing, pendingOffers, pickOutgoing, releaseFor, type Talks } from './market';
 import TransferHub from './TransferHub';
 
 function fixture() {
@@ -76,6 +77,58 @@ describe('transfer centre', () => {
     expect(releaseFor({...talk,kind:'loan'})).toBeUndefined();
     expect(releaseFor({...talk,kind:'swap'})).toBeUndefined();
     expect(releaseFor(null)).toBeUndefined();
+  });
+
+  it('reopens a saved personal negotiation outside the current search, or releases a missing seat', async () => {
+    const {get, target, outgoing} = fixture();
+    const initial = get().clubFinance.balance;
+    expect(get().negotiateTransfer({type:'start',kind:'swap',sellerId:'edg',targetId:target.id,outgoingId:outgoing.id}).ok).toBe(true);
+    const talk = get().transferMarket.talk!;
+    expect(get().negotiateTransfer({type:'club',id:talk.id,cash:talk.asking,bonus:0}).ok).toBe(true);
+    const slot = get().activeSlotId!;
+    await get().saveCurrentCareer();
+    get().returnToLobby();
+    await get().loadCareerFromSlot(slot);
+    expect(get().transferMarket.talk?.stage).toBe('personal');
+    expect(pendingListing(get())?.player.id).toBe(target.id);
+    const home = get().teams.xlg!;
+    expect(pendingListing({...get(),teams:{...get().teams,xlg:{...home,roster:home.roster.filter(p => p.id !== outgoing.id)}}})).toBeUndefined();
+    expect(get().negotiateTransfer({type:'cancel',id:talk.id}).ok).toBe(true);
+    expect(get().transferMarket.talk).toBeNull();
+    expect(get().clubFinance.balance).toBe(initial);
+  });
+
+  it('can retire a parked free-agent talk even after the target has joined by another route', () => {
+    const {get,target,outgoing} = fixture();
+    const created = get().registerCustomPlayer({draft:{...templates.rookie,handle:'TestFree',age:18,
+      nationality:'CN',originRegion:'CN',role:'Duelist',agentPool:['jett'],traits:['entry_aggro']}},{kind:'market'});
+    if (!created.ok) throw Error(created.reason);
+    const free = created.player.id;
+    expect(get().negotiateTransfer({type:'start',kind:'free',sellerId:null,targetId:free,outgoingId:outgoing.id}).ok).toBe(true);
+    const talk = get().transferMarket.talk!;
+    expect(talk.stage).toBe('personal');
+    expect(pendingListing(get())?.player.id).toBe(free);
+    const other = get().teams.xlg!.roster.find(p => p.id !== outgoing.id)!;
+    expect(get().registerCustomPlayer({freeAgentId:free},{kind:'starter',outgoingId:other.id}).ok).toBe(true);
+    expect(pendingListing(get())).toBeUndefined();
+    expect(get().negotiateTransfer({type:'cancel',id:talk.id}).ok).toBe(true);
+    expect(get().negotiateTransfer({type:'start',kind:'swap',sellerId:'edg',targetId:target.id,outgoingId:outgoing.id}).ok).toBe(true);
+  });
+
+  it('validates each custom field and keeps the starter-only gate off the free market', () => {
+    const {s, home, get} = fixture();
+    const bio = {handle:'NewRookie',age:18,nationality:'CN'};
+    expect(draftIssues(s,bio)).toEqual({});
+    expect(eligibility(home,'','CN')).toBe('请选择要替换的首发。');
+    expect(draftIssues(s,{handle:'  ',nationality:' ',age:0})).toEqual({
+      handle:'请先填写选手 ID。',nationality:'请填写国籍。',age:'请填写年龄。',
+    });
+    expect(draftIssues(s,{...bio,handle:'ＳＴＥＷ'}).handle).toContain('已在联盟');
+    expect(draftIssues(s,{...bio,handle:'_-.'}).handle).toContain('文字或数字');
+    expect(draftIssues(s,{...bio,nationality:'9',age:16.5})).toMatchObject({
+      nationality:expect.stringContaining('国籍'),age:expect.stringContaining('整数'),
+    });
+    expect(get()).toBe(s);
   });
 
   it('real store settles cash and personal terms once and persists both rosters', async () => {

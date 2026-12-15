@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowRight, ArrowRightLeft, ChevronLeft, ChevronRight, Eye, Inbox, Search, Sprout, UserPlus } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { REGION_IDS } from '../../../data';
 import { useCareerStore } from '../../../store';
 import { importCount, isImport, MAX_IMPORTS } from '../../../store/playerRegions';
@@ -7,10 +7,10 @@ import type { PlayerRole, Team } from '../../../types';
 import { ClubMark } from '../ClubMark';
 import { playerRoleLabel } from '../TransferMarket';
 import type { MarketRegion } from '../transferPreview';
-import { engineFor, listPlayers, marketLock, money, pendingOffers, type Listing } from './market';
+import { engineFor, listPlayers, marketLock, money, pendingListing, pendingOffers, type Listing } from './market';
 import { Dossier } from './Dossier';
 import { OfferCount } from './MarketEntry';
-import { NegotiationRoom } from './NegotiationRoom';
+import { NegotiationRoom, type NegotiationDraft } from './NegotiationRoom';
 import { IncomingOffers } from './IncomingOffers';
 import { PlayerDraft } from './PlayerDraft';
 import { YouthAcademy } from '../YouthAcademy';
@@ -31,6 +31,14 @@ export default function TransferHub({ onExit }: { onExit: () => void }) {
   const available = !!home && !lock;
   const ids = useRef<(HTMLButtonElement|null)[]>([]);
   const [deal, setDeal] = useState<Listing>();
+  const [draft, setDraft] = useState<NegotiationDraft>();
+  const resume = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    // On phones the profile can be a full screen below the tabs and notice.
+    if (!draft || !resume.current || resume.current.disabled) return;
+    resume.current.focus({preventScroll:true});
+    resume.current.scrollIntoView({block:'center'});
+  }, [draft]);
   function choose(index:number) {
     const next = (index + tabs.length) % tabs.length;
     setTab(tabs[next]![0]); ids.current[next]?.focus();
@@ -64,19 +72,22 @@ export default function TransferHub({ onExit }: { onExit: () => void }) {
       {lock && <p role="status" className="mx-notice"><Eye size={16}/> {lock}
         <button onClick={onExit}><ArrowLeft size={14}/> 返回生涯大厅</button></p>}
       <section id="mgr-pane" role="tabpanel" aria-labelledby={'mgr-' + tab}>
-        {tab === 'market' && <Directory home={home} disabled={!available} onTalk={setDeal}/>}
+        {tab === 'market' && <Directory home={home} disabled={!available} onTalk={setDeal} resume={resume}/>}
         {tab === 'offers' && <IncomingOffers home={home} disabled={!available}/>}
         {tab === 'youth' && (available ? <YouthAcademy /> :
           <div className="mx-empty"><Sprout size={38}/><h2>青训营</h2><p>{lock}</p></div>)}
         {tab === 'custom' && <PlayerDraft disabled={!available}/> }
       </section>
-      {deal && home && <NegotiationRoom listing={deal} home={home} onClose={() => setDeal(undefined)}/>}
+      {deal && home && <NegotiationRoom listing={deal} home={home} draft={draft}
+        onClose={next => { setDraft(next); setDeal(undefined); }}/>}
     </div>
   </main>;
 }
 
 const pageSize = 7;
-function Directory({ home, disabled, onTalk }: {home?:Team; disabled:boolean; onTalk:(listing:Listing)=>void}) {
+function Directory({ home, disabled, onTalk, resume }: {
+  home?:Team; disabled:boolean; onTalk:(listing:Listing)=>void; resume:RefObject<HTMLButtonElement|null>;
+}) {
   const state = useCareerStore();
   const [query, setQuery] = useState('');
   const [role, setRole] = useState<PlayerRole|'ALL'>('ALL');
@@ -106,15 +117,30 @@ function Directory({ home, disabled, onTalk }: {home?:Team; disabled:boolean; on
   }
 
   const talk = engineFor(state)?.transferMarket.talk;
+  const pending = pendingListing(state);
+  const notice = useRef<HTMLDivElement>(null);
   function reset(p=0) { go(p); select(''); }
-  function resume() {
-    if (!talk) return;
-    const open = listPlayers(state,'ALL','ALL','').find(r => r.player.id === talk.targetId);
-    if (open) onTalk(open);
+  function enter(listing:Listing) {
+    if (!talk) return onTalk(listing);
+    if (pending?.player.id === listing.player.id) return onTalk(pending);
+    // The engine only accepts one live negotiation. Never silently discard
+    // an earlier contract, or strand the user on a disabled entry button.
+    notice.current?.focus({preventScroll:true});
+    notice.current?.scrollIntoView({block:'center'});
   }
   return <>
-    {talk && <div className="mx-notice">有一笔谈判尚未结束
-      <button disabled={disabled} onClick={resume}>继续谈判 <ArrowRight size={16}/></button></div>}
+    {talk && <div className="mx-notice mx-pending" ref={notice} tabIndex={-1}>
+      <div>{pending ? <>
+        <strong>已暂存 · {pending.player.handle} · {talk.stage === 'personal' ? '02 选手合同' : '01 俱乐部谈判'}</strong>
+        <p>可随时继续谈判。要发起另一笔，请先完成或放弃这笔谈判。</p>
+      </> : <strong role="alert">阵容已变，原谈判已失效。请放弃谈判后重新选择选手。</strong>}</div>
+      {pending && <button ref={resume} type="button" disabled={disabled} onClick={() => onTalk(pending)}>
+        继续谈判 <ArrowRight size={16}/></button>}
+      <button type="button" className="mx-abandon" disabled={disabled}
+        onClick={() => state.negotiateTransfer({type:'cancel',id:talk.id})}>
+        放弃谈判{talk.patience < 3 && '（冷却 2 场）'}
+      </button>
+    </div>}
     <div className="mx-grid">
       <div className="mx-panel">
         <div className="mx-top">
@@ -166,7 +192,10 @@ function Directory({ home, disabled, onTalk }: {home?:Team; disabled:boolean; on
         <Dossier listing={focus} home={home}/>
         <div className="mx-trade">
           <div><span>参考身价</span><strong>{money(focus.value)}</strong></div>
-          <button className="mx-primary" disabled={disabled || !!talk} onClick={() => onTalk(focus)}>进入谈判室 <ArrowRight size={17}/></button>
+          <button className="mx-primary" disabled={disabled} onClick={() => enter(focus)}>
+            {!talk ? '进入谈判室' : pending?.player.id === focus.player.id ? '返回谈判室' : '处理暂存谈判'}
+            <ArrowRight size={17}/>
+          </button>
         </div>
       </aside>}
     </div>

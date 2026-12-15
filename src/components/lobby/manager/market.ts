@@ -38,6 +38,17 @@ export const attributes = [
   ['aim', '枪法'], ['gameSense', '意识'], ['clutch', '残局'], ['utility', '道具'], ['composure', '抗压'],
 ] as const;
 export interface Listing { player:Player; seller:Team|null; value:number }
+// A saved target can leave the market while the coach is on another tab.
+// Match both rosters, not the current search results or just the display name.
+export function pendingListing(s: CareerStore): Listing | undefined {
+  const talk = engineFor(s)?.transferMarket.talk;
+  if (!talk || !s.userTeamId || !s.teams[s.userTeamId]?.roster.some(p => p.id === talk.outgoingId)) return;
+  const seller = talk.sellerId === null ? null : s.teams[talk.sellerId];
+  if (seller === undefined || seller?.id === s.userTeamId) return;
+  const player = (seller ? seller.roster : s.freeAgents).find(p => p.id === talk.targetId);
+  if (player) return { player, seller, value: contractOf(s.transferMarket, player).value };
+}
+
 export function listPlayers(s: CareerStore, region: MarketRegion, role: PlayerRole|'ALL', query: string): Listing[] {
   const book = engineFor(s)?.transferMarket;
   const text = query.trim().toLowerCase();
