@@ -1,5 +1,6 @@
 import { AGENT_CATALOG, canonicalAgentPool } from '../data/agentCatalog';
 import { REGION_IDS } from '../data/regions';
+import { playerResidency, withPlayerResidency } from '../data/residency';
 import { computeLegacyPlayerRating, contractedPlayers } from '../data/teams2026';
 import type { ClubFinanceState, MatchReport, Player, RegionId, Team } from '../types';
 import { clubKey, moveDynastyPlayer } from './dynasty';
@@ -7,7 +8,7 @@ import { metric, sameTeamInReport } from './matchReports';
 import { getPlayerMorale, getTeamMorale, recomputeTeamChemistry } from './moraleSystem';
 import { carryEdits, type PlayerEdit } from './playerEditor';
 import { contractOf, registrationError, teamSales } from './transferEngine';
-import { importCount, MAX_IMPORTS, playerKey, playerRegion } from './playerRegions';
+import { importCount, MAX_IMPORTS, playerKey } from './playerRegions';
 import type { CareerState } from './useCareerStore';
 
 // The five starters remain the only match inputs. A graduate carries this
@@ -92,7 +93,7 @@ function discover(state: CareerState, team: Team, region: RegionId, serial: numb
   const rating = computeLegacyPlayerRating(skills);
   const potential = Math.min(94, 80 + roll(12) + roll(5));
   const handle = pick(names) + String(serial).padStart(2, '0');
-  return {
+  return withPlayerResidency<YouthPlayer>({
     id: team.id + ':p:academy-' + clubKey(team.id) + '-' + serial, handle, name: handle,
     teamId: team.id, originRegion: team.region, nationality: pick(locations[region]),
     ...skills, rating, role, traits: [trait], agentPool: pool, marketValue: rating * 1800,
@@ -100,7 +101,7 @@ function discover(state: CareerState, team: Team, region: RegionId, serial: numb
       birthplace: region, birthYear: state.seasonYear - (16 + roll(3)), potential,
       salary: 250 + roll(6) * 50, initialRating: rating, xp: 0, lastBonus: 0,
     },
-  };
+  });
 }
 
 function finance(state: CareerState, amount: number, note: string, category: 'UPKEEP' | 'TRANSFER'): ClubFinanceState {
@@ -176,7 +177,8 @@ export function academyBid(state: CareerState, p: YouthPlayer) {
   const y = p.youth;
   const base = 4500 + 300 * (y.potential - 80) + 2000 * (p.rating - y.initialRating);
   return Object.values(state.teams).flatMap(team => {
-    if (team.id === p.teamId || team.region !== p.originRegion || importCount(team) > MAX_IMPORTS) return [];
+    if (team.id === p.teamId || team.region !== playerResidency(p) ||
+        importCount(team, state.youthAcademy.reserves.map(s => s.player)) > MAX_IMPORTS) return [];
     const others = academyPlayers(state.youthAcademy, team.id);
     if (others.length >= ACADEMY_CAPACITY) return [];
     const need = team.roster.some(s => s.role === p.role) ? 0 : 1200;
@@ -241,12 +243,9 @@ export function manageAcademy(state: CareerState, action: AcademyAction): Change
     const incoming = action.kind === 'promote' ? prospect : reserve || slot?.player;
     const leaving = team.roster.find(p => p.id === action.outgoing);
     const fill = !action.outgoing && team.roster.length<5;
-    if (!incoming || (!fill&&!leaving) || listed || incoming.teamId !== team.id ||
-        !playerRegion(incoming)) return { message: '阵容或挂牌状态已变更，请重新选择。' };
+    if (!incoming || (!fill&&!leaving) || listed || incoming.teamId !== team.id)
+      return { message: '阵容或挂牌状态已变更，请重新选择。' };
     const after = { ...team, roster: fill ? [...team.roster,incoming] : team.roster.map(p => p.id === leaving?.id ? incoming : p) };
-    if (importCount(after) > MAX_IMPORTS && importCount(after) >= importCount(team)) {
-      return { message: '换人后超过 2 名外援限制。' };
-    }
     const reserves = a.reserves.filter(x => x !== slot);
     const players = a.players.filter(p => p !== prospect);
     // A first-team rotation is not an academy demotion. Keep both players

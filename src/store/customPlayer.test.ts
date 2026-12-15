@@ -6,13 +6,14 @@ import { customSuitors, settleCustomMarket, templates, type CustomDraft } from '
 import { metric, reportCombatAwards, reportKey, seasonLeaderboard } from './matchReports';
 import { editOf } from './playerEditor';
 import { importCount, playerKey } from './playerRegions';
+import { domesticTestRoster } from './residency.fixture';
 import { loadCareerSnapshot } from './storage';
 import { liveMatchScope, useCareerStore } from './useCareerStore';
 
 const career = useCareerStore.getState;
 const own = () => career().teams[career().userTeamId!]!;
 const draft = (changes: Partial<CustomDraft> = {}): CustomDraft => ({
-  handle: 'Nebula_99', age: 19, role: 'Flex', originRegion: 'CN', nationality: '英国',
+  handle: 'Nebula_99', age: 19, role: 'Flex', originRegion: 'CN', nationality: '中国香港',
   agentPool: ['捷风', 'K/O', 'Omen'], traits: ['big_game', 'clutch_master'], ...templates.star, ...changes,
 });
 const rng = (n: number) => () => ((n = (Math.imul(n, 1664525) + 1013904223) >>> 0) / 4294967296);
@@ -33,14 +34,14 @@ describe('career-local custom players', () => {
     if (!result.ok) throw Error(result.reason);
     const p = result.player;
     expect(p).toMatchObject({
-      teamId: 'edg', originRegion: 'CN', nationality: '英国', agentPool: ['jett', 'kayo', 'omen'],
+      teamId: 'edg', originRegion: 'CN', nationality: '中国香港', agentPool: ['jett', 'kayo', 'omen'],
       customProfile: { birthYear: 2007 }, isIgl: true, rating: computeLegacyPlayerRating(fields),
       iglReading: 99, iglCalling: 99, aim: templates.star.aim, gameSense: templates.star.gameSense,
     });
     expect(p.id).toMatch(/^edg:p:created-/);
     expect(getTeamIglStats(own())).toMatchObject({ reading: 99, calling: 99, iglPlayer: p });
     expect(own().roster).toHaveLength(5);
-    expect(importCount(own())).toBe(0);
+    expect(importCount(own())).toBe(1);
     fields.traits.length = 0;
     expect(p.traits).toEqual(['big_game', 'clutch_master']);
     expect(career().freeAgents.find(x => x.id === outgoing.id)).toMatchObject({ aim: 54, teamId: 'free-agent' });
@@ -64,15 +65,16 @@ describe('career-local custom players', () => {
 
   it('validates at settlement and rejects duplicates, malformed fields, live prep and a third import atomically', () => {
     career().startNewCareer('edg', 'created-blocks');
+    useCareerStore.setState({ teams: { ...career().teams, edg: domesticTestRoster(own()) } });
     const register = career().registerCustomPlayer;
     for (const handle of ['Onyx', 'Aria22']) {
       const outgoing = own().roster.find(p => !p.customProfile)!;
-      expect(register({ draft: draft({ handle, originRegion: 'Pacific' }) }, starter(outgoing.id)).ok).toBe(true);
+      expect(register({ draft: draft({ handle, originRegion: 'Pacific', nationality: 'KR' }) }, starter(outgoing.id)).ok).toBe(true);
     }
     expect(importCount(own())).toBe(2);
     const before = career();
     const outgoing = own().roster.find(p => !p.customProfile)!;
-    expect(register({ draft: draft({ originRegion: 'EMEA' }) }, starter(outgoing.id))).toMatchObject({
+    expect(register({ draft: draft({ originRegion: 'EMEA', nationality: 'GB' }) }, starter(outgoing.id))).toMatchObject({
       ok: false, reason: expect.stringContaining('最多 2 名'),
     });
     for (const invalid of [
@@ -85,7 +87,7 @@ describe('career-local custom players', () => {
     expect(register({ draft: draft() }, starter('unknown')).ok).toBe(false);
     expect(career()).toBe(before);
     const first = own().roster.find(p => p.customProfile)!;
-    expect(register({ draft: draft({ originRegion: 'EMEA' }) }, starter(first.id)).ok).toBe(true);
+    expect(register({ draft: draft({ originRegion: 'EMEA', nationality: 'GB' }) }, starter(first.id)).ok).toBe(true);
     expect(importCount(own())).toBe(2);
     useCareerStore.setState({ preparation: {
       scope: liveMatchScope(career()), matchId: 'pending', activeMap: 0, signature: '', actions: [], undoSteps: [], drafts: {}, openings: {},
@@ -98,7 +100,7 @@ describe('career-local custom players', () => {
     career().startNewCareer('xlg', slot);
     career().simulateCurrentRound(rng(3));
     const fixture = career().getNextUserMatch()!;
-    const join = career().registerCustomPlayer({ draft: draft({ originRegion: 'Americas' }) }, market);
+    const join = career().registerCustomPlayer({ draft: draft({ originRegion: 'Americas', nationality: 'CA' }) }, market);
     if (!join.ok) throw Error(join.reason);
     const bids = customSuitors(career(), join.player);
     expect(new Set(bids.map(b => b.team.region)).size).toBe(4);
@@ -131,12 +133,12 @@ describe('career-local custom players', () => {
   it('will not overbook a club or trade away a domestic player to exceed the import limit', () => {
     career().startNewCareer('xlg', 'created-contested');
     for (const handle of ['Scout_01', 'Scout_02']) {
-      const request = draft({ handle, originRegion: 'EMEA' });
+      const request = draft({ handle, originRegion: 'EMEA', nationality: 'GB' });
       expect(career().registerCustomPlayer({ draft: request }, market).ok).toBe(true);
     }
     const team = structuredClone(career().teams.edg!);
     team.roster.forEach((p, i) => {
-      p.originRegion = i < 2 ? 'Pacific' : 'CN';
+      p.nationality = i < 2 ? 'KR' : 'CN';
       p.rating = i < 2 ? 99 : 60;
     });
     const state = { ...career(), teams: { xlg: own(), edg: team } };
@@ -214,7 +216,7 @@ describe('career-local custom players', () => {
     expect(career().tradeDynastyStarter(p.id,'edg',career().teams.edg!.roster[0]!.id)).toBe(false);
     career().simulateCurrentStage(rng(13));
     const partner = career().teams.edg!;
-    expect(career().tradeDynastyStarter(p.id, partner.id, partner.roster[0]!.id)).toBe(true);
+    expect(career().tradeDynastyStarter(p.id, partner.id, partner.roster[1]!.id)).toBe(true);
     await career().saveCurrentCareer();
     expect(await career().loadCareerFromSlot(slot)).toBe(true);
     const original = career().matchReports[reportKey(state.seasonYear, game.id)]!;

@@ -2,7 +2,8 @@ import { useId, type CSSProperties } from 'react';
 import { AGENT_CATALOG } from '../../../data/agentCatalog';
 import { TRAIT_DEFINITIONS } from '../../../data';
 import { getPlayerTraits } from '../../../engine/TraitModifiers';
-import { isImport, playerRegion } from '../../../store/playerRegions';
+import { isImport } from '../../../store/playerRegions';
+import { playerResidency } from '../../../data/residency';
 import type { Team } from '../../../types';
 import { ClubMark } from '../ClubMark';
 import { playerRoleLabel } from '../TransferMarket';
@@ -52,8 +53,9 @@ export function Dossier({ listing, home }: {listing: Listing; home?: Team}) {
       </div>
     </div>
     <div className="mx-profile">
-      <div className="mx-line"><span className="mx-minor">注册赛区</span>
-        {playerRegion(player) ?? '待核实'}{home && playerRegion(player) && <em>{isImport(player, home) ? '外援' : '本土'}</em>}
+      <div className="mx-line"><span className="mx-minor">国籍归属</span>
+        {player.nationality} · {playerResidency(player) ?? '待核实'}{home && <em>{isImport(player, home) ? '外援' : '本土'}</em>}
+        {player.customProfile?.academy && <em>潜力上限 POT {player.customProfile.academy.potential}</em>}
         <CustomMark id={player.id}/>
       </div>
       <div className="mx-ratings">{attributes.map(([id,label]) => <div key={id}>

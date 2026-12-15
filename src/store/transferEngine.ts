@@ -1,12 +1,12 @@
-import type { Player, Team, RegionId, ScheduleMatch, ClubFinanceState } from '../types';
+import type { Player, Team, ScheduleMatch, ClubFinanceState } from '../types';
+import { playerResidency } from '../data/residency';
 import type { ClubStyle, IncomingBid, MarketContract, Talk, Terms, TransferBook, TransferCommand, TransferResult, TransferNews } from '../types/transfer';
 import { clubKey, moveDynastyPlayer } from './dynasty';
-import { importCount, MAX_IMPORTS, playerKey, playerRegion } from './playerRegions';
+import { importCount, playerKey, registeredPlayers, residencyError } from './playerRegions';
 import { carryEdits } from './playerEditor';
 import { createClubhouseForRoster } from './moraleSystem';
 import { sameTeamInReport, seasonLeaderboard } from './matchReports';
 import { crossTeamLock, transferWindow } from './transferWindow';
-import { contractedPlayers } from '../data/teams2026';
 import type { CareerState } from './useCareerStore';
 
 type Pool = Pick<CareerState, 'teams' | 'freeAgents'> & Partial<Pick<CareerState, 'youthAcademy'>>;
@@ -24,15 +24,7 @@ const kinds = ['cash', 'swap', 'clause', 'loan', 'free'];
 const bonusDiscount: Record<ClubStyle, number> = { 豪门: .25, 务实: .45, 重建: .6 };
 export const loanWages = (salary: number) => round100(salary * .15);
 
-// Simulated free-agent registration, never inferred from nationality. Three of these
-// also occur in published local edition rosters; the fourth is a game default.
-const registrations: Record<string, RegionId> = {
-  'fa-vo0kashu': 'CN', 'fa-yay': 'Americas', 'fa-marved': 'Americas', 'fa-cned': 'EMEA',
-};
-export function marketRegion(player: Player) {
-  const key = playerKey(player);
-  return playerRegion(player) ?? (Object.hasOwn(registrations, key) ? registrations[key] : undefined);
-}
+export const marketRegion = (player: Player) => playerResidency(player) ?? undefined;
 
 export function defaultContract(p: Player, free: boolean): MarketContract {
   const value = p.marketValue && money(p.marketValue) ? p.marketValue : p.rating * 1800;
@@ -78,9 +70,8 @@ export function transferBook(pool: Pool, saved?: TransferBook, nextYear = false)
       clause: free ? 0 : prev?.clause && money(prev.clause) ? prev.clause : fallback.clause,
     };
   }
-  // Team-registered bench and academy replacements are distinct reserves.
-  for (const team of Object.values(pool.teams)) for (const p of contractedPlayers(team)) add(p, false);
-  for (const { player } of pool.youthAcademy?.reserves ?? []) add(player, false);
+  const academy = pool.youthAcademy?.reserves.map(({player}) => player);
+  for (const team of Object.values(pool.teams)) for (const p of registeredPlayers(team, academy)) add(p, false);
   for (const p of pool.freeAgents) add(p, true);
   const fresh: TransferBook = {
     serial: 0, round: 0, contracts, cooldowns: {}, declinedBuyers: {},
@@ -167,71 +158,58 @@ export function clubDemand(s: CareerState, seller: Team, target: Player, swap?: 
 }
 
 export function replace(team: Team, outgoing: Player, incoming: Player): Team {
-  const player = moveDynastyPlayer({ ...incoming, originRegion: marketRegion(incoming) }, team.id);
+  const player = moveDynastyPlayer(incoming, team.id);
   return { ...team, roster: team.roster.map(p => p.id === outgoing.id ? player : p) };
 }
 
 export function restriction(team: Team) {
   if (team.roster.length !== 5 || new Set(team.roster.map(playerKey)).size !== 5) return '首发名单异常，请重新选择。';
-  const unknown = team.roster.find(p => !playerRegion(p));
-  if (unknown) return `无法核实 ${unknown.handle} 的注册赛区。`;
-  if (importCount(team) > MAX_IMPORTS) return `${team.shortName} 签约后超过外援上限，每队最多 2 名外援。`;
 }
 
 // A bundle changes registration, not the sim. Vacancies go to incoming
 // players in offer order; surplus signs for the bench, never as a sixth starter.
 export function moveRoster(team: Team, departing: Player[], arriving: Player[]): Team {
   const ids = new Set(departing.map(p=>p.id));
-  const arrivals = arriving.map(p=>moveDynastyPlayer({...p,originRegion:marketRegion(p)},team.id));
+  const arrivals = arriving.map(p => moveDynastyPlayer(p, team.id));
   const roster = team.roster.flatMap(p=>!ids.has(p.id) ? [p] : arrivals.length ? [arrivals.shift()!] : []);
   while (roster.length < 5 && arrivals.length) roster.push(arrivals.shift()!);
   const bench = [...reserves(team).filter(p=>!ids.has(p.id)), ...arrivals];
   return { ...team, roster, ...(team.reserves || bench.length ? {reserves:bench} : {}) };
 }
-const youthBench = (academy:CareerState['youthAcademy'], team:Team) => academy.reserves
-  .filter(slot=>slot.player.teamId===team.id);
 export const MAX_BENCH = 2;
 export const MAX_REGISTERED = 5 + MAX_BENCH;
 
 // Some older saves store displaced starters in the academy. Count a registration
 // once by its permanent identity, preferring the current club record.
 export function teamSales(s: CareerState, home: Team) {
-  const rows = clubPlayers(home);
-  const keys = new Set(rows.map(playerKey));
-  for (const { player } of youthBench(s.youthAcademy, home)) {
-    if (!keys.has(playerKey(player))) rows.push(player);
-    keys.add(playerKey(player));
-  }
-  return rows;
+  return registeredPlayers(home, s.youthAcademy.reserves.map(slot => slot.player));
 }
 
 export function registrationSummary(s: CareerState, team: Team) {
-  const all = teamSales(s, team), bench = all.slice(team.roster.length);
+  const academy = s.youthAcademy.reserves.map(slot => slot.player);
+  const all = registeredPlayers(team, academy), bench = all.slice(team.roster.length);
   const payroll = (players: Player[]) => players.reduce((sum,p) => sum + contractOf(s.transferMarket,p).salary,0);
   return {
-    bench, registered: all.length, imports: all.filter(p => marketRegion(p) !== team.region).length,
+    bench, registered: all.length, imports: importCount(team, academy),
     salary: payroll(all), benchSalary: payroll(bench),
   };
 }
 
 export function registrationError(s:CareerState, team:Team, departing:Player[] = [], academy = s.youthAcademy) {
-  const ids = new Set(departing.map(p=>p.id));
-  const registered = [...clubPlayers(team), ...youthBench(academy,team).filter(slot=>!ids.has(slot.player.id)).map(slot=>slot.player)];
-  const used = registered.map(playerKey);
+  const ids = new Set(departing.map(playerKey));
+  const beforeBench = s.youthAcademy.reserves.map(slot => slot.player);
+  const afterBench = academy.reserves.map(slot => slot.player).filter(p => !ids.has(playerKey(p)));
+  const used = clubPlayers(team).map(playerKey);
   if (team.roster.length > 5 || new Set(used).size !== used.length) return '球员重复或首发槽位异常，请重新选择。';
-  const unknown = registered.find(p=>!marketRegion(p));
-  if (unknown) return '无法核实 ' + unknown.handle + ' 的注册赛区。';
-  const imports = (players:Player[]) => players.filter(p=>marketRegion(p)!==team.region).length;
-  const count=imports(registered), previous=s.teams[team.id];
-  const before = previous ? teamSales(s,previous) : [];
-  // Keep an existing nonconforming save readable. Only a move that strictly
-  // reduces its excess is valid before it reaches today's two-import limit.
-  if (count>MAX_IMPORTS && count>=imports(before))
-    return team.shortName + ' 签约后超过外援上限（含替补），每队最多 2 名外援。';
-  const bench = registered.length - team.roster.length;
-  if ((registered.length > MAX_REGISTERED && registered.length >= before.length)
-      || (bench > MAX_BENCH && bench >= before.length - (previous?.roster.length ?? 0)))
+  const previous = s.teams[team.id];
+  const counts = registeredPlayers(team, afterBench);
+  const before = previous ? registeredPlayers(previous, beforeBench) : [];
+  const bench = counts.length - team.roster.length;
+  // Preserve readable legacy lists that exceed today's limits, but allow only fixes.
+  if ((counts.length > MAX_REGISTERED && counts.length >= before.length)
+        || (bench > MAX_BENCH && bench >= before.length - (previous?.roster.length ?? 0)))
     return team.shortName + ' 最多注册 7 人（5 名首发、2 名替补）。请先转出选手或补入首发空位。';
+  return residencyError(previous, team, beforeBench, afterBench);
 }
 
 type Proposal = Pick<Talk, 'targetId'|'targetIds'|'outgoingIds'|'sellerId'|'outgoingId'|'kind'|'seat'>;
@@ -259,7 +237,7 @@ export function planDeal(s: CareerState, t: Proposal) {
     if (exchange) return;
     const p = targets[0]!;
     if (seat === 'bench') {
-      const signed = moveDynastyPlayer({...p,originRegion:marketRegion(p)},home.id);
+      const signed = moveDynastyPlayer(p,home.id);
       mine = { ...home, reserves: [...reserves(home),signed] };
     } else if (seat === 'vacancy') {
       if (home.roster.length >= 5) return;
@@ -308,13 +286,16 @@ function finance(funds: ClubFinanceState, amount: number, note: string): ClubFin
 function changeRoster(s: CareerState, mine: Team, theirs: Team | undefined, freeAgents: Player[], outgoing:Player[] = []) {
   const teams = { ...s.teams, [mine.id]: mine };
   if (theirs) teams[theirs.id] = theirs;
-  const removed = new Set(outgoing.map(p=>p.id));
-  const slots = s.youthAcademy.reserves.filter(x=>removed.has(x.player.id));
+  const removed = new Set(outgoing.map(playerKey));
+  const slots = s.youthAcademy.reserves.filter(x=>removed.has(playerKey(x.player)));
   const patches = { ...s.playerPatches };
-  for (const slot of slots) if (slot.edit) patches[slot.player.id]=slot.edit;
+  for (const slot of slots) {
+    const current = outgoing.find(p => playerKey(p) === playerKey(slot.player));
+    if (slot.edit && current && !patches[current.id]) patches[current.id] = slot.edit;
+  }
   return {
     ...carryEdits({ teams, freeAgents }, patches),
-    ...(slots.length ? {youthAcademy:{...s.youthAcademy,reserves:s.youthAcademy.reserves.filter(x=>!removed.has(x.player.id))}} : {}),
+    ...(slots.length ? {youthAcademy:{...s.youthAcademy,reserves:s.youthAcademy.reserves.filter(x=>!removed.has(playerKey(x.player)))}} : {}),
     // A bench signing or sale does not erase the active five's chemistry.
     ...(mine.roster.length === s.teams[mine.id]?.roster.length &&
       mine.roster.every((p,i) => p.id === s.teams[mine.id]!.roster[i]?.id) ? {} :

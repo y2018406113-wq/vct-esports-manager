@@ -1,4 +1,5 @@
 import { createSeededRng } from '../engine/SeededRng';
+import { localSimulationNationality, withPlayerResidency } from '../data/residency';
 import type { Player, Team } from '../types';
 import type { CareerState } from './useCareerStore';
 import { transferWindow } from './transferWindow';
@@ -121,14 +122,11 @@ export function completeAiRosters(s:CareerState): Partial<CareerState> {
     let team=initial;
     const add:string[]=[];
     while(team.roster.length<5) {
-      const activeImports=team.roster.filter(p=>marketRegion(p)!==team.region).length;
-      const bench=reserves(team).find(p=>!!marketRegion(p)&&(marketRegion(p)===team.region||activeImports<2));
-      if(bench) {
-        team={...team,roster:[...team.roster,bench],reserves:reserves(team).filter(p=>p.id!==bench.id)};
-        add.push(bench.handle); continue;
-      }
+      const promote = (p: Player) => ({ ...team, roster: [...team.roster, p], reserves: reserves(team).filter(q => q.id !== p.id) });
+      const bench = reserves(team).find(p => !registrationError(s, promote(p)));
+      if (bench) { team = promote(bench); add.push(bench.handle); continue; }
       const fallback=freeAgents.filter(p=>!p.customRelease&&p.id!==book.talk?.targetId&&marketRegion(p)&&
-        (marketRegion(p)===team.region||clubPlayers(team).filter(q=>marketRegion(q)!==team.region).length<2))
+        !registrationError(s,moveRoster(team,[],[p])))
         .sort((a,b)=>Number(!team.roster.some(p=>p.role===b.role))-Number(!team.roster.some(p=>p.role===a.role))||b.rating-a.rating)
         .find(p=>afford(team,defaultContract(p,false).salary));
       if(fallback) {
@@ -146,15 +144,18 @@ export function completeAiRosters(s:CareerState): Partial<CareerState> {
       const used=new Set([...Object.values(teams).flatMap(clubPlayers),...team.roster,...freeAgents].map(playerKey));
       let number=1, key='emergency-'+clubKey(team.id)+'-'+s.seasonYear+'-';
       while(used.has(key+number)) number++;
-      const kid:Player={
+      const kid = withPlayerResidency<Player>({
         id:team.id+':p:'+key+number,handle:team.shortName+'-青训'+number,name:'本区青训临时补位（模拟）',
-        teamId:team.id,originRegion:team.region,nationality:'—', role,agentPool:[roleAgent[role]],traits:[],
+        teamId:team.id,originRegion:team.region,nationality:localSimulationNationality[team.region], role,agentPool:[roleAgent[role]],traits:[],
         rating:68,aim:68,gameSense:68,clutch:68,utility:68,composure:68,emergencyCallUp:true,
-      };
-      team={...team,roster:[...team.roster,kid]};
+      });
+      const filled = { ...team, roster: [...team.roster, kid] };
+      if (registrationError(s, filled)) break;
+      team = filled;
       contracts[playerKey(kid)]={...defaultContract(kid,false),salary:0,years:1};
       add.push(kid.handle);
     }
+    if (team === initial) continue;
     teams[team.id]=team; changed=true;
     book=news(book,s.seasonYear,'free',[team],[],team.shortName+' 名单补齐 · '+add.join('、'));
   }

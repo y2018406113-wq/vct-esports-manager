@@ -1,4 +1,5 @@
 import { AGENTS_BY_ID } from '../data';
+import { mapPresetLocks } from '../data/mapAgentPresets';
 import { draftAgentsForMap, type BPVetoSessionState } from '../engine/BPEngine';
 import type { MapId, MatchPreparation, Team } from '../types';
 
@@ -39,7 +40,8 @@ export function rotatePreparation(saved: MatchPreparation, session: RotationSess
     const recommended = draftAgentsForMap(team,mapId)[incomingId];
     const trained = [previous,recommended,...incoming.agentPool].find(id => id && Object.hasOwn(AGENTS_BY_ID,id)
       && incoming.agentPool.includes(id) && !taken.has(id));
-    agents[incomingId] = trained ?? previous;
+    const preset = mapPresetLocks(team,mapId)?.[incomingId];
+    agents[incomingId] = (preset && !taken.has(preset) ? preset : trained) ?? previous;
     if (Object.keys(agents).length !== 5 || new Set(Object.values(agents)).size !== 5 ||
       !team.roster.every(p => Object.hasOwn(AGENTS_BY_ID,agents[p.id]!))) return;
     drafts[index] = {...row,[field]:agents};

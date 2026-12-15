@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { autoCompleteBPVeto, buildAutoMatchDrafts, createInitialBPVetoState } from '../engine/BPEngine';
 import { packPreparation, preparationKey, restorePreparation } from '../components/bp/preparation';
 import { editOf } from './playerEditor';
-import { playerKey } from './playerRegions';
+import { importCount, playerKey } from './playerRegions';
+import { domesticTestRoster } from './residency.fixture';
+import { AGENTS_BY_ID } from '../data';
 import { contractOf, dealTerms, registrationSummary, teamSales } from './transferEngine';
 import { transferWindow } from './transferWindow';
 import { liveMatchScope, useCareerStore } from './useCareerStore';
@@ -37,7 +39,11 @@ function finish(id:string) {
   expect(send(command).ok).toBe(false);
   expect(get().clubFinance.balance).toBe(balance-terms.salary*terms.years);
 }
-beforeEach(()=>get().startNewCareer('xlg','v29-bench'));
+beforeEach(()=>{
+  get().startNewCareer('xlg','v29-bench');
+  const t=team();
+  set({teams:{...get().teams,[t.id]:domesticTestRoster(t)}});
+});
 afterEach(()=>get().resetStore());
 
 describe('registered seven',()=>{
@@ -62,7 +68,7 @@ describe('registered seven',()=>{
     expect(get().rotateBench(from.id,out.id).ok).toBe(false);
     expect(get().transferMarket).toBe(book);
     expect(get().clubFinance).toBe(finance);
-    expect(summary()).toMatchObject({bench:[out],imports:1,salary:before.salary,benchSalary:contractOf(book,out).salary});
+    expect(summary()).toMatchObject({bench:[out],imports:2,salary:before.salary,benchSalary:contractOf(book,out).salary});
     expect(team().roster[4]).toEqual(from);
     await reload();
     expect(team().roster[4]).toEqual(from);
@@ -76,9 +82,9 @@ describe('registered seven',()=>{
     expect(team().roster[2]?.handle.toLowerCase()).toBe('yay');
     expect(summary().bench).toEqual([starter]);
     const s=get(), t=team();
-    set({teams:{...s.teams,[t.id]:{...t,reserves:[{...starter,originRegion:'EMEA'}]}}});
+    set({teams:{...s.teams,[t.id]:{...t,reserves:[{...starter,nationality:'NL',originRegion:'CN',residencyRegion:'CN'}]}}});
     const locked=get();
-    expect(startFree('fa-marved').message).toContain('最多 2 名外援');
+    expect(startFree('fa-marved').message).toContain('3 名外援（含替补）');
     expect(get()).toBe(locked);
     expect(summary()).toMatchObject({registered:6,imports:2});
   });
@@ -91,8 +97,9 @@ describe('registered seven',()=>{
     expect(summary()).toMatchObject({registered:7,imports:1});
     const before=get(), signed=team().reserves![0]!;
     const mirror={...signed,id:'old:p:'+playerKey(signed)};
-    expect(registrationSummary({...before,youthAcademy:{...before.youthAcademy,
-      reserves:[...before.youthAcademy.reserves,{player:mirror}]}},team())).toEqual(summary());
+    const mirrors=[...before.youthAcademy.reserves,{player:mirror}];
+    expect(registrationSummary({...before,youthAcademy:{...before.youthAcademy,reserves:mirrors}},team())).toEqual(summary());
+    expect(importCount(team(),mirrors.map(slot=>slot.player))).toBe(1);
     expect(startFree('fa-vo0kashu').message).toContain('最多注册 7 人');
     expect(send({type:'start',kind:'cash',targetId:before.teams.edg!.roster[0]!.id,sellerId:'edg'}).ok).toBe(false);
     expect(get()).toBe(before);
@@ -181,6 +188,12 @@ it('rekeys the managed side only, keeps each map and four manual picks, refuses 
   const done=autoCompleteBPVeto(initial), maps=done.pickedMaps.map(e=>e.mapId);
   const drafts=Object.fromEntries(buildAutoMatchDrafts(done).map(({teamAAgents,teamBAgents},i)=>
     [i,{teamAAgents:teamAAgents!,teamBAgents:teamBAgents!}]));
+  const side=initial.userSide==='A'?'teamA':'teamB';
+  const field=side==='teamA'?'teamAAgents':'teamBAgents';
+  const map0=maps[0]!, first=drafts[0]![field];
+  const preset=Object.keys(AGENTS_BY_ID).find(id=>!Object.values(first).includes(id) && !rookie.agentPool.includes(id))!;
+  const withPreset={...team(),mapAgentPresets:{[map0]:{[playerKey(rookie)]:preset}}};
+  set({teams:{...get().teams,[withPreset.id]:withPreset}});
   const key=preparationKey(initial,get().phase,get().currentWeek);
   const saved=packPreparation(scope,matchId,key,done,[initial],drafts,{[maps[1]!]: 'EXECUTE_A'},1);
   set({preparation:saved});
@@ -192,10 +205,9 @@ it('rekeys the managed side only, keeps each map and four manual picks, refuses 
   expect(state.rotateBench(rookie.id,outgoing.id,session).ok).toBe(true);
   expect(get().rotateBench(outgoing.id,rookie.id,session).ok).toBe(false);
   await reload();
-  const side=initial.userSide==='A'?'teamA':'teamB';
-  const field=side==='teamA'?'teamAAgents':'teamBAgents';
   const next={...initial,[side]:team()};
   const restored=restorePreparation(next,scope,matchId,preparationKey(next,get().phase,get().currentWeek),get().preparation)!;
+  expect(restored.drafts[0]![field][rookie.id]).toBe(preset);
   expect(restored.activeMap).toBe(1);
   expect(restored.openings).toEqual(saved.openings);
   for (const [i,row] of Object.entries(restored.drafts)) {

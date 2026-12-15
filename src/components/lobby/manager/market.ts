@@ -69,8 +69,8 @@ export function listPlayers(s: CareerStore, region: MarketRegion, role: PlayerRo
     for (const player of (club !== 'ALL' || text ? clubPlayers(team) : team.roster)) add(player, team);
   }
   if (book && (club === 'FREE' || club === 'ALL')) for (const player of s.freeAgents) {
-    const originRegion = marketRegion(player);
-    if (region === 'ALL' || originRegion === region) add({...player,originRegion}, null);
+    const residencyRegion = marketRegion(player);
+    if (region === 'ALL' || residencyRegion === region) add({ ...player, residencyRegion }, null);
   }
   return rows.sort((a,b) => b.player.rating - a.player.rating || a.value - b.value || a.player.handle.localeCompare(b.player.handle));
 }

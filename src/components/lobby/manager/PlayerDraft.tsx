@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Pencil, Plus, Save } from 'lucide-react';
 import { REGION_IDS, TRAIT_DEFINITIONS, TRAIT_IDS } from '../../../data';
 import { AGENT_CATALOG } from '../../../data/agentCatalog';
+import { nationalityResidency, playerResidency } from '../../../data/residency';
 import { MAX_SKILL, MIN_SKILL, NEUTRAL_SIDE_SKILL, projectCustomRating, validSkillScore } from '../../../data/playerSideSkills';
 import type { Player, PlayerRole, RegionId } from '../../../types';
 import { useCareerStore } from '../../../store';
@@ -78,6 +79,7 @@ export function PlayerDraft({ disabled, customId, onSelect }: {
             <span><strong>{player.handle}</strong><small>
               {team ? (team.id === state.userTeamId ? '我队 · ' : '') + team.shortName : '自由市场'}
               {(source === 'academy' || source === 'reserves') && ' · 替补'} · {playerRoleLabel[player.role]}
+              {player.customProfile?.academy && ' · POT ' + player.customProfile.academy.potential}
             </small></span>
             <span><Pencil size={13} aria-hidden="true"/>{customId === player.id ? '编辑中' : '编辑'}</span>
           </button>
@@ -111,8 +113,12 @@ function DraftForm({ disabled, player, location, onCancel }: {
   const set = (fields:Partial<Draft>) => { edit({...draft,...fields}); say(''); };
   const issues = draftIssues({teams,freeAgents,youthAcademy},draft,player,year);
   const skillIssue = Object.values(invalidSkills).some(v => v !== undefined);
-  const invalid = Object.keys(issues).length > 0 || skillIssue;
+  const academy = draft.developmentMode === 'academy';
+  const lockedSkills = !!player?.customProfile?.academy;
   const rating = projectCustomRating(draft, player);
+  const ratingIssue = academy && !player && (rating < 65 || rating > 72);
+  const invalid = Object.keys(issues).length > 0 || skillIssue || ratingIssue;
+  const residency = nationalityResidency(draft.nationality);
   function skillControl(key: Skill, label: string) {
     const value = draft[key] ?? NEUTRAL_SIDE_SKILL;
     const pending = invalidSkills[key];
@@ -125,20 +131,21 @@ function DraftForm({ disabled, player, location, onCancel }: {
     return (
       <div key={key} className="mx-stat">
         <span>{label}</span>
-        <input type="range" min={MIN_SKILL} max={MAX_SKILL} aria-label={label} value={value}
+        <input type="range" min={MIN_SKILL} max={MAX_SKILL} aria-label={label} value={value} disabled={lockedSkills}
           onChange={e => apply(e.currentTarget.valueAsNumber, e.currentTarget.value)}/>
-        <input type="number" inputMode="numeric" min={MIN_SKILL} max={MAX_SKILL}
+        <input type="number" inputMode="numeric" min={MIN_SKILL} max={MAX_SKILL} disabled={lockedSkills}
           aria-label={label + '数值'} value={pending ?? value} aria-invalid={pending !== undefined}
           aria-describedby={pending === undefined ? undefined : 'mx-skill-issue'}
           onChange={e => apply(e.currentTarget.valueAsNumber, e.currentTarget.value)}/>
       </div>
     );
   }
-  const eligibleFree = team ? freeAgents.filter(p => p.originRegion && (p.customProfile || p.customRelease === clubKey(team.id))) : [];
+  const eligibleFree = team ? freeAgents.filter(p => p.customProfile || p.customRelease === clubKey(team.id)) : [];
   const agent = eligibleFree.find(p => p.id === agentId);
   const igl = team && getTeamIgl(team)?.id;
-  const error = team && !loanLocked && eligibility(team, outgoingId, draft.originRegion);
-  const agentError = team && !loanLocked && agent?.originRegion && eligibility(team, outgoingId, agent.originRegion);
+  const reserves = youthAcademy.reserves.map(s => s.player);
+  const error = team && !loanLocked && eligibility(team, outgoingId, residency, reserves);
+  const agentError = team && !loanLocked && agent && eligibility(team, outgoingId, playerResidency(agent), reserves);
   const blocked = disabled || !team;
   const starterBlocked = blocked || loanLocked;
   const seatIssue = !player && !starterBlocked && !!(error || agentError);
@@ -167,6 +174,7 @@ function DraftForm({ disabled, player, location, onCancel }: {
         <h2 id="mx-draft-title" tabIndex={-1}>{player ? '编辑 · ' + player.handle : '自创选手'}</h2>
         <div className="mx-pills" role="group" aria-label="属性模板">
           {['均衡新秀','明星即战力','自定义自由捏人'].map((item,i) => <button key={item} aria-pressed={preset===item}
+            disabled={lockedSkills || (academy && i < 2)}
             onClick={() => {
               choose(item);
               if (i === 2) return;
@@ -175,20 +183,37 @@ function DraftForm({ disabled, player, location, onCancel }: {
             }}>{item}</button>)}
         </div>
       </div>
+      {!player && <div className="mx-pills" role="group" aria-label="选手成长模式">
+        <button type="button" aria-pressed={!academy} onClick={() => {
+          set({ developmentMode: 'free', potential: undefined }); choose('自定义自由捏人');
+        }}>自由定制</button>
+        <button type="button" aria-pressed={academy} onClick={() => {
+          if (academy) return;
+          set({ developmentMode: 'academy', potential: 90, age: Math.max(16, Math.min(18, draft.age || 18)),
+            attackSkill: undefined, defenseSkill: undefined, ...templates.academy });
+          choose('自定义自由捏人'); setInvalidSkills({});
+        }}>青训养成</button>
+      </div>}
+      {academy && <p className="mx-stat-help">{lockedSkills ? '青训能力由训练和赛季成长记录决定。' :
+        '16–18 岁、初始 OVR 65–72。正式赛、练图与赛季结算累积成长，不超过潜力上限。'}</p>}
       <div className="mx-fields mx-bio">
         <label><span>选手 ID <span className="mx-required" aria-hidden="true">必填</span></span>
           <input id="mx-handle" aria-label="选手 ID" required aria-invalid={!!issues.handle}
             aria-describedby={issues.handle ? 'mx-handle-issue' : undefined}
             autoComplete="off" value={draft.handle} maxLength={16} placeholder="1–16 位" onChange={e => set({handle:e.target.value})}/></label>
-        <label>所属赛区<select disabled={!!player} value={draft.originRegion} onChange={e => set({originRegion:e.target.value as RegionId})}>
+        <label>档案赛区<select disabled={!!player} value={draft.originRegion} onChange={e => set({originRegion:e.target.value as RegionId})}>
           {REGION_IDS.map(r => <option key={r}>{r}</option>)}</select></label>
         <label>国籍<input id="mx-nationality" required aria-invalid={!!issues.nationality}
           aria-describedby={issues.nationality ? 'mx-nationality-issue' : undefined} value={draft.nationality} maxLength={24} onChange={e => set({nationality:e.target.value})}/></label>
-        <label>年龄<input id="mx-age" type="number" required aria-invalid={!!issues.age}
-          aria-describedby={issues.age ? 'mx-age-issue' : undefined} min={16} max={player?.customProfile ? Math.max(45, year - player.customProfile.birthYear) : 45} value={draft.age || ''} onChange={e => set({age:Number(e.target.value)})}/></label>
+        <label>年龄<input id="mx-age" type="number" required disabled={lockedSkills} aria-invalid={!!issues.age}
+          aria-describedby={issues.age ? 'mx-age-issue' : undefined} min={16} max={academy && !player ? 18 : player?.customProfile ? Math.max(45, year - player.customProfile.birthYear) : 45} value={draft.age || ''} onChange={e => set({age:Number(e.target.value)})}/></label>
+        {academy && <label>潜力上限 POT<input id="mx-potential" aria-label="潜力上限" type="number" min={86} max={95}
+          disabled={lockedSkills} aria-invalid={!!issues.potential} value={draft.potential ?? ''} onChange={e => set({potential:Number(e.target.value)})}/></label>}
         <label>定位<select aria-label="定位" value={draft.role} onChange={e => set({role:e.target.value as PlayerRole})}>
           {Object.entries(playerRoleLabel).map(([k,n]) => <option key={k} value={k}>{n}</option>)}</select></label>
       </div>
+      <p role="status" className="mx-stat-help">国籍归属：{residency ?? '待核实'}{team && residency &&
+        (team.region === residency ? ' · 本土' : ' · 外援')}，不由档案赛区决定。</p>
       <div className="mx-stat-heading">
         <h3 id="mx-side-skills">个人攻防</h3>
         <output className="mx-inline-ovr" aria-label="即时总评"><b>{rating}</b> OVR</output>
@@ -201,6 +226,7 @@ function DraftForm({ disabled, player, location, onCancel }: {
       <div className="mx-six" role="group" aria-labelledby="mx-core-skills">
         {axes.map(([k,name]) => skillControl(k,name))}
       </div>
+      {ratingIssue && <p role="status" className="text-warn">青训初始 OVR 须在 65–72。当前 {rating}，请调整能力数值。</p>}
       {skillIssue && <p id="mx-skill-issue" role="status" className="text-warn">能力数值须为 50–99 的整数，请修正高亮项。</p>}
       <h3>英雄池 <small>首位为招牌，可多选</small></h3>
       <div className="mx-choices">
@@ -222,6 +248,8 @@ function DraftForm({ disabled, player, location, onCancel }: {
           <h2>{draft.handle || '待命名'}</h2></div>
         <div className="mx-ovr"><strong>{rating}</strong> OVR</div>
       </div>
+      {academy && <p><strong>潜力上限 POT {draft.potential || '—'}</strong>{player?.customProfile?.academy &&
+        ' · 起点 OVR ' + player.customProfile.academy.initialRating}</p>}
       <RatingChart draft={draft}/>
       <p>招牌特工 · {AGENT_CATALOG.find(a => a.id === draft.agentPool[0])?.nameZh}</p>
       <p>{draft.traits.map(t => TRAIT_DEFINITIONS[t].name).join(' / ')}</p>
@@ -262,7 +290,7 @@ function DraftForm({ disabled, player, location, onCancel }: {
         {!player && eligibleFree.length > 0 && <label>从自由市场补回阵容
           <select aria-label="可直接注册的自由人" value={agentId} onChange={e => { chooseAgent(e.target.value); say(''); }}>
             <option value="">请选择</option>
-            {eligibleFree.map(p => <option key={p.id} value={p.id}>{p.handle} · {p.originRegion}</option>)}
+            {eligibleFree.map(p => <option key={p.id} value={p.id}>{p.handle} · {playerResidency(p) ?? '待核实'}</option>)}
           </select>
         </label>}
         {!player && agent && <button type="button" className="mx-secondary" disabled={starterBlocked || !!agentError} aria-describedby="mx-seat-issue"

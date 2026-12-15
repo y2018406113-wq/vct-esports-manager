@@ -504,7 +504,7 @@ export function SeasonHub({
                             OVR {fa.rating}
                           </span>
                         </div>
-                        {userTeam && <RegionBadge player={{ ...fa, originRegion: marketRegion(fa) }} team={userTeam} showLocal />}
+                        {userTeam && <RegionBadge player={{ ...fa, residencyRegion: marketRegion(fa) }} team={userTeam} showLocal />}
                         <div className="mt-1 flex items-center justify-between text-caption text-slate-400">
                           <span>
                             {fa.role} · ${(Number(fa.marketValue ?? 0) / 1000).toFixed(0)}K

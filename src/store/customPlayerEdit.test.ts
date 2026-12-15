@@ -14,7 +14,7 @@ const get = useCareerStore.getState;
 const own = () => get().teams[get().userTeamId!]!;
 const list = () => createdPlayers(get());
 const draft = (handle: string): CustomDraft => ({
-  ...templates.rookie, handle, age: 19, role: 'Duelist', originRegion: 'CN', nationality: '英国',
+  ...templates.rookie, handle, age: 19, role: 'Duelist', originRegion: 'CN', nationality: '中国香港',
   agentPool: ['jett'], traits: ['entry_aggro'],
 });
 const revised: CustomDraft = {
@@ -133,7 +133,7 @@ describe('editing a custom career player in place', () => {
       expect(get().tradeDynastyStarter(id,'edg',get().teams.edg!.roster[0]!.id)).toBe(false);
       get().simulateCurrentStage();
       const partner = get().teams.edg!;
-      expect(get().tradeDynastyStarter(id, partner.id, partner.roster[0]!.id)).toBe(true);
+      expect(get().tradeDynastyStarter(id, partner.id, partner.roster[1]!.id)).toBe(true);
       const moved = list()[0]!.player;
       const signed = contractOf(get().transferMarket, moved);
       expect(moved.teamId).toBe('edg');

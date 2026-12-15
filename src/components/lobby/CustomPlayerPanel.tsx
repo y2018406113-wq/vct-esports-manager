@@ -2,6 +2,7 @@ import { useState, type CSSProperties } from 'react';
 import { UserRoundPlus, X } from 'lucide-react';
 import { REGION_IDS, TRAIT_DEFINITIONS, TRAIT_IDS } from '../../data';
 import { computeLegacyPlayerRating } from '../../data/teams2026';
+import { nationalityResidency, playerResidency } from '../../data/residency';
 import { liveMatchScope, useCareerStore } from '../../store';
 import { customRoles, customSuitors, eligibility, templates, type CustomDraft } from '../../store/customPlayer';
 import { clubKey } from '../../store/dynasty';
@@ -41,7 +42,8 @@ function PlayerStudio({ team, close, initialDraft: seed }: StudioProps & { team:
   const [error, setError] = useState('');
   const locked = !!(state.preparation || state.activeLiveMatch);
   const placement = team.roster.find(p => p.id === outgoing);
-  const problem = !market && outgoing && eligibility(team, outgoing, draft.originRegion);
+  const bench = state.youthAcademy.reserves.map(s => s.player);
+  const problem = !market && outgoing && eligibility(team, outgoing, nationalityResidency(draft.nationality), bench);
   const created = Object.values(state.teams).flatMap(t => t.roster.filter(p => p.customProfile));
   const unassigned = state.freeAgents.filter(p => p.customProfile || p.customRelease === clubKey(team.id));
 
@@ -72,7 +74,7 @@ function PlayerStudio({ team, close, initialDraft: seed }: StudioProps & { team:
         <button type="button" aria-pressed={list} onClick={() => switchView(true)}>注册去向 · {created.length + unassigned.length}</button>
       </div>
       <button type="button" className="pw-icon" aria-label="关闭自创选手" data-dialog-start onClick={close}><X /></button>
-      <p>{team.shortName} · {team.region}　外援 {importCount(team)}/{MAX_IMPORTS}　仅当前存档 · {state.seasonYear} 赛季</p>
+      <p>{team.shortName} · {team.region}　外援 {importCount(team, bench)}/{MAX_IMPORTS}　仅当前存档 · {state.seasonYear} 赛季</p>
     </header>
     {locked && <p className="pw-status" role="alert">当前已备战或比赛中，结束后可调整名单。</p>}
     {notice && <p className="pw-status" role="status">{notice}</p>}
@@ -81,7 +83,7 @@ function PlayerStudio({ team, close, initialDraft: seed }: StudioProps & { team:
       <h3>联盟在役 · {created.length}</h3>
       {created.map(p => <p className="cp-signed" key={p.id}>
         <b>{p.handle}</b>{state.teams[p.teamId]?.shortName} · {customRoles[p.role]} · {state.seasonYear - p.customProfile!.birthYear} 岁
-        <strong>OVR {p.rating}</strong>
+        <strong>OVR {p.rating}{p.customProfile?.academy && ' · POT ' + p.customProfile.academy.potential}</strong>
       </p>)}
       <h3>自由市场 · {unassigned.length}</h3>
       {!unassigned.length ? <p>还没有待签的自创选手或本队换下的首发。</p> : <>
@@ -90,9 +92,9 @@ function PlayerStudio({ team, close, initialDraft: seed }: StudioProps & { team:
         {placement && <p className="text-warn">签约后 {placement.handle} 进入自由市场，更衣室重置。</p>}
         {unassigned.map(p => {
           const bids = customSuitors(state, p);
-          const issue = outgoing && p.originRegion && eligibility(team, outgoing, p.originRegion);
+          const issue = outgoing && eligibility(team, outgoing, playerResidency(p), bench);
           return <div key={p.id} className="cp-signed">
-            <span><b>{p.handle}</b> · {p.originRegion} · {customRoles[p.role]} · {p.rating}
+            <span><b>{p.handle}</b> · {playerResidency(p) ?? '待核实'} · {customRoles[p.role]} · {p.rating}
               <small>{!p.customProfile ? '原队首发' : !bids.length ? '暂无意向俱乐部'
                 : bids.length + ' 家有意：' + bids.slice(0, 3).map(b => b.team.shortName).join('、')}</small>
               {issue && <small className="text-warn">{issue}</small>}
@@ -111,8 +113,15 @@ function PlayerStudio({ team, close, initialDraft: seed }: StudioProps & { team:
               <div className="pw-rating"><strong>{computeLegacyPlayerRating(draft)}</strong>OVR</div>
             </div>
             <div className="cp-data">
+              <label>选手成长模式<select value={draft.developmentMode ?? 'free'} onChange={e => {
+                if (e.target.value === 'academy') {
+                  setPreset('custom'); change({ developmentMode: 'academy', potential: 90, age: 18, ...templates.academy });
+                } else change({ developmentMode: 'free', potential: undefined });
+              }}><option value="free">自由定制</option><option value="academy">青训养成</option></select></label>
+              {draft.developmentMode === 'academy' && <label>潜力上限 POT<input type="number" min={86} max={95}
+                value={draft.potential ?? ''} onChange={e => change({ potential: e.target.valueAsNumber })} /></label>}
               <label>选手 ID<input value={draft.handle} placeholder="输入比赛 ID" maxLength={16} onChange={e => change({ handle: e.target.value })} /></label>
-              <label>年龄<input type="number" min={16} max={45} value={draft.age || ''} onChange={e => change({ age: Number(e.target.value) })} /></label>
+              <label>年龄<input type="number" min={16} max={draft.developmentMode === 'academy' ? 18 : 45} value={draft.age || ''} onChange={e => change({ age: Number(e.target.value) })} /></label>
               <label>国籍<input maxLength={24} value={draft.nationality} placeholder="例如：中国" onChange={e => change({ nationality: e.target.value })} /></label>
               <label>注册赛区<select value={draft.originRegion} onChange={e => change({ originRegion: e.target.value as RegionId })}>
                 {REGION_IDS.map(id => <option key={id}>{id}</option>)}
@@ -159,7 +168,7 @@ function PlayerStudio({ team, close, initialDraft: seed }: StudioProps & { team:
           {market ? '我队下场完赛后联盟按补强需求自动竞签，无人报价则继续待签。'
             : problem || (placement ? placement.handle + ' 进入自由市场，更衣室重置。'
               + (team.roster.some(p => p.isIgl && p.id !== outgoing) ? '' : '新选手接任指挥。')
-              : '仅注册 5 人，需先选一位替换。外援按注册赛区判断。')}
+              : '需先选一位替换；外援按国籍归属、首发与替补合计。')}
         </p>
       </footer>
     </>}

@@ -133,7 +133,10 @@ describe('transfer centre', () => {
 
   it('real store settles cash and personal terms once and persists both rosters', async () => {
     const {get} = fixture();
-    const target = get().teams.edg!.roster[0]!, outgoing = get().teams.xlg!.roster[0]!;
+    const target = get().teams.edg!.roster[0]!, outgoing = get().teams.xlg!.roster.find(p => p.id === 'xlg-d4v41')!;
+    const original = get();
+    expect(get().negotiateTransfer({type:'start',kind:'swap',sellerId:'edg',targetId:target.id,outgoingId:original.teams.xlg!.roster[0]!.id}).message).toContain('3 名外援');
+    expect(get()).toBe(original);
     const before = get().clubFinance.balance;
     expect(get().negotiateTransfer({type:'start',kind:'swap',sellerId:'edg',targetId:target.id,outgoingId:outgoing.id}).ok).toBe(true);
     const talk = get().transferMarket.talk!;

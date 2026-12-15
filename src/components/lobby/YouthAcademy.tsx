@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { GraduationCap, Radar, TrendingUp } from 'lucide-react';
 import { REGION_IDS, TRAIT_DEFINITIONS } from '../../data';
 import { AGENT_META_BY_ID } from '../../data/agentCatalog';
+import { playerResidency } from '../../data/residency';
 import { getTeamIgl } from '../../engine/IglModifiers';
 import { liveMatchScope, useCareerStore } from '../../store';
 import {
@@ -64,7 +65,7 @@ function Talent({ p, year, starter }: { p: YouthPlayer; year: number; starter?: 
     <p><span className="mr-2 rounded-sm bg-good/10 px-2 py-1 font-semibold text-good">
       {p.traits.map(id => id === 'operator_ace' ? '大狙胚子' : TRAIT_DEFINITIONS[id]?.name).join(' · ')}
     </span>{p.agentPool.map(id => AGENT_META_BY_ID[id]?.nameZh).join(' / ')}</p>
-    <p className="text-muted">{y.birthplace} 发掘 · {p.originRegion} 注册 · 津贴 {amount(y.salary)}/场</p>
+    <p className="text-muted">{y.birthplace} 发掘 · 国籍归属 {playerResidency(p) ?? '待核实'} · 津贴 {amount(y.salary)}/场</p>
     <div>
       <div className="mb-1 flex flex-wrap items-center justify-between gap-1">
         <span className="flex items-center gap-1"><TrendingUp size={14}/> 累计成长 {gain > 0 ? '+' : ''}{gain}</span>
@@ -113,7 +114,7 @@ function Academy({ team }: { team: Team }) {
           className="circuit-cta min-h-11 px-4 sm:ml-auto">{unavailable || '派出球探 · ' + amount(SCOUT_FEE)}</button>
       </div>
       <p className="leading-6 text-muted">
-        每次发掘 1 名 16–18 岁新秀，注册在 {team.region}，不占本队外援名额。每完成一场我队正赛，球探归队，在训及替补 +30 XP、首发 +40 XP。
+          每次发掘 1 名 16–18 岁新秀。培养中不占外援名额；注册为首发或替补时按国籍归属计算。每完成一场我队正赛，球探归队，在训及替补 +30 XP、首发 +40 XP。
         实况 ACS 达 200 / 240 再加 20 / 60 XP，快算不加成。成长期每 100 XP 提升 1 OVR。
         季内在训最多 +1、首发最多 +2；季末按出赛和表现补足，全年最多 +5，不超过 POT。
       </p>

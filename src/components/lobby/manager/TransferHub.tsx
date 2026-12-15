@@ -3,6 +3,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'reac
 import { REGION_IDS } from '../../../data';
 import { useCareerStore } from '../../../store';
 import { isImport, MAX_IMPORTS } from '../../../store/playerRegions';
+import { playerResidency } from '../../../data/residency';
 import type { PlayerRole, Team } from '../../../types';
 import { ClubMark } from '../ClubMark';
 import { playerRoleLabel } from '../TransferMarket';
@@ -214,7 +215,7 @@ function Directory({ home, disabled, onTalk, resume, initialClub }: {
               <b>{player.rating}</b>
               <span className="mx-name">{player.handle} {row.bench && <small>替补</small>} {player.isIgl && <small>IGL</small>}</span>
               <span className="mx-club">{seller && <ClubMark team={seller} size="sm"/>}{seller?.shortName ?? '自由身'}
-                <small>{seller?.region ?? player.originRegion}</small></span>
+                <small>{seller?.region ?? playerResidency(player) ?? '待核实'}</small></span>
               <span>{playerRoleLabel[player.role]}</span>
               <strong>{money(value)}</strong><ChevronRight size={16} aria-hidden="true"/>
             </button>;

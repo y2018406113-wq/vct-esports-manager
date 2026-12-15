@@ -339,13 +339,23 @@ export interface PersonalSideSkills {
   defenseSkill?: number;
 }
 
+export interface CustomAcademyProgress {
+  potential: number;
+  initialRating: number;
+  points: number;
+  year: number;
+  startRating: number;
+}
+
 export interface Player extends PlayerAttributes {
   id: string;
   handle: string;
   name: string;
   teamId: string;
-  /** Registration league, independent of nationality or the current club. */
+  /** Legacy registration metadata. Never used to decide residency/imports. */
   originRegion?: RegionId;
+  /** Game residency derived from verified nationality; null means unresolved. */
+  residencyRegion?: RegionId | null;
   nationality: string;
   role: PlayerRole;
   rating: number;
@@ -356,7 +366,7 @@ export interface Player extends PlayerAttributes {
   iglCalling?: number;
   marketValue?: number;
   /** Career-local entrant. The season determines age; the sixth skill uses native IGL stats. */
-  customProfile?: { birthYear: number } & PersonalSideSkills;
+  customProfile?: { birthYear: number; academy?: CustomAcademyProgress } & PersonalSideSkills;
   /** Non-transferable game-generated academy cover; never changes combat rules. */
   emergencyCallUp?: boolean;
   /** Per-save lifecycle. `simulatedAge` distinguishes a modeled birth year from supplied/known values. */

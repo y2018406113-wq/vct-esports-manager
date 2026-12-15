@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { canonicalAgentPool } from '../data/agentCatalog';
 import { computeLegacyPlayerRating } from '../data/teams2026';
+import { playerResidency } from '../data/residency';
 import { MatchSimulator } from '../engine/SimulationLoop';
 import type { MatchPreparation, MatchReport, RegionId } from '../types';
 import { metric, reportKey, seasonLeaderboard } from './matchReports';
@@ -15,10 +16,11 @@ import {
 const get = useCareerStore.getState;
 const own = () => get().teams[get().userTeamId!]!;
 const bench = () => get().youthAcademy.reserves;
+const registeredBench = () => bench().map(({ player }) => player);
 const trainees = () => academyPlayers(get().youthAcademy, own().id);
 const alumni = () => own().roster.filter(isYouth);
 const act = get().academyAction;
-function scout(region: RegionId = 'Pacific') {
+function scout(region: RegionId = 'CN') {
   expect(act({ kind: 'scout', region }).ok).toBe(true);
   return trainees().at(-1)!;
 }
@@ -34,7 +36,7 @@ afterEach(() => {
 });
 
 describe('youth academy', () => {
-  it.each(['CN', 'Pacific', 'EMEA', 'Americas'] as const)('scouts %s without disturbing the simulation RNG or consuming an import slot', region => {
+  it.each(['CN', 'Pacific', 'EMEA', 'Americas'] as const)('scouts %s deterministically; only registered players use an import slot', region => {
     get().startNewCareer('xlg', 'academy-' + region);
     const before = get();
     const random = vi.spyOn(Math, 'random');
@@ -46,6 +48,7 @@ describe('youth academy', () => {
     expect(own().roster).toBe(before.teams.xlg!.roster);
     expect(playerRegion(p)).toBe('CN');
     expect(p.youth.birthplace).toBe(region);
+    expect(playerResidency(p)).toBe(region);
     expect([16, 17, 18]).toContain(get().seasonYear - p.youth.birthYear);
     expect(p.youth.potential).toBeGreaterThan(p.rating);
     expect(p.rating).toBe(computeLegacyPlayerRating(p));
@@ -56,10 +59,16 @@ describe('youth academy', () => {
     const after = get();
     expect(act({ kind: 'scout', region }).ok).toBe(false);
     expect(get()).toBe(after);
-    promote(p.id);
-    expect(importCount(own())).toBe(0);
-    expect(get().clubhouse.players[p.id]).toBeDefined();
-    expect(own().roster).toHaveLength(5);
+    expect(importCount(own(), registeredBench())).toBe(2);
+    if (region === 'CN') {
+      promote(p.id);
+      expect(get().clubhouse.players[p.id]).toBeDefined();
+      expect(own().roster).toHaveLength(5);
+    } else {
+      expect(act({ kind: 'promote', id: p.id, outgoing: own().roster[0]!.id }).message).toContain('最多 2 名');
+      expect(get()).toBe(after);
+    }
+    expect(importCount(own(), registeredBench())).toBe(2);
   });
 
   it('charges and trains once per own series, not a bye, replay, quick ACS estimate or stale submission', () => {
@@ -75,7 +84,7 @@ describe('youth academy', () => {
     const settled = get();
     expect(get().simulateMatch(match.id)).toBeNull();
     expect(get()).toBe(settled);
-    const q = scout('EMEA');
+    const q = scout('CN');
     promote(q.id);
     expect(get().clubhouse.teams.xlg?.matchesPlayed).toBe(1);
     expect(get().clubhouse.teams.xlg?.rosterIds).toEqual(own().roster.map(p => p.id));
@@ -183,10 +192,10 @@ describe('youth academy', () => {
   });
 
   it('retains player edits on the bench and blocks preparation and a third import', async () => {
-    get().startNewCareer('xlg', 'academy-bench');
+    get().startNewCareer('wbg', 'academy-bench');
     const original = own().roster[1]!;
     await get().savePlayerEdit('slot', original.id, { ...editOf(original), aim: 59 });
-    const p = scout('EMEA');
+    const p = scout('CN');
     useCareerStore.setState({ preparation: { matchId: 'in-bp' } as MatchPreparation });
     expect(act({ kind: 'promote', id: p.id, outgoing: original.id }).ok).toBe(false);
     useCareerStore.setState({ preparation: undefined });
@@ -206,8 +215,9 @@ describe('youth academy', () => {
     expect(sign(3, 'sen')).toBe(false); // reserve remains registered; no third import
     expect(get()).toBe(before);
     expect(importCount(own())).toBe(1);
+    expect(importCount(own(), registeredBench())).toBe(2);
     expect(act({ kind: 'restore', id: foreign.id, outgoing: p.id }).ok).toBe(true);
-    expect(importCount(own())).toBe(2);
+    expect(importCount(own(), registeredBench())).toBe(2);
   });
 
   it.each([1, 2] as const)('initializes old v%i saves in memory and preserves the original archive', async version => {

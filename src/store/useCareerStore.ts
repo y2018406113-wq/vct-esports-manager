@@ -21,6 +21,7 @@ import { CLASSIC_RATINGS_VERSION } from '../data/playerRatingsV23';
 import { addMissingReserve, migrateClassicPlayerV23, migrateClassicPlayerV27 } from '../data/teams2026';
 import { calibrateEdition2026 } from '../data/roleCalibration';
 import { restorePublishedIdentity } from '../data/playerBiographies';
+import { withPlayerResidency } from '../data/residency';
 import { historicalChampionsRule, historicalMastersRule } from '../data/eras/historicalTournamentRules';
 import { carryDynastyRosters, clubKey, dynastyOpeningYear, nextDynastySeason, planStarterTrade } from './dynasty';
 import { playerKey, restorePlayerRegions } from './playerRegions';
@@ -31,6 +32,7 @@ import { crossTeamLock, lineupNotice, playableFive, transferWindow } from './tra
 import type { TransferBook, TransferCommand, TransferResult } from '../types/transfer';
 import { settleDevelopment, type SeasonReview } from './playerDevelopment';
 import { readOrInitializeHonors, retireHonoredPlayers, settleMatchHonors } from './playerHonors';
+import { customAcademyAfterPractice, customAcademyAfterSeries } from './customAcademyProgress';
 import { allMatchReports, readMatchReports, reportKey, withMatchReport } from './matchReports';
 import { academyAfterSeries, emptyAcademy, manageAcademy, restoreAcademy, type AcademyAction, type YouthAcademyState } from './youthAcademy';
 import {
@@ -1799,10 +1801,12 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
   const finishSeries = (state: CareerState, match: ScheduleMatch, next: Partial<CareerState>) => {
     const teams = masteryAfterSeries(next.teams ?? state.teams, match);
     const completed = { ...state, ...next, teams };
-    const prizes = settleMatchHonors(state,completed,match);
-    const training = academyAfterSeries(completed, completed.matchReports[reportKey(state.seasonYear, match.id)], state.seasonYear);
-    const trained = { ...completed, ...training };
-    const settled = { ...next, ...prizes, teams, ...training, ...advanceTransfers(trained, match) };
+      const prizes = settleMatchHonors(state,completed,match);
+      const report = completed.matchReports[reportKey(state.seasonYear, match.id)];
+      const training = academyAfterSeries(completed, report, state.seasonYear);
+      const grown = customAcademyAfterSeries(training.teams ?? teams, report);
+      const trained = { ...completed, ...training, teams: grown };
+      const settled = { ...next, ...prizes, ...training, teams: grown, ...advanceTransfers(trained, match) };
     const updated = { ...state, ...settled };
     set({...settled,...(transferWindow(state).key!==transferWindow(updated).key &&
       transferWindow(updated).open ? {transferMarket:openWindowOffers(updated)} : {})});
@@ -2092,7 +2096,8 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const unavailable = new Set([
         ...growth.seasonReview.retiredKeys, ...growth.youthAcademy.reserves.map(s => playerKey(s.player)),
       ]);
-      const inherited = carryDynastyRosters(previous.teams, cloneTeamsMap(source.teams), userTeamId, unavailable);
+      const inherited = carryDynastyRosters(previous.teams, cloneTeamsMap(source.teams), userTeamId, unavailable,
+        growth.youthAcademy.reserves.map(s => s.player));
       const roster = carryEdits({
         teams: inherited,
         freeAgents: carryCustomMarket(previous, inherited),
@@ -2221,7 +2226,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       if (state.activeLiveMatch || state.preparation || book.talk || book.loan) return false;
       const user = state.teams[state.userTeamId], partner = state.teams[partnerId];
       if (!user || !partner) return false;
-      const plan = planStarterTrade(user, outgoingId, partner, targetId);
+      const plan = planStarterTrade(user, outgoingId, partner, targetId, state.youthAcademy.reserves.map(s => s.player));
       if (!plan || plan.limitError || plan.fee > state.clubFinance.balance ||
         registrationError(state,plan.home.after,[plan.outgoing]) ||
         registrationError(state,plan.away.after,[plan.target])) return false;
@@ -2337,7 +2342,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const { team, records } = result;
       const quota = state.scrimQuota;
       set({
-        teams: { ...state.teams, [team.id]: team },
+        teams: { ...state.teams, [team.id]: customAcademyAfterPractice(team, state.seasonYear, records) },
         scrimQuota: { ...quota, remainingThisWeek: quota.remainingThisWeek - records.length, history: [...quota.history, ...records] },
       });
       triggerAutoSave();
@@ -2351,7 +2356,8 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const record = simulateScrim(state, plan, request);
       if (!record) return null;
       const quota = state.scrimQuota;
-      set({ scrimQuota: {
+      const team = customAcademyAfterPractice(plan.team, state.seasonYear, [record]);
+      set({ ...(team !== plan.team ? { teams: { ...state.teams, [team.id]: team } } : {}), scrimQuota: {
         ...quota, remainingThisWeek: quota.remainingThisWeek - 1, history: [...quota.history, record],
       } });
       triggerAutoSave();
@@ -2767,13 +2773,15 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
 
       // Latest public identity facts are slot-local and idempotent. They must also
       // reach v2.7 saves/transferred players; never replace the saved career or match.
+      const restoreIdentity = (p: Player) => withPlayerResidency(restorePublishedIdentity(p));
       migrated.teams = Object.fromEntries(Object.entries(migrated.teams).map(([id, team]) => [id, {
-        ...team, roster: team.roster.map(restorePublishedIdentity),
-        ...(team.reserves ? { reserves: team.reserves.map(restorePublishedIdentity) } : {}),
+        ...team, roster: team.roster.map(restoreIdentity),
+        ...(team.reserves ? { reserves: team.reserves.map(restoreIdentity) } : {}),
       }]));
-      migrated.freeAgents = migrated.freeAgents.map(restorePublishedIdentity);
+      migrated.freeAgents = migrated.freeAgents.map(restoreIdentity);
+      migrated.youthAcademy.players = migrated.youthAcademy.players.map(withPlayerResidency);
       migrated.youthAcademy.reserves = migrated.youthAcademy.reserves
-        .map(slot => ({ ...slot, player: restorePublishedIdentity(slot.player) }));
+        .map(slot => ({ ...slot, player: restoreIdentity(slot.player) }));
       let badOverlay = false;
       if (snapshot.playerPatches) {
         try {

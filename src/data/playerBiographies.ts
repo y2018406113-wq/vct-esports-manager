@@ -30,7 +30,7 @@ type DraftChange = readonly [before: PlayerRole, beforePool: string[], after: Pl
 type IdentityChange = readonly [handle: string, name: Change, nationality: Change, draft: DraftChange | null];
 
 // Exact legacy values are the guards; a slot can retain individually edited fields.
-// Nationality here is the profile label, not the game's import-seat registration.
+// Keep the public profile label; the game derives import residency separately.
 const checked: Readonly<Record<string, IdentityChange>> = {
   'xlg-zeus': ['Zeus', ['Zhang Hao', 'Jhian Zeus Dela Vega'], ['CN', 'PH'],
     // https://www.vlr.gg/player/46135/zeus/?timespan=all
