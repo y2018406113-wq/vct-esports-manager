@@ -182,6 +182,28 @@ describe('合流 · 双路真实到位、失联补位与掩护节奏', () => {
     expect(messages.some(m => m.includes('两路到位，同步接敌'))).toBe(false);
   });
 
+  it('补位领队实际走近时不继承旧领队的最短路程，自己的路线真停才降级', () => {
+    const { plan, first, wing } = splitFixture();
+    const lead = wing.members[0]!;
+    first.members[0]!.position = { ...first.gate };
+    let lostContact = false, backupDistance = 280;
+    const sample = (p: LivePlayerState) => ({
+      distance: p === lead ? 36 : backupDistance,
+      speed: BASE_MOVE_SPEED,
+      interrupted: p === lead && lostContact,
+    });
+    expect(splitContact(plan, 4, 4, sample).mode).toBeUndefined();
+    const deadline = plan.deadline;
+    lostContact = true;
+    expect(splitContact(plan, 4.8, 4.8, sample).mode).toBeUndefined();
+    backupDistance = 194;
+    // This still exceeds the first lead's old ETA, but the new lead is
+    // moving. The already-ready route should not abandon their partner.
+    expect(splitContact(plan, 6.25, 6.25, sample).mode).toBeUndefined();
+    expect(splitContact(plan, 8.45, 8.45, sample).mode).toBe('recover');
+    expect(plan.deadline).toBe(deadline);
+  });
+
   it('落点封住路线不抢进、不报同步；队友阵亡时活人可补上，长时间失联只退化跟进', () => {
     const { plan, first, wing } = splitFixture();
     const [lead, backup] = wing.members;

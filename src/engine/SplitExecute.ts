@@ -74,7 +74,7 @@ type Split = {
   objectiveContact?: boolean;
   waitingSince?: number;
   deadline?: number;
-  progress: Array<{ eta: number; at: number } | undefined>;
+  progress: Array<{ leaderId?: string; eta: number; at: number } | undefined>;
   label: string;
 };
 
@@ -108,6 +108,7 @@ export function splitContact(plan: Split, now: number, elapsed: number,
   sample: (p: LivePlayerState, order: Order) => RouteProgress) {
   const lanes = plan.lanes.map((lane, i) => {
     let eta = Infinity;
+    let leaderId: string | undefined;
     let readyId: string | undefined;
     let staffed = false;
     for (const p of lane.members) {
@@ -117,18 +118,24 @@ export function splitContact(plan: Split, now: number, elapsed: number,
       const route = sample(p, order);
       if (route.interrupted || order.routeBlocked) continue;
       if (laneArrival(p, lane, plan.lanes[1-i]!, order)) {
-        readyId = p.playerId;
+        readyId = leaderId = p.playerId;
         eta = 0;
         break;
       }
       const leg = route.distance ?? order.initialDistance;
       if (Number.isFinite(leg)) {
         eta = Math.max(0, leg - SPLIT_GATE_RADIUS) / route.speed;
+        leaderId = p.playerId;
         break; // Followers cannot have an earlier arrival than their healthy route lead.
       }
     }
     const progress = plan.progress[i];
-    if (progress === undefined || eta < progress.eta - 0.15) plan.progress[i] = { eta, at: now };
+    // A backup starts on their own route and cannot be judged against the dead,
+    // blinded or displaced leader's shorter ETA. Only their own progress renews
+    // this local window; the team's original hard deadline never moves.
+    if (!progress || progress.leaderId !== leaderId || eta < progress.eta - 0.15) {
+      plan.progress[i] = { leaderId, eta, at: now };
+    }
     return { eta, readyId, staffed, stalled: eta === Infinity || now - plan.progress[i]!.at >= SPLIT_LINK_WINDOW_SEC };
   });
   const eta = Math.max(...lanes.map(l => l.eta));
