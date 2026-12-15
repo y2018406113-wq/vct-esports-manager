@@ -1208,6 +1208,12 @@ function NativeLiveMatchView({
   const povTeam =
     povPlayer?.teamSide === 'A' ? snapshot.teamA : snapshot.teamB;
   const latestComment = snapshot.commentaryFeed[0];
+  // A kill or team call may supersede the action on the same simulation tick.
+  // Keep the latest signature briefly, without hiding that higher-priority headline.
+  const recentStyle = (snapshot.phase === 'LIVE_ROUND' || snapshot.phase === 'POST_PLANT')
+    ? snapshot.commentaryFeed.find(item => item.roundNumber === snapshot.round.roundNumber &&
+      (snapshot.round.roundElapsedSec ?? 0) - item.timestampSec <= 3 && item.text.startsWith('【招牌】'))
+    : undefined;
   const lastRound = snapshot.round.roundHistory.at(-1);
   const timeoutBoard = snapshot.phase === 'TACTICAL_TIMEOUT'
     ? coachEditor?.board ?? simRef.current?.getCoachBoard() : undefined;
@@ -1571,16 +1577,23 @@ function NativeLiveMatchView({
                 <MessageSquare className="h-3 w-3" />
                 <span>现场解说</span>
               </span>
-              <p
-                className={`wrap-anywhere text-xs font-semibold sm:text-sm ${
-                  latestComment?.importance === 'highlight'
-                    ? 'text-warn'
-                    : 'text-copy'
-                }`}
-                data-testid="live-commentary-ticker"
-              >
-                {latestComment?.text ?? '比赛准备就绪，等待导播信号...'}
-              </p>
+              <div className="min-w-0">
+                <p
+                  className={`wrap-anywhere text-xs font-semibold sm:text-sm ${
+                    latestComment?.importance === 'highlight'
+                      ? 'text-warn'
+                      : 'text-copy'
+                  }`}
+                  data-testid="live-commentary-ticker"
+                >
+                  {latestComment?.text ?? '比赛准备就绪，等待导播信号...'}
+                </p>
+                {recentStyle && recentStyle.id !== latestComment?.id && (
+                  <p className="mt-1 wrap-anywhere text-xs text-good" data-testid="live-style-ticker">
+                    {recentStyle.text}
+                  </p>
+                )}
+              </div>
             </div>
 
             <button

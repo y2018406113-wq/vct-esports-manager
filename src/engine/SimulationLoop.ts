@@ -1649,7 +1649,7 @@ export class MatchSimulator {
 
   private scoreKill(killer: LivePlayerState, victim: LivePlayerState, enemyAlive: number,
     firstBlood: boolean, damageAssists: string[], verified = true): void {
-    if (firstBlood && verified) this.tacticalAI.recordFirstBlood(killer);
+    if (firstBlood && verified) this.tacticalAI.recordFirstBlood(killer, victim, this.roundElapsedSec);
     const kills = (this.killsInCurrentRoundByPlayer.get(killer.playerId) ?? 0) + 1;
     this.killsInCurrentRoundByPlayer.set(killer.playerId, kills);
     if (firstBlood && victim.acsPoints !== undefined) victim.firstDeaths = (victim.firstDeaths ?? 0) + 1;
@@ -2020,6 +2020,8 @@ export class MatchSimulator {
       spikeSite: this.spikeSite,
       spikePosition: this.spikePosition,
       spikeTimerSec: this.spikeTimerSec,
+      droppedWeapons: this.droppedWeapons,
+      buyTier: { A: this.teamAEconomy.buyTier, B: this.teamBEconomy.buyTier },
       utilities: this.utilitySystem,
       tacticalMarkers: this.tacticalMarkers,
       openingOrders: this.coachOpening?.plan.orders,

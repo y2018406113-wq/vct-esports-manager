@@ -1,6 +1,7 @@
 import { useState, type CSSProperties } from 'react';
 import { UserRoundPlus, X } from 'lucide-react';
 import { REGION_IDS, TRAIT_DEFINITIONS, TRAIT_IDS } from '../../data';
+import { playerStyle, STYLE_AXES } from '../../data/playerStyle';
 import { computeLegacyPlayerRating } from '../../data/teams2026';
 import { liveMatchScope, useCareerStore } from '../../store';
 import { customRoles, customSuitors, eligibility, templates, type CustomDraft } from '../../store/customPlayer';
@@ -40,6 +41,7 @@ function PlayerStudio({ team, close, initialDraft: seed }: StudioProps & { team:
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const locked = !!(state.preparation || state.activeLiveMatch);
+  const style = draft.microStyle ?? playerStyle(draft);
   const placement = team.roster.find(p => p.id === outgoing);
   const problem = !market && outgoing && eligibility(team, outgoing, draft.originRegion);
   const created = Object.values(state.teams).flatMap(t => t.roster.filter(p => p.customProfile));
@@ -135,6 +137,16 @@ function PlayerStudio({ team, close, initialDraft: seed }: StudioProps & { team:
               <strong>{draft[key]}</strong>
             </label>)}
             <p className="pw-pool-tip">OVR 沿用自由人五维。指挥值用于接任指挥后的阅读和战术，不叠加到个人评分。</p>
+            <h3>实战倾向 <small>0–100 · 不加总评</small></h3>
+            {STYLE_AXES.map(([key, label, hint]) => <label className="pw-stat" key={key} title={hint}>
+              <span>{label}</span>
+              <input aria-label={label} type="range" min={0} max={100} value={style[key]}
+                style={{ '--fill': style[key] + '%' } as CSSProperties}
+                onChange={e => change({ microStyle: { ...style, [key]: e.currentTarget.valueAsNumber } })} />
+              <strong>{style[key]}</strong>
+            </label>)}
+            <button type="button" className="pw-btn" disabled={!draft.microStyle}
+              onClick={() => change({ microStyle: null })}>恢复自动校准</button>
           </section>
           <div className="cp-picks">
             <div className="cp-traits">

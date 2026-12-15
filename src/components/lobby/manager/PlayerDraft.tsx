@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Pencil, Plus, Save } from 'lucide-react';
 import { REGION_IDS, TRAIT_DEFINITIONS, TRAIT_IDS } from '../../../data';
+import { playerStyle, STYLE_AXES } from '../../../data/playerStyle';
 import { AGENT_CATALOG } from '../../../data/agentCatalog';
 import { MAX_SKILL, MIN_SKILL, NEUTRAL_SIDE_SKILL, projectCustomRating, validSkillScore } from '../../../data/playerSideSkills';
 import type { Player, PlayerRole, RegionId } from '../../../types';
@@ -113,6 +114,7 @@ function DraftForm({ disabled, player, location, onCancel }: {
   const skillIssue = Object.values(invalidSkills).some(v => v !== undefined);
   const invalid = Object.keys(issues).length > 0 || skillIssue;
   const rating = projectCustomRating(draft, player);
+  const style = draft.microStyle ?? playerStyle({ ...draft, isIgl: player?.isIgl });
   function skillControl(key: Skill, label: string) {
     const value = draft[key] ?? NEUTRAL_SIDE_SKILL;
     const pending = invalidSkills[key];
@@ -202,6 +204,25 @@ function DraftForm({ disabled, player, location, onCancel }: {
         {axes.map(([k,name]) => skillControl(k,name))}
       </div>
       {skillIssue && <p id="mx-skill-issue" role="status" className="text-warn">能力数值须为 50–99 的整数，请修正高亮项。</p>}
+      <div className="mx-stat-heading">
+        <h3 id="mx-style-title">实战倾向</h3>
+        <button type="button" className="mx-secondary" disabled={!draft.microStyle}
+          onClick={() => set({ microStyle: null })}>恢复自动校准</button>
+      </div>
+      <p className="mx-stat-help">
+        {draft.microStyle ? '手动设定' : '自动校准'} · 0–100，越高越常用。不影响总评。
+      </p>
+      <div className="mx-sides" role="group" aria-labelledby="mx-style-title">
+        {STYLE_AXES.map(([key, label, hint]) => <div key={key}>
+          <label className="mx-stat">
+            <span>{label}</span>
+            <input aria-label={label} aria-describedby={'mx-style-' + key} type="range" min={0} max={100}
+              value={style[key]} onChange={e => set({ microStyle: { ...style, [key]: e.currentTarget.valueAsNumber } })} />
+            <strong className="text-center text-good tabular-nums">{style[key]}</strong>
+          </label>
+          <p id={'mx-style-' + key} className="text-xs text-muted">{hint}</p>
+        </div>)}
+      </div>
       <h3>英雄池 <small>首位为招牌，可多选</small></h3>
       <div className="mx-choices">
         {AGENT_CATALOG.map(a => <button key={a.id} aria-pressed={draft.agentPool.includes(a.id)}
