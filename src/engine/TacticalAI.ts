@@ -2,6 +2,7 @@ import { AGENTS_BY_ID, WEAPONS_BY_ID } from '../data';
 import { EXTENDED_PLANS } from '../data/extendedAgents';
 import { armedUltimate, PRO_KITS, shouldUseWeaponUlt, ultFor } from './ProAbilities';
 import { OPENING_HOLD_SEC } from './CoachControl';
+import { chooseGuard, DEFUSE_DURATION_SEC, DEFUSE_RADIUS, DefuseDuel, isolateAngle } from './PostPlant';
 import { MAP_UNITS_TO_METERS } from './CombatResolver';
 import {
   resolveWhiteboardOrder, WB_MAP_MARGIN, WHITEBOARD_HOLD_SEC, whiteboardMarkInRange,
@@ -49,8 +50,7 @@ import type { UtilitySystem } from './UtilitySystem';
 
 export const BASE_MOVE_SPEED = 62; // map units / sec (~5.4m/s)
 export const PLANT_DURATION_SEC = 4.0;
-export const DEFUSE_DURATION_SEC = 7.0;
-export const HALF_DEFUSE_SEC = 3.5;
+export { DEFUSE_DURATION_SEC, HALF_DEFUSE_SEC } from './PostPlant';
 
 export type AttackerTacticalRole =
   | 'ENTRY'
@@ -120,13 +120,8 @@ export interface RoundPlan {
   fakeUtilityThrown: boolean;
   paceMultiplierBySide: Record<TeamSide, number>;
   knownEnemiesByTeam: Record<TeamSide, Map<string, KnownEnemyInfo>>;
-  defuseTapAlert: { active: boolean; expiresAtSec: number };
-  fakeDefuseState: {
-    attempted: boolean;
-    phase: 'NONE' | 'FAKE_TAPPING' | 'BAITING_ANGLE' | 'STICKING_DEFUSE';
-    phaseTimerSec: number;
-    defuserId: string | null;
-  };
+  defuseTapAlert: DefuseDuel['alert'];
+  fakeDefuseState: DefuseDuel;
 }
 
 export interface TacticalRoundStateSnapshot {
@@ -138,6 +133,7 @@ export interface TacticalRoundStateSnapshot {
   defusingPlayerId: string | null;
   isFakeDefuse: boolean;
   spikeHalfDefused: boolean;
+  defuseCue?: DefuseDuel['cue'];
   spikePlanted: boolean;
   spikeSite: SiteId | null;
   spikePosition: Point2D | null;
@@ -147,6 +143,7 @@ export interface TacticalRoundStateSnapshot {
 export interface TacticalEventOutput {
   spikePlantedNow?: { site: SiteId; position: Point2D; planterId: string };
   spikeDefusedNow?: { defuserId: string };
+  defuseStarted?: boolean;
   fakeDefuseTriggered?: { defuserId: string; defuserHandle: string };
   commentaryMessages: Array<{
     text: string;
@@ -313,9 +310,8 @@ export class TacticalAI {
   private whiteboardStarted = false;
   private spikePlantProgress = 0;
   private plantingPlayerId: string | null = null;
-  private spikeDefuseProgress = 0;
-  private defusingPlayerId: string | null = null;
-  private spikeHalfDefused = false;
+  private defuse = new DefuseDuel();
+  private clutchCuts = new Map<string, { nextCheck: number; goal: Point2D | null }>();
   private droppedSpikePosition: Point2D | null = null;
   private currentTacticalPhase: TacticalPhase = 'DEFAULT';
   private rosterCacheById: Record<string, Player> = {};
@@ -381,9 +377,8 @@ export class TacticalAI {
     }
     this.spikePlantProgress = 0;
     this.plantingPlayerId = null;
-    this.spikeDefuseProgress = 0;
-    this.defusingPlayerId = null;
-    this.spikeHalfDefused = false;
+    this.defuse = new DefuseDuel();
+    this.clutchCuts.clear();
     this.droppedSpikePosition = null;
     this.currentTacticalPhase = 'DEFAULT';
     this.rosterCacheById = rosterById;
@@ -527,13 +522,8 @@ export class TacticalAI {
         A: new Map(),
         B: new Map(),
       },
-      defuseTapAlert: { active: false, expiresAtSec: 0 },
-      fakeDefuseState: {
-        attempted: false,
-        phase: 'NONE',
-        phaseTimerSec: 0,
-        defuserId: null,
-      },
+      defuseTapAlert: this.defuse.alert,
+      fakeDefuseState: this.defuse,
     };
 
     for (const p of players) {
@@ -899,11 +889,11 @@ export class TacticalAI {
   }
 
   public isPlayerBusyWithSpike(playerId: string): boolean {
-    return (
-      this.plantingPlayerId === playerId ||
-      (this.defusingPlayerId === playerId &&
-        this.plan.fakeDefuseState.phase !== 'BAITING_ANGLE')
-    );
+    return this.plantingPlayerId === playerId || this.defuse.operatorId === playerId;
+  }
+
+  public onDefuserKilled(playerId: string, now: number) {
+    if (this.defuse.defuserId === playerId) this.defuse.interrupt(now);
   }
 
   public recordKnownEnemy(
@@ -940,12 +930,11 @@ export class TacticalAI {
       targetSite: this.plan.targetSite,
       plantingProgress: Math.min(1, this.spikePlantProgress / PLANT_DURATION_SEC),
       plantingPlayerId: this.plantingPlayerId,
-      defuseProgress: Math.min(1, this.spikeDefuseProgress / DEFUSE_DURATION_SEC),
-      defusingPlayerId: this.defusingPlayerId,
-      isFakeDefuse:
-        this.plan.fakeDefuseState.phase === 'FAKE_TAPPING' ||
-        this.plan.fakeDefuseState.phase === 'BAITING_ANGLE',
-      spikeHalfDefused: this.spikeHalfDefused,
+      defuseProgress: this.defuse.progressSec / DEFUSE_DURATION_SEC,
+      defusingPlayerId: this.defuse.operatorId,
+      isFakeDefuse: this.defuse.isFake,
+      spikeHalfDefused: this.defuse.half,
+      defuseCue: this.defuse.cue,
       spikePlanted,
       spikeSite,
       spikePosition,
@@ -1415,6 +1404,32 @@ export class TacticalAI {
     return false;
   }
 
+  private cutCrossfire(
+    player: LivePlayerState, opponents: LivePlayerState[], map: TacticalMapData,
+    utilities: UtilitySystem, now: number, dt: number,
+  ): boolean {
+    const skill = this.rosterCacheById[player.playerId];
+    if (opponents.length < 2 || opponents.length > 3 || (player.blindTimer ?? 0) > 0 ||
+        !skill || (skill.clutch < 86 && !hasTrait(skill, 'clutch_master'))) return false;
+    let cut = this.clutchCuts.get(player.playerId);
+    if (!cut || now >= cut.nextCheck) {
+      const goal = isolateAngle(map, player.position, opponents, utilities.activeUtilities);
+      cut = { goal, nextCheck: now + (goal ? distance(player.position, goal) / BASE_MOVE_SPEED : 0.3) };
+      this.clutchCuts.set(player.playerId, cut);
+      if (goal) {
+        // A prior path cooldown must not delay the short sidestep.
+        const move = this.movements.get(player.playerId);
+        if (move) move.waypoints.length = 0;
+        this.setGoal(map, player, goal, goal, 1.04);
+      }
+    }
+    if (!cut.goal || distance(player.position, cut.goal) < 2) return false;
+    player.aiState = 'CLUTCH';
+    player.intentLabel = '借掩体切角 · 拆成单挑';
+    this.advancePlayerMovement(dt, map, player);
+    return true;
+  }
+
   public step(params: {
     dt: number;
     map: TacticalMapData;
@@ -1518,18 +1533,19 @@ export class TacticalAI {
         map, spot, allies, casters, label, objective: spikePosition ?? getSiteZone(map, target).plantPoint,
       });
     };
-    const fake = this.plan.fakeDefuseState;
-    if (fake.defuserId && defenders.some(d => d.playerId === fake.defuserId && redirected(d))) {
-      this.defusingPlayerId = null;
-      this.spikeDefuseProgress = this.spikeHalfDefused ? HALF_DEFUSE_SEC : 0;
-      fake.phase = 'NONE';
-      fake.defuserId = null;
-    }
-
-    // Expire defuse tap alert
-    if (this.plan.defuseTapAlert.active && roundTimeSec > this.plan.defuseTapAlert.expiresAtSec) {
-      this.plan.defuseTapAlert.active = false;
-    }
+    // Elect once before anyone moves; never transfer fractional progress to a faster teammate.
+    const canReachSpike = (p: LivePlayerState) => spikePosition &&
+      distance(p.position, spikePosition) <= DEFUSE_RADIUS &&
+      checkLineOfSight(map, p.position, spikePosition) !== 'wall';
+    const owner = this.defuse.defuserId ? retakers.find(p => p.playerId === this.defuse.defuserId && canReachSpike(p)) : undefined;
+    if (this.defuse.defuserId && !owner) this.defuse.interrupt(roundTimeSec);
+    if (!owner && spikePosition) retakers.sort((a, b) =>
+      distance(a.position, spikePosition) - distance(b.position, spikePosition));
+    const point = owner ?? retakers.find(canReachSpike) ?? retakers[0];
+    const alert = this.defuse.alert;
+    if (roundTimeSec >= alert.expiresAtSec) alert.active = false;
+    const responder = alert.active && alert.listeners.find(id =>
+      attackers.some(p => p.playerId === id && !redirected(p)));
 
     // Track dropped Spike if carrier died pre-plant
     if (!spikePlanted) {
@@ -1662,10 +1678,10 @@ export class TacticalAI {
 
     // Check SAVE conditions —— 关键局/残局禁止主动保枪，唯一例外：物理时间绝不够下包/拆包
     const keyRound = this.isKeyRoundPlan();
-    const minDefTimeNeeded = this.spikeHalfDefused ? HALF_DEFUSE_SEC : DEFUSE_DURATION_SEC;
+    const minDefTimeNeeded = this.defuse.neededSec;
     const minDefDistance =
       spikePosition && defenders.length > 0
-        ? Math.min(...defenders.map((d) => distance(d.position, spikePosition)))
+        ? Math.max(0, Math.min(...defenders.map((d) => distance(d.position, spikePosition))) - DEFUSE_RADIUS)
         : 0;
     const spikeCarrierAlive = attackers.find((p) => p.hasSpike);
     const canPlantPhysically =
@@ -2137,15 +2153,11 @@ export class TacticalAI {
         const enemyLockdown = utilities.activeUtilities.find(
           (u) => u.utilityType === 'lockdown' && u.ownerSide !== p.teamSide,
         );
-        const defuserTarget =
-          p.teamSide === attackingSide &&
-          this.defusingPlayerId &&
-          spikePosition
-            ? players.find((d) => d.playerId === this.defusingPlayerId)
-            : undefined;
+        const tapTarget = p.teamSide === attackingSide && this.defuse.heard(p.playerId, roundTimeSec)
+          ? spikePosition : null;
         const beamTarget =
           enemyLockdown?.position ??
-          defuserTarget?.position ??
+          tapTarget ??
           revealedEnemy?.position;
 
         if (beamTarget) {
@@ -2180,8 +2192,7 @@ export class TacticalAI {
         p.teamSide === attackingSide &&
         spikePlanted &&
         spikePosition &&
-        this.defusingPlayerId &&
-        this.plan.fakeDefuseState.phase === 'STICKING_DEFUSE'
+        this.defuse.heard(p.playerId, roundTimeSec)
       ) {
         const agent = AGENTS_BY_ID[p.agentId];
         const mollyAb = agent?.abilities.find((a) => a.utilityType === 'molly');
@@ -2592,15 +2603,8 @@ export class TacticalAI {
         // PHASE 3: POST-PLANT 守包期
         atk.aiState = isClutch && attackers.length === 1 ? 'CLUTCH' : 'POST_PLANT';
 
-        // Closest post-plant attacker swings on active defuse sound while teammates hold crossfire
-        const sortedForDefuse = spikePosition
-          ? [...attackers].sort(
-              (a, b) => distance(a.position, spikePosition) - distance(b.position, spikePosition),
-            )
-          : [];
-        const isDefuseResponder = sortedForDefuse[0]?.playerId === atk.playerId;
-
-        if (this.plan.defuseTapAlert.active && spikePosition && isDefuseResponder) {
+        if (attackers.length === 1 && this.cutCrossfire(atk, defenders, map, utilities, roundTimeSec, dt)) continue;
+        if (spikePosition && atk.playerId === responder && this.defuse.heard(atk.playerId, roundTimeSec)) {
           atk.intentLabel = '听到拆包声，拉出清包点！';
           this.setGoal(map, atk, spikePosition, spikePosition, 1.06);
         } else if (
@@ -2617,25 +2621,7 @@ export class TacticalAI {
         } else {
           let assigned = this.plan.postPlantAssignments.get(atk.playerId);
           if (!assigned) {
-            const spotsForSite = map.postPlantSpots.filter(
-              (s) => s.site === activeTargetSite,
-            );
-            const fallbackSpots = siteZone.defaultPostPlantPositions.map((pos) => ({
-              position: pos,
-              watchPoint: siteZone.plantPoint,
-            }));
-            const pool =
-              spotsForSite.length > 0
-                ? spotsForSite.map((s) => ({
-                    position: s.position,
-                    watchPoint: s.watchPoint,
-                  }))
-                : fallbackSpots;
-            const idx = this.plan.postPlantAssignments.size % Math.max(1, pool.length);
-            assigned = pool[idx] ?? {
-              position: siteZone.center,
-              watchPoint: siteZone.plantPoint,
-            };
+            assigned = chooseGuard(map, siteZone, spikePosition ?? siteZone.plantPoint, this.plan.postPlantAssignments);
             this.plan.postPlantAssignments.set(atk.playerId, assigned);
           }
           atk.intentLabel = `包后交叉架枪 (${activeTargetSite})`;
@@ -2683,7 +2669,10 @@ export class TacticalAI {
       const hasWhiteboard = hasPaintedOrders && this.whiteboardPlayers.has(def.playerId);
       if (!hasWhiteboard && holdingOpening(def)) continue;
       if (pressureActive && this.evadePressure(def, attackers, utilities, map, dt, roundTimeSec,
-        !redirected(def) && (!spikePlanted || spikeTimerSec > 12), output)) continue;
+        !redirected(def) && (!spikePlanted || spikeTimerSec > 12), output)) {
+        if (def.playerId === this.defuse.defuserId) this.defuse.interrupt(roundTimeSec);
+        continue;
+      }
       if (hasWhiteboard && this.followWhiteboard(map, def, utilities,
         whiteboardThreat(def, attackers), dt, roundTimeSec, output)) continue;
 
@@ -2695,6 +2684,7 @@ export class TacticalAI {
       );
 
       const defSaveInstinct =
+        this.defuse.defuserId !== def.playerId &&
         hasTrait(this.rosterCacheById[def.playerId], 'save_instinct') &&
         spikePlanted &&
         spikePosition !== null &&
@@ -2708,6 +2698,7 @@ export class TacticalAI {
         (defenderSavingCondition && HIGH_VALUE_WEAPONS.has(def.weaponId)) ||
         defSaveInstinct
       ) {
+        if (this.defuse.defuserId === def.playerId) this.defuse.interrupt(roundTimeSec);
         if (defCall) defCall.message = '放弃回防，保枪撤退';
         def.aiState = 'SAVE';
         this.playerSaveFlags.add(def.playerId);
@@ -2884,11 +2875,7 @@ export class TacticalAI {
           this.plan.retakeAssignments.set(def.playerId, retakeInfo);
         }
 
-        // Closest alive defender is designated defuser / retake point man
-        const closestDef = [...retakers].sort(
-          (a, b) => distance(a.position, spikePosition) - distance(b.position, spikePosition),
-        )[0];
-        const isPointDef = closestDef?.playerId === def.playerId;
+        const isPointDef = point?.playerId === def.playerId;
 
         // Check staging readiness
         const distToStaging = distance(def.position, retakeInfo.staging);
@@ -2924,7 +2911,7 @@ export class TacticalAI {
             dt,
             map,
             def,
-            this.plan.fakeDefuseState.phase === 'BAITING_ANGLE',
+            false,
             stagingTarget,
           );
           continue;
@@ -2945,140 +2932,32 @@ export class TacticalAI {
           });
         }
 
-        // Defuse / Fake Defuse logic for point defender near spike
-        const distToSpike = distance(def.position, spikePosition);
-        const enemyInClearView = attackers.some(
-          (a) =>
-            checkLineOfSight(map, def.position, a.position, utilities.activeUtilities) === 'clear',
-        );
-
-        const activeFakePhase =
-          this.plan.fakeDefuseState.phase === 'FAKE_TAPPING' ||
-          this.plan.fakeDefuseState.phase === 'BAITING_ANGLE';
-        if (isPointDef && distToSpike <= 24 && (!enemyInClearView || activeFakePhase)) {
-          const fakeState = this.plan.fakeDefuseState;
-          const remainingDefuseNeeded = this.spikeHalfDefused
-            ? HALF_DEFUSE_SEC
-            : DEFUSE_DURATION_SEC;
-
-          // Decide whether to Fake Defuse (1v1 / 1v2 against unspotted attacker with time margin)
-          const fakeMarginSec = retakeDisciplineBuffTeam === defendingSide ? 2.4 : 3.2;
-          const shouldFake =
-            !fakeState.attempted &&
-            defenders.length <= 2 &&
-            attackers.length >= 1 &&
-            attackers.length <= 2 &&
-            spikeTimerSec >= remainingDefuseNeeded + fakeMarginSec;
-
-          if (fakeState.phase === 'NONE') {
-            if (shouldFake) {
-              fakeState.attempted = true;
-              fakeState.phase = 'FAKE_TAPPING';
-              fakeState.phaseTimerSec = 0.55;
-              fakeState.defuserId = def.playerId;
-              this.defusingPlayerId = def.playerId;
-              this.plan.defuseTapAlert = {
-                active: true,
-                expiresAtSec: roundTimeSec + 3.2,
-              };
-              def.aiState = 'FAKE_DEFUSE';
-              def.intentLabel = '轻点爆能器假拆骗枪！';
-              output.fakeDefuseTriggered = {
-                defuserId: def.playerId,
-                defuserHandle: def.handle,
-              };
-              output.commentaryMessages.push({
-                text: `${def.handle} 轻点爆能器假拆骗枪，静待守包手拉出！`,
-                category: 'SPIKE',
-                importance: 'highlight',
-              });
-            } else {
-              fakeState.phase = 'STICKING_DEFUSE';
-              fakeState.defuserId = def.playerId;
-              this.defusingPlayerId = def.playerId;
-              this.plan.defuseTapAlert = {
-                active: true,
-                expiresAtSec: roundTimeSec + 2.8,
-              };
-              def.aiState = 'DEFUSING';
-              def.intentLabel = '强拆爆能器！';
+        if (isPointDef && canReachSpike(def)) {
+          const exposed = !(def.blindTimer && def.blindTimer > 0) && attackers.some(a =>
+            checkLineOfSight(map, def.position, a.position, utilities.activeUtilities) === 'clear');
+          const inSmoke = utilities.activeUtilities.some(u => u.utilityType === 'smoke' && u.remainingSec > 0 &&
+            distance(def.position, u.position) <= u.radius);
+          const engaged = this.defuse.step({
+            now: roundTimeSec, dt, clock: spikeTimerSec, spike: spikePosition,
+            def, roster: this.rosterCacheById[def.playerId], attackers, allies: defenders.length,
+            exposed, inSmoke, disciplined: retakeDisciplineBuffTeam === defendingSide,
+            audibleRadius: 30 / MAP_UNITS_TO_METERS, output,
+          });
+          if (engaged) {
+            // Release the interaction during the bait: stay planted, but able to duel.
+            const movement = this.movements.get(def.playerId);
+            if (movement) movement.isMoving = false;
+            def.holdingAngle = true;
+            if (!this.defuse.operatorId) {
+              const watch = findClearDuelTarget(def, attackers) ??
+                map.postPlantSpots.find(s => s.site === activeTargetSite)?.position ?? approachChoke;
+              def.facingRad = Math.atan2(watch.y - def.position.y, watch.x - def.position.x);
             }
-          } else if (fakeState.phase === 'FAKE_TAPPING') {
-            fakeState.phaseTimerSec -= dt;
-            this.defusingPlayerId = def.playerId;
-            def.aiState = 'FAKE_DEFUSE';
-            def.intentLabel = '假拆发出音效诱敌中…';
-            if (fakeState.phaseTimerSec <= 0 || enemyInClearView) {
-              fakeState.phase = 'BAITING_ANGLE';
-              fakeState.phaseTimerSec = 2.6;
-              this.defusingPlayerId = null;
-              def.aiState = 'FAKE_DEFUSE';
-              def.intentLabel = '停拆架枪等待对手拉出！';
-            }
-          } else if (fakeState.phase === 'BAITING_ANGLE') {
-            fakeState.phaseTimerSec -= dt;
-            this.defusingPlayerId = null;
-            def.aiState = 'FAKE_DEFUSE';
-            def.intentLabel = '假拆架枪警戒守包方向';
-            // Aim toward nearest post-plant spot or last known enemy
-            const nearestAtkSpot =
-              map.postPlantSpots.find((s) => s.site === activeTargetSite)?.position ??
-              approachChoke;
-            def.facingRad = Math.atan2(
-              nearestAtkSpot.y - def.position.y,
-              nearestAtkSpot.x - def.position.x,
-            );
-            if (fakeState.phaseTimerSec <= 0 || attackers.length === 0) {
-              fakeState.phase = 'STICKING_DEFUSE';
-              this.defusingPlayerId = def.playerId;
-              this.plan.defuseTapAlert = {
-                active: true,
-                expiresAtSec: roundTimeSec + 2.8,
-              };
-              def.aiState = 'DEFUSING';
-              def.intentLabel = '反清完成，稳拆爆能器！';
-            }
-          } else if (fakeState.phase === 'STICKING_DEFUSE') {
-            this.defusingPlayerId = def.playerId;
-            def.aiState = 'DEFUSING';
-            def.intentLabel = this.spikeHalfDefused
-              ? '强拆后半段爆能器'
-              : '正在拆除爆能器';
-            this.spikeDefuseProgress += dt;
-
-            if (!this.spikeHalfDefused && this.spikeDefuseProgress >= HALF_DEFUSE_SEC) {
-              this.spikeHalfDefused = true;
-              output.commentaryMessages.push({
-                text: `${def.handle} 已将爆能器拆过半！`,
-                category: 'SPIKE',
-                importance: 'highlight',
-              });
-            }
-
-            if (this.spikeDefuseProgress >= DEFUSE_DURATION_SEC) {
-              output.spikeDefusedNow = { defuserId: def.playerId };
-              def.ultPoints = Math.min(def.maxUltPoints, def.ultPoints + 1);
-              this.defusingPlayerId = null;
-            }
-          }
-
-          this.advancePlayerMovement(
-            dt,
-            map,
-            def,
-            this.plan.fakeDefuseState.phase === 'BAITING_ANGLE',
-          );
-          continue;
-        }
-
-        // If defuser got pulled into combat or died, pause defuse (preserve half checkpoint!)
-        if (this.defusingPlayerId === def.playerId && (enemyInClearView || distToSpike > 28)) {
-          this.defusingPlayerId = null;
-          this.spikeDefuseProgress = this.spikeHalfDefused ? HALF_DEFUSE_SEC : 0;
-          if (this.plan.fakeDefuseState.phase === 'STICKING_DEFUSE') {
-            this.plan.fakeDefuseState.phase = 'NONE';
+            continue;
           }
         }
+        if (defenders.length === 1 && spikeTimerSec > minDefTimeNeeded + 1.5 &&
+            this.cutCrossfire(def, attackers, map, utilities, roundTimeSec, dt)) continue;
 
         def.aiState = isClutch && defenders.length === 1 ? 'CLUTCH' : 'RETAKE_EXEC';
         if (isPointDef) {
@@ -3099,23 +2978,9 @@ export class TacticalAI {
         }
       }
 
-      const retakeCombatTarget =
-        spikePlanted && spikePosition && distance(def.position, spikePosition) <= 32 && this.defusingPlayerId === def.playerId
-          ? null
-          : findClearDuelTarget(def, attackers, 250);
+      const retakeCombatTarget = findClearDuelTarget(def, attackers, 250);
       this.advancePlayerMovement(dt, map, def, false, retakeCombatTarget);
     }
-
-    // Reset defuse progress to checkpoint if defuser died
-    if (this.defusingPlayerId) {
-      const stillAlive = defenders.some((d) => d.playerId === this.defusingPlayerId);
-      if (!stillAlive) {
-        this.defusingPlayerId = null;
-        this.spikeDefuseProgress = this.spikeHalfDefused ? HALF_DEFUSE_SEC : 0;
-        this.plan.fakeDefuseState.phase = 'NONE';
-      }
-    }
-
     return output;
   }
 }

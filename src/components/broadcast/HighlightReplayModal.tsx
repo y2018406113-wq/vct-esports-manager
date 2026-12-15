@@ -15,6 +15,7 @@ import {
 import { AGENTS_BY_ID, MAPS_BY_ID } from '../../data';
 import {
   formatHighlightBadgeLabel,
+  replayDefuseMoments,
   replaySmokeWindows,
   sampleReplayClip,
   type HighlightClip,
@@ -147,6 +148,7 @@ export function HighlightReplayModal({
   }, [handleNextKill, handlePrevKill, handleTogglePlay]);
 
   const currentFrame = useMemo(() => sampleReplayClip(clip, currentTimeSec), [clip, currentTimeSec]);
+  const defuseMoments = useMemo(() => replayDefuseMoments(clip.frames), [clip.frames]);
   const smokeWindows = useMemo(() => replaySmokeWindows(clip.frames), [clip.frames]);
   const percentAt = (time: number) => 100 * Math.max(0, Math.min(1, (time - start) / Math.max(0.01, clip.durationSec - start)));
   const visibleKillFeed = useMemo(
@@ -377,6 +379,19 @@ export function HighlightReplayModal({
 
         {/* Bottom Replay Controls Bar */}
         <div className="border-t border-white/10 bg-[#0E1520] px-4 py-3">
+          {defuseMoments.length > 0 && (
+            <div data-testid="replay-defuse-events" className="mb-2 flex flex-wrap items-center gap-2 text-xs">
+              <span className="font-bold text-slate-400">拆包博弈</span>
+              {defuseMoments.map(({ cue, timeSec }) => (
+                <button key={timeSec} type="button" onClick={() => seekTo(timeSec)}
+                  className={currentFrame.defuseCue?.atSec === cue.atSec
+                    ? 'rounded bg-teal-300/15 px-2 py-1 text-teal-200'
+                    : 'rounded bg-white/5 px-2 py-1 text-slate-300 hover:bg-white/10'}>
+                  <span className="font-mono">{formatTimeSec(timeSec)}</span> · {cue.handle} · {cue.label}
+                </button>
+              ))}
+            </div>
+          )}
           {/* Timeline Scrubber with Hero Kill Markers */}
           <div className="relative mb-3 flex items-center gap-3">
             <span className="w-12 shrink-0 font-mono text-[11px] font-bold text-amber-300 tabular-nums">
