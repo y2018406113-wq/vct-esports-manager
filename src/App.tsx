@@ -13,6 +13,7 @@ import { UpdateChangelog } from './components/lobby/UpdateChangelog';
 import { MatchReportProvider } from './components/reports/MatchReportDialog';
 import { SeasonStats } from './components/reports/SeasonStats';
 import { CareerAwardsNotice } from './components/reports/PlayerHonors';
+import { FinanceNotice } from './components/lobby/ClubFinance';
 import { getActiveStageMatches, liveMatchScope, useCareerStore, useMatchStore } from './store';
 import { HistoricalSeasonHub } from './components/lobby/HistoricalSeasonHub';
 import { SeasonGrowthPanel } from './components/lobby/SeasonGrowthPanel';
@@ -176,6 +177,7 @@ export function App() {
           </div>
         </div>
       </nav>
+      <FinanceNotice/>
 
       {activeSlotId && workspaceView!=='MARKET' && (shortLineup||matchNotice) && <aside className="circuit-panel mx-auto my-3 max-w-7xl space-y-2 p-4"
         role="status" aria-label="开赛阵容检查">

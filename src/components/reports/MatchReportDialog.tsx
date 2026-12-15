@@ -5,6 +5,7 @@ import { createMatchReport, metric, newestReport, reportCombatAwards, reportKey,
 import { useCareerStore } from '../../store';
 import type { MatchReport, ReportSource, ScheduleMatch } from '../../types';
 import { useCoachDialog } from '../lobby/useCoachDialog';
+import { MatchFinanceCredits } from '../lobby/ClubFinance';
 import './reports.css';
 
 const ReportOpener = createContext<((report: MatchReport) => void) | undefined>(undefined);
@@ -81,6 +82,7 @@ function ReportDialog({ report, close }: { report: MatchReport; close: () => voi
           </li>)}</ul> : <p className="text-muted text-caption">此场未保留分图比分。</p>}
       </header>
       <div className="report-content">
+        <MatchFinanceCredits season={report.year} matchId={report.id}/>
         {!report.players.length ? <p role="status" className="report-empty">
           {report.scoreOnly === 'legacy' ? '旧存档未保留选手统计。' : report.scoreOnly === 'manual' ? '这场只录入了比分，没有选手统计。' : '这场仅模拟比分，没有选手统计。'}
           {' '}不会从比分或当前阵容补造数据。

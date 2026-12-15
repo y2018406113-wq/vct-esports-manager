@@ -34,6 +34,7 @@ import { settleDevelopment, type SeasonReview } from './playerDevelopment';
 import { readOrInitializeHonors, retireHonoredPlayers, settleMatchHonors } from './playerHonors';
 import { customAcademyAfterPractice, customAcademyAfterSeries } from './customAcademyProgress';
 import { allMatchReports, readMatchReports, reportKey, withMatchReport } from './matchReports';
+import { settleClubFinance } from './clubFinance';
 import { academyAfterSeries, emptyAcademy, manageAcademy, restoreAcademy, type AcademyAction, type YouthAcademyState } from './youthAcademy';
 import {
   carryCustomMarket, planCustomEdit, planRegistration, settleCustomMarket,
@@ -1801,14 +1802,14 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
   const finishSeries = (state: CareerState, match: ScheduleMatch, next: Partial<CareerState>) => {
     const teams = masteryAfterSeries(next.teams ?? state.teams, match);
     const completed = { ...state, ...next, teams };
-      const prizes = settleMatchHonors(state,completed,match);
-      const report = completed.matchReports[reportKey(state.seasonYear, match.id)];
-      const training = academyAfterSeries(completed, report, state.seasonYear);
-      const grown = customAcademyAfterSeries(training.teams ?? teams, report);
-      const trained = { ...completed, ...training, teams: grown };
-      const settled = { ...next, ...prizes, ...training, teams: grown, ...advanceTransfers(trained, match) };
+    const honors = settleMatchHonors(state,completed,match);
+    const report = completed.matchReports[reportKey(state.seasonYear, match.id)];
+    const training = academyAfterSeries(completed, report, state.seasonYear);
+    const grown = customAcademyAfterSeries(training.teams ?? teams, report);
+    const trained = { ...completed, ...training, teams: grown };
+    const settled = { ...next, ...honors, ...training, teams: grown, ...advanceTransfers(trained, match) };
     const updated = { ...state, ...settled };
-    set({...settled,...(transferWindow(state).key!==transferWindow(updated).key &&
+    set({...settled,clubFinance:settleClubFinance(state,updated,match),...(transferWindow(state).key!==transferWindow(updated).key &&
       transferWindow(updated).open ? {transferMarket:openWindowOffers(updated)} : {})});
   };
   const hydrateCheckpoint = (legacyHistoricalSlot = false) => {
@@ -2241,7 +2242,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         clubhouse:createClubhouseForRoster(user.id,buildMoraleRoster(incomingTeam)),
         transferMarket: { ...book, inbox: book.inbox.filter(b => b.playerId !== outgoingId && b.buyerId !== partnerId) },
         clubFinance:{...state.clubFinance,balance:state.clubFinance.balance-fee,ledger:[...state.clubFinance.ledger,{
-          id:`dynasty-${state.seasonYear}-${state.clubFinance.ledger.length}`,date:now,category:'TRANSFER',
+          id:`dynasty-${state.seasonYear}-${state.clubFinance.ledger.length}`,date:now,category:'TRANSFER',kind:'purchase',
           amount:-fee,note:`${partner.shortName}：${outgoing.handle} 换 ${target.handle}`,
         }]},
       });

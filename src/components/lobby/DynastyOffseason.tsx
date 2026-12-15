@@ -2,6 +2,7 @@ import { motion, useReducedMotion } from 'framer-motion';
 import { Wallet, Users, Save, ArrowLeft } from 'lucide-react';
 import { useState } from 'react';
 import { useCareerStore } from '../../store';
+import { ClubFinanceButton } from './ClubFinance';
 import { dynastyOpeningYear, dynastyTakeoverClubs, nextDynastySeason } from '../../store/dynasty';
 import { playerRoleLabel } from './TransferMarket';
 import { ImportSlots, RegionBadge } from './PlayerRegion';
@@ -66,6 +67,7 @@ export function DynastyOffseason({onInspect}: {onInspect: () => void}) {
             </motion.strong>
             <span className="text-caption text-copy">游戏币</span>
           </div>
+          <ClubFinanceButton compact/>
         </div>
       </header>
       <section aria-label="首发阵容">

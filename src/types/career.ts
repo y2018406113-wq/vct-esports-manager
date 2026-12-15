@@ -292,12 +292,28 @@ export interface ChampionshipRecord {
   recordedAt: string;
 }
 
+export type FinanceEntryKind =
+  | 'regularWin' | 'placement' | 'regionalTitle' | 'mastersTitle' | 'championsTitle'
+  | 'leagueShare' | 'sponsorShare' | 'sale' | 'purchase' | 'salary'
+  | 'escrow' | 'escrowRefund' | 'escrowPaid';
+
+export interface FinancePart {
+  kind: FinanceEntryKind;
+  amount: number;
+  note: string;
+}
+
 export interface FinanceEntry {
   id: string;
   date: string;
   category: 'SPONSOR' | 'PRIZE' | 'TRANSFER' | 'UPKEEP' | 'SCRIM';
   amount: number;
   note: string;
+  kind?: FinanceEntryKind;
+  seasonYear?: number;
+  matchId?: string;
+  /** A single signed transfer receipt remains atomic; its displayed lines sum to amount. */
+  parts?: FinancePart[];
 }
 
 export interface ClubFinanceState {
