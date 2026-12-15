@@ -1,7 +1,7 @@
 import { canonicalAgentPool } from '../data/agentCatalog';
 import { historicalEdition, parseHistoricalYear, SEASON_YEARS } from '../data/eras/historicalSeasons';
 import { projectV23Edit, RATING_DIMENSIONS } from '../data/playerRatingsV23';
-import { computeLegacyPlayerRating, FREE_AGENTS_2026, PLAYERS_2026 } from '../data/teams2026';
+import { computeLegacyPlayerRating, CONTRACTED_PLAYERS_2026, contractedPlayers, FREE_AGENTS_2026 } from '../data/teams2026';
 import type { Player, Team } from '../types';
 
 export type EditorScope = 'slot' | 'global';
@@ -20,13 +20,13 @@ export const MAX_PATCH_BYTES = 512 * 1024;
 
 type Roster = { teams: Record<string, Team>; freeAgents: Player[] };
 const playersIn = ({ teams, freeAgents }: Roster) =>
-  Object.values(teams).flatMap(team => team.roster).concat(freeAgents);
+  Object.values(teams).flatMap(contractedPlayers).concat(freeAgents);
 
 // Match the identity convention in dynasty.ts: a trade changes the club prefix, not the player.
 const identity = (id: string) => id.split(':p:').at(-1)!;
 const official = new Map<string, Player>();
 const byYear = new Map<number, Map<string, Player>>();
-for (const player of [...PLAYERS_2026, ...FREE_AGENTS_2026]) official.set(player.id, player);
+for (const player of [...CONTRACTED_PLAYERS_2026, ...FREE_AGENTS_2026]) official.set(player.id, player);
 for (const year of SEASON_YEARS) {
   const roster = new Map<string, Player>();
   for (const team of historicalEdition(year).playableTeams) {
@@ -156,9 +156,16 @@ export function editedPlayer(player: Player, patches: PlayerPatches): Player {
   return edit ? { ...player, ...editOf(edit), rating: ratingForEdit(player, edit) } : player;
 }
 
+function updatePatched(team: Team, patches: PlayerPatches, update: (player: Player) => Player): Team {
+  if (!contractedPlayers(team).some(p => patches[p.id])) return team;
+  return {
+    ...team, roster: team.roster.map(update),
+    ...(team.reserves ? { reserves: team.reserves.map(update) } : {}),
+  };
+}
+
 export function projectTeam(team: Team, patches: PlayerPatches): Team {
-  if (!team.roster.some(p => patches[p.id])) return team;
-  return { ...team, roster: team.roster.map(p => editedPlayer(p, patches)) };
+  return updatePatched(team, patches, p => editedPlayer(p, patches));
 }
 
 // Strip only editable fields. Club membership, traits, prices, and all historical records stay intact.
@@ -172,7 +179,7 @@ export function baseRoster({ teams, freeAgents, playerPatches }: Roster & { play
   const restore = (p: Player) => playerPatches[p.id] ? originalPlayer(p) : p;
   const base = { ...teams };
   for (const team of Object.values(teams)) {
-    if (team.roster.some(p => playerPatches[p.id])) base[team.id] = { ...team, roster: team.roster.map(restore) };
+    base[team.id] = updatePatched(team, playerPatches, restore);
   }
   return { teams: base, freeAgents: freeAgents.map(restore) };
 }

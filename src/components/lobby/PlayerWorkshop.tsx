@@ -5,7 +5,7 @@ import {
   SlidersHorizontal, Star, Upload, UserRound, X,
 } from 'lucide-react';
 import { AGENT_CATALOG } from '../../data/agentCatalog';
-import { AGENTS_BY_ID, FREE_AGENTS_2026, REGIONS, TEAMS_2026 } from '../../data';
+import { AGENTS_BY_ID, contractedPlayers, FREE_AGENTS_2026, REGIONS, TEAMS_2026 } from '../../data';
 import { historicalEdition, parseHistoricalYear, type CoachingEdition } from '../../data/eras/historicalSeasons';
 import { useCareerStore } from '../../store';
 import {
@@ -256,7 +256,7 @@ function Library({ scope, edition, setEdition }: {
   const free = global ? (edition === 'classic' ? FREE_AGENTS_2026.map(p => editedPlayer(p, patches)) : []) : activeFree;
   const clubs = teams.filter(t => !region || t.region === region);
   const players: Entry[] = clubs.filter(t => !club || t.id === club)
-    .flatMap(team => team.roster.map(player => ({ player, team })));
+    .flatMap(team => contractedPlayers(team).map(player => ({ player, team })));
   if (!region && (!club || club === 'free')) {
     for (const player of free) players.push({ player });
   }

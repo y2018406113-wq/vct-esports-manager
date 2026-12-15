@@ -489,6 +489,7 @@ export interface CareerSaveSnapshot {
   version: 1 | 2 | 3 | 4;
   /** Classic roster baseline, independent of the save format and historical editions. */
   classicRatingsVersion?: 'v2.3';
+  rosterVersion?: 'v2.7';
   historical?: HistoricalCareerMeta;
   slotId: string;
   /** Changes when a new career replaces the contents of the same slot. */

@@ -1,7 +1,7 @@
 import { extendedMapFit } from '../data/extendedAgents';
 import { teamSideDelta } from '../data/maps/simulationProfiles';
 import { validateSeriesMapPool } from '../data/maps/seriesPool';
-import { AGENTS, AGENTS_BY_ID, MAPS_BY_ID, getMapMasteryTier } from '../data';
+import { AGENTS, AGENTS_BY_ID, MAPS_BY_ID, TEAMS_BY_ID, getMapMasteryTier } from '../data';
 import type {
   AgentRole,
   MapId,
@@ -516,6 +516,37 @@ export function simulationAgentFit(player: Player, agentId: string, mapId: MapId
   return fit.isSignature ? 0.025 : fit.inPool ? 0 : -0.06;
 }
 
+// Keep personal roles honest (e.g. two duelists). If a published lineup no longer has
+// one primary per role, find four distinct in-pool picks instead of losing utility.
+// Manual drafts, transfers, workshop overrides and historical editions retain their own plans.
+function flexCoverage(team: Team, roles: AgentRole[]): Player[] | undefined {
+  if (roles.every(role => team.roster.some(p => p.role === role))) return;
+  const published = TEAMS_BY_ID[team.id]?.roster;
+  if (!published || team.roster.length !== 5 || team.roster.some(p => {
+    const source = published.find(q => q.id === p.id);
+    return !source || p.role !== source.role || p.agentPool.length !== source.agentPool.length ||
+      p.agentPool.some((id, i) => id !== source.agentPool[i]);
+  })) return;
+
+  const picks: Player[] = [];
+  const candidates = roles.map(role => {
+    const rank = (p: Player) => p.role === role ? 0 : p.role === 'Flex' ? 1 : 2;
+    return team.roster.filter(p => p.agentPool.some(id => AGENTS_BY_ID[id]?.role === role))
+      .sort((a, b) => rank(a) - rank(b));
+  });
+  function assign(slot: number): boolean {
+    if (slot === roles.length) return true;
+    for (const p of candidates[slot]!) {
+      if (picks.includes(p)) continue;
+      picks.push(p);
+      if (assign(slot + 1)) return true;
+      picks.pop();
+    }
+    return false;
+  }
+  return assign(0) ? picks : undefined;
+}
+
 export function draftAgentsForMap(team: Team, mapId: MapId): Record<string, string> {
   const metaList = MAP_META_AGENTS[mapId] ?? [];
   const usedAgents = new Set<string>();
@@ -546,8 +577,9 @@ export function draftAgentsForMap(team: Team, mapId: MapId): Record<string, stri
     return bestId;
   };
 
-  for (const role of neededRoles) {
-    const idx = remainingPlayers.findIndex((p) => p.role === role);
+  const coverage = flexCoverage(team, neededRoles);
+  for (const [slot, role] of neededRoles.entries()) {
+    const idx = coverage ? remainingPlayers.indexOf(coverage[slot]!) : remainingPlayers.findIndex((p) => p.role === role);
     if (idx !== -1) {
       const player = remainingPlayers.splice(idx, 1)[0]!;
       result[player.id] = pickBestAgent(player, role);

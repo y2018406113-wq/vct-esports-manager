@@ -4,11 +4,12 @@ import { FREE_AGENTS_2026, PLAYERS_2026, TEAMS_BY_ID } from './teams2026';
 import { historicalEdition } from './eras/historicalSeasons';
 import { projectV23Edit, schemeBRaw, starterRatingV23 } from './playerRatingsV23';
 import type { Player } from '../types';
+import { PRIOR_CLASSIC_DRAFTS } from './roleCalibration';
 
 const player = (id: string) => PLAYERS_2026.find(p => p.id === id)!;
 
 describe('frozen V2.3 classic ratings', () => {
-  it('applies the verified source to exactly 199 classic starters, with unchanged roles and international caps', () => {
+  it('applies the verified source to exactly 199 classic starters, with original scoring roles and international caps', () => {
     const scored = PLAYERS_2026.filter(p => starterRatingV23(p.id)).map(p => [p, starterRatingV23(p.id)!] as const);
     expect(scored).toHaveLength(199);
     expect(PLAYERS_2026.length - scored.length).toBe(41);
@@ -17,7 +18,9 @@ describe('frozen V2.3 classic ratings', () => {
     expect(FREE_AGENTS_2026.find(p => p.id === 'fa-yay')).toMatchObject({ aim: 91, marketValue: 185000 });
     for (const [p, source] of scored) {
       expect(p).toMatchObject({ handle: source.handle, ...source.stats, rating: source.overall, marketValue: source.overall * 1800 });
-      expect(schemeBRaw(p, !!p.isIgl)).toBe(source.raw);
+      // Updated tactical positions must not retroactively change the audited rating formula.
+      const scoringRole = PRIOR_CLASSIC_DRAFTS[p.id]?.role ?? p.role;
+      expect(schemeBRaw({ ...p, role: scoringRole }, !!p.isIgl)).toBe(source.raw);
       expect(p.rating).toBeLessThanOrEqual(source.intlRounds === 0 ? 90 : source.intlRounds < 100 ? 92 : 96);
     }
     const ordered = scored.slice().sort(([a, ra], [b, rb]) =>

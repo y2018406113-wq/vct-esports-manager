@@ -6,6 +6,7 @@ import { carryEdits } from './playerEditor';
 import { createClubhouseForRoster } from './moraleSystem';
 import { sameTeamInReport, seasonLeaderboard } from './matchReports';
 import { resolvePlayerTraits } from '../data/traits';
+import { contractedPlayers } from '../data/teams2026';
 import type { CareerState } from './useCareerStore';
 
 type Pool = Pick<CareerState, 'teams' | 'freeAgents'>;
@@ -62,7 +63,7 @@ export function transferBook(pool: Pool, saved?: TransferBook, nextYear = false)
       clause: free ? 0 : prev?.clause && money(prev.clause) ? prev.clause : fallback.clause,
     };
   }
-  for (const team of Object.values(pool.teams)) for (const p of team.roster) add(p, false);
+  for (const team of Object.values(pool.teams)) for (const p of contractedPlayers(team)) add(p, false);
   for (const p of pool.freeAgents) add(p, true);
   const fresh: TransferBook = {
     serial: 0, round: 0, contracts, cooldowns: {}, declinedBuyers: {},

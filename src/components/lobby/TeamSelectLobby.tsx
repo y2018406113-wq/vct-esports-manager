@@ -21,6 +21,7 @@ import {
   REGIONS,
   REGIONS_BY_ID,
   TEAMS_2026,
+  contractedPlayers,
   getTeamAverageRating,
 } from '../../data';
 import { projectTeam } from '../../store/playerEditor';
@@ -90,6 +91,9 @@ function SelectionSheet({ team, historical, onInspect, onStart }: {
             <b>{player.rating}</b>
           </li>)}
         </ul>
+        {team.reserves?.map(p => <p key={p.id} className="text-caption text-muted">
+          签约替补 · {p.handle} · {roles[p.role]} {p.rating}
+        </p>)}
         <p className="flex flex-wrap justify-between gap-1 py-2 text-caption text-muted">
           <span>指挥 · {igl.iglPlayer?.handle ?? '—'}</span>
           <span>{igl.iglPlayer ? `阅读 ${igl.reading}　战术 ${igl.calling}` : '指挥未标注'}</span>
@@ -169,7 +173,7 @@ export function TeamSelectLobby({ onInspectTeam, onEditionChange }: TeamSelectLo
         team.shortName.toLowerCase().includes(query) ||
         team.id.toLowerCase().includes(query) ||
         (team.transferNotes?.toLowerCase().includes(query) ?? false) ||
-        team.roster.some((p) => p.handle.toLowerCase().includes(query))
+        contractedPlayers(team).some((p) => p.handle.toLowerCase().includes(query))
       );
     });
 
@@ -444,6 +448,7 @@ export function TeamSelectLobby({ onInspectTeam, onEditionChange }: TeamSelectLo
                       <span className="club-lineup">
                         {team.roster.map(player => <span key={player.id} title={`${roles[player.role]} · ${player.rating}${player.isIgl ? ' · 指挥' : ''}`}
                           className={player.isIgl ? 'text-warn' : undefined}>{player.handle}</span>)}
+                        {team.reserves?.map(p => <span className="text-muted" key={p.id}>替补 · {p.handle}</span>)}
                       </span>
                     </button>
                     <div className="club-actions">

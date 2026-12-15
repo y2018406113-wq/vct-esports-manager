@@ -1,7 +1,7 @@
 import { canonicalAgentPool } from '../data/agentCatalog';
 import { RATING_DIMENSIONS } from '../data/playerRatingsV23';
 import { REGION_IDS } from '../data/regions';
-import { computeLegacyPlayerRating } from '../data/teams2026';
+import { computeLegacyPlayerRating, contractedPlayers } from '../data/teams2026';
 import { TRAIT_IDS } from '../data/traits';
 import type { Player, PlayerAttributes, PlayerRole, ScheduleMatch, Team } from '../types';
 import { clubKey, moveDynastyPlayer } from './dynasty';
@@ -37,7 +37,7 @@ export function draftIssues(state: Pick<Market,'teams'|'freeAgents'>, d: Pick<Cu
   if (!handle) issues.handle = '请先填写选手 ID。';
   else if (!/^[\p{L}\p{N}_.-]{1,16}$/u.test(handle) || !/[\p{L}\p{N}]/u.test(handle))
     issues.handle = 'ID 限 1–16 字，至少含一个文字或数字，可搭配下划线、点和短横线。';
-  else if (starters(state.teams).concat(state.freeAgents).some(p => clean(p.handle).toLowerCase() === handle.toLowerCase()))
+  else if (Object.values(state.teams).flatMap(contractedPlayers).concat(state.freeAgents).some(p => clean(p.handle).toLowerCase() === handle.toLowerCase()))
     issues.handle = '该 ID 已在联盟或自由市场注册，请换一个。';
   if (!nationality) issues.nationality = '请填写国籍。';
   else if (!/^[\p{L}][\p{L}\p{M} ·.'-]{0,23}$/u.test(nationality))

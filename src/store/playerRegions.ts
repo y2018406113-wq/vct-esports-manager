@@ -1,6 +1,6 @@
 import { historicalEdition, parseHistoricalYear, SEASON_YEARS } from '../data/eras/historicalSeasons';
 import { REGION_IDS } from '../data/regions';
-import { TEAMS_2026 } from '../data/teams2026';
+import { contractedPlayers, TEAMS_2026 } from '../data/teams2026';
 import type { HistoricalYear, Player, RegionId, Team } from '../types';
 
 export const MAX_IMPORTS = 2;
@@ -11,7 +11,7 @@ export const playerKey = (player: Player) => player.id.split(':p:').at(-1) ?? pl
 function registrations(teams: Team[]) {
   const regions = new Map<string, RegionId>();
   for (const team of teams) {
-    for (const player of team.roster) regions.set(playerKey(player), player.originRegion ?? team.region);
+    for (const player of contractedPlayers(team)) regions.set(playerKey(player), player.originRegion ?? team.region);
   }
   return regions;
 }
