@@ -86,6 +86,31 @@ describe('Operator opening inventory and buy quota', () => {
     expect(ops(buy([{ ...held, agentId:'omen' },ordinary], {}).players)).toEqual(['main']);
   });
 
+  it('a low-aim drafted Jett does not claim a teammate’s saved gun, but keeps the existing affordable buy option', () => {
+    const donor = player('controller','omen',{ weaponId:'operator' });
+    const jett = player('jett','jett',{ credits:8500 });
+    const roster = { jett:profile('jett',82) };
+    expect(ops(buy([donor,jett],roster).players)).toEqual(['controller']);
+    const bought = buy([{ ...donor,weaponId:'vandal' }, { ...jett,weaponId:'classic' }],roster).players;
+    expect(ops(bought)).toEqual(['jett']);
+    expect(bought[1]?.buyDetail?.weaponSpent).toBe(4700);
+  });
+
+  it('keeps the ready-weapon-ult loan fallback if no qualified user can swap, but does not re-share a completed swap', () => {
+    const controller = player('budget','omen',{ weaponId:'classic',credits:100,armor:0 });
+    const chamber = player('ability','chamber',{ weaponId:'operator',ultPoints:8 });
+    const cheap = buy([chamber,controller],{}).players;
+    expect(ops(cheap)).toEqual(['budget']);
+    expect(cheap[1]?.buyDetail?.weaponSpent).toBe(0);
+    const jett = player('main','jett');
+    const swap = buy([chamber,controller,jett],{ main:profile('main',95,true) }).players;
+    expect(ops(swap)).toEqual(['main']);
+    expect(swap[0]).toMatchObject({ weaponId:'vandal',buyDetail:{ weaponSpent:0 } });
+    expect(swap[1]).toMatchObject({ weaponId:'phantom',buyDetail:{ primaryPayerId:'main',weaponSpent:0 } });
+    expect(swap[2]?.buyDetail?.weaponSpent).toBe(getWeaponCost('phantom')); // Confirm no OP purchase fee.
+    ledger(swap);
+  });
+
   it('single Operator normally, two only on the two elite actual owners; Chamber ult and other snipers are not OPs', () => {
     const jett = player('jett', 'jett', { weaponId: 'classic', armor: 0, credits: 8500 });
     const chamber = player('chamber', 'chamber', { weaponId: 'classic', armor: 0, credits: 8500 });

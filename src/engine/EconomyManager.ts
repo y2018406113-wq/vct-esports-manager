@@ -524,7 +524,9 @@ function sniperFit(p: LivePlayerState, profile: Player | undefined) {
   const specialist = agent === 'jett' || isChamberAgent(agent);
   const trait = profile?.traits?.includes('operator_ace') ?? false;
   const aim = profile?.aim ?? 82;
-  const qualified = trait || specialist || (AGENTS_BY_ID[agent]?.role === 'Duelist' && aim >= PRIMARY_SNIPER_AIM);
+  // Selecting a mobility/sniper agent alone doesn't establish player proficiency
+  // for replacing somebody's saved weapon. Their ordinary buy preference still applies.
+  const qualified = trait || (aim >= PRIMARY_SNIPER_AIM && (specialist || AGENTS_BY_ID[agent]?.role === 'Duelist'));
   return { p, aim, specialist, trait, qualified, elite: aim >= ELITE_SNIPER_AIM && (trait || specialist) };
 }
 
@@ -577,11 +579,11 @@ export function shareSavedPrimaries(
     exchanged.add(donor.playerId);
   }
 
-  // Preserve the prior ready-ultimate sharing of other primary weapons. An Operator
-  // never falls back to an unqualified recipient and a swapped gun isn't handed over twice.
+  // Preserve the existing ready-ultimate economy fallback for an otherwise
+  // unused real primary. A gun already swapped above isn't shared a second time.
   for (const donor of prepared) {
-    if (donor.weaponId === 'operator' || exchanged.has(donor.playerId) ||
-        !readyWeaponUlt(donor) || SIDEARM_WEAPON_IDS.has(donor.weaponId)) continue;
+    if (exchanged.has(donor.playerId) || !readyWeaponUlt(donor) ||
+        SIDEARM_WEAPON_IDS.has(donor.weaponId)) continue;
     const receiver = prepared.filter(t => t.teamSide === donor.teamSide && !readyWeaponUlt(t) &&
       t.credits < 2900 && SIDEARM_WEAPON_IDS.has(t.weaponId)).sort((a, b) => a.credits - b.credits)[0];
     if (receiver) {
