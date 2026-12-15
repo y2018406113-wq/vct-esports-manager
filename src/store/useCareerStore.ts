@@ -8,7 +8,10 @@ import {
   applyLibrary, baseRoster, carryEdits, changeEdit, libraryOf, readGlobalLibrary, readLibrary, writeGlobalLibrary,
   type EditorScope, type PlayerEdit, type PlayerPatches,
 } from './playerEditor';
-import { prepareScrim, refreshScrimQuota, simulateScrim, type ScrimRequest } from './scrims';
+import {
+  masteryAfterSeries, prepareScrim, refreshScrimQuota, simulateMapTraining, simulateScrim,
+  type MapTrainingRequest, type ScrimRequest,
+} from './scrims';
 import { hasTacticalLayout } from '../data/maps';
 import { isPlayableMapId } from '../data/maps/seriesPool';
 import { completeMapProfile } from '../data/maps/simulationProfiles';
@@ -175,6 +178,7 @@ export interface CareerActions {
   exportPlayerLibrary: (scope: EditorScope) => string;
   importPlayerLibrary: (scope: EditorScope, json: string) => Promise<void>;
   playScrim: (request: ScrimRequest) => ScrimRecord | null;
+  trainMaps: (request: MapTrainingRequest) => ScrimRecord[] | null;
   /** Persists a verified pool for a pending fixture. Unverified fixtures still accept scores. */
   pinHistoricalMatchPool: (matchId: string) => MatchPoolCheck;
   startNewCareer: (teamId: string, slotId?: string) => void;
@@ -560,6 +564,12 @@ function computeWeeksAdvanced(
     return 1;
   }
   return 0;
+}
+
+function quotaAfterMatch(state: CareerState, next: Partial<CareerState>, match: ScheduleMatch) {
+  const playedRound = match.stage !== 'REGULAR_SEASON' && state.userTeamId &&
+    (match.teamAId === state.userTeamId || match.teamBId === state.userTeamId);
+  return playedRound || computeWeeksAdvanced(state, next) ? refreshScrimQuota(state.scrimQuota) : state.scrimQuota;
 }
 
 /**
@@ -1751,11 +1761,14 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
     }
   };
   const finishSeries = (state: CareerState, match: ScheduleMatch, next: Partial<CareerState>) => {
-    const completed = { ...state, ...next };
+    const teams = masteryAfterSeries(next.teams ?? state.teams, match);
+    const completed = { ...state, ...next, teams };
     const training = academyAfterSeries(completed, completed.matchReports[reportKey(state.seasonYear, match.id)]);
     const trained = { ...completed, ...training };
     const customMoves = settleCustomMarket(trained, match);
-    const settled = { ...next, ...training, ...customMoves, ...advanceTransfers({ ...trained, ...customMoves }, match) };
+    // Mastery belongs to the actual slot teams; any academy, transfer or market
+    // replacement consumes those teams rather than resurrecting pre-series teams.
+    const settled = { ...next, teams, ...training, ...customMoves, ...advanceTransfers({ ...trained, ...customMoves }, match) };
     const window = closesMarketRound(state,match,getActiveStageMatches(state),completed.phase)
       ? runLeagueWindow({ ...state, ...settled }, state.phase + ':' + match.round) : {};
     set({ ...settled, ...window });
@@ -2183,6 +2196,23 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       set({ migrationNotice: null });
     },
 
+    trainMaps: (request) => {
+      const state = get();
+      if (!state.careerId || state.phase === 'LOBBY' || state.preparation || state.activeLiveMatch || hydrateCheckpoint()) return null;
+      const plan = getScrimPlan(state);
+      if ('reason' in plan) return null;
+      const result = simulateMapTraining(state, plan, request);
+      if (!result) return null;
+      const { team, records } = result;
+      const quota = state.scrimQuota;
+      set({
+        teams: { ...state.teams, [team.id]: team },
+        scrimQuota: { ...quota, remainingThisWeek: quota.remainingThisWeek - records.length, history: [...quota.history, ...records] },
+      });
+      triggerAutoSave();
+      return records;
+    },
+
     playScrim: (request) => {
       const state = get();
       const plan = getScrimPlan(state);
@@ -2230,7 +2260,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       finishSeries(state, updatedMatch, {
         ...nextState,
         matchReports,
-        scrimQuota: computeWeeksAdvanced(state, nextState) ? refreshScrimQuota(state.scrimQuota) : state.scrimQuota,
+        scrimQuota: quotaAfterMatch(state, nextState, updatedMatch),
         clubhouse: applyClubhouseAfterMatch(
           state,
           nextState,
@@ -2311,7 +2341,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         live?.matchId === matchId ? live : undefined, live?.matchId === matchId ? 'simulated' : source);
       finishSeries(state, updatedMatch, {
         ...nextState,
-        scrimQuota: computeWeeksAdvanced(state, nextState) ? refreshScrimQuota(state.scrimQuota) : state.scrimQuota,
+        scrimQuota: quotaAfterMatch(state, nextState, updatedMatch),
         matchHeatmaps: nextHeatmaps,
         matchReports,
         clubhouse: applyClubhouseAfterMatch(

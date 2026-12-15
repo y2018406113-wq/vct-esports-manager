@@ -78,7 +78,7 @@ function ScrimPlanner({ plan, historical, results, onPlay, onCancel }: {
         <p className="text-caption leading-5 text-muted">
           {best && selectedScore === best.own.score ? '检验拿手图，看看下场能否主动选。'
             : weakest && selectedScore === weakest.own.score ? '检查攻守哪一侧丢分，下场决定是否先禁。' : '试一张备选图，防止下场强图被禁。'}
-          {map.scoreOnly && '该图仅支持比分模拟。'} 每次练一张图，不扣资金，不改变能力或正式战绩。
+          {map.scoreOnly && '该图仅支持比分模拟。'} 这里仅生成训练报告。想提升熟练度，请在「我队阵容」选专项练图，两处共用次数。
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" className="circuit-cta min-h-11 flex-1 px-3"
@@ -107,6 +107,7 @@ function ResultLine({ result, partner }: { result: PracticeResult; partner?: Tea
     <span>{MAPS_BY_ID[result.mapId].nameZh} · 对 {partner?.shortName ?? '未知队伍'}</span>
     {attack && defense && <span className="text-copy">{firstAttack ? '先攻' : '先守'} · 进攻 {attack.teamA}–{attack.teamB} · 防守 {defense.teamA}–{defense.teamB}
       {overtime && ` · 加时 ${overtime.teamA}–${overtime.teamB}`}</span>}
+    {result.masteryGain > 0 && <span className="text-good">专项练图 · 熟练度 +{result.masteryGain}</span>}
     <span className="text-caption text-muted">{events[phase]}</span>
   </div>;
 }
@@ -140,7 +141,7 @@ export function ScrimPanel({ readOnly = false, onOpenClub }: { readOnly?: boolea
   const advice = plan && nextMatchAdvice(plan, results);
   const open = plan && editing === plan.token;
   const regular = plan?.fixture.stage === 'REGULAR_SEASON';
-  const refresh = regular ? '下一周或进入新赛段时补满' : '进入下一赛段时补满';
+  const refresh = regular ? '下一周或进入新赛段时补满' : '我队打完本轮或换赛段时补满';
   if (onOpenClub) {
     return advice && <div className="circuit-panel scrim-panel flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-body">
       <p><strong className="text-good">下场备战　</strong>{advice}</p>

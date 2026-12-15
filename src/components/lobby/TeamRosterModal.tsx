@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { MapPractice, MasteryTip } from './MapPractice';
 import { useCoachDialog } from './useCoachDialog';
 import { Award, Crown, MapPin, Pencil, Shield, Sparkles, X } from 'lucide-react';
 import {
@@ -222,6 +223,7 @@ export function TeamRosterModal({
   onEditCustom,
 }: TeamRosterModalProps) {
   const [error, setError] = useState('');
+  const mapPool = useRef<HTMLElement>(null);
   const team = useInspectedTeam(inspected);
   const career = useCareerStore(state => team ? state : undefined);
   const mastery = team && getTeamMapMastery(team, career);
@@ -312,6 +314,10 @@ export function TeamRosterModal({
                     <div className="font-mono text-xl font-black text-warn tabular-nums">
                       {mastery.average ?? '—'}
                     </div>
+                    {onPin && <button type="button" className="min-h-9 text-sm font-semibold text-good underline"
+                      onClick={() => { mapPool.current?.focus({ preventScroll: true }); mapPool.current?.scrollIntoView({ block: 'start' }); }}>
+                      去练图 ↓
+                    </button>}
                   </div>
                   <div>
                     <div className="text-[11px] text-muted">初始预算</div>
@@ -371,11 +377,14 @@ export function TeamRosterModal({
               </section>}
 
               {/* Map Pool */}
-              <section className="border-t border-rule pt-4" aria-label="地图熟练度">
-                <div className="mb-3 flex items-center gap-2 text-xs font-bold tracking-wider text-copy uppercase">
+              <section ref={mapPool} tabIndex={-1} className="border-t border-rule pt-4" aria-label="地图熟练度">
+                <div className="relative mb-2 flex flex-wrap items-center gap-2 pr-12 text-xs font-bold tracking-wider text-copy uppercase">
                   <MapPin className="h-4 w-4 text-key" />
                   <span>{mastery.title}{mastery.patch && ` · 补丁 ${mastery.patch}`}{!mastery.historical && ' Map Mastery'}</span>
+                  <MasteryTip />
                 </div>
+                {onPin && career && <MapPractice key={career.careerId} career={career}
+                  activeMaps={mastery.cards.filter(c => c.active).map(c => c.map.id)} />}
                 {mastery.cards.length === 0 ? (
                   <p className="text-sm text-muted">当前赛程没有可确认的历史图池。</p>
                 ) : mastery.historical && (
