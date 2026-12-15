@@ -16,6 +16,9 @@ import type {
   TeamSide,
 } from '../types';
 
+const PRIMARY_SNIPER_AIM = 90; // Existing full-buy Duelist qualification.
+const ELITE_SNIPER_AIM = 92; // Existing high sniper preference, additionally requires actual specialisation.
+
 export const MAX_CREDITS = 9000;
 export const PISTOL_ROUND_CREDITS = 800;
 export const OVERTIME_ROUND_CREDITS = 5000;
@@ -335,7 +338,7 @@ function selectPrimaryRifleForPlayer(
     (shouldTraitBuyOperator(profile, player.credits, 'Full', rng) ||
       ((player.agentId === 'jett' ||
         isChamberAgent(player.agentId) ||
-        (role === 'Duelist' && (profile?.aim ?? 82) >= 90)) &&
+        (role === 'Duelist' && (profile?.aim ?? 82) >= PRIMARY_SNIPER_AIM)) &&
         player.credits >= 5700))
   ) {
     return 'operator';
@@ -516,13 +519,73 @@ export function openingInventory(p: LivePlayerState, roundNumber: number) {
   };
 }
 
-// 先在开局库存副本上完成转交。自动购买、教练改购都以转交后的归属计价。
-export function shareSavedPrimaries(prepared: (LivePlayerState & { sidearmId: string })[]) {
-  // 只转交已保下的主武器，不凭空发枪或重复计费。
+function sniperFit(p: LivePlayerState, profile: Player | undefined) {
+  const agent = canonicalAgentId(p.agentId) ?? p.agentId;
+  const specialist = agent === 'jett' || isChamberAgent(agent);
+  const trait = profile?.traits?.includes('operator_ace') ?? false;
+  const aim = profile?.aim ?? 82;
+  // Selecting a mobility/sniper agent alone doesn't establish player proficiency
+  // for replacing somebody's saved weapon. Their ordinary buy preference still applies.
+  const qualified = trait || (aim >= PRIMARY_SNIPER_AIM && (specialist || AGENTS_BY_ID[agent]?.role === 'Duelist'));
+  return { p, aim, specialist, trait, qualified, elite: aim >= ELITE_SNIPER_AIM && (trait || specialist) };
+}
+
+export interface OperatorBuyPolicy {
+  cap: 1 | 2;
+  saved: string[];
+  elite: string[];
+}
+
+/** Count real catalogue Operators in opening stock, never Chamber's temporary ability. */
+export function operatorBuyPolicy(
+  stock: readonly LivePlayerState[], rosterById: Readonly<Record<string, Player>>,
+): OperatorBuyPolicy {
+  const elite = stock.filter(p => sniperFit(p, rosterById[p.playerId]).elite).map(p => p.playerId);
+  return {
+    cap: elite.length >= 2 ? 2 : 1,
+    saved: stock.filter(p => p.weaponId === 'operator').map(p => p.playerId),
+    elite,
+  };
+}
+
+export function canAcquireOperators(policy: OperatorBuyPolicy, bought: readonly string[]): boolean {
+  // Legacy stock can be above the cap. No new purchases in that case; never strip free saved guns.
+  if (!bought.length) return true;
+  const owners = [...policy.saved, ...bought];
+  return owners.length <= policy.cap && new Set(owners).size === owners.length &&
+    (owners.length === 1 || owners.every(id => policy.elite.includes(id)));
+}
+
+// Both automatic and coach buys start from the same physical inventory after free handovers.
+export function shareSavedPrimaries(
+  prepared: (LivePlayerState & { sidearmId: string })[], rosterById: Readonly<Record<string, Player>>,
+) {
+  const ranked = prepared.map(p => sniperFit(p, rosterById[p.playerId]))
+    .filter(({p, qualified}) => qualified && !readyWeaponUlt(p))
+    .sort((a, b) => Number(b.trait) - Number(a.trait) || b.aim - a.aim ||
+      Number(b.specialist) - Number(a.specialist) ||
+      (a.p.playerId < b.p.playerId ? -1 : a.p.playerId > b.p.playerId ? 1 : 0))
+    .map(({p}) => p);
+  const rank = new Map(ranked.map((p, index) => [p.playerId, index]));
+  const exchanged = new Set<string>();
+  for (const donor of prepared.filter(p => p.weaponId === 'operator')) {
+    const receiver = ranked.find(p => p.teamSide === donor.teamSide && p.weaponId !== 'operator' &&
+      (rank.get(p.playerId) ?? Infinity) < (rank.get(donor.playerId) ?? Infinity) &&
+      !!WEAPONS_BY_ID[p.weaponId]);
+    if (!receiver) continue;
+    const swapped = receiver.weaponId;
+    receiver.weaponId = 'operator';
+    donor.weaponId = SIDEARM_WEAPON_IDS.has(swapped) ? donor.sidearmId : swapped;
+    exchanged.add(donor.playerId);
+  }
+
+  // Preserve the existing ready-ultimate economy fallback for an otherwise
+  // unused real primary. A gun already swapped above isn't shared a second time.
   for (const donor of prepared) {
-    if (!readyWeaponUlt(donor) || SIDEARM_WEAPON_IDS.has(donor.weaponId)) continue;
-    const receiver = prepared.filter(t => !readyWeaponUlt(t) && t.credits < 2900 && SIDEARM_WEAPON_IDS.has(t.weaponId))
-      .sort((a, b) => a.credits - b.credits)[0];
+    if (exchanged.has(donor.playerId) || !readyWeaponUlt(donor) ||
+        SIDEARM_WEAPON_IDS.has(donor.weaponId)) continue;
+    const receiver = prepared.filter(t => t.teamSide === donor.teamSide && !readyWeaponUlt(t) &&
+      t.credits < 2900 && SIDEARM_WEAPON_IDS.has(t.weaponId)).sort((a, b) => a.credits - b.credits)[0];
     if (receiver) {
       receiver.weaponId = donor.weaponId;
       donor.weaponId = donor.sidearmId;
@@ -618,10 +681,11 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
     oppScore,
   );
 
-  shareSavedPrimaries(prepared);
-  let operatorBought = prepared.some((p) => p.weaponId === 'operator');
+  shareSavedPrimaries(prepared, rosterById);
+  const operatorPolicy = operatorBuyPolicy(prepared, rosterById);
+  const boughtOperators: string[] = [];
 
-  const buyPlayer = (p: typeof prepared[number], gift?: string) => {
+  const buyPlayer = (p: typeof prepared[number], gift?: string, canUseOperator = false) => {
     const profile = rosterById[p.playerId];
     const startingCredits = p.credits;
     let credits = p.credits;
@@ -668,7 +732,7 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
     const buyCatalogWeapon = (id: string) => buyWeapon(id, getWeaponCost(id));
     const role = agent?.role ?? 'Flex';
     const aim = profile?.aim ?? 80;
-    const sniper = profile?.traits?.includes('operator_ace') || (role === 'Duelist' && aim >= 92);
+    const sniper = profile?.traits?.includes('operator_ace') || (role === 'Duelist' && aim >= ELITE_SNIPER_AIM);
     const heavySupport = (role === 'Controller' || role === 'Sentinel') && (profile?.utility ?? 80) >= 87;
     const supportPrimary = heavySupport ? 'ares' : 'spectre';
     const buyEconomySidearm = () => {
@@ -763,7 +827,7 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
       const targetWeapon = gift ?? selectPrimaryRifleForPlayer(
         { ...p, credits },
         profile,
-        !operatorBought,
+        canUseOperator,
         rng,
       );
       const targetCost = getWeaponCost(targetWeapon);
@@ -775,7 +839,6 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
             (profile?.traits?.includes('operator_ace') && armor >= 25 && credits >= targetCost))
         ) {
           buyWeapon('operator', targetCost);
-          operatorBought = true;
         } else if (credits >= 2900) {
           const rifle = targetWeapon === 'operator' ? 'vandal' : targetWeapon;
           buyWeapon(rifle, getWeaponCost(rifle));
@@ -914,7 +977,17 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
     };
   };
 
-  const boughtPlayers = prepared.map(p => buyPlayer(p));
+  const boughtPlayers = prepared.map(p => {
+    const canBuy = canAcquireOperators(operatorPolicy, [...boughtOperators, p.playerId]);
+    const bought = buyPlayer(p, undefined, canBuy);
+    if (bought.weaponId === 'operator' && p.weaponId !== 'operator') {
+      boughtOperators.push(p.playerId);
+      // Full/OT without Operator makes no RNG draws; this uncharged quote is
+      // used only when an explicit coach purchase takes the allotted slot.
+      bought.buyDetail.operatorFallback = buyPlayer(p).buyDetail;
+    }
+    return bought;
+  });
   // 先配齐自己再用余款补枪。穷队友从原始库存重算甲/技能，不为淘汰的过渡枪付费。
   if (strategy === 'FULL_BUY' || (strategy === 'FORCE_BUY' && (!antiEcoBoost || overrideOrder === 'FORCE_BUY'))) {
     const targets = prepared.filter(p => p.credits < 2900 && !readyWeaponUlt(p) &&

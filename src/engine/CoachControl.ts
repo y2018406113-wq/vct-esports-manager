@@ -1,11 +1,12 @@
 import { AGENTS_BY_ID, WEAPONS } from '../data';
 import type {
   CoachDefault, CoachLoadout, CoachOrder, CoachPlan, CoachPose, LivePlayerState,
-  PlayerBuyDetail, Point2D, TacticalMapData,
+  Player, PlayerBuyDetail, Point2D, TacticalMapData,
 } from '../types';
 import {
   HEAVY_ARMOR_COST, LIGHT_ARMOR_COST, MAX_CREDITS, getWeaponCost, initializeAbilityCharges,
-  openingInventory, shareSavedPrimaries, withDropCost,
+  canAcquireOperators, openingInventory, operatorBuyPolicy, shareSavedPrimaries, withDropCost,
+  type OperatorBuyPolicy,
 } from './EconomyManager';
 import {
   distance, findNearestWalkablePoint, isPointWalkable, isSegmentWalkable, segmentsIntersect,
@@ -26,6 +27,7 @@ export interface CoachPlayer {
 export interface CoachBoard extends CoachPlan {
   next: boolean;
   unsettled: boolean;
+  operators: OperatorBuyPolicy;
   players: CoachPlayer[];
 }
 
@@ -38,8 +40,8 @@ export function defaultOpening(players: LivePlayerState[]): CoachDefault[] {
 
 export function makeCoachBoard(
   map: TacticalMapData, attacking: boolean, roundNumber: number,
-  baseline: LivePlayerState[], ai: CoachDefault[] | undefined, orders: CoachOrder[],
-  live = false,
+  baseline: LivePlayerState[], rosterById: Readonly<Record<string, Player>>,
+  ai: CoachDefault[] | undefined, orders: CoachOrder[], live = false,
 ): CoachBoard {
   const prep = attacking ? map.buyBarriers.attackPrepSpots : map.buyBarriers.defensePrepSpots;
   const unsettled = live && roundNumber !== 13 && roundNumber < 25;
@@ -47,8 +49,9 @@ export function makeCoachBoard(
   const inventory = baseline.map(p => ({
     ...p, ...openingInventory(unsettled ? { ...p, alive: false, credits: MAX_CREDITS } : p, roundNumber),
   }));
-  shareSavedPrimaries(inventory);
+  shareSavedPrimaries(inventory, rosterById);
   return {
+    operators: operatorBuyPolicy(inventory, rosterById),
     mapId: map.id, roundNumber, attacking, next: !ai, unsettled,
     orders: structuredClone(orders),
     players: baseline.map((p, i) => {
@@ -113,20 +116,56 @@ export function quoteBuy(p: CoachPlayer, buy: CoachLoadout): PlayerBuyDetail | n
   };
 }
 
+function retainedPrimary(p: CoachPlayer) {
+  return WEAPONS.find(w => w.id === p.stock.weaponId && w.category !== 'Sidearm')?.id ?? null;
+}
+
+function quoteRetained(p: CoachPlayer) {
+  const armor = p.stock.armor;
+  return quoteBuy(p, {
+    ...loadoutFrom(), primaryWeaponId: retainedPrimary(p), sidearmId: p.stock.sidearmId,
+    armorTier: armor >= 35 ? 'HEAVY' : armor > 0 ? 'LIGHT' : 'NONE', keepArmor: armor > 0,
+  });
+}
+
+function buysOperator(board: CoachBoard, order: CoachOrder): boolean {
+  return order.buy?.primaryWeaponId === 'operator' &&
+    board.players.some(p => p.playerId === order.playerId && p.stock.weaponId !== 'operator');
+}
+
+export function manualOperatorOrdersFit(board: CoachBoard, orders: CoachOrder[]): boolean {
+  return canAcquireOperators(board.operators, orders.filter(o => buysOperator(board, o)).map(o => o.playerId));
+}
+
 // 编辑器与引擎共用一份整队报价。每次都从无发枪的 AI 底单重算，手动单优先，绝不叠扣。
 export function quoteTeam(board: CoachBoard, orders: CoachOrder[]): Map<string, PlayerBuyDetail> | null {
   const result = new Map<string, PlayerBuyDetail>();
   const manual = new Map(orders.filter(o => o.buy).map(o => [o.playerId, o.buy!]));
+  const newOperators = orders.filter(o => buysOperator(board, o)).map(o => o.playerId);
+  if (!canAcquireOperators(board.operators, newOperators)) return null;
+  const replaced = new Set<string>();
   const gifts = board.players.filter(p => p.autoBuy?.autoBuyFallback);
   for (const p of board.players) {
     const buy = manual.get(p.playerId);
-    const detail = buy ? quoteBuy(p, buy) : p.autoBuy?.autoBuyFallback ?? p.autoBuy ?? quoteBuy(p, loadoutFrom());
+    let detail = buy ? quoteBuy(p, buy) : p.autoBuy?.autoBuyFallback ?? p.autoBuy ?? quoteRetained(p);
+    if (!buy && detail?.primaryWeaponId === 'operator' && p.stock.weaponId !== 'operator') {
+      if (canAcquireOperators(board.operators, [...newOperators, p.playerId])) {
+        newOperators.push(p.playerId);
+      } else {
+        // Older checkpoints have no alternate AI quote. Retain their real
+        // primary, if any, and price the unchanged armour/utilities from stock.
+        detail = detail.operatorFallback ?? quoteBuy(p, {
+          ...loadoutFrom(detail), primaryWeaponId: retainedPrimary(p), primaryPayerId: undefined,
+        });
+        replaced.add(p.playerId);
+      }
+    }
     if (!detail || detail.creditsRemaining < 0) return null;
     result.set(p.playerId, detail);
   }
   for (const { autoBuy } of gifts) {
     const id = autoBuy!.primaryPayerId!;
-    if (!manual.has(id) && result.has(id)) {
+    if (!manual.has(id) && !replaced.has(id) && result.has(id)) {
       result.set(id, withDropCost(result.get(id)!, -getWeaponCost(autoBuy!.primaryWeaponId!)));
     }
   }
@@ -197,12 +236,27 @@ export function validateOpening(
     if (next.buy || next.pose) accepted.push(next);
   }
   if (skipped.length && !allowPartial) return null;
-  const quotes = quoteTeam(board, accepted);
-  if (quotes) return { orders: accepted, skipped, quotes };
+  if (allowPartial && !manualOperatorOrdersFit(board, accepted)) {
+    // When a saved gun fills a previously estimated slot, keep poses and
+    // other legal kits. Existing self-paid orders take priority over gifts.
+    const list = accepted.filter(o => buysOperator(board, o))
+      .sort((a, b) => Number(!!a.buy?.primaryPayerId) - Number(!!b.buy?.primaryPayerId));
+    const bought: string[] = [];
+    for (const o of list) {
+      if (canAcquireOperators(board.operators, [...bought, o.playerId])) bought.push(o.playerId);
+      else {
+        skipped.push(board.players.find(p => p.playerId === o.playerId)!.handle + ' 冥驹名额');
+        delete o.buy;
+      }
+    }
+  }
+  const effective = accepted.filter(o => o.buy || o.pose);
+  const quotes = quoteTeam(board, effective);
+  if (quotes) return { orders: effective, skipped, quotes };
   if (!allowPartial) return null;
 
   // 预案结算时余额可能已变；失效代买整笔退回 AI，仍保留站位和其他自购项目。
-  const fallback = accepted.filter(o => {
+  const fallback = effective.filter(o => {
     if (!o.buy?.primaryPayerId) return true;
     skipped.push(board.players.find(p => p.playerId === o.playerId)!.handle + ' 队友发枪');
     delete o.buy;

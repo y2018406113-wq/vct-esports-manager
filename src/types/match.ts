@@ -151,6 +151,8 @@ export interface PlayerBuyDetail {
   /** 未指定时由持有人自付。自动发枪保留未获代买的报价，供教练撤销或改购。 */
   primaryPayerId?: string;
   autoBuyFallback?: PlayerBuyDetail;
+  /** Ordinary AI loadout if a manual Operator acquisition uses this available slot. */
+  operatorFallback?: PlayerBuyDetail;
   sidearmId: string;
   armorTier: ArmorTier;
   armorAmount: number;

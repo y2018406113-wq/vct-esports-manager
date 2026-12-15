@@ -3,7 +3,7 @@ import { surfacePoint, useMapPointer } from '../canvas/mapPointer';
 import { Crosshair, MapPin, RotateCcw } from 'lucide-react';
 import { AGENTS_BY_ID, WEAPONS } from '../../data';
 import {
-  BUY_SLOTS, OPENING_HOLD_SEC, loadoutFrom, openingArea, quoteBuy, quoteTeam,
+  BUY_SLOTS, OPENING_HOLD_SEC, loadoutFrom, manualOperatorOrdersFit, openingArea, quoteBuy, quoteTeam,
   validateOpening, type CoachBoard,
 } from '../../engine/CoachControl';
 import { HEAVY_ARMOR_COST, LIGHT_ARMOR_COST } from '../../engine/EconomyManager';
@@ -59,7 +59,7 @@ export function CoachControlDialog({ board, map, teamId, initialPlayerId, onAppl
   const { playerId, agentId, stock } = player;
   const agent = AGENTS_BY_ID[agentId]!;
   const active = orders.find(o => o.playerId === playerId);
-  const ledger = useMemo(() => quoteTeam(board, orders)!, [board, orders]);
+  const ledger = useMemo(() => quoteTeam(board, orders) ?? quoteTeam(board, [])!, [board, orders]);
   const detail = ledger.get(playerId)!;
   const buy = useMemo(() => active?.buy ?? loadoutFrom(detail), [active?.buy, detail]);
   const teammates = useMemo(() => board.players.filter(p => p.playerId !== playerId), [board, playerId]);
@@ -91,6 +91,10 @@ export function CoachControlDialog({ board, map, teamId, initialPlayerId, onAppl
 
   function apply(next: CoachOrder[], message = '') {
     const { mapId, roundNumber, attacking } = board;
+    if (!manualOperatorOrdersFit(board, next)) {
+      setNotice('超出本回合的冥驹购买名额。已保下的冥驹优先占名额；双狙只开放给两名高熟练狙击手。');
+      return;
+    }
     if (!onApply({ mapId, roundNumber, attacking, orders: next })) {
       setNotice('方案未生效，请检查本人及发枪队友余额、站位或当前回合。');
       return;
@@ -194,7 +198,12 @@ export function CoachControlDialog({ board, map, teamId, initialPlayerId, onAppl
                 <div>{board.unsettled ? '预计花费' : '花费'}<b>${detail.creditsSpent}</b></div>
                 <div>{board.unsettled ? '上限余量' : '剩余'}<b data-testid="coach-balance">${detail.creditsRemaining}</b></div>
               </div>
-              {board.unsettled && <p>战局未结算，按无保枪预估。下回合余额不足时该选手自动购买。</p>}
+              {board.unsettled && <p>战局未结算，按无保枪预估。下回合余额或冥驹名额不足时，该配装改用自动。</p>}
+              <p data-testid="coach-operator-policy">
+                冥驹：本队上限 {board.operators.cap} 把，已保 {board.operators.saved.length} 把。
+                {board.operators.saved.length > board.operators.cap ? '旧库存已超额，本轮保留原枪、不再购买。' :
+                  board.operators.cap === 2 ? '双狙须由两名高熟练狙击手持有。' : ''}
+              </p>
               <label>由队友发枪
                 <select data-testid="coach-drop" disabled={!funded.length}
                   value={buy.primaryPayerId ? JSON.stringify([buy.primaryPayerId, buy.primaryWeaponId]) : ''}

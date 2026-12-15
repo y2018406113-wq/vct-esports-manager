@@ -163,11 +163,16 @@ describe('回合末保枪', () => {
     const snap = sim.getSnapshot();
     expect(snap.round.roundHistory.at(-1)?.savedWeapons?.join()).toContain('保狙');
     expect(snap.commentaryFeed.some(e => e.text.includes('保狙') && e.text.includes('冥驹'))).toBe(true);
+    const sniper = live.players.find(p => p.teamSide === 'A' && p.handle === 'ZmjjKK')!;
+    expect(sniper.playerId).not.toBe(survivor.playerId);
     live.advanceAfterRoundEnd();
-    const next = sim.getSnapshot().playersById[survivor.playerId]!;
-    expect(next.weaponId).toBe('operator');
-    expect(next.buyDetail!.weaponSpent).toBe(0);
-    expect(sim.getCoachBoard()!.players.find(p => p.playerId === survivor.playerId)!.stock.weaponId).toBe('operator');
+    const next = sim.getSnapshot();
+    expect(next.players.filter(p => p.teamSide === 'A' && p.weaponId === 'operator').map(p => p.playerId))
+      .toEqual([sniper.playerId]);
+    expect(next.playersById[sniper.playerId]!.buyDetail!.weaponSpent).toBe(0);
+    const stock = sim.getCoachBoard()!.players;
+    expect(stock.find(p => p.playerId === sniper.playerId)!.stock.weaponId).toBe('operator');
+    expect(stock.find(p => p.playerId === survivor.playerId)!.stock.weaponId).toBe('classic');
   });
 
   it.each(['远处', '危险', '换边', '加时'])('%s 不回收，不伪造战报', mode => {
