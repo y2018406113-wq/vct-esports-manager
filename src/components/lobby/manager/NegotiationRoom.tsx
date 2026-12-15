@@ -158,7 +158,7 @@ export function NegotiationRoom({ listing, home, draft, onClose }: {
         <p className="mx-bubble" aria-live="polite">{bubble}</p>
         {step === 0 ? <>
           {!talk && seller && <label>转会形式<select value={kind} onChange={e => {setKind(e.target.value as DealKind); say('');}}>
-            {(['swap','cash','clause','loan'] as const).map(k => <option key={k} value={k}>{kinds[k]}</option>)}
+            {(['swap','cash','clause','loan'] as const).filter(k => !listing.bench || k !== 'loan').map(k => <option key={k} value={k}>{kinds[k]}</option>)}
           </select></label>}
           <label>{exchange ? '交换选手' : '解除合同的首发'}<select aria-label="交换选手" disabled={!!talk || !currentPatience}
             value={outId} onChange={e => { choose(e.target.value); setCash(null); say(''); }}>
@@ -185,7 +185,7 @@ export function NegotiationRoom({ listing, home, draft, onClose }: {
           </div>
         </>}
         <p className="mx-tip">{kind === 'loan' ? '双向租借 3 场后归队。' : exchange
-          ? '签约后永久交换，双方首发立即变动。' : outgoing?.handle + ' 将解约成为自由人。'}
+          ? listing.bench ? '对方替补加入我队首发，交换选手转入其替补席。' : '签约后永久交换，双方首发立即变动。' : outgoing?.handle + ' 将解约成为自由人。'}
           {kind === 'clause' && ' 违约金 ' + money(contract.clause) + '。'}</p>
         {release && <label className="mx-release">
           <input required type="checkbox" checked={approved} onChange={e => setConsent(e.target.checked ? release : undefined)}/>

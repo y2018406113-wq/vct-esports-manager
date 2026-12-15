@@ -211,6 +211,24 @@ button.mx-row:hover { background:#1b2c3d; }
 .mx-chart { width:94%; max-width:23rem; margin:.9rem auto; }
 .mx-draft > p { text-align:center; line-height:1.9; color:#c4d9e9; }
 .mx-export { margin-top:1.15rem; padding:var(--mx-inset); border-top:var(--mx-border); font-size:.8rem; color:#acc1d3; }
+.mx-league { display:flex; gap:.85rem; align-items:center; flex-wrap:wrap; margin-bottom:1rem; }
+.mx-league .mx-pills { flex-shrink:0; }
+.mx-league .mx-pills button { padding:.58rem .9rem; }
+.mx-latest { flex:1 1 14rem; min-width:0; text-align:left; color:var(--color-copy); white-space:nowrap; text-overflow:ellipsis; overflow:hidden; font-size:.82rem; }
+.mx-latest:hover { color:var(--color-ink); }
+.mx-latest strong, .mx-wire b { color:var(--color-good); margin-right:.5rem; }
+.mx-wire span { color:var(--color-muted); margin-right:.8rem; font-variant-numeric:tabular-nums; }
+.mx-wire li { overflow-wrap:anywhere; }
+.mx-wire li[data-deal="swap"] b { color:var(--color-warn); }
+.mx-hub .mx-filter select[aria-label="选择战队"] { flex:1 1 9.25rem; max-width:16rem; }
+.mx-sell { display:grid; gap:1.15rem; background:linear-gradient(155deg,#17273b,var(--color-panel) 60%); }
+.mx-sell .mx-recap { background:#0b1521; }
+.mx-sell [role=status] { color:var(--color-good); }
+@media(max-width:40rem) {
+  .mx-sell .mx-fields { grid-template-columns:minmax(0,1fr); }
+  .mx-league .mx-pills button { padding:.6rem .2rem; }
+  .mx-hub .mx-filter select[aria-label="选择战队"] { flex-basis:100%; max-width:100%; }
+}
 /* Keep independent actions usable after a negotiation is parked. */
 .mx-pending > div { flex:1 1 19rem; overflow-wrap:anywhere; }
 .mx-pending p { font-size:.8rem; color:var(--color-copy); }

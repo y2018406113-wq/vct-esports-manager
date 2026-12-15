@@ -1,6 +1,6 @@
 import type { CareerStore } from '../../../store';
 import { getTeamIgl } from '../../../engine/IglModifiers';
-import { bidReplacement, contractOf, loanWages, marketRegion, salaryRequest } from '../../../store/transferEngine';
+import { bidReplacement, clubPlayers, reserves, contractOf, loanWages, marketRegion, salaryRequest } from '../../../store/transferEngine';
 import type { Player, PlayerRole, Team } from '../../../types';
 import type { DealKind, IncomingBid, MarketContract, PromiseRole, Talk } from '../../../types/transfer';
 import type { MarketRegion } from '../transferPreview';
@@ -37,7 +37,7 @@ export const money = (amount: number) => '$' + amount.toLocaleString('zh-CN');
 export const attributes = [
   ['aim', '枪法'], ['gameSense', '意识'], ['clutch', '残局'], ['utility', '道具'], ['composure', '抗压'],
 ] as const;
-export interface Listing { player:Player; seller:Team|null; value:number }
+export interface Listing { player:Player; seller:Team|null; value:number; bench?:boolean }
 // A saved target can leave the market while the coach is on another tab.
 // Match both rosters, not the current search results or just the display name.
 export function pendingListing(s: CareerStore): Listing | undefined {
@@ -45,11 +45,11 @@ export function pendingListing(s: CareerStore): Listing | undefined {
   if (!talk || !s.userTeamId || !s.teams[s.userTeamId]?.roster.some(p => p.id === talk.outgoingId)) return;
   const seller = talk.sellerId === null ? null : s.teams[talk.sellerId];
   if (seller === undefined || seller?.id === s.userTeamId) return;
-  const player = (seller ? seller.roster : s.freeAgents).find(p => p.id === talk.targetId);
-  if (player) return { player, seller, value: contractOf(s.transferMarket, player).value };
+  const player = (seller ? clubPlayers(seller) : s.freeAgents).find(p => p.id === talk.targetId);
+  if (player) return { player, seller, bench: !!seller && reserves(seller).includes(player), value: contractOf(s.transferMarket, player).value };
 }
 
-export function listPlayers(s: CareerStore, region: MarketRegion, role: PlayerRole|'ALL', query: string): Listing[] {
+export function listPlayers(s: CareerStore, region: MarketRegion, role: PlayerRole|'ALL', query: string, club='ALL'): Listing[] {
   const book = engineFor(s)?.transferMarket;
   const text = query.trim().toLowerCase();
   const rows: Listing[] = [];
@@ -58,13 +58,14 @@ export function listPlayers(s: CareerStore, region: MarketRegion, role: PlayerRo
     if (text && ![player.handle, player.name, seller?.name, seller?.shortName, seller ? '' : '自由身']
         .some(name => name?.toLowerCase().includes(text))) return;
     const value = book ? contractOf(book, player).value : player.marketValue ?? player.rating * 1800;
-    rows.push({ player, seller, value });
+    rows.push({ player, seller, value, bench: !!seller && reserves(seller).includes(player) });
   }
   for (const team of Object.values(s.teams)) {
     if (team.id === (s.activeSlotId && s.userTeamId) || (region !== 'ALL' && team.region !== region)) continue;
-    for (const player of team.roster) add(player, team);
+    if (club !== 'ALL' && team.id !== club) continue;
+    for (const player of clubPlayers(team)) add(player, team);
   }
-  if (book) for (const player of s.freeAgents) {
+  if (book && (club === 'FREE' || club === 'ALL')) for (const player of s.freeAgents) {
     const originRegion = marketRegion(player);
     if (region === 'ALL' || originRegion === region) add({...player,originRegion}, null);
   }
