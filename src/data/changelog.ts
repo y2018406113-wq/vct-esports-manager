@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.8.0';
+export const APP_VERSION = 'v2.9.0';
 
 export interface ChangelogRelease {
   version: string;
@@ -9,6 +9,17 @@ export interface ChangelogRelease {
 
 // Newest first. Add a release here and update APP_VERSION when publishing it.
 export const CHANGELOG: readonly ChangelogRelease[] = [
+  {
+    version: 'v2.9.0',
+    title: '荣誉柜、替补轮换与分图预设',
+    note: '旧存档可继续使用；已完成的比赛和战报保留。',
+    entries: [
+      { title: '选手荣誉柜', description: '查看冠军、个人奖项和逐年履历；完赛战报里的 MVP 和关键表现会写入荣誉记录。' },
+      { title: '可注册 1–2 名替补', description: '转会、免签或青训都能补充替补；最多注册 7 人。可在阵容或赛前备战一键轮换，工资和外援名额按注册名单合计。' },
+      { title: '每张地图保存英雄预设', description: '不同地图可给同一位选手保存不同英雄。备战优先载入该图的预设，仍可临场手调。' },
+      { title: '按国籍计算外援，自创选手可进青训', description: '国籍归属决定外援名额，跨赛区效力不会自动改变归属。自创青训可随训练和比赛成长。' },
+    ],
+  },
   {
     version: 'v2.8.0',
     title: '真实转会窗、选手审计与实战调整',
