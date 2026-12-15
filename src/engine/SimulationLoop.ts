@@ -1,4 +1,6 @@
 import { createSeededRng, roundBuyRng, seedWord, type MatchSeed } from './SeededRng';
+import { CORE_AGENT_ROLES, practicedCoreCoverage } from './AgentRoleCoverage';
+import { draftAgentsForMap } from './BPEngine';
 import { AGENTS, AGENTS_BY_ID, MAPS_BY_ID, MAP_IDS, WEAPONS_BY_ID } from '../data';
 import { completeMapProfile, mapForTeams } from '../data/maps/simulationProfiles';
 import { getKillFeedDisplayLabelZh } from '../utils/killFeedLabels';
@@ -194,9 +196,13 @@ export interface SimulationSnapshot {
   heatmapPoints: HeatmapKillPoint[];
 }
 
-export function selectTeamAgents(team: Team): Record<string, string> {
+export function selectTeamAgents(team: Team, mapId?: MapId): Record<string, string> {
+  const coverage = practicedCoreCoverage(team);
+  // The same recommendation should be used with or without a BP screen when
+  // a flexible role cover is needed. Complete specialist lineups keep their
+  // legacy auto-picks; explicit teamA/B agents are overlaid by initMapPlayers.
+  if (mapId && coverage) return draftAgentsForMap(team, mapId);
   const usedAgents = new Set<string>();
-  const neededRoles = ['Duelist', 'Controller', 'Initiator', 'Sentinel'] as const;
   const result: Record<string, string> = {};
 
   const pickForPlayer = (player: Player, preferredRole?: string): string => {
@@ -226,10 +232,11 @@ export function selectTeamAgents(team: Team): Record<string, string> {
     return fallback.id;
   };
 
-  // First assign core roles to matching specialists
+  // A valid secondary agent covers a missing role in an automatic lineup.
+  // Existing complete role compositions and explicit per-map drafts stay intact.
   const unassigned = [...team.roster];
-  for (const role of neededRoles) {
-    const idx = unassigned.findIndex((p) => p.role === role);
+  for (const [slot, role] of CORE_AGENT_ROLES.entries()) {
+    const idx = coverage ? unassigned.indexOf(coverage[slot]!) : unassigned.findIndex(p => p.role === role);
     if (idx !== -1) {
       const player = unassigned.splice(idx, 1)[0]!;
       result[player.id] = pickForPlayer(player, role);
@@ -619,8 +626,8 @@ export class MatchSimulator {
 
   private initMapPlayers(): void {
     const draft = this.mapDrafts?.[this.bo3.currentMapIndex];
-    const fallbackA = selectTeamAgents(this.teamA);
-    const fallbackB = selectTeamAgents(this.teamB);
+    const fallbackA = selectTeamAgents(this.teamA, this.currentMap.id);
+    const fallbackB = selectTeamAgents(this.teamB, this.currentMap.id);
     const agentsA = { ...fallbackA, ...(draft?.teamAAgents ?? {}) };
     const agentsB = { ...fallbackB, ...(draft?.teamBAgents ?? {}) };
 

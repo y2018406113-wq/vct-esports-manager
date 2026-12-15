@@ -35,6 +35,10 @@ const checked: Readonly<Record<string, IdentityChange>> = {
   'xlg-zeus': ['Zeus', ['Zhang Hao', 'Jhian Zeus Dela Vega'], ['CN', 'PH'],
     // https://www.vlr.gg/player/46135/zeus/?timespan=all
     ['Controller', ['omen', 'viper', 'brimstone', 'astra'], 'Duelist', ['neon', 'jett', 'raze', 'yoru', 'waylay']]],
+  // https://www.vlr.gg/player/9803/d4v41/?timespan=all — Viper 120, Omen 12.
+  // Both are practiced secondary picks; the published player stays Flex.
+  'xlg-d4v41': ['d4v41', null, null,
+    ['Flex', ['skye', 'viper', 'fade', 'vyse'], 'Flex', ['skye', 'viper', 'fade', 'vyse', 'omen']]],
   'xlg-happywei': ["happywei",null,["CN","TW"],null],
   'xlg-wsleo': ["WsLeo",["Wu Sheng","Huang Pinwei"],["CN","TW"],null],
   'wbg-yoyo': ["Yoyo",null,["CN","TW"],null],
