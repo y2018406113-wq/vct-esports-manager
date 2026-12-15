@@ -3,6 +3,7 @@ import { CORE_AGENT_ROLES, practicedCoreCoverage } from './AgentRoleCoverage';
 import { draftAgentsForMap } from './BPEngine';
 import { AGENTS, AGENTS_BY_ID, MAPS_BY_ID, MAP_IDS, WEAPONS_BY_ID } from '../data';
 import { completeMapProfile, mapForTeams } from '../data/maps/simulationProfiles';
+import { playerStyle } from '../data/playerStyle';
 import { getKillFeedDisplayLabelZh } from '../utils/killFeedLabels';
 import type { BroadcastPresentation } from './BroadcastPresentation';
 import type { ReplayObservation } from './HighlightRecorder';
@@ -10,6 +11,7 @@ import type {
   ActiveTimeoutBuffState,
   ActiveUtilityInstance,
   Bo3ProgressState,
+  BuyTier,
   ClutchState,
   CoachBuyOrder,
   CoachPlan,
@@ -331,6 +333,7 @@ export class MatchSimulator {
   private readonly buyPhaseDurationSec: number;
   private readonly roundEndDurationSec: number;
   private readonly rosterById: Record<string, Player> = {};
+  private readonly matchStyles = new Map<string, ReturnType<typeof playerStyle>>();
   private readonly mapDrafts?: MatchMapDraftConfig[];
   private readonly scoreOnlyMap?: ScoreOnlyMap;
   private readonly historicalMapPool?: SerializedLiveMatchState['historicalMapPool'];
@@ -343,6 +346,8 @@ export class MatchSimulator {
   }, prefix => this.nextId(prefix));
   private readonly combatResolver: CombatResolver;
   private readonly tacticalAI = new TacticalAI();
+  private readonly tacticalBuyTiers: Partial<Record<TeamSide, BuyTier>> = {};
+  private readonly tacticalCoachInCharge: Partial<Record<TeamSide, boolean>> = {};
 
   private phase: MatchPhase = 'BUY_PHASE';
   private phaseBeforeTimeout: MatchPhase = 'LIVE_ROUND';
@@ -480,7 +485,9 @@ export class MatchSimulator {
         playerIds: team.roster.map((p) => p.id),
       });
       for (const p of team.roster) {
-        this.rosterById[p.id] = applyMoraleModifiersToPlayer(p, modifiers[p.id]);
+        const effective = applyMoraleModifiersToPlayer(p, modifiers[p.id]);
+        this.rosterById[p.id] = effective;
+        this.matchStyles.set(p.id, playerStyle(effective));
       }
     }
 
@@ -769,10 +776,13 @@ export class MatchSimulator {
   // Manual plans belong to this round only; queued timeout orders activate at the next setup.
   private coachInCharge(side: TeamSide): boolean {
     if (this.coachOverrides[side] || (side === 'A' ? this.teamTacticA : this.teamTacticB) !== 'DEFAULT') return true;
-    if (side === this.controlledSide && (this.whiteboard?.orders.length ||
-        this.coachOpening?.plan.orders.some(o => o.pose))) return true;
-    return this.tacticalMarkers.some(m => (m.teamSide ?? 'A') === side) ||
-      this.players.some(p => p.teamSide === side && !!p.microCommand && p.microCommand !== 'AUTO');
+    if (side === this.controlledSide) {
+      if (this.whiteboard?.orders.length) return true;
+      if (this.coachOpening) for (const order of this.coachOpening.plan.orders) if (order.pose) return true;
+    }
+    for (const m of this.tacticalMarkers) if ((m.teamSide ?? 'A') === side) return true;
+    for (const p of this.players) if (p.teamSide === side && p.microCommand && p.microCommand !== 'AUTO') return true;
+    return false;
   }
 
   private currentIglCall(): string | undefined {
@@ -919,6 +929,7 @@ export class MatchSimulator {
       map: this.currentMap,
       players: this.players,
       rosterById: this.rosterById,
+      matchStyles: this.matchStyles,
       attackingSide: this.attackingSide,
       roundNumber,
       teamAScore: this.teamARounds,
@@ -2010,6 +2021,10 @@ export class MatchSimulator {
     this.handleUtilityKills();
 
     // 2. Tactical AI Movement, Utility Decisions, Plant/Defuse/Fake-Defuse
+    this.tacticalBuyTiers.A = this.teamAEconomy.buyTier;
+    this.tacticalBuyTiers.B = this.teamBEconomy.buyTier;
+    this.tacticalCoachInCharge.A = this.coachInCharge('A');
+    this.tacticalCoachInCharge.B = this.coachInCharge('B');
     const aiOut = this.tacticalAI.step({
       dt,
       map: this.currentMap,
@@ -2022,11 +2037,11 @@ export class MatchSimulator {
       spikePosition: this.spikePosition,
       spikeTimerSec: this.spikeTimerSec,
       droppedWeapons: this.droppedWeapons,
-      buyTier: { A: this.teamAEconomy.buyTier, B: this.teamBEconomy.buyTier },
+      buyTier: this.tacticalBuyTiers,
       utilities: this.utilitySystem,
       tacticalMarkers: this.tacticalMarkers,
       openingOrders: this.coachOpening?.plan.orders,
-      coachOverrides: { A: this.coachInCharge('A'), B: this.coachInCharge('B') },
+      coachOverrides: this.tacticalCoachInCharge,
       whiteboard: this.whiteboard,
       controlledSide: this.whiteboard ? this.controlledSide : undefined,
       utilitySyncBuffTeam:
@@ -2910,6 +2925,7 @@ export class MatchSimulator {
       map: this.currentMap,
       players: this.players,
       rosterById: this.rosterById,
+      matchStyles: this.matchStyles,
       attackingSide: this.attackingSide,
       roundNumber: this.roundNumber,
       teamAScore: this.teamARounds,
