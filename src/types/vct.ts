@@ -352,6 +352,8 @@ export interface Player extends PlayerAttributes {
   marketValue?: number;
   /** Career-local entrant. The season determines age; the sixth skill uses native IGL stats. */
   customProfile?: { birthYear: number };
+  /** Per-save lifecycle; missing in pre-dynasty saves. Not a real-world date of birth. */
+  development?: { birthYear: number; potential: number; simulatedAge: boolean };
   /** Original club key if a starter vacated a seat for a created player. */
   customRelease?: string;
 }
@@ -372,5 +374,7 @@ export interface Team {
   attackRating: number;
   defenseRating: number;
   roster: Player[];
+  /** Contracted bench. Simulation, scouting lineups and IGL selection read only roster. */
+  reserves?: Player[];
   mapMastery: Record<BaseMapId, number> & Partial<Record<MapId, number>>;
 }

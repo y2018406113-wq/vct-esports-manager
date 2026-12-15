@@ -21,6 +21,9 @@ export interface YouthPlayer extends Player {
     xp: number;
     lastBonus: number;
     lastAcs?: number;
+    /** XP already paid out during this season counts toward the annual budget. */
+    seasonStart?: { year: number; rating: number; aim: number; utility: number;
+      gameSense: number; clutch: number; composure: number };
   };
 }
 
@@ -56,7 +59,7 @@ export function isYouth(p: Player): p is YouthPlayer {
   const y = (p as Partial<YouthPlayer>)?.youth;
   return !!y && REGION_IDS.includes(y.birthplace) && Number.isInteger(y.birthYear)
     && Number.isInteger(y.potential) && y.potential >= p.rating && y.potential <= 99
-    && Number.isInteger(y.initialRating) && y.initialRating <= p.rating
+    && Number.isInteger(y.initialRating) && y.initialRating >= 0 && y.initialRating <= y.potential
     && Number.isInteger(y.salary) && y.salary > 0
     && Number.isInteger(y.xp) && y.xp >= 0 && y.xp < 100;
 }
@@ -113,8 +116,16 @@ export function trainingCost(team: Team, a: YouthAcademyState) {
     .reduce((sum, p) => sum + p.youth.salary, 0);
 }
 
-function train(p: YouthPlayer, report?: MatchReport): YouthPlayer {
+function train(p: YouthPlayer, season?: number, report?: MatchReport): YouthPlayer {
   const y = p.youth;
+  if (season != null && season - y.birthYear > 21) return p;
+  const { rating: opening, aim, utility, gameSense, clutch, composure } = p;
+  const start = season == null ? undefined : y.seasonStart?.year === season ? y.seasonStart
+    : { year: season, rating: opening, aim, utility, gameSense, clutch, composure };
+  // Keep one in-season advance in the academy, two for graduates. More is
+  // awarded at rollover using verified appearances, not number of team games.
+  const limit = start ? Math.min(y.potential, start.rating + (report ? 2 : 1)) : y.potential;
+  if (p.rating >= limit) return p;
   // Quick simulations are estimates; partial and pre-ACS saves earn no performance XP.
   const row = report?.players.find(r => r[0] === p.id);
   const points = row && metric(row, 'acsPoints');
@@ -128,12 +139,12 @@ function train(p: YouthPlayer, report?: MatchReport): YouthPlayer {
     utility: Math.min(99, p.utility + step), clutch: Math.min(99, p.clutch + step), composure: Math.min(99, p.composure + step) };
   const rating = Math.min(y.potential, computeLegacyPlayerRating(next));
   return { ...next, rating, marketValue: rating * 1800, youth: {
-    ...y, xp: rating === y.potential ? 0 : xp % 100, lastAcs: acs, lastBonus: p.rating === y.potential ? 0 : bonus,
+    ...y, seasonStart: start, xp: rating === y.potential ? 0 : xp % 100, lastAcs: acs, lastBonus: p.rating === y.potential ? 0 : bonus,
   } };
 }
 
 /** Called once by the career result commit, not by views, playback or save hydration. */
-export function academyAfterSeries(state: CareerState, report: MatchReport | undefined): Partial<CareerState> {
+export function academyAfterSeries(state: CareerState, report: MatchReport | undefined, season?: number): Partial<CareerState> {
   if (!report || !state.userTeamId) return {};
   const a = state.youthAcademy;
   const team = state.teams[state.userTeamId]!;
@@ -143,10 +154,10 @@ export function academyAfterSeries(state: CareerState, report: MatchReport | und
   // Sold prospects continue training with their new club, at no cost to the seller.
   const soldPlaying = (p: YouthPlayer) => p.teamId !== team.id && sameTeamInReport(report, p.teamId);
   if (!paid && !(played && a.scouted) && !a.players.some(soldPlaying)) return {};
-  const players = a.players.map(p => ((paid && p.teamId === team.id) || soldPlaying(p)) ? train(p) : p);
+  const players = a.players.map(p => ((paid && p.teamId === team.id) || soldPlaying(p)) ? train(p, season) : p);
   const youthAcademy = { ...a, scouted: a.scouted && !played, players };
   if (!paid) return { youthAcademy };
-  const roster = team.roster.map(p => isYouth(p) ? train(p, report) : p);
+  const roster = team.roster.map(p => isYouth(p) ? train(p, season, report) : p);
   return {
     youthAcademy,
     teams: { ...state.teams, [team.id]: { ...team, roster } },

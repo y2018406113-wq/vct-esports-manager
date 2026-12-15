@@ -14,6 +14,7 @@ import { MatchReportProvider } from './components/reports/MatchReportDialog';
 import { SeasonStats } from './components/reports/SeasonStats';
 import { getActiveStageMatches, liveMatchScope, useCareerStore, useMatchStore } from './store';
 import { HistoricalSeasonHub } from './components/lobby/HistoricalSeasonHub';
+import { SeasonGrowthPanel } from './components/lobby/SeasonGrowthPanel';
 import { DynastyOffseason, DynastySeasonEnd } from './components/lobby/DynastyOffseason';
 import type { HeatmapKillPoint, MapScoreRecord, ScheduleMatch, Team } from './types';
 
@@ -167,6 +168,7 @@ export function App() {
         </div>
       </nav>
 
+      {workspaceView === 'CAREER' && activeSlotId && <SeasonGrowthPanel key={scope} />}
       {workspaceView === 'MARKET' ? (
         <Suspense fallback={<p className="p-6" role="status">正在打开转会市场…</p>}>
           <TransferHub key={scope} onExit={handleExitToCareer} />

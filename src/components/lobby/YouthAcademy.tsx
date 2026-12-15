@@ -1,3 +1,4 @@
+import { ageStage } from '../../store/playerDevelopment';
 import { useState } from 'react';
 import { GraduationCap, Radar, TrendingUp } from 'lucide-react';
 import { REGION_IDS, TRAIT_DEFINITIONS } from '../../data';
@@ -38,14 +39,17 @@ function Substitution({ incoming, team, run, restore = false, loanLocked }: {
   </div>;
 }
 
-function Talent({ p, year }: { p: YouthPlayer; year: number }) {
+function Talent({ p, year, starter }: { p: YouthPlayer; year: number; starter?: boolean }) {
   const y = p.youth;
   const gain = p.rating - y.initialRating;
+  const capped = y.seasonStart?.year === year && p.rating - y.seasonStart.rating >= (starter ? 2 : 1);
+  const status = p.rating >= y.potential ? '已达潜力上限' : year - y.birthYear >= 22 ? '赛季末结算'
+    : capped ? '季内提升已兑现' : y.xp + ' / 100 XP';
   return <>
     <div className="flex flex-wrap items-start justify-between gap-2">
       <div>
         <h4 className="text-lg font-bold text-ink">{p.handle}</h4>
-        <p>{year - y.birthYear} 岁 · {roles[p.role]} · {p.nationality}</p>
+        <p>{year - y.birthYear} 岁 · {ageStage(year - y.birthYear)} · {roles[p.role]} · {p.nationality}</p>
       </div>
       <div className="flex gap-3 text-right font-bold">
         <div className="text-ink">OVR<strong className="block font-display text-3xl">{p.rating}</strong></div>
@@ -58,14 +62,14 @@ function Talent({ p, year }: { p: YouthPlayer; year: number }) {
     <p className="text-muted">{y.birthplace} 发掘 · {p.originRegion} 注册 · 津贴 {amount(y.salary)}/场</p>
     <div>
       <div className="mb-1 flex flex-wrap items-center justify-between gap-1">
-        <span className="flex items-center gap-1"><TrendingUp size={14}/> 累计成长 +{gain}</span>
-        <strong>{p.rating >= y.potential ? '已达潜力上限' : y.xp + ' / 100 XP'}</strong>
+        <span className="flex items-center gap-1"><TrendingUp size={14}/> 累计成长 {gain > 0 ? '+' : ''}{gain}</span>
+        <strong>{status}</strong>
       </div>
       <div className="h-1 overflow-hidden rounded-full bg-void">
-        <div className="h-full bg-good" style={{ width: (p.rating >= y.potential ? 100 : y.xp) + '%' }}/>
+        <div className="h-full bg-good" style={{ width: (capped || p.rating >= y.potential ? 100 : y.xp) + '%' }}/>
       </div>
     </div>
-    {y.lastAcs != null && <p className="text-info">上场实战 ACS {y.lastAcs.toFixed(1)} · 额外 +{y.lastBonus} XP</p>}
+    {!capped && year - y.birthYear <= 21 && y.lastAcs != null && <p className="text-info">上场实战 ACS {y.lastAcs.toFixed(1)} · 额外 +{y.lastBonus} XP</p>}
   </>;
 }
 
@@ -104,7 +108,8 @@ function Academy({ team }: { team: Team }) {
       </div>
       <p className="leading-6 text-muted">
         每次发掘 1 名 16–18 岁新秀，注册在 {team.region}，不占本队外援名额。每完成一场我队正赛，球探归队，在训 +30 XP、首发 +40 XP。
-        实况 ACS 达 200 / 240 再加 20 / 60 XP，快算不加成。每 100 XP 提升 1 OVR，至 POT 封顶。
+        实况 ACS 达 200 / 240 再加 20 / 60 XP，快算不加成。成长期每 100 XP 提升 1 OVR。
+        季内在训最多 +1、首发最多 +2；季末按出赛和表现补足，全年最多 +5，不超过 POT。
       </p>
       {locked && <p className="text-warn">备战或比赛中，暂时无法操作。</p>}
       {loanLocked && <p className="text-warn">短租期间不可替换首发，其他青训操作仍可进行。</p>}
@@ -134,7 +139,7 @@ function Academy({ team }: { team: Team }) {
         <h3 className="font-semibold text-ink">一队 · 青训出品</h3>
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {graduates.map(p => <article key={p.id} className="grid gap-3 rounded-board border border-good/40 bg-good/5 p-4">
-            <Talent p={p} year={seasonYear}/>
+            <Talent p={p} year={seasonYear} starter/>
           </article>)}
         </div>
       </>}

@@ -62,7 +62,10 @@ export function transferBook(pool: Pool, saved?: TransferBook, nextYear = false)
       clause: free ? 0 : prev?.clause && money(prev.clause) ? prev.clause : fallback.clause,
     };
   }
-  for (const team of Object.values(pool.teams)) for (const p of team.roster) add(p, false);
+  for (const team of Object.values(pool.teams)) {
+    for (const p of team.roster) add(p, false);
+    for (const p of team.reserves ?? []) add(p, false);
+  }
   for (const p of pool.freeAgents) add(p, true);
   const fresh: TransferBook = {
     serial: 0, round: 0, contracts, cooldowns: {}, declinedBuyers: {},

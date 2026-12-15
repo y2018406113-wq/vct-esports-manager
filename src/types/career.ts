@@ -483,6 +483,7 @@ export interface MatchPreparation {
 }
 
 export interface CareerSaveSnapshot {
+  seasonReview?: import('../store/playerDevelopment').SeasonReview;
   transferMarket?: TransferBook;
   /** Strict fixture bindings only. Absent in all classic and pre-feature preview slots. */
   historicalMapPools?: Record<string, HistoricalMatchPoolSnapshot>;
