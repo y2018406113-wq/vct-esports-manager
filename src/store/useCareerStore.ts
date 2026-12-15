@@ -14,7 +14,8 @@ import { isPlayableMapId } from '../data/maps/seriesPool';
 import { completeMapProfile } from '../data/maps/simulationProfiles';
 import { historicalStartData, parseHistoricalYear } from '../data/eras/historicalSeasons';
 import { CLASSIC_RATINGS_VERSION } from '../data/playerRatingsV23';
-import { migrateClassicPlayerV23 } from '../data/teams2026';
+import { addMissingReserve, migrateClassicPlayerV23, migrateClassicPlayerV27 } from '../data/teams2026';
+import { calibrateEdition2026 } from '../data/roleCalibration';
 import { historicalChampionsRule, historicalMastersRule } from '../data/eras/historicalTournamentRules';
 import { carryDynastyRosters, clubKey, dynastyOpeningYear, nextDynastySeason, planStarterTrade } from './dynasty';
 import { playerKey, restorePlayerRegions } from './playerRegions';
@@ -32,7 +33,6 @@ import {
   REGION_IDS,
   REGIONS_BY_ID,
   TEAMS_2026,
-  TEAMS_BY_ID,
   cloneTeamsMap,
   resolvePlayerTraits,
 } from '../data';
@@ -317,6 +317,7 @@ function createSnapshotFromState(state: CareerState): CareerSaveSnapshot | null 
   if (!state.activeSlotId) return null;
   return {
     version: state.historical ? 4 : 3,
+    rosterVersion: 'v2.7',
     ...(state.historical
       ? { historical: state.historical, ...(Object.keys(state.historicalMapPools).length ? { historicalMapPools: state.historicalMapPools } : {}) }
       : { classicRatingsVersion: CLASSIC_RATINGS_VERSION }),
@@ -1253,10 +1254,13 @@ function mergeTeamsWithDefaults(
   savedTeams: Record<string, Team> | undefined,
 ): Record<string, Team> {
   const baseTeams = cloneTeamsMap(TEAMS_2026);
+  // Do not resurrect a moved player via club defaults, even in pre-v3 partial slots.
+  // An untouched legacy slot receives the missing reserve after all destinations are known.
+  if (baseTeams.kru) delete baseTeams.kru.reserves;
   if (!savedTeams) return baseTeams;
 
   for (const [id, savedTeam] of Object.entries(savedTeams)) {
-    const fallback = TEAMS_BY_ID[id];
+    const fallback = baseTeams[id];
     if (!fallback) continue;
     baseTeams[id] = {
       ...fallback,
@@ -2542,6 +2546,19 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       else if (isHistory) migrated.freeAgents = cloneFreeAgents(
         Array.isArray(snapshot.freeAgents) ? snapshot.freeAgents.filter(p => p?.customProfile || p?.customRelease) : [],
       );
+      // Slot-local only, before custom patches. Live checkpoints and finished reports stay frozen.
+      if (!snapshot.rosterVersion) {
+        const update = isHistory ? calibrateEdition2026 : migrateClassicPlayerV27;
+        migrated.teams = Object.fromEntries(Object.entries(migrated.teams).map(([id, team]) => [id, {
+          ...team, roster: team.roster.map(update),
+          ...(team.reserves ? { reserves: team.reserves.map(update) } : {}),
+        }]));
+        migrated.freeAgents = migrated.freeAgents.map(update);
+        migrated.youthAcademy.reserves = migrated.youthAcademy.reserves.map(slot => ({ ...slot, player: update(slot.player) }));
+        if (!isHistory) addMissingReserve(migrated.teams, [
+          ...migrated.freeAgents, ...migrated.youthAcademy.players, ...migrated.youthAcademy.reserves.map(s => s.player),
+        ]);
+      }
       let badOverlay = false;
       if (snapshot.playerPatches) {
         try {

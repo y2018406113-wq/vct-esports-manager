@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { historicalEdition, SEASON_YEARS } from '../data/eras/historicalSeasons';
-import { FREE_AGENTS_2026, getTeamAverageRating, PLAYERS_2026, TEAMS_2026 } from '../data/teams2026';
+import { FREE_AGENTS_2026, getTeamAverageRating, CONTRACTED_PLAYERS_2026, TEAMS_2026 } from '../data/teams2026';
+import { extendedQuickFit } from '../data/extendedAgents';
 import { draftAgentsForMap } from '../engine/BPEngine';
-import { editOf, MAX_PATCH_BYTES, officialPlayer, projectTeam, ratingForEdit, readLibrary } from './playerEditor';
+import { editOf, MAX_PATCH_BYTES, officialPlayer, originalDraft, projectTeam, ratingForEdit, readLibrary } from './playerEditor';
 import { loadCareerSnapshot, saveCareerSnapshot } from './storage';
 import { quickMapRating } from './tournamentEngine';
 import { useCareerStore } from './useCareerStore';
@@ -28,10 +29,10 @@ describe('player edit overlay', () => {
 
   it('can edit every published roster, including each season and free agents, without mutating the sources', () => {
     const players = [
-      ...PLAYERS_2026, ...FREE_AGENTS_2026,
+      ...CONTRACTED_PLAYERS_2026, ...FREE_AGENTS_2026,
       ...SEASON_YEARS.flatMap(year => historicalEdition(year).playableTeams.flatMap(t => t.roster)),
     ];
-    expect(players).toHaveLength(944); // Classic 240 + 4 free agents, historical 220 + 240 + 240.
+    expect(players).toHaveLength(945); // Classic 240 + 1 reserve + 4 free agents, historical 220 + 240 + 240.
     const patch = { version: 1, players: players.map(p => ({
       id: p.id, ...editOf(p), aim: p.aim === 99 ? 50 : 99,
     })) };
@@ -70,7 +71,17 @@ describe('player edit overlay', () => {
   });
 
   it('uses the original BP draft and 2D modifiers for quick maps; unedited lineups have exactly zero drift', () => {
-    for (const club of TEAMS_2026) expect(quickMapRating(club, 'ascent')).toBe(getTeamAverageRating(club));
+    for (const club of TEAMS_2026) {
+      // The official pools now include post-launch agents (e.g. Waylay). Their active map
+      // utility is part of the unedited baseline; there must still be zero editor delta.
+      expect(originalDraft(club)).toBeUndefined();
+      const picks = draftAgentsForMap(club, 'ascent');
+      const utility = club.roster.reduce((sum, p) => {
+        const agent = picks[p.id]!;
+        return p.agentPool.includes(agent) ? sum + p.rating * extendedQuickFit(agent, 'ascent', p.utility) : sum;
+      }, 0);
+      expect(quickMapRating(club, 'ascent')).toBe(getTeamAverageRating(club) + utility / 5);
+    }
     const poolOnly = Object.fromEntries(team.roster.map(p => [p.id, { ...editOf(p), agentPool: ['jett'] }]));
     const custom = projectTeam(team, poolOnly);
     expect(custom.roster.map(p => p.rating)).toEqual(team.roster.map(p => p.rating));

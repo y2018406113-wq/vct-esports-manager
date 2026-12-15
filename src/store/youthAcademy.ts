@@ -1,6 +1,6 @@
 import { AGENT_CATALOG, canonicalAgentPool } from '../data/agentCatalog';
 import { REGION_IDS } from '../data/regions';
-import { computeLegacyPlayerRating } from '../data/teams2026';
+import { computeLegacyPlayerRating, contractedPlayers } from '../data/teams2026';
 import type { ClubFinanceState, MatchReport, Player, RegionId, Team } from '../types';
 import { clubKey, moveDynastyPlayer } from './dynasty';
 import { metric, sameTeamInReport } from './matchReports';
@@ -194,7 +194,8 @@ export function manageAcademy(state: CareerState, action: AcademyAction): Change
   const listed = a.listed.includes(action.id);
   const unlisted = a.listed.filter(id => id !== action.id);
   if (action.kind === 'promote' || action.kind === 'restore') {
-    const incoming = action.kind === 'promote' ? prospect : slot?.player;
+    const reserve = action.kind === 'restore' && team.reserves?.find(p => p.id === action.id);
+    const incoming = action.kind === 'promote' ? prospect : reserve || slot?.player;
     const leaving = team.roster.find(p => p.id === action.outgoing);
     if (!incoming || !leaving || listed || team.roster.length !== 5 || incoming.teamId !== team.id ||
         !playerRegion(incoming)) return { message: '阵容或挂牌状态已变更，请重新选择。' };
@@ -205,7 +206,12 @@ export function manageAcademy(state: CareerState, action: AcademyAction): Change
     const reserves = a.reserves.filter(x => x !== slot);
     const players = a.players.filter(p => p !== prospect);
     if (isYouth(leaving)) players.push(leaving);
-    else reserves.push({ player: leaving, edit: state.playerPatches[leaving.id] });
+    if (reserve) {
+      after.reserves = team.reserves!.filter(p => p.id !== reserve.id);
+      if (!isYouth(leaving)) after.reserves.push(leaving);
+    } else if (!isYouth(leaving)) {
+      reserves.push({ player: leaving, edit: state.playerPatches[leaving.id] });
+    }
     const patches = slot?.edit ? { ...state.playerPatches, [incoming.id]: slot.edit } : state.playerPatches;
     // Only the line-up changed. Preserve the other four players' form, the
     // reserve's morale and the club's results instead of resetting the season.
@@ -249,7 +255,7 @@ export function restoreAcademy(saved: YouthAcademyState | undefined, teams: Reco
   if (!saved || !teamId || !Number.isSafeInteger(saved.serial) || saved.serial < 0 || !Array.isArray(saved.players)
       || !Array.isArray(saved.listed) || !Array.isArray(saved.reserves)) return emptyAcademy();
   const clubs = new Map(Object.values(teams).map(t => [clubKey(t.id), t]));
-  const used = new Set(Object.values(teams).flatMap(t => t.roster.map(playerKey)));
+  const used = new Set(Object.values(teams).flatMap(contractedPlayers).map(playerKey));
   function restore(p: Player): Player | undefined {
     if (!p || typeof p.teamId !== 'string' || typeof p.id !== 'string' || !canonicalAgentPool(p.agentPool) ||
         !Array.isArray(p.traits) || used.has(playerKey(p))) return;

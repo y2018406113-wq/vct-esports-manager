@@ -372,5 +372,7 @@ export interface Team {
   attackRating: number;
   defenseRating: number;
   roster: Player[];
+  /** Contracted bench. Simulation, scouting lineups and IGL selection read only roster. */
+  reserves?: Player[];
   mapMastery: Record<BaseMapId, number> & Partial<Record<MapId, number>>;
 }

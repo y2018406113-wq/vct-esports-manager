@@ -64,7 +64,7 @@ describe('two-stage market and contract lifecycle', () => {
     expect(await get().loadCareerFromSlot(legacy.slotId)).toBe(true);
     expect((await loadCareerSnapshot(legacy.slotId))?.transferMarket).toBeUndefined();
     expect(get().clubFinance).toEqual(legacy.clubFinance);
-    expect(Object.keys(book().contracts)).toHaveLength(244);
+    expect(Object.keys(book().contracts)).toHaveLength(245); // 240 starters + 1 signed reserve + 4 free agents
     expect(Object.values(book().contracts).filter(c => c.years === 0 && !c.clause)).toHaveLength(4);
     expect(Object.values(book().contracts).every(c => c.value > 0 && c.salary > 0 && c.years >= 0 && c.years <= 3)).toBe(true);
     expect(new Set(Object.values(get().teams).map(clubStyle))).toEqual(new Set(['豪门', '务实', '重建']));

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { draftAgentsForMap } from '../engine/BPEngine';
 import {
   AGENTS,
   AGENTS_BY_ID,
@@ -57,11 +58,14 @@ describe('VCT 2026 Core Database Integrity', () => {
 
     for (const team of TEAMS_2026) {
       expect(team.roster).toHaveLength(5);
-      const roles = new Set(team.roster.map((p) => p.role));
-      expect(roles.has('Duelist')).toBe(true);
-      expect(roles.has('Initiator')).toBe(true);
-      expect(roles.has('Controller')).toBe(true);
-      expect(roles.has('Sentinel')).toBe(true);
+      // A double-duelist team must still field the four roles with four DIFFERENT players.
+      // A Flex pick should not require mislabelling its owner as an unrelated primary role.
+      for (const mapId of MAP_IDS) {
+        const picks = Object.values(draftAgentsForMap(team, mapId));
+        expect(new Set(picks).size, team.id).toBe(5);
+        expect(new Set(picks.map(id => AGENTS_BY_ID[id]!.role)), team.id)
+          .toEqual(new Set(['Duelist', 'Initiator', 'Controller', 'Sentinel']));
+      }
 
       for (const player of team.roster) {
         expect(player.teamId).toBe(team.id);

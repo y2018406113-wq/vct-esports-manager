@@ -77,6 +77,7 @@ function Academy({ team }: { team: Team }) {
   const run: Run = action => setNotice(useCareerStore.getState().academyAction(action).message);
   const own = academyPlayers(a, team.id);
   const graduates = team.roster.filter(isYouth);
+  const reserves = [...(team.reserves ?? []), ...a.reserves.map(slot => slot.player)];
   const used = own.length + graduates.length;
   const sold = a.players.filter(p => p.teamId !== team.id);
   const cost = trainingCost(team, a);
@@ -138,15 +139,15 @@ function Academy({ team }: { team: Team }) {
           </article>)}
         </div>
       </>}
-      {a.reserves.length > 0 && <details>
-        <summary className="cursor-pointer py-3 text-ink">替补席 · {a.reserves.length} 人，可换回首发</summary>
+      {reserves.length > 0 && <section aria-label="替补席">
+        <h3 className="py-3 font-semibold text-ink">替补席 · {reserves.length} 人，可换回首发</h3>
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {a.reserves.map(({ player }) => <div className="space-y-2 rounded-board border border-rule p-3" key={player.id}>
+          {reserves.map(player => <div className="space-y-2 rounded-board border border-rule p-3" key={player.id}>
             <strong>{player.handle} · {roles[player.role]} · {player.rating}</strong>
             <Substitution incoming={player} team={team} run={run} restore loanLocked={loanLocked}/>
           </div>)}
         </div>
-      </details>}
+      </section>}
       {sold.length > 0 && <details>
         <summary className="cursor-pointer py-3 text-ink">外售追踪 · {sold.length} 人</summary>
         <ul className="divide-y divide-line">{sold.map(p => <li key={p.id} className="py-2">

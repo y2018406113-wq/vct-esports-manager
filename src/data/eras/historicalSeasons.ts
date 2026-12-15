@@ -1,5 +1,6 @@
 import type { HistoricalCareerMeta, HistoricalYear, RegionId, ScheduleMatch, SeasonGroup, Team } from '../../types';
 import { canonicalAgentId } from '../agentCatalog';
+import { calibrateEdition2026 } from '../roleCalibration';
 import { ACTIVE_MAP_IDS } from '../maps';
 import { completeMapProfile } from '../maps/simulationProfiles';
 import { REGION_IDS } from '../regions';
@@ -130,8 +131,10 @@ function rosterForYear(year: HistoricalYear, team: Team): HistoricalTeam {
   return {
     ...completeMapProfile(team), id,
     roster: team.roster.map((player) => ({
-      ...player, teamId: id, id: prefix(year, `${team.id}:p:${player.id}`),
-      agentPool: [...new Set(player.agentPool.map(canonicalAgentId).filter((id): id is string => !!id))],
+      ...calibrateEdition2026({
+        ...player, teamId: id, id: prefix(year, `${team.id}:p:${player.id}`),
+        agentPool: [...new Set(player.agentPool.map(canonicalAgentId).filter((id): id is string => !!id))],
+      }),
       traits: [...player.traits], allowInferredTraits: false,
     })),
   };

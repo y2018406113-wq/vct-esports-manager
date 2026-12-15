@@ -6,6 +6,8 @@ import { MatchSimulator } from './SimulationLoop';
 import { TacticalAI } from './TacticalAI';
 import type { Player } from '../types';
 import { quickMapRating } from '../store/tournamentEngine';
+import { extendedQuickFit } from '../data/extendedAgents';
+import { draftAgentsForMap } from './BPEngine';
 
 const player = (id: string) => PLAYERS_2026.find(p => p.id === id)!;
 const lev = TEAMS_BY_ID.lev!;
@@ -62,7 +64,12 @@ describe('same engine hooks with V2.3 inputs', () => {
     expect(getTeamIglStats({ ...xlg, roster: [withoutOverride] })).toMatchObject({ reading: 84, calling: 84 });
     expect(getIglModifiersSummary(igl).refragBonus).toBeCloseTo(0.015);
     const simFastRating = quickMapRating(lev, 'haven');
-    expect(simFastRating).toBe(Number((lev.roster.reduce((sum, q) => sum + q.rating, 0) / 5).toFixed(1)));
+    // LEV now fields spike on Hush. That published agent has map utility in addition to OVR.
+    const spike = player('lev-spikezin');
+    expect(draftAgentsForMap(lev, 'haven')[spike.id]).toBe('hush');
+    const base = Number((lev.roster.reduce((sum, q) => sum + q.rating, 0) / 5).toFixed(1));
+    expect(base).toBe(88.2);
+    expect(simFastRating).toBe(base + spike.rating * extendedQuickFit('hush', 'haven', spike.utility) / 5);
     expect(quickMapRating({ ...lev, roster: lev.roster.map(q => q.id === p.id ? { ...q, rating: q.rating - 5 } : q) }, 'haven'))
       .toBeCloseTo(simFastRating - 1);
   });
