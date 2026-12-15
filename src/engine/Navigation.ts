@@ -21,7 +21,12 @@ export interface FindPathOptions {
 
 const EPS = 1e-9;
 
-type FloorGrid = { res: number; data: Uint8Array; blockedPrefix?: Uint32Array };
+type FloorGrid = {
+  res: number;
+  data: Uint8Array;
+  blockedPrefix?: Uint32Array;
+  rayMemo?: Float64Array;
+};
 
 const floorGridCache = new WeakMap<TacticalMapData, FloorGrid>();
 
@@ -130,6 +135,65 @@ function isGridPointWalkable(
     ) return false;
   }
   return true;
+}
+
+const SIGHT_GRID_MARGIN = -1;
+const GRID_MEMO_CAP = 4096;
+
+function sampleGridRay(
+  grid: FloorGrid, space: number, x0: number, y0: number, dx: number, dy: number, mode: number,
+): boolean {
+  const sight = mode === SIGHT_GRID_MARGIN;
+  const margin = sight ? 0 : mode;
+  const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / (sight ? 2.5 : 2.2)));
+  if (steps >= 8 && Number.isSafeInteger(steps) &&
+      gridBoxIsAllFloor(grid, space, x0, y0, x0 + dx, y0 + dy, margin)) return true;
+
+  if (sight) {
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      if (!isGridPointFloor(grid, space, x0 + dx * t, y0 + dy * t)) return false;
+    }
+  } else {
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      if (!isGridPointWalkable(grid, space, x0 + dx * t, y0 + dy * t, margin)) return false;
+    }
+  }
+  return true;
+}
+
+/** Cache only the immutable decoded floor raster. Never memoize actual LOS,
+ * which also reads the current polygons, smoke, and ability walls. */
+function gridRayIsClear(
+  grid: FloorGrid, space: number, from: Point2D, to: Point2D, mode: number,
+): boolean {
+  const x0 = from.x, y0 = from.y, x1 = to.x, y1 = to.y;
+  const dx = x1 - x0, dy = y1 - y0;
+  // Tiny rays cost less to sample. Invalid/extreme inputs fall back unchanged.
+  if (space <= 0 || !Number.isFinite(space + x0 + y0 + x1 + y1 + mode) ||
+      (Math.abs(dx) < 18 && Math.abs(dy) < 18)) return sampleGridRay(grid, space, x0, y0, dx, dy, mode);
+  const memo = grid.rayMemo ??= new Float64Array(GRID_MEMO_CAP * 8);
+  // Rounded values choose a slot only. A hit also requires all directed
+  // coordinates and the sampling mode/space to match the original numbers.
+  const hash = Math.imul((x0 * 32) | 0, 0x9e3779b1) ^ Math.imul((y0 * 32) | 0, 0x85ebca77) ^
+    Math.imul((x1 * 32) | 0, 0xc2b2ae3d) ^ Math.imul((y1 * 32) | 0, 0x27d4eb2f) ^
+    Math.imul((mode * 32) | 0, 0x165667b1);
+  const slot = (hash & (GRID_MEMO_CAP - 1)) * 8;
+  const previous = memo[slot];
+  if (previous && memo[slot + 1] === x0 && memo[slot + 2] === y0 &&
+      memo[slot + 3] === x1 && memo[slot + 4] === y1 &&
+      memo[slot + 5] === mode && memo[slot + 6] === space) return previous === 1;
+
+  const clear = sampleGridRay(grid, space, x0, y0, dx, dy, mode);
+  memo[slot] = clear ? 1 : 2;
+  memo[slot + 1] = x0;
+  memo[slot + 2] = y0;
+  memo[slot + 3] = x1;
+  memo[slot + 4] = y1;
+  memo[slot + 5] = mode;
+  memo[slot + 6] = space;
+  return clear;
 }
 
 export function distance(a: Point2D, b: Point2D): number {
@@ -427,21 +491,7 @@ export function isSegmentWalkable(
   }
 
   const grid = getFloorGrid(map);
-  if (grid) {
-    const dist = distance(a, b);
-    const steps = Math.max(1, Math.ceil(dist / 2.2));
-    const dx = b.x - a.x, dy = b.y - a.y;
-    // All cardinal and diagonal margin samples lie within these full-margin bounds.
-    if (steps < 8 || !Number.isSafeInteger(steps) ||
-        !gridBoxIsAllFloor(grid, map.coordinateSpace, a.x, a.y, a.x + dx, a.y + dy, safeMargin)) {
-      for (let i = 0; i <= steps; i++) {
-        const t = i / steps;
-        if (!isGridPointWalkable(grid, map.coordinateSpace, a.x + dx * t, a.y + dy * t, safeMargin)) {
-          return false;
-        }
-      }
-    }
-  }
+  if (grid && !gridRayIsClear(grid, map.coordinateSpace, a, b, safeMargin)) return false;
 
   const bounds = segmentBounds(a, b);
   const degenerate = a.x === b.x && a.y === b.y;
@@ -466,22 +516,7 @@ export function checkLineOfSight(
   activeSmokes: SmokeVolume[] = [],
 ): LineOfSightResult {
   const grid = getFloorGrid(map);
-  if (grid) {
-    const dist = distance(from, to);
-    const steps = Math.max(1, Math.ceil(dist / 2.5));
-    const dx = to.x - from.x, dy = to.y - from.y;
-    if (steps < 8 || !Number.isSafeInteger(steps) ||
-        !gridBoxIsAllFloor(grid, map.coordinateSpace, from.x, from.y, from.x + dx, from.y + dy, 0)) {
-      for (let i = 0; i <= steps; i++) {
-        const t = i / steps;
-        const x = from.x + dx * t;
-        const y = from.y + dy * t;
-        if (!isGridPointFloor(grid, map.coordinateSpace, x, y)) {
-          return 'wall';
-        }
-      }
-    }
-  }
+  if (grid && !gridRayIsClear(grid, map.coordinateSpace, from, to, SIGHT_GRID_MARGIN)) return 'wall';
 
   const bounds = segmentBounds(from, to);
   for (const poly of map.collisionPolygons) {
