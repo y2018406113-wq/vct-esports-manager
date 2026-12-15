@@ -126,6 +126,13 @@ describe('two-stage market and contract lifecycle', () => {
     expect(first('edg').handle).toBe(a.handle);
     expect(get().clubFinance.balance).toBe(before.clubFinance.balance - cash - 5000 - 120000);
     expect(get().clubFinance.ledger.filter(e => e.category === 'TRANSFER')).toHaveLength(1);
+    const receipt = get().clubFinance.ledger.at(-1)!;
+    expect(receipt.parts).toEqual([
+      expect.objectContaining({kind:cash>=0?'purchase':'sale',amount:-cash}),
+      expect.objectContaining({kind:'salary',amount:-120000}),
+      expect.objectContaining({kind:'escrow',amount:-5000}),
+    ]);
+    expect(receipt.parts?.reduce((sum,line)=>sum+line.amount,0)).toBe(receipt.amount);
     expect(book().bonusReserve).toBe(5000);
     expect(contractOf(book(), first('xlg'))).toMatchObject({ salary: 40000, years: 3, promise: 'core', clause: 280000 });
     const funds = get().clubFinance.balance;

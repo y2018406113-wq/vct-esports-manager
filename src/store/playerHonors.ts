@@ -96,7 +96,7 @@ export function readOrInitializeHonors(saved:unknown, reports:Record<string,Matc
 type Competition = { key:string; name:string; kind:'champions'|'masters'|'regional'; matches:ScheduleMatch[] };
 type StageState = Pick<CareerState,'historical'|'kickoffBrackets'|'stage1Regular'|'stage1Playoffs'|
   'stage2Regular'|'stage2Playoffs'|'mastersSantiago'|'mastersLondon'|'championsShanghai'>;
-function matchCompetition(s:StageState,m:ScheduleMatch):Competition|undefined {
+export function matchCompetition(s:StageState,m:ScheduleMatch):Competition|undefined {
   const id=m.tournamentId;
   const r=m.region;
   if (id==='CHAMPIONS_SHANGHAI' || m.stage==='CHAMPIONS_PLAYOFFS') {

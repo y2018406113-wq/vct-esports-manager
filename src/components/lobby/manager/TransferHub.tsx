@@ -6,6 +6,7 @@ import { isImport, MAX_IMPORTS } from '../../../store/playerRegions';
 import { playerResidency } from '../../../data/residency';
 import type { PlayerRole, Team } from '../../../types';
 import { ClubMark } from '../ClubMark';
+import { ClubFinanceButton } from '../ClubFinance';
 import { playerRoleLabel } from '../TransferMarket';
 import type { MarketRegion } from '../transferPreview';
 import { engineFor, listPlayers, marketLock, money, pendingListing, pendingOffers, type Listing } from './market';
@@ -61,7 +62,7 @@ export default function TransferHub({ onExit, initialCustomId, focus }: { onExit
             <h1>管理中心</h1></div>
         </div>
         {home ? <div className="mx-balance">
-          <div><span>俱乐部资金</span><strong>{money(state.clubFinance.balance)}</strong></div>
+          <div><ClubFinanceButton/></div>
           <div><span>外援名额</span><strong>{registrationSummary(state,home).imports} <small>/ {MAX_IMPORTS}</small></strong></div>
         </div> : <button className="mx-primary" onClick={onExit}>选队开档 <ArrowRight size={17}/></button>}
       </header>

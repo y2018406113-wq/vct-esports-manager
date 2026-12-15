@@ -104,10 +104,11 @@ function discover(state: CareerState, team: Team, region: RegionId, serial: numb
   });
 }
 
-function finance(state: CareerState, amount: number, note: string, category: 'UPKEEP' | 'TRANSFER'): ClubFinanceState {
+function finance(state: CareerState, amount: number, note: string, category: 'UPKEEP' | 'TRANSFER',
+  kind?: 'salary'|'sale'): ClubFinanceState {
   const f = state.clubFinance;
   return { ...f, balance: f.balance + amount, ledger: [...f.ledger, {
-    id: 'academy-' + state.seasonYear + '-' + f.ledger.length, date: new Date().toISOString(), category, amount, note,
+    id: 'academy-' + state.seasonYear + '-' + f.ledger.length, date: new Date().toISOString(), category, amount, note, ...(kind?{kind}:{}),
   }] };
 }
 
@@ -167,7 +168,7 @@ export function academyAfterSeries(state: CareerState, report: MatchReport | und
     teams: { ...state.teams, [team.id]: { ...team, roster,
       ...(team.reserves ? { reserves: team.reserves.map(p => isYouth(p) ? train(p, season) : p) } : {}),
     } },
-    clubFinance: finance(state, -cost, '青训津贴 · ' + report.id, 'UPKEEP'),
+    clubFinance: finance(state, -cost, '青训津贴 · ' + report.id, 'UPKEEP','salary'),
   };
 }
 
@@ -287,7 +288,7 @@ export function manageAcademy(state: CareerState, action: AcademyAction): Change
     return { message: note + '。', patch: {
       youthAcademy: { ...a, listed: unlisted, players: a.players.map(p => p === prospect ? moved : p) },
       teams: { ...state.teams, [buyer.id]: { ...buyer, budget: buyer.budget - bid.price } },
-      clubFinance: finance(state, bid.price, note, 'TRANSFER'),
+      clubFinance: finance(state, bid.price, note, 'TRANSFER','sale'),
     } };
   }
   if ((action.kind === 'list') === listed) return { message: '挂牌状态已变更。' };

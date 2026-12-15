@@ -4,6 +4,7 @@ import { MAPS_BY_ID, REGIONS_BY_ID, getTeamAverageRating } from '../../data';
 import { useCareerStore } from '../../store';
 import type { Team } from '../../types';
 import { ClubMark } from './ClubMark';
+import { ClubFinanceButton } from './ClubFinance';
 import { LatestMatchReportButton } from '../reports/MatchReportDialog';
 import './coach-season.css';
 
@@ -19,7 +20,6 @@ interface CoachHeaderProps {
 export function CoachHeader({ team, stageLabel, points, onPoints, onSchedule, onInspect }: CoachHeaderProps) {
   const year = useCareerStore(s => s.seasonYear);
   const historical = useCareerStore(s => s.historical);
-  const balance = useCareerStore(s => s.clubFinance.balance);
   const save = useCareerStore(s => s.saveCurrentCareer);
   const lobby = useCareerStore(s => s.returnToLobby);
   const savedAt = useCareerStore(s => s.lastSavedAt);
@@ -71,7 +71,7 @@ export function CoachHeader({ team, stageLabel, points, onPoints, onSchedule, on
           <span>冠军赛积分</span>
           <strong>{points.totalPoints}<small>赛区 #{points.rank}</small></strong>
         </button>}
-        <div><span>俱乐部资金</span><strong>${balance.toLocaleString('zh-CN')}</strong></div>
+        <ClubFinanceButton/>
       </div>
       <div className="coach-operations">
         <div className="coach-actions">

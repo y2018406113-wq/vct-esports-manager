@@ -1,4 +1,4 @@
-import type { Player, Team, ScheduleMatch, ClubFinanceState } from '../types';
+import type { Player, Team, ScheduleMatch, ClubFinanceState, FinanceEntry, FinancePart } from '../types';
 import { playerResidency } from '../data/residency';
 import type { ClubStyle, IncomingBid, MarketContract, Talk, Terms, TransferBook, TransferCommand, TransferResult, TransferNews } from '../types/transfer';
 import { clubKey, moveDynastyPlayer } from './dynasty';
@@ -277,10 +277,11 @@ function bundleQuote(s: CareerState, t: Proposal, plan: NonNullable<ReturnType<t
   return {personality,asking,premium,factors:[...new Set(details.map(p=>p.factors))].join(' / ')};
 }
 
-function finance(funds: ClubFinanceState, amount: number, note: string): ClubFinanceState {
+function finance(funds: ClubFinanceState, amount: number, note: string,
+  detail: Pick<FinanceEntry,'kind'|'parts'> = {}): ClubFinanceState {
   return {
     ...funds, balance: funds.balance + amount, ledger: [...funds.ledger, {
-      id: 'market-' + funds.ledger.length, category: 'TRANSFER', note, amount, date: new Date().toISOString(),
+      id: 'market-' + funds.ledger.length, category: 'TRANSFER', note, amount, date: new Date().toISOString(), ...detail,
     }],
   };
 }
@@ -352,10 +353,15 @@ function sign(s: CareerState, t: Talk, cmd: Extract<TransferCommand, { type:'per
     +(outgoing.length?' · 送出 '+outgoing.map(p=>p.handle).join('、'):'；原队员全部保留')
     +(!outgoing.length ? (mine.roster.some(p=>playerKey(p)===playerKey(targets[0]!))?'，加入首发':'，加入替补席') : '')
     +'；现金 '+(t.cash>=0?'付 '+t.cash:'收 '+(-t.cash))+'，新合同薪资 '+payroll+(t.bonus?'，预留冠军奖 '+t.bonus:'');
+  const names=targets.map(p=>p.handle).join('、');
+  const parts:FinancePart[]=[];
+  if (t.cash) parts.push({kind:t.cash<0?'sale':'purchase',amount:-t.cash,note:names+(outgoing.length?' · 互换现金差额':' · 签约转会费')});
+  if (payroll) parts.push({kind:'salary',amount:-payroll,note:names+(loan?' · 3 场短租薪资':' · 签约时预付全期薪资')});
+  if (t.bonus) parts.push({kind:'escrow',amount:-t.bonus,note:names+' · 合约夺冠条款已预留'});
   const targetsIds=new Set(targets.map(p=>p.id));
   return ok(note,news(next,s.seasonYear,'sign',theirs?[mine,theirs]:[mine],[...targets,...outgoing],mine.shortName+' · '+note),{
     ...changeRoster(s,mine,theirs,s.freeAgents.filter(p=>!targetsIds.has(p.id)),outgoing),
-    clubFinance:finance(s.clubFinance,-expense,note),
+    clubFinance:finance(s.clubFinance,-expense,note,{parts}),
   });
 }
 
@@ -392,7 +398,7 @@ function settleSale(s: CareerState, deal:NonNullable<ReturnType<typeof salePlan>
   const next={...book,rosterFormat:'flexible-v1' as const,serial:book.serial+1,
     inbox:book.inbox.filter(b=>b.buyerId!==buyer.id&&b.playerId!==player.id)};
   return ok(note,news(next,s.seasonYear,'sale',[home,buyer],incoming?[player,incoming]:[player],note),{
-    ...changeRoster(s,mine,theirs,s.freeAgents,[player]),clubFinance:finance(s.clubFinance,cash,note),
+    ...changeRoster(s,mine,theirs,s.freeAgents,[player]),clubFinance:finance(s.clubFinance,cash,note,{kind:'sale'}),
   });
 }
 
@@ -583,8 +589,8 @@ export function advanceTransfers(s: CareerState, match?: ScheduleMatch): Partial
           if (club) teams[id] = { ...club, budget: club.budget + amount };
         }
         patch.teams = teams;
-        patch.clubFinance = finance(s.clubFinance, 0, `年度夺冠，已支付预留奖金 ${book.bonusReserve}`);
-      } else patch.clubFinance = finance(s.clubFinance, book.bonusReserve, '未获年度冠军，预留奖金退回');
+        patch.clubFinance = finance(s.clubFinance, 0, `年度夺冠，已支付预留奖金 ${book.bonusReserve}（此前已预扣）`,{kind:'escrowPaid'});
+      } else patch.clubFinance = finance(s.clubFinance, book.bonusReserve, '未获年度冠军，预留奖金退回',{kind:'escrowRefund'});
       book.bonusReserve = 0;
       book.bonusClaims = {};
     }
