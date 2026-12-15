@@ -1,7 +1,7 @@
 import { canonicalAgentPool } from '../data/agentCatalog';
 import { RATING_DIMENSIONS } from '../data/playerRatingsV23';
 import { REGION_IDS } from '../data/regions';
-import { computeLegacyPlayerRating, contractedPlayers } from '../data/teams2026';
+import { computeLegacyPlayerRating } from '../data/teams2026';
 import { TRAIT_IDS } from '../data/traits';
 import type { Player, PlayerAttributes, PlayerRole, ScheduleMatch, Team } from '../types';
 import { clubKey, moveDynastyPlayer } from './dynasty';
@@ -30,26 +30,60 @@ const starters = (teams: Market['teams']) => Object.values(teams).flatMap(t => t
 const clean = (s: string) => typeof s === 'string' ? s.normalize('NFKC').trim() : '';
 const fail = (reason: string) => ({ ok: false as const, reason });
 
+type PlayerPool = Pick<Market, 'teams' | 'freeAgents'> & Partial<Pick<CareerState, 'youthAcademy'>>;
+type Club = Team & { reserves?: Player[] };
+type Entry = { player: Player; team?: Club; source: 'roster' | 'reserves' | 'academy' | 'free' };
+
+// The live containers are the index. No second registry to migrate, clone or desynchronise after a move.
+function members(state: PlayerPool): Entry[] {
+  const entries: Entry[] = [];
+  for (const team of Object.values<Club>(state.teams)) {
+    for (const player of team.roster) entries.push({ player, team, source: 'roster' });
+    for (const player of team.reserves ?? []) entries.push({ player, team, source: 'reserves' });
+  }
+  for (const { player } of state.youthAcademy?.reserves ?? [])
+    entries.push({ player, team: state.teams[player.teamId], source: 'academy' });
+  for (const player of state.freeAgents) entries.push({ player, source: 'free' });
+  return entries;
+}
+
+export function createdPlayers(state: PlayerPool) {
+  return members(state).filter(({ player }) => player.customProfile);
+}
+
+export function customDraftOf(player: Player, year: number): CustomDraft {
+  if (!player.customProfile || !player.originRegion) throw Error('未找到完整的自创资料。');
+  return {
+    handle: player.handle, nationality: player.nationality, age: year - player.customProfile.birthYear,
+    originRegion: player.originRegion, role: player.role, agentPool: [...player.agentPool], traits: [...player.traits],
+    aim: player.aim, gameSense: player.gameSense, clutch: player.clutch,
+    utility: player.utility, composure: player.composure, leadership: player.iglCalling ?? player.iglReading ?? player.gameSense,
+  };
+}
+
 // The form and the actual registration share normalization and validation.
 // Unlike planRegistration this is safe to run while typing: it allocates no IDs.
-export function draftIssues(state: Pick<Market,'teams'|'freeAgents'>, d: Pick<CustomDraft,'handle'|'nationality'|'age'>) {
+export function draftIssues(state: PlayerPool, d: Pick<CustomDraft,'handle'|'nationality'|'age'>, editing?: Player, year?: number) {
   const handle = clean(d.handle), nationality = clean(d.nationality);
   const issues: Partial<Record<'handle'|'nationality'|'age',string>> = {};
   if (!handle) issues.handle = '请先填写选手 ID。';
   else if (!/^[\p{L}\p{N}_.-]{1,16}$/u.test(handle) || !/[\p{L}\p{N}]/u.test(handle))
     issues.handle = 'ID 限 1–16 字，至少含一个文字或数字，可搭配下划线、点和短横线。';
-  else if (Object.values(state.teams).flatMap(contractedPlayers).concat(state.freeAgents).some(p => clean(p.handle).toLowerCase() === handle.toLowerCase()))
+  else if (members(state).some(({player:p}) => p.id !== editing?.id && clean(p.handle).toLowerCase() === handle.toLowerCase()))
     issues.handle = '该 ID 已在联盟或自由市场注册，请换一个。';
   if (!nationality) issues.nationality = '请填写国籍。';
   else if (!/^[\p{L}][\p{L}\p{M} ·.'-]{0,23}$/u.test(nationality))
     issues.nationality = '国籍须以文字开头，不含数字，限 24 字。';
   if (!d.age) issues.age = '请填写年龄。';
-  else if (!Number.isInteger(d.age) || d.age < 16 || d.age > 45) issues.age = '年龄需为 16–45 的整数。';
+  else if (!Number.isInteger(d.age) || d.age < 16 || (d.age > 45 && (!editing?.customProfile ||
+    !year || year - editing.customProfile.birthYear !== d.age))) {
+    issues.age = '年龄需为 16–45 的整数。';
+  }
   return issues;
 }
 
-function createPlayer(state: CareerState, d: CustomDraft): RegistrationResult {
-  const issue = Object.values(draftIssues(state,d))[0];
+function profile(state: CareerState, d: CustomDraft, editing?: Player) {
+  const issue = Object.values(draftIssues(state, d, editing, state.seasonYear))[0];
   if (issue) return fail(issue);
   const handle = clean(d.handle), nationality = clean(d.nationality);
   if (!REGION_IDS.includes(d.originRegion) || !Object.hasOwn(customRoles, d.role)) return fail('请选择有效赛区与定位。');
@@ -61,15 +95,48 @@ function createPlayer(state: CareerState, d: CustomDraft): RegistrationResult {
       new Set(d.traits).size !== d.traits.length || d.traits.some(id => !TRAIT_IDS.includes(id)))
     return fail('请选择 1–2 个不同的有效特质。');
 
-  // A display ID is not an editor patch key. Trades and leaderboard aggregation use the immutable suffix.
-  const key = globalThis.crypto?.randomUUID?.() ?? Date.now() + '-' + Math.random().toString(36).slice(2);
-  const rating = computeLegacyPlayerRating(d); // Same as an unpublished free agent; no international record.
-  return { ok: true, player: {
-    id: 'created-' + key, handle, name: handle, nationality, originRegion: d.originRegion, teamId: 'free-agent',
-    role: d.role, agentPool, traits: [...d.traits], rating, marketValue: rating * 1800,
+  return { ok: true as const, fields: {
+    handle, name: handle, nationality, originRegion: d.originRegion,
+    role: d.role, agentPool, traits: [...d.traits], rating: computeLegacyPlayerRating(d),
     aim: d.aim, gameSense: d.gameSense, clutch: d.clutch, utility: d.utility, composure: d.composure,
     iglReading: d.leadership, iglCalling: d.leadership, customProfile: { birthYear: state.seasonYear - d.age },
   } };
+}
+
+function createPlayer(state: CareerState, d: CustomDraft): RegistrationResult {
+  const data = profile(state, d);
+  if (!data.ok) return data;
+  const key = globalThis.crypto?.randomUUID?.() ?? Date.now() + '-' + Math.random().toString(36).slice(2);
+  return { ok: true, player: { id: 'created-' + key, teamId: 'free-agent',
+    ...data.fields, marketValue: data.fields.rating * 1800 } };
+}
+
+// Never run install(), moveDynastyPlayer() or the official-player patch library on an edit.
+// Require the current full ID too: a stale editor must not write through a transfer.
+export function planCustomEdit(state: CareerState, id: string, d: CustomDraft) {
+  if (!state.activeSlotId || !state.userTeamId || state.phase === 'LOBBY') return fail('请先进入生涯。');
+  const entries = createdPlayers(state);
+  const entry = entries.find(e => e.player.id === id);
+  if (!entry) return fail('此自创选手已不在原名单，请重新选择。');
+  const { player: previous, team, source } = entry;
+  if (entries.some(e => e !== entry && playerKey(e.player) === playerKey(previous)))
+    return fail('同一选手存在多份登记，未修改存档。');
+  if (d.originRegion !== previous.originRegion) return fail('注册赛区不可更改，国籍可单独编辑。');
+  const data = profile(state, d, previous);
+  if (!data.ok) return data;
+  const player = { ...previous, ...data.fields, customProfile: { ...previous.customProfile, ...data.fields.customProfile } };
+  const replace = (p: Player) => p === previous ? player : p;
+  const patch: Partial<CareerState> = {};
+  if (source === 'free') patch.freeAgents = state.freeAgents.map(replace);
+  else if (source === 'academy') {
+    const academy = state.youthAcademy;
+    patch.youthAcademy = { ...academy, reserves: academy.reserves.map(slot =>
+      slot.player === previous ? { ...slot, player } : slot) };
+  } else if (team) {
+    const updated = { ...team, [source]: team[source]!.map(replace) };
+    patch.teams = { ...state.teams, [team.id]: updated };
+  } else return fail('原队伍不存在，请重新选择。');
+  return { ok: true as const, player, previous, patch };
 }
 
 export function eligibility(team: Team, outgoingId: string, region: CustomDraft['originRegion']) {

@@ -65,7 +65,7 @@ export function news(book: TransferBook, year: number, kind: TransferNews['kind'
 }
 
 /** Optional v3/v4 sidecar. Never rewrite a player, a frozen fixture or an existing ledger to seed it. */
-export function transferBook(pool: Pool, saved?: TransferBook, nextYear = false): TransferBook {
+export function transferBook(pool: Pool & Partial<Pick<CareerState, 'youthAcademy'>>, saved?: TransferBook, nextYear = false): TransferBook {
   const contracts: Record<string, MarketContract> = {};
   function add(p: Player, free: boolean) {
     const key = playerKey(p), fallback = defaultContract(p, free);
