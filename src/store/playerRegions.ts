@@ -2,9 +2,10 @@ import { historicalEdition, parseHistoricalYear, SEASON_YEARS } from '../data/er
 import { REGION_IDS } from '../data/regions';
 import { contractedPlayers, TEAMS_2026 } from '../data/teams2026';
 import type { HistoricalYear, Player, RegionId, Team } from '../types';
+import { playerKey } from '../utils/playerKey';
 
+export { playerKey };
 export const MAX_IMPORTS = 2;
-export const playerKey = (player: Player) => player.id.split(':p:').at(-1) ?? player.id;
 
 // A transfer rewrites both teamId and the prefix of id. Only the underlying
 // player key and the original edition's registration identify the home league.

@@ -4,6 +4,7 @@ import { advance2024FourTeamBracket, advanceKickoff2024, isCircuit2024, kickoff2
 import { create } from 'zustand';
 import { getTeamIgl, pinTeamIgl } from '../engine/IglModifiers';
 import { canonicalSavedAgents } from '../data/agentMigration';
+import { makeMapAgentPreset } from '../data/mapAgentPresets';
 import {
   applyLibrary, baseRoster, carryEdits, changeEdit, libraryOf, readGlobalLibrary, readLibrary, writeGlobalLibrary,
   type EditorScope, type PlayerEdit, type PlayerPatches,
@@ -60,6 +61,7 @@ import type {
   ClubhouseState,
   HeatmapKillPoint,
   HistoricalCareerMeta,
+  MapId,
   MapScoreRecord,
   MastersTournamentState,
   MatchHeatmapRecord,
@@ -182,6 +184,7 @@ export interface CareerActions {
   academyAction: (action: AcademyAction) => { ok: boolean; message: string };
   rotateBench: (incomingId:string, outgoingId:string, session?:RotationSession) => TransferResult;
   designateIgl: (playerId: string) => boolean;
+  saveMapAgentPreset: (scope: string, teamId: string, mapId: MapId, picks: Record<string, string> | null) => Promise<boolean>;
   dismissIglNotice: () => void;
   savePlayerEdit: (scope: EditorScope, id: string, edit: PlayerEdit) => Promise<void>;
   resetPlayerEdit: (scope: EditorScope, id: string) => Promise<void>;
@@ -1920,6 +1923,20 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       return true;
     },
     dismissIglNotice: () => set({ iglNotice: undefined }),
+    saveMapAgentPreset: async (scope, teamId, mapId, picks) => {
+      const state = get();
+      const team = state.userTeamId === teamId ? state.teams[teamId] : undefined;
+      if (!team || !state.activeSlotId || scope !== liveMatchScope(state) || state.activeLiveMatch ||
+          !isPlayableMapId(mapId) || !hasTacticalLayout(mapId) || hydrateCheckpoint()) return false;
+      const saved = picks && makeMapAgentPreset(team, picks);
+      if (picks && !saved) return false;
+      const next = { ...team.mapAgentPresets };
+      if (saved) next[mapId] = saved;
+      else delete next[mapId];
+      set({ teams: { ...state.teams, [team.id]: { ...team, mapAgentPresets: Object.keys(next).length ? next : undefined } } });
+      const backend = await get().saveCurrentCareer();
+      return backend === 'indexeddb' || backend === 'localstorage';
+    },
 
     savePlayerEdit: (scope, id, edit) => updateLibrary(scope, (current, slot) => changeEdit(current, id, edit, slot)),
     resetPlayerEdit: (scope, id) => updateLibrary(scope, (current, slot) => changeEdit(current, id, null, slot)),

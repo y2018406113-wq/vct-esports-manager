@@ -383,5 +383,7 @@ export interface Team {
   roster: Player[];
   /** Contracted bench. Simulation, scouting lineups and IGL selection read only roster. */
   reserves?: Player[];
+  /** Per-career club defaults by map and stable player key, not by starting slot. */
+  mapAgentPresets?: Partial<Record<MapId, Record<string, string>>>;
   mapMastery: Record<BaseMapId, number> & Partial<Record<MapId, number>>;
 }

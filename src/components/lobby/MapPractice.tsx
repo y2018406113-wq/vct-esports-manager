@@ -2,7 +2,9 @@ import { useId, useState } from 'react';
 import { ChevronDown, CircleHelp, Target } from 'lucide-react';
 import { MAPS_BY_ID } from '../../data/maps';
 import { trainingGain } from '../../store/scrims';
-import { getScrimPlan, useCareerStore, type CareerStore } from '../../store/useCareerStore';
+import { getScrimPlan, liveMatchScope, useCareerStore, type CareerStore } from '../../store/useCareerStore';
+import { MapAgentPresets } from './MapAgentPresets';
+import { getTeamMapMastery } from './teamMapMastery';
 import type { MapId, ScrimRecord } from '../../types';
 import { practicePartners, seasonPractice } from './scrimBriefing';
 
@@ -47,6 +49,8 @@ export function MapPracticeEntry() {
         专项练图 / 约训练赛 <ChevronDown aria-hidden="true" size={16} className={open ? 'rotate-180' : ''}/>
       </button>
     </div>
+    <MapAgentPresets team={team} scope={liveMatchScope(career)} locked={!!career.activeLiveMatch}
+      maps={getTeamMapMastery(team, career).cards.filter(c => c.active && !c.map.scoreOnly).map(c => c.map.id)} />
     <div id={id}>{open && <MapPractice key={career.careerId} career={career}/>}</div>
   </div>;
 }
