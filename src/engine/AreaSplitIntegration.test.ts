@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAPS_BY_ID, TEAMS_BY_ID } from '../data';
+import { AGENTS_BY_ID, MAPS_BY_ID, TEAMS_BY_ID } from '../data';
 import type { LivePlayerState, TeamSide } from '../types';
 import { AREA_AIM_SETTLE_SEC, splitStepThreatened } from './AreaEffects';
 import { CombatResolver, computeShotModifiers } from './CombatResolver';
@@ -142,6 +142,44 @@ describe('合流 · 双路真实到位、失联补位与掩护节奏', () => {
     }
     wing.members[0]!.position = { ...wing.gate };
     expect(splitContact(plan, 10, 10, sample).mode).toBe('two-lane');
+  });
+
+  it.each([false, true])('真实站入包区（遭遇预警=%s）可以叫补枪，但不假称两路到位', underWarning => {
+    const sim = new MatchSimulator({ teamA: TEAMS_BY_ID.xlg!, teamB: TEAMS_BY_ID.edg!, matchId: 'occupied-site',
+      bestOf: 3, mapOrder: ['haven', 'bind', 'lotus'], seed: 816 });
+    const { map, players } = sim.getSnapshot();
+    const ai = new TacticalAI(), utilities = new UtilitySystem();
+    const plan = ai.initRound({ map, players, attackingSide: 'A', roundNumber: 4, rng: createSeededRng(9),
+      rosterById: {}, overrideTargets: { targetSite: 'A', secondarySite: 'C', defaultDurationSec: 7 } });
+    const site = map.siteZones.find(z => z.site === 'A')!;
+    const scout = players.find(p => p.teamSide === 'A' && !p.hasSpike)!;
+    scout.position = { ...site.plantPoint };
+    // Isolate the actual scripted warning from automatic enemy casts in the control.
+    for (const p of players) if (p.teamSide === 'B') {
+      p.utilityCharges = {};
+      p.ultPoints = 0;
+    }
+    if (underWarning) {
+      const caster = players.find(p => p.teamSide === 'B')!;
+      const slot = AGENTS_BY_ID.raze!.abilities.find(a => a.utilityType === 'molly')!.slot;
+      Object.assign(caster, { agentId: 'raze', utilityCharges: { [slot]: 1 } });
+      expect(utilities.queueAbilityCast({ caster, slot, targetPos: site.plantPoint })).toBe(true);
+    }
+    plan.executeStartSec = 4;
+    const messages: string[] = [];
+    let scoutRan = false;
+    for (let i = 0; i < 120 && !plan.executeEntryLaunched; i++) {
+      utilities.tick(FIXED_DT, map, players);
+      const out = ai.step({ dt: FIXED_DT, map, players, attackingSide: 'A', utilities, roundTimeSec: 4 + i * FIXED_DT,
+        phaseTimeRemainingSec: 84, spikePlanted: false, spikeSite: null, spikePosition: null,
+        spikeTimerSec: 0, tacticalMarkers: [] });
+      messages.push(...out.commentaryMessages.map(m => m.text));
+      scoutRan ||= ai.getAreaAimState(scout.playerId, 4 + i * FIXED_DT) === 'running';
+    }
+    expect(scoutRan).toBe(underWarning);
+    expect(plan.executeEntryLaunched).toBe(true);
+    expect(messages.some(m => m.includes('已有队员进点'))).toBe(true);
+    expect(messages.some(m => m.includes('两路到位，同步接敌'))).toBe(false);
   });
 
   it('落点封住路线不抢进、不报同步；队友阵亡时活人可补上，长时间失联只退化跟进', () => {

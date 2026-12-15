@@ -44,6 +44,7 @@ import {
   routeThrough,
   isPointWalkable,
   isSegmentWalkable,
+  pointInPolygon,
   segmentToSegmentDistance,
 } from './Navigation';
 import {
@@ -1830,7 +1831,9 @@ export class TacticalAI {
     if (atkCall) {
       if (spikePlanted) atkCall.message = activeTargetSite + ' 区交叉站位，守住包点';
       else if (control?.regroup && roundTimeSec - control.regroup.at < 3) atkCall.message = control.regroup.reason;
-      else if (splitPlan?.mode === 'recover') atkCall.message = '另一路未同步，沿可用角度跟进 · ' + activeTargetSite + ' 区';
+      else if (splitPlan?.mode === 'recover') atkCall.message = splitPlan.objectiveContact
+        ? '包区已有接触，沿现有角度补枪 · ' + activeTargetSite + ' 区'
+        : '另一路未同步，沿可用角度跟进 · ' + activeTargetSite + ' 区';
       else if (assault) atkCall.message = assault.label;
       else if (this.plan.executeStartSec !== null) atkCall.message = '同步爆弹，跟进补枪 · ' + activeTargetSite + ' 区';
       else if (atkCall.rotated) atkCall.message = '避开重防，转点 ' + activeTargetSite + ' 区';
@@ -1986,10 +1989,26 @@ export class TacticalAI {
             getTraitMoveSpeedMultiplier(this.rosterCacheById[p.playerId], p.weaponId, false);
           return { distance: remaining, speed, interrupted };
         }) : undefined;
-      // Use travel along the legal routes to time cover. The final release still
-      // waits for actual presence at distinct gates, not the forecast alone.
-      if (!this.plan.executeSmokeAttempted && execElapsed >= 0 &&
-          (!assault || (contact && (contact.mode || contact.eta <= flashDelay + 0.25)))) {
+      // A scout already standing in the legal plant area has made contact.
+      // The others can follow on actual available angles rather than wait for
+      // a second route to stage, but this must not be reported as a dual entry.
+      // An exposed scout can need support even while dodging. This is not
+      // gate readiness: their own movement still disperses, and cannot open two lanes.
+      const objectiveContact = !!contact && attackers.some(p => pointInPolygon(p.position, siteZone.plantPolygon));
+      // If a staged lane can relieve a wing already fighting at the objective,
+      // do not wait until the carrier dies. Use the team's recent real report
+      // and clear local sight rather than guessing enemy positions.
+      const wingContact = !!contact?.lanes.some(l => l.readyId) &&
+        Array.from(this.plan.knownEnemiesByTeam[attackingSide].values()).some(k =>
+          roundTimeSec - k.lastSeenRoundSec < 0.6 && pointInPolygon(k.position, siteZone.boundsPolygon) &&
+          attackers.some(p => !(p.blindTimer ?? 0) && distance(p.position, k.position) <= 215 &&
+            checkLineOfSight(map, p.position, k.position, utilities.activeUtilities) === 'clear'));
+      const releaseMode: 'two-lane' | 'recover' | undefined = contact?.mode === 'two-lane' ? 'two-lane' :
+        objectiveContact || wingContact ? 'recover' : contact?.mode;
+
+      // Coach calls and restored execute plans retain the established opening
+      // smokes. Use the two real arrivals to time the subsequent flash/entry.
+      if (!this.plan.executeSmokeAttempted && execElapsed >= 0) {
         this.plan.executeSmokeAttempted = true;
         const split = this.splitThroughMid(map, attackingSide, tacticalMarkers);
         const spots = utilities.selectSmokePositions(map, 'Attack', this.plan.targetSite, 2,
@@ -2018,8 +2037,7 @@ export class TacticalAI {
       if (
         !this.plan.executeFlashThrown &&
         execElapsed >= flashDelay &&
-        (!splitPlan || (this.plan.executeSmokeAttempted && roundTimeSec >= splitPlan.smokeReady)) &&
-        (assault ? !!contact && (contact.mode !== undefined || contact.eta <= 0.2) : control
+        (assault ? !!contact && (releaseMode !== undefined || contact.eta <= 0.2) : control
           ? attackers.some(p => this.plan.attackerRoles.get(p.playerId) !== 'LURK' &&
             distance(p.position, siteZone.center) < 185)
           : attackerNearSite || execElapsed >= 3.2)
@@ -2049,11 +2067,14 @@ export class TacticalAI {
             });
           }
           const slot = flashSlot ?? scoutSlot(flasher);
+          // Both may be called on the same tick when there is immediate
+          // contact. Preserve actual landing order, without discarding a valid flash.
+          const flight = Math.max(0.2, (splitPlan?.smokeReady ?? 0) - roundTimeSec + dt);
           if (slot && utilities.queueAbilityCast({
             caster: flasher,
             slot,
             targetPos: siteZone.center,
-            delaySec: 0.2,
+            delaySec: flight,
             label: flashSlot ? '进点爆弹闪光' : '进点侦察',
           })) {
             // Cover settles on a fixed tick. Wait for the cast to resolve before the first step.
@@ -2085,16 +2106,20 @@ export class TacticalAI {
       if (
         !this.plan.executeEntryLaunched &&
         execElapsed >= entryDelay &&
-        (!splitPlan || (this.plan.executeFlashThrown && roundTimeSec >= splitPlan.coverReady)) &&
-        (assault ? !!contact?.mode : attackerNearSite || execElapsed >= 3.5)
+        (!splitPlan || (this.plan.executeFlashThrown &&
+          roundTimeSec >= Math.max(splitPlan.coverReady, splitPlan.smokeReady))) &&
+        (assault ? releaseMode !== undefined : attackerNearSite || execElapsed >= 3.5)
       ) {
         this.plan.executeEntryLaunched = true;
         if (splitPlan) {
           splitPlan.release = roundTimeSec;
-          splitPlan.mode = contact?.mode ?? 'recover';
+          splitPlan.mode = releaseMode ?? 'recover';
+          splitPlan.objectiveContact = objectiveContact && splitPlan.mode === 'recover';
           output.commentaryMessages.push({
             text: splitPlan.mode === 'two-lane' ? activeTargetSite + ' 区两路到位，同步接敌' :
-              activeTargetSite + ' 区另路未到位，先沿可用角度推进',
+              splitPlan.objectiveContact ? activeTargetSite + ' 区已有队员进点，沿现有角度补枪' :
+                wingContact ? activeTargetSite + ' 区侧翼已经交火，近翼补枪' :
+                  activeTargetSite + ' 区另路未到位，先沿可用角度推进',
             category: 'TACTIC', importance: 'normal',
           });
         }
@@ -2836,17 +2861,19 @@ export class TacticalAI {
           } else if (order && assault) {
             const elapsed = roundTimeSec - assault.release;
             order.detached = false;
-            const waiting = !this.plan.executeEntryLaunched ||
-              (order.ahead?.alive && !order.aheadOrder?.detached && !order.aheadOrder?.routeBlocked && elapsed < order.delay);
+            const following = order.ahead?.alive && !order.aheadOrder?.detached && !order.aheadOrder?.routeBlocked;
+            const waiting = !this.plan.executeEntryLaunched || (following && elapsed < order.delay);
             const passed = order.passed;
             const pace = splitPace(atk, order, this.plan.executeEntryLaunched, elapsed);
             const goal = !order.passed ? order.gate : atk.hasSpike ? siteZone.plantPoint : order.finish;
             const move = this.movements.get(atk.playerId)!;
             // A gate transition must not leave the old default path active for its repath cooldown.
             if (passed !== order.passed || execElapsed < dt * 1.5) move.repathCooldownSec = 0;
-            atk.aiState = waiting ? 'EXECUTE' : role === 'ENTRY' ? 'ENTRY' : order.ahead ? 'TRADE' : 'EXECUTE';
+            // A surviving player that fills an interrupted first slot moves
+            // immediately, but isn't a trailer until there is a real lead.
+            atk.aiState = waiting ? 'EXECUTE' : role === 'ENTRY' ? 'ENTRY' : following ? 'TRADE' : 'EXECUTE';
             atk.intentLabel = order.lane + ' · ' + (waiting ? '集结等道具' : role === 'ENTRY' ? '第一身位突破' :
-              atk.hasSpike ? '跟进下包' : order.ahead ? '错层补枪' : '侧翼夹击');
+              atk.hasSpike ? '跟进下包' : following ? '错层补枪' : order.ahead ? '补位推进' : '侧翼夹击');
             this.setGoal(map, atk, goal, siteZone.center, pace * atkExecSpeedBoost);
             // Check the next real route segment, not a straight line through a wall.
             // Starting inside is the evacuation branch above, not a wait order.

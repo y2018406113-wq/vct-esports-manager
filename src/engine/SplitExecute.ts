@@ -71,6 +71,7 @@ type Split = {
   coverReady: number;
   smokeReady: number;
   mode?: 'two-lane' | 'recover';
+  objectiveContact?: boolean;
   waitingSince?: number;
   deadline?: number;
   progress: Array<{ eta: number; at: number } | undefined>;
@@ -139,7 +140,7 @@ export function splitContact(plan: Split, now: number, elapsed: number,
   plan.waitingSince = readyCount ? (plan.waitingSince ?? now) : undefined;
   const expired = plan.waitingSince !== undefined && now - plan.waitingSince >= SPLIT_LINK_WINDOW_SEC;
   const stalled = lanes.some(l => !l.readyId && l.stalled);
-  const mode = readyCount === 2 ? 'two-lane' : (now >= plan.deadline ||
+  const mode: Split['mode'] = readyCount === 2 ? 'two-lane' : (now >= plan.deadline ||
     (stalled && expired) || (readyCount && lanes.some(l => !l.staffed))) ? 'recover' : undefined;
   return { lanes, eta, mode };
 }
