@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useCoachDialog } from './useCoachDialog';
-import { Award, Crown, MapPin, Shield, Sparkles, X } from 'lucide-react';
+import { Award, Crown, MapPin, Pencil, Shield, Sparkles, X } from 'lucide-react';
 import {
   AGENTS_BY_ID,
   REGIONS_BY_ID,
@@ -22,6 +22,7 @@ interface TeamRosterModalProps {
   onClose: () => void;
   onSelectTeam?: (teamId: string) => void;
   isUserTeam?: boolean;
+  onEditCustom?: (id: string) => void;
 }
 
 const ROLE_STYLES: Record<PlayerRole, { label: string; colorClass: string }> = {
@@ -71,7 +72,8 @@ function StatBar({ label, value }: { label: string; value: number }) {
   );
 }
 
-function PlayerCard({ player, team, onPin, locked }: {
+function PlayerCard({ player, team, onPin, locked, onEditCustom }: {
+  onEditCustom?: TeamRosterModalProps['onEditCustom'];
   player: Player; team: Team; onPin?: (id: string) => void; locked: boolean;
 }) {
   const isIgl = getTeamIgl(team)?.id === player.id;
@@ -165,7 +167,12 @@ function PlayerCard({ player, team, onPin, locked }: {
           })}
         </div>
 
-        <RosterEdit player={player} team={team} />
+        {player.customProfile && onEditCustom ?
+          <div className="pw-card-tools">
+            <button type="button" aria-label={'编辑自创选手 ' + player.handle} onClick={() => onEditCustom(player.id)}>
+              <Pencil size={13} aria-hidden="true" /> 编辑自创选手
+            </button>
+          </div> : <RosterEdit player={player} team={team} />}
         <PlayerMoraleBadge playerId={player.id} />
 
         <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2.5">
@@ -212,6 +219,7 @@ export function TeamRosterModal({
   onClose,
   onSelectTeam,
   isUserTeam,
+  onEditCustom,
 }: TeamRosterModalProps) {
   const [error, setError] = useState('');
   const team = useInspectedTeam(inspected);
@@ -350,7 +358,7 @@ export function TeamRosterModal({
                 </p>}
                 <div className="grid grid-cols-1 gap-px bg-line md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
                   {team.roster.map((player, index) => (
-                    <PlayerCard key={player.id} player={player} team={team} onPin={index < 5 ? onPin : undefined} locked={locked} />
+                    <PlayerCard key={player.id} player={player} team={team} onEditCustom={onEditCustom} onPin={index < 5 ? onPin : undefined} locked={locked} />
                   ))}
                 </div>
               </section>

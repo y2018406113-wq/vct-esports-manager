@@ -18,13 +18,13 @@ import { migrateClassicPlayerV23 } from '../data/teams2026';
 import { historicalChampionsRule, historicalMastersRule } from '../data/eras/historicalTournamentRules';
 import { carryDynastyRosters, clubKey, dynastyOpeningYear, nextDynastySeason, planStarterTrade } from './dynasty';
 import { playerKey, restorePlayerRegions } from './playerRegions';
-import { advanceTransfers, negotiate, transferBook } from './transferEngine';
+import { advanceTransfers, contractOf, negotiate, transferBook } from './transferEngine';
 import type { TransferBook, TransferCommand, TransferResult } from '../types/transfer';
 import { allMatchReports, readMatchReports, reportKey, withMatchReport } from './matchReports';
 import { academyAfterSeries, emptyAcademy, manageAcademy, restoreAcademy, type AcademyAction, type YouthAcademyState } from './youthAcademy';
 import {
-  carryCustomMarket, planRegistration, settleCustomMarket,
-  type CustomRegistration, type Destination, type RegistrationResult,
+  carryCustomMarket, planCustomEdit, planRegistration, settleCustomMarket,
+  type CustomDraft, type CustomRegistration, type Destination, type RegistrationResult,
 } from './customPlayer';
 import { historicalKickoff } from './historicalKickoff';
 import {
@@ -180,6 +180,7 @@ export interface CareerActions {
   startNextSeason: () => void;
   openDynastyOffseason: (takeoverTeamId?: string) => boolean;
   completeDynastyOffseason: () => boolean;
+  editCustomPlayer: (id: string, draft: CustomDraft) => Promise<RegistrationResult>;
   registerCustomPlayer: (input: CustomRegistration, destination: Destination) => RegistrationResult;
   tradeDynastyStarter: (outgoingId: string, partnerId: string, targetId: string) => boolean;
   proceedHistoricalMasters: () => boolean;
@@ -2024,6 +2025,26 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         triggerAutoSave();
       }
       return { ok, message };
+    },
+
+    editCustomPlayer: async (id, draft) => {
+      // Edits change player data, never lineup IDs, a prepared BP sheet or a frozen live snapshot.
+      if (!get().activeLiveMatch && get().activeSlotId) hydrateCheckpoint();
+      const state = get();
+      const plan = planCustomEdit(state, id, draft);
+      if (!plan.ok) return plan;
+      const book = state.transferMarket;
+      const key = playerKey(plan.previous);
+      // Freshly created players may still have an implied, rating-dependent contract.
+      if (!Object.hasOwn(book.contracts, key)) {
+        plan.patch.transferMarket = { ...book, contracts: { ...book.contracts, [key]: contractOf(book, plan.previous) } };
+      }
+      set(plan.patch);
+      try {
+        const saved = await get().saveCurrentCareer();
+        if (saved && (saved !== 'memory' || typeof window === 'undefined')) return { ok: true, player: plan.player };
+      } catch { /* Show the session-only warning below, never claim a durable write. */ }
+      return { ok: false, reason: '本次修改仅在内存生效，请检查浏览器存储空间并重新保存。' };
     },
 
     registerCustomPlayer: (input, destination) => {

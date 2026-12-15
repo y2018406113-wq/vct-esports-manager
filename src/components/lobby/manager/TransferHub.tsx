@@ -22,11 +22,12 @@ const tabs = [
 ] as const;
 type Tab = typeof tabs[number][0];
 
-export default function TransferHub({ onExit }: { onExit: () => void }) {
+export default function TransferHub({ onExit, initialCustomId }: { onExit: () => void; initialCustomId?: string }) {
   const state = useCareerStore();
   const home = state.activeSlotId && state.userTeamId ? state.teams[state.userTeamId] : undefined;
   const count = pendingOffers(state).length;
-  const [tab, setTab] = useState<Tab>('market');
+  const [tab, setTab] = useState<Tab>(initialCustomId ? 'custom' : 'market');
+  const [customId, setCustomId] = useState(initialCustomId);
   const lock = marketLock(state);
   const available = !!home && !lock;
   const ids = useRef<(HTMLButtonElement|null)[]>([]);
@@ -76,7 +77,7 @@ export default function TransferHub({ onExit }: { onExit: () => void }) {
         {tab === 'offers' && <IncomingOffers home={home} disabled={!available}/>}
         {tab === 'youth' && (available ? <YouthAcademy /> :
           <div className="mx-empty"><Sprout size={38}/><h2>青训营</h2><p>{lock}</p></div>)}
-        {tab === 'custom' && <PlayerDraft disabled={!available}/> }
+        {tab === 'custom' && <PlayerDraft disabled={!available} customId={customId} onSelect={setCustomId}/> }
       </section>
       {deal && home && <NegotiationRoom listing={deal} home={home} draft={draft}
         onClose={next => { setDraft(next); setDeal(undefined); }}/>}

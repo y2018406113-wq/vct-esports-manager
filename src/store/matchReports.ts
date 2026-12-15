@@ -232,7 +232,7 @@ export type LeaderStat = 'acs' | 'kd' | 'adr' | 'fk' | 'mvp';
 
 export function seasonLeaderboard(reports: readonly MatchReport[], year: number, currentTeams?: Record<string, Team>): RankedPlayer[] {
   const current = new Map(Object.values(currentTeams ?? {}).flatMap(team =>
-    team.roster.map(p => [playerKey(p), toTeam(team.id, team)] as const)));
+    team.roster.map(p => [playerKey(p), { team: toTeam(team.id, team), alias: p.customProfile && p.handle }] as const)));
   const byPlayer = new Map<string, RankedPlayer & { acsSum: number; adrSum: number }>();
   const seen = new Set<string>();
   // Sorting a copy leaves the archive untouched and retains latest historical affiliation.
@@ -249,11 +249,12 @@ export function seasonLeaderboard(reports: readonly MatchReport[], year: number,
       const key = id.split(':p:').at(-1) ?? id;
       if (participants.has(key)) continue;
       participants.add(key);
-      const team = current.get(key) ?? (side === 'A' ? report.teamA : report.teamB);
+      const registered = current.get(key);
+      const team = registered?.team ?? (side === 'A' ? report.teamA : report.teamB);
       let row = byPlayer.get(key);
       if (!row) {
         row = {
-          id: key, handle, team, matches: 0, rounds: 0, sources: new Set(),
+          id: key, handle: registered?.alias ?? handle, team, matches: 0, rounds: 0, sources: new Set(),
           acsSum: 0, adrSum: 0, acsRounds: 0, adrRounds: 0, kdRounds: 0, fkRounds: 0,
           mvpEligible: 0, k: 0, d: 0,
         };

@@ -19,7 +19,7 @@ import type { HeatmapKillPoint, MapScoreRecord, ScheduleMatch, Team } from './ty
 
 const TransferHub = lazy(() => import('./components/lobby/manager/TransferHub'));
 type AppWorkspaceView = 'CAREER' | 'LIVE_MATCH' | 'MAP_LAB' | 'STATS' | 'MARKET';
-type AppWorkspace = { scope: string; view: AppWorkspaceView; match: ScheduleMatch | null };
+type AppWorkspace = { scope: string; view: AppWorkspaceView; match: ScheduleMatch | null; customId?: string };
 
 export function App() {
   const phase = useCareerStore((s) => s.phase);
@@ -169,7 +169,7 @@ export function App() {
 
       {workspaceView === 'MARKET' ? (
         <Suspense fallback={<p className="p-6" role="status">正在打开转会市场…</p>}>
-          <TransferHub key={scope} onExit={handleExitToCareer} />
+          <TransferHub key={scope} onExit={handleExitToCareer} initialCustomId={workspace.customId} />
         </Suspense>
       ) : workspaceView === 'STATS' && activeSlotId ? (
         <SeasonStats key={scope} />
@@ -228,6 +228,11 @@ export function App() {
 
       <TeamRosterModal
         team={inspectedTeam}
+        onEditCustom={activeSlotId ? customId => {
+          setInspectedTeam(null);
+          setWorkspace({ scope, view: 'MARKET', match: null, customId });
+          window.scrollTo(0, 0);
+        } : undefined}
         onClose={() => setInspectedTeam(null)}
         isUserTeam={inspectedTeam !== null && inspectedTeam.id === userTeamId}
         onSelectTeam={
