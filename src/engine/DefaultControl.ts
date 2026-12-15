@@ -1,10 +1,11 @@
 import { WEAPONS_BY_ID } from '../data';
 import type { BuyPrepSpot, LivePlayerState, Point2D, SiteId, TacticalMapData } from '../types';
+import { splitSetup } from './SplitExecute';
 import type { IglRound } from './IglCalls';
 import { distance, findNearestWalkablePoint } from './Navigation';
 import type { AttackerTacticalRole, KnownEnemyInfo } from './TacticalAI';
 
-type Lane = { zone: SiteId | 'Mid'; name: string; goal: Point2D; watch: Point2D; staging?: Point2D };
+type Lane = { zone: SiteId | 'Mid'; name: string; goal: Point2D; watch: Point2D; staging?: Point2D; stagedRoute?: boolean };
 export type DefaultControl = {
   shape: '1-3-1' | '2-1-2';
   orders: Map<string, Lane>;
@@ -49,7 +50,17 @@ export function planControl(
     n.zone === 'Mid' && !n.id.startsWith('wp-') && distance(r.stagingPosition, n.position) < retakeClearance));
   const split = map.sites.length === 2
     ? (!links.length || links.some(r => r.targetSite === site)) : site === map.sites[1];
-  const midPack = !!mid && (captain?.style === 'tempo' || (split &&
+  const staged = splitSetup(map, site);
+  if (staged) {
+    for (const [lane, node] of [[strong, staged.main], [weak, staged.wing], [middle, staged.link]] as const) {
+      lane.zone = node.zone === 'Mid' ? 'Mid' : site;
+      lane.name = node.calloutZh;
+      lane.goal = node.position;
+      lane.watch = strong.watch;
+      lane.stagedRoute = true;
+    }
+  }
+  const midPack = !staged && !!mid && (captain?.style === 'tempo' || (split &&
     captain?.style !== 'patient' && !players.some(p => WEAPONS_BY_ID[p.weaponId]?.category === 'Sniper')));
   const orders = new Map<string, Lane>();
   const lanes: Record<AttackerTacticalRole, Lane> = midPack

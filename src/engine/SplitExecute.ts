@@ -5,8 +5,10 @@ import type { AttackerTacticalRole } from './TacticalAI';
 
 // Explicit gates on the live navigation graph. Not every layout has a real Mid:
 // Bind uses the second lane and Fracture has separate south/north spawns.
+// Both old Abyss A gates shared the eastern fork. Stage on Main *before*
+// entering the exposed bridge bend; pair with Secret off the western Mid leg.
 const gates: Record<LayoutMapId, Partial<Record<SiteId, [string, string]>>> = {
-  abyss:    { A: ['a-choke', 'a-ct-east'], B: ['b-choke', 'b-link'] },
+  abyss:    { A: ['a-main', 'a-secret'], B: ['b-choke', 'b-link'] },
   bind:     { A: ['a-bath-exit', 'a-short'], B: ['b-garden', 'b-window'] },
   corrode:  { A: ['a-yard', 'a-link'], B: ['b-main', 'b-link'] },
   haven:    { A: ['a-long', 'a-short-choke'], B: ['b-front', 'garage-door'], C: ['c-choke', 'c-ct'] },
@@ -18,6 +20,20 @@ const gates: Record<LayoutMapId, Partial<Record<SiteId, [string, string]>>> = {
   pearl:    { A: ['a-lobby', 'mid-east'], B: ['b-lobby', 'mid-west'] },
   split:    { A: ['a-lobby', 'a-ct'], B: ['b-lobby', 'mid-bottom'] },
 };
+
+// Pre-execute control points, not entry gates. On Bind the second pack goes
+// directly into Short or Hookah, not through a made-up central connector.
+// On Abyss let them clear the deep Mid leg while the main pack holds outside.
+const approaches = {
+  bind:  { A: ['a-bath', 'a-short', 'a-link'], B: ['b-long', 'b-short', 'b-link'] },
+  abyss: { A: ['a-lobby', 'mid-top', 'mid-vent'], B: ['b-main', 'mid-library', 'mid-bend'] },
+} as const;
+
+export function splitSetup(map: TacticalMapData, site: SiteId) {
+  if ((map.id !== 'bind' && map.id !== 'abyss') || (site !== 'A' && site !== 'B')) return;
+  const [main, wing, link] = approaches[map.id][site].map(id => map.navNodes.find(n => n.id === id));
+  if (main && wing && link) return { main, wing, link };
+}
 
 export function splitGates(map: TacticalMapData, site: SiteId) {
   if (map.scoreOnly || map.id === 'breeze' || map.id === 'icebox') return;
@@ -59,6 +75,7 @@ type Order = {
   delay: number;
   detached?: boolean;
   routeBlocked?: boolean;
+  approachPace?: number;
 };
 
 type Lane = { gate: Point2D; exit: Point2D[]; members: LivePlayerState[] };
@@ -67,6 +84,7 @@ type Split = {
   main: number;
   orders: Map<string, Order>;
   lanes: Lane[];
+  coordinatedApproach: boolean;
   release: number;
   coverReady: number;
   smokeReady: number;
@@ -139,6 +157,15 @@ export function splitContact(plan: Split, now: number, elapsed: number,
     return { eta, readyId, staffed, stalled: eta === Infinity || now - plan.progress[i]!.at >= SPLIT_LINK_WINDOW_SEC };
   });
   const eta = Math.max(...lanes.map(l => l.eta));
+  if (plan.coordinatedApproach) {
+    // Take the short leg at walk pace instead of advertising a lone peek.
+    // Use *live path* ETA: if the partner is cut off, let the existing
+    // recovery logic take over rather than indefinitely slowing this group.
+    plan.lanes.forEach((lane, i) => {
+      const pace = !Number.isFinite(eta) || eta <= 0 ? 1 : Math.max(0.55, lanes[i]!.eta / eta);
+      for (const p of lane.members) plan.orders.get(p.playerId)!.approachPace = pace;
+    });
+  }
   // A predictable long lane is not a broken lane. Budget its initially
   // forecast travel plus one trade window; a later stall does not extend it.
   plan.deadline ??= now + Math.max(EXECUTE_BACKSTOP_SEC - elapsed,
@@ -179,7 +206,8 @@ export function planSplit(
   // With two independent approaches and no central connector keep the
   // existing pairs together instead of routing the carrier across a lobby.
   const connected = map.sites.length > 2 || map.navNodes.some(n => n.zone === 'Mid');
-  const carrier = connected ? players.find(p => p.hasSpike) : undefined;
+  const staged = splitSetup(map, site);
+  const carrier = connected && !staged ? players.find(p => p.hasSpike) : undefined;
   const direct = carrier ? pathTo(map, carrier.position, plant) : [];
   const proximity = lanes.map(gate => corridorOffset(gate.position, direct));
   const carrierLane = proximity[0]! <= proximity[1]! ? 0 : 1;
@@ -187,7 +215,10 @@ export function planSplit(
     const approach = lanes.map(n => pathTo(map, p.position, n.position));
     const lengths = approach.map(path => path.length ? getPathLength(path) : Infinity);
     const [a, b] = lanes;
-    const delta = distance(p.position, a.position) - distance(p.position, b.position);
+    // Across the void or a corridor wall, the nearest physical gate is
+    // often the *longer* walk. Keep each pack on its cheaper walkable leg.
+    const delta = staged ? lengths[0]! - lengths[1]! :
+      distance(p.position, a.position) - distance(p.position, b.position);
     return { p, lengths, delta: p === carrier ? (carrierLane ? Infinity : -Infinity) : delta };
   }).sort((a, b) => a.delta - b.delta);
   const main = players.length === 4 || wingHeavy ? 2 : 3;
@@ -196,7 +227,12 @@ export function planSplit(
   const groups = lanes.map((node, i) => {
     const gate = node.position;
     const entry = (p: LivePlayerState) => roles.get(p.playerId) === 'ENTRY';
+    // Preserve entry priority within one trade spacing, but do not make a
+    // nearby scout wait for a distant duelist after a mid-round rotation.
+    const priority = (c: typeof costs[number]) => staged && !fromBarrier
+      ? c.lengths[i]! - (entry(c.p) ? SPLIT_SPACING : 0) : 0;
     const ranked = (i ? costs.slice(main) : costs.slice(0, main)).sort((a, b) =>
+      priority(a) - priority(b) ||
       Number(entry(b.p)) - Number(entry(a.p)) ||
       Number(a.p.hasSpike) - Number(b.p.hasSpike) || distance(a.p.position, gate) - distance(b.p.position, gate));
     return { members: ranked.map(c => c.p), ranked, gate, exit: pathTo(map, gate, plant), name: node.calloutZh };
@@ -222,7 +258,7 @@ export function planSplit(
       });
     });
   }
-  return { site, main, orders, lanes: groups, release: Infinity, coverReady: 0, smokeReady: 0, progress: [],
+  return { site, main, orders, lanes: groups, coordinatedApproach: !!staged, release: Infinity, coverReady: 0, smokeReady: 0, progress: [],
     label: site + ' 区 ' + main + '-' + (players.length - main) + ' 夹击 · ' + groups.map(g => g.name).join(' + ') };
 }
 
@@ -241,7 +277,7 @@ export function splitPace(p: LivePlayerState, order: Order, launched: boolean, e
   }
   if (approach <= SPLIT_GATE_RADIUS) order.passed = true;
   if (!launched || (leader?.alive && elapsed < order.delay)) {
-    return order.passed || (leader?.alive && distance(p.position, leader.position) < SPLIT_SPACING) ? 0 : 1;
+    return order.passed || (leader?.alive && distance(p.position, leader.position) < SPLIT_SPACING) ? 0 : (order.approachPace ?? 1);
   }
   if (p.hasSpike && distance(p.position, order.finish) < 100) return 1;
   if (!leader?.alive) return 1;

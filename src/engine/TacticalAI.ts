@@ -34,7 +34,7 @@ import type {
 import { HIGH_VALUE_WEAPONS, isChamberAgent, isKeyBuyRound } from './EconomyManager';
 import { getTacticExecutionMultiplier, type TeamIglStats } from './IglModifiers';
 import { IglRound } from './IglCalls';
-import { planSplit, selectAttackSite, splitContact, splitPace } from './SplitExecute';
+import { planSplit, splitSetup, selectAttackSite, splitContact, splitPace } from './SplitExecute';
 import { planControl, stageControl, weakSide, type DefaultControl } from './DefaultControl';
 import {
   checkLineOfSight,
@@ -479,10 +479,11 @@ export class TacticalAI {
     for (const p of attackers) {
       p.hasSpike = false;
     }
-    // In a 2-1-2 default on three-site maps the initiator holds the remote
-    // flank. Keep the package behind the entry instead of sending it across two sites.
+    // On a 2-1-2 split with a remote initiator, carry behind the entry
+    // instead of committing the package to the isolated second route.
     const carrier =
-      (sites.length > 2 ? attackers.find(p => attackerRoles.get(p.playerId) === 'SUPPORT') : undefined) ??
+      (sites.length > 2 || splitSetup(map, targetSite)
+        ? attackers.find(p => attackerRoles.get(p.playerId) === 'SUPPORT') : undefined) ??
       attackers.find((p) => attackerRoles.get(p.playerId) === 'INITIATOR') ??
       attackers.find((p) => attackerRoles.get(p.playerId) === 'CONTROLLER') ??
       attackers.find((p) => attackerRoles.get(p.playerId) === 'SUPPORT') ??
@@ -1690,7 +1691,7 @@ export class TacticalAI {
         // Only short routes need to hold outside. On long routes the scout call arrives en route.
         if (this.control) for (const p of attackers) {
           const lane = this.control.orders.get(p.playerId);
-          if (lane && lane.zone !== 'Mid' && distance(p.position, lane.goal) < BASE_MOVE_SPEED * OPENING_SCOUT_SEC) {
+          if (lane && !lane.stagedRoute && lane.zone !== 'Mid' && distance(p.position, lane.goal) < BASE_MOVE_SPEED * OPENING_SCOUT_SEC) {
             lane.staging = findSiteApproachNode(map, lane.zone, false);
           }
         }
@@ -2541,6 +2542,8 @@ export class TacticalAI {
     const midNodes = map.navNodes.filter((n) => n.zone === 'Mid');
     const midNode = midNodes[Math.floor(midNodes.length / 2)] ?? midNodes[0];
     const atkTeamTactic = this.plan.teamTactics[attackingSide];
+    const setup = !control && autonomous && this.plan.executeStartSec === null
+      ? splitSetup(map, activeTargetSite) : undefined;
     const entry = attackers.find(p => this.plan.attackerRoles.get(p.playerId) === 'ENTRY');
     const trader = attackers.find(p => this.plan.attackerRoles.get(p.playerId) === 'SUPPORT');
 
@@ -2757,11 +2760,16 @@ export class TacticalAI {
             } else {
               const stage = !this.plan.earlyReconThrown && assignment.staging
                 ? assignment.staging : assignment.goal;
-              const goal = lurk && assignment.zone !== 'Mid'
-                ? findSiteApproachNode(map, assignment.zone, false) : stage;
-              this.setGoal(map, atk, goal, assignment.watch, lurk?.speed ?? 0.97 * atkPaceMult);
+              // A sentinel screens the unguarded flank before joining a deep split.
+              // Leading them onto Mid Top would expose the trap carrier to the
+              // defender watching that very node, well before the execute call.
+              const screen = assignment.stagedRoute && assignment.zone === 'Mid' ? lurk : undefined;
+              const goal = screen?.goal ?? (lurk && !assignment.stagedRoute && assignment.zone !== 'Mid'
+                ? findSiteApproachNode(map, assignment.zone, false) : stage);
+              this.setGoal(map, atk, goal, screen?.watch ?? assignment.watch, lurk?.speed ?? 0.97 * atkPaceMult);
               if (lurk) {
-                atk.intentLabel += ' · 单摸A静步控边';
+                atk.intentLabel = screen ? control.shape + ' 默认控图 · ' + screen.label
+                  : atk.intentLabel + ' · 单摸A静步控边';
                 this.trySentinelLurkTrap(utilities, atk, lurk.phase, goal);
               }
             }
@@ -2792,6 +2800,10 @@ export class TacticalAI {
             const lurkPos = findSiteApproachNode(map, this.plan.secondarySite, false);
             atk.intentLabel = `边路单摸牵制 (${this.plan.secondarySite})`;
             this.setGoal(map, atk, lurkPos, getSiteZone(map, this.plan.secondarySite).center, 0.9);
+          } else if (setup) {
+            const anchor = role === 'ENTRY' || role === 'SUPPORT' ? setup.main : setup.wing;
+            atk.intentLabel = anchor.calloutZh + ' · 夹击预备';
+            this.setGoal(map, atk, anchor.position, siteZone.center, 0.96 * atkPaceMult);
           } else if (role === 'SUPPORT' && !atk.hasSpike && midNode && !lane) {
             const midApproach = midNodes[0]?.position ?? midNode.position;
             atk.intentLabel = '中路默认控信息';
