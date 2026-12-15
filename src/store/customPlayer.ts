@@ -1,16 +1,16 @@
 import { canonicalAgentPool } from '../data/agentCatalog';
 import { RATING_DIMENSIONS } from '../data/playerRatingsV23';
 import { REGION_IDS } from '../data/regions';
-import { computeLegacyPlayerRating } from '../data/teams2026';
+import { NEUTRAL_SIDE_SKILL, projectCustomRating, sideSkillScore, validSkillScore } from '../data/playerSideSkills';
 import { TRAIT_IDS } from '../data/traits';
-import type { Player, PlayerAttributes, PlayerRole, ScheduleMatch, Team } from '../types';
+import type { PersonalSideSkills, Player, PlayerAttributes, PlayerRole, ScheduleMatch, Team } from '../types';
 import { clubKey, moveDynastyPlayer } from './dynasty';
 import { isImport, MAX_IMPORTS, playerKey, playerRegion } from './playerRegions';
 import type { CareerState } from './useCareerStore';
 import { defaultContract, news, registrationError } from './transferEngine';
 import { transferWindow } from './transferWindow';
 
-export type CustomDraft = PlayerAttributes & Pick<Player, 'handle' | 'nationality' | 'role' | 'agentPool' | 'traits'> & {
+export type CustomDraft = PlayerAttributes & PersonalSideSkills & Pick<Player, 'handle' | 'nationality' | 'role' | 'agentPool' | 'traits'> & {
   age: number;
   originRegion: NonNullable<Player['originRegion']>;
   leadership: number;
@@ -54,7 +54,10 @@ export function createdPlayers(state: PlayerPool) {
 
 export function customDraftOf(player: Player, year: number): CustomDraft {
   if (!player.customProfile || !player.originRegion) throw Error('未找到完整的自创资料。');
+  const { attackSkill, defenseSkill } = player.customProfile;
   return {
+    ...(validSkillScore(attackSkill) ? { attackSkill } : {}),
+    ...(validSkillScore(defenseSkill) ? { defenseSkill } : {}),
     handle: player.handle, nationality: player.nationality, age: year - player.customProfile.birthYear,
     originRegion: player.originRegion, role: player.role, agentPool: [...player.agentPool], traits: [...player.traits],
     aim: player.aim, gameSense: player.gameSense, clutch: player.clutch,
@@ -88,8 +91,11 @@ function profile(state: CareerState, d: CustomDraft, editing?: Player) {
   if (issue) return fail(issue);
   const handle = clean(d.handle), nationality = clean(d.nationality);
   if (!REGION_IDS.includes(d.originRegion) || !Object.hasOwn(customRoles, d.role)) return fail('请选择有效赛区与定位。');
-  if ([...RATING_DIMENSIONS, 'leadership' as const].some(k => !Number.isInteger(d[k]) || d[k] < 50 || d[k] > 99))
+  if ([...RATING_DIMENSIONS, 'leadership' as const].some(k => !validSkillScore(d[k])))
     return fail('六维需为 50–99 的整数。');
+  const attackSkill = d.attackSkill === undefined ? sideSkillScore(editing?.customProfile?.attackSkill) : d.attackSkill;
+  const defenseSkill = d.defenseSkill === undefined ? sideSkillScore(editing?.customProfile?.defenseSkill) : d.defenseSkill;
+  if (!validSkillScore(attackSkill) || !validSkillScore(defenseSkill)) return fail('个人进攻和防守需为 50–99 的整数。');
   const agentPool = canonicalAgentPool(d.agentPool);
   if (!agentPool) return fail('请至少选择一名特工，不能重复。');
   if (!Array.isArray(d.traits) || !d.traits.length || d.traits.length > 2 ||
@@ -98,9 +104,12 @@ function profile(state: CareerState, d: CustomDraft, editing?: Player) {
 
   return { ok: true as const, fields: {
     handle, name: handle, nationality, originRegion: d.originRegion,
-    role: d.role, agentPool, traits: [...d.traits], rating: computeLegacyPlayerRating(d),
+    role: d.role, agentPool, traits: [...d.traits], rating: projectCustomRating({ ...d, attackSkill, defenseSkill }, editing),
     aim: d.aim, gameSense: d.gameSense, clutch: d.clutch, utility: d.utility, composure: d.composure,
-    iglReading: d.leadership, iglCalling: d.leadership, customProfile: { birthYear: state.seasonYear - d.age },
+    iglReading: d.leadership, iglCalling: d.leadership,
+    customProfile: { birthYear: state.seasonYear - d.age,
+      ...(attackSkill === NEUTRAL_SIDE_SKILL ? {} : { attackSkill }),
+      ...(defenseSkill === NEUTRAL_SIDE_SKILL ? {} : { defenseSkill }) },
   } };
 }
 
@@ -125,7 +134,11 @@ export function planCustomEdit(state: CareerState, id: string, d: CustomDraft) {
   if (d.originRegion !== previous.originRegion) return fail('注册赛区不可更改，国籍可单独编辑。');
   const data = profile(state, d, previous);
   if (!data.ok) return data;
-  const player = { ...previous, ...data.fields, customProfile: { ...previous.customProfile, ...data.fields.customProfile } };
+  const customProfile = { ...previous.customProfile!, ...data.fields.customProfile };
+  // Clearing a specialty to neutral must remove its old saved override.
+  if (data.fields.customProfile.attackSkill === undefined) delete customProfile.attackSkill;
+  if (data.fields.customProfile.defenseSkill === undefined) delete customProfile.defenseSkill;
+  const player = { ...previous, ...data.fields, customProfile };
   const replace = (p: Player) => p === previous ? player : p;
   const patch: Partial<CareerState> = {};
   if (source === 'free') patch.freeAgents = state.freeAgents.map(replace);

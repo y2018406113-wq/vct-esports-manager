@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Pencil, Plus, Save } from 'lucide-react';
-import { computeLegacyPlayerRating, REGION_IDS, TRAIT_DEFINITIONS, TRAIT_IDS } from '../../../data';
+import { REGION_IDS, TRAIT_DEFINITIONS, TRAIT_IDS } from '../../../data';
 import { AGENT_CATALOG } from '../../../data/agentCatalog';
+import { MAX_SKILL, MIN_SKILL, NEUTRAL_SIDE_SKILL, projectCustomRating, validSkillScore } from '../../../data/playerSideSkills';
 import type { Player, PlayerRole, RegionId } from '../../../types';
 import { useCareerStore } from '../../../store';
 import { getTeamIgl } from '../../../engine/IglModifiers';
@@ -11,6 +12,8 @@ import { playerRoleLabel } from '../TransferMarket';
 import { attributes } from './market';
 
 const axes = [...attributes, ['leadership','指挥']] as const;
+const sideAxes = [['attackSkill','个人进攻'], ['defenseSkill','个人防守']] as const;
+type Skill = typeof axes[number][0] | typeof sideAxes[number][0];
 const { rookie, star } = templates;
 type Draft = CustomDraft;
 const initial: Draft = { ...rookie, handle:'', originRegion:'CN', nationality:'CN', age:18, role:'Duelist',
@@ -100,13 +103,37 @@ function DraftForm({ disabled, player, location, onCancel }: {
   const freeAgents = useCareerStore(s => s.freeAgents);
   const loanLocked = useCareerStore(s => !!s.transferMarket.loan);
   const [draft, edit] = useState(() => player ? customDraftOf(player, year) : initial);
+  const [invalidSkills, setInvalidSkills] = useState<Partial<Record<Skill, string>>>({});
   const [preset, choose] = useState(player ? '自定义自由捏人' : '均衡新秀');
   const [outgoingId, chooseOutgoing] = useState('');
   const [agentId, chooseAgent] = useState('');
   const [result, say] = useState('');
   const set = (fields:Partial<Draft>) => { edit({...draft,...fields}); say(''); };
   const issues = draftIssues({teams,freeAgents,youthAcademy},draft,player,year);
-  const invalid = Object.keys(issues).length > 0;
+  const skillIssue = Object.values(invalidSkills).some(v => v !== undefined);
+  const invalid = Object.keys(issues).length > 0 || skillIssue;
+  const rating = projectCustomRating(draft, player);
+  function skillControl(key: Skill, label: string) {
+    const value = draft[key] ?? NEUTRAL_SIDE_SKILL;
+    const pending = invalidSkills[key];
+    function apply(next: number, raw: string) {
+      if (!validSkillScore(next)) return setInvalidSkills(p => ({...p, [key]: raw}));
+      setInvalidSkills(p => ({...p, [key]: undefined}));
+      choose('自定义自由捏人');
+      set({[key]: next});
+    }
+    return (
+      <div key={key} className="mx-stat">
+        <span>{label}</span>
+        <input type="range" min={MIN_SKILL} max={MAX_SKILL} aria-label={label} value={value}
+          onChange={e => apply(e.currentTarget.valueAsNumber, e.currentTarget.value)}/>
+        <input type="number" inputMode="numeric" min={MIN_SKILL} max={MAX_SKILL}
+          aria-label={label + '数值'} value={pending ?? value} aria-invalid={pending !== undefined}
+          aria-describedby={pending === undefined ? undefined : 'mx-skill-issue'}
+          onChange={e => apply(e.currentTarget.valueAsNumber, e.currentTarget.value)}/>
+      </div>
+    );
+  }
   const eligibleFree = team ? freeAgents.filter(p => p.originRegion && (p.customProfile || p.customRelease === clubKey(team.id))) : [];
   const agent = eligibleFree.find(p => p.id === agentId);
   const igl = team && getTeamIgl(team)?.id;
@@ -140,7 +167,12 @@ function DraftForm({ disabled, player, location, onCancel }: {
         <h2 id="mx-draft-title" tabIndex={-1}>{player ? '编辑 · ' + player.handle : '自创选手'}</h2>
         <div className="mx-pills" role="group" aria-label="属性模板">
           {['均衡新秀','明星即战力','自定义自由捏人'].map((item,i) => <button key={item} aria-pressed={preset===item}
-            onClick={() => {choose(item); if (i !== 2) set(i ? star : rookie);}}>{item}</button>)}
+            onClick={() => {
+              choose(item);
+              if (i === 2) return;
+              set(i ? star : rookie);
+              setInvalidSkills(p => ({attackSkill: p.attackSkill, defenseSkill: p.defenseSkill}));
+            }}>{item}</button>)}
         </div>
       </div>
       <div className="mx-fields mx-bio">
@@ -157,11 +189,19 @@ function DraftForm({ disabled, player, location, onCancel }: {
         <label>定位<select aria-label="定位" value={draft.role} onChange={e => set({role:e.target.value as PlayerRole})}>
           {Object.entries(playerRoleLabel).map(([k,n]) => <option key={k} value={k}>{n}</option>)}</select></label>
       </div>
-      <h3>六维属性 <small>指挥影响临场决策，不计入 OVR</small></h3>
-      <div className="mx-six">{axes.map(([k,name]) => <label key={k}>{name}
-        <input type="range" min={50} max={99} aria-label={name} value={draft[k]}
-          onChange={e => { choose('自定义自由捏人'); set({[k]:Number(e.target.value)}); }}/>
-        <b>{draft[k]}</b></label>)}</div>
+      <div className="mx-stat-heading">
+        <h3 id="mx-side-skills">个人攻防</h3>
+        <output className="mx-inline-ovr" aria-label="即时总评"><b>{rating}</b> OVR</output>
+      </div>
+      <p className="mx-stat-help">80 为中性。对应攻方、守方时微调交火命中与首枪反应；两边均计入总评，不改球队攻防评分。</p>
+      <div className="mx-sides" role="group" aria-labelledby="mx-side-skills">
+        {sideAxes.map(([k,name]) => skillControl(k,name))}
+      </div>
+      <h3 id="mx-core-skills">核心六维 <small>指挥影响战术决策，不计入 OVR</small></h3>
+      <div className="mx-six" role="group" aria-labelledby="mx-core-skills">
+        {axes.map(([k,name]) => skillControl(k,name))}
+      </div>
+      {skillIssue && <p id="mx-skill-issue" role="status" className="text-warn">能力数值须为 50–99 的整数，请修正高亮项。</p>}
       <h3>英雄池 <small>首位为招牌，可多选</small></h3>
       <div className="mx-choices">
         {AGENT_CATALOG.map(a => <button key={a.id} aria-pressed={draft.agentPool.includes(a.id)}
@@ -180,7 +220,7 @@ function DraftForm({ disabled, player, location, onCancel }: {
       <div className="mx-top">
         <div><p className="mx-eyebrow">{draft.originRegion} / {playerRoleLabel[draft.role]} · {draft.age || '?'} 岁</p>
           <h2>{draft.handle || '待命名'}</h2></div>
-        <div className="mx-ovr"><strong>{computeLegacyPlayerRating(draft)}</strong> OVR</div>
+        <div className="mx-ovr"><strong>{rating}</strong> OVR</div>
       </div>
       <RatingChart draft={draft}/>
       <p>招牌特工 · {AGENT_CATALOG.find(a => a.id === draft.agentPool[0])?.nameZh}</p>
@@ -210,7 +250,7 @@ function DraftForm({ disabled, player, location, onCancel }: {
         </div>
         {player ? <div className="mx-line">
           <button type="button" className="mx-primary" disabled={invalid || saving} onClick={() => void update()}
-            aria-describedby="mx-draft-issues"><Save size={15} aria-hidden="true"/>{saving ? '保存中…' : '保存修改'}</button>
+            aria-describedby={skillIssue ? 'mx-draft-issues mx-skill-issue' : 'mx-draft-issues'}><Save size={15} aria-hidden="true"/>{saving ? '保存中…' : '保存修改'}</button>
           <button type="button" className="mx-secondary" disabled={saving} onClick={onCancel}>退出编辑</button>
         </div> : <div className="mx-line">
           <button type="button" className="mx-primary" disabled={starterBlocked || invalid || !!error}

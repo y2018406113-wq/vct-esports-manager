@@ -1,6 +1,7 @@
 import type { AreaAimState } from './AreaEffects';
 import { createSeededRng } from './SeededRng';
 import { WEAPONS_BY_ID } from '../data';
+import { aimOnSide } from '../data/playerSideSkills';
 import { SmokePhysics } from './SmokePhysics';
 import { matchupScale, partialCoverScale, tracerless } from './WeaponIdentity';
 import { DamageAssists } from './DamageAssists';
@@ -265,7 +266,7 @@ export function computeShotModifiers(params: {
   } = params;
 
   const weapon = WEAPONS_BY_ID[shooter.weaponId] ?? WEAPONS_BY_ID.vandal;
-  const aim = shooterProfile?.aim ?? 82;
+  const aim = aimOnSide(shooterProfile?.aim ?? 82, shooterProfile, shooterIsDefender);
   const composure = shooterProfile?.composure ?? 80;
   const clutchStat = shooterProfile?.clutch ?? 80;
 
@@ -806,7 +807,7 @@ export class CombatResolver {
               streakyState: ctx.streakyStates?.[shooter.playerId],
             })
           : null;
-        const aimNorm = (((effAttrs?.aim ?? profile?.aim ?? 80) - 65) / 35);
+        const aimNorm = (aimOnSide(effAttrs?.aim ?? profile?.aim ?? 80, profile, shooterIsDefender) - 65) / 35;
         let react = 0.24 - aimNorm * 0.1;
         const holdingAngleReact =
           areaAim !== 'running' && ((Boolean(shooter.holdingAngle) && !bestTarget?.holdingAngle) ||
