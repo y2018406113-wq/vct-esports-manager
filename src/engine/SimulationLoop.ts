@@ -929,6 +929,7 @@ export class MatchSimulator {
       defendingStyleRating: defTeam.defenseRating,
       recentAttacks: this.roundHistory.filter(r => r.attackingSide === this.attackingSide),
       captains: { A: this.teamAIglStats, B: this.teamBIglStats },
+      callSeed: this.seedKey,
       rng: this.rng,
     });
 
@@ -1649,7 +1650,7 @@ export class MatchSimulator {
 
   private scoreKill(killer: LivePlayerState, victim: LivePlayerState, enemyAlive: number,
     firstBlood: boolean, damageAssists: string[], verified = true): void {
-    if (firstBlood && verified) this.tacticalAI.recordFirstBlood(killer);
+    if (firstBlood && verified) this.tacticalAI.recordFirstBlood(killer, victim, this.roundElapsedSec);
     const kills = (this.killsInCurrentRoundByPlayer.get(killer.playerId) ?? 0) + 1;
     this.killsInCurrentRoundByPlayer.set(killer.playerId, kills);
     if (firstBlood && victim.acsPoints !== undefined) victim.firstDeaths = (victim.firstDeaths ?? 0) + 1;
@@ -2020,6 +2021,7 @@ export class MatchSimulator {
       spikeSite: this.spikeSite,
       spikePosition: this.spikePosition,
       spikeTimerSec: this.spikeTimerSec,
+      buyTier: { A: this.teamAEconomy.buyTier, B: this.teamBEconomy.buyTier },
       utilities: this.utilitySystem,
       tacticalMarkers: this.tacticalMarkers,
       openingOrders: this.coachOpening?.plan.orders,
@@ -2424,6 +2426,7 @@ export class MatchSimulator {
     }
 
     // Compute round-level totals safely (priorMapsTotalsById is rolled forward when map ends)
+    const strategy = this.tacticalAI.getStrategyHistory();
     const entry: RoundHistoryEntry = {
       roundNumber: this.roundNumber,
       winnerSide,
@@ -2433,6 +2436,7 @@ export class MatchSimulator {
       attackingSide: this.attackingSide,
       attackSite: this.tacticalAI.getPlan().targetSite,
       splitMainCount: this.tacticalAI.getPlan().splitMainCount,
+      ...(strategy && { strategy }),
       badge,
       clutchPlayerHandle: clutchHandle,
       ...(savedWeapons.length && { savedWeapons }),
@@ -2915,6 +2919,7 @@ export class MatchSimulator {
       defendingStyleRating: defTeam.defenseRating,
       recentAttacks: this.roundHistory.filter(r => r.attackingSide === this.attackingSide),
       captains: { A: this.teamAIglStats, B: this.teamBIglStats },
+      callSeed: this.seedKey,
       rng: this.rng,
       overrideTargets: saved.targetSite && saved.secondarySite && saved.defaultDurationSec !== undefined ? {
         targetSite: saved.targetSite,

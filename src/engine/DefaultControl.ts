@@ -12,25 +12,30 @@ export type DefaultControl = {
   regroup?: { at: number; reason: string };
 };
 
+/** Do not send the opening pack straight to a defensive retake node. */
+export function midfieldControlPoint(map: TacticalMapData) {
+  const nodes = map.navNodes.filter(n => n.zone === 'Mid' &&
+    !n.id.startsWith('wp-') && !n.id.startsWith('atk-') &&
+    !map.retakeNodes.some(retake => distance(retake.stagingPosition, n.position) < 60));
+  return nodes.find(n => n.id === 'mid-courtyard') ?? nodes.find(n => n.id === 'mid-bottom') ?? nodes[0];
+}
+
+export function canDefault(players: LivePlayerState[]) {
+  return players.length === 5 && players.filter(p => {
+    const category = WEAPONS_BY_ID[p.weaponId]?.category;
+    return category === 'Rifle' || category === 'Sniper' || category === 'Heavy';
+  }).length >= 3;
+}
+
 /** Use the actual loadout at barrier drop, not a team's intended buy tier. */
 export function planControl(
   map: TacticalMapData, players: LivePlayerState[], roles: Map<string, AttackerTacticalRole>,
   site: SiteId, captain: IglRound | undefined,
-  approach: (map: TacticalMapData, zone: SiteId, deep: boolean) => Point2D,
+  approach: (map: TacticalMapData, zone: SiteId, deep: boolean) => Point2D, contestMid = false,
 ): DefaultControl | undefined {
-  if (players.length !== 5 || players.filter(p => {
-    const category = WEAPONS_BY_ID[p.weaponId]?.category;
-    return category === 'Rifle' || category === 'Sniper' || category === 'Heavy';
-  }).length < 3) return;
-
-  // Some maps label a defensive retake staging area "courtyard". Hold the neutral
-  // middle approach instead of sending the opening pack straight into that backline.
+  if (!canDefault(players)) return;
   const retakeClearance = 60;
-  const middleNodes = map.navNodes.filter(n => n.zone === 'Mid' &&
-    !n.id.startsWith('wp-') && !n.id.startsWith('atk-') &&
-    !map.retakeNodes.some(retake => distance(retake.stagingPosition, n.position) < retakeClearance));
-  const mid = middleNodes.find(n => n.id === 'mid-courtyard') ??
-    middleNodes.find(n => n.id === 'mid-bottom') ?? middleNodes[0];
+  const mid = midfieldControlPoint(map);
   const outer = map.sites.length > 2 ? (['A', 'C'] as const) : (['A', 'B'] as const);
   const main = site === outer[1] ? outer[1] : outer[0];
   const away = main === outer[0] ? outer[1] : outer[0];
@@ -50,7 +55,7 @@ export function planControl(
     n.zone === 'Mid' && !n.id.startsWith('wp-') && distance(r.stagingPosition, n.position) < retakeClearance));
   const split = map.sites.length === 2
     ? (!links.length || links.some(r => r.targetSite === site)) : site === map.sites[1];
-  const staged = splitSetup(map, site);
+  const staged = contestMid && mid ? undefined : splitSetup(map, site);
   if (staged) {
     for (const [lane, node] of [[strong, staged.main], [weak, staged.wing], [middle, staged.link]] as const) {
       lane.zone = node.zone === 'Mid' ? 'Mid' : site;
@@ -60,7 +65,7 @@ export function planControl(
       lane.stagedRoute = true;
     }
   }
-  const midPack = !staged && !!mid && (captain?.style === 'tempo' || (split &&
+  const midPack = !staged && !!mid && (contestMid || captain?.style === 'tempo' || (split &&
     captain?.style !== 'patient' && !players.some(p => WEAPONS_BY_ID[p.weaponId]?.category === 'Sniper')));
   const orders = new Map<string, Lane>();
   const lanes: Record<AttackerTacticalRole, Lane> = midPack
@@ -110,11 +115,11 @@ export function stageControl(control: DefaultControl, spots: BuyPrepSpot[]) {
 /** Count each recent, living contact once. Unknown defenders never enter the calculation. */
 export function weakSide(
   map: TacticalMapData, defenders: LivePlayerState[], reports: Map<string, KnownEnemyInfo>,
-  now: number, preferred: SiteId, breakthrough?: Point2D,
+  now: number, preferred: SiteId, breakthrough?: Point2D, exclude?: SiteId, freshFor = 8,
 ) {
   const counts = new Map<SiteId, number>();
   for (const info of reports.values()) {
-    if (now - info.lastSeenRoundSec >= 8 || !defenders.some(d => d.playerId === info.playerId)) continue;
+    if (now - info.lastSeenRoundSec >= freshFor || !defenders.some(d => d.playerId === info.playerId)) continue;
     let closest: SiteId | undefined, best = 190;
     for (const z of map.siteZones) {
       const gap = distance(info.position, z.center);
@@ -126,5 +131,6 @@ export function weakSide(
   const cost = (z: TacticalMapData['siteZones'][number]) =>
     pressure(z.site) * 2 + (breakthrough ? Math.min(1, distance(breakthrough, z.center) / 1000)
       : z.site === preferred ? 0 : 1);
-  return map.siteZones.reduce((best, z) => cost(z) < cost(best) ? z : best).site;
+  const choices = exclude ? map.siteZones.filter(z => z.site !== exclude) : map.siteZones;
+  return choices.reduce((best, z) => cost(z) < cost(best) ? z : best).site;
 }
