@@ -24,6 +24,7 @@ import { useScrollToTopOnStageChange } from './TournamentStagePresentation';
 import { PlayoffsBracketPanel } from './PlayoffsBracketPanel';
 import { RegularSeasonPanel } from './RegularSeasonPanel';
 import { ScrimPanel } from './ScrimPanel';
+import { MapPracticeEntry } from './MapPractice';
 import { RegionBadge } from './PlayerRegion';
 import {
   SeasonStageUnavailable,
@@ -225,6 +226,7 @@ export function SeasonHub({
         {activeTab === 'STAGE' && !viewData && <SeasonStageUnavailable />}
         {activeTab === 'STAGE' && Boolean(viewData) && (
           <>
+            {!protectedCareer && !reviewing && <MapPracticeEntry />}
             {!protectedCareer && !reviewing && <ScrimPanel onOpenClub={() => setActiveTab('CLUB_OPS')} />}
             {viewedStage === 'KICKOFF' && (circuit2024 ?
               <Circuit2024Regional brackets={kickoffBrackets} kind="KICKOFF" onInspectTeam={onInspectTeam}

@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { ALL_MAPS, MAPS_BY_ID, TEAMS_BY_ID, isMapActiveInPool } from '../../data';
 import { attackSmokeSpots } from '../../data/maps/smokes';
+import { MapPracticeEntry } from '../lobby/MapPractice';
 import {
   checkLineOfSight,
   distance,
@@ -620,6 +621,7 @@ export function MapLabView() {
 
   return (
     <div className="broadcast-grid-bg mx-auto max-w-7xl px-4 py-5 sm:px-8">
+      <MapPracticeEntry />
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Left: PixiJS Broadcast Tactical Radar */}
         <div className="min-w-0 space-y-3 lg:col-span-7">

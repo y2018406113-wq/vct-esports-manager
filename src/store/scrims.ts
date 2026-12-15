@@ -1,6 +1,6 @@
 import { createSeededRng } from '../engine/SeededRng';
 import { parseHistoricalYear } from '../data/eras/historicalSeasons';
-import { MAP_IDS } from '../data/maps';
+import { hasTacticalLayout, MAP_IDS } from '../data/maps';
 import type { MapId, ScheduleMatch, ScrimQuotaState, ScrimRecord, Team } from '../types';
 import type { MatchPoolCheck } from './historicalMatchPool';
 import { simulateSingleMapScore } from './tournamentEngine';
@@ -22,6 +22,39 @@ export interface ScrimRequest {
   partnerId: string;
   mapId: MapId;
   start: 'attack' | 'defense';
+}
+
+export type MapTrainingRequest = Omit<ScrimRequest, 'mapId'> & {
+  teamId: string;
+  mapIds: readonly MapId[];
+};
+
+export function trainingGain(team: Team, mapId: MapId) {
+  const current = team.mapMastery[mapId];
+  return hasTacticalLayout(mapId) && typeof current === 'number' && current >= 0 && current < 100
+    ? Math.min(1, Number((100 - current).toFixed(8))) : 0;
+}
+
+// Only the official result commit calls this, never a report viewer or a restored save.
+// Use tenths so repeated results have stable numeric labels and do not draw match RNG.
+export function masteryAfterSeries(teams: CareerState['teams'], match: ScheduleMatch) {
+  const { teamAId, teamBId } = match;
+  if (match.status !== 'COMPLETED' || match.historicalMapPoolId === null || !teamAId || !teamBId) return teams;
+  const seen = new Set<MapId>();
+  const updated = { ...teams };
+  for (const { mapId, winnerId, teamAScore, teamBScore } of match.mapResults) {
+    if (seen.has(mapId) || !hasTacticalLayout(mapId) || teamAScore === teamBScore ||
+        winnerId !== (teamAScore > teamBScore ? teamAId : teamBId)) continue;
+    seen.add(mapId);
+    for (const id of [teamAId, teamBId]) {
+      const team = updated[id];
+      const before = team?.mapMastery[mapId];
+      if (!team || before === undefined || !trainingGain(team, mapId)) continue;
+      const after = Math.min(100, (Math.round(before * 10) + (id === winnerId ? 2 : 1)) / 10);
+      updated[id] = { ...team, mapMastery: { ...team.mapMastery, [mapId]: after } };
+    }
+  }
+  return updated;
 }
 
 export function refreshScrimQuota(quota: ScrimQuotaState): ScrimQuotaState {
@@ -54,21 +87,22 @@ export function prepareScrim(
 
   // Bind the pending confirmation to the actual career, lineup and unused slot.
   const token = JSON.stringify([state.activeSlotId, state.careerId, state.seasonYear, team.id, state.phase,
-    state.currentWeek, fixture.id, opponentId, team.roster.map(p => p.id), state.scrimQuota.remainingThisWeek]);
+    state.currentWeek, fixture.id, opponentId, team.roster.map(p => p.id), state.scrimQuota.remainingThisWeek,
+    maps.map(id => [id, team.mapMastery[id]])]);
   return { seasonYear: state.seasonYear, phase: state.phase, team, opponent, fixture, partners, maps, token };
 }
 
 // Keep practice repeatable without consuming any draws from the official schedule.
 export function simulateScrim(
-  state: CareerState, plan: ScrimPlan, request: ScrimRequest,
+  state: CareerState, plan: ScrimPlan, request: ScrimRequest, offset = 0,
 ): ScrimRecord | null {
   const { team, fixture, maps, partners } = plan;
   const { token, partnerId, mapId, start } = request;
   const partner = partners.find(t => t.id === partnerId);
-  const remaining = state.scrimQuota.remainingThisWeek;
+  const remaining = state.scrimQuota.remainingThisWeek - offset;
   if (!partner || token !== plan.token || !maps.includes(mapId) || !(remaining > 0)
     || (start !== 'attack' && start !== 'defense')) return null;
-  const id = JSON.stringify([state.seasonYear, team.id, state.phase, state.currentWeek, remaining]);
+  const id = JSON.stringify([state.seasonYear, team.id, state.phase, state.currentWeek, remaining, fixture.id]);
   const score = simulateSingleMapScore(team, partner, mapId, createSeededRng(id + partnerId + mapId), false, {
     forceStartingAttackSide: start === 'attack' ? 'A' : 'B',
   });
@@ -79,4 +113,28 @@ export function simulateScrim(
       lineup: team.roster.map(p => p.id), score,
     },
   };
+}
+
+// Validate the entire selection before scoring. The caller commits both games and the quota together.
+export function simulateMapTraining(state: CareerState, plan: ScrimPlan, request: MapTrainingRequest) {
+  const { mapIds, teamId, token, partnerId, start } = request;
+  const { team } = plan;
+  const { remainingThisWeek, maxPerWeek } = state.scrimQuota;
+  if (teamId !== state.userTeamId || team.id !== teamId || token !== plan.token ||
+      !Array.isArray(mapIds) || mapIds.length < 1 || mapIds.length > 2 || new Set(mapIds).size !== mapIds.length ||
+      !Number.isInteger(remainingThisWeek) || remainingThisWeek > maxPerWeek || remainingThisWeek < mapIds.length) return null;
+
+  const mapMastery = { ...team.mapMastery };
+  for (const id of request.mapIds) {
+    if (!plan.maps.includes(id) || !trainingGain(team, id)) return null;
+  }
+  const records: ScrimRecord[] = [];
+  for (const mapId of request.mapIds) {
+    const game = simulateScrim(state, plan, { token, partnerId, start, mapId }, records.length);
+    if (!game) return null;
+    const masteryGain = trainingGain(team, mapId);
+    mapMastery[mapId] = Math.min(100, team.mapMastery[mapId]! + masteryGain);
+    records.push({ ...game, masteryGain });
+  }
+  return { team: { ...team, mapMastery }, records };
 }

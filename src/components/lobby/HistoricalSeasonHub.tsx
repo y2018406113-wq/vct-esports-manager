@@ -12,6 +12,7 @@ import { MastersTournamentPanel } from './MastersTournamentPanel';
 import { PlayoffsBracketPanel } from './PlayoffsBracketPanel';
 import { RegularSeasonPanel } from './RegularSeasonPanel';
 import { ScrimPanel } from './ScrimPanel';
+import { MapPracticeEntry } from './MapPractice';
 import { ChampionsTournamentPanel } from './ChampionsTournamentPanel';
 import { SeasonStageUnavailable, SeasonTimelineStepper, phaseToTimelineStage, type TimelineNodeId } from './SeasonTimelineStepper';
 import { CoachCheckpoint, CoachHeader } from './CoachHeader';
@@ -141,6 +142,7 @@ export function HistoricalSeasonHub({onInspectTeam,onWatchMatch,activeMatchId,on
         {isReviewing && !showPoints && <button type="button" className="season-resume" onClick={()=>selectStage(activeStage)}>
           只读回看 · 点击返回当前赛程
         </button>}
+        {!protectedCareer && !isReviewing && !regularReview && !showClub && !showPoints && <MapPracticeEntry />}
         {showClub ? <div className="club-ops space-y-4">
           <ScrimPanel readOnly={isReviewing || regularReview}/>
         </div> : showPoints ? <ChampionshipPointsPanel onInspectTeam={onInspectTeam}/> :
