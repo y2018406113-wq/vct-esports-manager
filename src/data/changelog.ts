@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.5.0';
+export const APP_VERSION = 'v2.6.0';
 
 export interface ChangelogRelease {
   version: string;
@@ -9,6 +9,17 @@ export interface ChangelogRelease {
 
 // Newest first. Add a release here and update APP_VERSION when publishing it.
 export const CHANGELOG: readonly ChangelogRelease[] = [
+  {
+    version: 'v2.6.0',
+    title: '俱乐部更新：阵容、转会、自创与地图训练',
+    note: '本次更新聚焦俱乐部管理。旧存档可继续使用，已开始的比赛和已完成的战报保留。',
+    entries: [
+      { title: '校准 240 名首发，补回 Less', description: '逐一复核 48 队首发的主位置和英雄池。经典档补回 KRÜ 的 Less，可从替补换入首发。' },
+      { title: '全联盟转会与 AI 互换', description: '其余 47 队的 235 名首发均可发起报价，支持跨赛区谈判和球员互换；AI 球队也会主动交易。签约仍需符合外援与阵容规则。' },
+      { title: '已登记的自创选手可编辑', description: '从自创选手列表或名单快捷入口编辑现有选手，同一选手、合同和已完成战报不会被重建。' },
+      { title: '点名练图，正式赛积累熟练度', description: '每次可指定 1–2 张地图，每图消耗 1 点训练额度并增加 1 点熟练度；正式赛该图胜加 0.2、负加 0.1，熟练度最高 100。' },
+    ],
+  },
   {
     version: 'v2.5.0',
     title: '比赛可复现、武器分工与临场协同',
