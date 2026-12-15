@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ACTIVE_MAP_IDS, TEAMS_BY_ID } from '../data';
+import { ACTIVE_MAP_IDS, AGENTS_BY_ID, TEAMS_BY_ID } from '../data';
 import { makeMapAgentPreset, mapPresetLocks, presetPoolConflicts } from '../data/mapAgentPresets';
 import { loadCareerSnapshot } from '../store/storage';
 import { liveMatchScope, useCareerStore } from '../store/useCareerStore';
@@ -29,6 +29,7 @@ describe('map-specific preset drafts', () => {
       expect(draftMapLineup(team, map)).toEqual(draftAgentsForMap(team, map));
     }
     const team = example(example(xlg, 'bind'), 'haven');
+    expect(Object.values(recommendMapAgents(xlg,'bind')).some(id => AGENTS_BY_ID[id]?.role === 'Controller')).toBe(true);
     expect(draftMapLineup(team, 'bind')).toEqual(mapPresetLocks(team, 'bind'));
     expect(draftMapLineup(team, 'haven')).toEqual(mapPresetLocks(team, 'haven'));
     expect(draftMapLineup(team, 'lotus')).toEqual(draftAgentsForMap(xlg, 'lotus'));

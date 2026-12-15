@@ -569,6 +569,10 @@ export function draftAgentsForMap(team: Team, mapId: MapId): Record<string, stri
 
 // Match players to distinct practiced agents before assigning any non-pool fallback.
 export function recommendMapAgents(team: Team, mapId: MapId, locks: Record<string, string> = {}): Record<string, string> {
+  if (Object.keys(locks).length === 0) {
+    const balanced = draftAgentsForMap(team, mapId);
+    if (team.roster.every(p => p.agentPool.includes(balanced[p.id] ?? ''))) return balanced;
+  }
   const result: Record<string, string> = Object.assign(Object.create(null), locks);
   const used = new Set(Object.values(locks));
   const missing = team.roster.filter(p => !Object.hasOwn(result, p.id));

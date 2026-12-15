@@ -276,7 +276,9 @@ export function PreMatchBPStage({
     ? draftWithMapAgentPreset(managed, activeDraftMapId) : undefined;
   const unmet = savedForMap && managed ? presetPoolConflicts(managed, activeDraftMapId, userAgentMap) : [];
   const presetApplied = !!savedForMap && userTeam.roster.every(p => savedForMap[p.id] === userAgentMap[p.id]);
-  const canSavePreset = canSave && !!managed && userTeam.roster.length === 5 && !!activeDraftEntry;
+  // A preview of our current five can set club defaults without saving a preview match.
+  const canSavePreset = session.scope !== 'preview' && !!managed && !!activeDraftEntry && userTeam.roster.length === 5 &&
+    managed.roster.length === 5 && userTeam.roster.every(p => managed.roster.some(q => q.id === p.id));
   const feedback = presetStatus?.map === activeDraftMapId ? presetStatus : undefined;
   async function saveDraftAsPreset() {
     if (!canSavePreset || presetStatus?.pending) return;
