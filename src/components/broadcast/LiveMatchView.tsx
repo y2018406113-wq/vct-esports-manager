@@ -69,7 +69,7 @@ import type { CoachBoard } from '../../engine/CoachControl';
 import type { WhiteboardState } from '../../engine/TacticalWhiteboard';
 import { TacticalWhiteboardDialog } from './TacticalWhiteboardDialog';
 import { HighlightReplayModal } from './HighlightReplayModal';
-import { RoundKillFeedOverlay } from './KillFeedOverlay';
+import { LiveKillFeedDock } from './KillFeedOverlay';
 import { PostMatchSummaryModal } from './PostMatchSummaryModal';
 import { PovFocusCard } from './PovFocusCard';
 import {
@@ -261,6 +261,7 @@ function NativeLiveMatchView({
 
   const simRef = useRef<MatchSimulator | null>(null);
   const skipRef = useRef<SkipMode>(null);
+  const wakeSimulation = useRef<(() => void) | null>(null);
   const [skipMode, setSkipMode] = useState<SkipMode>(null);
   const changeSkip = useCallback((mode: SkipMode) => {
     skipRef.current = mode;
@@ -418,12 +419,16 @@ function NativeLiveMatchView({
       setSnapshot(notebook.current.read(sim));
       flushCheckpoint();
     };
-    document.addEventListener('visibilitychange', stopInBackground);
     window.addEventListener('beforeunload', flushCheckpoint);
 
     // 只有一个推进循环。快进分片之间交还主线程，常速仍用原来的动画帧和真实时间差。
     const channel = new MessageChannel();
-    let rafId = 0;
+    let rafId: number | null = null;
+    let pendingSlice = false;
+    const enqueueSlice = () => {
+      pendingSlice = true;
+      channel.port2.postMessage(null);
+    };
     let lastPerf = performance.now();
     let lastStoreSyncPerf = 0;
     let prevRoundNumber = simRef.current?.getSnapshot().round.roundNumber ?? 1;
@@ -445,6 +450,8 @@ function NativeLiveMatchView({
     };
 
     const frame = (nowPerf: number) => {
+      rafId = null;
+      if (document.hidden) return;
       const realDt = Math.min(0.05, Math.max(0, (nowPerf - lastPerf) / 1000));
       lastPerf = nowPerf;
 
@@ -463,7 +470,7 @@ function NativeLiveMatchView({
           if (!done && !roundChanged) {
             if (phaseChanged && snap.phase === 'ROUND_END') flushCheckpoint();
             prevPhase = snap.phase;
-            channel.port2.postMessage(null);
+            enqueueSlice();
             return;
           }
           if (done) changeSkip(null);
@@ -542,20 +549,38 @@ function NativeLiveMatchView({
             flushCheckpoint();
           }
         }
-        if (snap.phase === 'MATCH_END') return;
+        // Publish the final paused snapshot, silence ambient audio, then stop polling.
+        if (snap.phase === 'MATCH_END' || (snap.paused && !skipRef.current)) return;
       }
 
-      if (skipRef.current) channel.port2.postMessage(null);
+      if (skipRef.current) enqueueSlice();
       else rafId = requestAnimationFrame(frame);
     };
 
-    channel.port1.onmessage = () => frame(performance.now());
-    rafId = requestAnimationFrame(frame);
+    const wake = () => {
+      if (document.hidden || rafId !== null || pendingSlice) return;
+      lastPerf = performance.now(); // don't charge paused or background time to the match
+      rafId = requestAnimationFrame(frame);
+    };
+    const visibilityChanged = () => {
+      if (!document.hidden) return wake();
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      rafId = null;
+      stopInBackground();
+    };
+    channel.port1.onmessage = () => {
+      pendingSlice = false;
+      frame(performance.now());
+    };
+    wakeSimulation.current = wake;
+    document.addEventListener('visibilitychange', visibilityChanged);
+    wake();
     return () => {
-      cancelAnimationFrame(rafId);
+      wakeSimulation.current = null;
+      if (rafId !== null) cancelAnimationFrame(rafId);
       channel.port1.close();
       channel.port2.close();
-      document.removeEventListener('visibilitychange', stopInBackground);
+      document.removeEventListener('visibilitychange', visibilityChanged);
       window.removeEventListener('beforeunload', flushCheckpoint);
       flushCheckpoint();
     };
@@ -568,6 +593,11 @@ function NativeLiveMatchView({
     saveActiveLiveMatch,
     clearActiveLiveMatch,
   ]);
+
+  // Keep checkpoint, commentary and replay state alive across pause/resume.
+  useEffect(() => {
+    if (!paused || skipMode) wakeSimulation.current?.();
+  }, [paused, skipMode]);
 
   // Controls handlers
   const handleTogglePause = () => {
@@ -1367,15 +1397,14 @@ function NativeLiveMatchView({
           {/* Tactical Broadcast Feed + Overlays */}
           <div className="order-1 min-w-0 lg:order-2">
             <div className="relative">
-              <div className="mdm-kill-dock pointer-events-none absolute top-12 right-3 z-20 max-w-[90%] xl:top-3">
-                <RoundKillFeedOverlay
+              {activeReplayClip ? <div className="aspect-square w-full rounded-xl bg-panel" /> : <LiveArenaMap
+                renderKillFeed={compact => <LiveKillFeedDock
+                  compact={compact}
                   mapIndex={snapshot.bo3.currentMapIndex}
                   roundNumber={snapshot.round.roundNumber}
                   attackingSide={snapshot.round.attackingSide}
                   killFeed={snapshot.killFeed}
-                />
-              </div>
-              {activeReplayClip ? <div className="aspect-square w-full rounded-xl bg-panel" /> : <LiveArenaMap
+                />}
                 map={snapshot.map}
                 abilityHighlights={snapshot.abilityHighlights}
                 spikeTimerSec={snapshot.round.spikeTimerSec}

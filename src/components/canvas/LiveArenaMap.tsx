@@ -5,7 +5,10 @@ import type { HoloFrame } from './holo/projection';
 import { supportsProMap } from './holo/mapProfiles';
 import './holo/view.css';
 
-type Props = TacticalMapProps & Pick<HoloFrame,'abilityHighlights' | 'spikeTimerSec'> & { onEnableHolo?: () => void };
+type Props = TacticalMapProps & Pick<HoloFrame,'abilityHighlights' | 'spikeTimerSec'> & {
+  onEnableHolo?: () => void;
+  renderKillFeed?: (hologram: boolean) => ReactNode;
+};
 const HoloMap = lazy(() => import('./holo/HoloMap').then(module => ({ default: module.HoloMap })));
 
 class HoloBoundary extends Component<{ fallback: ReactNode; fail: () => void; children: ReactNode }, { failed: boolean }> {
@@ -15,13 +18,14 @@ class HoloBoundary extends Component<{ fallback: ReactNode; fail: () => void; ch
   render() { return this.state.failed ? this.props.fallback : this.props.children; }
 }
 
-function ProMapToggle({ abilityHighlights, spikeTimerSec, onEnableHolo, ...props }: Props) {
+function ProMapToggle({ abilityHighlights, spikeTimerSec, onEnableHolo, renderKillFeed, ...props }: Props) {
   const [preferred, setPreferred] = useState<'2d' | 'holo'>('2d');
   const [failed, setFailed] = useState(false);
   const fallback = useCallback(() => setFailed(true), []);
   const hologram = !failed && !props.pingModeEnabled && preferred === 'holo';
   const tactical = <LazyTacticalMap {...props} />;
-  return (
+  return <>
+    {renderKillFeed?.(hologram)}
     <div className="holo-wrapper" data-testid="arena-holo-view" data-map-id={props.map.id} data-mode={hologram ? 'holo' : '2d'}>
       {hologram ? (
         <HoloBoundary fallback={tactical} fail={fallback}>
@@ -38,11 +42,11 @@ function ProMapToggle({ abilityHighlights, spikeTimerSec, onEnableHolo, ...props
       {failed && <span className="holo-unavailable" role="status">全息渲染不可用，已恢复 2D</span>}
       {props.pingModeEnabled && preferred === 'holo' && !failed && <span className="holo-unavailable" role="status">标点使用 2D</span>}
     </div>
-  );
+  </>;
 }
 
-export function LiveArenaMap({ abilityHighlights, spikeTimerSec, onEnableHolo, ...props }: Props) {
-  return supportsProMap(props.map)
-    ? <ProMapToggle key={props.map.id} {...props} abilityHighlights={abilityHighlights} spikeTimerSec={spikeTimerSec} onEnableHolo={onEnableHolo} />
-    : <LazyTacticalMap {...props} />;
+export function LiveArenaMap(props: Props) {
+  if (supportsProMap(props.map)) return <ProMapToggle key={props.map.id} {...props} />;
+  const { renderKillFeed, abilityHighlights, spikeTimerSec, onEnableHolo, ...tactical } = props;
+  return <>{renderKillFeed?.(false)}<LazyTacticalMap {...tactical} /></>;
 }

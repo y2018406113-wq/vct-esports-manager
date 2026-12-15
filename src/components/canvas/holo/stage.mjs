@@ -6,15 +6,17 @@ import { clamp, mapToStage, orbitView, smoothTo } from './projection';
 import { proMapProfile } from './mapProfiles';
 import { extraProfiles } from './edgeProfiles.mjs';
 import { visualCollisionPolygons } from './overlap.mjs';
+import { createFramePump, PixelBudget } from './framePacing';
 const PITCH0=Math.PI/4;
-const DPR_MAX=1.45;
 const frameKeys=['yaw','pitch','zoom'];
 const v=()=>new T.Vector3();
 
-export function createHoloStage(host,labels,map,getFrame,onUnavailable,onFocusChange) {
+export function createHoloStage(host,labels,map,onUnavailable,onFocusChange) {
   const profile=proMapProfile(map.id,extraProfiles), yaw0=profile.overviewYaw??-.32;
   let renderer, geometryMask, bloom, dynamics, ro, observer;
-  let disposed=false, raf=0;
+  let disposed=false;
+  const pump=createFramePump(draw);
+  const pixels=new PixelBudget();
   const scene=new T.Scene();
   const cleanups=[];
   const camera=new T.OrthographicCamera(-1,1,1,-1,1,4100);
@@ -28,7 +30,17 @@ export function createHoloStage(host,labels,map,getFrame,onUnavailable,onFocusCh
   const target={...orbit};
   const mark=v();
   let flight=null, hover=null, activePointer=null, activeFocus='overview';
-  let prior, last=performance.now(), eventClock=0, width=0, height=0, inView=true, dirty=true;
+  let last, eventClock=0, width=0, height=0, inView=false;
+  let drawWidth=0, drawHeight=0, pixelRatio=0, paused=true;
+
+  function visibility(){
+    const active=inView && !document.hidden && width>0 && height>0;
+    if(!active){
+      last=undefined;
+      pixels.resetSampling();
+    }
+    pump.setVisible(active);
+  }
 
   function listen(element,type,fn,opts){
     element.addEventListener(type,fn,opts);
@@ -37,7 +49,7 @@ export function createHoloStage(host,labels,map,getFrame,onUnavailable,onFocusCh
   function dispose(){
     if(disposed)return;
     disposed=true;
-    cancelAnimationFrame(raf);
+    pump.dispose();
     ro?.disconnect();
     observer?.disconnect();
     cleanups.forEach(clean=>clean());
@@ -64,7 +76,7 @@ export function createHoloStage(host,labels,map,getFrame,onUnavailable,onFocusCh
     target.zoom=overview?1:(profile.siteZoom?.[id]??2.32);
     flight={start:performance.now(),point0:focusPoint.clone(),point1:goalFor(id),zoom0:orbit.zoom,id};
     onFocusChange?.(id);
-    dirty=true;
+    pump.wake();
   }
   function project(pos){
     mark.copy(pos).project(camera);
@@ -91,19 +103,26 @@ export function createHoloStage(host,labels,map,getFrame,onUnavailable,onFocusCh
     }
     return reserved;
   }
-  function draw(now){
-    if(disposed)return;
-    raf=requestAnimationFrame(draw);
-    const dt=clamp((now-last)/1000,0,.071);
-    last=now;
-    if(!width || !height || !inView)return;
+  function draw(now,frame,changed){
+    if(disposed || document.hidden)return false;
     try {
-      const frame=getFrame();
-      const frozen=frame.paused||frame.roundPhase==='TACTICAL_TIMEOUT';
-      const moving=flight||frameKeys.some(k=>orbit[k]!==target[k]);
-      const changed=frame!==prior;
-      if(frozen && !changed && !moving && !dirty)return;
-      if(!frozen)eventClock+=dt;
+      const elapsed=last==null ? 0 : now-last;
+      const dt=clamp(elapsed/1000,0,.071);
+      last=now;
+      const frozen=frame.paused||frame.roundPhase==='TACTICAL_TIMEOUT'||frame.roundPhase==='MATCH_END';
+      if(frozen || paused) pixels.resetSampling();
+      else if(changed && elapsed>0) pixels.sample(elapsed,frame.simSpeed);
+      if(!frozen && !paused)eventClock+=dt;
+      paused=frozen;
+
+      const ratio=pixels.ratio(window.devicePixelRatio||1);
+      if(drawWidth!==width || drawHeight!==height || pixelRatio!==ratio){
+        renderer.setDrawingBufferSize(width,height,ratio);
+        if(drawWidth!==width || drawHeight!==height)bloom.resize(width,height);
+        drawWidth=width;
+        drawHeight=height;
+        pixelRatio=ratio;
+      }
       if(flight){
         const p=clamp((now-flight.start)/675,0,1);
         const ease=p*p*(3-2*p);
@@ -130,10 +149,10 @@ export function createHoloStage(host,labels,map,getFrame,onUnavailable,onFocusCh
         view:'ready',...stats,mapId:map.id,focus:activeFocus,zoom:orbit.zoom.toFixed(3),yaw:orbit.yaw.toFixed(3),round:frame.roundNumber??0,
         time:(frame.roundElapsedSec??0).toFixed(2),
       }))if(host.dataset[key]!==String(val))host.dataset[key]=String(val);
-      prior=frame;
-      dirty=false;
+      return !!flight || frameKeys.some(k=>orbit[k]!==target[k]);
     } catch {
       fallback();
+      return false;
     }
   }
   try {
@@ -166,7 +185,7 @@ export function createHoloStage(host,labels,map,getFrame,onUnavailable,onFocusCh
       const scaled=event.deltaY*(event.deltaMode===1?18:event.deltaMode===2?500:1);
       if(flight){target.zoom=orbit.zoom;flight=null}
       target.zoom=clamp(target.zoom*Math.exp(-scaled*.00155),.9,3.7);
-      dirty=true;
+      pump.wake();
     },{passive:false});
     const pointer=event=>{
       const bb=canvas.getBoundingClientRect();
@@ -179,14 +198,17 @@ export function createHoloStage(host,labels,map,getFrame,onUnavailable,onFocusCh
     });
     listen(canvas,'pointermove',event=>{
       hover=pointer(event);
-      dirty=true;
-      if(!activePointer||!canvas.hasPointerCapture(event.pointerId))return;
+      if(!activePointer||!canvas.hasPointerCapture(event.pointerId)){
+        dynamics.hover(hover);
+        return;
+      }
+      pump.wake();
       if(flight){target.zoom=orbit.zoom;flight=null}
       target.yaw=clamp(target.yaw-(event.clientX-activePointer.x)*.0066,-.78,.78);
       target.pitch=clamp(target.pitch+(event.clientY-activePointer.y)*.0019,.65,.96);
       activePointer={x:event.clientX,y:event.clientY};
     });
-    listen(canvas,'pointerleave',()=>{hover=null;dirty=true});
+    listen(canvas,'pointerleave',()=>{hover=null;dynamics.hover(null)});
     listen(canvas,'lostpointercapture',()=>{activePointer=null});
     listen(canvas,'keydown',event=>{
       const amount=event.key==='+'||event.key==='=' ? 1 : event.key==='-' ? -1 : 0;
@@ -199,25 +221,23 @@ export function createHoloStage(host,labels,map,getFrame,onUnavailable,onFocusCh
         target.zoom=clamp(target.zoom+amount*.25,.9,3.7);
         target.yaw=clamp(target.yaw+turn,-.78,.78);
       }
-      dirty=true;
+      pump.wake();
     });
+    listen(document,'visibilitychange',visibility);
     ro=new ResizeObserver(([entry])=>{
       width=Math.round(entry.contentRect.width);
       height=Math.round(entry.contentRect.height);
-      if(width&&height){
-        try{
-          renderer.setPixelRatio(Math.min(DPR_MAX,window.devicePixelRatio||1));
-          renderer.setSize(width,height,false);
-          bloom.resize(width,height);
-          dirty=true;
-        }catch{fallback()}
-      }
+      visibility();
+      pump.wake();
     });
     ro.observe(host);
-    observer=new IntersectionObserver(([entry])=>{inView=entry.isIntersecting;if(inView)dirty=true});
+    observer=new IntersectionObserver(entries=>{
+      const entry=entries[entries.length-1];
+      inView=entry.isIntersecting && entry.intersectionRatio>0;
+      visibility();
+    },{threshold:[0,.001]});
     observer.observe(host);
-    raf=requestAnimationFrame(draw);
-    return {focus:setFocus,dispose};
+    return {update:pump.update,focus:setFocus,dispose};
   }catch(error){
     dispose();
     throw error;

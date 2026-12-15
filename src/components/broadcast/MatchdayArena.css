@@ -161,3 +161,32 @@
   }
   .mdm-kill-dock .mdm-kill-row:nth-child(n + 3) { display: none; }
 }
+
+/* Outside the WebGL surface at every zoom. Reserve space even before the first event. */
+.mdm-kill-dock[data-holo] {
+  position: static; display: grid; grid-template-columns: auto minmax(0, 1fr);
+  align-items: center; max-width: none; gap: .4rem; padding: .2rem; height: 4.75rem;
+  margin-bottom: .35rem; background: #0c1722e0; border: var(--border-board);
+  border-radius: 6px; overflow: hidden;
+}
+.mdm-kill-dock[data-holo]::before { content: none; }
+.mdm-kill-dock[data-holo] button {
+  pointer-events: auto; display: flex; gap: .25rem; align-items: center; justify-content: center;
+  padding: .35rem; min-height: 2.25rem; color: #a6e5de; border-radius: 4px;
+  font-size: .72rem; font-weight: 750; background: #14313a;
+}
+.mdm-kill-dock[data-holo] button:is(:hover, :focus-visible) { background: #204751; color: #defffa; }
+.mdm-kill-dock[data-holo] .mdm-kill-list { min-width: 0; gap: 2px; }
+.mdm-kill-dock[data-holo] .mdm-kill-list:empty::before {
+  content: '等待交火'; font-size: .75rem; color: var(--color-muted); padding-right: .65rem;
+}
+.mdm-kill-dock[data-holo] .mdm-kill-row {
+  width: 100%; height: 1.3rem; padding: 0 .3rem; gap: .3rem; font-size: .72rem;
+  justify-content: center; box-shadow: none; background: #23334385;
+}
+@media (width < 768px) {
+  .mdm-kill-dock[data-holo] { height: 3.25rem; }
+  .mdm-kill-dock[data-holo] button { width: 3.1rem; line-height: 1.2; gap: 0; padding: .15rem; }
+  .mdm-kill-dock[data-holo] button svg { flex-shrink: 0; }
+}
+.mdm-kill-dock[data-collapsed] { height: auto; }

@@ -8,6 +8,8 @@ import './dynamics.css';
 const FAN_RAYS = 13;
 const HP_SEGMENTS = 56;
 const FX_LIMIT = 72;
+const SEEN_LIMIT = FX_LIMIT * 4;
+const SEEN_SECONDS = 2; // longest event admission window is .65 s of round time
 const asPoint = value => value && Number.isFinite(value.x) && Number.isFinite(value.y);
 const visualCombat = phase => phase === 'LIVE_ROUND' || phase === 'POST_PLANT' || phase === 'ROUND_END';
 const canMove = (old, player) => Boolean(old?.alive && player.alive && old.deaths === player.deaths);
@@ -231,7 +233,7 @@ export function createHoloDynamics({scene,map,labelLayer,project}) {
   const group=new T.Group();
   group.name='holo-pro-dynamic-layer';
   scene.add(group);
-  const actors=new Map(), utilities=new Map(), effects=new Map(), seen=new Set();
+  const actors=new Map(), utilities=new Map(), effects=new Map(), seen=new Map();
   const half=map.coordinateSpace/2;
   const point=new T.Vector3();
   const newPlace=(p,y=0)=>new T.Vector3(...mapToStage(p,map.coordinateSpace,y));
@@ -239,7 +241,7 @@ export function createHoloDynamics({scene,map,labelLayer,project}) {
   beacon.root.visible=false;
   group.add(beacon.root);
 
-  let disposed=false, priorRound, priorTime, readFrame, stamp=0;
+  let disposed=false, priorRound, priorTime, priorRevision, stamp=0, smokeView;
   function drop(asset) {
     asset.root.removeFromParent();
     asset.label?.remove();
@@ -250,9 +252,9 @@ export function createHoloDynamics({scene,map,labelLayer,project}) {
     collection.clear();
   }
   function addFx(id,kind,time,age,make) {
-    if (seen.has(id)) return;
-    seen.add(id);
-    if (!Number.isFinite(age)) return;
+    if (!Number.isFinite(age) || seen.has(id) || effects.has(id)) return;
+    if (seen.size>=SEEN_LIMIT) seen.delete(seen.keys().next().value);
+    seen.set(id,priorTime+SEEN_SECONDS);
     if (effects.size>=FX_LIMIT) {
       const oldest=effects.keys().next().value;
       drop(effects.get(oldest));
@@ -265,16 +267,27 @@ export function createHoloDynamics({scene,map,labelLayer,project}) {
     group.add(fx.root);
   }
 
-  function sync(frame,time) {
+  function sync(frame,time,frozen) {
     const round=frame.roundNumber??0;
     const seconds=finiteClock(frame.roundElapsedSec);
-    if (round!==priorRound || seconds<(priorTime??0)-.04) {
+    // A seek is a new visual timeline, even if it moved back by just one tick.
+    if (round!==priorRound || frame.replayRevision!==priorRevision || seconds<priorTime ||
+        seconds-priorTime>.75 || (frozen && seconds!==priorTime)) {
       clear(utilities);
       clear(effects);
       seen.clear();
-      for(const node of actors.values()) node.placed=false;
+      for(const node of actors.values()){
+        node.placed=false;
+        node.fan=node.occlusion=undefined;
+      }
+    }
+    // Insertion order is expiry order. Pausing freezes both effects and their IDs.
+    for (const [id,expires] of seen) {
+      if (expires>seconds) break;
+      seen.delete(id);
     }
     priorRound=round;
+    priorRevision=frame.replayRevision;
     priorTime=seconds;
     const present=new Set();
     for(const p of frame.players??[]) {
@@ -351,13 +364,40 @@ export function createHoloDynamics({scene,map,labelLayer,project}) {
     }
   }
 
-  function update(frame,ctx) {
-    if (disposed) return {smokes:0,shots:0,impacts:0,waves:0};
-    const time=finiteClock(ctx.time);
-    if (frame!==readFrame || ctx.changed) {
-      sync(frame,time);
-      readFrame=frame;
+  // Hover only changes DOM labels. A pointer crossing a paused map must not draw WebGL.
+  function layoutSmoke(pointer) {
+    if (!smokeView) return;
+    const {ctx,zoom}=smokeView;
+    const busy=[...smokeView.busy];
+    const smokeLabels=[];
+    for (const item of utilities.values()) {
+      if (!item.label) continue;
+      const u=item.src;
+      item.label.hidden=true;
+      let hover=false;
+      if (pointer) {
+        point.copy(item.root.position).setY(u.radius*.40);
+        const center=project(point);
+        const xEdge=project(point.setX(point.x+u.radius));
+        const zEdge=project(point.setX(item.root.position.x).setZ(point.z+u.radius));
+        hover=hoverInSmoke(pointer,center,xEdge,zEdge);
+      }
+      if (hover || zoom>=1.85) smokeLabels.push({item,u,hover});
     }
+    smokeLabels.sort((a,b)=>Number(b.hover)-Number(a.hover));
+    for (const {item,u,hover} of smokeLabels) {
+      point.copy(item.root.position).setY(u.radius*.78);
+      const at=project(point);
+      const timer='烟幕 '+(Math.ceil(u.remainingSec*10)/10).toFixed(1)+'s';
+      if (item.label.textContent!==timer) item.label.textContent=timer;
+      presentLabel(item.label,at,ctx,busy,hover ? 1 : .86);
+    }
+  }
+
+  function update(frame,ctx) {
+    if (disposed) return {smokes:0,shots:0,impacts:0,waves:0,recentEffects:0};
+    const time=finiteClock(ctx.time);
+    if (!stamp || ctx.changed) sync(frame,time,ctx.frozen);
     stamp++;
     const busy=[...(ctx.reserved??[])];
     const zoom=clamp(ctx.zoom??1,.75,4);
@@ -398,31 +438,13 @@ export function createHoloDynamics({scene,map,labelLayer,project}) {
     }
 
     let smokes=0,shots=0,impacts=0,waves=beacon.root.visible ? 1 : 0;
-    const smokeLabels=[];
     for (const item of utilities.values()) {
-      const u=item.src;
-      item.update(u,time);
-      if (!item.label) { waves++; continue; }
-      smokes++;
-      item.label.hidden=true;
-      let hover=false;
-      if (ctx.hover) {
-        point.copy(item.root.position).setY(u.radius*.40);
-        const center=project(point);
-        const xEdge=project(point.setX(point.x+u.radius));
-        const zEdge=project(point.setX(item.root.position.x).setZ(point.z+u.radius));
-        hover=hoverInSmoke(ctx.hover,center,xEdge,zEdge);
-      }
-      if (hover || zoom>=1.85) smokeLabels.push({item,u,hover});
+      item.update(item.src,time);
+      if (item.label) smokes++;
+      else waves++;
     }
-    smokeLabels.sort((a,b)=>Number(b.hover)-Number(a.hover));
-    for (const {item,u,hover} of smokeLabels) {
-      point.copy(item.root.position).setY(u.radius*.78);
-      const at=project(point);
-      const timer='烟幕 '+(Math.ceil(u.remainingSec*10)/10).toFixed(1)+'s';
-      if (item.label.textContent!==timer) item.label.textContent=timer;
-      presentLabel(item.label,at,ctx,busy,hover ? 1 : .86);
-    }
+    smokeView=smokes ? {ctx,zoom,busy} : undefined;
+    layoutSmoke(ctx.hover);
 
     for (const [id,fx] of effects) {
       const k=(time-fx.start)/fx.ttl;
@@ -437,10 +459,10 @@ export function createHoloDynamics({scene,map,labelLayer,project}) {
       else waves++;
     }
     if (beacon.root.visible) beacon.update(time,frame.spikeTimerSec);
-    return {smokes,shots,impacts,waves};
+    return {smokes,shots,impacts,waves,recentEffects:seen.size};
   }
 
-  return { update, dispose() {
+  return { update, hover:layoutSmoke, dispose() {
     if (disposed) return;
     disposed=true;
     for (const node of actors.values()) node.label.remove();
@@ -452,6 +474,6 @@ export function createHoloDynamics({scene,map,labelLayer,project}) {
     group.removeFromParent();
     disposeTree(group);
     group.clear();
-    readFrame=undefined;
+    smokeView=undefined;
   }};
 }
