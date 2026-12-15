@@ -1,3 +1,4 @@
+import { createSeededRng } from '../engine/SeededRng';
 import { REGION_IDS } from '../data';
 import { historicalMastersRule } from '../data/eras/historicalTournamentRules';
 import type { ChampionshipPointsRow, HistoricalCareerMeta, MatchStageKind, MastersTournamentState, RegionId, ScheduleMatch, SeasonGroup, Team, TournamentStageId } from '../types';
@@ -8,7 +9,7 @@ const id = (suffix: string) => 'hist-2024:' + suffix;
 const allDone = (a: ScheduleMatch[]) => a.length > 0 && a.every(m => m.status === 'COMPLETED');
 const byRegion = <T,>(f:(region:RegionId)=>T) => Object.fromEntries(REGION_IDS.map(r=>[r,f(r)])) as Record<RegionId,T>;
 const winner = (m?: ScheduleMatch) => m?.status === 'COMPLETED' ? m.winnerId : null;
-export const shuffled = <T,>(list: readonly T[], rng = Math.random): T[] => {
+export const shuffled = <T,>(list: readonly T[], rng = createSeededRng('draw:' + JSON.stringify(list))): T[] => {
   const a = [...list];
   for (let i=a.length-1;i>0;i--) { const j=Math.floor(rng()*(i+1)); [a[i],a[j]]=[a[j]!,a[i]!]; }
   return a;
@@ -62,7 +63,8 @@ export function advanceKickoff2024(region:RegionId, matches:ScheduleMatch[]):Sch
   if(pin.length===3 && allDone(pin) && !lookup('semi0')) {
     const second=seconds as string[];
     const top=rank(second,pin)[0]!;
-    const drawn=shuffled([0,1,2].filter(i=>second[i]!==top));
+    const draw = createSeededRng(JSON.stringify(['kickoff', region, second, top]));
+    const drawn=shuffled([0,1,2].filter(i=>second[i]!==top), draw);
     const firsts=[0,1,2].map(i=>winner(lookup(`${i}-winner`))!);
     xs.push(seed('semi0',7,firsts[drawn[0]!],top,'UB_SF1'),
       seed('semi1',7,firsts[second.indexOf(top)],firsts[drawn[1]!],'UB_SF2'),
@@ -191,9 +193,14 @@ export function make2024Playoffs(teams:Record<string,Team>,s1:ScheduleMatch[],s2
 
 export function makeEightTeamMasters(qualifiers:Record<RegionId,[string,string]>, year: 2024 | 2025):MastersTournamentState {
   const rule = historicalMastersRule(year, 'MASTERS_SANTIAGO')!;
-  const home=shuffled(REGION_IDS);
-  let away:RegionId[];
-  do {away=shuffled(REGION_IDS);} while(away.some((r,i)=>r===home[i]));
+  // One advancing draw for both pots; resetting the seed at each retry can loop forever.
+  const draw = createSeededRng(JSON.stringify([year, ...REGION_IDS.map(r => qualifiers[r])]));
+  const home = shuffled(REGION_IDS, draw);
+  let away = shuffled(REGION_IDS, draw);
+  for (let i = 0; i < 32 && away.some((region, j) => region === home[j]); i++) {
+    away = shuffled(REGION_IDS, draw);
+  }
+  if (away.some((region, j) => region === home[j])) away = [...home.slice(1), home[0]!];
   const swissRecords:MastersTournamentState['swissRecords']={};
   for(const region of REGION_IDS) for (const [i,teamId] of qualifiers[region].entries()) {
     swissRecords[teamId]={teamId,region,seed:(i+1) as 1|2,wins:0,losses:0,status:'ACTIVE',opponentsPlayed:[]};

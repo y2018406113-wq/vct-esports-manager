@@ -258,7 +258,7 @@ export const useMatchStore = create<MatchStore>((set, get) => ({
             ),
         ),
         {
-          id: `marker-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          id: `marker-${teamSide}-${targetPlayerId}-${position.x}-${position.y}`,
           teamSide,
           targetPlayerId,
           position,

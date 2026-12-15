@@ -1,3 +1,4 @@
+import { createSeededRng } from './SeededRng';
 import { AGENTS_BY_ID, WEAPONS, WEAPONS_BY_ID } from '../data';
 import { canonicalAgentId } from '../data/agentCatalog';
 import { readyWeaponUlt } from './ProAbilities';
@@ -562,7 +563,7 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
     wonPreviousRound,
     antiEcoBoost = false,
     overrideOrder = 'AUTO',
-    rng = Math.random,
+    rng = createSeededRng(`buy:${side}:${roundNumber}:${ownScore}:${oppScore}`),
   } = params;
 
   const shouldClearUlt =

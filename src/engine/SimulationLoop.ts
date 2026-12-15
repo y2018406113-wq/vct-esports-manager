@@ -1,3 +1,4 @@
+import { createSeededRng, roundBuyRng, seedWord, type MatchSeed } from './SeededRng';
 import { AGENTS, AGENTS_BY_ID, MAPS_BY_ID, MAP_IDS, WEAPONS_BY_ID } from '../data';
 import { completeMapProfile, mapForTeams } from '../data/maps/simulationProfiles';
 import { getKillFeedDisplayLabelZh } from '../utils/killFeedLabels';
@@ -124,6 +125,9 @@ export interface MatchSimulatorOptions {
   roundEndDurationSec?: number;
   isHighStakesMatch?: boolean;
   initialScore?: { teamARounds: number; teamBRounds: number; roundNumber: number };
+  /** Persistable, isolated match stream. Defaults to the fixture ID. */
+  seed?: MatchSeed;
+  /** Legacy test/analysis callbacks control their own cursor. Use seed for portable saves. */
   rng?: () => number;
   restoreState?: SerializedLiveMatchState;
   historicalMapPool?: SerializedLiveMatchState['historicalMapPool'];
@@ -312,7 +316,8 @@ export class MatchSimulator {
   public readonly matchId: string;
   public readonly teamA: Team;
   public readonly teamB: Team;
-  private internalPrngState = 0x13579bdf;
+  private readonly seedKey: string;
+  private readonly readPrngState: () => number;
   private readonly rng: () => number;
   private readonly buyPhaseDurationSec: number;
   private readonly roundEndDurationSec: number;
@@ -326,7 +331,7 @@ export class MatchSimulator {
     victim.damageRecoverySec = 1;
     if (owner.teamSide !== victim.teamSide) addCombatDamage(owner, damage);
     this.combatResolver.damageAssists.record(owner, victim, damage, this.roundElapsedSec);
-  });
+  }, prefix => this.nextId(prefix));
   private readonly combatResolver: CombatResolver;
   private readonly tacticalAI = new TacticalAI();
 
@@ -424,34 +429,30 @@ export class MatchSimulator {
   constructor(options: MatchSimulatorOptions) {
     this.matchId = options.matchId;
     this.historicalMapPool = options.restoreState?.historicalMapPool ?? options.historicalMapPool;
-    this.combatResolver = new CombatResolver(new DamageAssists(allowRecentDamage(this.matchId, this.historicalMapPool)));
+    // Combat and utility IDs share the checkpointed match sequence, including after a reload.
+    this.combatResolver = new CombatResolver(
+      new DamageAssists(allowRecentDamage(this.matchId, this.historicalMapPool)), prefix => this.nextId(prefix),
+    );
     const matchTeam = (team: Team) => completeMapProfile(
       getTeamIgl(team) || team.designatedIglId || options.restoreState?.isCareerMatch ? pinTeamIgl(team) : team,
     );
     this.teamA = matchTeam(options.teamA);
     this.teamB = matchTeam(options.teamB);
-    if (options.rng) {
+    const saved = options.restoreState;
+    if (options.seed !== undefined && options.rng) throw new Error('Provide seed or rng, not both');
+    const owned = options.rng && 'state' in options.rng && typeof options.rng.state === 'function'
+      ? options.rng.state() as number : undefined;
+    const seed = saved?.seedKey ?? options.seed ?? owned ?? options.matchId;
+    this.seedKey = String(seed);
+    if (!saved && options.rng && owned === undefined) {
+      // Legacy caller-controlled callbacks keep their exact draw order and original
+      // replayable buy schedule. A closure is not portable; live games always use seed.
       this.rng = options.rng;
+      this.readPrngState = () => 0x13579bdf;
     } else {
-      let hash = 2166136261;
-      const seedKey = options.restoreState
-        ? `${options.matchId}`
-        : `${options.matchId}:${Date.now()}:${Math.floor(Math.random() * 0xffffffff)}`;
-      for (let i = 0; i < seedKey.length; i++) {
-        hash ^= seedKey.charCodeAt(i);
-        hash = Math.imul(hash, 16777619);
-      }
-      this.internalPrngState =
-        (options.restoreState?.prngState ?? hash) >>> 0 || 0x13579bdf;
-      this.rng = () => {
-        this.internalPrngState = (this.internalPrngState + 0x6d2b79f5) >>> 0;
-        let t = Math.imul(
-          this.internalPrngState ^ (this.internalPrngState >>> 15),
-          1 | this.internalPrngState,
-        );
-        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-      };
+      const stream = createSeededRng(saved?.prngState ?? seed);
+      this.rng = stream;
+      this.readPrngState = stream.state;
     }
     this.buyPhaseDurationSec = options.buyPhaseDurationSec ?? BUY_PHASE_DURATION_SEC;
     this.roundEndDurationSec = options.roundEndDurationSec ?? 3.0;
@@ -783,22 +784,10 @@ export class MatchSimulator {
     this.coachBuyOrderB = this.nextRoundBuyOrderB;
     this.nextRoundBuyOrderA = 'AUTO';
     this.nextRoundBuyOrderB = 'AUTO';
-    const hashStr = (str: string): number => {
-      let h = 2166136261;
-      for (let i = 0; i < str.length; i++) {
-        h ^= str.charCodeAt(i);
-        h = Math.imul(h, 16777619);
-      }
-      return h >>> 0;
-    };
-    this.pistolSeedA =
-      (this.internalPrngState ^
-        hashStr(`${this.matchId}:${this.currentMap.id}:A:${roundNumber}`)) >>>
-      0;
-    this.pistolSeedB =
-      (this.internalPrngState ^
-        hashStr(`${this.matchId}:${this.currentMap.id}:B:${roundNumber}`)) >>>
-      0;
+    // Reversible side streams branch from this exact cursor, never from UI timing.
+    const state = this.readPrngState();
+    this.pistolSeedA = (state ^ seedWord(`${this.seedKey}:${this.currentMap.id}:A:${roundNumber}`)) >>> 0;
+    this.pistolSeedB = (state ^ seedWord(`${this.seedKey}:${this.currentMap.id}:B:${roundNumber}`)) >>> 0;
 
     // Halftime & OT resets (loss streak & VCT timeout quota)
     if (roundNumber === 1 || roundNumber === 13 || roundNumber >= 25) {
@@ -833,16 +822,6 @@ export class MatchSimulator {
       utilityCharges: p.utilityCharges ? { ...p.utilityCharges } : undefined,
     }));
 
-    const makeRoundBuyRng = (seed: number) => {
-      let s = (seed ^ (roundNumber * 2654435761)) >>> 0;
-      return () => {
-        s = (s + 0x6d2b79f5) >>> 0;
-        let t = Math.imul(s ^ (s >>> 15), 1 | s);
-        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-      };
-    };
-
     const buyA = this.executeBuy({
       players: teamAPlayers,
       rosterById: this.rosterById,
@@ -854,7 +833,7 @@ export class MatchSimulator {
       wonPreviousRound: this.lastRoundWinner === 'A',
       antiEcoBoost: this.timeoutBuffStateA?.buff === 'ANTI_ECO_PROTOCOL',
       overrideOrder: this.coachBuyOrderA,
-      rng: makeRoundBuyRng(this.pistolSeedA),
+      rng: roundBuyRng(this.pistolSeedA, roundNumber),
     });
     const buyB = this.executeBuy({
       players: teamBPlayers,
@@ -867,7 +846,7 @@ export class MatchSimulator {
       wonPreviousRound: this.lastRoundWinner === 'B',
       antiEcoBoost: this.timeoutBuffStateB?.buff === 'ANTI_ECO_PROTOCOL',
       overrideOrder: this.coachBuyOrderB,
-      rng: makeRoundBuyRng(this.pistolSeedB),
+      rng: roundBuyRng(this.pistolSeedB, roundNumber),
     });
 
     this.teamAEconomy = buyA.economy;
@@ -1250,15 +1229,7 @@ export class MatchSimulator {
           (side === 'A' ? this.timeoutBuffStateA : this.timeoutBuffStateB)?.buff ===
           'ANTI_ECO_PROTOCOL',
         overrideOrder: order,
-        rng: (() => {
-          let s = (seedForSide ^ (this.roundNumber * 2654435761)) >>> 0;
-          return () => {
-            s = (s + 0x6d2b79f5) >>> 0;
-            let t = Math.imul(s ^ (s >>> 15), 1 | s);
-            t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-            return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-          };
-        })(),
+        rng: roundBuyRng(seedForSide, this.roundNumber),
       });
 
       // 团队改购改变了代买人的余款；不可让自动方案挤掉已提交的手动单。
@@ -1916,7 +1887,8 @@ export class MatchSimulator {
     this.totalClockSec += dt;
 
     // Prune visual tracers & popups
-    const nowMs = Date.now();
+    // Both renderers use createdAtRoundSec. Keep the replay queue independent of wall time.
+    const nowMs = this.totalClockSec * 1000;
     // 事件按时间追加。队首尚未过期时不要在每个仿真步重建整条视觉队列。
     if (this.tracers[0] && nowMs - this.tracers[0].createdAtMs >= 400) {
       this.tracers = this.tracers.filter((t) => nowMs - t.createdAtMs < 400);
@@ -2694,7 +2666,8 @@ export class MatchSimulator {
       buyPhaseDurationSec: this.buyPhaseDurationSec,
       roundEndDurationSec: this.roundEndDurationSec,
       mapDrafts: this.mapDrafts,
-      prngState: this.internalPrngState >>> 0,
+      seedKey: this.seedKey,
+      prngState: this.readPrngState(),
       bo3: {
         ...this.bo3,
         mapOrder: [...this.bo3.mapOrder],
@@ -3169,7 +3142,7 @@ export function runHeadlessMap(
   teamA: Team,
   teamB: Team,
   mapId: MapId = 'abyss',
-  rng: () => number = Math.random,
+  rng?: () => number,
 ): SimulationSnapshot {
   const sim = new MatchSimulator({
     matchId: `headless-${mapId}`,

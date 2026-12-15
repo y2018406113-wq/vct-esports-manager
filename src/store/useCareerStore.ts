@@ -1,3 +1,4 @@
+import { fixtureSeed } from '../engine/SeededRng';
 import { captureHistoricalMatchPool, fitsStrictMapOrder, periodPool2024, readHistoricalMatchPool, type HistoricalMatchPoolSnapshot, type MatchPoolCheck } from './historicalMatchPool';
 import { advance2024FourTeamBracket, advanceKickoff2024, isCircuit2024, kickoff2024, make2024Playoffs, makeEightTeamMasters, standings2024 } from './format2024';
 import { create } from 'zustand';
@@ -1670,6 +1671,12 @@ function restoreHistorical(snapshot: CareerSaveSnapshot): CareerState | null {
   return restored;
 }
 
+// Save/playbook identifiers are metadata, never seeds. HTTP origins may lack randomUUID.
+let recordSequence = 0;
+function newRecordId() {
+  return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${++recordSequence}`;
+}
+
 export const useCareerStore = create<CareerStore>((commit, get) => {
   // Reconcile every lineup write (including sales or a demotion) before subscribers or autosave.
   // Never mutate a source roster, a save on disk, or a frozen live-match snapshot.
@@ -1858,7 +1865,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
     startNewCareer: (teamId, slotId) => {
       const year = parseHistoricalYear(teamId);
       const globalPlayerPatches = get().globalPlayerPatches;
-      const careerId = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      const careerId = newRecordId();
       if (year) {
         const source = historicalStartData(teamId);
         const selected = source?.teams.find((t) => t.id === teamId);
@@ -2156,7 +2163,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       return record;
     },
 
-    simulateMatch: (matchId, rng = Math.random) => {
+    simulateMatch: (matchId, rng) => {
       const state = get();
       if (liveFixture(state)?.matchId === matchId) return null;
       if(state.historical?.dynasty?.offseason) return null;
@@ -2171,11 +2178,13 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
 
       const pool = matchPoolForCareer(state, matchId);
       if (pool.kind === 'blocked') return null;
+      const seed = fixtureSeed(state.seasonYear, target.id, teamA.id, teamB.id);
       const simResult = simulateSeriesResult(teamA, teamB, target.bestOf, rng, {
+        seed,
         mapPool: pool.kind === 'ready' ? pool.maps : state.historical?.year === 2024 ? periodPool2024(target) : undefined,
         upperBracketAdvantageTeamA: Boolean(target.upperBracketAdvantage),
         doubleBan: target.bracketSlot === 'GF' && hasUpperFinalist(target, getActiveStageMatches(state)),
-        reportSeed: state.seasonYear + ':' + target.id,
+        reportSeed: seed,
       });
       const { nextState, updatedMatch } = applyCompletedMatchResult(
         state,
@@ -2300,13 +2309,13 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       return ready[0] ?? null;
     },
 
-    simulateNextUserMatch: (rng = Math.random) => {
+    simulateNextUserMatch: (rng) => {
       const next = get().getNextUserMatch();
       if (!next) return null;
       return get().simulateMatch(next.id, rng);
     },
 
-    simulateCurrentRound: (rng = Math.random) => withAutosaveBatch(() => {
+    simulateCurrentRound: (rng) => withAutosaveBatch(() => {
       const ready = getActiveStageMatches(get()).filter(
         (m) => m.status === 'PENDING' && m.teamAId !== null && m.teamBId !== null,
       );
@@ -2325,7 +2334,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       return completed;
     }),
 
-    skipNonUserRegionMatches: (rng = Math.random) => withAutosaveBatch(() => {
+    skipNonUserRegionMatches: (rng) => withAutosaveBatch(() => {
       const state = get();
       const userRegion =
         (state.userTeamId && state.teams[state.userTeamId]?.region) || null;
@@ -2358,7 +2367,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       return completed;
     }),
 
-    simulateCurrentStage: (rng = Math.random) => withAutosaveBatch(() => {
+    simulateCurrentStage: (rng) => withAutosaveBatch(() => {
       if (liveFixture(get())) return;
       const startPhase = get().phase;
       if (startPhase === 'LOBBY' || startPhase === 'COMPLETED') return;
@@ -2387,7 +2396,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       }
     }),
 
-    simulateNextRegularMatch: (rng = Math.random) => {
+    simulateNextRegularMatch: (rng) => {
       const state = get();
       const schedule =
         state.phase === 'STAGE_2_REGULAR' ? state.stage2Regular : state.stage1Regular;
@@ -2396,7 +2405,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       return get().simulateMatch(pending.id, rng);
     },
 
-    simulateNextUserRegularMatch: (rng = Math.random) => {
+    simulateNextUserRegularMatch: (rng) => {
       const state = get();
       if (!state.userTeamId) return get().simulateNextRegularMatch(rng);
       const schedule =
@@ -2411,7 +2420,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       return get().simulateMatch(userMatch.id, rng);
     },
 
-    simulateRegularRound: (round, rng = Math.random) => withAutosaveBatch(() => {
+    simulateRegularRound: (round, rng) => withAutosaveBatch(() => {
       const state = get();
       const schedule =
         state.phase === 'STAGE_2_REGULAR' ? state.stage2Regular : state.stage1Regular;
@@ -2429,7 +2438,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       return completed;
     }),
 
-    simulateAllRegularSeason: (rng = Math.random) => withAutosaveBatch(() => {
+    simulateAllRegularSeason: (rng) => withAutosaveBatch(() => {
       const state = get();
       const schedule =
         state.phase === 'STAGE_2_REGULAR' ? state.stage2Regular : state.stage1Regular;
@@ -2443,7 +2452,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       }
     }),
 
-    simulateNextPlayoffMatch: (rng = Math.random) => {
+    simulateNextPlayoffMatch: (rng) => {
       const ready = getActiveStageMatches(get())
         .filter(
           (m) => m.status === 'PENDING' && m.teamAId !== null && m.teamBId !== null,
@@ -2454,11 +2463,11 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       return get().simulateMatch(nextReady.id, rng);
     },
 
-    simulateCurrentPlayoffRound: (rng = Math.random) => {
+    simulateCurrentPlayoffRound: (rng) => {
       return get().simulateCurrentRound(rng);
     },
 
-    simulateAllPlayoffs: (rng = Math.random) => {
+    simulateAllPlayoffs: (rng) => {
       get().simulateCurrentStage(rng);
     },
 
@@ -2587,7 +2596,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
     savePlaybook: (input) => {
       const id =
         input.id ??
-        `pb-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        `pb-${newRecordId()}`;
       const entry: TacticalPlaybook = {
         ...input,
         id,

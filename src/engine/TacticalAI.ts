@@ -1,3 +1,4 @@
+import { createSeededRng } from './SeededRng';
 import { AGENTS_BY_ID, WEAPONS_BY_ID } from '../data';
 import { EXTENDED_PLANS } from '../data/extendedAgents';
 import { armedUltimate, PRO_KITS, shouldUseWeaponUlt, ultFor } from './ProAbilities';
@@ -354,7 +355,7 @@ export class TacticalAI {
       defendingMastery = 80,
       attackingStyleRating = 82,
       defendingStyleRating = 82,
-      rng = Math.random,
+      rng = createSeededRng(`plan:${map.id}:${attackingSide}:${roundNumber}`),
       overrideTargets,
     } = params;
     this.callers = {};

@@ -1542,7 +1542,7 @@ export function TacticalMap({
         let visibleTracers = 0;
         let visibleHeadshots = 0;
         for (const tracer of state.tracers) {
-          if (!drawTracer(combatLayer, tracer, effectAgeMs(tracer, state.replayClockSec, nowMs))) continue;
+          if (!drawTracer(combatLayer, tracer, effectAgeMs(tracer, state.replayClockSec ?? state.roundElapsedSec, nowMs))) continue;
           visibleTracers++;
           if (tracer.hit === true && tracer.headshot === true) visibleHeadshots++;
         }
@@ -1808,7 +1808,7 @@ export function TacticalMap({
         // 7. 伤害弹字只跟随核实的伤害事件。不按杀人画面补造爆头/伤害。
         const activePopups = new Set<string>();
         for (const popup of state.damagePopups) {
-          const age = effectAgeMs(popup, state.replayClockSec, nowMs);
+          const age = effectAgeMs(popup, state.replayClockSec ?? state.roundElapsedSec, nowMs);
           const duration = popup.durationMs ?? 1100;
           if (age < 0 || age >= duration) continue;
           activePopups.add(popup.id);

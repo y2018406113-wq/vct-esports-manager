@@ -1,3 +1,4 @@
+import { createSeededRng } from '../engine/SeededRng';
 import { autoCompleteBPVeto, createInitialBPVetoState, draftAgentsForMap, simulationAgentFit } from '../engine/BPEngine';
 import { quickReport } from '../engine/reportTelemetry';
 import { EXTENDED_PLANS, extendedQuickFit } from '../data/extendedAgents';
@@ -536,7 +537,7 @@ export function simulateSingleMapScore(
   teamA: Team,
   teamB: Team,
   mapId: MapId,
-  rng: RandomFn,
+  rng: RandomFn = createSeededRng(JSON.stringify([teamA.id, teamB.id, mapId])),
   upperBracketAdvantageTeamA = false,
   options?: { forceStartingAttackSide?: 'A' | 'B'; reportSeed?: string },
 ): MapScoreRecord {
@@ -716,8 +717,8 @@ export function simulateSeriesResult(
   teamA: Team,
   teamB: Team,
   bestOf: 3 | 5,
-  rng: RandomFn = Math.random,
-  options?: { upperBracketAdvantageTeamA?: boolean; doubleBan?: boolean; mapPool?: readonly MapId[]; mapDrafts?: readonly {mapId:MapId; startingAttackSide:'A'|'B'}[]; reportSeed?: string },
+  rng?: RandomFn,
+  options?: { seed?: number | string; upperBracketAdvantageTeamA?: boolean; doubleBan?: boolean; mapPool?: readonly MapId[]; mapDrafts?: readonly {mapId:MapId; startingAttackSide:'A'|'B'}[]; reportSeed?: string },
 ): {
   teamAMapsWon: number;
   teamBMapsWon: number;
@@ -725,6 +726,8 @@ export function simulateSeriesResult(
   loserId: string;
   mapResults: MapScoreRecord[];
 } {
+  const seed = options?.seed ?? JSON.stringify([teamA.id, teamB.id, bestOf]);
+  const stream = rng ?? createSeededRng(seed);
   const upperBracketAdvantageTeamA = Boolean(options?.upperBracketAdvantageTeamA);
   const mapsToWin = Math.ceil(bestOf / 2);
   const drafts = options?.mapDrafts ?? (bestOf === 5 && (options?.doubleBan ?? upperBracketAdvantageTeamA)
@@ -748,9 +751,9 @@ export function simulateSeriesResult(
       teamA,
       teamB,
       mapId,
-      rng,
+      stream,
       upperBracketAdvantageTeamA,
-      {forceStartingAttackSide: drafts?.[i]?.startingAttackSide ?? undefined, reportSeed:options?.reportSeed},
+      { forceStartingAttackSide: drafts?.[i]?.startingAttackSide ?? undefined, reportSeed: options?.reportSeed },
     );
     mapResults.push(result);
     if (result.winnerId === teamA.id) {
@@ -2321,7 +2324,8 @@ export function createChampionsShanghaiState(
 
 function drawHistoricalChampionsGroups(all: ChampionsQualifierEntry[], year: HistoricalYear): ChampionsTournamentState {
   const groups = {} as Record<GslGroupId, ChampionsQualifierEntry[]>;
-  const regions = shuffled(REGION_IDS), order = shuffled(GSL_GROUPS), offsets = [0, ...shuffled([1, 2, 3])];
+  const draw = createSeededRng(JSON.stringify(['champions', year, all.map(q => q.teamId)]));
+  const regions = shuffled(REGION_IDS, draw), order = shuffled(GSL_GROUPS, draw), offsets = [0, ...shuffled([1, 2, 3], draw)];
   for (const [i, group] of order.entries()) {
     groups[group] = offsets.map((offset, seed) => all.find((q) => q.region === regions[(i + offset) % 4] && q.seed === seed + 1)!);
   }

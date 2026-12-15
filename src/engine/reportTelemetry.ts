@@ -1,17 +1,7 @@
+import { createSeededRng } from './SeededRng';
 import type { MapReportPlayer, MapReportStats, Team, TeamSide } from '../types';
 
 import { killCombatPoints } from './CombatScore';
-
-function reportRng(seed: string) {
-  let state = 2166136261;
-  for (let i = 0; i < seed.length; i++) state = Math.imul(state ^ seed.charCodeAt(i), 16777619);
-  return () => {
-    state = (state + 0x6d2b79f5) | 0;
-    let x = Math.imul(state ^ (state >>> 15), state | 1);
-    x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
-    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 type QuickRow = Required<MapReportPlayer> & { aim: number };
 function rows(team: Team): QuickRow[] {
@@ -23,7 +13,7 @@ function rows(team: Team): QuickRow[] {
 
 /** Sidecar for newly generated rounds. Never receives the RNG that decides scores or balance. */
 export function quickReport(teamA: Team, teamB: Team, seed: string) {
-  const rng = reportRng(seed), rosters = { A: rows(teamA), B: rows(teamB) };
+  const rng = createSeededRng(seed), rosters = { A: rows(teamA), B: rows(teamB) };
   const players = [...rosters.A, ...rosters.B];
   const pick = <T,>(list: T[]) => list[Math.floor(rng() * list.length)]!;
   function addHit(player: QuickRow, damage: number, head = false) {

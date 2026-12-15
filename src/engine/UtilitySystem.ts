@@ -88,7 +88,10 @@ function toMapRadius(radiusMeters: number, utilityType: string): number {
 }
 
 export class UtilitySystem {
-  constructor(private readonly onDamage?: (owner: LivePlayerState, victim: LivePlayerState, damage: number) => void) {}
+  constructor(
+    private readonly onDamage?: (owner: LivePlayerState, victim: LivePlayerState, damage: number) => void,
+    private readonly matchEventId?: (prefix: string) => string,
+  ) {}
 
   public activeUtilities: ActiveUtilityInstance[] = [];
   public readonly utilityAssists = new UtilityAssists();
@@ -130,6 +133,7 @@ export class UtilitySystem {
   }
 
   private nextId(prefix: string): string {
+    if (this.matchEventId) return this.matchEventId(prefix);
     this.uidCounter += 1;
     return `${prefix}-${this.uidCounter}`;
   }

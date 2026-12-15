@@ -1,3 +1,4 @@
+import { createSeededRng } from '../engine/SeededRng';
 import { parseHistoricalYear } from '../data/eras/historicalSeasons';
 import { MAP_IDS } from '../data/maps';
 import type { MapId, ScheduleMatch, ScrimQuotaState, ScrimRecord, Team } from '../types';
@@ -58,12 +59,6 @@ export function prepareScrim(
 }
 
 // Keep practice repeatable without consuming any draws from the official schedule.
-function scrimRandom(key: string) {
-  let seed = 0;
-  for (let i = 0; i < key.length; i++) seed = (Math.imul(seed, 31) + key.charCodeAt(i)) >>> 0;
-  return () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
-}
-
 export function simulateScrim(
   state: CareerState, plan: ScrimPlan, request: ScrimRequest,
 ): ScrimRecord | null {
@@ -74,7 +69,7 @@ export function simulateScrim(
   if (!partner || token !== plan.token || !maps.includes(mapId) || !(remaining > 0)
     || (start !== 'attack' && start !== 'defense')) return null;
   const id = JSON.stringify([state.seasonYear, team.id, state.phase, state.currentWeek, remaining]);
-  const score = simulateSingleMapScore(team, partner, mapId, scrimRandom(id + partnerId + mapId), false, {
+  const score = simulateSingleMapScore(team, partner, mapId, createSeededRng(id + partnerId + mapId), false, {
     forceStartingAttackSide: start === 'attack' ? 'A' : 'B',
   });
   return {
