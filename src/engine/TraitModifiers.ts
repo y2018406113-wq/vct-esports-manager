@@ -1,3 +1,4 @@
+import { createSeededRng } from './SeededRng';
 import { TRAIT_CONFIG, TRAIT_DEFINITIONS, resolvePlayerTraits } from '../data/traits';
 import type { BuyTier, Player, PlayerAttributes, PlayerTraitId, Team } from '../types/vct';
 
@@ -150,7 +151,7 @@ export function shouldTraitBuyOperator(
   player: Player | undefined | null,
   availableCredits: number,
   targetTier: BuyTier,
-  rng: () => number = Math.random,
+  rng: () => number = createSeededRng(`operator:${player?.id}:${availableCredits}`),
 ): boolean {
   if (!player || targetTier !== 'Full') return false;
   if (!hasTrait(player, 'operator_ace')) return false;
@@ -209,7 +210,9 @@ export function computeTraitCombatAdjustments(input: TraitCombatInput): TraitCom
   let accuracyDelta = 0;
   let damageMultiplier = 1;
   const triggeredTraits: PlayerTraitId[] = [];
-  const rng = input.rng ?? Math.random;
+  const rng = input.rng ?? createSeededRng(
+    `trait:${input.shooterProfile?.id}:${input.targetProfile?.id}:${input.roundNumber}`,
+  );
 
   if (input.shooterProfile) {
     const shooterTraits = getPlayerTraits(input.shooterProfile);

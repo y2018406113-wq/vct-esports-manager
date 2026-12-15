@@ -1,3 +1,4 @@
+import { fixtureSeed } from '../../engine/SeededRng';
 import { broadcastPool, checkpointMatchesFixture, findMatchById, liveMatchScope, matchPoolForCareer } from '../../store/useCareerStore';
 import { scopeForHistoricalFixture } from '../../store/historicalMatchPool';
 import { resolveVctMapPool } from '../../data/eras/vctMapPools';
@@ -329,6 +330,9 @@ function NativeLiveMatchView({
         ? MatchSimulator.restore(cfg.restoreState, scoreOnlyMap)
         : new MatchSimulator({
             matchId: cfg.matchId,
+            seed: cfg.isCareerMatch
+              ? fixtureSeed(useCareerStore.getState().seasonYear, cfg.matchId, cfg.teamA.id, cfg.teamB.id)
+              : JSON.stringify(['exhibition', cfg.teamA.id, cfg.teamB.id, cfg.bestOf]),
             historicalMapPool: broadcastPool(useCareerStore.getState(), cfg.matchId, cfg.isCareerMatch),
             teamA: cfg.teamA,
             teamB: cfg.teamB,
@@ -857,7 +861,7 @@ function NativeLiveMatchView({
       ? `${targetPlayer.handle} 战术点`
       : '全队集结标点';
     sim.addTacticalMarker({
-      id: `live-mk-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      id: `live-mk-${snapshot.controlledSide}-${targetId}-${point.x}-${point.y}`,
       teamSide: snapshot.controlledSide,
       targetPlayerId: targetId,
       position: point,
@@ -957,7 +961,9 @@ function NativeLiveMatchView({
         <p>{missing.map(id=>MAPS_BY_ID[id].nameZh).join('、')}均无战术画面。按选图顺序和先攻方模拟，特工阵容不参与计算。确认模拟后写入赛程，可在对阵卡查看结果。</p>
         <ol className="list-inside list-decimal">{draft.mapDrafts.map(d=><li key={d.mapId}>{MAPS_BY_ID[d.mapId].nameZh} · {d.startingAttackSide==='A'?activeMatchConfig.teamA.shortName:activeMatchConfig.teamB.shortName} 先攻</li>)}</ol>
         <button type="button" className="circuit-cta mr-3 min-h-11 px-4" onClick={()=>{
-          const result=simulateSeriesResult(activeMatchConfig.teamA,activeMatchConfig.teamB,activeMatchConfig.bestOf,Math.random,{
+          const result=simulateSeriesResult(activeMatchConfig.teamA,activeMatchConfig.teamB,activeMatchConfig.bestOf,undefined,{
+            seed: fixtureSeed(useCareerStore.getState().seasonYear, activeMatchConfig.matchId,
+              activeMatchConfig.teamA.id, activeMatchConfig.teamB.id),
             mapPool, mapDrafts:draft.mapDrafts, upperBracketAdvantageTeamA:activeMatchConfig.upperBracketAdvantageTeamA,
           });
           if (!onFinishCareerMatch?.(activeMatchConfig.matchId,withNotes(result.mapResults, draft.coachNotes),[],'simulated')) setConfirmError(true);

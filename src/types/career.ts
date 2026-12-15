@@ -393,6 +393,8 @@ export interface SerializedLiveMatchState {
   buyPhaseDurationSec: number;
   roundEndDurationSec: number;
   mapDrafts?: MatchMapDraftConfig[];
+  /** Buy substream namespace. Older v1 snapshots use matchId. */
+  seedKey?: string;
   prngState: number;
   bo3: Bo3ProgressState;
   mapScoreRecords: MapScoreRecord[];

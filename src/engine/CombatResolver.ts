@@ -1,3 +1,4 @@
+import { createSeededRng } from './SeededRng';
 import { WEAPONS_BY_ID } from '../data';
 import { SmokePhysics, silentWeapon } from './SmokePhysics';
 import { DamageAssists } from './DamageAssists';
@@ -442,7 +443,10 @@ export function getWeaponDisplayShort(weaponId: string): string {
 }
 
 export class CombatResolver {
-  constructor(readonly damageAssists = new DamageAssists()) {}
+  constructor(
+    readonly damageAssists = new DamageAssists(),
+    private readonly matchEventId?: (prefix: string) => string,
+  ) {}
 
   private fireCooldownSec: Map<string, number> = new Map();
   private reactionDelaySec: Map<string, number> = new Map();
@@ -463,6 +467,7 @@ export class CombatResolver {
   }
 
   private nextId(prefix: string): string {
+    if (this.matchEventId) return this.matchEventId(prefix);
     this.uidCounter += 1;
     return `${prefix}-${this.uidCounter}`;
   }
@@ -554,7 +559,7 @@ export class CombatResolver {
     shots: ShotVisualEvent[];
     kills: CombatKillRecord[];
   } {
-    const rng = ctx.rng ?? Math.random;
+    const rng = ctx.rng ?? createSeededRng(`combat:${ctx.map.id}:${ctx.roundNumber}:${ctx.roundTimeSec}`);
     const shots: ShotVisualEvent[] = [];
     const kills: CombatKillRecord[] = [];
 
