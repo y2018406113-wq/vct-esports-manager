@@ -67,12 +67,15 @@ describe('integrated V2.3 real career actions', () => {
     get().startNewCareer('xlg','integrated-loan');
     expect(get().academyAction({kind:'scout',region:'CN'}).ok).toBe(true);
     const prospect = academyPlayers(get().youthAcademy,'xlg')[0]!;
-    const whenHome = home().roster[0]!, away = get().teams.edg!.roster[0]!;
+    const homeBefore = home(), away = get().teams.edg!.roster[0]!;
+    const whenHome = homeBefore.roster.find(p => p.id === 'xlg-d4v41')!;
+    expect(get().negotiateTransfer({type:'start',kind:'loan',targetId:away.id,sellerId:'edg',outgoingId:homeBefore.roster[0]!.id}).message).toContain('3 名外援');
+    expect(home()).toBe(homeBefore);
     expect(get().negotiateTransfer({type:'start',kind:'loan',targetId:away.id,sellerId:'edg',outgoingId:whenHome.id}).ok).toBe(true);
     const talk = get().transferMarket.talk!;
     expect(get().negotiateTransfer({type:'club',id:talk.id,cash:talk.asking,bonus:0}).ok).toBe(true);
     expect(get().negotiateTransfer({type:'personal',id:talk.id,salary:40000,years:3,clause:280000,promise:'core'}).ok).toBe(true);
-    const outgoingId = home().roster[0]!.id;
+    const outgoingId = home().roster.find(p => playerKey(p) === playerKey(away))!.id;
     expect(get().academyAction({kind:'promote',id:prospect.id,outgoing:outgoingId}).message).toContain('短租');
     expect(get().registerCustomPlayer({draft:draft('DuringLoan')},{kind:'starter',outgoingId})).toMatchObject({ok:false,reason:expect.stringContaining('短租')});
     expect(get().registerCustomPlayer({draft:draft('LoanMarket')},{kind:'market'}).ok).toBe(true);

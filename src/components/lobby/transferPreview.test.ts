@@ -25,7 +25,8 @@ describe('transfer preview', () => {
     expect(o.home.nextIgl.iglPlayer).toBeNull();
     expect(o.home.lostRole).toBe(outgoing.role);
     expect(JSON.stringify({ teams: s.teams, balance: s.clubFinance.balance })).toBe(before);
-    expect(isCurrentTrade(s, o)).toBe(true);
+    expect(o.limitError).toContain('3 名外援');
+    expect(isCurrentTrade(s, o)).toBe(false);
   });
 
   it('offers budget candidates across all four leagues and filters clubs and cards together', () => {
@@ -48,19 +49,19 @@ describe('transfer preview', () => {
   });
 
   it('accepts an affordable cross-league quote but rejects same team, overspend and live games', () => {
-    const { s, outgoing, edg, stew } = setup();
+    const { s, team } = setup();
+    const outgoing = team.roster.find(p => p.id === 'xlg-d4v41')!;
     expect(previewTrade(s, outgoing.id, s.userTeamId!, outgoing.id)).toBeNull();
-    const otherRegion = Object.values(s.teams).find(t => t.region !== s.teams[s.userTeamId!]!.region && t.roster.length)!;
-    const cross = previewTrade(s, outgoing.id, otherRegion.id, otherRegion.roster[0]!.id)!;
+    const partner = s.teams.prx!, target = partner.roster[0]!;
+    const cross = previewTrade(s, outgoing.id, partner.id, target.id)!;
     expect(isCurrentTrade(s, cross)).toBe(true);
-    expect([cross.home.nextImports, cross.away.nextImports]).toEqual([1, 1]);
-    const o = previewTrade(s, outgoing.id, edg.id, stew.id)!;
-    const broke = { ...s, clubFinance: { ...s.clubFinance, balance: o.fee - 1 } };
-    expect(previewTrade(broke as typeof s, outgoing.id, edg.id, stew.id)!.remaining).toBeLessThan(0);
-    expect(isCurrentTrade(broke as typeof s, o)).toBe(false);
-    expect(tradeCandidates(broke, outgoing.id).some(candidate => candidate.target.id === stew.id)).toBe(false);
+    expect([cross.home.nextImports, cross.away.nextImports]).toEqual([2, 0]);
+    const broke = { ...s, clubFinance: { ...s.clubFinance, balance: cross.fee - 1 } };
+    expect(previewTrade(broke, outgoing.id, partner.id, target.id)!.remaining).toBeLessThan(0);
+    expect(isCurrentTrade(broke, cross)).toBe(false);
+    expect(tradeCandidates(broke, outgoing.id).some(candidate => candidate.target.id === target.id)).toBe(false);
     const live = { ...s, activeLiveMatch: { matchId: 'x' } as unknown as typeof s.activeLiveMatch };
-    expect(previewTrade(live as typeof s, outgoing.id, edg.id, stew.id)).toBeNull();
+    expect(previewTrade(live, outgoing.id, partner.id, target.id)).toBeNull();
   });
 
   it('flags sole-IGL outgoing: stew leaves IGL vacant, Rossy covers it', () => {
@@ -76,9 +77,11 @@ describe('transfer preview', () => {
   });
 
   it('candidate enumeration and stale checks are side-effect free; stale after lineup change', () => {
-    const { s, outgoing, edg, stew } = setup();
+    const { s, team, edg, stew } = setup();
+    const outgoing = team.roster.find(p => p.id === 'xlg-d4v41')!;
     const before = JSON.stringify({ teams: s.teams, balance: s.clubFinance.balance, clubhouse: s.clubhouse });
     const o = previewTrade(s, outgoing.id, edg.id, stew.id)!;
+    expect(isCurrentTrade(s, o)).toBe(true);
     tradeCandidates(s, outgoing.id);
     expect(JSON.stringify({ teams: s.teams, balance: s.clubFinance.balance, clubhouse: s.clubhouse })).toBe(before);
     // Simulate an intervening roster change: partner team object replaced, quote must expire.
@@ -102,7 +105,8 @@ describe('transfer preview', () => {
   });
 
   it('preview matches actual trade settlement', () => {
-    const { s, outgoing, edg, stew } = setup();
+    const { s, team, edg, stew } = setup();
+    const outgoing = team.roster.find(p => p.id === 'xlg-d4v41')!;
     const o = previewTrade(s, outgoing.id, edg.id, stew.id)!;
     const balBefore = s.clubFinance.balance;
     expect(get().tradeDynastyStarter(outgoing.id, edg.id, stew.id)).toBe(true);

@@ -98,8 +98,13 @@ describe('player edit overlay', () => {
       const slot = get().activeSlotId!;
       const own = get().teams[club]!;
       const partner = Object.values(get().teams).find(t => t.id !== club && t.region === own.region)!;
-      const target = partner.roster[0]!;
+      const target = (club === 'edg' ? partner.roster.find(p => p.id === 'xlg-zeus') : partner.roster[0])!;
       const outgoing = own.roster[0]!;
+      if (club === 'edg') {
+        const prior = get();
+        expect(get().tradeDynastyStarter(outgoing.id, partner.id, partner.roster[0]!.id)).toBe(false);
+        expect(get()).toBe(prior);
+      }
       await get().savePlayerEdit('slot', target.id, { ...editOf(target), aim: 50 });
       expect(get().tradeDynastyStarter(outgoing.id, partner.id, target.id)).toBe(true);
       const incoming = get().teams[club]!.roster[0]!;

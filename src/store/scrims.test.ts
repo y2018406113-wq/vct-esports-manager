@@ -74,7 +74,9 @@ it('rejects stale, same-team, invalid-map, missing-roster and live requests with
   useCareerStore.setState({ teams: { ...teams, [job.partnerId]: { ...partner, roster: [] } } });
   expect(career().playScrim(job)).toBeNull();
   useCareerStore.setState({ teams });
-  expect(career().tradeDynastyStarter(teams.xlg!.roster[0]!.id,'edg',teams.edg!.roster[0]!.id)).toBe(true);
+  expect(career().tradeDynastyStarter(teams.xlg!.roster[0]!.id,'edg','edg-stew')).toBe(false);
+  expect(career().teams).toBe(teams);
+  expect(career().tradeDynastyStarter(teams.xlg!.roster[0]!.id,'edg','edg-jieni7')).toBe(true);
   expect(career().playScrim(job)).toBeNull();
   expect(career().scrimQuota).toBe(initial);
   const stale = request();

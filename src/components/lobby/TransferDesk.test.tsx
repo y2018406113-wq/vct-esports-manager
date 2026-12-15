@@ -19,10 +19,12 @@ beforeEach(() => { get().startNewCareer('xlg', 'fifa-desk-014'); });
 afterEach(() => get().resetStore());
 
 it('renders all paths, the club counter and the up-front cost of a personal contract from store state', () => {
-  const partner = get().teams.edg!, outgoing = get().teams.xlg!.roster[0]!, target = partner.roster[0]!;
+  const partner = get().teams.edg!, outgoing = get().teams.xlg!.roster[0]!, target = partner.roster[1]!;
   const desk = renderToStaticMarkup(<TransferDesk outgoing={outgoing} target={target} partner={partner} onSettlement={() => {}} />);
   for (const label of ['纯现金', '互换 + 现金', '支付违约金', '短租 3 场', '自由人免签']) expect(desk).toContain(label);
   const send = get().negotiateTransfer;
+  expect(send({type:'start',kind:'cash',targetId:partner.roster[0]!.id,sellerId:partner.id}).message).toContain('3 名外援');
+  expect(get().transferMarket.talk).toBeNull();
   expect(send({ type: 'start', kind: 'cash', targetId: target.id, outgoingId: outgoing.id, sellerId: partner.id }).ok).toBe(true);
   const { id, asking } = get().transferMarket.talk!;
   expect(panel()).toContain('提交报价');
