@@ -63,7 +63,9 @@ export function listPlayers(s: CareerStore, region: MarketRegion, role: PlayerRo
   for (const team of Object.values(s.teams)) {
     if (team.id === (s.activeSlotId && s.userTeamId) || (region !== 'ALL' && team.region !== region)) continue;
     if (club !== 'ALL' && team.id !== club) continue;
-    for (const player of clubPlayers(team)) add(player, team);
+    // The league overview is the five starters per opponent. Registered
+    // substitutes are still discoverable in a club or an explicit search.
+    for (const player of (club !== 'ALL' || text ? clubPlayers(team) : team.roster)) add(player, team);
   }
   if (book && (club === 'FREE' || club === 'ALL')) for (const player of s.freeAgents) {
     const originRegion = marketRegion(player);

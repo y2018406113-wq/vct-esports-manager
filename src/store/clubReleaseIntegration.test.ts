@@ -1,5 +1,6 @@
 import { afterEach, expect, it } from 'vitest';
 import { draftIssues } from './customPlayer';
+import { listPlayers } from '../components/lobby/manager/market';
 import { playerKey } from './playerRegions';
 import { masteryAfterSeries } from './scrims';
 import { contractOf, transferBook } from './transferEngine';
@@ -13,6 +14,11 @@ it('preserves negotiated deals for both registered and academy reserves and refu
   const s = get();
   const less = s.teams.kru!.reserves!.find(p => p.handle.toLowerCase() === 'less')!;
   const draft = { handle: ' Ｌｅｓｓ ', nationality: 'Brazil', age: 20 };
+  expect(listPlayers(s, 'ALL', 'ALL', '').filter(row => row.seller)).toHaveLength(235);
+  expect(listPlayers(s, 'ALL', 'ALL', 'Less')).toEqual(expect.arrayContaining([
+    expect.objectContaining({ player: less, bench: true }),
+  ]));
+  expect(listPlayers(s, 'Americas', 'ALL', '', 'kru')).toHaveLength(6);
   expect(draftIssues(s, draft).handle).toBeTruthy();
   expect(draftIssues(s, draft, less).handle).toBeUndefined();
   const academyPlayer = { ...s.teams.xlg!.roster[0]!, id: 'club-qa-academy-reserve', handle: 'QA-Academy' };

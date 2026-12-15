@@ -372,7 +372,9 @@ export function TeamRosterModal({
               {!!team.reserves?.length && <section className="border-t border-rule pt-4" aria-label="签约替补">
                 <h3 className="mb-2 text-xs font-bold text-copy">签约替补{onPin && ' · 可在转会市场 → 青训营 → 替补席调整首发'}</h3>
                 <div className="grid grid-cols-1 gap-px md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
-                  {team.reserves.map(player => <PlayerCard key={player.id} player={player} team={team} locked={locked} />)}
+                  {team.reserves.map(player => (
+                    <PlayerCard key={player.id} player={player} team={team} onEditCustom={onEditCustom} locked={locked} />
+                  ))}
                 </div>
               </section>}
 
