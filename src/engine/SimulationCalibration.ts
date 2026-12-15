@@ -67,8 +67,8 @@ export const ECONOMY_TIER_CALIBRATION = {
 } as const;
 
 export const DUEL_AND_SNOWBALL_CALIBRATION = {
-  /** Refrag trade window in sec (extended slightly to curb 5v4 snowball above 70%) */
-  refragWindowSec: 2.9,
+  /** Nearby trade opportunity, modulated by team coordination (1.5–2.5 s). */
+  refragWindowSec: 2.1,
   /** Outnumbered team (fewer alive players) tactical focus boost */
   outnumberedHitScale: 1.11,
   /** Outnumbered reaction acceleration (multiplier < 1 = faster react) */

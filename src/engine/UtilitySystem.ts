@@ -5,6 +5,7 @@ import { attackSmokeSpots } from '../data/maps/smokes';
 import type {
   ActiveUtilityInstance,
   LivePlayerState,
+  Player,
   Point2D,
   SiteId,
   SmokeSpot,
@@ -58,6 +59,7 @@ export interface UtilityEventNotification {
   agentId: string;
   label: string;
   affectedCount: number;
+  turnedCount?: number;
   position: Point2D;
 }
 
@@ -85,6 +87,12 @@ function toMapRadius(radiusMeters: number, utilityType: string): number {
     return Math.max(36, Math.min(58, radiusMeters * 9.5));
   }
   return Math.max(40, Math.min(54, radiusMeters * 9.5));
+}
+
+// A short warning is easier to read obliquely than face-on. The roll belongs to the match RNG.
+export function turnFlashChance(player: Pick<Player, 'gameSense' | 'composure'>, angle: number) {
+  const awareness = 0.55 * player.gameSense + 0.45 * player.composure;
+  return Math.min(0.72, Math.max(0.04, 0.24 + (awareness - 80) * 0.016 + angle * 0.09));
 }
 
 export class UtilitySystem {
@@ -117,6 +125,11 @@ export class UtilitySystem {
     this.returns.clear();
     this.whiteboardReserve.clear();
     this.utilityAssists.clear();
+  }
+
+  public flashSlot(p: LivePlayerState) {
+    return AGENTS_BY_ID[p.agentId]?.abilities.find(a =>
+      a.slot !== 'X' && a.utilityType === 'flash' && this.canCastAbility(p, a.slot))?.slot;
   }
 
   public reserveWhiteboardSlots(playerId: string, slots: readonly WhiteboardSlot[]): void {
@@ -379,6 +392,7 @@ export class UtilitySystem {
       enemyId: string,
       pos: Point2D,
     ) => void,
+    context?: { roster: Record<string, Player>; rng: () => number },
   ): UtilityEventNotification[] {
     const notifications: UtilityEventNotification[] = [];
     this.utilityAssists.tick(dt);
@@ -577,6 +591,7 @@ export class UtilitySystem {
           position: cast.targetPos,
         });
       } else if (cast.utilityType === 'flash') {
+        let turnedCount = 0;
         let flashedEnemies = 0;
         const flashRange = Math.max(155, cast.radius * 1.45);
         for (const p of players) {
@@ -591,11 +606,11 @@ export class UtilitySystem {
             cast.targetPos.x - p.position.x,
           );
           const diff = Math.abs(normalizeAngle(angleToFlash - p.facingRad));
-          // Facing within ~105° gets full blind; looking away still gets tiny partial turn flash
-          const blindSec =
-            diff <= Math.PI * 0.58
-              ? cast.durationSec
-              : Math.min(0.5, cast.durationSec * 0.25);
+          const profile = context?.roster[p.playerId];
+          const turned = diff > Math.PI * 0.58 || (!!context && !!profile && !p.blindTimer &&
+            context.rng() < turnFlashChance(profile, diff));
+          if (turned) turnedCount++;
+          const blindSec = turned ? Math.min(0.5, cast.durationSec * 0.25) : cast.durationSec;
           p.blindTimer = Math.max(p.blindTimer ?? 0, blindSec);
           this.utilityAssists.affected(p, cast.ownerPlayerId, cast.ownerSide, blindSec);
           flashedEnemies += 1;
@@ -617,7 +632,7 @@ export class UtilitySystem {
           ownerSide: cast.ownerSide,
           agentId: cast.agentId,
           label: cast.label,
-          affectedCount: flashedEnemies,
+          affectedCount: flashedEnemies, turnedCount,
           position: cast.targetPos,
         });
       } else if (cast.utilityType === 'recon') {

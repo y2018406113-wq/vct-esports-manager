@@ -472,12 +472,15 @@ export class CombatResolver {
     targetId: string,
     roundTimeSec: number,
     windowSec = REFRAG_WINDOW_SEC,
+    shooterPosition?: Point2D,
   ): boolean {
     return this.recentDeaths.some(
       (d) =>
         d.victimSide === shooterSide &&
         d.killerId === targetId &&
-        roundTimeSec - d.timeSec <= windowSec,
+        d.killerSide !== shooterSide &&
+        roundTimeSec >= d.timeSec && roundTimeSec - d.timeSec <= windowSec &&
+        (!shooterPosition || distance(shooterPosition, d.position) <= 120),
     );
   }
 
@@ -577,6 +580,11 @@ export class CombatResolver {
     for (const shooter of alivePlayers) {
       if (!shooter.alive) continue; // Could have died earlier in this tick
       if (ctx.isPlayerPlantingOrDefusing(shooter.playerId)) continue;
+      // A full flash breaks tracking and team intel. Partial glimpses retain the existing blinded-shot penalty.
+      if ((shooter.blindTimer ?? 0) > 0.35) {
+        this.reactionDelaySec.delete(shooter.playerId);
+        continue;
+      }
 
       const shooterMastery =
         shooter.teamSide === 'A'
@@ -590,9 +598,9 @@ export class CombatResolver {
         ctx.attackingSide !== undefined
           ? shooter.teamSide !== ctx.attackingSide
           : undefined;
-      const refragWindow =
-        REFRAG_WINDOW_SEC +
-        Math.max(-0.35, Math.min(0.45, ((shooterMastery - 80) / 100) * 2.2));
+      const caller = shooter.teamSide === 'A' ? ctx.teamAIglStats : ctx.teamBIglStats;
+      const refragWindow = Math.max(1.5, Math.min(2.5, REFRAG_WINDOW_SEC +
+        (shooterMastery - 80) * 0.01 + ((caller?.calling ?? 80) - 80) * 0.012));
 
       // 逐对判断，保留本帧先手淘汰和单挑隔离；无需为每个射手另建一份敌人数组。
       let hasOpponent = false;
@@ -631,7 +639,7 @@ export class CombatResolver {
           shooter.teamSide,
           enemy.playerId,
           ctx.roundTimeSec,
-          refragWindow,
+          refragWindow, shooter.position,
         );
         const teammateSpotted = Boolean(
           ctx.isEnemyKnownBySide?.(
@@ -646,7 +654,7 @@ export class CombatResolver {
           angleDiff > Math.PI * 0.48 &&
           dist > 85 &&
           !isRevealed &&
-          !isRefrag &&
+          !(isRefrag && teammateSpotted) &&
           !recentlyShot
         ) {
           continue;
@@ -691,7 +699,7 @@ export class CombatResolver {
           }
         } else if (!this.smoke.inside(enemy) && !this.smoke.inside(shooter)) {
           // 同烟贴脸只在两人间可见，独立侦察技能仍按原规则结算。
-          onKnownEnemy?.(shooter.teamSide, enemy.playerId, enemy.position);
+          if (!shooter.blindTimer) onKnownEnemy?.(shooter.teamSide, enemy.playerId, enemy.position);
         }
 
         let score = 1000 - dist;
@@ -700,7 +708,8 @@ export class CombatResolver {
         else if (smokeMode === 'info') score += 180;
         else if (smokeMode === 'return_fire') score += 140;
         else score -= 400; // Blind spam never beats real targets
-        if (isRefrag) score += 260;
+        // Commit to the confirmed killer first. A trade does not grant sight through smoke or walls.
+        if (isRefrag && !shooter.blindTimer && (los === 'clear' || isRevealed)) score += 1200;
         if (isRevealed) score += 120;
         if (angleDiff < 0.35) score += 80;
 
@@ -728,9 +737,10 @@ export class CombatResolver {
       const targetMoving = bestTarget ? ctx.isPlayerMoving(bestTarget.playerId) : false;
       const exitFirstShot = bestLos === 'clear' && !!bestTarget &&
         this.smoke.hasFirstShot(shooter.playerId, bestTarget.playerId);
-      const isRefragOpp = !!bestTarget && this.isRefragTarget(
-        shooter.teamSide, bestTarget.playerId, ctx.roundTimeSec, refragWindow,
-      );
+      const isRefragOpp = !!bestTarget && !shooter.blindTimer &&
+        (bestLos === 'clear' || bestSmokeMode === 'revealed') && this.isRefragTarget(
+          shooter.teamSide, bestTarget.playerId, ctx.roundTimeSec, refragWindow, shooter.position,
+        );
 
       const shooterTimeoutBuff =
         shooter.teamSide === 'A' ? ctx.timeoutBuffTeamA : ctx.timeoutBuffTeamB;
