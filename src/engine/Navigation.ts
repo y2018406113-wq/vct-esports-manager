@@ -21,7 +21,9 @@ export interface FindPathOptions {
 
 const EPS = 1e-9;
 
-const floorGridCache = new WeakMap<TacticalMapData, { res: number; data: Uint8Array }>();
+type FloorGrid = { res: number; data: Uint8Array; blockedPrefix?: Uint32Array };
+
+const floorGridCache = new WeakMap<TacticalMapData, FloorGrid>();
 
 function decodeBase64ToBytes(b64: string): Uint8Array {
   if (typeof atob === 'function') {
@@ -35,7 +37,7 @@ function decodeBase64ToBytes(b64: string): Uint8Array {
   return Uint8Array.from(Buffer.from(b64, 'base64'));
 }
 
-function getFloorGrid(map: TacticalMapData): { res: number; data: Uint8Array } | null {
+function getFloorGrid(map: TacticalMapData): FloorGrid | null {
   const wg = map.walkableGrid;
   if (!wg) return null;
   let cached = floorGridCache.get(map);
@@ -52,8 +54,6 @@ function getFloorGrid(map: TacticalMapData): { res: number; data: Uint8Array } |
   return cached;
 }
 
-type FloorGrid = { res: number; data: Uint8Array };
-
 function cell(value: number, coordSpace: number, resolution: number) {
   return Math.floor((value / coordSpace) * resolution);
 }
@@ -65,6 +65,40 @@ function isFloorCell(grid: FloorGrid, x: number, y: number): boolean {
 
 function isGridPointFloor(grid: FloorGrid, coordSpace: number, x: number, y: number): boolean {
   return isFloorCell(grid, cell(x, coordSpace, grid.res), cell(y, coordSpace, grid.res));
+}
+
+// A certificate only: a single non-floor cell (or an invalid bound) means the
+// original per-point checks still run. The final endpoint is computed exactly
+// as the sampler does at t=1; interpolated coordinates lie between these ends.
+function gridBoxIsAllFloor(
+  grid: FloorGrid, coordSpace: number, x0: number, y0: number, x1: number, y1: number, margin: number,
+): boolean {
+  const r = grid.res;
+  if (!(coordSpace > 0 && Number.isFinite(coordSpace))) return false;
+  const left = cell(Math.min(x0, x1) - margin, coordSpace, r);
+  const right = cell(Math.max(x0, x1) + margin, coordSpace, r);
+  const top = cell(Math.min(y0, y1) - margin, coordSpace, r);
+  const bottom = cell(Math.max(y0, y1) + margin, coordSpace, r);
+  if (!(left >= 0 && right < r && top >= 0 && bottom < r)) return false;
+
+  const width = r + 1;
+  let prefix = grid.blockedPrefix;
+  if (!prefix) {
+    if (!Number.isInteger(r) || r <= 0 || r > 512) return false;
+    prefix = new Uint32Array(width * width);
+    for (let y = 0; y < r; y++) {
+      let blocked = 0;
+      const prev = y * width, next = prev + width;
+      for (let x = 0; x < r; x++) {
+        if (grid.data[y * r + x] !== 1) blocked++;
+        prefix[next + x + 1] = prefix[prev + x + 1]! + blocked;
+      }
+    }
+    grid.blockedPrefix = prefix;
+  }
+  const start = top * width, end = (bottom + 1) * width;
+  return prefix[end + right + 1]! - prefix[start + right + 1]! -
+    prefix[end + left]! + prefix[start + left]! === 0;
 }
 
 function isGridPointWalkable(
@@ -397,10 +431,14 @@ export function isSegmentWalkable(
     const dist = distance(a, b);
     const steps = Math.max(1, Math.ceil(dist / 2.2));
     const dx = b.x - a.x, dy = b.y - a.y;
-    for (let i = 0; i <= steps; i++) {
-      const t = i / steps;
-      if (!isGridPointWalkable(grid, map.coordinateSpace, a.x + dx * t, a.y + dy * t, safeMargin)) {
-        return false;
+    // All cardinal and diagonal margin samples lie within these full-margin bounds.
+    if (steps < 8 || !Number.isSafeInteger(steps) ||
+        !gridBoxIsAllFloor(grid, map.coordinateSpace, a.x, a.y, a.x + dx, a.y + dy, safeMargin)) {
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        if (!isGridPointWalkable(grid, map.coordinateSpace, a.x + dx * t, a.y + dy * t, safeMargin)) {
+          return false;
+        }
       }
     }
   }
@@ -432,12 +470,15 @@ export function checkLineOfSight(
     const dist = distance(from, to);
     const steps = Math.max(1, Math.ceil(dist / 2.5));
     const dx = to.x - from.x, dy = to.y - from.y;
-    for (let i = 0; i <= steps; i++) {
-      const t = i / steps;
-      const x = from.x + dx * t;
-      const y = from.y + dy * t;
-      if (!isGridPointFloor(grid, map.coordinateSpace, x, y)) {
-        return 'wall';
+    if (steps < 8 || !Number.isSafeInteger(steps) ||
+        !gridBoxIsAllFloor(grid, map.coordinateSpace, from.x, from.y, from.x + dx, from.y + dy, 0)) {
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const x = from.x + dx * t;
+        const y = from.y + dy * t;
+        if (!isGridPointFloor(grid, map.coordinateSpace, x, y)) {
+          return 'wall';
+        }
       }
     }
   }
