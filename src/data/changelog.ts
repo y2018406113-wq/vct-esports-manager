@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.6.0';
+export const APP_VERSION = 'v2.7.0';
 
 export interface ChangelogRelease {
   version: string;
@@ -9,6 +9,16 @@ export interface ChangelogRelease {
 
 // Newest first. Add a release here and update APP_VERSION when publishing it.
 export const CHANGELOG: readonly ChangelogRelease[] = [
+  {
+    version: 'v2.7.0',
+    title: '战术引擎 Phase 3 · 王朝养成',
+    note: '旧存档可继续使用，已保存的对局和战报保留。',
+    entries: [
+      { title: '多路夹击、技能避险与选手视角', description: 'Split/Exec 按实际路线同步到口，烟闪掩护两路进点。选手会主动避开手雷、震击箭和火区；2.5D 沙盘可低机位跟随选手，阵亡后切到存活队友。' },
+      { title: '跨赛季成长、衰退与退役', description: '年轻选手、青训和自创选手会随训练与比赛成长；老将枪法逐年下滑，意识和指挥仍有价值，也会随年龄自然退役。' },
+      { title: '安卓战术地图操作更流畅', description: '优化触屏布置路线、拖动、缩放和放置道具标记；被弹窗盖住的地图不再持续绘制。' },
+    ],
+  },
   {
     version: 'v2.6.0',
     title: '俱乐部更新：阵容、转会、自创与地图训练',
