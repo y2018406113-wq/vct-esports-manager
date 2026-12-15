@@ -573,12 +573,9 @@ function getCachedAdjacency(
     cached = buildAdjacency(map, margin);
     byMargin.set(margin, cached);
   }
-  // Clone adjacency arrays because findPath mutates adj for __START__/__GOAL__
-  const clonedAdj = new Map<string, Array<{ id: string; cost: number }>>();
-  for (const [k, list] of cached.adj.entries()) {
-    clonedAdj.set(k, list.map((edge) => ({ ...edge })));
-  }
-  return { nodeMap: cached.nodeMap, adj: clonedAdj };
+  // A search appends temporary edges by replacing those entries. The untouched
+  // lists and their readonly edge costs don't need another deep copy.
+  return { nodeMap: cached.nodeMap, adj: new Map(cached.adj) };
 }
 
 function buildAdjacency(
@@ -731,7 +728,7 @@ export function findPath(
             } else {
               const list = adj.get(node.id);
               if (list) {
-                list.push({ id: bridgeId, cost: distance(node.position, candidate) });
+                adj.set(node.id, [...list, { id: bridgeId, cost: distance(node.position, candidate) }]);
               }
               adj.set(bridgeId, []);
               goalInEdges.add(bridgeId);
@@ -761,7 +758,7 @@ export function findPath(
     const pos = posMap.get(nodeId)!;
     const list = adj.get(nodeId);
     if (list) {
-      list.push({ id: GOAL_ID, cost: distance(pos, goalPt) });
+      adj.set(nodeId, [...list, { id: GOAL_ID, cost: distance(pos, goalPt) }]);
     }
   }
 

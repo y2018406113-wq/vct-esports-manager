@@ -221,7 +221,15 @@ describe('微操进入实况路径，不改战斗结算', () => {
     const denied = fixture(high);
     const ctx = { actor: denied.p, allies: [denied.p, denied.ally], map: open, util: denied.util, drops: [drop], now: 4 };
     expect(denied.micro.detour({ ...ctx, tier: 'Full' })).toBeUndefined();
-    expect(denied.micro.detour({ ...ctx, tier: 'Eco', inDuel: () => true })).toBeUndefined();
+    let sweeps = 0;
+    const inDuel = () => { sweeps++; return true; };
+    expect(denied.micro.detour({ ...ctx, tier: 'Eco', drops: [{ ...drop, ownerSide: 'B' }], inDuel })).toBeUndefined();
+    expect(sweeps).toBe(0);
+    // The next legal pickup still gets its normal duel check, after the same 0.2s rescan cooldown.
+    expect(denied.micro.detour({ ...ctx, now: 4.1, tier: 'Eco', inDuel })).toBeUndefined();
+    expect(sweeps).toBe(0);
+    expect(denied.micro.detour({ ...ctx, now: 4.3, tier: 'Eco', inDuel })).toBeUndefined();
+    expect(sweeps).toBe(1);
     denied.util.activeUtilities.push({ id: 's', agentId: 'omen', ownerPlayerId: 'enemy',
       utilityType: 'smoke', radius: 12, remainingSec: 4, totalSec: 4, position: { x: 530, y: 500 } });
     expect(denied.micro.detour({ ...ctx, tier: 'Eco', now: 5 })).toBeUndefined();

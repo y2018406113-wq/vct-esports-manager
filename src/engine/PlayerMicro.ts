@@ -61,6 +61,20 @@ export class PlayerMicro {
     const scavenge = (ctx.tier === 'Eco' || ctx.tier === 'Half') && drops?.length &&
       (WEAPON_TIER_ORDER[p.weaponId] ?? 0) <= 3;
     if (!m.detour && ((!lost && !scavenge) || now < m.nextScan)) return;
+    const reach = 32 + 0.32 * aggression + 0.25 * discipline;
+    const nearbyEligibleDrop = (drop: DroppedWeapon) => {
+      if (!drop.ownerSide || drop.ownerSide === p.teamSide || this.taken.has(drop.id) ||
+          (WEAPON_TIER_ORDER[drop.weaponId] ?? 0) < 5) return false;
+      const gap = distance(p.position, drop.position);
+      return !(gap <= WEAPON_PICKUP_RANGE || gap > reach);
+    };
+    // No local first-loss event or live detour: if all drops fail the cheap
+    // ownership, upgrade or range test, keep the same scan cadence without a
+    // redundant visibility sweep. Candidate/path selection order is unchanged.
+    if (!m.detour && !lost && scavenge && !drops!.some(nearbyEligibleDrop)) {
+      m.nextScan = now + 0.2;
+      return;
+    }
     if (ctx.inDuel?.()) {
       m.detour = undefined;
       m.nextScan = now + 0.2;
@@ -93,12 +107,8 @@ export class PlayerMicro {
       }
     }
     if (scavenge) {
-      const reach = 32 + 0.32 * aggression + 0.25 * discipline;
       for (const drop of drops!) {
-        if (!drop.ownerSide || drop.ownerSide === p.teamSide || this.taken.has(drop.id) ||
-            (WEAPON_TIER_ORDER[drop.weaponId] ?? 0) < 5) continue;
-        const gap = distance(p.position, drop.position);
-        if (gap <= WEAPON_PICKUP_RANGE || gap > reach || !canWalk(drop.position)) continue;
+        if (!nearbyEligibleDrop(drop) || !canWalk(drop.position)) continue;
         this.taken.add(drop.id);
         return m.detour = { goal: { ...drop.position }, scene: 'eco', dropId: drop.id, until: now + 1.1,
           label: '经济局绕步，尝试偷枪' };
