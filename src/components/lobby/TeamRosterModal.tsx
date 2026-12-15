@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react';
 import { MapPractice, MasteryTip } from './MapPractice';
+import { MapAgentPresets } from './MapAgentPresets';
+import { liveMatchScope } from '../../store/useCareerStore';
 import { ageStage, profile } from '../../store/playerDevelopment';
 import { sideSkillScore } from '../../data/playerSideSkills';
 import { parseHistoricalYear } from '../../data/eras/historicalSeasons';
@@ -405,8 +407,12 @@ export function TeamRosterModal({
                   <span>{mastery.title}{mastery.patch && ` · 补丁 ${mastery.patch}`}{!mastery.historical && ' Map Mastery'}</span>
                   <MasteryTip />
                 </div>
-                {onPin && career && <MapPractice key={career.careerId} career={career}
-                  activeMaps={mastery.cards.filter(c => c.active).map(c => c.map.id)} />}
+                {onPin && career && <>
+                  <MapAgentPresets team={team} scope={liveMatchScope(career)} locked={!!career.activeLiveMatch}
+                    maps={mastery.cards.filter(c => c.active && !c.map.scoreOnly).map(c => c.map.id)} />
+                  <MapPractice key={career.careerId} career={career}
+                    activeMaps={mastery.cards.filter(c => c.active).map(c => c.map.id)} />
+                </>}
                 {mastery.cards.length === 0 ? (
                   <p className="text-sm text-muted">当前赛程没有可确认的历史图池。</p>
                 ) : mastery.historical && (

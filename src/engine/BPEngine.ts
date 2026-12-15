@@ -1,4 +1,5 @@
 import { extendedMapFit } from '../data/extendedAgents';
+import { knownPresetAgent, mapPresetLocks } from '../data/mapAgentPresets';
 import { CORE_AGENT_ROLES, practicedCoreCoverage, practicedMapController } from './AgentRoleCoverage';
 import { teamSideDelta } from '../data/maps/simulationProfiles';
 import { validateSeriesMapPool } from '../data/maps/seriesPool';
@@ -566,6 +567,74 @@ export function draftAgentsForMap(team: Team, mapId: MapId): Record<string, stri
   return result;
 }
 
+// Match players to distinct practiced agents before assigning any non-pool fallback.
+export function recommendMapAgents(team: Team, mapId: MapId, locks: Record<string, string> = {}): Record<string, string> {
+  const result: Record<string, string> = Object.assign(Object.create(null), locks);
+  const used = new Set(Object.values(locks));
+  const missing = team.roster.filter(p => !Object.hasOwn(result, p.id));
+  const meta = MAP_META_AGENTS[mapId] ?? [];
+  const choices = new Map(missing.map(p => {
+    const score = (id: string) => {
+      const rank = p.agentPool.indexOf(id), metaRank = meta.indexOf(id);
+      return (rank === 0 ? 30 : Math.max(3, 22 - rank * 2)) +
+        (metaRank < 0 ? 0 : 14 - metaRank) + (AGENTS_BY_ID[id]?.role === p.role ? 12 : 0) + extendedMapFit(id, mapId);
+    };
+    return [p.id, [...new Set(p.agentPool)].filter(id => knownPresetAgent(id) && !used.has(id))
+      .sort((a, b) => score(b) - score(a))] as const;
+  }));
+  const owners = new Map<string, string>();
+  function place(pid: string, seen: Set<string>): boolean {
+    const pool = choices.get(pid)!;
+    const free = pool.find(id => !seen.has(id) && !owners.has(id));
+    if (free) { owners.set(free, pid); return true; }
+    for (const id of pool) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const holder = owners.get(id);
+      if (holder && place(holder, seen)) { owners.set(id, pid); return true; }
+    }
+    return false;
+  }
+  for (const player of [...missing].sort((a, b) => choices.get(a.id)!.length - choices.get(b.id)!.length)) {
+    place(player.id, new Set());
+  }
+  for (const [id, pid] of owners) { result[pid] = id; used.add(id); }
+  let automatic: Record<string, string> | undefined;
+  for (const p of missing) {
+    if (Object.hasOwn(result, p.id)) continue;
+    // All practiced picks are occupied. Use the existing legal draft preference without moving saved locks.
+    automatic ??= draftAgentsForMap(team, mapId);
+    const fallback = automatic[p.id];
+    const free = AGENTS.filter(a => !used.has(a.id));
+    const fill = fallback && !used.has(fallback) ? fallback :
+      (free.find(a => a.role === p.role && meta.includes(a.id)) ?? free.find(a => a.role === p.role) ?? free[0])?.id;
+    if (fill) { result[p.id] = fill; used.add(fill); }
+  }
+  return result;
+}
+
+export function draftWithMapAgentPreset(team: Team, mapId: MapId, explicit?: Record<string, string>): Record<string, string> | undefined {
+  const preset = mapPresetLocks(team, mapId);
+  if (!preset) return;
+  const locked: Record<string, string> = Object.create(null);
+  const used = new Set<string>();
+  for (const picks of [explicit, preset]) {
+    if (!picks) continue;
+    for (const p of team.roster) {
+      const id = Object.hasOwn(picks, p.id) ? picks[p.id] : undefined;
+      if (knownPresetAgent(id) && !Object.hasOwn(locked, p.id) && !used.has(id)) {
+        locked[p.id] = id;
+        used.add(id);
+      }
+    }
+  }
+  return recommendMapAgents(team, mapId, locked);
+}
+
+export function draftMapLineup(team: Team, mapId: MapId): Record<string, string> {
+  return draftWithMapAgentPreset(team, mapId) ?? draftAgentsForMap(team, mapId);
+}
+
 export function diagnoseTeamComposition(
   agentIds: string[],
   mapId: MapId,
@@ -679,7 +748,7 @@ export function buildAutoMatchDrafts(
   return vetoState.pickedMaps.map((entry) => ({
     mapId: entry.mapId,
     startingAttackSide: entry.startingAttackSide ?? 'A',
-    teamAAgents: draftAgentsForMap(vetoState.teamA, entry.mapId),
-    teamBAgents: draftAgentsForMap(vetoState.teamB, entry.mapId),
+    teamAAgents: draftMapLineup(vetoState.teamA, entry.mapId),
+    teamBAgents: draftMapLineup(vetoState.teamB, entry.mapId),
   }));
 }

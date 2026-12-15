@@ -1,6 +1,7 @@
 import { createSeededRng, roundBuyRng, seedWord, type MatchSeed } from './SeededRng';
 import { CORE_AGENT_ROLES, practicedCoreCoverage } from './AgentRoleCoverage';
-import { draftAgentsForMap } from './BPEngine';
+import { draftAgentsForMap, draftWithMapAgentPreset } from './BPEngine';
+import { presetPoolConflicts } from '../data/mapAgentPresets';
 import { AGENTS, AGENTS_BY_ID, MAPS_BY_ID, MAP_IDS, WEAPONS_BY_ID } from '../data';
 import { completeMapProfile, mapForTeams } from '../data/maps/simulationProfiles';
 import { getKillFeedDisplayLabelZh } from '../utils/killFeedLabels';
@@ -197,6 +198,8 @@ export interface SimulationSnapshot {
 }
 
 export function selectTeamAgents(team: Team, mapId?: MapId): Record<string, string> {
+  const preset = mapId && draftWithMapAgentPreset(team, mapId);
+  if (preset) return preset;
   const coverage = practicedCoreCoverage(team);
   // The same recommendation should be used with or without a BP screen when
   // a flexible role cover is needed. Complete specialist lineups keep their
@@ -626,13 +629,20 @@ export class MatchSimulator {
 
   private initMapPlayers(): void {
     const draft = this.mapDrafts?.[this.bo3.currentMapIndex];
-    const fallbackA = selectTeamAgents(this.teamA, this.currentMap.id);
-    const fallbackB = selectTeamAgents(this.teamB, this.currentMap.id);
-    const agentsA = { ...fallbackA, ...(draft?.teamAAgents ?? {}) };
-    const agentsB = { ...fallbackB, ...(draft?.teamBAgents ?? {}) };
+    const presetA = draftWithMapAgentPreset(this.teamA, this.currentMap.id, draft?.teamAAgents);
+    const presetB = draftWithMapAgentPreset(this.teamB, this.currentMap.id, draft?.teamBAgents);
+    const agentsA = presetA ?? { ...selectTeamAgents(this.teamA, this.currentMap.id), ...draft?.teamAAgents };
+    const agentsB = presetB ?? { ...selectTeamAgents(this.teamB, this.currentMap.id), ...draft?.teamBAgents };
 
     this.playerAgentFitBonus = {};
     this.streakyStates = {};
+
+    for (const [team, preset] of [[this.teamA, presetA], [this.teamB, presetB]] as const) {
+      if (!preset) continue;
+      const unmet = presetPoolConflicts(team, this.currentMap.id, preset);
+      if (unmet.length) this.addCommentary(team.shortName + ' · ' + unmet.map(p => p.handle).join('、') +
+        ' 的熟练英雄已被占用，使用本场临时补位，原预设不变。', 'TACTIC');
+    }
 
     const rollA = rollMapTraitStates(this.teamA.roster, this.teamA.id, this.rng);
     const rollB = rollMapTraitStates(this.teamB.roster, this.teamB.id, this.rng);
@@ -647,7 +657,7 @@ export class MatchSimulator {
       agentMap: Record<string, string>,
     ): LivePlayerState[] => {
       const hasCustomDraft = Boolean(
-        side === 'A' ? draft?.teamAAgents : draft?.teamBAgents,
+        side === 'A' ? presetA ?? draft?.teamAAgents : presetB ?? draft?.teamBAgents,
       );
       return team.roster.map((p, idx) => {
         const agentId = agentMap[p.id] ?? 'jett';

@@ -28,8 +28,10 @@ import {
   buildBPSteps,
   createInitialBPVetoState,
   diagnoseTeamComposition,
-  draftAgentsForMap,
+  draftMapLineup,
+  draftWithMapAgentPreset,
   evaluatePlayerAgentFit,
+  recommendMapAgents,
   stepAIIfNeeded,
   type BPVetoSessionState,
 } from '../../engine';
@@ -44,6 +46,7 @@ import type {
   TeamTacticCommand,
 } from '../../types';
 import { hasUpperFinalist } from '../../store/tournamentEngine';
+import { presetPoolConflicts } from '../../data/mapAgentPresets';
 import { getActiveStageMatches, liveMatchScope, useCareerStore } from '../../store/useCareerStore';
 import { packPreparation, preparationKey, restorePreparation } from './preparation';
 import { TeamBadge } from '../lobby/TeamBadge';
@@ -132,6 +135,7 @@ export function PreMatchBPStage({
   const [activeDraftMapIdx, setActiveDraftMapIdx] = useState(session.restored?.activeMap ?? 0);
   const [selectedSlotIdx, setSelectedSlotIdx] = useState(0);
   const [roleFilter, setRoleFilter] = useState<AgentRole | 'ALL'>('ALL');
+  const [presetStatus, setPresetStatus] = useState<{ map: MapId; text: string; pending?: boolean; error?: boolean }>();
   const [trail, setTrail] = useState<BPVetoSessionState[]>(session.restored?.trail ?? []);
   const [openings, setOpenings] = useState<Partial<Record<MapId, TeamTacticCommand>>>(session.restored?.openings ?? {});
 
@@ -193,8 +197,8 @@ export function PreMatchBPStage({
       > = {};
       veto.pickedMaps.forEach((entry, idx) => {
         seeded[idx] = {
-          teamAAgents: draftAgentsForMap(teamA, entry.mapId),
-          teamBAgents: draftAgentsForMap(teamB, entry.mapId),
+          teamAAgents: draftMapLineup(teamA, entry.mapId),
+          teamBAgents: draftMapLineup(teamB, entry.mapId),
         };
       });
       return seeded;
@@ -208,9 +212,23 @@ export function PreMatchBPStage({
       opening: MAPS_BY_ID[mapId].scoreOnly ? undefined : openings[mapId],
     }));
 
+  function confirmTemporaryAgents(maps: MatchMapDraftConfig[]) {
+    const team = userSide === 'A' ? teamA : teamB;
+    const conflicts = maps.flatMap(row => {
+      const players = presetPoolConflicts(team, row.mapId, (userSide === 'A' ? row.teamAAgents : row.teamBAgents) ?? {});
+      return players.length ? [MAPS_BY_ID[row.mapId].nameZh + '：' + players.map(p => p.handle).join('、')] : [];
+    });
+    return !conflicts.length || window.confirm(conflicts.join('；') + ' 的熟练英雄已被队友占用。确认临时补位进场？取消可手动改选，预设不变。');
+  }
+
   const handleQuickAutoBP = () => {
     const completedVeto = autoCompleteBPVeto(veto);
     const mapDrafts = buildAutoMatchDrafts(completedVeto);
+    if (!confirmTemporaryAgents(mapDrafts)) {
+      setTrail([...trail, veto]);
+      setVeto(completedVeto);
+      return;
+    }
     onComplete({
       mapOrder: mapDrafts.map((d) => d.mapId),
       mapDrafts,
@@ -245,13 +263,30 @@ export function PreMatchBPStage({
   const activeDraftEntry = veto.pickedMaps[activeDraftMapIdx];
   const activeDraftMapId: MapId = activeDraftEntry?.mapId ?? 'abyss';
   const activeDraftRow = draftsByMapIndex[activeDraftMapIdx] ?? {
-    teamAAgents: draftAgentsForMap(teamA, activeDraftMapId),
-    teamBAgents: draftAgentsForMap(teamB, activeDraftMapId),
+    teamAAgents: draftMapLineup(teamA, activeDraftMapId),
+    teamBAgents: draftMapLineup(teamB, activeDraftMapId),
   };
   const userAgentMap =
     userSide === 'A' ? activeDraftRow.teamAAgents : activeDraftRow.teamBAgents;
   const aiAgentMap =
     userSide === 'A' ? activeDraftRow.teamBAgents : activeDraftRow.teamAAgents;
+
+  const managed = useCareerStore(s => s.userTeamId === userTeam.id ? s.teams[userTeam.id] : undefined);
+  const savedForMap = stageMode === 'AGENT_DRAFT' && managed
+    ? draftWithMapAgentPreset(managed, activeDraftMapId) : undefined;
+  const unmet = savedForMap && managed ? presetPoolConflicts(managed, activeDraftMapId, userAgentMap) : [];
+  const presetApplied = !!savedForMap && userTeam.roster.every(p => savedForMap[p.id] === userAgentMap[p.id]);
+  const canSavePreset = canSave && !!managed && userTeam.roster.length === 5 && !!activeDraftEntry;
+  const feedback = presetStatus?.map === activeDraftMapId ? presetStatus : undefined;
+  async function saveDraftAsPreset() {
+    if (!canSavePreset || presetStatus?.pending) return;
+    const unfamiliar = userTeam.roster.filter(p => !p.agentPool.includes(userAgentMap[p.id] ?? ''));
+    if (unfamiliar.length && !window.confirm(unfamiliar.map(p => p.handle).join('、') + ' 当前选的是非熟练英雄。确认写入默认阵容？')) return;
+    const map = activeDraftMapId;
+    setPresetStatus({ map, text: '保存中…', pending: true });
+    const ok = await useCareerStore.getState().saveMapAgentPreset(session.scope, userTeam.id, map, userAgentMap).catch(() => false);
+    setPresetStatus({ map, text: ok ? '该图默认阵容已保存' : '未能保存，请核对首发名单或本机存储。', error: !ok });
+  }
 
   const selectedPlayer = userTeam.roster[selectedSlotIdx] ?? userTeam.roster[0]!;
   const selectedPlayerAgentId = userAgentMap[selectedPlayer.id] ?? 'jett';
@@ -288,7 +323,7 @@ export function PreMatchBPStage({
   };
 
   const handleResetRecommendedAgents = () => {
-    const rec = draftAgentsForMap(userTeam, activeDraftMapId);
+    const rec = recommendMapAgents(userTeam, activeDraftMapId);
     setDraftsByMapIndex((prev) => {
       const curRow = prev[activeDraftMapIdx] ?? activeDraftRow;
       return {
@@ -304,8 +339,8 @@ export function PreMatchBPStage({
   const handleLockAndLaunch = () => {
     const mapDrafts: MatchMapDraftConfig[] = veto.pickedMaps.map((entry, idx) => {
       const row = draftsByMapIndex[idx] ?? {
-        teamAAgents: draftAgentsForMap(teamA, entry.mapId),
-        teamBAgents: draftAgentsForMap(teamB, entry.mapId),
+        teamAAgents: draftMapLineup(teamA, entry.mapId),
+        teamBAgents: draftMapLineup(teamB, entry.mapId),
       };
       return {
         mapId: entry.mapId,
@@ -314,6 +349,7 @@ export function PreMatchBPStage({
         teamBAgents: row.teamBAgents,
       };
     });
+    if (!confirmTemporaryAgents(mapDrafts)) return;
     onComplete({
       mapOrder: mapDrafts.map((d) => d.mapId),
       mapDrafts,
@@ -645,9 +681,20 @@ export function PreMatchBPStage({
                 })}
               </div>
               {!MAPS_BY_ID[activeDraftMapId].scoreOnly && (
-                <button type="button" onClick={handleResetRecommendedAgents} className="mdm-low">
-                  <Sparkles size={15} className="text-warn" />本图一键绝活推荐
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button type="button" onClick={handleResetRecommendedAgents} className="mdm-low">
+                    <Sparkles size={15} className="text-warn" />本图一键绝活推荐
+                  </button>
+                  {canSavePreset && <button type="button" className="mdm-secondary"
+                    disabled={!!presetStatus?.pending} onClick={saveDraftAsPreset}>设为该图默认阵容</button>}
+                  {(feedback || savedForMap) && <span role={feedback?.error ? 'alert' : 'status'}
+                    className={feedback?.error ? 'text-caption text-warn' : 'text-caption text-good'}>
+                    {feedback?.text ?? (presetApplied ? '已套用该图默认阵容' : '已存默认 · 本场可调整')}
+                  </span>}
+                  {unmet.length > 0 && <p role="status" className="basis-full text-caption text-warn">
+                    {unmet.map(p => p.handle).join('、')} 的熟练英雄已被队友占用，临时补位需确认，或手动改选。
+                  </p>}
+                </div>
               )}
             </div>
 
