@@ -53,7 +53,7 @@ import type {
 } from '../components/canvas/TacticalMap';
 import { canonicalSavedAgents } from '../data/agentMigration';
 import { simulationAgentFit } from './BPEngine';
-import { CombatResolver, shouldDropWeapon } from './CombatResolver';
+import { CombatResolver, shouldDropWeapon, type CombatStepContext } from './CombatResolver';
 import { tracerless } from './WeaponIdentity';
 import { addCombatCounters, addCombatDamage, addCombatKill, addCombatUtilityAssist, chooseCombatAwards,
   initCombatScore } from './CombatScore';
@@ -323,6 +323,16 @@ export function pickSeriesMaps(
   return [m1, m2, m3, m4, decider];
 }
 
+function roundTeamPower(players: readonly LivePlayerState[]): number {
+  let score = 0;
+  for (const p of players) {
+    const hpFactor = (p.hp + p.armor * 0.65) / 132;
+    const gunScore = armedUltimate(p) ? 1.3 : Math.min(1.4, 0.45 + getPlayerLoadoutValue(p) / 4200);
+    score += hpFactor * gunScore * 16;
+  }
+  return score;
+}
+
 export class MatchSimulator {
   public readonly matchId: string;
   public readonly teamA: Team;
@@ -346,6 +356,11 @@ export class MatchSimulator {
   }, prefix => this.nextId(prefix));
   private readonly combatResolver: CombatResolver;
   private readonly tacticalAI = new TacticalAI();
+  private tacticalFrame?: Parameters<TacticalAI['step']>[0];
+  private combatFrame?: CombatStepContext;
+  private readonly utilityTickContext: NonNullable<Parameters<UtilitySystem['tick']>[4]>;
+  private readonly observeEnemy = (side: TeamSide, id: string, pos: Point2D) =>
+    this.tacticalAI.recordKnownEnemy(side, id, pos, this.roundElapsedSec);
   private readonly tacticalBuyTiers: Partial<Record<TeamSide, BuyTier>> = {};
   private readonly tacticalCoachInCharge: Partial<Record<TeamSide, boolean>> = {};
 
@@ -397,6 +412,8 @@ export class MatchSimulator {
   private teamTacticB: TeamTacticCommand = 'DEFAULT';
 
   private players: LivePlayerState[] = [];
+  private readonly aliveA: LivePlayerState[] = [];
+  private readonly aliveB: LivePlayerState[] = [];
   private playerAgentFitBonus: Record<string, number> = {};
   private droppedWeapons: DroppedWeapon[] = [];
   private readonly teamRecoveries = new Map<string, string>();
@@ -468,6 +485,7 @@ export class MatchSimulator {
       this.rng = stream;
       this.readPrngState = stream.state;
     }
+    this.utilityTickContext = { roster: this.rosterById, rng: this.rng };
     this.buyPhaseDurationSec = options.buyPhaseDurationSec ?? BUY_PHASE_DURATION_SEC;
     this.roundEndDurationSec = options.roundEndDurationSec ?? 3.0;
     this.mapDrafts = canonicalSavedAgents(options.mapDrafts);
@@ -1762,11 +1780,17 @@ export class MatchSimulator {
     }
   }
 
-  private updateClutchAndPov(
-    aliveA = this.players.filter((p) => p.teamSide === 'A' && p.alive),
-    aliveB = this.players.filter((p) => p.teamSide === 'B' && p.alive),
-  ): void {
+  private collectAlivePlayers(): void {
+    this.aliveA.length = 0;
+    this.aliveB.length = 0;
+    for (const p of this.players) {
+      if (!p.alive) continue;
+      if (p.teamSide === 'A') this.aliveA.push(p);
+      else if (p.teamSide === 'B') this.aliveB.push(p);
+    }
+  }
 
+  private updateClutchAndPov(aliveA: LivePlayerState[], aliveB: LivePlayerState[]): void {
     let nextClutch: ClutchState | null = null;
     if (aliveA.length === 1 && aliveB.length >= 1) {
       const lone = aliveA[0]!;
@@ -1870,16 +1894,8 @@ export class MatchSimulator {
   }
 
   private updateWinProbability(aliveA: LivePlayerState[], aliveB: LivePlayerState[]): void {
-
-    const powerOf = (list: LivePlayerState[]) =>
-      list.reduce((sum, p) => {
-        const hpFactor = (p.hp + p.armor * 0.65) / 132;
-        const gunScore = armedUltimate(p) ? 1.3 : Math.min(1.4, 0.45 + getPlayerLoadoutValue(p) / 4200);
-        return sum + hpFactor * gunScore * 16;
-      }, 0);
-
-    let scoreA = powerOf(aliveA);
-    let scoreB = powerOf(aliveB);
+    let scoreA = roundTeamPower(aliveA);
+    let scoreB = roundTeamPower(aliveB);
 
     // Map side bias & mastery baseline
     const masteryA = this.teamA.mapMastery[this.currentMap.id] ?? 80;
@@ -1905,6 +1921,97 @@ export class MatchSimulator {
     const rawProbA = 1 / (1 + Math.exp(-diff * 0.085));
     const clamped = Math.max(0.03, Math.min(0.97, rawProbA));
     this.winProbTeamA = this.winProbTeamA * 0.88 + clamped * 0.12;
+  }
+
+  // These private frame inputs are consumed synchronously, never retained by either engine.
+  private stepTacticalFrame(dt: number) {
+    this.tacticalBuyTiers.A = this.teamAEconomy.buyTier;
+    this.tacticalBuyTiers.B = this.teamBEconomy.buyTier;
+    this.tacticalCoachInCharge.A = this.coachInCharge('A');
+    this.tacticalCoachInCharge.B = this.coachInCharge('B');
+    const frame: Parameters<TacticalAI['step']>[0] = this.tacticalFrame ??= {
+      dt, map: this.currentMap, players: this.players, attackingSide: this.attackingSide,
+      roundTimeSec: this.roundElapsedSec, phaseTimeRemainingSec: this.phaseTimeRemainingSec,
+      spikePlanted: this.spikePlanted, spikeSite: this.spikeSite, spikePosition: this.spikePosition,
+      spikeTimerSec: this.spikeTimerSec, tacticalMarkers: this.tacticalMarkers,
+      utilities: this.utilitySystem, buyTier: this.tacticalBuyTiers, coachOverrides: this.tacticalCoachInCharge,
+    };
+    frame.dt = dt;
+    frame.map = this.currentMap;
+    frame.players = this.players;
+    frame.attackingSide = this.attackingSide;
+    frame.roundTimeSec = this.roundElapsedSec;
+    frame.phaseTimeRemainingSec = this.phaseTimeRemainingSec;
+    frame.spikePlanted = this.spikePlanted;
+    frame.spikeSite = this.spikeSite;
+    frame.spikePosition = this.spikePosition;
+    frame.spikeTimerSec = this.spikeTimerSec;
+    frame.droppedWeapons = this.droppedWeapons;
+    frame.tacticalMarkers = this.tacticalMarkers;
+    frame.openingOrders = this.coachOpening?.plan.orders;
+    frame.whiteboard = this.whiteboard;
+    frame.controlledSide = this.whiteboard ? this.controlledSide : undefined;
+    frame.utilitySyncBuffTeam = this.timeoutBuffStateA?.buff === 'UTILITY_SYNC' ? 'A' :
+      this.timeoutBuffStateB?.buff === 'UTILITY_SYNC' ? 'B' : null;
+    frame.retakeDisciplineBuffTeam = this.timeoutBuffStateA?.buff === 'PISTOL_EXECUTE_BOOST' ? 'A' :
+      this.timeoutBuffStateB?.buff === 'PISTOL_EXECUTE_BOOST' ? 'B' : null;
+    return this.tacticalAI.step(frame);
+  }
+
+  private stepCombatFrame(dt: number) {
+    const frame: CombatStepContext = this.combatFrame ??= {
+      map: this.currentMap, players: this.players, rosterById: this.rosterById,
+      activeUtilities: this.utilitySystem.activeUtilities, droppedWeapons: this.droppedWeapons,
+      roundNumber: this.roundNumber, roundTimeSec: this.roundElapsedSec,
+      firstBloodTaken: this.firstBloodTakenInRound, rng: this.rng,
+      onFatal: p => this.returnBeforeDeath(p),
+      onKill: (killer, victim, alive, first, assists) => this.scoreKill(killer, victim, alive, first, assists),
+      onShot: (p, target) => {
+        const label = this.tacticalAI.afterOpeningShot(this.currentMap, p, target, this.utilitySystem, this.roundElapsedSec);
+        if (!label) return;
+        this.cutPlayerPose(p.playerId);
+        this.addCommentary(p.handle + ' 打完第一枪，' + label, 'UTILITY', 'highlight');
+        this.markAbility(p.playerId, label);
+      },
+      isPlayerMoving: pid => this.tacticalAI.isPlayerMoving(pid),
+      areaAimState: pid => this.tacticalAI.getAreaAimState(pid, this.roundElapsedSec),
+      isPlayerPlantingOrDefusing: pid => this.tacticalAI.isPlayerBusyWithSpike(pid),
+      isPlayerLurking: pid => this.tacticalAI.isPlayerLurking(pid),
+      isPlayerSaving: pid => this.tacticalAI.isPlayerSaving(pid),
+      lastKnownPoint: (side, id) => this.tacticalAI.getPlan().knownEnemiesByTeam[side].get(id)?.position,
+      isEnemyKnownBySide: (side, id, maxAgeSec) =>
+        this.tacticalAI.isEnemyKnownRecently(side, id, this.roundElapsedSec, maxAgeSec),
+    };
+    frame.map = this.currentMap;
+    frame.players = this.players;
+    frame.activeUtilities = this.utilitySystem.activeUtilities;
+    frame.droppedWeapons = this.droppedWeapons;
+    frame.roundNumber = this.roundNumber;
+    frame.roundTimeSec = this.roundElapsedSec;
+    frame.firstBloodTaken = this.firstBloodTakenInRound;
+    frame.clutchPlayerId = this.activeClutch?.playerId ?? null;
+    frame.timeoutBuffTeamA = this.timeoutBuffStateA?.buff ?? null;
+    frame.timeoutBuffTeamB = this.timeoutBuffStateB?.buff ?? null;
+    frame.playerAgentFitBonus = this.playerAgentFitBonus;
+    frame.attackingSide = this.attackingSide;
+    frame.teamAMastery = this.teamA.mapMastery[this.currentMap.id] ?? 80;
+    frame.teamBMastery = this.teamB.mapMastery[this.currentMap.id] ?? 80;
+    frame.teamAStyleRating = this.attackingSide === 'A' ? this.teamA.attackRating : this.teamA.defenseRating;
+    frame.teamBStyleRating = this.attackingSide === 'B' ? this.teamB.attackRating : this.teamB.defenseRating;
+    frame.teamAScore = this.teamARounds;
+    frame.teamBScore = this.teamBRounds;
+    frame.teamABuyTier = this.teamAEconomy?.buyTier;
+    frame.teamBBuyTier = this.teamBEconomy?.buyTier;
+    frame.teamALossStreak = this.lossStreakA;
+    frame.teamBLossStreak = this.lossStreakB;
+    frame.isHighStakesMatch = this.isHighStakesMatch;
+    frame.streakyStates = this.streakyStates;
+    frame.teamAIglStats = this.teamAIglStats;
+    frame.teamBIglStats = this.teamBIglStats;
+    frame.teamATactic = this.teamTacticA;
+    frame.teamBTactic = this.teamTacticB;
+    frame.spikePlanted = this.spikePlanted;
+    return this.combatResolver.step(dt, frame, this.observeEnemy);
   }
 
   public stepFixedTick(dt = FIXED_DT, onInstantRoundEnd?: (observation: ReplayObservation) => void): void {
@@ -1968,20 +2075,8 @@ export class MatchSimulator {
     }
 
     // 1. Utility System Tick
-    const utilEvents = this.utilitySystem.tick(
-      dt,
-      this.currentMap,
-      this.players,
-      (obsSide, enemyId, pos) => {
-        this.tacticalAI.recordKnownEnemy(
-          obsSide,
-          enemyId,
-          pos,
-          this.roundElapsedSec,
-        );
-      },
-      { roster: this.rosterById, rng: this.rng },
-    );
+    const utilEvents = this.utilitySystem.tick(dt, this.currentMap, this.players, this.observeEnemy, this.utilityTickContext);
+
     for (const ue of utilEvents) {
       const owner = this.players.find(p => p.playerId === ue.ownerPlayerId);
       if (owner && (ue.kind === 'HEALED' || ue.kind === 'REVIVED' || ue.kind === 'RELOCATED' ||
@@ -1992,7 +2087,8 @@ export class MatchSimulator {
         }
         if (ue.kind === 'REVIVED') {
           this.markAbility(owner.playerId, ue.label);
-          this.updateClutchAndPov();
+          this.collectAlivePlayers();
+          this.updateClutchAndPov(this.aliveA, this.aliveB);
         }
         this.addCommentary(owner.handle + ' · ' + ue.label, 'UTILITY', ue.kind === 'HEALED' ? 'normal' : 'highlight');
       } else if (ue.kind === 'LOCKDOWN_CANCELLED') {
@@ -2021,42 +2117,7 @@ export class MatchSimulator {
     this.handleUtilityKills();
 
     // 2. Tactical AI Movement, Utility Decisions, Plant/Defuse/Fake-Defuse
-    this.tacticalBuyTiers.A = this.teamAEconomy.buyTier;
-    this.tacticalBuyTiers.B = this.teamBEconomy.buyTier;
-    this.tacticalCoachInCharge.A = this.coachInCharge('A');
-    this.tacticalCoachInCharge.B = this.coachInCharge('B');
-    const aiOut = this.tacticalAI.step({
-      dt,
-      map: this.currentMap,
-      players: this.players,
-      attackingSide: this.attackingSide,
-      roundTimeSec: this.roundElapsedSec,
-      phaseTimeRemainingSec: this.phaseTimeRemainingSec,
-      spikePlanted: this.spikePlanted,
-      spikeSite: this.spikeSite,
-      spikePosition: this.spikePosition,
-      spikeTimerSec: this.spikeTimerSec,
-      droppedWeapons: this.droppedWeapons,
-      buyTier: this.tacticalBuyTiers,
-      utilities: this.utilitySystem,
-      tacticalMarkers: this.tacticalMarkers,
-      openingOrders: this.coachOpening?.plan.orders,
-      coachOverrides: this.tacticalCoachInCharge,
-      whiteboard: this.whiteboard,
-      controlledSide: this.whiteboard ? this.controlledSide : undefined,
-      utilitySyncBuffTeam:
-        this.timeoutBuffStateA?.buff === 'UTILITY_SYNC'
-          ? 'A'
-          : this.timeoutBuffStateB?.buff === 'UTILITY_SYNC'
-            ? 'B'
-            : null,
-      retakeDisciplineBuffTeam:
-        this.timeoutBuffStateA?.buff === 'PISTOL_EXECUTE_BOOST'
-          ? 'A'
-          : this.timeoutBuffStateB?.buff === 'PISTOL_EXECUTE_BOOST'
-            ? 'B'
-            : null,
-    });
+    const aiOut = this.stepTacticalFrame(dt);
 
     for (const msg of aiOut.commentaryMessages) {
       this.addCommentary(msg.text, msg.category, msg.importance);
@@ -2097,80 +2158,7 @@ export class MatchSimulator {
     this.pickupWeapons(false);
 
     // 4. Combat Resolution (strict Wall LOS, Holding Angle, Refrag, Smoke/Flash penalties, Side Bias, Mastery)
-    const teamAMastery = this.teamA.mapMastery[this.currentMap.id] ?? 80;
-    const teamBMastery = this.teamB.mapMastery[this.currentMap.id] ?? 80;
-    const teamAStyleRating =
-      this.attackingSide === 'A' ? this.teamA.attackRating : this.teamA.defenseRating;
-    const teamBStyleRating =
-      this.attackingSide === 'B' ? this.teamB.attackRating : this.teamB.defenseRating;
-
-    const combatOut = this.combatResolver.step(
-      dt,
-      {
-        map: this.currentMap,
-        players: this.players,
-        rosterById: this.rosterById,
-        activeUtilities: this.utilitySystem.activeUtilities,
-        droppedWeapons: this.droppedWeapons,
-        roundNumber: this.roundNumber,
-        roundTimeSec: this.roundElapsedSec,
-        firstBloodTaken: this.firstBloodTakenInRound,
-        onFatal: p => this.returnBeforeDeath(p),
-        onKill: (killer, victim, alive, first, assists) => this.scoreKill(killer, victim, alive, first, assists),
-        onShot: (p, target) => {
-          const label = this.tacticalAI.afterOpeningShot(this.currentMap, p, target, this.utilitySystem, this.roundElapsedSec);
-          if (!label) return;
-          this.cutPlayerPose(p.playerId);
-          this.addCommentary(p.handle + ' 打完第一枪，' + label, 'UTILITY', 'highlight');
-          this.markAbility(p.playerId, label);
-        },
-        isPlayerMoving: (pid) => this.tacticalAI.isPlayerMoving(pid),
-        areaAimState: (pid) => this.tacticalAI.getAreaAimState(pid, this.roundElapsedSec),
-        isPlayerPlantingOrDefusing: (pid) =>
-          this.tacticalAI.isPlayerBusyWithSpike(pid),
-        rng: this.rng,
-        clutchPlayerId: this.activeClutch?.playerId ?? null,
-        timeoutBuffTeamA: this.timeoutBuffStateA?.buff ?? null,
-        timeoutBuffTeamB: this.timeoutBuffStateB?.buff ?? null,
-        playerAgentFitBonus: this.playerAgentFitBonus,
-        attackingSide: this.attackingSide,
-        teamAMastery,
-        teamBMastery,
-        teamAStyleRating,
-        teamBStyleRating,
-        teamAScore: this.teamARounds,
-        teamBScore: this.teamBRounds,
-        teamABuyTier: this.teamAEconomy?.buyTier,
-        teamBBuyTier: this.teamBEconomy?.buyTier,
-        teamALossStreak: this.lossStreakA,
-        teamBLossStreak: this.lossStreakB,
-        isHighStakesMatch: this.isHighStakesMatch,
-        streakyStates: this.streakyStates,
-        teamAIglStats: this.teamAIglStats,
-        teamBIglStats: this.teamBIglStats,
-        teamATactic: this.teamTacticA,
-        teamBTactic: this.teamTacticB,
-        isPlayerLurking: (pid) => this.tacticalAI.isPlayerLurking(pid),
-        isPlayerSaving: (pid) => this.tacticalAI.isPlayerSaving(pid),
-        spikePlanted: this.spikePlanted,
-        lastKnownPoint: (side, id) => this.tacticalAI.getPlan().knownEnemiesByTeam[side].get(id)?.position,
-        isEnemyKnownBySide: (side, enemyId, maxAgeSec) =>
-          this.tacticalAI.isEnemyKnownRecently(
-            side,
-            enemyId,
-            this.roundElapsedSec,
-            maxAgeSec,
-          ),
-      },
-      (obsSide, enemyId, pos) => {
-        this.tacticalAI.recordKnownEnemy(
-          obsSide,
-          enemyId,
-          pos,
-          this.roundElapsedSec,
-        );
-      },
-    );
+    const combatOut = this.stepCombatFrame(dt);
 
     for (const shot of combatOut.shots) {
       this.pendingAudioCues.push({ type: 'SHOT', weaponId: shot.weaponId });
@@ -2307,8 +2295,8 @@ export class MatchSimulator {
     }
 
     // 5. Check Elimination Round End
-    const aliveA = this.players.filter((p) => p.teamSide === 'A' && p.alive);
-    const aliveB = this.players.filter((p) => p.teamSide === 'B' && p.alive);
+    this.collectAlivePlayers();
+    const aliveA = this.aliveA, aliveB = this.aliveB;
 
     if (aliveA.length === 0 || aliveB.length === 0) {
       if (this.spikePlanted) {

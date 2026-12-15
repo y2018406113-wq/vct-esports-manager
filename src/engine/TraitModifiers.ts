@@ -33,6 +33,11 @@ export function hasTrait(
   player: Pick<Player, 'id' | 'role' | 'aim' | 'clutch' | 'utility' | 'agentPool' | 'traits'> | undefined | null,
   traitId: PlayerTraitId,
 ): boolean {
+  const explicit = player?.traits;
+  // getPlayerTraits exposes a copy of at most two entries; membership needs no copy.
+  if (Array.isArray(explicit) && explicit.length > 0) {
+    return explicit[0] === traitId || (explicit.length > 1 && explicit[1] === traitId);
+  }
   return getPlayerTraits(player).includes(traitId);
 }
 
