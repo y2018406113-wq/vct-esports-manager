@@ -17,6 +17,7 @@ interface PovFocusCardProps {
   team: Team | undefined;
   attackingSide: TeamSide;
   manualOverride: boolean;
+  following?: boolean;
   onResetAutoDirector: () => void;
 }
 
@@ -25,6 +26,7 @@ export function PovFocusCard({
   team,
   attackingSide,
   manualOverride,
+  following,
   onResetAutoDirector,
 }: PovFocusCardProps) {
   if (!player) return null;
@@ -82,10 +84,10 @@ export function PovFocusCard({
               ? 'border-amber-400/50 bg-amber-400/15 text-amber-200 hover:bg-amber-400/25'
               : 'border-white/10 bg-white/[0.04] text-[#7CEEE0]'
           }`}
-          title={manualOverride ? '点击恢复自动导播视角' : '自动导播追踪中'}
+          title={following ? '返回全息沙盘机位' : manualOverride ? '点击恢复自动导播视角' : '自动导播追踪中'}
         >
           <Radio className="h-2.5 w-2.5" />
-          <span>{manualOverride ? '锁定视角 · 切回自动' : '自动导播 POV'}</span>
+          <span>{following ? '退出跟随' : manualOverride ? '锁定视角 · 切回自动' : '自动导播 POV'}</span>
         </button>
       </div>
 
@@ -140,7 +142,7 @@ export function PovFocusCard({
           <span>{activeWeaponLabel(player) ?? weapon?.nameZh ?? player.weaponId}</span>
         </div>
         <span className="truncate font-medium text-amber-200">
-          {player.alive ? player.intentLabel ?? '战术执行中' : '观战队友视角中'}
+          {player.alive ? player.intentLabel ?? '战术执行中' : following ? '本队已淘汰' : '观战队友视角中'}
         </span>
       </div>
       {player.alive && player.microCommand !== 'AUTO' && (

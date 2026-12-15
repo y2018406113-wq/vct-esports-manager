@@ -99,7 +99,7 @@ export class SmokePhysics {
         }
       }
       const ready = !volume && !!p.holdingAngle && !ctx.isPlayerMoving(p.playerId) &&
-        !p.blindTimer && !ctx.isPlayerPlantingOrDefusing(p.playerId);
+        !ctx.areaAimState?.(p.playerId) && !p.blindTimer && !ctx.isPlayerPlantingOrDefusing(p.playerId);
       current.set(p.playerId, { smokeId: volume?.id, ready, facing: p.facingRad, position: { ...p.position } });
     }
 

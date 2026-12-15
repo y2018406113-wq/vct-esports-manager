@@ -1,4 +1,6 @@
+import { MAP_UNITS_TO_METERS } from './SimulationCalibration';
 import { AGENTS_BY_ID } from '../data';
+import { areaDose, areaFalloff, areaImpact, areaWarningSec, triggeredPool } from './AreaEffects';
 import { PRO_KITS } from './ProAbilities';
 import { UtilityAssists } from './UtilityAssists';
 import { attackSmokeSpots } from '../data/maps/smokes';
@@ -84,7 +86,7 @@ function toMapRadius(radiusMeters: number, utilityType: string): number {
     return Math.max(70, Math.min(165, radiusMeters * 14));
   }
   if (utilityType === 'molly') {
-    return Math.max(36, Math.min(58, radiusMeters * 9.5));
+    return Math.max(1, radiusMeters / MAP_UNITS_TO_METERS);
   }
   return Math.max(40, Math.min(54, radiusMeters * 9.5));
 }
@@ -276,8 +278,10 @@ export class UtilitySystem {
       targetPos.x - caster.position.x,
     );
 
-    const castDelay =
-      params.delaySec ??
+    const activating = params.delaySec === 0 && triggeredPool(ability.id);
+    const castDelay = utilType === 'molly' && !activating
+      ? Math.max(params.delaySec ?? 0, areaWarningSec(ability.id))
+      : params.delaySec ??
       (utilType === 'flash'
         ? 0.45
         : utilType === 'smoke'
@@ -306,7 +310,7 @@ export class UtilitySystem {
       remainingDelaySec: castDelay,
       totalDelaySec: castDelay,
       isUltimate: slot === 'X',
-      label: params.label ?? ability.nameZh,
+      label: utilType === 'molly' ? ability.nameZh : params.label ?? ability.nameZh,
     });
 
     return true;
@@ -387,6 +391,32 @@ export class UtilitySystem {
     return { silencedCount, cancelledLockdowns };
   }
 
+  private applyAreaDamage(zone: ActiveUtilityInstance, dose: number, map: TacticalMapData, players: LivePlayerState[]) {
+    if (dose <= 0) return;
+    const owner = players.find(p => p.playerId === zone.ownerPlayerId);
+    if (!owner) return;
+    for (const victim of players) {
+      if (!victim.alive || victim.teamSide === owner.teamSide) continue;
+      const amount = dose * areaFalloff(distance(zone.position, victim.position), zone.radius);
+      if (amount <= 0 || checkLineOfSight(map, zone.position, victim.position, this.activeUtilities) === 'wall') continue;
+      // Keep the historic exposure statistic for persistent zones. The assist/ACS ledger
+      // below only receives effective damage, and no second tick can steal a lethal hit.
+      const persistent = zone.utilityType === 'molly';
+      if (persistent) owner.damageDealt = (owner.damageDealt ?? 0) + amount;
+      if (victim.hp <= 0) continue;
+      const absorbed = Math.min(victim.armor, amount * 0.4);
+      const hpLost = Math.min(victim.hp, amount - absorbed);
+      victim.armor -= absorbed;
+      victim.hp -= hpLost;
+      if (!persistent) owner.damageDealt = (owner.damageDealt ?? 0) + absorbed + hpLost;
+      this.onDamage?.(owner, victim, absorbed + hpLost);
+      this.lastUtilityDamageByVictim.set(victim.playerId, {
+        ownerPlayerId: owner.playerId, ownerSide: owner.teamSide, agentId: zone.agentId,
+        utilityId: zone.id, abilityId: zone.abilityId, abilityNameZh: zone.label,
+      });
+    }
+  }
+
   public tick(
     dt: number,
     map: TacticalMapData,
@@ -452,7 +482,7 @@ export class UtilitySystem {
         continue;
       }
       cast.remainingDelaySec -= dt;
-      if (cast.remainingDelaySec <= 0) {
+      if (cast.remainingDelaySec <= (cast.utilityType === 'molly' ? 1e-8 : 0)) {
         readyToDetonate.push(cast);
       } else {
         stillPending.push(cast);
@@ -714,18 +744,18 @@ export class UtilitySystem {
           });
         }
       } else if (cast.utilityType === 'molly') {
-        this.activeUtilities.push({
-          id: cast.id,
-          ownerPlayerId: cast.ownerPlayerId,
-          ownerSide: cast.ownerSide,
-          agentId: cast.agentId,
-          utilityType: 'molly',
-          position: { ...cast.targetPos },
-          radius: cast.radius,
-          remainingSec: Math.max(2.5, Math.min(6.5, cast.durationSec)),
-          totalSec: Math.max(2.5, Math.min(6.5, cast.durationSec)),
-          label: `${cast.abilityId}::${cast.label}`,
-        });
+        const impact = areaImpact(cast.abilityId);
+        const seconds = impact ? 0.32 : Math.max(0.1, Math.min(6.5, cast.durationSec));
+        const zone: ActiveUtilityInstance = {
+          id: cast.id, ownerPlayerId: cast.ownerPlayerId, ownerSide: cast.ownerSide,
+          agentId: cast.agentId, abilityId: cast.abilityId, utilityType: impact ? 'blast' : 'molly',
+          position: { ...cast.targetPos }, radius: cast.radius, totalSec: seconds,
+          // The active loop below advances by dt. Credit the fraction spent waiting, not a free damage tick.
+          remainingSec: seconds + dt + Math.min(0, cast.remainingDelaySec),
+          label: AGENTS_BY_ID[cast.agentId]?.abilities.find(a => a.id === cast.abilityId)?.nameZh ?? cast.label,
+        };
+        if (impact) this.applyAreaDamage(zone, impact, map, players);
+        this.activeUtilities.push(zone);
       } else if (cast.utilityType === 'wall') {
         const ang = cast.angleRad ?? 0;
         const wallEnd = cast.endPos ?? {
@@ -910,32 +940,9 @@ export class UtilitySystem {
       const nextRemaining = util.remainingSec - dt;
 
       if (util.utilityType === 'molly') {
-        const owner = players.find((p) => p.playerId === util.ownerPlayerId);
-        for (const p of players) {
-          if (!p.alive || p.teamSide === util.ownerSide) continue;
-          if (distance(util.position, p.position) <= util.radius) {
-            const dps = 38;
-            const dmg = dps * dt;
-            const absorbed = Math.min(p.armor, dmg * 0.4);
-            const effective = p.hp > 0 ? Math.min(p.hp, dmg - absorbed) + absorbed : 0;
-            p.armor = Math.max(0, p.armor - absorbed);
-            p.hp = Math.max(0, p.hp - (dmg - absorbed));
-            // 面板仍累计原有名义值；仅实际扣血/扣甲能参与助攻及击杀归属。
-            if (owner) owner.damageDealt = (owner.damageDealt ?? 0) + dmg;
-            if (effective <= 0) continue;
-            if (owner) this.onDamage?.(owner, p, effective);
-            const [rawAbId, rawAbLabel] = (util.label ?? '').split('::');
-            const agentAb = AGENTS_BY_ID[util.agentId]?.abilities.find((a) => a.id === rawAbId);
-            this.lastUtilityDamageByVictim.set(p.playerId, {
-              ownerPlayerId: util.ownerPlayerId,
-              ownerSide: util.ownerSide ?? 'A',
-              agentId: util.agentId,
-              utilityId: util.utilityType,
-              abilityId: agentAb?.id ?? (rawAbId || undefined),
-              abilityNameZh: agentAb?.nameZh ?? (rawAbLabel || undefined),
-            });
-          }
-        }
+        const start = Math.max(0, util.totalSec - util.remainingSec);
+        const end = Math.min(util.totalSec, util.totalSec - nextRemaining);
+        this.applyAreaDamage(util, areaDose(util.abilityId ?? '', start, end, util.totalSec), map, players);
       }
 
       if (util.utilityType === 'slow') {

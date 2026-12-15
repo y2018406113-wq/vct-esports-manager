@@ -7,6 +7,8 @@ import './holo/view.css';
 
 type Props = TacticalMapProps & Pick<HoloFrame,'abilityHighlights' | 'spikeTimerSec'> & {
   onEnableHolo?: () => void;
+  following?: boolean;
+  onFollowPov?: (id: string | null) => void;
   renderKillFeed?: (hologram: boolean) => ReactNode;
 };
 const HoloMap = lazy(() => import('./holo/HoloMap').then(module => ({ default: module.HoloMap })));
@@ -18,7 +20,7 @@ class HoloBoundary extends Component<{ fallback: ReactNode; fail: () => void; ch
   render() { return this.state.failed ? this.props.fallback : this.props.children; }
 }
 
-function ProMapToggle({ abilityHighlights, spikeTimerSec, onEnableHolo, renderKillFeed, ...props }: Props) {
+function ProMapToggle({ following, onFollowPov, abilityHighlights, spikeTimerSec, onEnableHolo, renderKillFeed, ...props }: Props) {
   const [preferred, setPreferred] = useState<'2d' | 'holo'>('2d');
   const [failed, setFailed] = useState(false);
   const fallback = useCallback(() => setFailed(true), []);
@@ -30,7 +32,7 @@ function ProMapToggle({ abilityHighlights, spikeTimerSec, onEnableHolo, renderKi
       {hologram ? (
         <HoloBoundary fallback={tactical} fail={fallback}>
           <Suspense fallback={tactical}>
-            <HoloMap frame={{ ...props, abilityHighlights, spikeTimerSec }} onUnavailable={fallback} />
+            <HoloMap frame={{ ...props, following, abilityHighlights, spikeTimerSec }} onFollowPov={onFollowPov} onUnavailable={fallback} />
           </Suspense>
         </HoloBoundary>
       ) : tactical}
@@ -47,6 +49,6 @@ function ProMapToggle({ abilityHighlights, spikeTimerSec, onEnableHolo, renderKi
 
 export function LiveArenaMap(props: Props) {
   if (supportsProMap(props.map)) return <ProMapToggle key={props.map.id} {...props} />;
-  const { renderKillFeed, abilityHighlights, spikeTimerSec, onEnableHolo, ...tactical } = props;
+  const { following, onFollowPov, renderKillFeed, abilityHighlights, spikeTimerSec, onEnableHolo, ...tactical } = props;
   return <>{renderKillFeed?.(false)}<LazyTacticalMap {...tactical} /></>;
 }

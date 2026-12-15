@@ -7,6 +7,7 @@ import { proMapProfile } from './mapProfiles';
 import { extraProfiles } from './edgeProfiles.mjs';
 import { visualCollisionPolygons } from './overlap.mjs';
 import { createFramePump, PixelBudget } from './framePacing';
+import { followPose } from './pov';
 const PITCH0=Math.PI/4;
 const frameKeys=['yaw','pitch','zoom'];
 const v=()=>new T.Vector3();
@@ -19,8 +20,16 @@ export function createHoloStage(host,labels,map,onUnavailable,onFocusChange) {
   const pixels=new PixelBudget();
   const scene=new T.Scene();
   const cleanups=[];
-  const camera=new T.OrthographicCamera(-1,1,1,-1,1,4100);
+  const aerial=new T.OrthographicCamera(-1,1,1,-1,1,4100);
+  const chase=new T.PerspectiveCamera(44,1,1,3000);
+  const subject=v(), forward=v();
+  const cutaway=new Set();
+  let camera=aerial, pose;
   const sites=[];
+  const bearing=document.createElement('span');
+  bearing.className='holo-bearing';
+  bearing.hidden=true;
+  labels.append(bearing);
   const obstructions=[];
   const occluderRay=new T.Raycaster();
   const rayHits=[];
@@ -80,6 +89,7 @@ export function createHoloStage(host,labels,map,onUnavailable,onFocusChange) {
   }
   function project(pos){
     mark.copy(pos).project(camera);
+    if(camera===chase && (mark.z< -1 || mark.z>1))return {x:-999,y:-999};
     return {x:(mark.x*.5+.5)*width,y:(.5-mark.y*.5)*height};
   }
   function isOccluded(pos){
@@ -92,16 +102,81 @@ export function createHoloStage(host,labels,map,onUnavailable,onFocusChange) {
     return occluderRay.intersectObjects(obstructions,false,rayHits).length>0;
   }
   function positionSites() {
-    const reserved=[{left:8,top:6,right:130,bottom:78},
-      {left:5,top:height-60,right:177,bottom:height},{left:width-98,top:height-48,right:width,bottom:height}];
+    const reserved=[{left:5,top:4,right:pose?168:130,bottom:78},
+      {left:0,top:height-70,right:width,bottom:height}];
+    if(pose){
+      // Reserve the instrument and the pawn, not just the text controls.
+      reserved.push({left:width-104,top:4,right:width,bottom:55},
+        {left:width*.37,top:height*.51,right:width*.63,bottom:height*.79});
+    }
     for (const s of sites) {
       const xy=project(s.at), el=s.el;
-      el.hidden=xy.x<24||xy.y<27||xy.x>width-24||xy.y>height-24;
+      el.hidden=xy.x<24||xy.y<27||xy.x>width-24||xy.y>height-24 ||
+        reserved.some(b=>xy.x+12>b.left && xy.x-12<b.right && xy.y>b.top && xy.y-20<b.bottom);
       if(el.hidden)continue;
       el.style.transform='translate('+xy.x.toFixed(1)+'px,'+xy.y.toFixed(1)+'px) translate(-50%,-100%)';
       reserved.push({left:xy.x-12,right:xy.x+12,top:xy.y-20,bottom:xy.y});
     }
     return reserved;
+  }
+  function orbitCamera(now,dt){
+    camera=aerial;
+    if(flight){
+      const p=clamp((now-flight.start)/675,0,1);
+      const ease=p*p*(3-2*p);
+      focusPoint.lerpVectors(flight.point0,flight.point1,ease);
+      orbit.zoom=T.MathUtils.lerp(flight.zoom0,target.zoom,ease);
+      if(p===1){activeFocus=flight.id;flight=null;}
+    } else orbit.zoom=smoothTo(orbit.zoom,target.zoom,dt);
+    orbit.yaw=smoothTo(orbit.yaw,target.yaw,dt);
+    orbit.pitch=smoothTo(orbit.pitch,target.pitch,dt);
+    const planar=Math.cos(orbit.pitch)*1800;
+    camera.position.set(focusPoint.x+Math.sin(orbit.yaw)*planar,Math.sin(orbit.pitch)*1800,focusPoint.z+Math.cos(orbit.yaw)*planar);
+    camera.lookAt(focusPoint);
+    const view=orbitView(orbit.zoom,width/height,orbit.yaw,map.coordinateSpace);
+    camera.left=-view.halfWidth;
+    camera.right=view.halfWidth;
+    camera.top=view.halfHeight;
+    camera.bottom=-view.halfHeight;
+  }
+
+  function followCamera(){
+    camera=chase;
+    activePointer=null;
+    camera.aspect=width/height;
+    // Map +y is stage +z. Keep the pawn below the centreline, looking down
+    // the same heading as the clipped vision fan, not the movement vector.
+    const half=map.coordinateSpace/2;
+    subject.set(pose.x-half,0,pose.y-half);
+    forward.set(Math.cos(pose.heading),0,Math.sin(pose.heading));
+    camera.position.copy(subject).addScaledVector(forward,-158).setY(81);
+    camera.lookAt(mark.copy(subject).addScaledVector(forward,73).setY(5));
+    const degrees=((Math.round(pose.heading*180/Math.PI)+90)%360+360)%360;
+    const compass=['北','东北','东','东南','南','西南','西','西北'][Math.round(degrees/45)%8];
+    const heading=compass+' · '+String(degrees).padStart(3,'0')+'°';
+    if(bearing.textContent!==heading)bearing.textContent=heading;
+  }
+
+  // A low-angle chase shot can place a tall wall between lens and pawn.
+  // Cut away only the intersected visual meshes; never alter walkability,
+  // sight tests or the actual map. Restore them before the next ray test.
+  function updateCutaway(){
+    for(const group of cutaway){
+      group.scale.y=1;
+      group.updateMatrixWorld(true);
+    }
+    cutaway.clear();
+    if(camera!==chase)return;
+    mark.copy(subject).setY(3).sub(camera.position);
+    occluderRay.far=mark.length();
+    occluderRay.set(camera.position,mark.normalize());
+    rayHits.length=0;
+    occluderRay.intersectObjects(obstructions,false,rayHits);
+    for(const hit of rayHits)cutaway.add(hit.object.parent);
+    for(const group of cutaway){
+      group.scale.y=.08;
+      group.updateMatrixWorld(true);
+    }
   }
   function draw(now,frame,changed){
     if(disposed || document.hidden)return false;
@@ -123,33 +198,28 @@ export function createHoloStage(host,labels,map,onUnavailable,onFocusChange) {
         drawHeight=height;
         pixelRatio=ratio;
       }
-      if(flight){
-        const p=clamp((now-flight.start)/675,0,1);
-        const ease=p*p*(3-2*p);
-        focusPoint.lerpVectors(flight.point0,flight.point1,ease);
-        orbit.zoom=T.MathUtils.lerp(flight.zoom0,target.zoom,ease);
-        if(p===1){activeFocus=flight.id;flight=null;}
-      } else orbit.zoom=smoothTo(orbit.zoom,target.zoom,dt);
-      orbit.yaw=smoothTo(orbit.yaw,target.yaw,dt);
-      orbit.pitch=smoothTo(orbit.pitch,target.pitch,dt);
-      const planar=Math.cos(orbit.pitch)*1800;
-      camera.position.set(focusPoint.x+Math.sin(orbit.yaw)*planar,Math.sin(orbit.pitch)*1800,focusPoint.z+Math.cos(orbit.yaw)*planar);
-      camera.lookAt(focusPoint);
-      const view=orbitView(orbit.zoom,width/height,orbit.yaw,map.coordinateSpace);
-      camera.left=-view.halfWidth;
-      camera.right=view.halfWidth;
-      camera.top=view.halfHeight;
-      camera.bottom=-view.halfHeight;
+      const actor=frame.following && frame.players.find(p=>p.playerId===frame.povPlayerId);
+      if(actor){
+        pose=followPose(pose,actor,frame,now,frozen);
+        followCamera();
+      }else{
+        pose=undefined;
+        orbitCamera(now,dt);
+      }
+      if(bearing.hidden===!!pose)bearing.hidden=!pose;
+      updateCutaway();
       camera.updateProjectionMatrix();
       camera.updateMatrixWorld();
       const reserved=positionSites();
-      const stats=dynamics.update(frame,{dt,time:eventClock,frozen,width,height,changed,zoom:orbit.zoom,hover,reserved,isOccluded});
-      bloom.render(width>=300);
+      const zoom=pose ? 3.7 : orbit.zoom;
+      const stats=dynamics.update(frame,{dt,time:eventClock,frozen,width,height,changed,zoom,hover,reserved,isOccluded});
+      bloom.render(width>=300,camera);
       for(const [key,val] of Object.entries({
-        view:'ready',...stats,mapId:map.id,focus:activeFocus,zoom:orbit.zoom.toFixed(3),yaw:orbit.yaw.toFixed(3),round:frame.roundNumber??0,
+        view:'ready',...stats,mapId:map.id,focus:pose?'pov':activeFocus,zoom:zoom.toFixed(3),
+        yaw:(pose?.heading??orbit.yaw).toFixed(3),pov:pose?.id??'',moving:!!pose?.flight,round:frame.roundNumber??0,
         time:(frame.roundElapsedSec??0).toFixed(2),
       }))if(host.dataset[key]!==String(val))host.dataset[key]=String(val);
-      return !!flight || frameKeys.some(k=>orbit[k]!==target[k]);
+      return pose ? !!pose.flight : !!flight || frameKeys.some(k=>orbit[k]!==target[k]);
     } catch {
       fallback();
       return false;
@@ -176,11 +246,12 @@ export function createHoloStage(host,labels,map,onUnavailable,onFocusChange) {
     geometryMask=addStageGeometry(scene,map,visualCollisionPolygons(map));
     scene.traverse(o=>{if(o.isMesh&&o.userData.holoSolid)obstructions.push(o)});
     scene.updateMatrixWorld(true);
-    bloom=createAccentBloom(renderer,scene,camera,INK);
+    bloom=createAccentBloom(renderer,scene,INK);
     dynamics=createHoloDynamics({scene,map,labelLayer:labels,project});
     host.append(canvas);
     listen(canvas,'webglcontextlost',event=>{event.preventDefault();fallback()});
     listen(canvas,'wheel',event=>{
+      if(pose)return;
       event.preventDefault();
       const scaled=event.deltaY*(event.deltaMode===1?18:event.deltaMode===2?500:1);
       if(flight){target.zoom=orbit.zoom;flight=null}
@@ -192,7 +263,7 @@ export function createHoloStage(host,labels,map,onUnavailable,onFocusChange) {
       return {x:event.clientX-bb.left,y:event.clientY-bb.top};
     };
     listen(canvas,'pointerdown',event=>{
-      if(!event.isPrimary||event.button!==0)return;
+      if(pose||!event.isPrimary||event.button!==0)return;
       canvas.setPointerCapture(event.pointerId);
       activePointer={x:event.clientX,y:event.clientY};
     });
@@ -213,7 +284,7 @@ export function createHoloStage(host,labels,map,onUnavailable,onFocusChange) {
     listen(canvas,'keydown',event=>{
       const amount=event.key==='+'||event.key==='=' ? 1 : event.key==='-' ? -1 : 0;
       const turn=event.key==='ArrowLeft' ? -.14 : event.key==='ArrowRight' ? .14 : 0;
-      if(!amount&&!turn&&event.key!=='Home')return;
+      if((pose || !amount&&!turn) && event.key!=='Home')return;
       event.preventDefault();
       if(event.key==='Home')setFocus('overview');
       else{

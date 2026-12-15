@@ -433,6 +433,8 @@ export function createHoloDynamics({scene,map,labelLayer,project}) {
       }
       const covered=node.occlusion?.hidden===true;
       if (covered && !node.pov) continue;
+      // In POV the subject already has a pinned HUD. Leave the sightline clear.
+      if (frame.following && node.pov) continue;
       const pin=project(point.setY(28.5));
       presentLabel(label,pin,ctx,busy,labelScale,covered);
     }

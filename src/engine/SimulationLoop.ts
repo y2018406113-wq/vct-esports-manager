@@ -71,6 +71,7 @@ import { findNearestWalkablePoint } from './Navigation';
 import { TacticalAI } from './TacticalAI';
 import { iglBuyOrder } from './IglCalls';
 import { adaptWhiteboardPlaybook, validateWhiteboard, type WhiteboardState } from './TacticalWhiteboard';
+import { areaWarningSec } from './AreaEffects';
 import { UtilitySystem } from './UtilitySystem';
 import { armedUltimate, shouldUseWeaponUlt, ultFor } from './ProAbilities';
 import {
@@ -919,6 +920,7 @@ export class MatchSimulator {
       defendingMastery: defTeam.mapMastery[this.currentMap.id] ?? 80,
       attackingStyleRating: atkTeam.attackRating,
       defendingStyleRating: defTeam.defenseRating,
+      recentAttacks: this.roundHistory.filter(r => r.attackingSide === this.attackingSide),
       captains: { A: this.teamAIglStats, B: this.teamBIglStats },
       rng: this.rng,
     });
@@ -2098,6 +2100,7 @@ export class MatchSimulator {
           this.markAbility(p.playerId, label);
         },
         isPlayerMoving: (pid) => this.tacticalAI.isPlayerMoving(pid),
+        areaAimState: (pid) => this.tacticalAI.getAreaAimState(pid, this.roundElapsedSec),
         isPlayerPlantingOrDefusing: (pid) =>
           this.tacticalAI.isPlayerBusyWithSpike(pid),
         rng: this.rng,
@@ -2421,6 +2424,8 @@ export class MatchSimulator {
       teamABuyTier: this.teamAEconomy.buyTier,
       teamBBuyTier: this.teamBEconomy.buyTier,
       attackingSide: this.attackingSide,
+      attackSite: this.tacticalAI.getPlan().targetSite,
+      splitMainCount: this.tacticalAI.getPlan().splitMainCount,
       badge,
       clutchPlayerHandle: clutchHandle,
       ...(savedWeapons.length && { savedWeapons }),
@@ -2901,6 +2906,7 @@ export class MatchSimulator {
       defendingMastery: defTeam.mapMastery[this.currentMap.id] ?? 80,
       attackingStyleRating: atkTeam.attackRating,
       defendingStyleRating: defTeam.defenseRating,
+      recentAttacks: this.roundHistory.filter(r => r.attackingSide === this.attackingSide),
       captains: { A: this.teamAIglStats, B: this.teamBIglStats },
       rng: this.rng,
       overrideTargets: saved.targetSite && saved.secondarySite && saved.defaultDurationSec !== undefined ? {
@@ -2953,11 +2959,13 @@ export class MatchSimulator {
   private readPresentation(): BroadcastPresentation {
     const warnings: ActiveUtilityInstance[] = [];
     for (const cast of this.utilitySystem.pendingCasts) {
-      if (cast.utilityType !== 'blast') continue;
+      if (cast.utilityType !== 'blast' && cast.utilityType !== 'molly') continue;
+      const windowSec = cast.utilityType === 'molly' ? areaWarningSec(cast.abilityId) : cast.totalDelaySec;
+      if (cast.remainingDelaySec > windowSec) continue;
       warnings.push({
         id: 'warning-' + cast.id, ownerSide: cast.ownerSide, ownerPlayerId: cast.ownerPlayerId,
         agentId: cast.agentId, utilityType: 'blast-warning', position: cast.targetPos,
-        label: cast.label, radius: cast.radius, remainingSec: cast.remainingDelaySec, totalSec: cast.totalDelaySec,
+        abilityId: cast.abilityId, label: cast.label, radius: cast.radius, remainingSec: cast.remainingDelaySec, totalSec: windowSec,
       });
     }
     return { roundSec: this.roundElapsedSec, positionCuts: { ...this.positionCuts }, warnings };
