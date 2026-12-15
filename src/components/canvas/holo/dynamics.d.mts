@@ -49,6 +49,7 @@ export function createHoloDynamics(options: {
   map: TacticalMapData;
   project: (world: WorldPoint) => ScreenPoint;
 }): {
-  update(frame: HoloDynamicsFrame, view: HoloDynamicsView): { smokes: number; shots: number; impacts: number; waves: number };
+  update(frame: HoloDynamicsFrame, view: HoloDynamicsView): { smokes: number; shots: number; impacts: number; waves: number; recentEffects: number };
+  hover(pointer: ScreenPoint | null): void;
   dispose(): void;
 };

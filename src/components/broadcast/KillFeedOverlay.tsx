@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Cloud, Crosshair, EyeOff, Flame, Repeat } from 'lucide-react';
+import { ChevronDown, ChevronUp, Cloud, Crosshair, EyeOff, Flame, Repeat } from 'lucide-react';
 import type { KillFeedEvent, TeamSide } from '../../types';
 import { recordedKillSource } from '../../utils/killFeedLabels';
 import { KillFeedWeaponOrAbilityIcon } from './KillFeedIcons';
@@ -8,11 +9,27 @@ interface KillFeedOverlayProps {
   killFeed: KillFeedEvent[];
   attackingSide: TeamSide;
   replay?: boolean;
+  compact?: boolean;
 }
 
 interface RoundKillFeedOverlayProps extends KillFeedOverlayProps {
   mapIndex: number;
   roundNumber: number;
+}
+
+export function LiveKillFeedDock({ compact, ...props }: RoundKillFeedOverlayProps) {
+  const [collapsed, setCollapsed] = useState(false);
+  const Icon = collapsed ? ChevronDown : ChevronUp;
+  return (
+    <div className="mdm-kill-dock pointer-events-none absolute top-12 right-3 z-20 max-w-[90%] xl:top-3"
+      data-holo={compact || undefined} data-collapsed={(compact && collapsed) || undefined}>
+      {compact && <button type="button" data-testid="holo-killfeed-toggle" aria-expanded={!collapsed}
+        aria-label={collapsed ? '展开击杀播报' : '收起击杀播报'} onClick={() => setCollapsed(v => !v)}>
+        击杀播报 <Icon size={14} aria-hidden="true" />
+      </button>}
+      {(!compact || !collapsed) && <RoundKillFeedOverlay {...props} compact={compact} />}
+    </div>
+  );
 }
 
 /** Keep the live overlay in sync with the snapshot even if playback skips rounds. */
@@ -21,6 +38,7 @@ export function RoundKillFeedOverlay({
   attackingSide,
   mapIndex,
   roundNumber,
+  compact,
 }: RoundKillFeedOverlayProps) {
   return (
     <KillFeedOverlay
@@ -28,6 +46,7 @@ export function RoundKillFeedOverlay({
       key={`${mapIndex}:${roundNumber}`}
       killFeed={killFeed.filter((event) => event.roundNumber === roundNumber)}
       attackingSide={attackingSide}
+      compact={compact}
     />
   );
 }
@@ -36,8 +55,9 @@ export function KillFeedOverlay({
   killFeed,
   attackingSide,
   replay = false,
+  compact = false,
 }: KillFeedOverlayProps) {
-  const rows = killFeed.slice(0, 6).map(ev => {
+  const rows = killFeed.slice(0, compact ? 3 : 6).map(ev => {
     const killerAtk = ev.killerSide === attackingSide;
     const victimAtk = ev.victimSide === attackingSide;
     const attackerColor = 'text-[#FF8D95]';
@@ -91,7 +111,8 @@ export function KillFeedOverlay({
       className="mdm-kill-list pointer-events-none flex flex-col items-end gap-1"
       data-testid="kill-feed-overlay"
     >
-      {replay ? rows : <AnimatePresence initial={false}>{rows}</AnimatePresence>}
+      {/* Never retain exiting rows in the fixed-height hologram strip. */}
+      {replay || compact ? rows : <AnimatePresence initial={false}>{rows}</AnimatePresence>}
     </div>
   );
 }

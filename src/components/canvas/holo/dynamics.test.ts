@@ -85,9 +85,11 @@ describe('Haven Pro 动态沙盘：仅消费已有状态', () => {
     const ring = f.scene.getObjectByName('holo-pro-smoke-time');
     expect(ring.geometry.drawRange.count).toBe(6*Math.ceil(64*5.2/12));
     const hover = f.project({ x:30, y:46*.40, z:62 });
-    f.module.update(sceneFrame,{...f.view,hover,changed:false});
+    f.module.hover(hover);
     expect(label.hidden).toBe(false);
     expect(label.textContent).toBe('烟幕 5.2s');
+    f.module.hover(null);
+    expect(label.hidden).toBe(true);
     f.module.update(sceneFrame,{...f.view,zoom:2.34,changed:false});
     expect(label.hidden).toBe(false);
     expect(f.module.update(frame(),f.view).smokes).toBe(0);
@@ -131,6 +133,43 @@ describe('Haven Pro 动态沙盘：仅消费已有状态', () => {
     f.module.update(frame({ players:[player({ position:{x:459,y:500} })] }),{...f.view,isOccluded:()=>true});
     expect(f.scene.getObjectByName('holo-pro-actor').position.x).toBe(-41);
     expect(f.labelLayer.children[0]!.hidden).toBe(true);
+    f.module.dispose();
+  });
+
+  it('长回合清理事件 ID：突发有硬上限，过期按比赛时钟淘汰', () => {
+    const f = fixture();
+    const tracers = Array.from({ length: 310 }, (_, n) => ({
+      id: 'frame-' + n, from: { x: 410, y: 500 }, to: { x: 452, y: 510 },
+      createdAtMs: 0, createdAtRoundSec: 9.4,
+    }));
+    const burst = f.module.update(frame({ tracers }), f.view);
+    expect(burst.shots).toBe(72);
+    expect(burst.recentEffects).toBe(288);
+    for (const seconds of [9.9,10.4,10.9,11.3]) {
+      const next = f.module.update(frame({ roundElapsedSec: seconds }), { ...f.view, time: seconds });
+      expect(next.recentEffects).toBe(288);
+      expect(next.shots).toBe(0);
+    }
+    expect(f.module.update(frame({ roundElapsedSec: 11.5 }), f.view).recentEffects).toBe(0);
+    f.module.dispose();
+  });
+
+  it('同事件不重复点亮；回放单帧回退隐藏未来事件，再次向前恢复，跨回合重置', () => {
+    const f = fixture();
+    const tracers = [{
+      id: 'shot-repeat', from: { x: 400, y: 500 }, to: { x: 414, y: 512 },
+      createdAtMs: 0, createdAtRoundSec: 9.4,
+    }];
+    const show = (seconds: number, roundNumber = 8, time = 4) =>
+      f.module.update(frame({ tracers, roundElapsedSec: seconds, roundNumber }), { ...f.view, time });
+    expect(show(9.4).shots).toBe(1);
+    expect(show(9.41,8,4.5).shots).toBe(0);
+    expect(show(9.42,8,4.6).shots).toBe(0);
+    expect(show(9.39)).toMatchObject({ shots:0, recentEffects:0 });
+    expect(show(9.4).shots).toBe(1);
+    expect(show(9.4,9).shots).toBe(1);
+    expect(f.module.update(frame({ tracers, replayRevision: 1, roundElapsedSec: 9.9 }),
+      { ...f.view, frozen:true }).shots).toBe(0);
     f.module.dispose();
   });
 

@@ -6,21 +6,22 @@ export function HoloMap({ frame, onUnavailable }: { frame: HoloFrame; onUnavaila
   const canvasHost = useRef<HTMLDivElement>(null);
   const labelHost = useRef<HTMLDivElement>(null);
   const instance = useRef<ReturnType<typeof createHoloStage> | null>(null);
-  const current = useRef(frame);
   const [focus, setFocus] = useState<HoloFocus>('overview');
-  current.current = frame;
   const { map } = frame;
 
   useEffect(() => {
     if (!canvasHost.current || !labelHost.current) return;
     try {
-      const stage = createHoloStage(canvasHost.current, labelHost.current, map, () => current.current, onUnavailable, setFocus);
+      const stage = createHoloStage(canvasHost.current, labelHost.current, map, onUnavailable, setFocus);
       instance.current = stage;
       return () => { instance.current = null; stage.dispose(); };
     } catch {
       onUnavailable();
     }
   }, [map, onUnavailable]);
+
+  // Publish committed snapshots instead of polling the React tree from WebGL.
+  useEffect(() => { instance.current?.update(frame); });
 
   return <section className="holo-rig" aria-label={map.nameZh + '全息演播沙盘'}>
     <div className="holo-surface" ref={canvasHost} data-testid="holo-stage" />
