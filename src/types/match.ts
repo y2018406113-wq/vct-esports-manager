@@ -229,6 +229,23 @@ export interface Bo3ProgressState {
   mapScores: Bo3MapScore[];
 }
 
+export type AttackCallId = 'spread' | 'quiet' | 'execute' | 'split' | 'fake' | 'eco';
+export type DefenseCallId = 'cover' | 'shade' | 'stack' | 'probe' | 'retake' | 'ambush';
+export type TacticalAdjustment = 'pick' | 'reset' | 'pivot';
+
+export interface TacticalRead {
+  site: SiteId;
+  count: number;
+  at: number;
+}
+
+export interface RoundStrategyHistory {
+  attack?: AttackCallId;
+  defense?: DefenseCallId;
+  adjustment?: TacticalAdjustment;
+  reads?: Partial<Record<TeamSide, TacticalRead>>;
+}
+
 export interface RoundHistoryEntry {
   roundNumber: number;
   winnerSide: TeamSide;
@@ -239,6 +256,8 @@ export interface RoundHistoryEntry {
   /** Absent in earlier saves. Only same-map attack calls inform the next default. */
   attackSite?: SiteId;
   splitMainCount?: number;
+  /** Only same-map, same-half observations made by the actual team are carried forward. */
+  strategy?: RoundStrategyHistory;
   badge?: RoundMedalBadge;
   clutchPlayerHandle?: string;
   savedWeapons?: string[];

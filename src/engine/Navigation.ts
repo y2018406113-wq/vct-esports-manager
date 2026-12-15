@@ -52,49 +52,48 @@ function getFloorGrid(map: TacticalMapData): { res: number; data: Uint8Array } |
   return cached;
 }
 
-function isGridPointFloor(
-  grid: { res: number; data: Uint8Array },
-  coordSpace: number,
-  x: number,
-  y: number,
-): boolean {
-  const gx = Math.floor((x / coordSpace) * grid.res);
-  const gy = Math.floor((y / coordSpace) * grid.res);
-  if (gx < 0 || gx >= grid.res || gy < 0 || gy >= grid.res) return false;
-  return grid.data[gy * grid.res + gx] === 1;
+type FloorGrid = { res: number; data: Uint8Array };
+
+function cell(value: number, coordSpace: number, resolution: number) {
+  return Math.floor((value / coordSpace) * resolution);
+}
+
+function isFloorCell(grid: FloorGrid, x: number, y: number): boolean {
+  if (x < 0 || x >= grid.res || y < 0 || y >= grid.res) return false;
+  return grid.data[y * grid.res + x] === 1;
+}
+
+function isGridPointFloor(grid: FloorGrid, coordSpace: number, x: number, y: number): boolean {
+  return isFloorCell(grid, cell(x, coordSpace, grid.res), cell(y, coordSpace, grid.res));
 }
 
 function isGridPointWalkable(
-  grid: { res: number; data: Uint8Array },
-  coordSpace: number,
-  pt: Point2D,
-  margin: number,
+  grid: FloorGrid, coordSpace: number, x: number, y: number, margin: number,
 ): boolean {
-  if (!isGridPointFloor(grid, coordSpace, pt.x, pt.y)) return false;
+  // Preserve the original sampling coordinates and division order. Reuse the
+  // unchanged axis for cardinal offsets and the four diagonal grid indices.
+  const r = grid.res, gx = cell(x, coordSpace, r), gy = cell(y, coordSpace, r);
+  if (!isFloorCell(grid, gx, gy)) return false;
   if (margin <= 0) return true;
-  const d = margin * 0.70710678;
   if (
-    !isGridPointFloor(grid, coordSpace, pt.x + margin, pt.y) ||
-    !isGridPointFloor(grid, coordSpace, pt.x - margin, pt.y) ||
-    !isGridPointFloor(grid, coordSpace, pt.x, pt.y + margin) ||
-    !isGridPointFloor(grid, coordSpace, pt.x, pt.y - margin) ||
-    !isGridPointFloor(grid, coordSpace, pt.x + d, pt.y + d) ||
-    !isGridPointFloor(grid, coordSpace, pt.x - d, pt.y + d) ||
-    !isGridPointFloor(grid, coordSpace, pt.x + d, pt.y - d) ||
-    !isGridPointFloor(grid, coordSpace, pt.x - d, pt.y - d)
-  ) {
-    return false;
-  }
+    !isFloorCell(grid, cell(x + margin, coordSpace, r), gy) ||
+    !isFloorCell(grid, cell(x - margin, coordSpace, r), gy) ||
+    !isFloorCell(grid, gx, cell(y + margin, coordSpace, r)) ||
+    !isFloorCell(grid, gx, cell(y - margin, coordSpace, r))
+  ) return false;
+  const d = margin * 0.70710678;
+  const xp = cell(x + d, coordSpace, r), xm = cell(x - d, coordSpace, r);
+  const yp = cell(y + d, coordSpace, r), ym = cell(y - d, coordSpace, r);
+  if (!isFloorCell(grid, xp, yp) || !isFloorCell(grid, xm, yp) ||
+      !isFloorCell(grid, xp, ym) || !isFloorCell(grid, xm, ym)) return false;
   if (margin > 5) {
     const m2 = margin * 0.5;
     if (
-      !isGridPointFloor(grid, coordSpace, pt.x + m2, pt.y) ||
-      !isGridPointFloor(grid, coordSpace, pt.x - m2, pt.y) ||
-      !isGridPointFloor(grid, coordSpace, pt.x, pt.y + m2) ||
-      !isGridPointFloor(grid, coordSpace, pt.x, pt.y - m2)
-    ) {
-      return false;
-    }
+      !isFloorCell(grid, cell(x + m2, coordSpace, r), gy) ||
+      !isFloorCell(grid, cell(x - m2, coordSpace, r), gy) ||
+      !isFloorCell(grid, gx, cell(y + m2, coordSpace, r)) ||
+      !isFloorCell(grid, gx, cell(y - m2, coordSpace, r))
+    ) return false;
   }
   return true;
 }
@@ -190,10 +189,19 @@ export function pointInPolygon(point: Point2D, polygon: Point2D[]): boolean {
   return inside;
 }
 
-export function segmentIntersectsPolygon(
-  a: Point2D,
-  b: Point2D,
-  polygon: Point2D[],
+export function segmentIntersectsPolygon(a: Point2D, b: Point2D, polygon: Point2D[]): boolean {
+  return segmentBlockedByPolygon(a, b, polygon, 0, segmentBounds(a, b));
+}
+
+function segmentBounds(a: Point2D, b: Point2D) {
+  return { minX: Math.min(a.x, b.x), maxX: Math.max(a.x, b.x),
+    minY: Math.min(a.y, b.y), maxY: Math.max(a.y, b.y) };
+}
+
+// Geometry is evaluated live, including if the caller swaps any polygon.
+// The only fast rejection is beyond a conservative axis-aligned envelope.
+function segmentBlockedByPolygon(
+  a: Point2D, b: Point2D, polygon: Point2D[], margin: number, bounds: ReturnType<typeof segmentBounds>,
 ): boolean {
   if (polygon.length < 3) return false;
 
@@ -208,26 +216,23 @@ export function segmentIntersectsPolygon(
     if (pt.x > maxPx) maxPx = pt.x;
     if (pt.y > maxPy) maxPy = pt.y;
   }
-  if (
-    Math.max(a.x, b.x) < minPx - EPS ||
-    Math.min(a.x, b.x) > maxPx + EPS ||
-    Math.max(a.y, b.y) < minPy - EPS ||
-    Math.min(a.y, b.y) > maxPy + EPS
-  ) {
-    return false;
-  }
-
-  if (pointInPolygon(a, polygon) || pointInPolygon(b, polygon)) {
-    return true;
-  }
-
-  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-    if (segmentsIntersect(a, b, polygon[j]!, polygon[i]!)) {
-      return true;
+  const { minX, maxX, minY, maxY } = bounds;
+  const disjoint = maxX < minPx - EPS || minX > maxPx + EPS ||
+    maxY < minPy - EPS || minY > maxPy + EPS;
+  if (disjoint) {
+    if (margin <= 0) return false;
+    const pad = Math.max(margin, EPS);
+    if (maxX < minPx - pad || minX > maxPx + pad ||
+        maxY < minPy - pad || minY > maxPy + pad) return false;
+  } else {
+    if (pointInPolygon(a, polygon) || pointInPolygon(b, polygon)) return true;
+    for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+      if (segmentsIntersect(a, b, polygon[j]!, polygon[i]!)) return true;
     }
   }
-
-  return false;
+  // Only an overlapping envelope reached here. The original edge distances
+  // are still compared to the original margin, with no widened contact rule.
+  return margin > 0 && segmentDistanceToEdges(a, b, polygon) < margin;
 }
 
 export function segmentIntersectsCircle(
@@ -289,7 +294,10 @@ export function segmentToPolygonDistance(
 ): number {
   if (polygon.length < 3) return Infinity;
   if (segmentIntersectsPolygon(a, b, polygon)) return 0;
+  return segmentDistanceToEdges(a, b, polygon);
+}
 
+function segmentDistanceToEdges(a: Point2D, b: Point2D, polygon: Point2D[]): number {
   let minDist = Infinity;
   for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
     const p1 = polygon[j]!;
@@ -343,7 +351,7 @@ export function isPointWalkable(
   }
 
   const grid = getFloorGrid(map);
-  if (grid && !isGridPointWalkable(grid, map.coordinateSpace, point, safeMargin)) {
+  if (grid && !isGridPointWalkable(grid, map.coordinateSpace, point.x, point.y, safeMargin)) {
     return false;
   }
 
@@ -388,21 +396,24 @@ export function isSegmentWalkable(
   if (grid) {
     const dist = distance(a, b);
     const steps = Math.max(1, Math.ceil(dist / 2.2));
+    const dx = b.x - a.x, dy = b.y - a.y;
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
-      const pt = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
-      if (!isGridPointWalkable(grid, map.coordinateSpace, pt, safeMargin)) {
+      if (!isGridPointWalkable(grid, map.coordinateSpace, a.x + dx * t, a.y + dy * t, safeMargin)) {
         return false;
       }
     }
   }
 
+  const bounds = segmentBounds(a, b);
+  const degenerate = a.x === b.x && a.y === b.y;
   for (const poly of map.collisionPolygons) {
     if (!doesPolygonBlockMovement(poly)) continue;
-    if (segmentIntersectsPolygon(a, b, poly.points)) {
-      return false;
-    }
-    if (safeMargin > 0 && segmentToPolygonDistance(a, b, poly.points) < safeMargin) {
+    if (degenerate) {
+      // Preserve the standalone point/edge path at zero length.
+      if (segmentIntersectsPolygon(a, b, poly.points) ||
+          (safeMargin > 0 && segmentToPolygonDistance(a, b, poly.points) < safeMargin)) return false;
+    } else if (segmentBlockedByPolygon(a, b, poly.points, safeMargin, bounds)) {
       return false;
     }
   }
@@ -420,19 +431,21 @@ export function checkLineOfSight(
   if (grid) {
     const dist = distance(from, to);
     const steps = Math.max(1, Math.ceil(dist / 2.5));
+    const dx = to.x - from.x, dy = to.y - from.y;
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
-      const x = from.x + (to.x - from.x) * t;
-      const y = from.y + (to.y - from.y) * t;
+      const x = from.x + dx * t;
+      const y = from.y + dy * t;
       if (!isGridPointFloor(grid, map.coordinateSpace, x, y)) {
         return 'wall';
       }
     }
   }
 
+  const bounds = segmentBounds(from, to);
   for (const poly of map.collisionPolygons) {
     if (!doesPolygonBlockSight(poly)) continue;
-    if (segmentIntersectsPolygon(from, to, poly.points)) {
+    if (segmentBlockedByPolygon(from, to, poly.points, 0, bounds)) {
       return 'wall';
     }
   }
@@ -560,12 +573,9 @@ function getCachedAdjacency(
     cached = buildAdjacency(map, margin);
     byMargin.set(margin, cached);
   }
-  // Clone adjacency arrays because findPath mutates adj for __START__/__GOAL__
-  const clonedAdj = new Map<string, Array<{ id: string; cost: number }>>();
-  for (const [k, list] of cached.adj.entries()) {
-    clonedAdj.set(k, list.map((edge) => ({ ...edge })));
-  }
-  return { nodeMap: cached.nodeMap, adj: clonedAdj };
+  // A search appends temporary edges by replacing those entries. The untouched
+  // lists and their readonly edge costs don't need another deep copy.
+  return { nodeMap: cached.nodeMap, adj: new Map(cached.adj) };
 }
 
 function buildAdjacency(
@@ -718,7 +728,7 @@ export function findPath(
             } else {
               const list = adj.get(node.id);
               if (list) {
-                list.push({ id: bridgeId, cost: distance(node.position, candidate) });
+                adj.set(node.id, [...list, { id: bridgeId, cost: distance(node.position, candidate) }]);
               }
               adj.set(bridgeId, []);
               goalInEdges.add(bridgeId);
@@ -748,7 +758,7 @@ export function findPath(
     const pos = posMap.get(nodeId)!;
     const list = adj.get(nodeId);
     if (list) {
-      list.push({ id: GOAL_ID, cost: distance(pos, goalPt) });
+      adj.set(nodeId, [...list, { id: GOAL_ID, cost: distance(pos, goalPt) }]);
     }
   }
 

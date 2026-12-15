@@ -1,6 +1,7 @@
 import type { CoachBuyOrder, SiteId } from '../types';
 import { determineTeamBuyStrategy, isKeyBuyRound, openingInventory, type DetermineBuyStrategyParams } from './EconomyManager';
 import { callStyle, type TeamIglStats } from './IglModifiers';
+import { intelWindow, tacticalCommandLatency } from './StrategicCalls';
 
 // Rating changes the timing of decisions, never a player's accuracy, speed or rewards.
 function level(stat: number) {
@@ -28,7 +29,14 @@ export function iglBuyOrder(stats: TeamIglStats, buy: DetermineBuyStrategyParams
 export class IglRound {
   readonly style;
   readonly stats: TeamIglStats;
-  private intel?: { site: SiteId; since: number };
+  private readonly baseRead: number;
+  private readonly baseSync: number;
+  readonly commandDelay: number;
+  private readonly deputyDelay: number;
+  private readonly fullIntelWindow: number;
+  private readonly deputyIntelWindow: number;
+  private intelSite?: SiteId;
+  private intelSince = 0;
   earlyLoss = false;
   out = false;
   rotated = false;
@@ -37,6 +45,12 @@ export class IglRound {
   constructor(stats: TeamIglStats) {
     this.stats = stats;
     this.style = callStyle(stats);
+    this.baseRead = level(stats.reading);
+    this.baseSync = level(stats.calling);
+    this.commandDelay = tacticalCommandLatency(stats.calling);
+    this.deputyDelay = tacticalCommandLatency(stats.calling, true);
+    this.fullIntelWindow = intelWindow(stats.reading);
+    this.deputyIntelWindow = intelWindow(stats.reading, true);
   }
 
   update(alive: boolean, seconds: number) {
@@ -45,8 +59,10 @@ export class IglRound {
     this.message = '';
   }
 
-  get read() { return level(this.stats.reading) - (this.earlyLoss ? 0.25 : 0); }
-  get sync() { return level(this.stats.calling) - (this.earlyLoss ? 0.25 : 0); }
+  get read() { return this.baseRead - (this.earlyLoss ? 0.25 : 0); }
+  get sync() { return this.baseSync - (this.earlyLoss ? 0.25 : 0); }
+  get reactionDelay() { return this.out ? this.deputyDelay : this.commandDelay; }
+  get freshIntelSec() { return this.out ? this.deputyIntelWindow : this.fullIntelWindow; }
   get openingOffset() {
     return (this.style === 'tempo' ? -0.85 : this.style === 'patient' ? 0.85 : 0) - 0.2 * this.sync;
   }
@@ -61,12 +77,15 @@ export class IglRound {
 
   defend(site: SiteId, hasIntel: boolean, seconds: number) {
     if (!hasIntel) {
-      this.intel = undefined;
+      this.intelSite = undefined;
       return false;
     }
-    if (this.intel?.site !== site) this.intel = { site, since: seconds };
+    if (this.intelSite !== site) {
+      this.intelSite = site;
+      this.intelSince = seconds;
+    }
     const latency = 0.34 - 0.26 * this.read + (this.style === 'patient' ? 0.06 : 0);
-    return seconds - this.intel.since >= latency;
+    return seconds - this.intelSince >= latency;
   }
 
   opening(attacking: boolean, site: SiteId) {

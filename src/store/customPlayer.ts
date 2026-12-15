@@ -4,8 +4,9 @@ import { REGION_IDS } from '../data/regions';
 import { nationalityResidency, playerResidency } from '../data/residency';
 import { validAcademyPotential } from './customAcademyProgress';
 import { NEUTRAL_SIDE_SKILL, projectCustomRating, sideSkillScore, validSkillScore } from '../data/playerSideSkills';
+import { validStyle } from '../data/playerStyle';
 import { TRAIT_IDS } from '../data/traits';
-import type { PersonalSideSkills, Player, PlayerAttributes, PlayerRole, RegionId, ScheduleMatch, Team } from '../types';
+import type { MicroStyle, PersonalSideSkills, Player, PlayerAttributes, PlayerRole, RegionId, ScheduleMatch, Team } from '../types';
 import { clubKey, moveDynastyPlayer } from './dynasty';
 import { importCount, isImport, playerKey, playerRegion, quotaError, residencyError } from './playerRegions';
 import type { CareerState } from './useCareerStore';
@@ -18,6 +19,7 @@ export type CustomDraft = PlayerAttributes & PersonalSideSkills & Pick<Player, '
   leadership: number;
   developmentMode?: 'free' | 'academy';
   potential?: number;
+  microStyle?: MicroStyle | null; // null explicitly restores automatic calibration
 };
 export type Destination = { kind: 'market' } | { kind: 'starter'; outgoingId: string };
 export type CustomRegistration = { draft: CustomDraft } | { freeAgentId: string };
@@ -59,8 +61,9 @@ export function createdPlayers(state: PlayerPool) {
 
 export function customDraftOf(player: Player, year: number): CustomDraft {
   if (!player.customProfile || !player.originRegion) throw Error('未找到完整的自创资料。');
-  const { attackSkill, defenseSkill, academy } = player.customProfile;
+  const { attackSkill, defenseSkill, academy, microStyle } = player.customProfile;
   return {
+    ...(validStyle(microStyle) ? { microStyle: { ...microStyle } } : {}),
     ...(validSkillScore(attackSkill) ? { attackSkill } : {}),
     ...(validSkillScore(defenseSkill) ? { defenseSkill } : {}),
     ...(academy ? { developmentMode: 'academy', potential: academy.potential } as const : {}),
@@ -108,6 +111,8 @@ function profile(state: CareerState, d: CustomDraft, editing?: Player) {
   const attackSkill = d.attackSkill === undefined ? sideSkillScore(editing?.customProfile?.attackSkill) : d.attackSkill;
   const defenseSkill = d.defenseSkill === undefined ? sideSkillScore(editing?.customProfile?.defenseSkill) : d.defenseSkill;
   if (!validSkillScore(attackSkill) || !validSkillScore(defenseSkill)) return fail('个人进攻和防守需为 50–99 的整数。');
+  const microStyle = d.microStyle === undefined ? editing?.customProfile?.microStyle : d.microStyle;
+  if (microStyle != null && !validStyle(microStyle)) return fail('四项行为倾向需为 0–100 的整数。');
   const agentPool = canonicalAgentPool(d.agentPool);
   if (!agentPool) return fail('请至少选择一名特工，不能重复。');
   if (!Array.isArray(d.traits) || !d.traits.length || d.traits.length > 2 ||
@@ -131,7 +136,9 @@ function profile(state: CareerState, d: CustomDraft, editing?: Player) {
     role: d.role, agentPool, traits: [...d.traits], rating,
     aim: d.aim, gameSense: d.gameSense, clutch: d.clutch, utility: d.utility, composure: d.composure,
     iglReading: d.leadership, iglCalling: d.leadership,
-    customProfile: { birthYear: state.seasonYear - d.age, ...(newAcademy ? { academy: newAcademy } : {}),
+    customProfile: { birthYear: state.seasonYear - d.age,
+      ...(newAcademy ? { academy: newAcademy } : {}),
+      ...(microStyle ? { microStyle: { ...microStyle } } : {}),
       ...(attackSkill === NEUTRAL_SIDE_SKILL ? {} : { attackSkill }),
       ...(defenseSkill === NEUTRAL_SIDE_SKILL ? {} : { defenseSkill }) },
   } };
@@ -160,6 +167,7 @@ export function planCustomEdit(state: CareerState, id: string, d: CustomDraft) {
   if (!data.ok) return data;
   const customProfile = { ...previous.customProfile!, ...data.fields.customProfile };
   // Clearing a specialty to neutral must remove its old saved override.
+  if (d.microStyle === null) delete customProfile.microStyle;
   if (data.fields.customProfile.attackSkill === undefined) delete customProfile.attackSkill;
   if (data.fields.customProfile.defenseSkill === undefined) delete customProfile.defenseSkill;
   const player = { ...previous, ...data.fields, customProfile };

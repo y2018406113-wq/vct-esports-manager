@@ -58,19 +58,25 @@ export class DefuseDuel {
     now: number; dt: number; clock: number; spike: Point2D; audibleRadius: number;
     def: LivePlayerState; roster?: Player; attackers: LivePlayerState[]; allies: number;
     exposed: boolean; inSmoke: boolean; disciplined: boolean; output: TacticalEventOutput;
+    soloIQ?: number;
   }): boolean {
     const { now, dt, clock, spike, def, roster, attackers, allies, exposed, inSmoke, output } = args;
     const announce = (label: string) => {
       this.cue = { atSec: now, playerId: def.playerId, handle: def.handle, label };
       output.commentaryMessages.push({ text: def.handle + ' · ' + label, category: 'SPIKE', importance: 'highlight' });
     };
-    const skill = ((roster?.gameSense ?? 82) + (roster?.clutch ?? 82)) / 2;
+    // Preserve the timing/sound rules. A solo player's style changes only
+    // whether and how long they risk a tap when there is spare time.
+    const skill = allies === 1 && args.soloIQ !== undefined
+      ? 54 + args.soloIQ * 0.4
+      : ((roster?.gameSense ?? 82) + (roster?.clutch ?? 82)) / 2;
     const margin = clock - this.neededSec;
     const force = attackers.length > 0 && (margin <= 0.85 || (inSmoke && def.hp <= 30));
     const release = (half: boolean) => {
       this.phase = half ? 'CLEARING_HALF' : 'BAITING_ANGLE';
       this.progressSec = this.half ? HALF_DEFUSE_SEC : 0;
-      this.phaseTimerSec = Math.min(half ? 1.25 : 2.1, clock - this.neededSec - 0.35);
+      const baitWindow = args.soloIQ === undefined ? 2.1 : 1.1 + args.soloIQ / 100;
+      this.phaseTimerSec = Math.min(half ? 1.25 : baitWindow, clock - this.neededSec - 0.35);
       def.aiState = half ? 'RETAKE_EXEC' : 'FAKE_DEFUSE';
       def.intentLabel = half ? '半拆存盘 · 停拆清人' : '假拆诱敌 · 松手架枪';
     };
