@@ -17,6 +17,7 @@ import { getPlayerTraits } from '../../engine/TraitModifiers';
 import { useCareerStore } from '../../store';
 import type { Player, PlayerRole, Team } from '../../types';
 import { PlayerMoraleBadge, TeamChemistryPanel } from '../clubhouse';
+import { PlayerHonorsButton } from '../reports/PlayerHonors';
 import { RosterEdit, useInspectedTeam } from './PlayerWorkshop';
 import { ImportSlots, RegionBadge } from './PlayerRegion';
 import { ClubMark } from './ClubMark';
@@ -190,6 +191,7 @@ function PlayerCard({ player, team, onPin, locked, onEditCustom }: {
               <Pencil size={13} aria-hidden="true" /> 编辑自创选手
             </button>
           </div> : <RosterEdit player={player} team={team} />}
+        <PlayerHonorsButton player={player}/>
         <PlayerMoraleBadge playerId={player.id} />
 
         <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2.5">

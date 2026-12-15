@@ -28,6 +28,7 @@ import { completeAiRosters, runLeagueWindow } from './leagueTransfers';
 import { crossTeamLock, lineupNotice, playableFive, transferWindow } from './transferWindow';
 import type { TransferBook, TransferCommand, TransferResult } from '../types/transfer';
 import { settleDevelopment, type SeasonReview } from './playerDevelopment';
+import { readOrInitializeHonors, retireHonoredPlayers, settleMatchHonors } from './playerHonors';
 import { allMatchReports, readMatchReports, reportKey, withMatchReport } from './matchReports';
 import { academyAfterSeries, emptyAcademy, manageAcademy, restoreAcademy, type AcademyAction, type YouthAcademyState } from './youthAcademy';
 import {
@@ -64,6 +65,7 @@ import type {
   MatchReport,
   MatchPreparation,
   Player,
+  PlayerHonorBook,
   RegionId,
   SaveSlotMeta,
   ScheduleMatch,
@@ -119,6 +121,7 @@ import {
 
 export interface CareerState {
   seasonReview?: SeasonReview;
+  playerHonors?: PlayerHonorBook;
   iglNotice?: string;
   historicalMapPools: Record<string, HistoricalMatchPoolSnapshot>;
   historical: HistoricalCareerMeta | null;
@@ -280,6 +283,7 @@ function buildScrimQuota(saved?: ScrimQuotaState): ScrimQuotaState {
 function createInitialState(): CareerState {
   return {
     seasonReview: undefined,
+    playerHonors: undefined,
     historicalMapPools: {},
     historical: null,
     activeSlotId: null,
@@ -332,6 +336,7 @@ function createSnapshotFromState(state: CareerState): CareerSaveSnapshot | null 
     version: state.historical ? 4 : 3,
     rosterVersion: 'v2.7',
     ...(state.seasonReview ? { seasonReview: state.seasonReview } : {}),
+    ...(state.playerHonors ? {playerHonors:state.playerHonors} : {}),
     ...(state.historical
       ? { historical: state.historical, ...(Object.keys(state.historicalMapPools).length ? { historicalMapPools: state.historicalMapPools } : {}) }
       : { classicRatingsVersion: CLASSIC_RATINGS_VERSION }),
@@ -1789,9 +1794,10 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
   const finishSeries = (state: CareerState, match: ScheduleMatch, next: Partial<CareerState>) => {
     const teams = masteryAfterSeries(next.teams ?? state.teams, match);
     const completed = { ...state, ...next, teams };
+    const prizes = settleMatchHonors(state,completed,match);
     const training = academyAfterSeries(completed, completed.matchReports[reportKey(state.seasonYear, match.id)], state.seasonYear);
     const trained = { ...completed, ...training };
-    const settled = { ...next, teams, ...training, ...advanceTransfers(trained, match) };
+    const settled = { ...next, ...prizes, teams, ...training, ...advanceTransfers(trained, match) };
     const updated = { ...state, ...settled };
     set({...settled,...(transferWindow(state).key!==transferWindow(updated).key &&
       transferWindow(updated).open ? {transferMarket:openWindowOffers(updated)} : {})});
@@ -1982,6 +1988,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         customPlaybooks: [],
         matchHeatmaps: {},
         matchReports: {},
+        playerHonors: undefined,
         activeLiveMatch: null,
         lastSavedAt: null,
         clubhouse: createClubhouseForRoster(teamId, buildMoraleRoster(selectedTeam)),
@@ -2030,7 +2037,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       if (!source || !userTeamId || lineupNotice(state)) return false;
       const windowPatch=closeWindow(state);
       state = {...state,...windowPatch};
-      const growth = settleDevelopment(state);
+      const {retiredPlayers,...growth} = settleDevelopment(state);
       const previous = baseRoster(growth);
       const unavailable = new Set([
         ...growth.seasonReview.retiredKeys, ...growth.youthAcademy.reserves.map(s => playerKey(s.player)),
@@ -2057,6 +2064,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         transferMarket: transferBook({ ...roster, youthAcademy }, state.transferMarket, true),
         youthAcademy,
         seasonReview: growth.seasonReview,
+        playerHonors:retireHonoredPlayers(state.playerHonors,retiredPlayers,state.seasonYear,state.teams),
         currentWeek:deriveCurrentWeek(source.stage1), stage1Regular:source.stage1,
         stage2Regular:source.stage2, stage2TeamsGroupOverrides:source.stage2Groups,
         regularSchedule:source.stage1, playoffsBracket:[], kickoffBrackets, mastersSantiago:null,
@@ -2215,7 +2223,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       // programmatic first-season transition available to existing saves.
       if (current.seasonReview?.year === current.seasonYear - 1 && current.phase !== 'COMPLETED') return;
       const end = advanceTransfers(current);
-      const growth = settleDevelopment({ ...current, ...end });
+      const {retiredPlayers,...growth} = settleDevelopment({ ...current, ...end });
       const state = { ...current, ...end, ...growth, userTeamId: snapshot.userTeamId };
 
       const nextSeasonYear = state.seasonYear + 1;
@@ -2228,6 +2236,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         ...growth,
         transferMarket:current.phase==='COMPLETED'?{...transferMarket,closedWindow:nextSeasonYear+':KICKOFF'}:transferMarket,
         seasonYear: nextSeasonYear,
+        playerHonors:retireHonoredPlayers(current.playerHonors,retiredPlayers,current.seasonYear,current.teams),
         matchReports: allMatchReports(state),
         phase: 'KICKOFF',
         currentWeek: 1,
@@ -2258,7 +2267,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       set({
         phase: 'LOBBY', historical: null, activeSlotId: null, careerId: null, activeLiveMatch: null,
         transferMarket: transferBook({ teams: {}, freeAgents: [] }),
-        preparation: undefined, lastSavedAt: null, playerPatches: {}, matchReports: {}, seasonReview: undefined,
+        preparation: undefined, lastSavedAt: null, playerPatches: {}, matchReports: {}, seasonReview: undefined, playerHonors:undefined,
         youthAcademy: emptyAcademy(),
         teams: cloneTeamsMap(TEAMS_2026), freeAgents: cloneFreeAgents(FREE_AGENTS_2026),
       });
@@ -2669,6 +2678,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
           championsShanghai: snapshot.championsShanghai ?? null,
         });
       }
+      migrated.playerHonors = readOrInitializeHonors(snapshot.playerHonors,migrated.matchReports);
       // Upgrade only this opened classic slot in memory, before applying its overlay.
       // The live checkpoint already has frozen team inputs and must resume with them.
       if (!isHistory && snapshot.classicRatingsVersion === undefined) {

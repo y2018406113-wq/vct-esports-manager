@@ -173,11 +173,13 @@ export function settleDevelopment(state: CareerState) {
     year, team: state.teams[state.userTeamId!]!.shortName, players: [], retirements: 0,
     retiredKeys: [...(state.seasonReview?.retiredKeys ?? [])],
   };
+  const retiredPlayers: Player[] = [];
   function settle(p: Player, place: SeasonLine['place'], edited = !!state.playerPatches[p.id]) {
     const { next, row } = settlePlayer(p, year, evidence(p.id), edited);
     if (p.teamId === state.userTeamId) review.players.push({ ...row, place });
     if (!row.retired) return next;
     review.retirements++;
+    retiredPlayers.push(p);
     if (state.historical) review.retiredKeys.push(playerKey(p));
     return null;
   }
@@ -205,6 +207,6 @@ export function settleDevelopment(state: CareerState) {
     teams[team.id] = { ...team, roster, ...(bench ? { reserves: bench } : {}) };
   }
   const freeAgents = state.freeAgents.map(p => settle(p, '替补')).filter((p): p is Player => !!p);
-  return { ...carryEdits({ teams, freeAgents }, state.playerPatches), seasonReview: review,
+  return { ...carryEdits({ teams, freeAgents }, state.playerPatches), seasonReview: review, retiredPlayers,
     youthAcademy: { ...academy, players: prospects, reserves, scouted: false, listed: [] } };
 }

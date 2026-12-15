@@ -12,6 +12,7 @@ import { FirstVisitFanNotice, FooterFanDisclaimer } from './components/lobby/Fan
 import { UpdateChangelog } from './components/lobby/UpdateChangelog';
 import { MatchReportProvider } from './components/reports/MatchReportDialog';
 import { SeasonStats } from './components/reports/SeasonStats';
+import { CareerAwardsNotice } from './components/reports/PlayerHonors';
 import { getActiveStageMatches, liveMatchScope, useCareerStore, useMatchStore } from './store';
 import { HistoricalSeasonHub } from './components/lobby/HistoricalSeasonHub';
 import { SeasonGrowthPanel } from './components/lobby/SeasonGrowthPanel';
@@ -185,6 +186,7 @@ export function App() {
         </div>}
       </aside>}
       {workspaceView === 'CAREER' && activeSlotId && <SeasonGrowthPanel key={scope} />}
+      {workspaceView === 'CAREER' && activeSlotId && <CareerAwardsNotice onOpen={()=>showWorkspace('STATS')}/>}
       {workspaceView === 'MARKET' ? (
         <Suspense fallback={<p className="p-6" role="status">正在打开转会市场…</p>}>
           <TransferHub key={scope+':'+(workspace.marketFocus??'home')} onExit={handleExitToCareer} initialCustomId={workspace.customId} focus={workspace.marketFocus} />

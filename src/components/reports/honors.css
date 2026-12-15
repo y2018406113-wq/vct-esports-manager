@@ -1,0 +1,54 @@
+.honor-player-button { display:inline-flex; align-items:center; gap:.4rem; min-height:2.55rem; margin-top:.48rem; color:var(--color-good); }
+.honor-player-button b { margin-left:.2rem; color:var(--color-warn); }
+.honor-dialog { margin:auto; width:min(43rem,calc(100% - 1.1rem)); max-height:calc(100dvh - 1.4rem); overflow:auto;
+  border:1px solid var(--color-rule); border-radius:var(--radius-board); color:var(--color-ink); background:var(--color-panel); }
+.honor-dialog::backdrop { background:#050910d9; }
+.honor-dialog header { display:flex; justify-content:space-between; align-items:flex-start; gap:.7rem; padding:1.2rem;
+  background:linear-gradient(120deg,#342a1e,var(--color-panel) 72%); border-bottom:1px solid var(--color-rule); }
+.honor-dialog header span, .honor-league .circuit-eyebrow { display:flex; align-items:center; gap:.4rem; color:var(--color-warn); }
+.honor-dialog h2, .honor-league h2 { margin:.28rem 0 .2rem; font-size:1.23rem; font-weight:850; overflow-wrap:anywhere; }
+.honor-dialog header p { color:var(--color-copy); font-size:.82rem; }
+.honor-close { display:inline-flex; align-items:center; justify-content:center; min-height:2.5rem; min-width:2.5rem; }
+.honor-body, .honor-league-content { padding:1rem 1.2rem; }
+.honor-counts { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); background:var(--color-raised); border:1px solid var(--color-rule);
+  padding:.72rem; margin:0 0 .9rem; gap:.55rem; border-radius:var(--radius-control); }
+.honor-counts dt, .honor-footnote { color:var(--color-muted); font-size:.78rem; }
+.honor-counts dd { font:800 1.6rem/1.2 var(--font-display); color:var(--color-good); }
+.honor-cards { display:grid; gap:.45rem; }
+.honor-tile, .honor-person { display:grid; align-items:center; grid-template-columns:auto minmax(0,1fr) auto; gap:.65rem;
+  padding:.6rem .7rem; border:1px solid var(--color-rule); border-radius:var(--radius-control); background:var(--color-raised); }
+.honor-icon { color:var(--color-good); }
+.honor-gold { color:var(--color-warn); }
+.honor-tile strong, .honor-person b { color:var(--color-ink); font-size:.89rem; }
+.honor-tile p, .honor-person small { color:var(--color-copy); font-size:.75rem; overflow-wrap:anywhere; }
+.honor-tile > b, .honor-person > strong { color:var(--color-good); font-size:1rem; text-align:right; white-space:nowrap; }
+.honor-tile > b small, .honor-person > strong small { font-size:.7rem; color:var(--color-muted); }
+.honor-empty, .honor-footnote { line-height:1.6; margin:.85rem 0 0; }
+.honor-empty { color:var(--color-copy); }
+.honor-league { margin:.9rem 0; }
+.honor-league-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.7rem;
+  padding:1rem 1.2rem .75rem; border-bottom:1px solid var(--color-rule); }
+.honor-tabs, .honor-filters, .honor-pages { display:flex; flex-wrap:wrap; align-items:center; gap:.55rem; }
+.honor-tabs button, .honor-pages button { min-height:2.55rem; }
+.honor-tabs button[aria-pressed=true] { color:var(--color-warn); border-color:var(--color-warn); background:#edc75c15; }
+.honor-filters { margin-bottom:.65rem; }
+.honor-filters label { display:grid; gap:.25rem; font-size:.78rem; color:var(--color-copy); }
+.honor-filters select, .honor-filters input { padding:.45rem; min-height:2.5rem; max-width:100%; border:1px solid var(--color-rule);
+  background:var(--color-raised); color:var(--color-ink); border-radius:var(--radius-control); }
+.honor-person-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,14.5rem),1fr)); gap:.6rem; }
+.honor-person { width:100%; min-height:3.6rem; text-align:left; color:var(--color-warn); }
+.honor-person:hover { border-color:var(--color-warn); }
+.honor-person span { min-width:0; }
+.honor-person span small { display:block; }
+.honor-pages { margin-top:.65rem; color:var(--color-copy); }
+.honor-notice { display:flex; align-items:center; justify-content:flex-start; width:100%; min-height:3.45rem;
+  padding:.55rem .8rem; gap:.7rem; border:1px solid #d4a95555; border-radius:var(--radius-control); color:var(--color-warn);
+  text-align:left; background:#d4a95512; }
+.honor-notice small { display:block; color:var(--color-copy); font-size:.76rem; }
+.honor-notice > b { margin-left:auto; font-size:.79rem; }
+@media(max-width:29rem) {
+  .honor-league-head,.honor-league-content,.honor-body,.honor-dialog header { padding:.82rem; }
+  .honor-counts dt { font-size:.69rem; }
+  .honor-counts dd { font-size:1.27rem; }
+  .honor-filters label { flex:1 1 7.75rem; min-width:0; }
+}

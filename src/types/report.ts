@@ -1,4 +1,4 @@
-import type { MapId, RegionId } from './vct';
+import type { MapId, PlayerRole, RegionId } from './vct';
 import type { TeamSide } from './match';
 
 export type ReportSource = 'live' | 'quick';
@@ -44,4 +44,6 @@ export interface MatchReport {
   /** Map id is null for an anonymous historical score. */
   maps: Array<[map: MapId | null, a: number, b: number, source?: ReportSource]>;
   players: ReportPlayer[];
+  /** Recorded with the fixture, never read from a player's later roster. */
+  awardRoles?: Array<[playerId: string, role: PlayerRole, rookieAge: boolean]>;
 }

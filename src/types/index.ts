@@ -3,3 +3,4 @@ export * from './career';
 export * from './match';
 export * from './morale';
 export * from './report';
+export * from './honors';
