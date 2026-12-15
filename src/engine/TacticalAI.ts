@@ -2761,8 +2761,10 @@ export class TacticalAI {
         const phase = this.sentinelLurkPhases.get(p.playerId);
         const flank = !packRoute && p.teamSide === attackingSide && this.plan.attackerRoles.get(p.playerId) === 'LURK' &&
           (phase === 'A_CONTROL' || (!phase && this.plan.executeStartSec === null));
+        const pushingWithPack = p.teamSide === attackingSide && (packRoute ||
+          (this.plan.executeStartSec !== null && !phase && (p.aiState === 'ENTRY' || p.aiState === 'EXECUTE' || p.aiState === 'TRADE')));
         const pace = this.micro.pace({ actor: p, allies, opponents, now: roundTimeSec, map, util: utilities, next,
-          flank, intercept: !packRoute && phase === 'B_INTERCEPT', coordinating: rotating || (p.teamSide === attackingSide && packRoute),
+          flank, intercept: !packRoute && phase === 'B_INTERCEPT', coordinating: rotating || pushingWithPack,
           opening: this.plan.executeStartSec === null && !this.firstBlood &&
             (p.teamSide === attackingSide ? !packRoute : defStyle !== 'ambush' && defStyle !== 'retake') });
         if (pace) {

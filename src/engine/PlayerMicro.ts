@@ -17,6 +17,7 @@ type Motion = {
   nextScan: number;
   seenSmoke?: Set<string>;
   brakeUntil?: number;
+  advantageUntil?: number;
   detour?: Detour;
 };
 
@@ -120,6 +121,11 @@ export class PlayerMicro {
     // Team movement (a rotation already called, a split release or a pack)
     // outranks discretionary waits. A flash still removes you from the fight.
     if (p.hasSpike || ctx.coordinating) return;
+    const follower = (maxGap: number) => allies.some(a => a !== p && !a.blindTimer && !a.disarmedSec &&
+      (a.position.x - p.position.x) * (next.x - p.position.x) +
+      (a.position.y - p.position.y) * (next.y - p.position.y) < 0 &&
+      distance(a.position, p.position) <= maxGap &&
+      checkLineOfSight(map, p.position, a.position, util.activeUtilities) === 'clear');
     if (discipline >= 72 && aggression < 75) {
       if ((m.brakeUntil ?? 0) > now) return { scene: 'smoke', label: '烟边收步，等队友', factor: 0 };
       for (const smoke of util.activeUtilities) {
@@ -130,19 +136,22 @@ export class PlayerMicro {
             checkLineOfSight(map, p.position, smoke.position) === 'wall') continue;
         // The pause only makes sense if a live teammate can close the gap
         // behind us on this side of the smoke; do not leave a rotation stranded.
-        if (!allies.some(a => a !== p && !a.blindTimer &&
-          (a.position.x - p.position.x) * (next.x - p.position.x) +
-          (a.position.y - p.position.y) * (next.y - p.position.y) < 0 &&
-          distance(a.position, p.position) <= 95 &&
-          checkLineOfSight(map, p.position, a.position, util.activeUtilities) === 'clear')) continue;
+        if (!follower(95)) continue;
         (m.seenSmoke ??= new Set()).add(smoke.id);
         m.brakeUntil = now + Math.min(smoke.remainingSec, 0.3 + (discipline - 72) / 100);
         return { scene: 'smoke', label: '烟边收步，等队友', factor: 0 };
       }
     }
     if (allies.length > opponents && opponents > 0 && discipline >= 76 &&
-        !allies.some(a => a !== p && distance(a.position, p.position) < 70)) {
-      return { scene: 'advantage', label: '人数领先，放慢脚步等补位', factor: 0.86 };
+        (m.advantageUntil ?? Infinity) > now) {
+      // A numerical lead alone tells us nothing about the nearest partner's
+      // route. Give one local rendezvous a short beat, not a permanent brake
+      // while teammates are on another lane or blocked by a wall.
+      if (!allies.some(a => a !== p && distance(a.position, p.position) < 70) && follower(105)) {
+        m.advantageUntil ??= now + 0.65;
+        return { scene: 'advantage', label: '人数领先，放慢脚步等补位', factor: 0.86 };
+      }
+      if (m.advantageUntil !== undefined) m.advantageUntil = now;
     }
     if (ctx.intercept && lurk >= 80) {
       return { scene: 'intercept', label: '转身绕后，抢回防路线', factor: lurk >= 90 ? 1.07 : 1.04 };

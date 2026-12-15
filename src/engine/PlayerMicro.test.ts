@@ -131,7 +131,10 @@ describe('微操进入实况路径，不改战斗结算', () => {
     expect(d.micro.pace({ ...ctx, now: 7 })).toBeUndefined();
     expect(d.micro.pace({ ...ctx, now: 8, coordinating: true, opponents: 1 })).toBeUndefined();
     d.ally.position.x = 700;
+    expect(d.micro.pace({ ...ctx, now: 8, opponents: 1 })).toBeUndefined();
+    d.ally.position.x = at.x - 86;
     expect(d.micro.pace({ ...ctx, now: 8, opponents: 1 })?.factor).toBeLessThan(1);
+    expect(d.micro.pace({ ...ctx, now: 9, opponents: 1 })).toBeUndefined();
     d.p.blindTimer = 1;
     expect(d.micro.pace({ ...ctx, now: 9 })?.scene).toBe('flash');
     d.step(9);
