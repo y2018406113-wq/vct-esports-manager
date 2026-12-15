@@ -2,6 +2,8 @@ import { useRef, useState } from 'react';
 import { MapPractice, MasteryTip } from './MapPractice';
 import { ageStage, profile } from '../../store/playerDevelopment';
 import { sideSkillScore } from '../../data/playerSideSkills';
+import { parseHistoricalYear } from '../../data/eras/historicalSeasons';
+import { publishedBirth } from '../../data/playerBiographies';
 import { useCoachDialog } from './useCoachDialog';
 import { Award, Crown, MapPin, Pencil, Shield, Sparkles, X } from 'lucide-react';
 import {
@@ -83,7 +85,10 @@ function PlayerCard({ player, team, onPin, locked, onEditCustom }: {
   const stats = getIglStats(player);
   const style = { tempo: '快攻', patient: '运营', balanced: '均衡' }[callStyle(stats)];
   const season = useCareerStore(s => s.seasonYear);
-  const life = profile(player, season);
+  // A historical team can be inspected before a career has started.
+  const profileYear = parseHistoricalYear(team.id) ?? season;
+  const life = profile(player, profileYear);
+  const publicBirth = publishedBirth(player);
   const roleMeta = ROLE_STYLES[player.role];
   const traits = getPlayerTraits(player);
 
@@ -117,7 +122,10 @@ function PlayerCard({ player, team, onPin, locked, onEditCustom }: {
               <span className={life.age < 22 ? 'text-good' : life.age < 27 ? 'text-info' : 'text-warn'}>
                 {ageStage(life.age)}
               </span>
-              <span className="text-muted">{life.simulatedAge ? '模拟 ' : ''}{life.age} 岁 · POT {life.potential}</span>
+              <span className="text-muted" title={publicBirth && life.birthYear === publicBirth.year
+                ? `公开出生资料：${publicBirth.date ?? publicBirth.year} · 按 ${profileYear} 赛季年末计龄` : undefined}>
+                {life.simulatedAge ? '模拟 ' : ''}{life.age} 岁 · POT {life.potential}
+              </span>
             </div>
             {isIgl && !onPin && (
               <div className="mt-1 inline-flex items-center gap-2 rounded bg-warn/10 px-2 py-0.5 font-mono text-[11px] text-warn">

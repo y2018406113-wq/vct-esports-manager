@@ -1,5 +1,6 @@
 import { createSeededRng } from '../engine/SeededRng';
 import { AGENT_CATALOG } from '../data/agentCatalog';
+import { publishedBirth } from '../data/playerBiographies';
 import type { Player, PlayerAttributes, Team } from '../types';
 import { metric } from './matchReports';
 import { carryEdits } from './playerEditor';
@@ -26,17 +27,25 @@ export interface SeasonReview {
 
 export const ageStage = (age: number) => age <= 21 ? '成长期' : age <= 26 ? '巅峰期' : '衰退期';
 
-// There is no verified DOB table in the classic or historical roster data.
-// Estimate once per stable registration (never per render, current club or match).
+// Use the career’s season year (age at season-year end), not the machine date.
+// Missing public years remain explicitly simulated, seeded by registration rather than club.
 export function profile(p: Player, year: number) {
   const youth = isYouth(p) ? p.youth : undefined;
   const rng = createSeededRng('profile/' + playerKey(p));
-  const birthYear = p.customProfile?.birthYear ?? youth?.birthYear ?? p.development?.birthYear
-    ?? year - (18 + Math.floor(rng() * 12));
+  const publicBirth = publishedBirth(p);
+  const stored = p.development;
+  const previousAge = stored?.birthYear;
+  const birthYear = p.customProfile?.birthYear ?? youth?.birthYear ??
+    (stored?.simulatedAge === false ? previousAge : publicBirth?.year ?? previousAge) ??
+    year - (18 + Math.floor(rng() * 12));
   const age = year - birthYear;
-  const potential = youth?.potential ?? p.development?.potential ??
-    Math.min(99, p.rating + (age <= 21 ? 8 + Math.floor(rng() * 9) : age <= 26 ? 3 : 0));
-  const simulatedAge = p.development?.simulatedAge ?? (!p.customProfile && !youth);
+  const inferredPotential = () => Math.min(99, p.rating + (age <= 21 ? 8 + Math.floor(rng() * 9) : age <= 26 ? 3 : 0));
+  const replacedEstimation = publicBirth && stored?.simulatedAge && previousAge !== birthYear;
+  // Recalculate age-based upside once for a corrected estimate, never erase earned POT/progression.
+  const potential = youth?.potential ?? (replacedEstimation
+    ? Math.max(stored.potential, inferredPotential())
+    : stored?.potential ?? inferredPotential());
+  const simulatedAge = !publicBirth && (stored?.simulatedAge ?? (!p.customProfile && !youth));
   return { age, birthYear, potential: Math.max(p.rating, potential), simulatedAge };
 }
 

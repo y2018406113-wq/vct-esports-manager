@@ -359,7 +359,7 @@ export interface Player extends PlayerAttributes {
   customProfile?: { birthYear: number } & PersonalSideSkills;
   /** Non-transferable game-generated academy cover; never changes combat rules. */
   emergencyCallUp?: boolean;
-  /** Per-save lifecycle; missing in pre-dynasty saves. Not a real-world date of birth. */
+  /** Per-save lifecycle. `simulatedAge` distinguishes a modeled birth year from supplied/known values. */
   development?: { birthYear: number; potential: number; simulatedAge: boolean };
   /** Original club key if a starter vacated a seat for a created player. */
   customRelease?: string;
