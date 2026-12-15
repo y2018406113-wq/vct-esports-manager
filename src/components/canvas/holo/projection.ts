@@ -4,7 +4,7 @@ import type { TacticalMapProps } from '../TacticalMap';
 export type HoloFocus = SiteId | 'overview';
 export type HoloFrame = Pick<TacticalMapProps,
   'positionCuts' | 'replayRevision' | 'simSpeed' | 'map' | 'players' | 'activeUtilities' | 'tracers' | 'damagePopups' | 'killFeed' |
-  'povPlayerId' | 'attackingSide' | 'spikePlanted' | 'spikePosition' | 'roundNumber' | 'roundPhase' | 'roundElapsedSec' | 'paused'
+  'povPlayerId' | 'attackingSide' | 'spikePlanted' | 'spikePosition' | 'roundNumber' | 'roundPhase' | 'roundElapsedSec' | 'paused' | 'renderSuspended'
 > & { abilityHighlights?: readonly { playerId: string; label: string }[]; spikeTimerSec?: number };
 
 export function mapToStage(point: Point2D, space: number, height = 0) {

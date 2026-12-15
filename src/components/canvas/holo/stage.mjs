@@ -31,10 +31,10 @@ export function createHoloStage(host,labels,map,onUnavailable,onFocusChange) {
   const mark=v();
   let flight=null, hover=null, activePointer=null, activeFocus='overview';
   let last, eventClock=0, width=0, height=0, inView=false;
-  let drawWidth=0, drawHeight=0, pixelRatio=0, paused=true;
+  let drawWidth=0, drawHeight=0, pixelRatio=0, paused=true, suspended=false;
 
   function visibility(){
-    const active=inView && !document.hidden && width>0 && height>0;
+    const active=inView && !suspended && !document.hidden && width>0 && height>0;
     if(!active){
       last=undefined;
       pixels.resetSampling();
@@ -237,7 +237,16 @@ export function createHoloStage(host,labels,map,onUnavailable,onFocusChange) {
       visibility();
     },{threshold:[0,.001]});
     observer.observe(host);
-    return {update:pump.update,focus:setFocus,dispose};
+    return {
+      update(frame){
+        if(suspended!==!!frame.renderSuspended){
+          suspended=!!frame.renderSuspended;
+          visibility();
+        }
+        pump.update(frame);
+      },
+      focus:setFocus,dispose,
+    };
   }catch(error){
     dispose();
     throw error;

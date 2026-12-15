@@ -1,4 +1,5 @@
-import { useId, useMemo, useState, type PointerEvent } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
+import { surfacePoint, useMapPointer } from '../canvas/mapPointer';
 import { ArrowRight, BookMarked, Cloud, Crosshair, Route, ScanLine, Trash2, Undo2, Zap } from 'lucide-react';
 import { AGENTS_BY_ID } from '../../data';
 import {
@@ -41,6 +42,7 @@ export function TacticalWhiteboardDialog({ board, map, initialPlayerId, playbook
   const [name, setName] = useState('');
   const [notice, setNotice] = useState('');
   const svgId = useId();
+  const trace = useRef<SVGPathElement | null>(null);
   const playerIndex = board.players.findIndex(p => p.playerId === selected);
   const player = board.players[playerIndex]!;
   const order = orders.find(o => o.playerId === selected) ??
@@ -93,14 +95,20 @@ export function TacticalWhiteboardDialog({ board, map, initialPlayerId, playbook
     }
   }
 
-  function onMapPoint(event: PointerEvent<SVGSVGElement>) {
-    if (event.button !== 0 || !event.isPrimary) return;
-    const box = event.currentTarget.getBoundingClientRect();
-    mark({
-      x: Math.round(map.coordinateSpace * (event.clientX - box.left) / box.width),
-      y: Math.round(map.coordinateSpace * (event.clientY - box.top) / box.height),
-    });
-  }
+  const gesture = useMapPointer<SVGSVGElement>({
+    scope: [map.id, board.roundNumber, selected, board.attacking, tool].join(':'),
+    project: box => (x, y) => surfacePoint(box, x, y, map.coordinateSpace),
+    preview: point => {
+      // This is a sketch only. Resolve the real, walkable leg once on release.
+      const from = order.route.at(-1) ?? player.position;
+      trace.current?.setAttribute('d', point ? 'M' + from.x + ' ' + from.y + 'L' + point.x + ' ' + point.y : '');
+    },
+    commit: (point, _start, moved, startTarget) => {
+      const id = startTarget instanceof Element ? startTarget.closest<SVGGElement>('[data-pick-player]')?.dataset.pickPlayer : undefined;
+      if (!moved && id) select(id);
+      else mark(point);
+    },
+  });
 
   function save() {
     const clean = name.trim();
@@ -139,8 +147,8 @@ export function TacticalWhiteboardDialog({ board, map, initialPlayerId, playbook
           <section className="wb-field" aria-label="地图沙盘">
             <div className="wb-field-top"><span>指令沙盘 / 2D</span><span>{player.handle} · {order.route.length}/3 段</span></div>
             <svg className="wb-map" viewBox={`0 0 ${map.coordinateSpace} ${map.coordinateSpace}`} tabIndex={0}
-              aria-label="战术地图。点选落点，或用方向键移动光标、回车标记。" role="img"
-              data-testid="whiteboard-map" onPointerUp={onMapPoint}
+              aria-label="战术地图。拖动或点选落点，或用方向键移动光标、回车标记。" role="img"
+              data-testid="whiteboard-map" {...gesture}
               onKeyDown={event => {
                 const direction: Record<string, [number, number]> = {
                   ArrowLeft: [-8, 0], ArrowRight: [8, 0], ArrowUp: [0, -8], ArrowDown: [0, 8],
@@ -198,7 +206,7 @@ export function TacticalWhiteboardDialog({ board, map, initialPlayerId, playbook
                 const overlaps = board.players.slice(0, i).filter(other => distance(other.position, p.position) < 34).length;
                 return <g key={p.playerId} transform={`translate(${p.position.x} ${p.position.y})`}
                   data-testid={'whiteboard-map-player-' + p.playerId} className="wb-map-player"
-                  aria-label={p.handle} onPointerUp={event => { event.stopPropagation(); select(p.playerId); }}>
+                  aria-label={p.handle} data-pick-player={p.playerId}>
                   {overlaps > 0 && <line x2={overlaps * 38} stroke={colors[i]} strokeWidth="3"/>}
                   <circle cx={overlaps * 38} r="21" fill={p.playerId === selected ? colors[i] : '#0a1421'}
                     stroke={colors[i]} strokeWidth={p.playerId === selected ? 6 : 3}/>
@@ -207,10 +215,12 @@ export function TacticalWhiteboardDialog({ board, map, initialPlayerId, playbook
                   </text>
                 </g>;
               })}
+              <path ref={trace} d="" data-testid="whiteboard-drag-preview" fill="none" stroke={colors[playerIndex]}
+                strokeWidth="5" strokeDasharray="12 7" strokeOpacity=".8" pointerEvents="none"/>
               {cursor && <circle className="wb-cursor" cx={cursor.x} cy={cursor.y} r="18" pointerEvents="none"/>}
             </svg>
             <div className="wb-field-foot">
-              <span>{tool === 'route' ? '点路线点，遇墙绕行；不通会提示。'
+              <span>{tool === 'route' ? '拖线或点选落点，遇墙自动绕行。'
                 : tool === 'watch' ? '点终点要看的方向，架枪 ' + WHITEBOARD_HOLD_SEC + ' 秒。'
                   : '点技能落点；小圈为手绘点，大标为实际落点。'}</span>
               <span>{cursor ? formatPoint(cursor) : '1000 × 1000'}</span>

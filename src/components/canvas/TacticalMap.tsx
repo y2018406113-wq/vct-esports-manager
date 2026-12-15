@@ -7,6 +7,7 @@ import {
   Text,
   Texture,
 } from 'pixi.js';
+import { isHandheldTactics, surfacePoint, tacticalDpr, useMapPointer } from './mapPointer';
 import { AGENTS_BY_ID } from '../../data';
 import { blendPose, canBlendPose, effectAgeMs } from '../../engine/BroadcastPresentation';
 import { drawBlindBadge, drawFlash, drawHazard, drawPowerEdge, drawSmoke, drawTracer, durationRatio } from './BroadcastEffects';
@@ -96,6 +97,7 @@ export interface TacticalMapProps {
   killFeed?: KillFeedEvent[];
   simSpeed?: SimSpeed | 0.25;
   paused?: boolean;
+  renderSuspended?: boolean;
   positionCuts?: Readonly<Record<string, number>>;
   replayClockSec?: number;
   replayRevision?: number;
@@ -103,6 +105,7 @@ export interface TacticalMapProps {
   pingTargetLabel?: string;
   renderMode?: 'auto' | 'blueprint' | 'hd';
   onMapClick?: (point: Point2D) => void;
+  onMapDrag?: (start: Point2D, end: Point2D) => void;
   onPlayerClick?: (playerId: string) => void;
   className?: string;
 }
@@ -167,10 +170,10 @@ function drawDashedLine(
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const len = Math.hypot(dx, dy);
-  if (len <= 0.5) return;
+  const period = dashLen + gapLen;
+  if (!Number.isFinite(len) || !Number.isFinite(period) || !Number.isFinite(offset) || len <= .5 || period <= 0) return;
   const ux = dx / len;
   const uy = dy / len;
-  const period = dashLen + gapLen;
   let dist = (offset % period) - period;
 
   while (dist < len) {
@@ -725,6 +728,7 @@ export function TacticalMap({
   killFeed = [],
   simSpeed = 1,
   paused = false,
+  renderSuspended = false,
   positionCuts,
   replayClockSec,
   replayRevision,
@@ -732,6 +736,7 @@ export function TacticalMap({
   pingTargetLabel,
   renderMode = 'auto',
   onMapClick,
+  onMapDrag,
   onPlayerClick,
   className = '',
 }: TacticalMapProps) {
@@ -772,6 +777,7 @@ export function TacticalMap({
     killFeed,
     simSpeed,
     paused,
+    renderSuspended,
     positionCuts,
     replayClockSec,
     replayRevision,
@@ -813,6 +819,7 @@ export function TacticalMap({
     killFeed,
     simSpeed,
     paused,
+    renderSuspended,
     positionCuts,
     replayClockSec,
     replayRevision,
@@ -829,6 +836,8 @@ export function TacticalMap({
   const blueprintRebuildRef = useRef<((m: TacticalMapData) => void) | null>(null);
   const debugOverlayRebuildRef = useRef<(() => void) | null>(null);
   const calloutVisibilityRef = useRef<((visible: boolean) => void) | null>(null);
+  const refreshMap = useRef<(() => void) | null>(null);
+  useEffect(() => { refreshMap.current?.(); });
 
   useEffect(() => {
     cameraDirectorRef.current?.reset();
@@ -850,10 +859,48 @@ export function TacticalMap({
     let cancelled = false;
     let initialized = false;
     let resizeObserver: ResizeObserver | null = null;
+    let visibilityObserver: IntersectionObserver | null = null;
     let loadedBaseTexture: Texture | null = null;
+    let loadedBitmap: ImageBitmap | null = null;
+    let drawFrame: ((deltaMs: number) => void) | undefined;
+    let paintRaf: number | null = null;
+    let onScreen = false, contextHealthy = true;
+    const handheld = isHandheldTactics();
     let mapAssetRequestId = 0;
 
     const app = new Application();
+    const canPaint = () => !!drawFrame && !cancelled && contextHealthy && onScreen &&
+      !document.hidden && !latestPropsRef.current.renderSuspended;
+    const animate = () => {
+      const state = latestPropsRef.current;
+      if (!state.paused) return true;
+      const now = Date.now();
+      return localPulsesRef.current.some(event => now < event.createdAtMs + 1400) ||
+        [...state.tracers, ...state.damagePopups].some(event =>
+          event.createdAtRoundSec === undefined && now < event.createdAtMs + (event.durationMs ?? 1100));
+    };
+    function cancelPaint() {
+      if (paintRaf !== null) cancelAnimationFrame(paintRaf);
+      paintRaf = null;
+    }
+    function refresh() {
+      if (!initialized) return;
+      if (!canPaint()) { cancelPaint(); app.ticker.stop(); return; }
+      if (animate()) { cancelPaint(); app.ticker.start(); return; }
+      app.ticker.stop();
+      if (paintRaf !== null) return;
+      paintRaf = requestAnimationFrame(() => {
+        paintRaf = null;
+        if (canPaint()) { drawFrame?.(0); app.render(); }
+      });
+    }
+    function clearBase() {
+      baseImageLayer.removeChildren().forEach(child => child.destroy());
+      loadedBaseTexture?.destroy(true);
+      loadedBitmap?.close();
+      loadedBaseTexture = null;
+      loadedBitmap = null;
+    }
 
     const worldContainer = new Container();
     const baseImageLayer = new Container();
@@ -906,11 +953,7 @@ export function TacticalMap({
       let hasImage = false;
       const requestedMode = latestPropsRef.current.renderMode;
 
-      baseImageLayer.removeChildren().forEach((c) => c.destroy());
-      if (loadedBaseTexture) {
-        loadedBaseTexture.destroy(true);
-        loadedBaseTexture = null;
-      }
+      clearBase();
 
       if (requestedMode !== 'blueprint') {
         try {
@@ -927,6 +970,7 @@ export function TacticalMap({
                 bitmap.close();
                 return;
               }
+              loadedBitmap = bitmap;
               loadedBaseTexture = Texture.from(bitmap);
               const sprite = new Sprite(loadedBaseTexture);
               sprite.width = 1000;
@@ -945,9 +989,7 @@ export function TacticalMap({
       setAssetStatus(hasImage ? 'image' : 'blueprint');
       drawStaticBlueprint(blueprintLayer, calloutsLayer, targetMap, hasImage);
       calloutsLayer.visible = latestPropsRef.current.showCallouts;
-      if (initialized) {
-        app.render();
-      }
+      refresh();
     };
 
     const rebuildDebugOverlay = () => {
@@ -961,20 +1003,20 @@ export function TacticalMap({
         state.debugPath,
         state.debugLosRay,
       );
-      if (initialized) {
-        app.render();
-      }
+      refresh();
     };
 
     const handleContextLost = (event: Event) => {
       event.preventDefault();
+      contextHealthy = false;
+      refresh();
     };
     const handleContextRestored = () => {
       if (cancelled || !initialized) return;
+      contextHealthy = true;
       void loadMapBaseAndBlueprint(latestPropsRef.current.map).then(() => {
         if (!cancelled) {
           rebuildDebugOverlay();
-          app.render();
         }
       });
     };
@@ -994,7 +1036,8 @@ export function TacticalMap({
         antialias: true,
         preserveDrawingBuffer: true,
         webgl: { preserveDrawingBuffer: true },
-        resolution: typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
+        resolution: tacticalDpr(window.devicePixelRatio, handheld),
+        autoStart: false,
         autoDensity: true,
       };
 
@@ -1017,6 +1060,7 @@ export function TacticalMap({
       }
 
       initialized = true;
+      app.ticker.maxFPS = handheld ? 45 : 60;
       app.canvas.style.width = '100%';
       app.canvas.style.height = '100%';
       app.canvas.style.display = 'block';
@@ -1047,14 +1091,13 @@ export function TacticalMap({
       debugOverlayRebuildRef.current = rebuildDebugOverlay;
       calloutVisibilityRef.current = (visible: boolean) => {
         calloutsLayer.visible = visible;
-        if (initialized) app.render();
+        refresh();
       };
 
       fitWorldToScreen(initialW, initialH);
       await loadMapBaseAndBlueprint(latestPropsRef.current.map);
       if (cancelled) return;
       rebuildDebugOverlay();
-      app.render();
 
       resizeObserver = new ResizeObserver((entries) => {
         if (cancelled) return;
@@ -1064,7 +1107,7 @@ export function TacticalMap({
         const h = Math.max(240, Math.floor(entry.contentRect.height));
         app.renderer.resize(w, h);
         fitWorldToScreen(w, h);
-        app.render();
+        refresh();
       });
       resizeObserver.observe(host);
 
@@ -1078,9 +1121,8 @@ export function TacticalMap({
         if (host.dataset[key] !== value) host.dataset[key] = value;
       };
 
-      app.ticker.add((ticker) => {
-        if (cancelled) return;
-        const dtSec = Math.min(0.05, ticker.deltaMS / 1000);
+      drawFrame = deltaMs => {
+        const dtSec = Math.min(0.05, deltaMs / 1000);
         const nowMs = Date.now();
         const renderMs = performance.now();
         const state = latestPropsRef.current;
@@ -1840,7 +1882,20 @@ export function TacticalMap({
             popupNodes.delete(id);
           }
         }
+      };
+      app.ticker.add(ticker => {
+        if (!canPaint()) { app.ticker.stop(); return; }
+        drawFrame?.(ticker.deltaMS);
+        if (!animate()) app.ticker.stop();
       });
+      refreshMap.current = refresh;
+      visibilityObserver = new IntersectionObserver(entries => {
+        onScreen = entries.at(-1)?.isIntersecting === true;
+        refresh();
+      });
+      visibilityObserver.observe(host);
+      document.addEventListener('visibilitychange', refresh);
+      refresh();
     };
 
     void initApp();
@@ -1848,14 +1903,15 @@ export function TacticalMap({
     return () => {
       cancelled = true;
       resizeObserver?.disconnect();
+      visibilityObserver?.disconnect();
+      document.removeEventListener('visibilitychange', refresh);
+      cancelPaint();
+      refreshMap.current = null;
       cameraDirectorRef.current = null;
       blueprintRebuildRef.current = null;
       debugOverlayRebuildRef.current = null;
       calloutVisibilityRef.current = null;
-      if (loadedBaseTexture) {
-        loadedBaseTexture.destroy(true);
-        loadedBaseTexture = null;
-      }
+      clearBase();
       if (initialized) {
         app.canvas.removeEventListener('webglcontextlost', handleContextLost);
         app.canvas.removeEventListener('webglcontextrestored', handleContextRestored);
@@ -1864,17 +1920,29 @@ export function TacticalMap({
     };
   }, []);
 
-  const handleContainerClick = (e: React.MouseEvent<HTMLDivElement>) => {
+  function mapSample(rect: DOMRect | Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>) {
+    const vp = viewportRef.current;
+    const { offsetX, offsetY, scale } = transformRef.current;
+    const clamp = (n: number) => Math.max(0, Math.min(1000, Math.round(n)));
+    return (x: number, y: number): Point2D | null => {
+      const pt = surfacePoint(rect, x, y, 10000);
+      if (!pt || !(scale > 0) || ![offsetX, offsetY, vp.width, vp.height, scale].every(Number.isFinite)) return null;
+      return { x: clamp((pt.x * vp.width / 10000 - offsetX) / scale),
+        y: clamp((pt.y * vp.height / 10000 - offsetY) / scale) };
+    };
+  }
+  const gesture = useMapPointer<HTMLDivElement>({
+    scope: map.id + ':' + !!onMapDrag,
+    project: mapSample,
+    commit: (point, start, moved) => {
+      if (moved) onMapDrag?.(start, point);
+      else clickWorld(point);
+    },
+  });
+  function clickWorld(pt: Point2D) {
     const host = hostRef.current;
     if (!host) return;
-    const rect = host.getBoundingClientRect();
-    const vp = viewportRef.current;
-    const localX = ((e.clientX - rect.left) * vp.width) / Math.max(1, rect.width);
-    const localY = ((e.clientY - rect.top) * vp.height) / Math.max(1, rect.height);
-    const { offsetX, offsetY, scale } = transformRef.current;
-    const worldX = Math.max(0, Math.min(1000, Math.round((localX - offsetX) / scale)));
-    const worldY = Math.max(0, Math.min(1000, Math.round((localY - offsetY) / scale)));
-    const pt = { x: worldX, y: worldY };
+    const { x: worldX, y: worldY } = pt;
     host.dataset.lastClickWorldX = String(worldX);
     host.dataset.lastClickWorldY = String(worldY);
 
@@ -1900,7 +1968,8 @@ export function TacticalMap({
     }
 
     latestPropsRef.current.onMapClick?.(pt);
-  };
+    refreshMap.current?.();
+  }
 
   return (
     <div
@@ -1953,8 +2022,12 @@ export function TacticalMap({
       {/* PixiJS Host */}
       <div
         ref={hostRef}
-        onClick={handleContainerClick}
+        {...(onMapDrag ? gesture : { onClick: (event: React.MouseEvent<HTMLDivElement>) => {
+          const pt = mapSample(event.currentTarget.getBoundingClientRect())(event.clientX, event.clientY);
+          if (pt) clickWorld(pt);
+        } })}
         className="h-full w-full cursor-crosshair"
+        style={onMapDrag ? { touchAction: 'none', userSelect: 'none' } : undefined}
         data-testid="tactical-map-canvas"
         data-map-id={map.id}
         data-asset-status={assetStatus}

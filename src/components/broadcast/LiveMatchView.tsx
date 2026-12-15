@@ -1442,6 +1442,7 @@ function NativeLiveMatchView({
                 killFeed={snapshot.killFeed}
                 simSpeed={simSpeed}
                 paused={paused}
+                renderSuspended={Boolean(coachEditor || whiteboardEditor)}
                 pingModeEnabled={pingModeEnabled}
                 pingTargetLabel={pingTargetLabel}
                 onMapClick={handleMapClick}
