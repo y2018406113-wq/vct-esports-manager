@@ -1,4 +1,5 @@
 import { WEAPONS_BY_ID } from '../data';
+import { SmokePhysics, silentWeapon } from './SmokePhysics';
 import { DamageAssists } from './DamageAssists';
 import { addCombatDamage } from './CombatScore';
 import { armedUltimate, ultFor } from './ProAbilities';
@@ -32,6 +33,7 @@ import {
   DUEL_AND_SNOWBALL_CALIBRATION,
   ECONOMY_TIER_CALIBRATION,
   POST_PLANT_CALIBRATION,
+  MAP_UNITS_TO_METERS,
   SMOKE_COMBAT_CALIBRATION,
   getEconomyMatchupHitScale,
   getMapTacticalCalibration,
@@ -43,7 +45,7 @@ import {
   type StreakyRollState,
 } from './TraitModifiers';
 
-export const MAP_UNITS_TO_METERS = 0.085;
+export { MAP_UNITS_TO_METERS };
 export const REFRAG_WINDOW_SEC: number = DUEL_AND_SNOWBALL_CALIBRATION.refragWindowSec;
 export const WEAPON_PICKUP_RANGE = 28;
 const CLEANUP_RANGE = 64; // 约 5.4 米，只在结算的短窗口内顺路回收。
@@ -78,6 +80,8 @@ export interface ShotVisualEvent {
   headshot: boolean;
   damage: number;
   hit: boolean;
+  hideTracer?: boolean;
+  suppression?: 'plant' | 'shot';
 }
 
 export interface CombatKillRecord {
@@ -138,12 +142,15 @@ export interface CombatStepContext {
   isPlayerLurking?: (playerId: string) => boolean;
   isPlayerSaving?: (playerId: string) => boolean;
   spikePlanted?: boolean;
+  lastKnownPoint?: (side: TeamSide, enemyId: string) => Point2D | undefined;
   isEnemyKnownBySide?: (
     side: TeamSide,
     enemyId: string,
     maxAgeSec?: number,
   ) => boolean;
 }
+
+type SmokeMode = 'none' | 'blind' | 'info' | 'revealed' | 'return_fire' | 'sound';
 
 export interface CombatModifiersResult {
   hitChance: number;
@@ -201,7 +208,8 @@ export function computeShotModifiers(params: {
   traitAccuracyDelta?: number;
   iglAccuracyBonus?: number;
   settledFirstShot?: boolean;
-  throughSmokeMode?: 'none' | 'blind' | 'info' | 'revealed' | 'return_fire';
+  exitFirstShot?: boolean;
+  throughSmokeMode?: SmokeMode;
   ownBuyTier?: BuyTier;
   opponentBuyTier?: BuyTier;
   isPostPlant?: boolean;
@@ -367,9 +375,17 @@ export function computeShotModifiers(params: {
       : mapCal.attackerHitScale;
   }
 
+  if (params.exitFirstShot && los === 'clear' && !shooterMoving && shooter.holdingAngle && !shooter.blindTimer) {
+    hitChance *= SMOKE_COMBAT_CALIBRATION.exitFirstHitScale;
+  }
+
   const throughSmoke = los === 'smoke';
   if (throughSmoke) {
-    if (throughSmokeMode === 'blind') {
+    if (throughSmokeMode === 'sound') {
+      // 声区不是锁定目标。即使高瞄准、架枪和补枪叠加也只按混烟几率结算。
+      hitChance = SMOKE_COMBAT_CALIBRATION.soundHitChance;
+      headshotChance = SMOKE_COMBAT_CALIBRATION.blindSpamHeadshotChance;
+    } else if (throughSmokeMode === 'blind') {
       // Rule 1 (Blind spam): symmetric flat ultra-low chance; ignores aim/angle modifiers
       hitChance = SMOKE_COMBAT_CALIBRATION.blindSpamHitChance;
       headshotChance = SMOKE_COMBAT_CALIBRATION.blindSpamHeadshotChance;
@@ -394,7 +410,7 @@ export function computeShotModifiers(params: {
   return {
     hitChance: Math.max(0.015, Math.min(0.92, hitChance)),
     headshotChance: Math.max(0.04, Math.min(0.75, headshotChance)),
-    holdingAngleBonus: throughSmokeMode === 'blind' ? false : holdingAngleBonus,
+    holdingAngleBonus: throughSmokeMode === 'blind' || throughSmokeMode === 'sound' ? false : holdingAngleBonus,
     refragBonus: isRefragOpportunity,
     throughSmoke,
     whileFlashed,
@@ -431,7 +447,8 @@ export class CombatResolver {
   private fireCooldownSec: Map<string, number> = new Map();
   private reactionDelaySec: Map<string, number> = new Map();
   private recentDeaths: RecentDeathRecord[] = [];
-  private recentGunfireTime: Map<string, number> = new Map();
+  private smoke = new SmokePhysics();
+  private recentGunfire = new Map<string, { at: number; position: Point2D }>();
   private magazineState = new Map<string, { remaining: number; reloadUntil: number; lastShot: number }>();
   private uidCounter = 0;
 
@@ -440,7 +457,8 @@ export class CombatResolver {
     this.fireCooldownSec.clear();
     this.reactionDelaySec.clear();
     this.recentDeaths = [];
-    this.recentGunfireTime.clear();
+    this.recentGunfire.clear();
+    this.smoke.reset();
     this.magazineState.clear();
   }
 
@@ -553,6 +571,7 @@ export class CombatResolver {
     }
 
     const alivePlayers = ctx.players.filter((p) => p.alive);
+    this.smoke.tick(ctx, alivePlayers);
     let firstBloodAwarded = ctx.firstBloodTaken;
 
     for (const shooter of alivePlayers) {
@@ -581,14 +600,16 @@ export class CombatResolver {
       // Find best visible / actionable enemy
       let bestTarget: LivePlayerState | null = null;
       let bestLos: 'clear' | 'smoke' = 'clear';
-      let bestSmokeMode: 'none' | 'blind' | 'info' | 'revealed' | 'return_fire' = 'none';
+      let bestSmokeMode: SmokeMode = 'none';
       let bestScore = -Infinity;
+      let lastContact: Point2D | undefined;
       const armed = armedUltimate(shooter);
       const ability = armed ? ultFor(shooter.agentId) : undefined;
       const equipmentId = armed?.profile ?? (shooter.disarmedSec ? shooter.sidearmId ?? 'classic' : shooter.weaponId);
       const shooterWeapon = WEAPONS_BY_ID[equipmentId] ?? WEAPONS_BY_ID.vandal;
       const canBlindSpam =
-        shooterWeapon?.category !== 'Sniper' &&
+        // 架枪者专注守烟边；无真实信息时不靠随机盲扫抢占自己的出烟首发。
+        !shooter.holdingAngle && shooterWeapon?.category !== 'Sniper' &&
         (this.fireCooldownSec.get(shooter.playerId) ?? 0) <= 0;
 
       for (const enemy of alivePlayers) {
@@ -604,9 +625,8 @@ export class CombatResolver {
         );
         const angleDiff = Math.abs(normalizeAngle(angleToEnemy - shooter.facingRad));
         const isRevealed = (enemy.revealedTimer ?? 0) > 0;
-        const recentlyShot =
-          ctx.roundTimeSec - (this.recentGunfireTime.get(enemy.playerId) ?? -99) <
-          SMOKE_COMBAT_CALIBRATION.returnFireWindowSec;
+        const lastShot = this.recentGunfire.get(enemy.playerId);
+        const recentlyShot = lastShot && ctx.roundTimeSec - lastShot.at < SMOKE_COMBAT_CALIBRATION.returnFireWindowSec;
         const isRefrag = this.isRefragTarget(
           shooter.teamSide,
           enemy.playerId,
@@ -640,27 +660,37 @@ export class CombatResolver {
         );
         if (los === 'wall') continue;
 
-        let smokeMode: 'none' | 'blind' | 'info' | 'revealed' | 'return_fire' = 'none';
+        let smokeMode: SmokeMode = 'none';
+        let estimate: Point2D | undefined;
         if (los === 'smoke') {
           if (isRevealed) {
             smokeMode = 'revealed';
-          } else if (isRefrag || teammateSpotted) {
-            smokeMode = 'info';
-          } else if (recentlyShot) {
-            smokeMode = 'return_fire';
-          } else if (
-            canBlindSpam &&
-            angleDiff <= SMOKE_COMBAT_CALIBRATION.blindSpamAngleRad &&
-            dist <= SMOKE_COMBAT_CALIBRATION.blindSpamMaxDistUnits &&
-            rng() < SMOKE_COMBAT_CALIBRATION.blindSpamAttemptChance
-          ) {
-            smokeMode = 'blind';
-          } else {
-            // Smoke blocks vision symmetrically for both inside-smoke and outside-smoke sides
+          } else if (this.smoke.inside(enemy) || this.smoke.inside(shooter)) {
+            // 同烟贴脸走 clear；其余烟内目标不能依靠听声、补枪或旧点位锁定实时坐标。
             continue;
+          } else {
+            // 隔烟仅能向上一次报点或上一条枪线还击；补枪资格不是透视权限。
+            if (teammateSpotted) estimate = ctx.lastKnownPoint?.(shooter.teamSide, enemy.playerId);
+            if (estimate) smokeMode = 'info';
+            else if (recentlyShot && dist <= SMOKE_COMBAT_CALIBRATION.blindSpamMaxDistUnits) {
+              estimate = lastShot.position;
+              smokeMode = 'return_fire';
+            } else if (canBlindSpam && angleDiff <= SMOKE_COMBAT_CALIBRATION.blindSpamAngleRad &&
+                dist <= SMOKE_COMBAT_CALIBRATION.blindSpamMaxDistUnits &&
+                Math.sin(angleDiff) * dist <= SMOKE_COMBAT_CALIBRATION.soundCellUnits / 2 &&
+                rng() < SMOKE_COMBAT_CALIBRATION.blindSpamAttemptChance) {
+              // 旧盲扫只沿原准星，不向烟后人转头或画出精确的敌方位置。
+              estimate = {
+                x: shooter.position.x + Math.cos(shooter.facingRad) * dist,
+                y: shooter.position.y + Math.sin(shooter.facingRad) * dist,
+              };
+              smokeMode = 'blind';
+            } else continue;
+            if (distance(estimate, enemy.position) > SMOKE_COMBAT_CALIBRATION.soundCellUnits ||
+                checkLineOfSight(ctx.map, shooter.position, estimate, ctx.activeUtilities) === 'wall') continue;
           }
-        } else {
-          // Only clear LOS produces team minimap/callout spotting info
+        } else if (!this.smoke.inside(enemy) && !this.smoke.inside(shooter)) {
+          // 同烟贴脸只在两人间可见，独立侦察技能仍按原规则结算。
           onKnownEnemy?.(shooter.teamSide, enemy.playerId, enemy.position);
         }
 
@@ -679,26 +709,27 @@ export class CombatResolver {
           bestTarget = enemy;
           bestLos = los;
           bestSmokeMode = smokeMode;
+          lastContact = estimate;
         }
       }
 
-      if (!bestTarget) {
+      const cue = !armed && !bestTarget ? this.smoke.hear(shooter, equipmentId, ctx) : undefined;
+      if (!bestTarget && !cue) {
         if (hasOpponent) this.reactionDelaySec.delete(shooter.playerId);
         continue;
       }
-
-      // Rotate aim toward seen/informed enemy, never snapping precision onto an unseen blind-smoke target
-      const aimAngle = Math.atan2(
-        bestTarget.position.y - shooter.position.y,
-        bestTarget.position.x - shooter.position.x,
-      );
+      if (cue) {
+        bestSmokeMode = 'sound';
+        bestLos = 'smoke';
+      }
+      const aimPoint = cue?.area ?? lastContact ?? bestTarget!.position;
+      const aimAngle = Math.atan2(aimPoint.y - shooter.position.y, aimPoint.x - shooter.position.x);
       const shooterMoving = ctx.isPlayerMoving(shooter.playerId);
-      const targetMoving = ctx.isPlayerMoving(bestTarget.playerId);
-      const isRefragOpp = this.isRefragTarget(
-        shooter.teamSide,
-        bestTarget.playerId,
-        ctx.roundTimeSec,
-        refragWindow,
+      const targetMoving = bestTarget ? ctx.isPlayerMoving(bestTarget.playerId) : false;
+      const exitFirstShot = bestLos === 'clear' && !!bestTarget &&
+        this.smoke.hasFirstShot(shooter.playerId, bestTarget.playerId);
+      const isRefragOpp = !!bestTarget && this.isRefragTarget(
+        shooter.teamSide, bestTarget.playerId, ctx.roundTimeSec, refragWindow,
       );
 
       const shooterTimeoutBuff =
@@ -732,9 +763,10 @@ export class CombatResolver {
         const aimNorm = (((effAttrs?.aim ?? profile?.aim ?? 80) - 65) / 35);
         let react = 0.24 - aimNorm * 0.1;
         const holdingAngleReact =
-          (Boolean(shooter.holdingAngle) && !bestTarget.holdingAngle) ||
+          (Boolean(shooter.holdingAngle) && !bestTarget?.holdingAngle) ||
           (!shooterMoving && targetMoving);
         if (holdingAngleReact) react *= 0.71; // Holding angle advantage
+        if (exitFirstShot) react *= SMOKE_COMBAT_CALIBRATION.exitReactionScale;
         if (isRefragOpp) react *= 0.6; // Refrag quick-swing
         if (!ctx.firstBloodTaken && !firstBloodAwarded && hasTrait(profile, 'entry_aggro')) {
           react *= 0.9;
@@ -765,6 +797,7 @@ export class CombatResolver {
         shooter.facingRad = aimAngle;
       }
       if (reactLeft > 0) continue;
+      if (bestLos === 'clear' && bestTarget && this.smoke.reacquiring(shooter.playerId, bestTarget.playerId)) continue;
 
       if ((this.fireCooldownSec.get(shooter.playerId) ?? 0) > 0) continue;
 
@@ -795,9 +828,31 @@ export class CombatResolver {
           ? fireInterval * SMOKE_COMBAT_CALIBRATION.smokeFireCooldownScale
           : fireInterval;
       this.fireCooldownSec.set(shooter.playerId, effectiveInterval);
-      // Avoid infinite return-fire ping-pong between players who only shoot back blindly through smoke
-      if (bestLos === 'clear' || bestSmokeMode !== 'return_fire') {
-        this.recentGunfireTime.set(shooter.playerId, ctx.roundTimeSec);
+      this.smoke.consume(shooter.playerId);
+      const quiet = !armed && silentWeapon(equipmentId);
+      const concealed = quiet && (bestLos === 'smoke' || this.smoke.inside(shooter));
+      // 精确报点与声音走不同通道，消音混烟既不产生曳光，也不触发基于曳光的还击。
+      if (this.smoke.inside(shooter)) this.smoke.emit(shooter, ctx.roundTimeSec, 'shot', quiet);
+      if (concealed || this.smoke.inside(shooter)) this.recentGunfire.delete(shooter.playerId);
+      else if (bestSmokeMode !== 'return_fire') {
+        this.recentGunfire.set(shooter.playerId, { at: ctx.roundTimeSec, position: { ...shooter.position } });
+      }
+
+      const shot: ShotVisualEvent = {
+        id: this.nextId('shot'), from: { ...shooter.position }, to: { ...aimPoint },
+        weaponId: ability?.id ?? equipmentId, shooterSide: shooter.teamSide, shooterId: shooter.playerId,
+        headshot: false, damage: 0, hit: false,
+      };
+      if (concealed) shot.hideTracer = true;
+      shots.push(shot);
+      if (cue) {
+        shot.suppression = cue.kind;
+        bestTarget = this.smoke.resolve(cue, ctx, shooter) ?? null;
+      }
+      if (!bestTarget) {
+        // 已扣除射击间隔/弹药；原声区已空则只保留一次未命中，不追踪移动目标。
+        ctx.onShot?.(shooter, shot.to);
+        continue;
       }
 
       const distUnits = distance(shooter.position, bestTarget.position);
@@ -891,6 +946,7 @@ export class CombatResolver {
         traitAccuracyDelta: traitAdj.accuracyDelta,
         iglAccuracyBonus: iglBonus,
         settledFirstShot,
+        exitFirstShot,
         throughSmokeMode: bestSmokeMode,
         ownBuyTier: shooterOwnBuyTier,
         opponentBuyTier,
@@ -934,17 +990,9 @@ export class CombatResolver {
         if (isHeadshot) shooter.headshotHits = (shooter.headshotHits ?? 0) + 1;
       }
 
-      shots.push({
-        id: this.nextId('shot'),
-        from: { ...shooter.position },
-        to: { ...bestTarget.position },
-        weaponId: ability?.id ?? equipmentId,
-        shooterSide: shooter.teamSide,
-        shooterId: shooter.playerId,
-        headshot: isHeadshot,
-        damage: rawDamage,
-        hit: didHit,
-      });
+      shot.headshot = isHeadshot;
+      shot.damage = rawDamage;
+      shot.hit = didHit;
 
       if (didHit && bestTarget.hp <= 0 && !ctx.onFatal?.(bestTarget)) {
         bestTarget.alive = false;
@@ -1030,7 +1078,7 @@ export class CombatResolver {
         if (ability && shooter.agentId === 'neon') shooter.ultimateSec = ability.durationSec;
         if (shooter.agentId === 'reyna' && shooter.ultimateSec) shooter.hp = Math.min(100, shooter.hp + 30);
       }
-      ctx.onShot?.(shooter, shots[shots.length - 1]!.to);
+      ctx.onShot?.(shooter, shot.to);
       if (ability && shooter.agentId !== 'neon') {
         shooter.ultimateAmmo = !bestTarget.alive && shooter.agentId === 'jett'
           ? ability.charges : Math.max(0, (shooter.ultimateAmmo ?? 0) - 1);
