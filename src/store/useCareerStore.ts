@@ -19,6 +19,7 @@ import { historicalStartData, parseHistoricalYear } from '../data/eras/historica
 import { CLASSIC_RATINGS_VERSION } from '../data/playerRatingsV23';
 import { addMissingReserve, migrateClassicPlayerV23, migrateClassicPlayerV27 } from '../data/teams2026';
 import { calibrateEdition2026 } from '../data/roleCalibration';
+import { restorePublishedIdentity } from '../data/playerBiographies';
 import { historicalChampionsRule, historicalMastersRule } from '../data/eras/historicalTournamentRules';
 import { carryDynastyRosters, clubKey, dynastyOpeningYear, nextDynastySeason, planStarterTrade } from './dynasty';
 import { playerKey, restorePlayerRegions } from './playerRegions';
@@ -2632,6 +2633,16 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
           ...migrated.freeAgents, ...migrated.youthAcademy.players, ...migrated.youthAcademy.reserves.map(s => s.player),
         ]);
       }
+
+      // Latest public identity facts are slot-local and idempotent. They must also
+      // reach v2.7 saves/transferred players; never replace the saved career or match.
+      migrated.teams = Object.fromEntries(Object.entries(migrated.teams).map(([id, team]) => [id, {
+        ...team, roster: team.roster.map(restorePublishedIdentity),
+        ...(team.reserves ? { reserves: team.reserves.map(restorePublishedIdentity) } : {}),
+      }]));
+      migrated.freeAgents = migrated.freeAgents.map(restorePublishedIdentity);
+      migrated.youthAcademy.reserves = migrated.youthAcademy.reserves
+        .map(slot => ({ ...slot, player: restorePublishedIdentity(slot.player) }));
       let badOverlay = false;
       if (snapshot.playerPatches) {
         try {

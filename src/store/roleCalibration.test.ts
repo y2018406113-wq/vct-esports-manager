@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AGENTS_BY_ID } from '../data/agents';
 import { historicalEdition } from '../data/eras/historicalSeasons';
 import { PRIOR_CLASSIC_DRAFTS } from '../data/roleCalibration';
+import { restorePublishedIdentity } from '../data/playerBiographies';
 import {
   CONTRACTED_PLAYERS_2026, TEAMS_BY_ID, contractedPlayers, migrateClassicPlayerV27,
 } from '../data/teams2026';
@@ -60,7 +61,7 @@ describe('2026 active positions and flex picks', () => {
       const current = CONTRACTED_PLAYERS_2026.find(p => p.id === id)!;
       const moved = { ...current, ...prior, id: 'sen:p:' + id, teamId: 'sen', aim: 72, marketValue: 555000 };
       const expected = { ...current, id: moved.id, teamId: 'sen', aim: 72, marketValue: 555000 };
-      expect(migrateClassicPlayerV27(moved)).toEqual(expected);
+      expect(restorePublishedIdentity(migrateClassicPlayerV27(moved))).toEqual(expected);
       const edited = { ...moved, agentPool: ['omen'] };
       expect(migrateClassicPlayerV27(edited)).toBe(edited);
       const custom = { ...moved, customProfile: { birthYear: 2002 } };

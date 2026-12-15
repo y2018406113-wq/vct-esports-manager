@@ -352,7 +352,7 @@ export interface Player extends PlayerAttributes {
   marketValue?: number;
   /** Career-local entrant. The season determines age; the sixth skill uses native IGL stats. */
   customProfile?: { birthYear: number };
-  /** Per-save lifecycle; missing in pre-dynasty saves. Not a real-world date of birth. */
+  /** Per-save lifecycle. `simulatedAge` distinguishes a modeled birth year from supplied/known values. */
   development?: { birthYear: number; potential: number; simulatedAge: boolean };
   /** Original club key if a starter vacated a seat for a created player. */
   customRelease?: string;

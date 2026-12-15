@@ -10,6 +10,7 @@ import type {
 } from '../types';
 import { ACTIVE_MAP_IDS } from './maps';
 import { PRIOR_CLASSIC_DRAFTS, sameDraft } from './roleCalibration';
+import { restorePublishedIdentity } from './playerBiographies';
 import { completeMapProfile } from './maps/simulationProfiles';
 import { resolvePlayerTraits } from './traits';
 import { RATING_DIMENSIONS, starterRatingV23 } from './playerRatingsV23';
@@ -1256,7 +1257,7 @@ export const TEAMS_2026: Team[] = TEAM_SEEDS.map((seed) => completeMapProfile({
   attackRating: seed.attackRating,
   defenseRating: seed.defenseRating,
   mapMastery: { ...seed.mapMastery },
-  roster: seed.roster.map((playerSeed) => makePlayer(seed.id, playerSeed)),
+  roster: seed.roster.map((playerSeed) => restorePublishedIdentity(makePlayer(seed.id, playerSeed))),
   ...(seed.id === 'kru' ? { reserves: [less] } : {}),
 }));
 
@@ -1281,7 +1282,7 @@ const FREE_AGENT_SEEDS: PlayerSeed[] = [
 ];
 
 export const FREE_AGENTS_2026: Player[] = FREE_AGENT_SEEDS.map((seed) =>
-  makePlayer('free-agent', seed),
+  restorePublishedIdentity(makePlayer('free-agent', seed)),
 );
 
 const clonePlayer = (p: Player): Player => ({ ...p, agentPool: [...p.agentPool], traits: [...p.traits] });
