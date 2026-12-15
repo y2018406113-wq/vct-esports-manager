@@ -1,6 +1,6 @@
 import type { LayoutMapId, LivePlayerState, Point2D, RoundHistoryEntry, SiteId, TacticalMapData } from '../types';
-import { distance, findPath, getPathLength, isSegmentWalkable, pointToSegmentDistance, routeThrough } from './Navigation';
-import { MAP_UNITS_TO_METERS } from './SimulationCalibration';
+import { distance, findPath, getPathLength, isSegmentWalkable, pointToSegmentDistance } from './Navigation';
+import { DUEL_AND_SNOWBALL_CALIBRATION, MAP_UNITS_TO_METERS } from './SimulationCalibration';
 import type { AttackerTacticalRole } from './TacticalAI';
 
 // Explicit gates on the live navigation graph. Not every layout has a real Mid:
@@ -49,15 +49,100 @@ type Order = {
   lane: string;
   gate: Point2D;
   passed: boolean;
+  advanced: boolean;
+  initialDistance: number;
   finish: Point2D;
   ahead?: LivePlayerState;
   aheadOrder?: Order;
   slot: number;
   fromBarrier: boolean;
   delay: number;
+  detached?: boolean;
+  routeBlocked?: boolean;
+};
+
+type Lane = { gate: Point2D; exit: Point2D[]; members: LivePlayerState[] };
+type Split = {
+  site: SiteId;
+  main: number;
+  orders: Map<string, Order>;
+  lanes: Lane[];
+  release: number;
+  coverReady: number;
+  smokeReady: number;
+  mode?: 'two-lane' | 'recover';
+  waitingSince?: number;
+  deadline?: number;
+  progress: Array<{ eta: number; at: number } | undefined>;
+  label: string;
 };
 
 export const SPLIT_SPACING = 2.3 / MAP_UNITS_TO_METERS;
+export const SPLIT_GATE_RADIUS = 9;
+// If a sister route loses contact, hold a safe ready lane for a normal trade window,
+// not indefinitely. The overall failover is the original execute backstop.
+export const SPLIT_LINK_WINDOW_SEC = DUEL_AND_SNOWBALL_CALIBRATION.refragWindowSec;
+const EXECUTE_BACKSTOP_SEC = 12;
+
+function pathTo(map: TacticalMapData, from: Point2D, to: Point2D) {
+  const path = findPath(map, from, to, { margin: 2, snapToWalkable: true });
+  return path.length ? path : findPath(map, from, to, { margin: 0, snapToWalkable: true });
+}
+
+function corridorOffset(p: Point2D, path: Point2D[]) {
+  return path.slice(1).reduce((gap, q, i) => Math.min(gap, pointToSegmentDistance(p, path[i]!, q)), Infinity);
+}
+
+function laneArrival(p: LivePlayerState, lane: Lane, other: Lane, order: Order) {
+  if (distance(p.position, lane.gate) <= SPLIT_GATE_RADIUS) return true;
+  // Default may already be in a lane. Do not call a player on a shared
+  // final segment, on another approach, or merely near the site "ready".
+  return order.advanced && corridorOffset(p.position, lane.exit) <= SPLIT_GATE_RADIUS &&
+    corridorOffset(p.position, other.exit) > SPLIT_SPACING;
+}
+
+type RouteProgress = { distance?: number; speed: number; interrupted?: boolean };
+
+export function splitContact(plan: Split, now: number, elapsed: number,
+  sample: (p: LivePlayerState, order: Order) => RouteProgress) {
+  const lanes = plan.lanes.map((lane, i) => {
+    let eta = Infinity;
+    let readyId: string | undefined;
+    let staffed = false;
+    for (const p of lane.members) {
+      const order = plan.orders.get(p.playerId)!;
+      if (!p.alive || order.detached) continue;
+      staffed = true;
+      const route = sample(p, order);
+      if (route.interrupted || order.routeBlocked) continue;
+      if (laneArrival(p, lane, plan.lanes[1-i]!, order)) {
+        readyId = p.playerId;
+        eta = 0;
+        break;
+      }
+      const leg = route.distance ?? order.initialDistance;
+      if (Number.isFinite(leg)) {
+        eta = Math.max(0, leg - SPLIT_GATE_RADIUS) / route.speed;
+        break; // Followers cannot have an earlier arrival than their healthy route lead.
+      }
+    }
+    const progress = plan.progress[i];
+    if (progress === undefined || eta < progress.eta - 0.15) plan.progress[i] = { eta, at: now };
+    return { eta, readyId, staffed, stalled: eta === Infinity || now - plan.progress[i]!.at >= SPLIT_LINK_WINDOW_SEC };
+  });
+  const eta = Math.max(...lanes.map(l => l.eta));
+  // A predictable long lane is not a broken lane. Budget its initially
+  // forecast travel plus one trade window; a later stall does not extend it.
+  plan.deadline ??= now + Math.max(EXECUTE_BACKSTOP_SEC - elapsed,
+    Number.isFinite(eta) ? eta + SPLIT_LINK_WINDOW_SEC : 0);
+  const readyCount = lanes.filter(l => l.readyId).length;
+  plan.waitingSince = readyCount ? (plan.waitingSince ?? now) : undefined;
+  const expired = plan.waitingSince !== undefined && now - plan.waitingSince >= SPLIT_LINK_WINDOW_SEC;
+  const stalled = lanes.some(l => !l.readyId && l.stalled);
+  const mode = readyCount === 2 ? 'two-lane' : (now >= plan.deadline ||
+    (stalled && expired) || (readyCount && lanes.some(l => !l.staffed))) ? 'recover' : undefined;
+  return { lanes, eta, mode };
+}
 
 // Clear the plant point itself for the carrier. Each offset must be reachable
 // directly from the plant point, not across a thin wall or over an Abyss hole.
@@ -77,7 +162,7 @@ function sector(map: TacticalMapData, plant: Point2D, taken: Point2D[], start: n
 export function planSplit(
   map: TacticalMapData, site: SiteId, players: LivePlayerState[],
   roles: Map<string, AttackerTacticalRole>, wingHeavy: boolean, speed: number, fromBarrier = false,
-) {
+): Split | undefined {
   const lanes = splitGates(map, site);
   if (!lanes || players.length < 4) return;
   const plant = map.siteZones.find(z => z.site === site)!.plantPoint;
@@ -87,52 +172,54 @@ export function planSplit(
   // existing pairs together instead of routing the carrier across a lobby.
   const connected = map.sites.length > 2 || map.navNodes.some(n => n.zone === 'Mid');
   const carrier = connected ? players.find(p => p.hasSpike) : undefined;
-  const direct = carrier ? findPath(map, carrier.position, plant, { margin: 2, snapToWalkable: true }) : [];
-  const proximity = lanes.map(gate => direct.slice(1).reduce((d, point, i) =>
-    Math.min(d, pointToSegmentDistance(gate.position, direct[i]!, point)), Infinity));
+  const direct = carrier ? pathTo(map, carrier.position, plant) : [];
+  const proximity = lanes.map(gate => corridorOffset(gate.position, direct));
   const carrierLane = proximity[0]! <= proximity[1]! ? 0 : 1;
   const costs = players.map(p => {
+    const approach = lanes.map(n => pathTo(map, p.position, n.position));
+    const lengths = approach.map(path => path.length ? getPathLength(path) : Infinity);
     const [a, b] = lanes;
     const delta = distance(p.position, a.position) - distance(p.position, b.position);
-    return { p, delta: p === carrier ? (carrierLane ? Infinity : -Infinity) : delta };
+    return { p, lengths, delta: p === carrier ? (carrierLane ? Infinity : -Infinity) : delta };
   }).sort((a, b) => a.delta - b.delta);
   const main = players.length === 4 || wingHeavy ? 2 : 3;
   const orders = new Map<string, Order>();
   const taken: Point2D[] = [];
   const groups = lanes.map((node, i) => {
-    const members = (i ? costs.slice(main) : costs.slice(0, main)).map(c => c.p);
     const gate = node.position;
     const entry = (p: LivePlayerState) => roles.get(p.playerId) === 'ENTRY';
-    members.sort((a, b) => Number(entry(b)) - Number(entry(a)) ||
-      Number(a.hasSpike) - Number(b.hasSpike) || distance(a.position, gate) - distance(b.position, gate));
-    const lead = members[0]!;
-    const route = routeThrough(map, gate, plant);
-    const eta = distance(lead.position, gate) + getPathLength(route);
-    return { members, gate, eta, lead: entry(lead), name: node.calloutZh };
+    const ranked = (i ? costs.slice(main) : costs.slice(0, main)).sort((a, b) =>
+      Number(entry(b.p)) - Number(entry(a.p)) ||
+      Number(a.p.hasSpike) - Number(b.p.hasSpike) || distance(a.p.position, gate) - distance(b.p.position, gate));
+    return { members: ranked.map(c => c.p), ranked, gate, exit: pathTo(map, gate, plant), name: node.calloutZh };
   });
-  const slow = Math.max(...groups.map(g => g.eta));
   for (const [i, g] of groups.entries()) {
     const { gate } = g;
-    // Bound the rendezvous: a flank delayed in combat must never stall a plant.
-    const leadIn = g.lead ? 0 : Math.min(1.2, Math.max(0, slow - g.eta) / speed) + 0.12;
     g.members.forEach((p, slot) => {
       const finish = p.hasSpike ? plant : sector(map, plant, taken, Math.PI * (i + slot * 0.5));
+      const initialDistance = g.ranked[slot]!.lengths[i]!;
+      const advanced = !fromBarrier && corridorOffset(p.position, g.exit) <= SPLIT_GATE_RADIUS &&
+        corridorOffset(p.position, groups[1-i]!.exit) > SPLIT_SPACING &&
+        distance(p.position, plant) < distance(gate, plant);
+      // Don't send a carrier already ahead back through a gate, but do not
+      // count them as both approaches or as ready on a shared terminal leg.
+      const alreadyInSite = !fromBarrier && distance(p.position, plant) < distance(gate, plant) &&
+        isSegmentWalkable(map, p.position, plant, 1);
       orders.set(p.playerId, {
         lane: g.name, gate, finish, slot, fromBarrier, ahead: g.members[slot - 1],
         aheadOrder: slot ? orders.get(g.members[slot - 1]!.playerId) : undefined,
-        // Never pull an advanced scout back out of a site to visit a marker.
-        passed: p === carrier && !fromBarrier ? proximity[i]! > SPLIT_SPACING || getPathLength(direct) < distance(gate, plant) :
-          distance(p.position, plant) < distance(gate, plant) && isSegmentWalkable(map, p.position, plant, 1),
-        delay: p === carrier ? SPLIT_SPACING / speed : leadIn + slot * SPLIT_SPACING / speed,
+        passed: advanced || alreadyInSite,
+        advanced, initialDistance,
+        delay: slot * SPLIT_SPACING / speed,
       });
     });
   }
-  return { site, main, orders, release: Infinity, coverReady: 0, label: site + ' 区 ' + main + '-' + (players.length - main) + ' 夹击 · ' +
-    groups.map(g => g.name).join(' + ') };
+  return { site, main, orders, lanes: groups, release: Infinity, coverReady: 0, smokeReady: 0, progress: [],
+    label: site + ' 区 ' + main + '-' + (players.length - main) + ' 夹击 · ' + groups.map(g => g.name).join(' + ') };
 }
 
 export function splitPace(p: LivePlayerState, order: Order, launched: boolean, elapsed: number) {
-  const leader = order.ahead;
+  const leader = order.aheadOrder?.detached || order.aheadOrder?.routeBlocked ? undefined : order.ahead;
   const approach = distance(p.position, order.gate);
   // A closer spawn is not an invitation to overtake the assigned first player.
   // Hold short of the gate, one interval per slot, and yield to an actual
@@ -141,20 +228,21 @@ export function splitPace(p: LivePlayerState, order: Order, launched: boolean, e
   if (!order.passed && regrouping) {
     // A called rush releases an assembled group as a chain. After Default,
     // keep each staggered scout's own waiting slot until the prior one clears.
-    const stop = 9 + order.slot * SPLIT_SPACING;
+    const stop = SPLIT_GATE_RADIUS + order.slot * SPLIT_SPACING;
     if (approach < stop && (!order.fromBarrier || approach < distance(leader.position, order.gate) + SPLIT_SPACING)) return 0;
   }
-  if (approach <= 9) order.passed = true;
-  if (!launched || elapsed < order.delay) {
+  if (approach <= SPLIT_GATE_RADIUS) order.passed = true;
+  if (!launched || (leader?.alive && elapsed < order.delay)) {
     return order.passed || (leader?.alive && distance(p.position, leader.position) < SPLIT_SPACING) ? 0 : 1;
   }
   if (p.hasSpike && distance(p.position, order.finish) < 100) return 1;
-  if (!leader?.alive || leader.holdingAngle) return 1;
+  if (!leader?.alive) return 1;
   const gap = distance(p.position, leader.position);
   const following = distance(leader.position, order.finish) < distance(p.position, order.finish);
   if (!following || distance(p.position, order.finish) < SPLIT_SPACING * 1.5) return 1;
-  // Relative feedback, not a global speed buff. Open the gap at a choke,
-  // then close again as soon as the first player clears the corner.
+  // Keep the lane clear even when the leader counter-strafes. A trader can
+  // regain their own angle, but cannot stack on the leader at the choke.
   if (gap * MAP_UNITS_TO_METERS < 1.9) return 0;
+  if (leader.holdingAngle) return 1;
   return gap > SPLIT_SPACING ? 1.14 : 0.92;
 }

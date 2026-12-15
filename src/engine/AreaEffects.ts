@@ -2,6 +2,10 @@ import type { ActiveUtilityInstance, LivePlayerState, Point2D, TacticalMapData }
 import { checkLineOfSight, distance, isSegmentWalkable, pointToSegmentDistance } from './Navigation';
 import type { UtilitySystem } from './UtilitySystem';
 
+// Time to stop and bring the weapon back up after actually sprinting away.
+export const AREA_AIM_SETTLE_SEC = 0.20;
+export type AreaAimState = 'running' | 'settling';
+
 // Manager tuning: one-shot effects are never converted to the minimum floor duration of a fire pool.
 const impacts: Readonly<Record<string, { warning: number; peak: number }>> = {
   'raze-paintshells': { warning: 0.48, peak: 84 },
@@ -59,6 +63,20 @@ export function nearbyHazards(p: LivePlayerState, map: TacticalMapData, util: Ut
     zones.push({ center: u.position, radius: u.radius, id: u.id, label: '撤离持续伤害区' });
   }
   return zones;
+}
+
+/** Don't queue the next split player into a danger cue they can hear themselves. */
+export function splitStepThreatened(p: LivePlayerState, map: TacticalMapData, util: UtilitySystem,
+  next: Point2D, lookAhead: number) {
+  const span = distance(p.position, next);
+  if (span < 1) return false;
+  const t = Math.min(1, lookAhead / span);
+  const end = {
+    x: p.position.x + (next.x - p.position.x) * t,
+    y: p.position.y + (next.y - p.position.y) * t,
+  };
+  return nearbyHazards(p, map, util).some(z => distance(p.position, z.center) >= z.radius &&
+    pointToSegmentDistance(z.center, p.position, end) < z.radius);
 }
 
 /** Keep the crossfire until a friendly area effect on the objective has landed. */

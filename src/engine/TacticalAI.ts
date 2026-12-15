@@ -1,4 +1,5 @@
-import { escapeLane, nearbyHazards, objectiveCovered, openLane } from './AreaEffects';
+import { AREA_AIM_SETTLE_SEC, escapeLane, nearbyHazards, objectiveCovered, openLane, splitStepThreatened,
+  type AreaAimState } from './AreaEffects';
 import { createSeededRng } from './SeededRng';
 import { AGENTS_BY_ID, WEAPONS_BY_ID } from '../data';
 import { EXTENDED_PLANS } from '../data/extendedAgents';
@@ -33,7 +34,7 @@ import type {
 import { HIGH_VALUE_WEAPONS, isChamberAgent, isKeyBuyRound } from './EconomyManager';
 import { getTacticExecutionMultiplier, type TeamIglStats } from './IglModifiers';
 import { IglRound } from './IglCalls';
-import { planSplit, selectAttackSite, SPLIT_SPACING, splitPace } from './SplitExecute';
+import { planSplit, selectAttackSite, splitContact, splitPace } from './SplitExecute';
 import { planControl, stageControl, weakSide, type DefaultControl } from './DefaultControl';
 import {
   checkLineOfSight,
@@ -75,6 +76,7 @@ export interface KnownEnemyInfo {
 
 interface ActorMovementState {
   evacuation?: string;
+  areaDisplacedAt?: number;
   rawGoal: Point2D;
   goal: Point2D;
   waypoints: Point2D[];
@@ -758,6 +760,12 @@ export class TacticalAI {
     return this.movements.get(playerId)?.isMoving ?? false;
   }
 
+  public getAreaAimState(playerId: string, now: number): AreaAimState | undefined {
+    const last = this.movements.get(playerId)?.areaDisplacedAt;
+    if (last === now) return 'running';
+    if (last !== undefined && now - last < AREA_AIM_SETTLE_SEC) return 'settling';
+  }
+
   public isPlayerLurking(playerId: string): boolean {
     return (
       this.plan.attackerRoles.get(playerId) === 'LURK' ||
@@ -1156,7 +1164,7 @@ export class TacticalAI {
     if (move.evacuation && clear) {
       // Stay on the safe lip rather than oscillating back onto the same active zone.
       move.isMoving = false;
-      p.holdingAngle = true;
+      p.holdingAngle = !this.getAreaAimState(p.playerId, now);
       p.intentLabel = '避开危险区 · 等待消散';
       return true;
     }
@@ -1181,8 +1189,15 @@ export class TacticalAI {
     }
     p.aiState = 'DEFAULT';
     p.intentLabel = zones[0]!.label;
-    // Commit to the exit. No free perfect facing toward an enemy while sprinting away.
+    // The final movement tick still counts as a sprint. Merely hearing a warning,
+    // or waiting outside its radius, is not a loss of weapon readiness.
+    const from = p.position;
     this.advancePlayerMovement(dt, map, p);
+    if (distance(from, p.position) > 1e-6) {
+      move.areaDisplacedAt = now;
+      move.isMoving = true;
+    }
+    if (this.getAreaAimState(p.playerId, now)) p.holdingAngle = false;
     return true;
   }
 
@@ -1810,10 +1825,12 @@ export class TacticalAI {
         output.commentaryMessages.push({ text: this.split.label, category: 'TACTIC', importance: 'normal' });
       }
     }
-    const assault = canSplit && this.split?.site === activeTargetSite ? this.split : undefined;
+    const splitPlan = this.split?.site === activeTargetSite ? this.split : undefined;
+    const assault = canSplit ? splitPlan : undefined;
     if (atkCall) {
       if (spikePlanted) atkCall.message = activeTargetSite + ' 区交叉站位，守住包点';
       else if (control?.regroup && roundTimeSec - control.regroup.at < 3) atkCall.message = control.regroup.reason;
+      else if (splitPlan?.mode === 'recover') atkCall.message = '另一路未同步，沿可用角度跟进 · ' + activeTargetSite + ' 区';
       else if (assault) atkCall.message = assault.label;
       else if (this.plan.executeStartSec !== null) atkCall.message = '同步爆弹，跟进补枪 · ' + activeTargetSite + ' 区';
       else if (atkCall.rotated) atkCall.message = '避开重防，转点 ' + activeTargetSite + ' 区';
@@ -1950,19 +1967,29 @@ export class TacticalAI {
         (a) => distance(a.position, siteZone.center) < 250,
       );
 
-      const pointPlayer = assault && attackers.find(p => this.plan.attackerRoles.get(p.playerId) === 'ENTRY');
-      const pointOrder = pointPlayer && assault?.orders.get(pointPlayer.playerId);
-      // Immediate exec calls skip the opening default. Avoid committing the
-      // short route while the connector group is still crossing from spawn.
-      const waitingForWing = assault && fromBarrier &&
-        attackers.some(p => {
-          const o = assault.orders.get(p.playerId);
-          return o && !o.passed && distance(p.position, o.gate) > BASE_MOVE_SPEED + o.slot * SPLIT_SPACING;
-        });
-      const frontReady = !pointPlayer || !pointOrder || execElapsed >= 12 ||
-        attackers.some(p => distance(p.position, siteZone.center) < 64) ||
-        (!waitingForWing && (pointOrder.passed || distance(pointPlayer.position, pointOrder.gate) < 42));
-      if (!this.plan.executeSmokeAttempted && execElapsed >= 0) {
+      const contact = assault && !this.plan.executeEntryLaunched
+        ? splitContact(assault, roundTimeSec, execElapsed, (p, order) => {
+          const move = this.movements.get(p.playerId);
+          const interrupted = !move || !!move.evacuation || !!this.getAreaAimState(p.playerId, roundTimeSec) ||
+            (p.blindTimer ?? 0) > 0.35 || (this.withdrawUntil.get(p.playerId) ?? 0) > roundTimeSec ||
+            this.isPlayerBusyWithSpike(p.playerId);
+          let remaining: number | undefined = order.passed ? Infinity : undefined;
+          if (!order.passed && move && distance(move.rawGoal, order.gate) < 2) {
+            const next = move.waypoints[move.waypointIndex];
+            remaining = next ? distance(p.position, next) : Infinity;
+            for (let i = move.waypointIndex + 1; i < move.waypoints.length; i++) {
+              remaining += distance(move.waypoints[i - 1]!, move.waypoints[i]!);
+            }
+          }
+          const slow = (p.blindTimer ?? 0) > 0 || (p.utilitySlow ?? 0) > 0 ? 0.55 : 1;
+          const speed = BASE_MOVE_SPEED * atkExecSpeedBoost * slow *
+            getTraitMoveSpeedMultiplier(this.rosterCacheById[p.playerId], p.weaponId, false);
+          return { distance: remaining, speed, interrupted };
+        }) : undefined;
+      // Use travel along the legal routes to time cover. The final release still
+      // waits for actual presence at distinct gates, not the forecast alone.
+      if (!this.plan.executeSmokeAttempted && execElapsed >= 0 &&
+          (!assault || (contact && (contact.mode || contact.eta <= flashDelay + 0.25)))) {
         this.plan.executeSmokeAttempted = true;
         const split = this.splitThroughMid(map, attackingSide, tacticalMarkers);
         const spots = utilities.selectSmokePositions(map, 'Attack', this.plan.targetSite, 2,
@@ -1972,6 +1999,10 @@ export class TacticalAI {
           const smoker = castSmoke(spot);
           if (!smoker) continue;
           if (spot.targetSite === this.plan.targetSite) this.plan.executeSmokesThrown = true;
+          if (splitPlan) {
+            const cast = utilities.pendingCasts.at(-1)!;
+            splitPlan.smokeReady = Math.max(splitPlan.smokeReady, roundTimeSec + cast.remainingDelaySec + dt);
+          }
           thrown.push(`${smoker.handle} · ${spot.nameZh}`);
         }
         if (thrown.length) {
@@ -1987,7 +2018,8 @@ export class TacticalAI {
       if (
         !this.plan.executeFlashThrown &&
         execElapsed >= flashDelay &&
-        (assault ? frontReady : control
+        (!splitPlan || (this.plan.executeSmokeAttempted && roundTimeSec >= splitPlan.smokeReady)) &&
+        (assault ? !!contact && (contact.mode !== undefined || contact.eta <= 0.2) : control
           ? attackers.some(p => this.plan.attackerRoles.get(p.playerId) !== 'LURK' &&
             distance(p.position, siteZone.center) < 185)
           : attackerNearSite || execElapsed >= 3.2)
@@ -2025,7 +2057,7 @@ export class TacticalAI {
             label: flashSlot ? '进点爆弹闪光' : '进点侦察',
           })) {
             // Cover settles on a fixed tick. Wait for the cast to resolve before the first step.
-            if (assault) assault.coverReady = roundTimeSec + 0.2 + dt;
+            if (splitPlan) splitPlan.coverReady = roundTimeSec + utilities.pendingCasts.at(-1)!.remainingDelaySec + dt;
             output.commentaryMessages.push({
               text: flasher.handle + (this.plan.executeSmokesThrown ? ' 紧随烟雾' : ' ') +
                 '交出同步' + (flashSlot ? '闪光' : '侦察') + '掩护突破！',
@@ -2053,11 +2085,19 @@ export class TacticalAI {
       if (
         !this.plan.executeEntryLaunched &&
         execElapsed >= entryDelay &&
-        (!assault || (this.plan.executeFlashThrown && roundTimeSec >= assault.coverReady)) &&
-        (assault ? frontReady : attackerNearSite || execElapsed >= 3.5)
+        (!splitPlan || (this.plan.executeFlashThrown && roundTimeSec >= splitPlan.coverReady)) &&
+        (assault ? !!contact?.mode : attackerNearSite || execElapsed >= 3.5)
       ) {
         this.plan.executeEntryLaunched = true;
-        if (assault) assault.release = roundTimeSec;
+        if (splitPlan) {
+          splitPlan.release = roundTimeSec;
+          splitPlan.mode = contact?.mode ?? 'recover';
+          output.commentaryMessages.push({
+            text: splitPlan.mode === 'two-lane' ? activeTargetSite + ' 区两路到位，同步接敌' :
+              activeTargetSite + ' 区另路未到位，先沿可用角度推进',
+            category: 'TACTIC', importance: 'normal',
+          });
+        }
         const entry = attackers.find(
           (p) => this.plan.attackerRoles.get(p.playerId) === 'ENTRY',
         );
@@ -2079,7 +2119,7 @@ export class TacticalAI {
 
       // Trade / Support follows tightly
       if (!this.plan.executeTradeLaunched && execElapsed >= tradeDelay &&
-          (!assault || roundTimeSec - assault.release >= tradeDelay - entryDelay)) {
+          (!splitPlan || roundTimeSec - splitPlan.release >= tradeDelay - entryDelay)) {
         this.plan.executeTradeLaunched = true;
       }
 
@@ -2785,14 +2825,19 @@ export class TacticalAI {
             ? this.resolveSentinelLurk({ map, lurker: atk, attackers, attackingSide, spikePlanted,
               spikeSite, spikePosition, spikeTimerSec, roundTimeSec }) : undefined;
           if (lurk && (!order || lurk.phase !== 'A_CONTROL')) {
-            if (order) order.passed = true;
+            if (order) {
+              order.passed = true;
+              order.detached = true;
+            }
             atk.aiState = lurk.phase === 'A_CONTROL' ? 'DEFAULT' : 'EXECUTE';
             atk.intentLabel = lurk.label;
             this.trySentinelLurkTrap(utilities, atk, lurk.phase, lurk.goal);
             this.setGoal(map, atk, lurk.goal, lurk.watch, lurk.speed);
           } else if (order && assault) {
             const elapsed = roundTimeSec - assault.release;
-            const waiting = !this.plan.executeEntryLaunched || elapsed < order.delay;
+            order.detached = false;
+            const waiting = !this.plan.executeEntryLaunched ||
+              (order.ahead?.alive && !order.aheadOrder?.detached && !order.aheadOrder?.routeBlocked && elapsed < order.delay);
             const passed = order.passed;
             const pace = splitPace(atk, order, this.plan.executeEntryLaunched, elapsed);
             const goal = !order.passed ? order.gate : atk.hasSpike ? siteZone.plantPoint : order.finish;
@@ -2803,8 +2848,17 @@ export class TacticalAI {
             atk.intentLabel = order.lane + ' · ' + (waiting ? '集结等道具' : role === 'ENTRY' ? '第一身位突破' :
               atk.hasSpike ? '跟进下包' : order.ahead ? '错层补枪' : '侧翼夹击');
             this.setGoal(map, atk, goal, siteZone.center, pace * atkExecSpeedBoost);
+            // Check the next real route segment, not a straight line through a wall.
+            // Starting inside is the evacuation branch above, not a wait order.
+            const next = move.waypoints[move.waypointIndex];
+            order.routeBlocked = !!(areaActive && next &&
+              splitStepThreatened(atk, map, utilities, next, BASE_MOVE_SPEED * 0.25));
+            if (order.routeBlocked) {
+              move.speedMultiplier = 0;
+              atk.intentLabel = order.lane + ' · 避开落点，错身等候';
+            }
           } else if (role === 'ENTRY' || atk.microCommand === 'AGGRESSIVE_PEEK') {
-            if (execElapsed >= entryDelay) {
+            if (splitPlan ? this.plan.executeEntryLaunched : execElapsed >= entryDelay) {
               atk.aiState = 'ENTRY';
               atk.intentLabel = `执行 ${activeTargetSite} 区第一身位突破`;
               const goal = atk.hasSpike ? siteZone.plantPoint : siteZone.center;
@@ -2821,7 +2875,7 @@ export class TacticalAI {
               this.setGoal(map, atk, entryChoke, siteZone.center, 1.02 * atkExecSpeedBoost);
             }
           } else if (role === 'SUPPORT') {
-            if (execElapsed >= tradeDelay) {
+            if (splitPlan ? this.plan.executeTradeLaunched : execElapsed >= tradeDelay) {
               atk.aiState = 'TRADE';
               atk.intentLabel = `紧随二号位跟进 Refrag 补枪`;
               const goal = atk.hasSpike ? siteZone.plantPoint : siteZone.center;

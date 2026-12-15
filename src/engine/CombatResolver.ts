@@ -1,3 +1,4 @@
+import type { AreaAimState } from './AreaEffects';
 import { createSeededRng } from './SeededRng';
 import { WEAPONS_BY_ID } from '../data';
 import { SmokePhysics } from './SmokePhysics';
@@ -115,6 +116,7 @@ export interface CombatStepContext {
   roundTimeSec: number;
   firstBloodTaken: boolean;
   isPlayerMoving: (playerId: string) => boolean;
+  areaAimState?: (playerId: string) => AreaAimState | undefined;
   onShot?: (player: LivePlayerState, target: Point2D) => void;
   onFatal?: (player: LivePlayerState) => boolean;
   onKill?: (killer: LivePlayerState, victim: LivePlayerState, enemyAlive: number,
@@ -196,6 +198,7 @@ export function computeShotModifiers(params: {
   distanceUnits: number;
   los: 'clear' | 'smoke' | 'wall';
   shooterMoving: boolean;
+  areaRunning?: boolean;
   targetMoving: boolean;
   isRefragOpportunity: boolean;
   isClutchPlayer: boolean;
@@ -229,6 +232,7 @@ export function computeShotModifiers(params: {
     distanceUnits,
     los,
     shooterMoving,
+    areaRunning = false,
     targetMoving,
     isRefragOpportunity,
     isClutchPlayer,
@@ -244,7 +248,7 @@ export function computeShotModifiers(params: {
     timeoutAmplifier = 1,
     traitAccuracyDelta = 0,
     iglAccuracyBonus = 0,
-    settledFirstShot = false,
+    settledFirstShot: firstShot = false,
     throughSmokeMode = los === 'smoke'
       ? (target.revealedTimer ?? 0) > 0
         ? 'revealed'
@@ -272,14 +276,18 @@ export function computeShotModifiers(params: {
       ? 1.0
       : Math.max(0.45, 1.0 - (meters - effectiveRange) / 60);
 
+  const moving = shooterMoving || areaRunning;
+  const holding = !areaRunning && Boolean(shooter.holdingAngle);
+  const settledFirstShot = firstShot && !areaRunning;
+
   // Base hit probability from aim & weapon type
   let hitChance = (0.34 + (aim - 65) * 0.0085) * rangeFactor;
-  if (settledFirstShot && !shooterMoving) hitChance += (weapon?.firstShotBonus ?? 0) * rangeFactor;
+  if (settledFirstShot && !moving) hitChance += (weapon?.firstShotBonus ?? 0) * rangeFactor;
   if (weapon?.category === 'Sniper') {
-    hitChance = shooterMoving ? 0.16 : (0.58 + (aim - 70) * 0.009) * rangeFactor;
+    hitChance = moving ? 0.16 : (0.58 + (aim - 70) * 0.009) * rangeFactor;
   }
   if (weapon && !params.weaponUltimate) {
-    hitChance *= matchupScale(weapon, meters, shooterMoving, !!shooter.holdingAngle, settledFirstShot);
+    hitChance *= matchupScale(weapon, meters, moving, holding, settledFirstShot);
   }
   if (weapon?.category === 'Sidearm') {
     hitChance *= ECONOMY_TIER_CALIBRATION.pistolHitScale;
@@ -287,9 +295,10 @@ export function computeShotModifiers(params: {
     hitChance *= ECONOMY_TIER_CALIBRATION.smgHitScale;
   }
 
-  // Movement inaccuracy (running targets suffer spread penalty vs counter-strafing)
-  if (shooterMoving && weapon?.category !== 'SMG' && meters > 12) {
-    hitChance *= 0.62;
+  // A committed evacuation is not the usual close-range counter-strafe.
+  // Apply the normal rifle movement cost once; mobile SMGs are still less precise.
+  if (areaRunning || (moving && weapon?.category !== 'SMG' && meters > 12)) {
+    hitChance *= weapon?.category === 'SMG' ? 0.8 : 0.62;
   }
 
   let headshotChance =
@@ -297,8 +306,8 @@ export function computeShotModifiers(params: {
 
   // Holding Angle Advantage: anchored angle-holder watching a swinging/moving target (works evenly on both long Ascent and tight Bind/Lotus corridors)
   const holdingAngleBonus =
-    (Boolean(shooter.holdingAngle) && !target.holdingAngle) ||
-    (!shooterMoving && targetMoving);
+    (holding && !target.holdingAngle) ||
+    (!moving && targetMoving);
   if (holdingAngleBonus) {
     hitChance *= 1.16;
     headshotChance *= 1.12;
@@ -381,7 +390,7 @@ export function computeShotModifiers(params: {
       : mapCal.attackerHitScale;
   }
 
-  if (params.exitFirstShot && los === 'clear' && !shooterMoving && shooter.holdingAngle && !shooter.blindTimer) {
+  if (params.exitFirstShot && los === 'clear' && !moving && holding && !shooter.blindTimer) {
     hitChance *= SMOKE_COMBAT_CALIBRATION.exitFirstHitScale;
   }
 
@@ -455,6 +464,7 @@ export class CombatResolver {
 
   private fireCooldownSec: Map<string, number> = new Map();
   private reactionDelaySec: Map<string, number> = new Map();
+  private areaRunners = new Set<string>();
   private recentDeaths: RecentDeathRecord[] = [];
   private smoke = new SmokePhysics();
   private recentGunfire = new Map<string, { at: number; position?: Point2D }>();
@@ -465,6 +475,7 @@ export class CombatResolver {
     this.damageAssists.clear();
     this.fireCooldownSec.clear();
     this.reactionDelaySec.clear();
+    this.areaRunners.clear();
     this.recentDeaths = [];
     this.recentGunfire.clear();
     this.smoke.reset();
@@ -589,6 +600,19 @@ export class CombatResolver {
 
     for (const shooter of alivePlayers) {
       if (!shooter.alive) continue; // Could have died earlier in this tick
+      const areaAim = ctx.areaAimState?.(shooter.playerId);
+      if (areaAim === 'running') {
+        // Forget the pre-evasion hold, but allow imperfect shots if a target
+        // remains visible and the gunner actually acquires it during the run.
+        if (!this.areaRunners.has(shooter.playerId)) this.reactionDelaySec.delete(shooter.playerId);
+        this.areaRunners.add(shooter.playerId);
+      } else {
+        this.areaRunners.delete(shooter.playerId);
+        if (areaAim === 'settling') {
+          this.reactionDelaySec.delete(shooter.playerId);
+          continue;
+        }
+      }
       if (ctx.isPlayerPlantingOrDefusing(shooter.playerId)) continue;
       // A full flash breaks tracking and team intel. Partial glimpses retain the existing blinded-shot penalty.
       if ((shooter.blindTimer ?? 0) > 0.35) {
@@ -627,7 +651,7 @@ export class CombatResolver {
       const shooterWeapon = WEAPONS_BY_ID[equipmentId] ?? WEAPONS_BY_ID.vandal;
       const canBlindSpam =
         // 架枪者专注守烟边；无真实信息时不靠随机盲扫抢占自己的出烟首发。
-        !shooter.holdingAngle && shooterWeapon?.category !== 'Sniper' &&
+        areaAim !== 'running' && !shooter.holdingAngle && shooterWeapon?.category !== 'Sniper' &&
         (this.fireCooldownSec.get(shooter.playerId) ?? 0) <= 0;
 
       for (const enemy of alivePlayers) {
@@ -745,9 +769,9 @@ export class CombatResolver {
       }
       const aimPoint = cue?.area ?? lastContact ?? bestTarget!.position;
       const aimAngle = Math.atan2(aimPoint.y - shooter.position.y, aimPoint.x - shooter.position.x);
-      const shooterMoving = ctx.isPlayerMoving(shooter.playerId);
+      const shooterMoving = areaAim === 'running' || ctx.isPlayerMoving(shooter.playerId);
       const targetMoving = bestTarget ? ctx.isPlayerMoving(bestTarget.playerId) : false;
-      const exitFirstShot = bestLos === 'clear' && !!bestTarget &&
+      const exitFirstShot = areaAim !== 'running' && bestLos === 'clear' && !!bestTarget &&
         this.smoke.hasFirstShot(shooter.playerId, bestTarget.playerId);
       const isRefragOpp = !!bestTarget && !shooter.blindTimer &&
         (bestLos === 'clear' || bestSmokeMode === 'revealed') && this.isRefragTarget(
@@ -785,8 +809,8 @@ export class CombatResolver {
         const aimNorm = (((effAttrs?.aim ?? profile?.aim ?? 80) - 65) / 35);
         let react = 0.24 - aimNorm * 0.1;
         const holdingAngleReact =
-          (Boolean(shooter.holdingAngle) && !bestTarget?.holdingAngle) ||
-          (!shooterMoving && targetMoving);
+          areaAim !== 'running' && ((Boolean(shooter.holdingAngle) && !bestTarget?.holdingAngle) ||
+          (!shooterMoving && targetMoving));
         if (holdingAngleReact) react *= 0.71; // Holding angle advantage
         if (exitFirstShot) react *= SMOKE_COMBAT_CALIBRATION.exitReactionScale;
         if (isRefragOpp) react *= 0.6; // Refrag quick-swing
@@ -816,7 +840,7 @@ export class CombatResolver {
         bestSmokeMode === 'blind' ? 0 : (this.reactionDelaySec.get(shooter.playerId) ?? 0) - dt;
       if (bestSmokeMode !== 'blind') {
         this.reactionDelaySec.set(shooter.playerId, reactLeft);
-        shooter.facingRad = aimAngle;
+        if (areaAim !== 'running') shooter.facingRad = aimAngle;
       }
       if (reactLeft > 0) continue;
       if (bestLos === 'clear' && bestTarget && this.smoke.reacquiring(shooter.playerId, bestTarget.playerId)) continue;
@@ -954,6 +978,7 @@ export class CombatResolver {
         distanceUnits: distUnits,
         los: bestLos,
         shooterMoving: armed?.mobile ? false : shooterMoving,
+        areaRunning: areaAim === 'running',
         targetMoving,
         isRefragOpportunity: isRefragOpp,
         isClutchPlayer: ctx.clutchPlayerId === shooter.playerId,

@@ -2100,6 +2100,7 @@ export class MatchSimulator {
           this.markAbility(p.playerId, label);
         },
         isPlayerMoving: (pid) => this.tacticalAI.isPlayerMoving(pid),
+        areaAimState: (pid) => this.tacticalAI.getAreaAimState(pid, this.roundElapsedSec),
         isPlayerPlantingOrDefusing: (pid) =>
           this.tacticalAI.isPlayerBusyWithSpike(pid),
         rng: this.rng,
