@@ -23,6 +23,7 @@ import { restorePublishedIdentity } from '../data/playerBiographies';
 import { historicalChampionsRule, historicalMastersRule } from '../data/eras/historicalTournamentRules';
 import { carryDynastyRosters, clubKey, dynastyOpeningYear, nextDynastySeason, planStarterTrade } from './dynasty';
 import { playerKey, restorePlayerRegions } from './playerRegions';
+import { rotatePreparation, type RotationSession } from './benchRotation';
 import { advanceTransfers, contractOf, negotiate, openWindowOffers, registrationError, transferBook } from './transferEngine';
 import { completeAiRosters, runLeagueWindow } from './leagueTransfers';
 import { crossTeamLock, lineupNotice, playableFive, transferWindow } from './transferWindow';
@@ -176,6 +177,7 @@ export interface CareerActions {
   closeTransferWindow: () => TransferResult;
   prepareLeagueMatch: (matchId:string) => TransferResult;
   academyAction: (action: AcademyAction) => { ok: boolean; message: string };
+  rotateBench: (incomingId:string, outgoingId:string, session?:RotationSession) => TransferResult;
   designateIgl: (playerId: string) => boolean;
   dismissIglNotice: () => void;
   savePlayerEdit: (scope: EditorScope, id: string, edit: PlayerEdit) => Promise<void>;
@@ -1860,7 +1862,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       }
       const saleLock=action.kind==='sell'?crossTeamLock(state):'';
       if (saleLock) return {ok:false,message:saleLock};
-      if (state.transferMarket.loan && (action.kind === 'promote' || action.kind === 'restore' || action.kind==='callup')) {
+      if (state.transferMarket.loan && (action.kind === 'promote' || action.kind === 'restore' || action.kind==='callup' || action.kind==='bench')) {
         return { ok: false, message: '短租到期前锁定阵容。' };
       }
       const { patch, message } = manageAcademy(state, action);
@@ -1869,6 +1871,37 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         triggerAutoSave();
       }
       return { ok: !!patch, message };
+    },
+    rotateBench: (incomingId, outgoingId, session) => {
+      const state = get(), home = state.userTeamId && state.teams[state.userTeamId];
+      const fail = (message: string) => ({ ok:false, message });
+      if (!state.activeSlotId || !home || state.activeLiveMatch || hydrateCheckpoint())
+        return fail('比赛或复盘中不能轮换。');
+      if (state.transferMarket.loan) return fail('短租到期前锁定阵容。');
+      if (!outgoingId || !playableFive(home)) return fail('请先补齐五名首发。');
+      if (session) {
+        const fixture = getActiveStageMatches(state).find(m => m.id === session.matchId);
+        const { initial } = session;
+        if (session.scope !== liveMatchScope(state) || fixture?.status !== 'PENDING' ||
+          fixture.teamAId !== initial.teamA.id || fixture.teamBId !== initial.teamB.id ||
+          fixture.bestOf !== initial.bestOf || (initial.userSide === 'A' ? fixture.teamAId : fixture.teamBId) !== home.id ||
+          (initial.userSide === 'A' ? initial.teamA : initial.teamB).roster.some((p,i)=>home.roster[i]?.id!==p.id))
+          return fail('赛程或名单已变，请重新进入备战。');
+      } else if (state.preparation) return fail('请到本场备战中轮换，以同步各图配阵。');
+
+      // A registered swap is legal after the market closes. Only this path may
+      // project a change into a saved BP, before either side is committed.
+      const {patch,message} = manageAcademy({...state,preparation:undefined},
+        {kind:'restore',id:incomingId,outgoing:outgoingId,keepRegistered:true});
+      const after = patch?.teams?.[home.id];
+      if (!patch || !after) return fail(message);
+      if (state.preparation && session) {
+        patch.preparation = rotatePreparation(state.preparation,session,state.phase,state.currentWeek,after,incomingId,outgoingId);
+        if (!patch.preparation) return fail('备战名单不匹配，未换人。请重新选图后再试。');
+      }
+      set(patch);
+      triggerAutoSave();
+      return {ok:true,message};
     },
     designateIgl: (playerId) => {
       const state = get();

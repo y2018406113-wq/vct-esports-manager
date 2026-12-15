@@ -5,7 +5,7 @@ import { clubPlayers, contractOf, dealTerms, planDeal, teamSales } from '../../.
 import { crossTeamLock, transferWindow } from '../../../store/transferWindow';
 import { getTeamIgl } from '../../../engine/IglModifiers';
 import type { Player, Team } from '../../../types';
-import type { Terms } from '../../../types/transfer';
+import type { SigningSeat, Terms } from '../../../types/transfer';
 import { ClubMark } from '../ClubMark';
 import { useCoachDialog } from '../useCoachDialog';
 import { Dossier, Kit } from './Dossier';
@@ -41,6 +41,8 @@ export function NegotiationRoom({listing,home,draft,onClose}:{
   const {player,seller}=listing;
   const saved=draft?.talkId===talk?.id?draft:undefined;
   const [kind,setKind]=useState<DealKind>(talk?.kind??(seller?'cash':'free'));
+  const [place,setPlace]=useState(home.roster.length===5?'bench':'vacancy');
+  const seat: SigningSeat = place==='bench'||place==='vacancy' ? place : {starterId:place};
   const [targets,chooseTargets]=useState(talk?.targetIds??[player.id]);
   const [outgoing,chooseOutgoing]=useState(talk?.outgoingIds??[talk?.outgoingId??pickOutgoing(home,player)?.id??''].filter(Boolean));
   const [counter,setCash]=useState<number|null>(saved?.counter??null);
@@ -53,7 +55,7 @@ export function NegotiationRoom({listing,home,draft,onClose}:{
   const busy=useRef(false);
   const exchange=kind==='swap'||kind==='loan';
   const planInput={targetId:player.id,targetIds:kind==='swap'?targets:[player.id],sellerId:seller?.id??null,
-    outgoingIds:exchange?(kind==='loan'?outgoing.slice(0,1):outgoing):[],kind};
+    seat:exchange?undefined:seat, outgoingIds:exchange?(kind==='loan'?outgoing.slice(0,1):outgoing):[],kind};
   const plan=planDeal(state,talk??planInput);
   const extraTargets=plan?.targets.slice(1)??[];
   const actualExtra=Object.fromEntries(extraTargets.map(p=>[p.id,extra[p.id]??dealTerms(state,p)]));
@@ -109,6 +111,11 @@ export function NegotiationRoom({listing,home,draft,onClose}:{
         <p className="mx-bubble" aria-live="polite">{message||talk?.message||'先选交易方式和组合。纯现金买入不会释放任何现有队员。'}</p>
         {!talk&&seller&&<label>转会形式<select value={kind} onChange={e=>{setKind(e.target.value as DealKind);say('');}}>
           {(['cash','swap','clause','loan'] as const).filter(k=>k!=='loan'||!listing.bench).map(k=><option key={k} value={k}>{kinds[k]}</option>)}</select></label>}
+        {!talk&&!exchange&&<label>签入位置<select aria-label="签入位置" value={place} onChange={e=>setPlace(e.target.value)}>
+          <option value="bench">签至替补席 · 原首发不变</option>
+          {home.roster.length<5 ? <option value="vacancy">补入空缺首发</option> :
+            home.roster.map(p=><option key={p.id} value={p.id}>直接首发 · {p.handle} 转替补</option>)}
+        </select></label>}
         {!talk&&kind==='loan'&&<label>短租交换首发<select aria-label="交换选手" value={outgoing[0]??''} onChange={e=>chooseOutgoing([e.target.value])}>
           {home.roster.map(p=><option key={p.id} value={p.id}>{p.handle}</option>)}</select></label>}
         {!talk&&kind==='swap'&&<div className="mx-fields mx-bundle">
@@ -138,7 +145,8 @@ export function NegotiationRoom({listing,home,draft,onClose}:{
         {plan&&<div className="mx-recap">
           <strong>签入 {joined(plan.targets)}{plan.outgoing.length?' · 送出 '+joined(plan.outgoing):' · 无人离队'}</strong>
           <span>我队首发 {home.roster.length}/5 → {plan.mine.roster.length}/5{plan.theirs&&' · 对方 '+plan.theirs.roster.length+'/5'}</span>
-          <span>满 5 人后，新援进入替补席。不自动补人、不自动解约。</span>
+          <span>{!exchange && (plan.mine.roster.some(p=>!home.roster.some(q=>q.id===p.id))?'签入首发':'签至替补席')}{!exchange&&' · '}
+            注册上限 7 人（含 2 名替补），不自动解约。</span>
           {step===1&&<span>{moneySide} · 全期薪资 {money(payroll)}{heldBonus>0?' · 预留夺冠奖 '+money(heldBonus):''}
             {' · '}{expense<0?'净收入 '+money(-expense):'总支出 '+money(expense)}</span>}
         </div>}

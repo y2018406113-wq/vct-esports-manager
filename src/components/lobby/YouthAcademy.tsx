@@ -1,3 +1,4 @@
+import { MAX_BENCH, registrationSummary } from '../../store/transferEngine';
 import { ageStage } from '../../store/playerDevelopment';
 import { useState } from 'react';
 import { GraduationCap, Radar, TrendingUp } from 'lucide-react';
@@ -17,8 +18,8 @@ const select = 'min-h-11 w-full rounded-control border border-rule bg-panel px-2
 const button = 'min-h-11 rounded-control border border-rule px-3 font-bold hover:bg-hover disabled:opacity-50';
 type Run = (action: AcademyAction) => void;
 
-function Substitution({ incoming, team, run, restore = false, loanLocked }: {
-  incoming: Player; team: Team; run: Run; restore?: boolean; loanLocked: boolean;
+function Substitution({ incoming, team, run, restore = false, loanLocked, benchFull }: {
+  incoming: Player; team: Team; run: Run; restore?: boolean; loanLocked: boolean; benchFull?: boolean;
 }) {
   const [selected, choose] = useState('');
   const iglId = getTeamIgl(team)?.id;
@@ -28,6 +29,7 @@ function Substitution({ incoming, team, run, restore = false, loanLocked }: {
   if (team.roster.length<5) return <button type="button" className="circuit-cta min-h-11 px-3" disabled={loanLocked}
     onClick={()=>run({kind:restore?'restore':'promote',id:incoming.id,outgoing:''})}>补入空缺首发</button>;
   if (!outgoing) return null;
+  const noSeat = !restore && benchFull && !isYouth(outgoing);
   return <div className="grid min-w-0 gap-2">
     <label className="text-muted">换下首发 · {isYouth(outgoing) ? '回青训' : '转替补'}
       <select className={select} aria-label={incoming.handle + ' 替换首发'} value={outgoing.id} onChange={e => choose(e.target.value)}>
@@ -35,7 +37,8 @@ function Substitution({ incoming, team, run, restore = false, loanLocked }: {
       </select>
     </label>
     {outgoing.id === iglId && <p className="text-warn">将换下当前指挥。</p>}
-    <button type="button" className="circuit-cta min-h-11 px-3" disabled={loanLocked} onClick={() => run({
+    {noSeat && <p className="text-warn">替补席已满，不能再转入一名首发。</p>}
+    <button type="button" className="circuit-cta min-h-11 px-3" disabled={loanLocked || noSeat} onClick={() => run({
       kind: restore ? 'restore' : 'promote', id: incoming.id, outgoing: outgoing.id,
     })}>{restore ? '换回首发' : '一键提拔至一队'}</button>
   </div>;
@@ -83,8 +86,8 @@ function Academy({ team }: { team: Team }) {
   const run: Run = action => setNotice(useCareerStore.getState().academyAction(action).message);
   const own = academyPlayers(a, team.id);
   const graduates = team.roster.filter(isYouth);
-  const reserves = [...(team.reserves ?? []), ...a.reserves.map(slot => slot.player)];
-  const used = own.length + graduates.length;
+  const {bench:reserves} = registrationSummary(state,team);
+  const used = own.length + graduates.length + reserves.filter(isYouth).length;
   const sold = a.players.filter(p => p.teamId !== team.id);
   const cost = trainingCost(team, a);
   const locked = !!state.preparation || !!state.activeLiveMatch;
@@ -96,7 +99,7 @@ function Academy({ team }: { team: Team }) {
       <div className="flex flex-wrap items-center gap-2">
         <GraduationCap className="text-good" size={20}/>
         <h2 className="text-base font-bold text-ink">青训营</h2>
-        <span className="text-muted">在训 {own.length} · 首发 {graduates.length} · 青训合约 {used}/{ACADEMY_CAPACITY}</span>
+        <span className="text-muted">在训 {own.length} · 首发 {graduates.length} · 替补 {reserves.filter(isYouth).length} · 青训合约 {used}/{ACADEMY_CAPACITY}</span>
       </div>
       <p>预算 <strong className="text-ink">{amount(clubFinance.balance)}</strong> · 每场津贴 {amount(cost)}</p>
     </header>
@@ -110,7 +113,7 @@ function Academy({ team }: { team: Team }) {
           className="circuit-cta min-h-11 px-4 sm:ml-auto">{unavailable || '派出球探 · ' + amount(SCOUT_FEE)}</button>
       </div>
       <p className="leading-6 text-muted">
-        每次发掘 1 名 16–18 岁新秀，注册在 {team.region}，不占本队外援名额。每完成一场我队正赛，球探归队，在训 +30 XP、首发 +40 XP。
+        每次发掘 1 名 16–18 岁新秀，注册在 {team.region}，不占本队外援名额。每完成一场我队正赛，球探归队，在训及替补 +30 XP、首发 +40 XP。
         实况 ACS 达 200 / 240 再加 20 / 60 XP，快算不加成。成长期每 100 XP 提升 1 OVR。
         季内在训最多 +1、首发最多 +2；季末按出赛和表现补足，全年最多 +5，不超过 POT。
       </p>
@@ -134,7 +137,11 @@ function Academy({ team }: { team: Team }) {
                 <button className="circuit-cta min-h-11 px-3" type="button"
                   onClick={() => run({ kind: 'sell', id: p.id, buyer: bid.team.id, price: bid.price })}>确认出售给 {bid.team.shortName}</button>
               </> : <p>本赛区暂无合格买家。</p>}
-            </> : <Substitution incoming={p} team={team} run={run} loanLocked={loanLocked}/>}
+            </> : <Substitution incoming={p} team={team} run={run} loanLocked={loanLocked} benchFull={reserves.length>=MAX_BENCH}/>}
+            {!listed && <button type="button" className={button} disabled={loanLocked || reserves.length >= MAX_BENCH}
+              onClick={() => run({kind:'bench',id:p.id})}>
+              {reserves.length >= MAX_BENCH ? '替补席已满' : '提拔至替补席'}
+            </button>}
             <button type="button" className={button} onClick={() => run({ kind: listed ? 'withdraw' : 'list', id: p.id })}>
               {listed ? '撤牌' : '挂牌出售'}
             </button>
@@ -153,7 +160,8 @@ function Academy({ team }: { team: Team }) {
         <h3 className="py-3 font-semibold text-ink">替补席 · {reserves.length} 人，可换回首发</h3>
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {reserves.map(player => <div className="space-y-2 rounded-board border border-rule p-3" key={player.id}>
-            <strong>{player.handle} · {roles[player.role]} · {player.rating}</strong>
+            {isYouth(player) ? <Talent p={player} year={seasonYear}/> :
+              <strong>{player.handle} · {roles[player.role]} · {player.rating}</strong>}
             <Substitution incoming={player} team={team} run={run} restore loanLocked={loanLocked}/>
           </div>)}
         </div>

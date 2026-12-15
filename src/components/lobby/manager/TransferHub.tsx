@@ -2,7 +2,7 @@ import { ArrowLeft, ArrowRight, ArrowRightLeft, ChevronLeft, ChevronRight, Eye, 
 import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { REGION_IDS } from '../../../data';
 import { useCareerStore } from '../../../store';
-import { importCount, isImport, MAX_IMPORTS } from '../../../store/playerRegions';
+import { isImport, MAX_IMPORTS } from '../../../store/playerRegions';
 import type { PlayerRole, Team } from '../../../types';
 import { ClubMark } from '../ClubMark';
 import { playerRoleLabel } from '../TransferMarket';
@@ -13,10 +13,11 @@ import { OfferCount } from './MarketEntry';
 import { NegotiationRoom, type NegotiationDraft } from './NegotiationRoom';
 import { IncomingOffers } from './IncomingOffers';
 import { PlayerDraft } from './PlayerDraft';
+import { BenchRotation } from '../BenchRotation';
 import { YouthAcademy } from '../YouthAcademy';
 import { NewsFeed, Sales } from './LeagueMarket';
 import { crossTeamLock, lineupNotice, transferWindow } from '../../../store/transferWindow';
-import { teamSales } from '../../../store/transferEngine';
+import { registrationSummary } from '../../../store/transferEngine';
 import './manager.css';
 
 const tabs = [
@@ -60,7 +61,7 @@ export default function TransferHub({ onExit, initialCustomId, focus }: { onExit
         </div>
         {home ? <div className="mx-balance">
           <div><span>俱乐部资金</span><strong>{money(state.clubFinance.balance)}</strong></div>
-          <div><span>外援名额</span><strong>{importCount({...home,roster:teamSales(state,home)})} <small>/ {MAX_IMPORTS}</small></strong></div>
+          <div><span>外援名额</span><strong>{registrationSummary(state,home).imports} <small>/ {MAX_IMPORTS}</small></strong></div>
         </div> : <button className="mx-primary" onClick={onExit}>选队开档 <ArrowRight size={17}/></button>}
       </header>
 
@@ -74,6 +75,7 @@ export default function TransferHub({ onExit, initialCustomId, focus }: { onExit
           <button className="mx-secondary" onClick={()=>setTab('youth')}>去青训营补位</button></div>}
         {windowNotice&&<p role="status">{windowNotice}</p>}
       </section>}
+      {home && tab==='market' && <BenchRotation team={home}/>}
       <div className="mx-tabs" role="tablist" aria-label="管理中心分区">
         {tabs.map(([id,label,Icon],i) => <button type="button" role="tab" id={'mgr-' + id} key={id}
           ref={el => {ids.current[i] = el;}} aria-selected={tab === id} aria-controls="mgr-pane"
