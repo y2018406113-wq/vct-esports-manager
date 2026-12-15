@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.9.0';
+export const APP_VERSION = 'v3.0.0';
 
 export interface ChangelogRelease {
   version: string;
@@ -9,6 +9,16 @@ export interface ChangelogRelease {
 
 // Newest first. Add a release here and update APP_VERSION when publishing it.
 export const CHANGELOG: readonly ChangelogRelease[] = [
+  {
+    version: 'v3.0.0',
+    title: '战术引擎 Phase 4 · 俱乐部财务',
+    note: '本地预发布版本，尚未上线。旧存档和已完成的战报保留。',
+    entries: [
+      { title: '选手打法因人而异', description: '首发选手有进攻倾向、风险偏好、保枪意愿与配合偏好。自创选手可以单独调整这些倾向。' },
+      { title: '队伍会根据前几回合调整', description: '指挥会根据侦察、回合表现和人数变化换侧、集结或重夺地图；教练手画的路线和临场指令继续优先。' },
+      { title: '奖金、分成与工资可对账', description: '俱乐部财务展示赛事奖金、赞助和联赛分成，也能查看工资、青训与转会支出。已结算的比赛或赛事不会因读档重复发钱。' },
+    ],
+  },
   {
     version: 'v2.9.0',
     title: '荣誉柜、替补轮换与分图预设',
