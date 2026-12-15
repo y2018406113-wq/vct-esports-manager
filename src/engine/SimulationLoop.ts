@@ -2021,6 +2021,7 @@ export class MatchSimulator {
       spikeSite: this.spikeSite,
       spikePosition: this.spikePosition,
       spikeTimerSec: this.spikeTimerSec,
+      droppedWeapons: this.droppedWeapons,
       buyTier: { A: this.teamAEconomy.buyTier, B: this.teamBEconomy.buyTier },
       utilities: this.utilitySystem,
       tacticalMarkers: this.tacticalMarkers,

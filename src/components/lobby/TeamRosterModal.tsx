@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { MapPractice, MasteryTip } from './MapPractice';
 import { ageStage, profile } from '../../store/playerDevelopment';
+import { playerStyle, STYLE_AXES } from '../../data/playerStyle';
 import { sideSkillScore } from '../../data/playerSideSkills';
 import { parseHistoricalYear } from '../../data/eras/historicalSeasons';
 import { publishedBirth } from '../../data/playerBiographies';
@@ -91,6 +92,7 @@ function PlayerCard({ player, team, onPin, locked, onEditCustom }: {
   const publicBirth = publishedBirth(player);
   const roleMeta = ROLE_STYLES[player.role];
   const traits = getPlayerTraits(player);
+  const micro = playerStyle(player);
 
   return (
     <div data-captain={!!onPin && isIgl}
@@ -204,6 +206,10 @@ function PlayerCard({ player, team, onPin, locked, onEditCustom }: {
           <div className="col-span-2">
             <StatBar label="抗压 Composure" value={player.composure} />
           </div>
+          <div className="col-span-2 border-t border-line pt-2 text-xs text-muted">
+            实战倾向 · {player.customProfile?.microStyle ? '手动设定' : '游戏推演'}
+          </div>
+          {STYLE_AXES.map(([axis, label]) => <StatBar key={axis} label={label} value={micro[axis]} />)}
         </div>
       </div>
 

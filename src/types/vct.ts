@@ -334,6 +334,14 @@ export interface PlayerAttributes {
   composure: number;
 }
 
+/** Career-local overrides. Absent = derive from the current role, traits and ratings. */
+export interface MicroStyle {
+  aggression: number;
+  lurk: number;
+  clutchIQ: number;
+  discipline: number;
+}
+
 export interface PersonalSideSkills {
   attackSkill?: number;
   defenseSkill?: number;
@@ -356,7 +364,7 @@ export interface Player extends PlayerAttributes {
   iglCalling?: number;
   marketValue?: number;
   /** Career-local entrant. The season determines age; the sixth skill uses native IGL stats. */
-  customProfile?: { birthYear: number } & PersonalSideSkills;
+  customProfile?: { birthYear: number; microStyle?: MicroStyle } & PersonalSideSkills;
   /** Non-transferable game-generated academy cover; never changes combat rules. */
   emergencyCallUp?: boolean;
   /** Per-save lifecycle. `simulatedAge` distinguishes a modeled birth year from supplied/known values. */
