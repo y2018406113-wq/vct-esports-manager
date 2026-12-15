@@ -1,4 +1,4 @@
-.holo-wrapper { position: relative; }
+.holo-wrapper { position: relative; container-type: inline-size; }
 .holo-switch {
   position: absolute; z-index: 24; right: .75rem; bottom: .7rem; display: flex;
   padding: 3px; gap: 3px; background: #07121b; border: 1px solid #31505b; border-radius: 6px;
@@ -73,4 +73,49 @@
   .holo-legend { display: none; }
   .holo-ident b { font-size: 1rem; }
   .holo-ident small { display: none; }
+}
+
+/* A native seat picker keeps both line-ups reachable on narrow screens
+   without scrolling the stage off-screen to reach the roster panels. */
+.holo-rig[data-following] .holo-surface::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(ellipse 80% 34% at 50% 0%, #37789132, transparent);
+}
+.holo-bearing {
+  position: absolute; top: .55rem; right: .55rem; width: 5.7rem; text-align: center;
+  color: #cfe4ec; padding: .35rem 0 .23rem; border-radius: 4px;
+  font: 700 .68rem/1.2 var(--font-mono,monospace); background: #07121bda;
+}
+.holo-bearing::after {
+  content: ""; display: block; height: .28rem; margin: .28rem auto 0; width: 76%;
+  background: linear-gradient(90deg,transparent 48%,#87f4ed 48% 52%,transparent 52%),
+    repeating-linear-gradient(90deg,#8daebd99 0 1px, transparent 1px 10%);
+}
+.holo-follow {
+  --accent: #65eed4;
+  top: .55rem; left: .55rem; width: min(44%, 9.5rem); gap: .1rem; padding: .32rem .4rem .18rem;
+  background: #07121be8; border-left: 2px solid var(--accent); border-radius: 4px; pointer-events: auto;
+}
+.holo-follow[data-side=attack] { --accent: #ff838a; }
+.holo-follow > span { color: var(--accent); font: 700 .66rem/1.35 var(--font-mono,monospace); letter-spacing: .03em; }
+.holo-follow i { background: var(--accent); box-shadow: 0 0 7px var(--accent); }
+.holo-follow select {
+  color: #f4fafa; background: transparent; width: 100%; min-width: 0; min-height: 1.85rem;
+  font: 780 .91rem/1.15 var(--font-mono,monospace); text-overflow: ellipsis; cursor: pointer;
+}
+.holo-follow option { color: #efffff; background: #0c202e; }
+.holo-follow option:disabled { color: #788c96; }
+.holo-rig[data-following] canvas { cursor: default; touch-action: pan-y; }
+.holo-focus button:disabled { opacity: .5; }
+@container (max-width: 44rem) {
+  .holo-legend { display: none; }
+  .holo-focus { left: .45rem; }
+  .holo-focus button { padding-inline: .5rem; }
+}
+@container (max-width: 24rem) {
+  .holo-switch { right: .4rem; }
+  .holo-focus button, .holo-switch button { padding-inline: .38rem; min-width: 1.75rem; }
+}
+@container (max-width: 19rem) {
+  .holo-focus button, .holo-switch button { padding-inline: .24rem; min-width: 1.38rem; font-size: .69rem; }
 }

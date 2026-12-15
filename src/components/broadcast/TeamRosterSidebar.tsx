@@ -20,6 +20,7 @@ interface TeamRosterSidebarProps {
   attackingSide: TeamSide;
   povPlayerId: string | null;
   manualPovOverride?: boolean;
+  following?: boolean;
   isControlledSide?: boolean;
   selectedCoachPlayerId?: string | null;
   onSelectCoachPlayer?: (playerId: string | null) => void;
@@ -34,6 +35,7 @@ export function TeamRosterSidebar({
   attackingSide,
   povPlayerId,
   manualPovOverride = false,
+  following = false,
   isControlledSide = false,
   selectedCoachPlayerId = null,
   onSelectCoachPlayer,
@@ -109,7 +111,7 @@ export function TeamRosterSidebar({
               data-micro={p.microCommand}
               onClick={() => {
                 onSelectPov(p.playerId);
-                if (isControlledSide && onSelectCoachPlayer && p.alive) {
+                if (!following && isControlledSide && onSelectCoachPlayer && p.alive) {
                   onSelectCoachPlayer(p.playerId);
                 }
               }}

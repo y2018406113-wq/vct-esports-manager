@@ -59,6 +59,7 @@ import type {
 } from '../../types';
 import { PreMatchBPStage, type PreMatchBPResult } from '../bp';
 import { LiveArenaMap } from '../canvas/LiveArenaMap';
+import { followSeat } from '../canvas/holo/pov';
 import { CoachConsole, TacticalTimeoutModal } from '../coach';
 import { MatchNotebook, reasonName, withNotes } from '../coach/matchday';
 import { TeamBadge } from '../lobby/TeamBadge';
@@ -282,6 +283,14 @@ function NativeLiveMatchView({
   };
   const highlightRecorderRef = useRef<HighlightRecorder>(new HighlightRecorder());
   const [snapshot, setSnapshot] = useState<SimulationSnapshot | null>(null);
+  // POV is a presentation-only lock. Do not write the sim's director, RNG,
+  // coaching target, save state or recorded highlights while following.
+  const [followId, setFollowId] = useState<string | null>(null);
+  const followed = followId ? followSeat(snapshot?.players ?? [], followId) : undefined;
+  const followedId = followed?.playerId;
+  useEffect(() => {
+    if (followedId && followedId !== followId) setFollowId(followedId);
+  }, [followedId, followId]);
   const [highlights, setHighlights] = useState<HighlightClip[]>([]);
   const [lastRecordedRound, setLastRecordedRound] = useState<HighlightClip | null>(null);
   const [activeReplayClip, setActiveReplayClip] =
@@ -651,6 +660,10 @@ function NativeLiveMatchView({
   };
 
   const handleSelectPov = (playerId: string) => {
+    if (followed) {
+      if (snapshot?.playersById[playerId]?.alive) setFollowId(playerId);
+      return;
+    }
     handleUnlockAudio();
     const sim = simRef.current;
     if (!sim) return;
@@ -659,6 +672,10 @@ function NativeLiveMatchView({
   };
 
   const handleResetAutoDirector = () => {
+    if (followed) {
+      setFollowId(null);
+      return;
+    }
     handleUnlockAudio();
     const sim = simRef.current;
     if (!sim) return;
@@ -1179,8 +1196,9 @@ function NativeLiveMatchView({
     ? selectedCoachPlayer.handle
     : '全队';
 
+  const povId = followedId ?? snapshot.povPlayerId;
   const povPlayer =
-    (snapshot.povPlayerId && snapshot.playersById[snapshot.povPlayerId]) ||
+    (povId && snapshot.playersById[povId]) ||
     snapshot.players[0] ||
     null;
   const povTeam =
@@ -1371,7 +1389,7 @@ function NativeLiveMatchView({
             teamAPlayers={teamAPlayers}
             teamBPlayers={teamBPlayers}
             paused={paused}
-            povPlayerId={snapshot.povPlayerId}
+            povPlayerId={povId}
             controlledSide={controlledSide}
             coachBuyOrder={snapshot.coachBuyOrder}
             onSetCoachBuyOrder={handleSetCoachBuyOrder}
@@ -1390,11 +1408,12 @@ function NativeLiveMatchView({
               side="A"
               players={teamAPlayers}
               attackingSide={snapshot.round.attackingSide}
-              povPlayerId={snapshot.povPlayerId}
-              manualPovOverride={snapshot.manualPovOverride}
+              povPlayerId={povId}
+              manualPovOverride={Boolean(followed) || snapshot.manualPovOverride}
               isControlledSide={controlledSide === 'A'}
               selectedCoachPlayerId={selectedCoachPlayerId}
               onSelectCoachPlayer={setSelectedCoachPlayerId}
+              following={Boolean(followed)}
               onSelectPov={handleSelectPov}
               onUnlockPov={handleResetAutoDirector}
             />
@@ -1415,6 +1434,8 @@ function NativeLiveMatchView({
                 abilityHighlights={snapshot.abilityHighlights}
                 spikeTimerSec={snapshot.round.spikeTimerSec}
                 onEnableHolo={() => setPingModeEnabled(false)}
+                following={Boolean(followed)}
+                onFollowPov={setFollowId}
                 players={snapshot.players}
                 activeUtilities={[...snapshot.activeUtilities, ...(snapshot.presentation?.warnings ?? [])]}
                 positionCuts={snapshot.presentation?.positionCuts}
@@ -1422,7 +1443,7 @@ function NativeLiveMatchView({
                 tacticalMarkers={snapshot.tacticalMarkers}
                 tracers={snapshot.tracers}
                 damagePopups={snapshot.damagePopups}
-                povPlayerId={snapshot.povPlayerId}
+                povPlayerId={povId}
                 attackingSide={snapshot.round.attackingSide}
                 teamAColor="#FF4655"
                 teamBColor="#00E5CC"
@@ -1463,7 +1484,8 @@ function NativeLiveMatchView({
                 player={povPlayer}
                 team={povTeam}
                 attackingSide={snapshot.round.attackingSide}
-                manualOverride={snapshot.manualPovOverride}
+                manualOverride={Boolean(followed) || snapshot.manualPovOverride}
+                following={Boolean(followed)}
                 onResetAutoDirector={handleResetAutoDirector}
               />
             </div>
@@ -1477,11 +1499,12 @@ function NativeLiveMatchView({
               side="B"
               players={teamBPlayers}
               attackingSide={snapshot.round.attackingSide}
-              povPlayerId={snapshot.povPlayerId}
-              manualPovOverride={snapshot.manualPovOverride}
+              povPlayerId={povId}
+              manualPovOverride={Boolean(followed) || snapshot.manualPovOverride}
               isControlledSide={controlledSide === 'B'}
               selectedCoachPlayerId={selectedCoachPlayerId}
               onSelectCoachPlayer={setSelectedCoachPlayerId}
+              following={Boolean(followed)}
               onSelectPov={handleSelectPov}
               onUnlockPov={handleResetAutoDirector}
             />

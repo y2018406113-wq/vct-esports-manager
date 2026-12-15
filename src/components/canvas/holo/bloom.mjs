@@ -2,7 +2,7 @@ import * as T from './vendor/three.module.js';
 
 // Render only explicitly marked edge/marker cores to a small buffer. Labels are DOM
 // and never enter this pass; ordinary lit walls don't bleed bloom into the floor.
-export function createAccentBloom(renderer,scene,camera,baseColor) {
+export function createAccentBloom(renderer,scene,baseColor) {
   const target=new T.WebGLRenderTarget(1,1);
   const screen=new T.Scene();
   const square=new T.PlaneGeometry(2,2);
@@ -33,7 +33,7 @@ export function createAccentBloom(renderer,scene,camera,baseColor) {
       target.setSize(x,y);
       material.uniforms.pixel.value.set(1/x,1/y);
     },
-    render(enabled){
+    render(enabled,camera){
       if(enabled){
         camera.layers.set(1);
         renderer.setRenderTarget(target);
