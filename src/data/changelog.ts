@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.3.1';
+export const APP_VERSION = 'v2.4.0';
 
 export interface ChangelogRelease {
   version: string;
@@ -9,6 +9,17 @@ export interface ChangelogRelease {
 
 // Newest first. Add a release here and update APP_VERSION when publishing it.
 export const CHANGELOG: readonly ChangelogRelease[] = [
+  {
+    version: 'v2.4.0',
+    title: '比赛引擎与经理体验',
+    note: '本次更新调整烟雾对枪、包后博弈、直播间和谈判流程。旧存档可继续使用。',
+    entries: [
+      { title: '烟雾视野与听声盲扫', description: '同一团烟内只在近距离互见；出烟时提前架枪更有利。听见烟中动静可尝试盲扫，消音枪穿烟不再暴露枪线。' },
+      { title: '包后拆除与残局回放', description: '拆包可以中断和接手，半拆进度会保留，真假点拆使用同样的声音。实况和回放都可查看拆除进度。' },
+      { title: '转会谈判与自创提示', description: '关掉合同窗口只会暂存进度，之后可继续或主动放弃。自创选手资料有误时会指出具体字段。' },
+      { title: '直播间渲染与图外播报', description: '击杀播报移到地图外，可展开或收起。暂停、切后台及回放时不再让实况沙盘持续刷新。' },
+    ],
+  },
   {
     version: 'v2.3.1',
     title: '赛场修正',
