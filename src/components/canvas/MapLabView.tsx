@@ -39,6 +39,7 @@ import type {
   TacticalMarker,
 } from '../../types';
 import { LazyTacticalMap } from './LazyTacticalMap';
+import { isHandheldTactics } from './mapPointer';
 import type {
   DamagePopupEvent,
   DebugLosRay,
@@ -238,7 +239,8 @@ export function MapLabView() {
   const [selectedMapId, setSelectedMapId] = useState<MapId>('abyss');
   const map = MAPS_BY_ID[selectedMapId];
 
-  const [demoRunning, setDemoRunning] = useState(true);
+  const [handheld] = useState(isHandheldTactics);
+  const [demoRunning, setDemoRunning] = useState(() => !handheld);
   const [demoSpeed, setDemoSpeed] = useState<1 | 2>(1);
   const [mapRenderMode, setMapRenderMode] = useState<'hd' | 'blueprint'>('hd');
   const [povPlayerId, setPovPlayerId] = useState<string | null>('xlg-zmjjkk');
@@ -257,27 +259,25 @@ export function MapLabView() {
     callout: string;
   } | null>(null);
 
-  const [players, setPlayers] = useState<LivePlayerState[]>(() =>
-    createDemoActors(MAPS_BY_ID.abyss).map((a) => a.base),
-  );
+  const demoRef = useRef<{ actors: DemoActorRuntime[]; time: number; events: Set<string> } | null>(null);
+  // useRef(createDemoActors(map)) would execute ten A* searches on every
+  // React render even though only the first initializer is ever retained.
+  const demo = demoRef.current ??= { actors: createDemoActors(map), time: 0, events: new Set() };
+  const [players, setPlayers] = useState(() => demo.actors.map(a => a.base));
   const [activeUtilities, setActiveUtilities] = useState<ActiveUtilityInstance[]>([]);
   const [tracers, setTracers] = useState<WeaponTracerEvent[]>([]);
   const [damagePopups, setDamagePopups] = useState<DamagePopupEvent[]>([]);
   const [tacticalMarkers, setTacticalMarkers] = useState<TacticalMarker[]>([]);
   const [spikePlanted, setSpikePlanted] = useState(false);
 
-  const actorsRef = useRef<DemoActorRuntime[]>(createDemoActors(map));
-  const simTimeRef = useRef(0);
-  const firedEventsRef = useRef(new Set<string>());
-
   const telestratorRoutes = useMemo(() => buildTelestratorRoutes(map), [map]);
 
   const resetDemo = useCallback(
     (targetMap: TacticalMapData) => {
       const nextActors = createDemoActors(targetMap);
-      actorsRef.current = nextActors;
-      simTimeRef.current = 0;
-      firedEventsRef.current.clear();
+      demo.actors = nextActors;
+      demo.time = 0;
+      demo.events.clear();
       setPlayers(nextActors.map((a) => a.base));
       setPovPlayerId(nextActors[0]?.base.playerId ?? null);
       setActiveUtilities([]);
@@ -287,10 +287,11 @@ export function MapLabView() {
       setClickPoints([]);
       setLastClickInfo(null);
     },
-    [],
+    [demo],
   );
 
   const handleSelectMap = (nextId: MapId) => {
+    if (nextId === selectedMapId) return;
     setSelectedMapId(nextId);
     resetDemo(MAPS_BY_ID[nextId]);
   };
@@ -407,12 +408,12 @@ export function MapLabView() {
     const now = Date.now();
     const siteA = map.siteZones.find((s) => s.site === 'A') ?? map.siteZones[0]!;
     const atkPos =
-      actorsRef.current[0]?.base.position ?? {
+      demo.actors[0]?.base.position ?? {
         x: siteA.center.x - 45,
         y: siteA.center.y + 60,
       };
     const defPos =
-      actorsRef.current[5]?.base.position ?? {
+      demo.actors[5]?.base.position ?? {
         x: siteA.center.x + 25,
         y: siteA.center.y - 35,
       };
@@ -458,7 +459,7 @@ export function MapLabView() {
     ]);
   }, [map]);
 
-  // 60fps Demo Choreography Loop
+  // Lab preview only: cap UI publication on high-refresh touch screens, not simulation ticks.
   useEffect(() => {
     if (!demoRunning) return;
 
@@ -466,11 +467,17 @@ export function MapLabView() {
     let lastTime = performance.now();
 
     const step = (nowPerf: number) => {
-      const rawDt = Math.min(0.05, (nowPerf - lastTime) / 1000);
+      if (document.hidden) return;
+      const elapsed = nowPerf - lastTime;
+      if (elapsed < 1000 / (handheld ? 32 : 62)) {
+        rafId = requestAnimationFrame(step);
+        return;
+      }
+      const rawDt = Math.min(0.10, elapsed / 1000);
       lastTime = nowPerf;
       const dt = rawDt * demoSpeed;
-      simTimeRef.current += dt;
-      const t = simTimeRef.current;
+      demo.time += dt;
+      const t = demo.time;
 
       // Cycle every 21 seconds for continuous showcase
       if (t >= 21) {
@@ -481,8 +488,8 @@ export function MapLabView() {
 
       // Choreographed round moments
       const fireOnce = (key: string, timeSec: number, fn: () => void) => {
-        if (t >= timeSec && !firedEventsRef.current.has(key)) {
-          firedEventsRef.current.add(key);
+        if (t >= timeSec && !demo.events.has(key)) {
+          demo.events.add(key);
           fn();
         }
       };
@@ -492,7 +499,7 @@ export function MapLabView() {
       fireOnce('flash', 5.6, () => triggerFlash());
       fireOnce('duel1', 6.8, () => {
         triggerFirefight();
-        const def0 = actorsRef.current[5];
+        const def0 = demo.actors[5];
         if (def0) {
           def0.base = { ...def0.base, hp: 0, alive: false };
         }
@@ -504,7 +511,7 @@ export function MapLabView() {
       fireOnce('sova-ult', 13.0, () => triggerHuntersFury());
       fireOnce('duel2', 14.5, () => {
         triggerFirefight();
-        const atk1 = actorsRef.current[1];
+        const atk1 = demo.actors[1];
         if (atk1) {
           atk1.base = { ...atk1.base, hp: 0, alive: false };
         }
@@ -512,7 +519,7 @@ export function MapLabView() {
 
       // Advance actors along their A* waypoints
       const updatedPlayers: LivePlayerState[] = [];
-      for (const actor of actorsRef.current) {
+      for (const actor of demo.actors) {
         if (actor.base.alive && actor.waypointIndex < actor.waypoints.length) {
           const target = actor.waypoints[actor.waypointIndex]!;
           const dx = target.x - actor.base.position.x;
@@ -554,17 +561,27 @@ export function MapLabView() {
 
       // Tick utility timers
       setActiveUtilities((prev) =>
-        prev
+        prev.length ? prev
           .map((u) => ({ ...u, remainingSec: u.remainingSec - dt }))
-          .filter((u) => u.remainingSec > 0),
+          .filter((u) => u.remainingSec > 0) : prev,
       );
 
       rafId = requestAnimationFrame(step);
     };
 
-    rafId = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(rafId);
+    const wake = () => {
+      cancelAnimationFrame(rafId);
+      if (!document.hidden) {
+        lastTime = performance.now();
+        rafId = requestAnimationFrame(step);
+      }
+    };
+    document.addEventListener('visibilitychange', wake);
+    wake();
+    return () => { document.removeEventListener('visibilitychange', wake); cancelAnimationFrame(rafId); };
   }, [
+    demo,
+    handheld,
     demoRunning,
     demoSpeed,
     map,
@@ -687,7 +704,7 @@ export function MapLabView() {
                 ) : (
                   <>
                     <Play className="h-3.5 w-3.5 text-good" />
-                    <span>继续</span>
+                    <span>播放演示</span>
                   </>
                 )}
               </button>
@@ -720,6 +737,8 @@ export function MapLabView() {
             spikePlanted={spikePlanted}
             spikePosition={siteA.plantPoint}
             isBuyPhase={showBuyBarriers}
+            paused={!demoRunning}
+            roundElapsedSec={demo.time}
             renderMode={mapRenderMode}
             showTelestrator={showTelestrator}
             telestratorRoutes={telestratorRoutes}
@@ -729,6 +748,7 @@ export function MapLabView() {
             debugPath={debugPath}
             debugLosRay={debugLosRay}
             onMapClick={handleMapClick}
+            onMapDrag={interactionMode === 'PING' ? undefined : (from, to) => setClickPoints([from, to])}
             onPlayerClick={(id) => setPovPlayerId(id)}
           />
         </div>
@@ -860,7 +880,7 @@ export function MapLabView() {
               <span className="text-[11px] text-muted">
                 {interactionMode === 'PING'
                   ? '单击打标'
-                  : '依次点击两点测试'}
+                  : '拖线或依次点击两点'}
               </span>
             </div>
 

@@ -1,4 +1,5 @@
-import { useMemo, useState, type PointerEvent } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import { surfacePoint, useMapPointer } from '../canvas/mapPointer';
 import { Crosshair, MapPin, RotateCcw } from 'lucide-react';
 import { AGENTS_BY_ID, WEAPONS } from '../../data';
 import {
@@ -40,41 +41,51 @@ function areaPath(allowed: (pos: Point2D) => boolean) {
   return d;
 }
 
+const masks = new WeakMap<TacticalMapData, Map<boolean, string>>();
+function openingMask(map: TacticalMapData, attacking: boolean, area: (point: Point2D) => boolean) {
+  let bySide = masks.get(map);
+  if (!bySide) masks.set(map, bySide = new Map());
+  if (!bySide.has(attacking)) bySide.set(attacking, areaPath(area));
+  return bySide.get(attacking)!;
+}
+
 export function CoachControlDialog({ board, map, teamId, initialPlayerId, onApply, onDismiss }: Props) {
   const [selected, select] = useState(initialPlayerId ?? board.players[0]!.playerId);
   const [orders, setOrders] = useState(board.orders);
   const [aim, setAim] = useState(false);
-  const [drag, setDrag] = useState<Point2D | null>(null);
+  const ghost = useRef<SVGGElement | null>(null);
   const [notice, setNotice] = useState('');
   const player = board.players.find(p => p.playerId === selected) ?? board.players[0]!;
   const { playerId, agentId, stock } = player;
   const agent = AGENTS_BY_ID[agentId]!;
   const active = orders.find(o => o.playerId === playerId);
-  const ledger = quoteTeam(board, orders)!;
+  const ledger = useMemo(() => quoteTeam(board, orders)!, [board, orders]);
   const detail = ledger.get(playerId)!;
-  const buy = active?.buy ?? loadoutFrom(detail);
-  const teammates = board.players.filter(p => p.playerId !== playerId);
-  const funded = teammates.map(p => {
-    const choices = WEAPONS.flatMap(w => {
-      if (w.category === 'Sidearm' || w.id === stock.weaponId) return [];
-      const gift = { ...buy, primaryWeaponId: w.id, primaryPayerId: p.playerId };
-      const next = quoteTeam(board, [...orders.filter(o => o.playerId !== playerId), { playerId, agentId, buy: gift }]);
-      return next ? [{ weapon: w, gift, left: next.get(p.playerId)!.creditsRemaining }] : [];
-    });
-    return { player: p, choices };
-  }).filter(group => group.choices.length);
+  const buy = useMemo(() => active?.buy ?? loadoutFrom(detail), [active?.buy, detail]);
+  const teammates = useMemo(() => board.players.filter(p => p.playerId !== playerId), [board, playerId]);
+  const funded = useMemo(() => {
+    const otherOrders = orders.filter(o => o.playerId !== playerId);
+    return teammates.map(p => {
+      const choices = WEAPONS.flatMap(w => {
+        if (w.category === 'Sidearm' || w.id === stock.weaponId) return [];
+        const gift = { ...buy, primaryWeaponId: w.id, primaryPayerId: p.playerId };
+        const next = quoteTeam(board, [...otherOrders, { playerId, agentId, buy: gift }]);
+        return next ? [{ weapon: w, gift, left: next.get(p.playerId)!.creditsRemaining }] : [];
+      });
+      return { player: p, choices };
+    }).filter(group => group.choices.length);
+  }, [board, orders, playerId, agentId, stock.weaponId, buy, teammates]);
   const recipients = teammates.filter(p => ledger.get(p.playerId)?.primaryPayerId === playerId);
   const pose = active?.pose ?? player.autoPose;
   const area = useMemo(() => openingArea(map, board.attacking), [map, board.attacking]);
-  const mask = useMemo(() => areaPath(area), [area]);
+  const mask = useMemo(() => openingMask(map, board.attacking, area), [area, board.attacking, map]);
   const key = openingPresetKey(teamId, board);
   const side = board.attacking ? '进攻' : '防守';
   const forRound = board.next ? '下回合预案' : '本回合';
   const { x, y } = pose.position;
   const markers = board.players.map((p, i) => ({
     i, id: p.playerId, chosen: p.playerId === playerId,
-    pos: drag && p.playerId === playerId ? { ...pose, position: drag }
-      : orders.find(o => o.playerId === p.playerId)?.pose ?? p.autoPose,
+    pos: orders.find(o => o.playerId === p.playerId)?.pose ?? p.autoPose,
   }));
   const longA = map.navNodes.find(n => n.zone === 'A' && /^(A (大道|长道|长廊|大门)|A大)$/.test(n.calloutZh));
 
@@ -111,13 +122,20 @@ export function CoachControlDialog({ board, map, teamId, initialPlayerId, onAppl
     });
   }
 
-  function mapPoint(event: PointerEvent<SVGSVGElement>) {
-    const box = event.currentTarget.getBoundingClientRect();
-    return {
-      x: Math.round(1000 * (event.clientX - box.left) / box.width),
-      y: Math.round(1000 * (event.clientY - box.top) / box.height),
-    };
-  }
+  const gesture = useMapPointer<SVGSVGElement>({
+    scope: [map.id, board.roundNumber, playerId, board.attacking, aim].join(':'),
+    project: box => (x, y) => surfacePoint(box, x, y, 1000),
+    preview: aim ? undefined : point => {
+      const g = ghost.current;
+      if (!g) return;
+      g.setAttribute('visibility', point ? 'visible' : 'hidden');
+      if (point) {
+        g.setAttribute('transform', 'translate(' + point.x + ' ' + point.y + ')');
+        g.setAttribute('color', area(point) ? '#62f2cd' : '#ff827b');
+      }
+    },
+    commit: point => position(point),
+  });
 
   function save() {
     try {
@@ -266,19 +284,7 @@ export function CoachControlDialog({ board, map, teamId, initialPlayerId, onAppl
               </div>
               <svg className="coach-map" viewBox="0 0 1000 1000" role="img" tabIndex={0}
                 aria-label="我方 2D 开局图，拖拽、点击或用方向键调整" data-testid="coach-map"
-                onPointerDown={event => {
-                  if (!event.isPrimary || event.button !== 0) return;
-                  event.currentTarget.setPointerCapture(event.pointerId);
-                }}
-                onPointerMove={event => {
-                  if (!aim && event.currentTarget.hasPointerCapture(event.pointerId)) setDrag(mapPoint(event));
-                }}
-                onPointerUp={event => {
-                  if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
-                  setDrag(null);
-                  position(mapPoint(event));
-                }}
-                onLostPointerCapture={() => setDrag(null)}
+                 {...gesture}
                 onKeyDown={event => {
                   const delta: Record<string, [number, number]> = {
                     ArrowLeft: [-4, 0], ArrowRight: [4, 0], ArrowUp: [0, -4], ArrowDown: [0, 4],
@@ -307,12 +313,16 @@ export function CoachControlDialog({ board, map, teamId, initialPlayerId, onAppl
                       <path d={chosen ? 'M0 0H140M120 -14L140 0L120 14' : 'M0 0H40'} stroke={chosen ? '#75ffe0' : 'white'} strokeWidth={chosen ? 6 : 4} fill="none"/>
                     </g>
                     {shift !== 0 && <line x2={shift} stroke="white" strokeWidth="2"/>}
-                    <circle cx={shift} r={chosen ? 25 : 19} stroke={chosen ? '#a3ffef' : 'white'} strokeWidth="4" fill={chosen ? (drag && !area(drag) ? '#ff827b' : '#26e8bc') : '#17263b'}/>
+                    <circle cx={shift} r={chosen ? 25 : 19} stroke={chosen ? '#a3ffef' : 'white'} strokeWidth="4" fill={chosen ? '#26e8bc' : '#17263b'}/>
                     <text x={shift} y="10" fontSize="28" fontWeight="900" textAnchor="middle" fill={chosen ? '#001b18' : 'white'}>{i + 1}</text>
                   </g>;
                 })}
-              </svg>
-              <p>{findNearestCallout(map, pose.position)?.calloutZh} · {Math.round(pose.facingRad * 180 / Math.PI)}° · {aim ? '点击目标调整朝向' : '拖拽或点击绿色区域移动'}，开局架枪 {OPENING_HOLD_SEC} 秒。</p>
+                 <g ref={ghost} data-testid="coach-drag-preview" visibility="hidden" pointerEvents="none">
+                   <circle r="27" fill="currentColor" fillOpacity=".22" stroke="currentColor" strokeWidth="5" strokeDasharray="9 6"/>
+                   <path d="M-10 0H10M0 -10V10" stroke="currentColor" strokeWidth="4"/>
+                 </g>
+               </svg>
+               <p>{findNearestCallout(map, pose.position)?.calloutZh} · {Math.round(pose.facingRad * 180 / Math.PI)}° · {aim ? '点击目标调整朝向' : '拖拽或点击绿色区域移动'}，开局架枪 {OPENING_HOLD_SEC} 秒。</p>
             </section>
           </div>
         </div>
