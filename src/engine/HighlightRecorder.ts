@@ -4,6 +4,7 @@ import type {
 } from '../components/canvas/TacticalMap';
 import type {
   ActiveUtilityInstance,
+  DefuseCue,
   DroppedWeapon,
   KillFeedEvent,
   LivePlayerState,
@@ -25,7 +26,7 @@ export type ReplayObservation = Pick<SimulationSnapshot,
     bo3: Pick<SimulationSnapshot['bo3'], 'currentMapIndex'>;
     round: Pick<SimulationSnapshot['round'], 'roundNumber' | 'roundElapsedSec' | 'half' |
       'attackingSide' | 'phaseTimeRemainingSec' | 'spikePlanted' | 'spikePosition' | 'spikeTimerSec' |
-      'defuseProgress' | 'isFakeDefuse' | 'clutchState' | 'roundHistory'>;
+      'defuseProgress' | 'defusingPlayerId' | 'defuseCue' | 'isFakeDefuse' | 'clutchState' | 'roundHistory'>;
   };
 
 interface ReplayEffects {
@@ -52,6 +53,8 @@ export interface ReplayFrame {
   spikePosition: Point2D | null;
   spikeTimerSec: number;
   defuseProgress: number;
+  defusingPlayerId?: string | null;
+  defuseCue?: DefuseCue;
   isFakeDefuse: boolean;
   players: LivePlayerState[];
   activeUtilities: ActiveUtilityInstance[];
@@ -59,6 +62,16 @@ export interface ReplayFrame {
   tracers: WeaponTracerEvent[];
   damagePopups: DamagePopupEvent[];
   positionCuts?: Readonly<Record<string, number>>;
+}
+
+// Record the first frame of each call, including events between cadence ticks.
+// Legacy clips have no cue and continue to replay without generated events.
+export function replayDefuseMoments(frames: readonly ReplayFrame[]) {
+  return frames.flatMap((frame, i) => {
+    const cue = frame.defuseCue;
+    if (!cue || cue.atSec === frames[i - 1]?.defuseCue?.atSec) return [];
+    return [{ cue, timeSec: frame.roundElapsedSec }];
+  });
 }
 
 /** 烟幕时间带来自已记录的生效/移除边界；重叠时合并，不叠出虚假延长。 */
@@ -224,6 +237,8 @@ function buildReplayFrame(
     spikePosition: clonePoint(snapshot.round.spikePosition),
     spikeTimerSec: snapshot.round.spikeTimerSec,
     defuseProgress: snapshot.round.defuseProgress ?? 0,
+    defusingPlayerId: snapshot.round.defusingPlayerId,
+    defuseCue: snapshot.round.defuseCue && { ...snapshot.round.defuseCue },
     isFakeDefuse: snapshot.round.isFakeDefuse ?? false,
     players: snapshot.players.map(clonePlayer),
     activeUtilities: [...snapshot.activeUtilities, ...(snapshot.presentation?.warnings ?? [])].map(cloneUtility),
@@ -252,6 +267,9 @@ function collectEffects(buf: ActiveRoundBuffer, snap: ReplayObservation, seconds
 }
 
 function importantSceneChange(prev: ReplayFrame, snap: ReplayObservation): boolean {
+  if (prev.defuseCue?.atSec !== snap.round.defuseCue?.atSec ||
+      prev.defusingPlayerId !== snap.round.defusingPlayerId ||
+      prev.isFakeDefuse !== Boolean(snap.round.isFakeDefuse)) return true;
   const warns = snap.presentation?.warnings ?? [];
   if (prev.activeUtilities.length !== snap.activeUtilities.length + warns.length ||
       snap.activeUtilities.some((u, i) => u.id !== prev.activeUtilities[i]?.id) ||
@@ -373,7 +391,8 @@ export function interpolateReplayFrame(
   return {
     ...prev,
     roundElapsedSec: timeSec,
-    defuseProgress: prev.isFakeDefuse === next.isFakeDefuse
+    defuseProgress: prev.isFakeDefuse === next.isFakeDefuse &&
+      prev.defusingPlayerId === next.defusingPlayerId && next.defuseProgress >= prev.defuseProgress
       ? prev.defuseProgress + (next.defuseProgress - prev.defuseProgress) * alpha
       : prev.defuseProgress,
     activeUtilities: prev.activeUtilities

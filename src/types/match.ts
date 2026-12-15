@@ -248,6 +248,13 @@ export interface SideSwapBannerState {
   newDefendingShortName: string;
 }
 
+export interface DefuseCue {
+  readonly atSec: number;
+  readonly playerId: string;
+  readonly handle: string;
+  readonly label: string;
+}
+
 export interface LiveRoundState {
   roundNumber: number;
   half: 1 | 2 | 'OT';
@@ -268,6 +275,7 @@ export interface LiveRoundState {
   defusingPlayerId?: string | null;
   isFakeDefuse?: boolean;
   spikeHalfDefused?: boolean;
+  defuseCue?: DefuseCue;
   teamAEconomy?: TeamEconomyState;
   teamBEconomy?: TeamEconomyState;
   clutchState?: ClutchState | null;

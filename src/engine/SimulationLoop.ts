@@ -2054,7 +2054,8 @@ export class MatchSimulator {
       if (msg.pressurePlay) this.markAbility(msg.pressurePlay.playerId, msg.pressurePlay.label);
     }
 
-    if (aiOut.fakeDefuseTriggered) {
+    // Same audio cue for real and fake taps; keep the existing audio consumer API.
+    if (aiOut.defuseStarted) {
       this.pendingAudioCues.push({ type: 'FAKE_DEFUSE' });
     }
 
@@ -2194,6 +2195,7 @@ export class MatchSimulator {
 
     for (const kill of combatOut.kills) {
       const ev = kill.event;
+      this.tacticalAI.onDefuserKilled(ev.victimId, this.roundElapsedSec);
       if (ev.isFirstBlood) {
         this.firstBloodTakenInRound = true;
       }
@@ -2990,6 +2992,7 @@ export class MatchSimulator {
         roundElapsedSec: this.roundElapsedSec, roundHistory: this.roundHistory,
         spikePlanted: this.spikePlanted, spikePosition: this.spikePosition, spikeTimerSec: this.spikeTimerSec,
         defuseProgress: ai.defuseProgress, isFakeDefuse: ai.isFakeDefuse, clutchState: this.activeClutch,
+        defusingPlayerId: ai.defusingPlayerId, defuseCue: ai.defuseCue,
       },
       players: this.players, activeUtilities: this.utilitySystem.activeUtilities,
       droppedWeapons: this.droppedWeapons, killFeed: this.killFeed,
@@ -3120,6 +3123,7 @@ export class MatchSimulator {
         defusingPlayerId: aiSnap?.defusingPlayerId,
         isFakeDefuse: aiSnap?.isFakeDefuse,
         spikeHalfDefused: aiSnap?.spikeHalfDefused,
+        defuseCue: aiSnap?.defuseCue,
         teamAEconomy: this.currentMap.scoreOnly ? undefined : { ...this.teamAEconomy },
         teamBEconomy: this.currentMap.scoreOnly ? undefined : { ...this.teamBEconomy },
         clutchState: this.activeClutch ? { ...this.activeClutch } : null,

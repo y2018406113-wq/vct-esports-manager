@@ -96,6 +96,11 @@ export function BroadcastHeader({
   const tierB = mapMasteryB === undefined ? 'NEUTRAL' : getMapMasteryTier(mapMasteryB);
   const result = round.roundHistory.at(-1);
   const settled = result?.roundNumber === round.roundNumber;
+  const defuse = round.defuseProgress ?? 0;
+  const defusePercent = Math.floor(defuse * 100 + 1e-6);
+  const defuseStatus = settled && defuse >= 1 ? '爆能器已拆除' :
+    round.defuseCue?.label ?? (round.isFakeDefuse ? '假拆诱敌' :
+      round.spikeHalfDefused ? '爆能器半拆已存（50%）' : '正在拆除爆能器');
   const sideBiasLabel = map.sideBiasLabel ?? MAP_SIDE_BIAS[map.id].label;
 
   const atkRoundsA = round.roundHistory.filter((r) => r.attackingSide === 'A');
@@ -243,24 +248,21 @@ export function BroadcastHeader({
                 </div>
 
                 {/* Defuse Progress Bar */}
-                {((round.defuseProgress ?? 0) > 0 || round.spikeHalfDefused || round.isFakeDefuse) && (
-                  <div className="mt-1 flex w-36 flex-col items-center gap-0.5">
-                    <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-white/15">
-                      <div
-                        className={`h-full motion-safe:transition-colors ${
-                          round.isFakeDefuse ? 'bg-warn' : 'bg-good'
-                        }`}
-                        style={{ width: `${Math.round((round.defuseProgress ?? 0) * 100)}%` }}
-                      />
+                {(defuse > 0 || round.spikeHalfDefused || round.isFakeDefuse) && (
+                  <div className="mt-1 flex w-48 max-w-full flex-col gap-1">
+                    <div className="flex justify-between gap-1 font-mono text-[11px] font-bold text-good">
+                      <span data-testid="postplant-status" className={round.isFakeDefuse ? 'text-warn' : ''}>
+                        {defuseStatus}
+                      </span>
+                      <span className="shrink-0 tabular-nums text-ink">{defusePercent}%</span>
+                    </div>
+                    <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-white/15"
+                      role="progressbar" aria-label="爆能器拆除进度" aria-valuenow={defusePercent}>
+                      <div className={round.isFakeDefuse ? 'h-full bg-warn' : 'h-full bg-good'}
+                        style={{ width: defuse * 100 + '%' }} />
+                      {round.spikeHalfDefused && <span className="absolute inset-y-0 left-0 w-1/2 bg-white/25" />}
                       <span className="absolute top-0 left-1/2 h-full w-0.5 -translate-x-1/2 bg-white/75" />
                     </div>
-                    <span className="font-mono text-[11px] font-bold text-good">
-                      {round.isFakeDefuse
-                        ? '假拆博弈中...'
-                        : round.spikeHalfDefused
-                          ? '已拆过半 · 拆除中'
-                          : '拆除爆能器中...'}
-                    </span>
                   </div>
                 )}
               </div>
