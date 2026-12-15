@@ -82,8 +82,13 @@ describe('custom attack and defense tuning', () => {
 
   it('preserves the finished report and live snapshot, then uses the saved side skills in a real seeded match', {timeout:40_000}, async () => {
     get().startNewCareer('xlg','sides-live');
+    const p = register();
     get().simulateCurrentRound();
-    const p = register(), state = get();
+    const state = get();
+    const locked = state.registerCustomPlayer({ draft:{ ...draft, handle:'AfterLineupLock' } },
+      { kind:'starter', outgoingId:p.id });
+    expect(locked).toMatchObject({ ok:false, reason:expect.stringContaining('名单锁定') });
+    expect(home().roster.find(row=>row.id===p.id)).toEqual(p);
     const next = state.getNextUserMatch()!;
     const opts = {
       matchId:next.id, teamA:state.teams[next.teamAId!]!, teamB:state.teams[next.teamBId!]!,
