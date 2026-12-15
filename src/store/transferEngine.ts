@@ -1,5 +1,5 @@
 import type { Player, Team, RegionId, ScheduleMatch, ClubFinanceState } from '../types';
-import type { ClubStyle, IncomingBid, MarketContract, Talk, Terms, TransferBook, TransferCommand, TransferResult } from '../types/transfer';
+import type { ClubStyle, IncomingBid, MarketContract, Talk, Terms, TransferBook, TransferCommand, TransferResult, TransferNews } from '../types/transfer';
 import { clubKey, moveDynastyPlayer } from './dynasty';
 import { importCount, MAX_IMPORTS, playerKey, playerRegion } from './playerRegions';
 import { carryEdits } from './playerEditor';
@@ -8,7 +8,7 @@ import { sameTeamInReport, seasonLeaderboard } from './matchReports';
 import { resolvePlayerTraits } from '../data/traits';
 import type { CareerState } from './useCareerStore';
 
-type Pool = Pick<CareerState, 'teams' | 'freeAgents'>;
+type Pool = Pick<CareerState, 'teams' | 'freeAgents'> & Partial<Pick<CareerState, 'youthAcademy'>>;
 type Outcome = TransferResult & { patch?: Partial<CareerState> };
 const fail = (message: string): Outcome => ({ ok: false, message });
 const ok = (message: string, transferMarket: TransferBook, patch: Partial<CareerState> = {}): Outcome =>
@@ -32,7 +32,7 @@ export function marketRegion(player: Player) {
   return playerRegion(player) ?? (Object.hasOwn(registrations, key) ? registrations[key] : undefined);
 }
 
-function defaultContract(p: Player, free: boolean): MarketContract {
+export function defaultContract(p: Player, free: boolean): MarketContract {
   const value = p.marketValue && money(p.marketValue) ? p.marketValue : p.rating * 1800;
   return {
     value, years: free ? 0 : p.rating >= 86 ? 3 : p.rating >= 79 ? 2 : 1,
@@ -44,6 +44,23 @@ function defaultContract(p: Player, free: boolean): MarketContract {
 export function contractOf(book: TransferBook, player: Player): MarketContract {
   const key = playerKey(player);
   return Object.hasOwn(book.contracts, key) ? book.contracts[key]! : defaultContract(player, player.teamId === 'free-agent');
+}
+
+// Additional registered substitutes never enter the five match slots until promoted.
+export function reserves(team: Team) {
+  return (team as Team & { reserves?: Player[] }).reserves ?? [];
+}
+export function clubPlayers(team: Team) {
+  return [...team.roster, ...reserves(team)];
+}
+function withReserves(team: Team, players: Player[]) {
+  return { ...team, reserves: players };
+}
+export function news(book: TransferBook, year: number, kind: TransferNews['kind'],
+  clubs: Team[], players: Player[], headline: string): TransferBook {
+  const entry = { year, window: book.window ?? 0, kind, clubs: clubs.map(t => clubKey(t.id)),
+    players: players.map(playerKey), headline };
+  return { ...book, news: [entry, ...(book.news ?? [])].slice(0, 36) };
 }
 
 /** Optional v3/v4 sidecar. Never rewrite a player, a frozen fixture or an existing ledger to seed it. */
@@ -62,10 +79,18 @@ export function transferBook(pool: Pool, saved?: TransferBook, nextYear = false)
       clause: free ? 0 : prev?.clause && money(prev.clause) ? prev.clause : fallback.clause,
     };
   }
-  for (const team of Object.values(pool.teams)) for (const p of team.roster) add(p, false);
+  for (const team of Object.values(pool.teams)) for (const p of clubPlayers(team)) add(p, false);
+  // The academy retains the replaced professional off the match roster. His
+  // negotiated salary/term must survive an intervening save before a sale.
+  for (const { player } of pool.youthAcademy?.reserves ?? []) add(player, false);
   for (const p of pool.freeAgents) add(p, true);
   const fresh: TransferBook = {
     serial: 0, round: 0, contracts, cooldowns: {}, declinedBuyers: {},
+    window: saved && count(saved.window ?? -1) ? saved.window : 0,
+    news: Array.isArray(saved?.news) ? saved.news.filter(n =>
+      n && count(n.year) && count(n.window) && typeof n.headline === 'string'
+      && ['sale', 'sign', 'free', 'swap'].includes(n.kind)
+      && [n.clubs,n.players].every(list => Array.isArray(list) && list.every(k => typeof k === 'string'))).slice(0,36) : [],
     talk: null, inbox: [], loan: null, bonusReserve: 0, bonusClaims: {},
   };
   if (!saved || nextYear) return fresh;
@@ -94,7 +119,7 @@ export function transferBook(pool: Pool, saved?: TransferBook, nextYear = false)
     && typeof t.outgoingId === 'string' && typeof t.targetId === 'string' && kinds.includes(t.kind)
     && (t.kind === 'free' ? t.sellerId === null : !!t.sellerId && Object.hasOwn(pool.teams, t.sellerId))
     && oneToThree(t.patience) && money(t.cash) && money(t.bonus) && money(t.asking)
-    && typeof t.message === 'string' && ['豪门', '务实', '重建'].includes(t.personality)) fresh.talk = t;
+    && (t.premium === undefined || money(t.premium)) && typeof t.message === 'string' && ['豪门', '务实', '重建'].includes(t.personality)) fresh.talk = t;
   return fresh;
 }
 
@@ -102,7 +127,7 @@ export function clubStyle(team: Team): ClubStyle {
   return team.budget >= 800000 ? '豪门' : team.budget <= 550000 ? '重建' : '务实';
 }
 
-function winRate(s: CareerState, team: Team) {
+export function winRate(s: CareerState, team: Team) {
   let wins = 1, total = 2;
   for (const report of Object.values(s.matchReports)) {
     if (report.year !== s.seasonYear || !sameTeamInReport(report, team.id)) continue;
@@ -123,22 +148,37 @@ export function salaryRequest(s: CareerState, target: Player, terms: Omit<Terms,
   return { minimum, region, record, role };
 }
 
-function askingPrice(book: TransferBook, kind: Talk['kind'], style: ClubStyle, target: Player, leaving: Player) {
+export function clubDemand(s: CareerState, seller: Team, target: Player, swap?: Player) {
+  const contract = contractOf(s.transferMarket, target);
+  const solo = seller.roster.filter(p => p.role === target.role).length === 1;
+  const core = seller.designatedIglId === target.id || contract.promise === 'core'
+    || target.rating >= Math.max(...seller.roster.map(p => p.rating));
+  const rate = winRate(s, seller);
+  const fit = swap && (swap.role === target.role || !seller.roster.some(p => p.role === swap.role));
+  // Strong records and a scarce role add leverage, not a static "unsellable" flag.
+  const premium = round100(contract.value * Math.max(0, .12 * rate
+    + (solo ? .105 : .02) + (core ? .14 : 0) - (fit ? .09 : 0)));
+  const factors = [contract.years + ' 年合同', core && '建队核心', solo && '位置稀缺',
+    rate > .5 && '近期强势', fit && '互换补强'].filter(Boolean).join(' · ');
+  return { premium, factors };
+}
+
+function askingPrice(book: TransferBook, kind: Talk['kind'], style: ClubStyle, target: Player, leaving: Player, premium = 0) {
   const contract = contractOf(book, target);
   if (kind === 'free') return 0;
   if (kind === 'clause') return contract.clause;
   const demand = contract.value * ({ 豪门: 1.21, 务实: 1.04, 重建: .92 }[style] + (contract.years - 1) * .045);
   if (kind === 'loan') return round100(demand * .14);
   const swap = kind === 'swap' ? contractOf(book, leaving).value * (style === '重建' ? .93 : .74) : 0;
-  return Math.min(contract.clause, Math.max(5000, round100(demand - swap)));
+  return Math.min(contract.clause, Math.max(5000, round100(demand + premium - swap)));
 }
 
-function replace(team: Team, outgoing: Player, incoming: Player): Team {
+export function replace(team: Team, outgoing: Player, incoming: Player): Team {
   const player = moveDynastyPlayer({ ...incoming, originRegion: marketRegion(incoming) }, team.id);
   return { ...team, roster: team.roster.map(p => p.id === outgoing.id ? player : p) };
 }
 
-function restriction(team: Team) {
+export function restriction(team: Team) {
   if (team.roster.length !== 5 || new Set(team.roster.map(playerKey)).size !== 5) return '首发名单异常，请重新选择。';
   const unknown = team.roster.find(p => !playerRegion(p));
   if (unknown) return `无法核实 ${unknown.handle} 的注册赛区。`;
@@ -168,13 +208,18 @@ function plan(s: CareerState, t: Pick<Talk, 'targetId' | 'sellerId' | 'outgoingI
   const home = s.teams[s.userTeamId!];
   const seller = t.sellerId && Object.hasOwn(s.teams, t.sellerId) ? s.teams[t.sellerId] : undefined;
   if (!home || !kinds.includes(t.kind) || (t.kind === 'free' ? t.sellerId !== null : !seller || home.id === seller.id)) return;
-  const target = (seller ? seller.roster : s.freeAgents).find(p => p.id === t.targetId);
+  const target = (seller ? clubPlayers(seller) : s.freeAgents).find(p => p.id === t.targetId);
   const leaving = home.roster.find(p => p.id === t.outgoingId);
   if (!leaving || !target || playerKey(leaving) === playerKey(target)) return;
   const exchange = t.kind === 'swap' || t.kind === 'loan';
-  const fill = seller ? exchange ? leaving : cover(s, seller, target) : undefined;
+  const bench = seller && reserves(seller).some(p => p.id === target.id);
+  if (bench && t.kind === 'loan') return; // loan return pairs two starting slots
+  const fill = seller ? exchange ? leaving : bench ? undefined : cover(s, seller, target) : undefined;
   const mine = replace(home, leaving, target);
-  const theirs = seller && fill ? replace(seller, target, fill) : undefined;
+  const theirs = !seller ? undefined : bench
+    ? withReserves(seller, reserves(seller).flatMap(p => p.id !== target.id ? [p] :
+        fill ? [moveDynastyPlayer(fill, seller.id)] : []))
+    : replace(seller, target, fill!);
   const error = restriction(mine) ?? (theirs && restriction(theirs));
   return { home, seller, target, leaving, fill, mine, theirs, exchange, error };
 }
@@ -209,7 +254,7 @@ function sign(s: CareerState, t: Talk, terms: Extract<TransferCommand, { type: '
   }
   const previous = contractOf(book, target);
   const loan = t.kind === 'loan';
-  const asking = askingPrice(book, t.kind, t.personality, target, leaving);
+  const asking = askingPrice(book, t.kind, t.personality, target, leaving, t.premium);
   const direct = t.kind === 'free' || t.kind === 'clause';
   if (asking !== t.asking || (offer.seller && clubStyle(offer.seller) !== t.personality)
     || (direct && t.cash !== asking) || ((direct || loan) && t.bonus > 0)
@@ -252,9 +297,75 @@ function sign(s: CareerState, t: Talk, terms: Extract<TransferCommand, { type: '
   };
   const action = loan ? '双向租借 3 场' : exchange ? '互换' : '签约';
   const note = `${action} ${target.handle} · ${leaving.handle}${exchange ? ' 转出' : ' 解约为自由身'}；转会 ${t.cash}，锁定薪资 ${payroll}，预留冠军奖 ${t.bonus}`;
-  return ok(note, next, {
+  return ok(note, news(next, s.seasonYear, 'sign', theirs ? [mine, theirs] : [mine], [target, leaving],
+    mine.shortName + ' · ' + note), {
     ...changeRoster(s, mine, theirs, freeAgents),
     clubFinance: finance(s.clubFinance, -expense, note),
+  });
+}
+
+export const teamSales = (s: CareerState, home: Team) =>
+  [...clubPlayers(home), ...s.youthAcademy.reserves.map(slot => slot.player).filter(p => p.teamId === home.id)];
+
+// An offer does not itself move players. Re-plan the buyer, registration, cost,
+// departing slot and the named replacement again on explicit confirmation.
+export function salePlan(s: CareerState, playerId: string, buyerId: string) {
+  const home = s.userTeamId && s.teams[s.userTeamId], buyer = s.teams[buyerId];
+  if (!home || !buyer || buyer.id === home.id || !Object.hasOwn(s.teams, buyer.id)) return;
+  const player = teamSales(s, home).find(p => p.id === playerId);
+  if (!player || !marketRegion(player) || clubPlayers(buyer).some(p => playerKey(p) === playerKey(player))) return;
+  const starter = home.roster.some(p => p.id === player.id);
+  const contract = contractOf(s.transferMarket, player);
+  const salary = contract.salary;
+  const reserve = Math.max(10000, Math.ceil(buyer.budget * .08));
+  const buyerRoom = buyer.budget - salary - reserve;
+  const vacancy = buyer.roster.filter(p => !restriction(replace(buyer, p, player))).map(p => {
+    const short = !buyer.roster.some(other => other.role === player.role);
+    const crowded = buyer.roster.filter(other => other.role === p.role).length > 1;
+    const fit = p.role === player.role ? 5 : (short && crowded ? 10 : crowded ? 0 : -7);
+    const score = player.rating - p.rating + fit - (buyer.designatedIglId === p.id ? 6 : 0);
+    return { p, score, short };
+  }).sort((a,b) => b.score - a.score)[0];
+  if (!vacancy || buyerRoom <= 0) return;
+  const value = contract.value * Math.min(1.35, .78 + .15 * (.5 - winRate(s,buyer))
+    + .04 * Math.max(0, contract.years - 1) + .022 * vacancy.score);
+  const ceiling = Math.min(buyerRoom, round100(value));
+  if (ceiling <= 0) return;
+  const coverPlayer = starter ? cover(s, home, player) : undefined;
+  const coverCost = coverPlayer ? defaultContract(coverPlayer, false).salary : 0;
+  return { home, buyer, player, starter, vacancy, coverPlayer, coverCost, ceiling, salary };
+}
+
+function sell(s: CareerState, cmd: Extract<TransferCommand, {type:'sell'}>): Outcome {
+  const book = s.transferMarket, deal = salePlan(s, cmd.playerId, cmd.buyerId);
+  if (!deal || cmd.serial !== book.serial || cmd.replaces !== deal.vacancy.p.id
+    || cmd.coverId !== deal.coverPlayer?.id) return fail('报价或阵容已变化，请重新核对。');
+  const { buyer, home, player, starter, vacancy, coverPlayer, coverCost, ceiling, salary } = deal;
+  if (!money(cmd.cash) || !cmd.cash || cmd.cash > ceiling) return fail('对方拒绝了报价，最高接受 ' + ceiling + '。');
+  if (s.clubFinance.balance + cmd.cash < coverCost) return fail('余额不足以签下补位选手。');
+  const mine = coverPlayer ? replace(home, player, coverPlayer) : reserves(home).some(p => p.id === player.id)
+    ? withReserves(home, reserves(home).filter(p => p.id !== player.id)) : home;
+  const theirs = replace(buyer, vacancy.p, player);
+  const error = restriction(mine) ?? restriction(theirs);
+  if (error) return fail(error);
+  theirs.budget -= cmd.cash + salary;
+  const released = { ...vacancy.p, teamId: 'free-agent', originRegion: playerRegion(vacancy.p) };
+  const freeAgents = [...s.freeAgents.filter(p => p.id !== coverPlayer?.id), released];
+  const contracts = { ...book.contracts, [playerKey(released)]: defaultContract(released, true),
+    [playerKey(player)]: { ...contractOf(book, player), salary, years: 1 } };
+  if (coverPlayer) contracts[playerKey(coverPlayer)] = { ...defaultContract(coverPlayer, false), years: 1 };
+  const slot = s.youthAcademy.reserves.find(x => x.player.id === player.id);
+  const patches = slot?.edit ? { ...s.playerPatches, [player.id]: slot.edit } : s.playerPatches;
+  const change = starter ? changeRoster(s, mine, theirs, freeAgents) : {
+    ...carryEdits({ teams: { ...s.teams, [mine.id]: mine, [theirs.id]: theirs }, freeAgents }, patches),
+    youthAcademy: { ...s.youthAcademy, reserves: s.youthAcademy.reserves.filter(x => x !== slot) },
+  };
+  const note = home.shortName + ' → ' + buyer.shortName + ' · ' + player.handle + ' 转会费 ' + cmd.cash
+    + (coverPlayer ? '；' + coverPlayer.handle + ' 补位，薪资 ' + coverCost : '；首发不变');
+  const next = { ...book, contracts, serial: book.serial + 1,
+    inbox: book.inbox.filter(b => b.buyerId !== buyer.id && b.playerId !== player.id) };
+  return ok(note, news(next, s.seasonYear, 'sale', [home, buyer], [player, released], note), {
+    ...change, clubFinance: finance(s.clubFinance, cmd.cash - coverCost, note),
   });
 }
 
@@ -277,6 +388,7 @@ export function negotiate(s: CareerState, cmd: TransferCommand): Outcome {
   const book = s.transferMarket, t = book.talk;
   if (cmd.type === 'reply' && cmd.action === 'reject') return answer(s, cmd);
   if (book.loan) return fail('短租到期前锁定阵容。');
+  if (cmd.type === 'sell') return t ? fail('请先结束当前谈判。') : sell(s, cmd);
   if (cmd.type === 'start') {
     if (t) return fail('请先结束当前谈判。');
     const offer = plan(s, cmd);
@@ -287,15 +399,17 @@ export function negotiate(s: CareerState, cmd: TransferCommand): Outcome {
     const remaining = (book.cooldowns[playerKey(target)] ?? 0) - book.round;
     if (remaining > 0) return fail(`谈判冷却中，还需完成 ${remaining} 场我队比赛。`);
     const personality = seller ? clubStyle(seller) : '务实';
-    const asking = askingPrice(book, cmd.kind, personality, target, leaving);
+    const demand = seller && (cmd.kind === 'swap' || cmd.kind === 'cash')
+      ? clubDemand(s, seller, target, cmd.kind === 'swap' ? leaving : undefined) : undefined;
+    const asking = askingPrice(book, cmd.kind, personality, target, leaving, demand?.premium);
     const direct = cmd.kind === 'clause' || cmd.kind === 'free';
     if (direct && asking > s.clubFinance.balance) return fail('预算不足以支付违约金。');
     const message = direct
       ? cmd.kind === 'clause' ? '触发违约金，选手仍须同意个人条款。' : '自由身免转会费，直接谈个人条款。'
-      : `${seller!.shortName} · ${personality}，对方期望 ${asking} 游戏币。`;
+      : `${seller!.shortName} · ${personality}，对方期望 ${asking} 游戏币。${demand?.factors ?? ''}`;
     return ok(message, { ...book, serial: book.serial + 1, talk: {
       kind: cmd.kind, targetId: cmd.targetId, sellerId: cmd.sellerId, outgoingId: cmd.outgoingId,
-      id: `${s.careerId}:${s.seasonYear}:${book.serial + 1}`, personality, asking,
+      id: `${s.careerId}:${s.seasonYear}:${book.serial + 1}`, personality, asking, premium: demand?.premium,
       stage: direct ? 'personal' : 'club', cash: direct ? asking : 0, bonus: 0, patience: 3, message,
     } });
   }
@@ -377,9 +491,9 @@ function answer(s: CareerState, cmd: Extract<TransferCommand, { type: 'reply' }>
   }
   theirs.budget -= bid.cash;
   const note = `${theirs.shortName} 签入 ${player.handle}，收入 ${bid.cash}；${incoming.handle} ${bid.swapId ? '互换加盟' : '补位，薪资 ' + salary}`;
-  return ok(note, {
+  return ok(note, news({
     ...book, serial: book.serial + 1, inbox: rest.filter(b => b.playerId !== player.id && b.buyerId !== theirs.id), contracts,
-  }, { ...changeRoster(s, mine, theirs, freeAgents), clubFinance: finance(s.clubFinance, bid.cash - salary, note) });
+  }, s.seasonYear, 'sale', [mine, theirs], [player, incoming], note), { ...changeRoster(s, mine, theirs, freeAgents), clubFinance: finance(s.clubFinance, bid.cash - salary, note) });
 }
 
 // Do not consume the match simulator's RNG. Series reports use the exact same

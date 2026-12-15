@@ -1,6 +1,7 @@
 import { isCircuit2024 } from '../../store/format2024';
 import { Circuit2024Regional } from './Circuit2024Cards';
-import { useLayoutEffect, useMemo, useState } from 'react';
+import { useContext, useLayoutEffect, useMemo, useState } from 'react';
+import { OpenMarket } from './manager/MarketEntry';
 import {
   AlertTriangle,
   Award,
@@ -74,6 +75,7 @@ export function SeasonHub({
   activeMatchId,
   onResume,
 }: SeasonHubProps) {
+  const market = useContext(OpenMarket);
   const circuit2024=useCareerStore(s=>isCircuit2024(s.historical));
   const seasonYear = useCareerStore((s) => s.seasonYear);
   const userTeamId = useCareerStore((s) => s.userTeamId);
@@ -448,7 +450,10 @@ export function SeasonHub({
 
             {reviewing
               ? <p className="circuit-panel p-4 text-sm text-muted">正在回看过往赛段，无法交易。返回当前赛段后可调整首发。</p>
-              : <p className="text-muted">转会、青训和自创选手请进入上方「管理中心」。</p>}
+              : <div className="flex flex-wrap items-center justify-between gap-3">
+                  <p className="text-muted">下方仅列自由人。各队在约选手、青训和自创选手请进入「管理中心」。</p>
+                  {market && <button className="circuit-cta min-h-11 px-4" onClick={market}>浏览全联盟 · 发起转会</button>}
+                </div>}
 
             <div>
               <div className="circuit-panel min-w-0 p-4 sm:p-5">

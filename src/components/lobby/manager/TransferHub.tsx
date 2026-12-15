@@ -14,6 +14,7 @@ import { NegotiationRoom, type NegotiationDraft } from './NegotiationRoom';
 import { IncomingOffers } from './IncomingOffers';
 import { PlayerDraft } from './PlayerDraft';
 import { YouthAcademy } from '../YouthAcademy';
+import { NewsFeed, Sales } from './LeagueMarket';
 import './manager.css';
 
 const tabs = [
@@ -27,6 +28,7 @@ export default function TransferHub({ onExit }: { onExit: () => void }) {
   const home = state.activeSlotId && state.userTeamId ? state.teams[state.userTeamId] : undefined;
   const count = pendingOffers(state).length;
   const [tab, setTab] = useState<Tab>('market');
+  const [mode, setMode] = useState<'buy'|'sell'|'wire'>('buy');
   const lock = marketLock(state);
   const available = !!home && !lock;
   const ids = useRef<(HTMLButtonElement|null)[]>([]);
@@ -72,7 +74,20 @@ export default function TransferHub({ onExit }: { onExit: () => void }) {
       {lock && <p role="status" className="mx-notice"><Eye size={16}/> {lock}
         <button onClick={onExit}><ArrowLeft size={14}/> 返回生涯大厅</button></p>}
       <section id="mgr-pane" role="tabpanel" aria-labelledby={'mgr-' + tab}>
-        {tab === 'market' && <Directory home={home} disabled={!available} onTalk={setDeal} resume={resume}/>}
+        {tab === 'market' && <>
+          {home && <div className="mx-league">
+            <div className="mx-pills" role="group" aria-label="交易方式">
+              <button aria-pressed={mode==='buy'} onClick={() => setMode('buy')}>全联盟名单</button>
+              <button aria-pressed={mode==='sell'} onClick={() => setMode('sell')}>推销我队选手</button>
+              <button aria-pressed={mode==='wire'} onClick={() => setMode('wire')}>转会动态</button>
+            </div>
+            {mode !== 'wire' && state.transferMarket.news?.[0] && <button className="mx-latest" onClick={() => setMode('wire')}>
+              <strong>最新</strong> {state.transferMarket.news[0].headline}</button>}
+          </div>}
+          {mode === 'sell' && home ? <Sales home={home} disabled={!available}/>
+            : mode === 'wire' && home ? <NewsFeed/>
+            : <Directory home={home} disabled={!available} onTalk={setDeal} resume={resume}/>}
+        </>}
         {tab === 'offers' && <IncomingOffers home={home} disabled={!available}/>}
         {tab === 'youth' && (available ? <YouthAcademy /> :
           <div className="mx-empty"><Sprout size={38}/><h2>青训营</h2><p>{lock}</p></div>)}
@@ -92,15 +107,18 @@ function Directory({ home, disabled, onTalk, resume }: {
   const [query, setQuery] = useState('');
   const [role, setRole] = useState<PlayerRole|'ALL'>('ALL');
   const [region, setRegion] = useState<MarketRegion>('ALL');
+  const [club, setClub] = useState('ALL');
+  const clubs = Object.values(state.teams).filter(t => t.id !== home?.id && (region === 'ALL' || t.region === region))
+    .sort((a,b)=>a.shortName.localeCompare(b.shortName));
   const [selected, select] = useState('');
   const [page, go] = useState(0);
   const [order, sort] = useState('OVR');
   const results = useMemo(() => {
-    const list = listPlayers(state, region, role, query);
+    const list = listPlayers(state, region, role, query, club);
     if (order === 'price') list.sort((a,b) => a.value - b.value);
     if (order === 'local' && home) list.sort((a,b) => Number(isImport(a.player,home)) - Number(isImport(b.player,home)));
     return list;
-  }, [state, region, role, query, order, home]);
+  }, [state, region, role, query, order, home, club]);
   const total = Math.ceil(results.length / pageSize);
   const index = Math.min(page, Math.max(0, total - 1));
   const rows = results.slice(index * pageSize, (index + 1) * pageSize);
@@ -144,7 +162,7 @@ function Directory({ home, disabled, onTalk, resume }: {
     <div className="mx-grid">
       <div className="mx-panel">
         <div className="mx-top">
-          <h2>球探名单 <small>{results.length} 人</small></h2>
+          <h2>球探名单 <small>{club === 'ALL' && clubs.length + ' 队 · '}{results.length} 人</small></h2>
           <label className="mx-search"><Search size={16} aria-hidden="true"/>
             <input type="search" aria-label="搜索选手或俱乐部" placeholder="搜索选手或俱乐部" value={query}
               onChange={e => { setQuery(e.target.value); reset(); }}/></label>
@@ -152,8 +170,13 @@ function Directory({ home, disabled, onTalk, resume }: {
         <div className="mx-filter">
           <div className="mx-pills" role="group" aria-label="俱乐部赛区">
             {(['ALL', ...REGION_IDS] as const).map(id => <button key={id} aria-pressed={region === id}
-              onClick={() => { setRegion(id); reset(); }}>{id === 'ALL' ? '全部' : id}</button>)}
+              onClick={() => { setRegion(id); setClub('ALL'); reset(); }}>{id === 'ALL' ? '全部' : id}</button>)}
           </div>
+          <select aria-label="选择战队" value={club} onChange={e => {setClub(e.target.value); reset();}}>
+            <option value="ALL">全部战队</option>
+            {home && <option value="FREE">自由身</option>}
+            {clubs.map(t => <option key={t.id} value={t.id}>{t.shortName} · {t.name}</option>)}
+          </select>
           <select aria-label="位置" value={role} onChange={e => {setRole(e.target.value as PlayerRole|'ALL'); reset();}}>
             <option value="ALL">全部位置</option>
             {Object.entries(playerRoleLabel).map(([key,name]) => <option key={key} value={key}>{name}</option>)}
@@ -172,7 +195,7 @@ function Directory({ home, disabled, onTalk, resume }: {
             return <button key={player.id} type="button" className="mx-row" aria-pressed={player.id === focus.player.id}
               onClick={() => inspect(player.id)}>
               <b>{player.rating}</b>
-              <span className="mx-name">{player.handle} {player.isIgl && <small>IGL</small>}</span>
+              <span className="mx-name">{player.handle} {row.bench && <small>替补</small>} {player.isIgl && <small>IGL</small>}</span>
               <span className="mx-club">{seller && <ClubMark team={seller} size="sm"/>}{seller?.shortName ?? '自由身'}
                 <small>{seller?.region ?? player.originRegion}</small></span>
               <span>{playerRoleLabel[player.role]}</span>
@@ -185,7 +208,7 @@ function Directory({ home, disabled, onTalk, resume }: {
             <button className="mx-secondary" disabled={index+1 >= total} aria-label="下一页" onClick={() => reset(index+1)}><ChevronRight size={17}/></button>
           </div>
         </> : <div className="mx-empty"><p>没有符合条件的选手。</p><button className="mx-secondary" onClick={() => {
-          setRegion('ALL'); setRole('ALL'); setQuery(''); reset();
+          setRegion('ALL'); setClub('ALL'); setRole('ALL'); setQuery(''); reset();
         }}>重置筛选</button></div>}
       </div>
       {focus && <aside className="mx-panel" ref={details} tabIndex={-1} aria-label="球探报告">

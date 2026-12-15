@@ -7,6 +7,7 @@ import type { Player, PlayerAttributes, PlayerRole, ScheduleMatch, Team } from '
 import { clubKey, moveDynastyPlayer } from './dynasty';
 import { isImport, MAX_IMPORTS, playerKey, playerRegion } from './playerRegions';
 import type { CareerState } from './useCareerStore';
+import { defaultContract, news } from './transferEngine';
 
 export type CustomDraft = PlayerAttributes & Pick<Player, 'handle' | 'nationality' | 'role' | 'agentPool' | 'traits'> & {
   age: number;
@@ -133,7 +134,7 @@ export function customSuitors(state: Market, player: Player) {
   return bids.sort((a,b) => b.fit - a.fit || a.team.id.localeCompare(b.team.id));
 }
 
-export function settleCustomMarket(state: CareerState, match: ScheduleMatch): Partial<Market> {
+export function settleCustomMarket(state: CareerState, match: ScheduleMatch): Partial<CareerState> {
   if (!state.userTeamId || ![match.teamAId, match.teamBId].includes(state.userTeamId) ||
       (state.activeLiveMatch && state.activeLiveMatch.matchId !== match.id) ||
       (state.preparation && state.preparation.matchId !== match.id)) return {};
@@ -141,16 +142,30 @@ export function settleCustomMarket(state: CareerState, match: ScheduleMatch): Pa
   if (!available.length) return {};
   const teams = { ...state.teams };
   const signed = new Set<string>();
+  let transferMarket = state.transferMarket;
+  const held = new Set([transferMarket.loan?.partnerId,transferMarket.talk?.sellerId,
+    ...transferMarket.inbox.map(b => b.buyerId)]);
+  const cooling = new Set((transferMarket.news ?? [])
+    .filter(n => (transferMarket.window ?? 0) - n.window <= 2).flatMap(n => n.clubs));
+  const contracts = { ...transferMarket.contracts };
   let freeAgents = state.freeAgents;
   for (const player of available) {
-    const bid = customSuitors(state, player).find(b => b.team.id !== state.transferMarket.loan?.partnerId && !signed.has(b.team.id));
+    if (player.id === transferMarket.talk?.targetId) continue;
+    const terms = { ...defaultContract(player,false), years:1 };
+    const bid = customSuitors(state, player).find(b => !held.has(b.team.id) && !signed.has(b.team.id)
+      && !cooling.has(clubKey(b.team.id)) && b.team.budget >= terms.salary + Math.max(10000, .08 * b.team.budget));
     if (!bid) continue;
     const result = install(bid.team, player, bid.outgoingId, freeAgents);
-    teams[bid.team.id] = result.team;
+    const released = bid.team.roster.find(p => p.id === bid.outgoingId)!;
+    contracts[playerKey(player)] = terms;
+    contracts[playerKey(released)] = defaultContract(released,true);
+    teams[bid.team.id] = { ...result.team, budget:bid.team.budget-terms.salary };
+    transferMarket = news(transferMarket,state.seasonYear,'free',[bid.team],[player,released],
+      bid.team.shortName + ' 免签 ' + player.handle + ' · ' + released.handle + ' 转为自由身');
     freeAgents = result.freeAgents;
     signed.add(bid.team.id);
   }
-  return signed.size ? { teams, freeAgents } : {};
+  return signed.size ? { teams, freeAgents, transferMarket:{...transferMarket, contracts} } : {};
 }
 
 // Dynasty rollover can re-register an official player or dissolve a club. Never duplicate a starter.

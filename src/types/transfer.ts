@@ -32,11 +32,23 @@ export interface Talk {
   stage: 'club' | 'personal';
   patience: number;
   asking: number;
+  /** Frozen when the club opens a negotiation. Absent on v2.6 and earlier quotes. */
+  premium?: number;
   cash: number;
   bonus: number;
   message: string;
 }
+export interface TransferNews {
+  year: number;
+  window: number;
+  clubs: string[];
+  players: string[];
+  kind: 'swap' | 'free' | 'sale' | 'sign';
+  headline: string;
+}
 export interface TransferBook {
+  window?: number;
+  news?: TransferNews[];
   round: number; // Completed managed series, not global weeks (those restart between stages).
   serial: number;
   contracts: Record<string, MarketContract>;
@@ -53,6 +65,7 @@ export type TransferCommand =
   | { type: 'club'; id: string; cash: number; bonus: number }
   | ({ type: 'personal'; id: string; confirmReleaseId?: string } & Terms)
   | { type: 'cancel'; id: string }
+  | { type: 'sell'; buyerId: string; playerId: string; cash: number; replaces: string; coverId?: string; serial: number }
   | { type: 'reply'; id: string; action: 'reject' | 'accept' | 'counter'; cash?: number; swapId?: string; confirmReplacementId?: string };
 export interface TransferResult {
   ok: boolean;

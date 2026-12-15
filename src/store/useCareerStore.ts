@@ -19,6 +19,7 @@ import { historicalChampionsRule, historicalMastersRule } from '../data/eras/his
 import { carryDynastyRosters, clubKey, dynastyOpeningYear, nextDynastySeason, planStarterTrade } from './dynasty';
 import { playerKey, restorePlayerRegions } from './playerRegions';
 import { advanceTransfers, negotiate, transferBook } from './transferEngine';
+import { closesMarketRound, runLeagueWindow } from './leagueTransfers';
 import type { TransferBook, TransferCommand, TransferResult } from '../types/transfer';
 import { allMatchReports, readMatchReports, reportKey, withMatchReport } from './matchReports';
 import { academyAfterSeries, emptyAcademy, manageAcademy, restoreAcademy, type AcademyAction, type YouthAcademyState } from './youthAcademy';
@@ -1749,7 +1750,10 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
     const training = academyAfterSeries(completed, completed.matchReports[reportKey(state.seasonYear, match.id)]);
     const trained = { ...completed, ...training };
     const customMoves = settleCustomMarket(trained, match);
-    set({ ...next, ...training, ...customMoves, ...advanceTransfers({ ...trained, ...customMoves }, match) });
+    const settled = { ...next, ...training, ...customMoves, ...advanceTransfers({ ...trained, ...customMoves }, match) };
+    const window = closesMarketRound(state,match,getActiveStageMatches(state),completed.phase)
+      ? runLeagueWindow({ ...state, ...settled }, state.phase + ':' + match.round) : {};
+    set({ ...settled, ...window });
   };
   const hydrateCheckpoint = (legacyHistoricalSlot = false) => {
     const state = get();
@@ -1990,6 +1994,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const { teams } = roster;
       const team = teams[userTeamId];
       if (!team || Object.values(teams).some((entry) => entry.roster.length !== 5)) return false;
+      const youthAcademy = restoreAcademy(state.youthAcademy, teams, userTeamId, true);
       const kickoffBrackets = historicalKickoff(source.meta.year, teams, state.championsShanghai?.qualifiers.map((q) => q.teamId));
       const championshipHistory = state.championshipHistory.map((record): ChampionshipRecord =>
         record.seasonYear === state.seasonYear && !record.finalPoints ? {
@@ -2000,8 +2005,8 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         historicalMapPools: {},
         historical: {...source.meta, playoffHonors:history.playoffHonors, dynasty:{openingYear:dynastyOpeningYear(history), offseason:true}},
         seasonYear:source.meta.year, userTeamId, ...roster, phase:'STAGE_1_REGULAR',
-        transferMarket: transferBook(roster, state.transferMarket, true),
-        youthAcademy: restoreAcademy(state.youthAcademy, teams, userTeamId, true),
+        transferMarket: transferBook({ ...roster, youthAcademy }, state.transferMarket, true),
+        youthAcademy,
         currentWeek:deriveCurrentWeek(source.stage1), stage1Regular:source.stage1,
         stage2Regular:source.stage2, stage2TeamsGroupOverrides:source.stage2Groups,
         regularSchedule:source.stage1, playoffsBracket:[], kickoffBrackets, mastersSantiago:null,
@@ -2084,6 +2089,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       if (!history?.dynasty?.offseason) return false;
       const kickoffBrackets = state.kickoffBrackets ?? historicalKickoff(history.year, state.teams);
       set({
+        ...runLeagueWindow(state, 'offseason'),
         historical: {...history, dynasty: {...history.dynasty, offseason: false}},
         ...(kickoffBrackets ? {
           kickoffBrackets, phase: 'KICKOFF' as const, regularSchedule: [], currentWeek: 1,
@@ -2104,9 +2110,12 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const kickoffBrackets = generateAllKickoffBrackets(state.teams);
       const userRegion = state.teams[state.userTeamId]?.region ?? 'CN';
 
+      const transferMarket = transferBook(state, state.transferMarket, true);
       set({
         ...end,
-        transferMarket: transferBook(state, state.transferMarket, true),
+        transferMarket,
+        ...(current.phase === 'COMPLETED'
+          ? runLeagueWindow({ ...state, transferMarket, seasonYear: nextSeasonYear }, 'offseason') : {}),
         seasonYear: nextSeasonYear,
         youthAcademy: { ...state.youthAcademy, scouted: false, listed: [] },
         matchReports: allMatchReports(state),
@@ -2534,14 +2543,13 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       }
       migrated.globalPlayerPatches = get().globalPlayerPatches;
       // An explicitly empty pool in a new slot must not resurrect a signed player.
-      if (isHistory || snapshot.transferMarket) {
-        migrated.freeAgents = snapshot.transferMarket && Array.isArray(snapshot.freeAgents)
-          ? cloneFreeAgents(snapshot.freeAgents) : [];
+      if (snapshot.transferMarket) {
+        migrated.freeAgents = Array.isArray(snapshot.freeAgents) ? cloneFreeAgents(snapshot.freeAgents) : [];
+      } else if (isHistory) {
+        // A pre-market historical save can still own a custom prospect or a re-sign option.
+        migrated.freeAgents = cloneFreeAgents(Array.isArray(snapshot.freeAgents)
+          ? snapshot.freeAgents.filter(p => p?.customProfile || p?.customRelease) : []);
       }
-      // Old historical slots excluded the classic free-agent pool. Only restore career-local entries.
-      else if (isHistory) migrated.freeAgents = cloneFreeAgents(
-        Array.isArray(snapshot.freeAgents) ? snapshot.freeAgents.filter(p => p?.customProfile || p?.customRelease) : [],
-      );
       let badOverlay = false;
       if (snapshot.playerPatches) {
         try {
