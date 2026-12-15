@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.7.0';
+export const APP_VERSION = 'v2.8.0';
 
 export interface ChangelogRelease {
   version: string;
@@ -9,6 +9,17 @@ export interface ChangelogRelease {
 
 // Newest first. Add a release here and update APP_VERSION when publishing it.
 export const CHANGELOG: readonly ChangelogRelease[] = [
+  {
+    version: 'v2.8.0',
+    title: '真实转会窗、选手审计与实战调整',
+    note: '旧存档可继续使用，已保存的对局和战报保留。',
+    entries: [
+      { title: '真实转会窗与名单锁', description: '仅在开放窗口办理转会和名单变更；支持纯现金卖人、多名选手换一人，卖人后不会自动买人补位。' },
+      { title: '复核 245 名选手，181 人年龄显著修正', description: '有公开依据的年龄中，181 人与旧模拟年龄相差至少两岁。经典 2026 档的 Zeus 为 18 岁决斗位，可选霓虹；自动 BP 与实战共用职责覆盖，修复漏选烟位。' },
+      { title: '自创选手六维与个人攻防进入实战', description: '自创选手可单独调进攻和防守，六维属性与攻防调整随存档保留，在实战中生效。' },
+      { title: '保下的冥驹优先交给队内狙击手', description: '保住的冥驹可交给符合条件的主狙，不重复扣钱。每队常规限购一把，只有两名顶级主狙时才可配置两把，不会没收已有的枪。' },
+    ],
+  },
   {
     version: 'v2.7.0',
     title: '战术引擎 Phase 3 · 王朝养成',
