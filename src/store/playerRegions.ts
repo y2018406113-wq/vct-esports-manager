@@ -1,5 +1,6 @@
 import { historicalEdition, parseHistoricalYear, SEASON_YEARS } from '../data/eras/historicalSeasons';
 import { REGION_IDS } from '../data/regions';
+import { playerResidency } from '../data/residency';
 import { contractedPlayers, TEAMS_2026 } from '../data/teams2026';
 import type { HistoricalYear, Player, RegionId, Team } from '../types';
 
@@ -47,11 +48,28 @@ export function restorePlayerRegions(teams: Record<string, Team>, openingYear?: 
   }]));
 }
 
+// Unknown residency reserves an import slot; it never becomes domestic by joining a club.
 export function isImport(player: Player, team: Team) {
-  const region = playerRegion(player);
-  return region !== undefined && region !== team.region;
+  return playerResidency(player) !== team.region;
 }
 
-export function importCount(team: Team) {
-  return team.roster.filter(player => isImport(player, team)).length;
+export function registeredPlayers(team: Team, academy: readonly Player[] = []) {
+  return [...team.roster, ...team.reserves ?? [], ...academy.filter(p => p.teamId === team.id)];
+}
+
+export function importCount(team: Team, academy?: readonly Player[]) {
+  return registeredPlayers(team, academy).filter(player => isImport(player, team)).length;
+}
+
+export function quotaError(team: Team, count: number, prior = 0) {
+  if (count > MAX_IMPORTS && count >= prior)
+    return team.shortName + ' 操作后将有 ' + count + ' 名外援（含替补），超过外援上限：每队最多 2 名；超额旧档需先减少外援。';
+}
+
+export function residencyError(before: Team | undefined, after: Team, beforeBench: readonly Player[] = [], afterBench = beforeBench) {
+  const registered = registeredPlayers(after, afterBench);
+  const prior = new Set(before ? registeredPlayers(before, beforeBench).map(playerKey) : []);
+  const unknown = registered.find(p => !playerResidency(p) && !prior.has(playerKey(p)));
+  if (unknown) return '无法核实 ' + unknown.handle + ' 的国籍归属，不能新增注册。';
+  return quotaError(after, importCount(after, afterBench), before ? importCount(before, beforeBench) : 0);
 }

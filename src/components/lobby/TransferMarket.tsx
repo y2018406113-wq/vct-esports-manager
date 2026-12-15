@@ -9,7 +9,8 @@ import { TransferDesk } from './TransferDesk';
 import { AGENTS_BY_ID, REGION_IDS, TRAIT_DEFINITIONS } from '../../data';
 import { getPlayerTraits } from '../../engine/TraitModifiers';
 import { liveMatchScope, useCareerStore } from '../../store';
-import { isImport, MAX_IMPORTS, playerRegion } from '../../store/playerRegions';
+import { isImport, MAX_IMPORTS } from '../../store/playerRegions';
+import { playerResidency } from '../../data/residency';
 import type { Player, Team } from '../../types';
 import { isCurrentTrade, previewTrade, tradeCandidates, tradePartners, type MarketRegion, type TradePreview } from './transferPreview';
 
@@ -23,7 +24,7 @@ function profile(player: Player) {
 }
 
 function optionLabel(player: Player, team: Team) {
-  const region = playerRegion(player);
+  const region = playerResidency(player);
   return `${profile(player)} · ${isImport(player, team) ? '外援 ' : ''}${region ?? '赛区待核'}`;
 }
 
@@ -243,7 +244,7 @@ function Market({ defaultOpen }: { defaultOpen: boolean }) {
         </div>
       </div>
       {open && <>
-        <p className="border-t border-line pt-3 leading-6 text-muted">选择要替下的首发，再选择转会或免签。首发保持五人，注册赛区不同即为外援，每队最多 {MAX_IMPORTS} 名。下方互换估值不含薪资，最终以谈判为准。</p>
+        <p className="border-t border-line pt-3 leading-6 text-muted">选择要替下的首发，再选择转会或免签。首发保持五人，按国籍归属计算外援（含替补），每队最多 {MAX_IMPORTS} 名。下方互换估值不含薪资，最终以谈判为准。</p>
         <div role="group" aria-label="交易俱乐部赛区" className="my-3 flex flex-wrap items-center gap-1.5">
           <span className="mr-1 text-caption text-muted">俱乐部赛区</span>
           {(['ALL', ...REGION_IDS] as const).map(id => (

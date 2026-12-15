@@ -1,11 +1,13 @@
 import { canonicalAgentPool } from '../data/agentCatalog';
 import { RATING_DIMENSIONS } from '../data/playerRatingsV23';
 import { REGION_IDS } from '../data/regions';
+import { nationalityResidency, playerResidency } from '../data/residency';
+import { validAcademyPotential } from './customAcademyProgress';
 import { NEUTRAL_SIDE_SKILL, projectCustomRating, sideSkillScore, validSkillScore } from '../data/playerSideSkills';
 import { TRAIT_IDS } from '../data/traits';
-import type { PersonalSideSkills, Player, PlayerAttributes, PlayerRole, ScheduleMatch, Team } from '../types';
+import type { PersonalSideSkills, Player, PlayerAttributes, PlayerRole, RegionId, ScheduleMatch, Team } from '../types';
 import { clubKey, moveDynastyPlayer } from './dynasty';
-import { isImport, MAX_IMPORTS, playerKey, playerRegion } from './playerRegions';
+import { importCount, isImport, playerKey, playerRegion, quotaError, residencyError } from './playerRegions';
 import type { CareerState } from './useCareerStore';
 import { defaultContract, news, registrationError } from './transferEngine';
 import { transferWindow } from './transferWindow';
@@ -14,6 +16,8 @@ export type CustomDraft = PlayerAttributes & PersonalSideSkills & Pick<Player, '
   age: number;
   originRegion: NonNullable<Player['originRegion']>;
   leadership: number;
+  developmentMode?: 'free' | 'academy';
+  potential?: number;
 };
 export type Destination = { kind: 'market' } | { kind: 'starter'; outgoingId: string };
 export type CustomRegistration = { draft: CustomDraft } | { freeAgentId: string };
@@ -23,6 +27,7 @@ export const customRoles: Record<PlayerRole, string> = {
 };
 export const templates = {
   rookie: { aim: 78, gameSense: 78, clutch: 76, utility: 79, composure: 77, leadership: 76 },
+  academy: { aim: 68, gameSense: 68, clutch: 68, utility: 68, composure: 68, leadership: 68 },
   star: { aim: 95, gameSense: 90, clutch: 91, utility: 86, composure: 92, leadership: 87 },
 };
 
@@ -54,10 +59,11 @@ export function createdPlayers(state: PlayerPool) {
 
 export function customDraftOf(player: Player, year: number): CustomDraft {
   if (!player.customProfile || !player.originRegion) throw Error('未找到完整的自创资料。');
-  const { attackSkill, defenseSkill } = player.customProfile;
+  const { attackSkill, defenseSkill, academy } = player.customProfile;
   return {
     ...(validSkillScore(attackSkill) ? { attackSkill } : {}),
     ...(validSkillScore(defenseSkill) ? { defenseSkill } : {}),
+    ...(academy ? { developmentMode: 'academy', potential: academy.potential } as const : {}),
     handle: player.handle, nationality: player.nationality, age: year - player.customProfile.birthYear,
     originRegion: player.originRegion, role: player.role, agentPool: [...player.agentPool], traits: [...player.traits],
     aim: player.aim, gameSense: player.gameSense, clutch: player.clutch,
@@ -67,9 +73,9 @@ export function customDraftOf(player: Player, year: number): CustomDraft {
 
 // The form and the actual registration share normalization and validation.
 // Unlike planRegistration this is safe to run while typing: it allocates no IDs.
-export function draftIssues(state: PlayerPool, d: Pick<CustomDraft,'handle'|'nationality'|'age'>, editing?: Player, year?: number) {
+export function draftIssues(state: PlayerPool, d: Pick<CustomDraft,'handle'|'nationality'|'age'|'developmentMode'|'potential'>, editing?: Player, year?: number) {
   const handle = clean(d.handle), nationality = clean(d.nationality);
-  const issues: Partial<Record<'handle'|'nationality'|'age',string>> = {};
+  const issues: Partial<Record<'handle'|'nationality'|'age'|'potential',string>> = {};
   if (!handle) issues.handle = '请先填写选手 ID。';
   else if (!/^[\p{L}\p{N}_.-]{1,16}$/u.test(handle) || !/[\p{L}\p{N}]/u.test(handle))
     issues.handle = 'ID 限 1–16 字，至少含一个文字或数字，可搭配下划线、点和短横线。';
@@ -78,10 +84,16 @@ export function draftIssues(state: PlayerPool, d: Pick<CustomDraft,'handle'|'nat
   if (!nationality) issues.nationality = '请填写国籍。';
   else if (!/^[\p{L}][\p{L}\p{M} ·.'-]{0,23}$/u.test(nationality))
     issues.nationality = '国籍须以文字开头，不含数字，限 24 字。';
+  else if (!nationalityResidency(nationality) && nationality !== editing?.nationality)
+    issues.nationality = '请填写可确定归属的国籍，如 CN、KR、US、TR。';
   if (!d.age) issues.age = '请填写年龄。';
   else if (!Number.isInteger(d.age) || d.age < 16 || (d.age > 45 && (!editing?.customProfile ||
     !year || year - editing.customProfile.birthYear !== d.age))) {
     issues.age = '年龄需为 16–45 的整数。';
+  }
+  if (!editing && d.developmentMode === 'academy') {
+    if (d.age < 16 || d.age > 18) issues.age = '青训养成年龄须为 16–18 岁。';
+    if (!validAcademyPotential(d.potential)) issues.potential = '青训潜力须为 86–95 的整数。';
   }
   return issues;
 }
@@ -102,12 +114,24 @@ function profile(state: CareerState, d: CustomDraft, editing?: Player) {
       new Set(d.traits).size !== d.traits.length || d.traits.some(id => !TRAIT_IDS.includes(id)))
     return fail('请选择 1–2 个不同的有效特质。');
 
+  const academy = editing?.customProfile?.academy;
+  if (editing && (d.developmentMode === 'academy') !== !!academy) return fail('创建后不能切换养成模式。');
+  if (academy && (d.age !== state.seasonYear - editing!.customProfile!.birthYear || d.potential !== academy.potential ||
+      RATING_DIMENSIONS.some(k => d[k] !== editing![k]) || d.leadership !== (editing!.iglCalling ?? editing!.iglReading ?? editing!.gameSense) ||
+      attackSkill !== sideSkillScore(editing!.customProfile?.attackSkill) || defenseSkill !== sideSkillScore(editing!.customProfile?.defenseSkill)))
+    return fail('青训年龄、潜力与数值由养成记录决定，不能手动改。');
+  const rating = academy ? editing!.rating : projectCustomRating({ ...d, attackSkill, defenseSkill }, editing);
+  if (!editing && d.developmentMode === 'academy' && (rating < 65 || rating > 72))
+    return fail('青训初始综合评分须为 65–72。');
+  const newAcademy = !editing && d.developmentMode === 'academy' ? {
+    potential: d.potential!, initialRating: rating, points: 0, year: state.seasonYear, startRating: rating,
+  } : academy;
   return { ok: true as const, fields: {
-    handle, name: handle, nationality, originRegion: d.originRegion,
-    role: d.role, agentPool, traits: [...d.traits], rating: projectCustomRating({ ...d, attackSkill, defenseSkill }, editing),
+    handle, name: handle, nationality, originRegion: d.originRegion, residencyRegion: nationalityResidency(nationality),
+    role: d.role, agentPool, traits: [...d.traits], rating,
     aim: d.aim, gameSense: d.gameSense, clutch: d.clutch, utility: d.utility, composure: d.composure,
     iglReading: d.leadership, iglCalling: d.leadership,
-    customProfile: { birthYear: state.seasonYear - d.age,
+    customProfile: { birthYear: state.seasonYear - d.age, ...(newAcademy ? { academy: newAcademy } : {}),
       ...(attackSkill === NEUTRAL_SIDE_SKILL ? {} : { attackSkill }),
       ...(defenseSkill === NEUTRAL_SIDE_SKILL ? {} : { defenseSkill }) },
   } };
@@ -150,15 +174,21 @@ export function planCustomEdit(state: CareerState, id: string, d: CustomDraft) {
     const updated = { ...team, [source]: team[source]!.map(replace) };
     patch.teams = { ...state.teams, [team.id]: updated };
   } else return fail('原队伍不存在，请重新选择。');
+  if (team && playerResidency(previous) !== playerResidency(player)) {
+    const before = state.youthAcademy.reserves.map(s => s.player);
+    const after = (patch.youthAcademy ?? state.youthAcademy).reserves.map(s => s.player);
+    const issue = residencyError(team, patch.teams?.[team.id] ?? team, before, after);
+    if (issue) return fail(issue);
+  }
   return { ok: true as const, player, previous, patch };
 }
 
-export function eligibility(team: Team, outgoingId: string, region: CustomDraft['originRegion']) {
-  if (team.roster.length !== 5 || !team.roster.some(p => p.id === outgoingId)) return '请选择要替换的首发。';
-  const kept = team.roster.filter(p => p.id !== outgoingId);
-  if (kept.some(p => !playerRegion(p))) return '有选手所属赛区不明，暂时无法签约。';
-  const count = kept.filter(p => isImport(p, team)).length + Number(region !== team.region);
-  return count > MAX_IMPORTS ? '签约后将有 ' + count + ' 名外援，每队最多 ' + MAX_IMPORTS + ' 名。请调整替换人选。' : null;
+export function eligibility(team: Team, outgoingId: string, residency: RegionId | null, academy: readonly Player[] = []) {
+  const leaving = team.roster.find(p => p.id === outgoingId);
+  if (team.roster.length !== 5 || !leaving) return '请选择要替换的首发。';
+  if (!residency) return '国籍归属待核，暂不能注册。';
+  const before = importCount(team, academy);
+  return quotaError(team, before - Number(isImport(leaving, team)) + Number(residency !== team.region), before) ?? null;
 }
 
 function install(team: Team, entrant: Player, outgoingId: string, freeAgents: Player[]) {
@@ -189,15 +219,16 @@ export function planRegistration(state: CareerState, input: CustomRegistration, 
     if (!agent) return fail('自由选手已签约或不在当前存档。');
     player = agent;
   }
-  if (dest.kind !== 'starter' || !player.originRegion) return fail('请选择有效去向。');
-  const error = eligibility(team, dest.outgoingId, player.originRegion);
+  if (dest.kind !== 'starter') return fail('请选择有效去向。');
+  const error = eligibility(team, dest.outgoingId, playerResidency(player), state.youthAcademy.reserves.map(s => s.player));
   if (error) return fail(error);
   return { ok: true as const, ...install(team, player, dest.outgoingId, state.freeAgents) };
 }
 
 /** AI clubs bid only for a genuine starter upgrade. No score RNG, no alteration of a match in progress. */
-export function customSuitors(state: Market, player: Player) {
-  if (!player.customProfile || !player.originRegion) return [];
+export function customSuitors(state: Market & Partial<Pick<CareerState, 'youthAcademy'>>, player: Player) {
+  const residency = playerResidency(player);
+  if (!player.customProfile || !residency) return [];
   const bids: { team: Team; outgoingId: string; fit: number }[] = [];
   for (const team of Object.values(state.teams)) {
     if (team.id === state.userTeamId) continue;
@@ -205,8 +236,8 @@ export function customSuitors(state: Market, player: Player) {
     for (const p of team.roster) {
       const gain = player.rating - p.rating;
       if (gain <= 0 || (p.role !== player.role && p.role !== 'Flex' && player.role !== 'Flex')) continue;
-      if (eligibility(team, p.id, player.originRegion)) continue;
-      const fit = gain + (team.region === player.originRegion ? 3 : 0) + (p.role === player.role ? 2 : 0)
+      if (eligibility(team, p.id, residency, state.youthAcademy?.reserves.map(s => s.player))) continue;
+      const fit = gain + (team.region === residency ? 3 : 0) + (p.role === player.role ? 2 : 0)
         + (p.isIgl ? ((player.iglCalling ?? 80) - (p.iglCalling ?? 80)) / 4 : 0);
       if (fit > (best?.fit ?? 0)) best = { team, outgoingId: p.id, fit };
     }

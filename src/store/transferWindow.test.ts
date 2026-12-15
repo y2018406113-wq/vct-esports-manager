@@ -4,6 +4,7 @@ import { lineupNotice,transferWindow } from './transferWindow';
 import { runLeagueWindow } from './leagueTransfers';
 import { dealTerms, contractOf, salePlan, clubPlayers } from './transferEngine';
 import { importCount, playerKey } from './playerRegions';
+import { domesticTestRoster } from './residency.fixture';
 import { loadCareerSnapshot,saveCareerSnapshot } from './storage';
 import type { Player,ScheduleMatch,Team } from '../types';
 import type { TransferCommand } from '../types/transfer';
@@ -22,8 +23,9 @@ function buyerCash(player:Player, buyer:Team) {
   return cash;
 }
 function ask(seller:Team,take:Player[],give:Player[]=[]) {
-  expect(send({type:'start',kind:give.length?'swap':'cash',sellerId:seller.id,targetId:take[0]!.id,
-    targetIds:take.map(p=>p.id),outgoingIds:give.map(p=>p.id)}).ok).toBe(true);
+  const started = send({type:'start',kind:give.length?'swap':'cash',sellerId:seller.id,targetId:take[0]!.id,
+    targetIds:take.map(p=>p.id),outgoingIds:give.map(p=>p.id)});
+  expect(started.ok, started.message).toBe(true);
   const talk=book().talk!;
   expect(send({type:'club',id:talk.id,cash:talk.asking,bonus:0}).ok).toBe(true);
   return talk;
@@ -43,7 +45,10 @@ async function reload() {
   get().returnToLobby();
   expect(await get().loadCareerFromSlot(slot)).toBe(true);
 }
-beforeEach(()=>get().startNewCareer('xlg','v28-window'));
+beforeEach(() => {
+  get().startNewCareer('xlg', 'v28-window');
+  set({ teams: { ...get().teams, xlg: domesticTestRoster(home()) } });
+});
 afterEach(()=>get().resetStore());
 
 describe('real career market boundaries',()=>{
@@ -146,7 +151,8 @@ describe('atomic settlement',()=>{
     expect(all()).toEqual(initial);
     await reload();
     expect(home().roster).toHaveLength(4);
-    const b=other('blg'), askFor=b.roster.slice(0,2), sendOne=home().roster.slice(0,1);
+    const b=other('blg'), askFor=b.roster.slice(0,2), sendOne=home().roster.filter(p=>playerKey(p)==='xlg-happywei');
+    expect(sendOne).toHaveLength(1);
     ask(b,askFor,sendOne);
     const pending=terms(askFor), state=get();
     expect(send({...pending,extraTerms:{[askFor[1]!.id]:{...dealTerms(get(),askFor[1]!),salary:0}}}).ok).toBe(false);

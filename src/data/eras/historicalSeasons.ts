@@ -4,6 +4,7 @@ import { calibrateEdition2026 } from '../roleCalibration';
 import { ACTIVE_MAP_IDS } from '../maps';
 import { completeMapProfile } from '../maps/simulationProfiles';
 import { REGION_IDS } from '../regions';
+import { withPlayerResidency } from '../residency';
 
 export const SEASON_YEARS = [2024, 2025, 2026, 2027] as const;
 export type { HistoricalCareerMeta, HistoricalYear } from '../../types';
@@ -130,7 +131,7 @@ function rosterForYear(year: HistoricalYear, team: Team): HistoricalTeam {
   const id = prefix(year, team.id);
   return {
     ...completeMapProfile(team), id,
-    roster: team.roster.map((player) => ({
+    roster: team.roster.map((player) => withPlayerResidency({
       ...calibrateEdition2026({
         ...player, teamId: id, id: prefix(year, `${team.id}:p:${player.id}`),
         agentPool: [...new Set(player.agentPool.map(canonicalAgentId).filter((id): id is string => !!id))],

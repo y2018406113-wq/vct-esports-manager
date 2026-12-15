@@ -1,10 +1,12 @@
 import { createSeededRng } from '../engine/SeededRng';
 import { AGENT_CATALOG } from '../data/agentCatalog';
 import { publishedBirth } from '../data/playerBiographies';
+import { localSimulationNationality, playerResidency, withPlayerResidency } from '../data/residency';
+import { awardCustomAcademy } from './customAcademyProgress';
 import type { Player, PlayerAttributes, Team } from '../types';
 import { metric } from './matchReports';
 import { carryEdits } from './playerEditor';
-import { playerKey, playerRegion } from './playerRegions';
+import { playerKey } from './playerRegions';
 import { clubKey } from './dynasty';
 import { isYouth, type YouthPlayer } from './youthAcademy';
 import type { CareerState } from './useCareerStore';
@@ -42,11 +44,12 @@ export function profile(p: Player, year: number) {
   const inferredPotential = () => Math.min(99, p.rating + (age <= 21 ? 8 + Math.floor(rng() * 9) : age <= 26 ? 3 : 0));
   const replacedEstimation = publicBirth && stored?.simulatedAge && previousAge !== birthYear;
   // Recalculate age-based upside once for a corrected estimate, never erase earned POT/progression.
-  const potential = youth?.potential ?? (replacedEstimation
+  const customPotential = p.customProfile?.academy?.potential;
+  const potential = customPotential ?? youth?.potential ?? (replacedEstimation
     ? Math.max(stored.potential, inferredPotential())
     : stored?.potential ?? inferredPotential());
   const simulatedAge = !publicBirth && (stored?.simulatedAge ?? (!p.customProfile && !youth));
-  return { age, birthYear, potential: Math.max(p.rating, potential), simulatedAge };
+  return { age, birthYear, potential: customPotential ?? Math.max(p.rating, potential), simulatedAge };
 }
 
 function snapshot(p: Player): Stats {
@@ -98,6 +101,12 @@ function settlePlayer(p: Player, year: number, evidence: Evidence, edited: boole
   const rng = createSeededRng('rollover/' + year + '/' + playerKey(p));
   const retirementChance = age < 31 ? 0 : [0.10, 0.20, 0.38, 0.65][age - 31] ?? 1;
   const retired = rng() < retirementChance;
+  if (p.customProfile?.academy) {
+    const xp = played ? Math.min(180, 36 + played * 12 + scrims * 4) : Math.min(55, scrims * 14);
+    const next = edited ? p : awardCustomAcademy(p, year, xp, true);
+    return { next, row: { id: p.id, handle: p.handle, simulatedAge: false, age: age + 1, potential: life.potential,
+      before, after: snapshot(next), played, won, acs, scrims, retired } };
+  }
   let gain = 0, mechanical = 0, sense = 0, support = 0;
   if (age <= 21) {
     const room = Math.max(0, life.potential - before.rating);
@@ -155,15 +164,15 @@ function rookie(team: Team, role: Player['role'], year: number, seat: number): P
   const name = ['Lynx', 'Halo', 'Kite', 'Jade', 'Pico', 'Coda'][roll(6)] + String(year % 100) + seat;
   const agents = AGENT_CATALOG.filter(a => a.role === (role === 'Flex' ? 'Initiator' : role));
   const first = roll(agents.length);
-  return {
+  return withPlayerResidency<Player>({
     id: team.id + ':p:' + key, name, handle: name + '-' + team.shortName, teamId: team.id, originRegion: team.region,
-    nationality: { CN: 'CN', Pacific: 'KR', EMEA: 'FR', Americas: 'BR' }[team.region],
+    nationality: localSimulationNationality[team.region],
     role, rating, traits: [], agentPool: [...agents.slice(first), ...agents.slice(0, first)].slice(0, 3).map(a => a.id),
     aim: rating + 1, utility: rating, composure: rating, gameSense: rating - 1, clutch: rating,
     marketValue: rating * 1800, development: {
       birthYear: year - 16 - roll(4), potential: 82 + roll(14), simulatedAge: false,
     },
-  };
+  });
 }
 
 export function settleDevelopment(state: CareerState) {
@@ -194,7 +203,7 @@ export function settleDevelopment(state: CareerState) {
     const roster = team.roster.map((p, seat) => {
       const player = settle(p, '首发');
       if (player) return player;
-      const best = prospects.filter(q => q.teamId === team.id && playerRegion(q) === team.region)
+      const best = prospects.filter(q => q.teamId === team.id && playerResidency(q) === team.region)
         .sort((a, b) => Number(b.role === p.role) - Number(a.role === p.role) || b.rating - a.rating)[0];
       const successor = best ?? rookie(team, p.role, year + 1, seat + 1);
       if (best) prospects.splice(prospects.indexOf(best), 1);

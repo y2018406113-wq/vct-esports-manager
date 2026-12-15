@@ -8,6 +8,7 @@ import { importCount, playerKey, playerRegion } from './playerRegions';
 import { useCareerStore } from './useCareerStore';
 import { advanceTransfers, bidReplacement, clubStyle, contractOf, marketRegion, salaryRequest } from './transferEngine';
 import { reportKey, seasonLeaderboard } from './matchReports';
+import { domesticTestRoster } from './residency.fixture';
 
 const get = useCareerStore.getState;
 const home = () => get().teams[get().userTeamId!]!;
@@ -51,7 +52,10 @@ async function reload() {
   get().returnToLobby();
   expect(await get().loadCareerFromSlot(slot)).toBe(true);
 }
-beforeEach(() => { get().startNewCareer('xlg', 'fifa-014-unit'); });
+beforeEach(() => {
+  get().startNewCareer('xlg', 'fifa-014-unit');
+  useCareerStore.setState({ teams: { ...get().teams, xlg: domesticTestRoster(home()) } });
+});
 afterEach(() => get().resetStore());
 
 describe('two-stage market and contract lifecycle', () => {
@@ -69,7 +73,7 @@ describe('two-stage market and contract lifecycle', () => {
     expect(Object.values(book().contracts).every(c => c.value > 0 && c.salary > 0 && c.years >= 0 && c.years <= 3)).toBe(true);
     expect(new Set(Object.values(get().teams).map(clubStyle))).toEqual(new Set(['豪门', '务实', '重建']));
     expect(playerRegion(FREE_AGENTS_2026[0]!)).toBeUndefined();
-    expect(marketRegion(FREE_AGENTS_2026[0]!)).toBe('CN');
+    expect(marketRegion(FREE_AGENTS_2026[0]!)).toBe('EMEA');
     league();
   });
 
@@ -166,16 +170,17 @@ describe('two-stage market and contract lifecycle', () => {
     expect(get().clubFinance.balance).toBe(cash-120000);
     await reload();
     expect(home().roster).toEqual(existing);
-    expect(home().reserves).toContainEqual(expect.objectContaining({handle:'yay',originRegion:'Americas'}));
+    expect(home().reserves).toContainEqual(expect.objectContaining({handle:'yay',residencyRegion:'Americas'}));
     expect(get().freeAgents.map(playerKey)).not.toContain('fa-yay');
     league();
   });
 
-  it('honours the simulated club record, registration, playing time and clause in salary expectations', () => {
-    const player = first('edg'), s = get();
+  it('honours the simulated club record, residency, playing time and clause in salary expectations', () => {
+    const player = first('edg', 1), s = get();
     const initial = { years: 2, promise: 'starter', clause: 200000 } as const;
     const base = salaryRequest(s, player, initial).minimum;
-    expect(salaryRequest(s, { ...player, originRegion: 'EMEA' }, initial).minimum).toBeGreaterThan(base);
+    expect(salaryRequest(s, { ...player, originRegion: 'EMEA' }, initial).minimum).toBe(base);
+    expect(salaryRequest(s, { ...player, nationality: 'GB' }, initial).minimum).toBeGreaterThan(base);
     expect(salaryRequest(s, player, { ...initial, promise: 'core' }).minimum).toBeLessThan(base);
     expect(salaryRequest(s, player, { ...initial, promise: 'rotation' }).minimum).toBeGreaterThan(base);
     expect(salaryRequest(s, player, { ...initial, clause: 900000 }).minimum).toBeGreaterThan(base);
@@ -207,12 +212,12 @@ describe('two-stage market and contract lifecycle', () => {
     for (const i of [0,1]) expect(get().tradeDynastyStarter(first('xlg',i).id, 'prx', first('prx',i).id)).toBe(true);
     for (const kind of ['swap','clause','loan','cash'] as const) expect(start(kind, 'fnc', 2).message).toContain('最多 2 名');
     expect(start('free', '', 2, 1).message).toContain('最多 2 名');
-    expect(get().tradeDynastyStarter(first('xlg').id, 'edg', first('edg').id)).toBe(true);
-    expect(start('swap', 'prx', 2, 2).message).toContain('PRX');
-    expect(start('swap', 'fnc', 2).ok).toBe(true);
+    expect(get().tradeDynastyStarter(first('xlg').id, 'edg', first('edg', 2).id)).toBe(true);
+    expect(start('swap', 'prx', 0, 2).message).toContain('PRX');
+    expect(start('swap', 'fnc', 0).ok).toBe(true);
     expect(offer().ok).toBe(true);
     const prior = get();
-    const changed = { ...home(), roster: home().roster.map((p, i) => i === 4 ? { ...p, originRegion: 'Pacific' as const } : p) };
+    const changed = { ...home(), roster: home().roster.map((p, i) => i === 4 ? { ...p, nationality: 'AU' } : p) };
     useCareerStore.setState({ teams: { ...prior.teams, xlg: changed } });
     expect(send(terms()).message).toContain('最多 2 名');
     expect(get().clubFinance).toBe(prior.clubFinance);

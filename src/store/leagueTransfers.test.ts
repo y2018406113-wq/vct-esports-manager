@@ -7,6 +7,7 @@ import { templates } from './customPlayer';
 import { useCareerStore } from './useCareerStore';
 import { loadCareerSnapshot, saveCareerSnapshot } from './storage';
 import { importCount, playerKey } from './playerRegions';
+import { domesticTestRoster } from './residency.fixture';
 import { clubDemand, clubPlayers, marketRegion, reserves, salePlan, teamSales, transferBook } from './transferEngine';
 import { runLeagueWindow } from './leagueTransfers';
 
@@ -52,7 +53,10 @@ async function reload() {
   get().returnToLobby();
   expect(await get().loadCareerFromSlot(slot)).toBe(true);
 }
-beforeEach(() => { get().startNewCareer('xlg','v27-trade-tests'); });
+beforeEach(() => {
+  get().startNewCareer('xlg', 'v27-trade-tests');
+  set({ teams: { ...get().teams, xlg: domesticTestRoster(home()) } });
+});
 afterEach(() => get().resetStore());
 
 describe('league market', () => {
@@ -99,7 +103,7 @@ describe('league market', () => {
   it('contracts and buys a registered reserve without silently adding or dropping starters', async () => {
     const seller = get().teams.edg!, agent = get().freeAgents[0]!;
     const reserve = {...agent, teamId:seller.id, originRegion:marketRegion(agent)};
-    const club = {...seller, reserves:[reserve]};
+    const club = { ...domesticTestRoster(seller), reserves: [reserve] };
     const pool = {teams:{...get().teams, [seller.id]:club}, freeAgents:get().freeAgents.slice(1)};
     set({...pool, transferMarket:transferBook(pool)});
     const row = listPlayers(get(),'CN','ALL','',seller.id).find(r => r.player.id === reserve.id);
@@ -107,7 +111,7 @@ describe('league market', () => {
     expect(book().contracts[playerKey(reserve)]?.years).toBeGreaterThan(0);
     begin(club,reserve,'cash'); sign();
     expect(home().reserves?.some(p=>playerKey(p)===playerKey(reserve))).toBe(true);
-    expect(get().teams.edg!.roster).toEqual(seller.roster);
+    expect(get().teams.edg!.roster).toEqual(club.roster);
     expect(reserves(get().teams.edg!)).toEqual([]);
     league();
   });

@@ -25,7 +25,7 @@ export function previewTrade(state: CareerState, outgoingId: string, partnerId: 
   const team = state.userTeamId && state.teams[state.userTeamId];
   const partner = state.teams[partnerId];
   if (!team || !partner || state.activeLiveMatch) return null;
-  const plan = planStarterTrade(team, outgoingId, partner, targetId);
+  const plan = planStarterTrade(team, outgoingId, partner, targetId, state.youthAcademy.reserves.map(s => s.player));
   if (!plan) return null;
   const home = lineupImpact(plan.home, plan.outgoing);
   const away = lineupImpact(plan.away, plan.target);

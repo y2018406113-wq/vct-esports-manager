@@ -11,6 +11,7 @@ import type {
 import { ACTIVE_MAP_IDS } from './maps';
 import { PRIOR_CLASSIC_DRAFTS, sameDraft } from './roleCalibration';
 import { restorePublishedIdentity } from './playerBiographies';
+import { withPlayerResidency } from './residency';
 import { completeMapProfile } from './maps/simulationProfiles';
 import { resolvePlayerTraits } from './traits';
 import { RATING_DIMENSIONS, starterRatingV23 } from './playerRatingsV23';
@@ -1237,11 +1238,11 @@ export function migrateClassicPlayerV23(player: Player): Player {
 // 2026 KRÜ: https://valorantesports.com/es-MX/teams/kru-visa and https://www.vlr.gg/player/8447/less
 // The annual vlr-8447 model supplies the five ratings and OVR, NOT official Riot scores.
 // Classic uses projected starters: do not displace Shyy or introduce a sixth simulated player.
-const less: Player = {
+const less: Player = withPlayerResidency({
   ...makePlayer('kru', p('kru-less', 'Less', 'Felipe de Loyola Basso', 'BR', 'Sentinel',
     [90, 81, 82, 80, 73], ['cypher', 'viper', 'omen', 'sage', 'harbor'], undefined, 154800, ['lurker', 'clutch_master'])),
   rating: 86,
-};
+});
 
 export const TEAMS_2026: Team[] = TEAM_SEEDS.map((seed) => completeMapProfile({
   id: seed.id,
@@ -1257,7 +1258,7 @@ export const TEAMS_2026: Team[] = TEAM_SEEDS.map((seed) => completeMapProfile({
   attackRating: seed.attackRating,
   defenseRating: seed.defenseRating,
   mapMastery: { ...seed.mapMastery },
-  roster: seed.roster.map((playerSeed) => restorePublishedIdentity(makePlayer(seed.id, playerSeed))),
+  roster: seed.roster.map((playerSeed) => withPlayerResidency(restorePublishedIdentity(makePlayer(seed.id, playerSeed)))),
   ...(seed.id === 'kru' ? { reserves: [less] } : {}),
 }));
 
@@ -1282,7 +1283,7 @@ const FREE_AGENT_SEEDS: PlayerSeed[] = [
 ];
 
 export const FREE_AGENTS_2026: Player[] = FREE_AGENT_SEEDS.map((seed) =>
-  restorePublishedIdentity(makePlayer('free-agent', seed)),
+  withPlayerResidency(restorePublishedIdentity(makePlayer('free-agent', seed))),
 );
 
 const clonePlayer = (p: Player): Player => ({ ...p, agentPool: [...p.agentPool], traits: [...p.traits] });

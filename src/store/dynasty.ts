@@ -1,7 +1,8 @@
 import { historicalEdition, historicalStartData, parseHistoricalYear } from '../data/eras/historicalSeasons';
 import { getTeamIgl } from '../engine/IglModifiers';
 import type { HistoricalYear, Player, Team } from '../types';
-import { importCount, isImport, MAX_IMPORTS, playerKey, playerRegion } from './playerRegions';
+import { importCount, isImport, MAX_IMPORTS, playerKey, playerRegion, residencyError } from './playerRegions';
+import { playerResidency, withPlayerResidency } from '../data/residency';
 
 export const clubKey = (id: string) => id.replace(/^hist-\d+:/, '');
 
@@ -26,11 +27,12 @@ export function dynastyTakeoverClubs(teamId: string): Team[] {
 }
 
 export function moveDynastyPlayer(player: Player, teamId: string): Player {
-  return { ...player, originRegion: playerRegion(player), teamId, id: `${teamId}:p:${playerKey(player)}` };
+  return withPlayerResidency({ ...player, originRegion: playerRegion(player), teamId, id: `${teamId}:p:${playerKey(player)}` });
 }
 
 // Seed league entry/schedules from that year, then apply the save's own roster timeline.
-export function carryDynastyRosters(previous: Record<string, Team>, annual: Record<string, Team>, userTeamId: string, unavailable: ReadonlySet<string> = new Set()) {
+export function carryDynastyRosters(previous: Record<string, Team>, annual: Record<string, Team>, userTeamId: string,
+  unavailable: ReadonlySet<string> = new Set(), academyBench: readonly Player[] = []) {
   const clubs = new Map(Object.values(previous).map((team) => [clubKey(team.id), team]));
   const used = new Set<string>();
   for (const team of Object.values(annual)) {
@@ -47,7 +49,10 @@ export function carryDynastyRosters(previous: Record<string, Team>, annual: Reco
     if (team.roster.length >= 5 || used.has(id)) return;
     const registration = returning.get(id) ?? player;
     // Never silently drop a legacy starter. Auto-filled vacancies must obey the cap.
-    if (!retained && isImport(registration, team) && importCount(team) >= MAX_IMPORTS) return;
+    if (!retained) {
+      const bench = academyBench.filter(p => clubKey(p.teamId) === clubKey(team.id)).map(p => ({ ...p, teamId: team.id }));
+      if (!playerResidency(registration) || (isImport(registration, team) && importCount(team, bench) >= MAX_IMPORTS)) return;
+    }
     used.add(id);
     team.roster.push(moveDynastyPlayer({
       // Continue the career's earned skills rather than resetting from an annual data file.
@@ -80,28 +85,23 @@ export function transferFee(target: Player, outgoing: Player) {
   return 20_000 + Math.max(0, Math.round((target.marketValue ?? target.rating * 1800) - (outgoing.marketValue ?? outgoing.rating * 1800)));
 }
 
-function replaceStarter(team: Team, leaving: Player, joining: Player) {
+function replaceStarter(team: Team, leaving: Player, joining: Player, academy: readonly Player[]) {
   const incoming = moveDynastyPlayer(joining, team.id);
   const after = { ...team, roster: team.roster.map(p => p.id === leaving.id ? incoming : p) };
-  const imports = importCount(team), nextImports = importCount(after);
-  const unknown = after.roster.find(p => !playerRegion(p));
-  // A legacy team already over the cap may unwind it one player at a time.
-  const limitError = unknown ? `无法核实 ${unknown.handle} 的所属赛区，暂时无法签约。`
-    : nextImports > MAX_IMPORTS && nextImports >= imports
-      ? `${team.shortName} 签约后将有 ${nextImports} 名外援，每队最多 ${MAX_IMPORTS} 名。请调整交换人选。`
-      : null;
+  const imports = importCount(team, academy), nextImports = importCount(after, academy);
+  const limitError = residencyError(team, after, academy) ?? null;
   return { team, after, incoming, imports, nextImports, limitError };
 }
 
 // The picker may inspect a blocked offer. Settlement re-plans against the live
 // roster and checks both clubs before it touches the balance or either lineup.
-export function planStarterTrade(team: Team, outgoingId: string, partner: Team, targetId: string) {
+export function planStarterTrade(team: Team, outgoingId: string, partner: Team, targetId: string, academy: readonly Player[] = []) {
   if (team.id === partner.id) return null;
   const outgoing = team.roster.find(p => p.id === outgoingId);
   const target = partner.roster.find(p => p.id === targetId);
   if (!outgoing || !target) return null;
-  const home = replaceStarter(team, outgoing, target);
-  const away = replaceStarter(partner, target, outgoing);
+  const home = replaceStarter(team, outgoing, target, academy);
+  const away = replaceStarter(partner, target, outgoing, academy);
   return { outgoing, target, home, away, fee: transferFee(target, outgoing), limitError: home.limitError ?? away.limitError };
 }
 
