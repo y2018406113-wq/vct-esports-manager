@@ -30,10 +30,15 @@ export function moveDynastyPlayer(player: Player, teamId: string): Player {
 }
 
 // Seed league entry/schedules from that year, then apply the save's own roster timeline.
-export function carryDynastyRosters(previous: Record<string, Team>, annual: Record<string, Team>, userTeamId: string) {
+export function carryDynastyRosters(previous: Record<string, Team>, annual: Record<string, Team>, userTeamId: string, unavailable: ReadonlySet<string> = new Set()) {
   const clubs = new Map(Object.values(previous).map((team) => [clubKey(team.id), team]));
   const used = new Set<string>();
-  const known = Object.values(annual).flatMap((team) => team.roster);
+  for (const team of Object.values(annual)) {
+    const bench = clubs.get(clubKey(team.id))?.reserves;
+    if (bench) team.reserves = bench.map(p => moveDynastyPlayer(p, team.id));
+    for (const p of team.reserves ?? []) used.add(playerKey(p));
+  }
+  const known = Object.values(annual).flatMap(team => team.roster).filter(p => !unavailable.has(playerKey(p)));
   const currentRatings = new Map(known.map((player) => [playerKey(player), player]));
   const returning = new Map(Object.values(previous).flatMap(team => team.roster).map(p => [playerKey(p), p]));
   const pool = [...known, ...returning.values()];
@@ -45,7 +50,8 @@ export function carryDynastyRosters(previous: Record<string, Team>, annual: Reco
     if (!retained && isImport(registration, team) && importCount(team) >= MAX_IMPORTS) return;
     used.add(id);
     team.roster.push(moveDynastyPlayer({
-      ...(currentRatings.get(id) ?? player), originRegion: playerRegion(registration),
+      // Continue the career's earned skills rather than resetting from an annual data file.
+      ...(registration.development ? registration : currentRatings.get(id) ?? player), originRegion: playerRegion(registration),
     }, team.id));
   }
   const ordered = Object.values(annual).sort((a,b)=>Number(b.id === userTeamId) - Number(a.id === userTeamId));

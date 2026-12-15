@@ -1,0 +1,201 @@
+import { createSeededRng } from '../engine/SeededRng';
+import { AGENT_CATALOG } from '../data/agentCatalog';
+import type { Player, PlayerAttributes, Team } from '../types';
+import { metric } from './matchReports';
+import { carryEdits } from './playerEditor';
+import { playerKey, playerRegion } from './playerRegions';
+import { clubKey } from './dynasty';
+import { isYouth, type YouthPlayer } from './youthAcademy';
+import type { CareerState } from './useCareerStore';
+
+type Stats = PlayerAttributes & { rating: number; leadership: number };
+type SeasonLine = {
+  id: string; handle: string; age: number; simulatedAge: boolean; potential: number;
+  place: '首发' | '替补' | '青训'; before: Stats; after: Stats;
+  played: number; won: number; acs?: number; scrims: number;
+  retired?: boolean; successor?: string;
+};
+export interface SeasonReview {
+  year: number;
+  team: string;
+  players: SeasonLine[];
+  retirements: number;
+  // Only historical editions can re-introduce an already retired identity.
+  retiredKeys: string[];
+}
+
+export const ageStage = (age: number) => age <= 21 ? '成长期' : age <= 26 ? '巅峰期' : '衰退期';
+
+// There is no verified DOB table in the classic or historical roster data.
+// Estimate once per stable registration (never per render, current club or match).
+export function profile(p: Player, year: number) {
+  const youth = isYouth(p) ? p.youth : undefined;
+  const rng = createSeededRng('profile/' + playerKey(p));
+  const birthYear = p.customProfile?.birthYear ?? youth?.birthYear ?? p.development?.birthYear
+    ?? year - (18 + Math.floor(rng() * 12));
+  const age = year - birthYear;
+  const potential = youth?.potential ?? p.development?.potential ??
+    Math.min(99, p.rating + (age <= 21 ? 8 + Math.floor(rng() * 9) : age <= 26 ? 3 : 0));
+  const simulatedAge = p.development?.simulatedAge ?? (!p.customProfile && !youth);
+  return { age, birthYear, potential: Math.max(p.rating, potential), simulatedAge };
+}
+
+function snapshot(p: Player): Stats {
+  const { rating, aim, gameSense, clutch, utility, composure } = p;
+  const leadership = Math.round(((p.iglCalling ?? gameSense) + (p.iglReading ?? gameSense)) / 2);
+  return { rating, aim, gameSense, clutch, utility, composure, leadership };
+}
+
+type Evidence = { played: number; won: number; rounds: number; points: number; scrims: number };
+function seasonEvidence(state: CareerState) {
+  const stats = new Map<string, Evidence>();
+  function lookup(id: string) {
+    const key = id.split(':p:').at(-1)!;
+    if (!stats.has(key)) stats.set(key, { played: 0, won: 0, rounds: 0, points: 0, scrims: 0 });
+    return stats.get(key)!;
+  }
+  for (const report of Object.values(state.matchReports)) {
+    if (report.year !== state.seasonYear || report.scoreOnly) continue;
+    for (const row of report.players) {
+      if (row[3] <= 0) continue;
+      const e = lookup(row[0]);
+      e.played++;
+      const side = row[2] === 'A' ? 0 : 1;
+      if (report.score[side] > report.score[side === 0 ? 1 : 0]) e.won++;
+      const points = metric(row, 'acsPoints');
+      if (points !== undefined) { e.rounds += row[3]; e.points += points; }
+    }
+  }
+  for (const { report } of state.scrimQuota.history) {
+    if (report?.seasonYear === state.seasonYear) for (const id of report.lineup) lookup(id).scrims++;
+  }
+  return lookup;
+}
+
+const bounded = (n: number) => Math.min(99, Math.max(1, n));
+function settlePlayer(p: Player, year: number, evidence: Evidence, edited: boolean) {
+  const { age, ...life } = profile(p, year);
+  const { played, won, points, rounds, scrims } = evidence;
+  const acs = rounds ? points / rounds : undefined;
+  const avg = acs ?? 190;
+  const winRate = played ? won / played : 0;
+  const start = isYouth(p) && p.youth.seasonStart?.year === year ? p.youth.seasonStart : undefined;
+  const before = snapshot(p);
+  if (start) {
+    const { aim, rating, gameSense, clutch, composure, utility } = start;
+    Object.assign(before, { aim, rating, gameSense, clutch, composure, utility });
+    if (p.iglCalling == null && p.iglReading == null) before.leadership = gameSense;
+  }
+  const rng = createSeededRng('rollover/' + year + '/' + playerKey(p));
+  const retirementChance = age < 31 ? 0 : [0.10, 0.20, 0.38, 0.65][age - 31] ?? 1;
+  const retired = rng() < retirementChance;
+  let gain = 0, mechanical = 0, sense = 0, support = 0;
+  if (age <= 21) {
+    const room = Math.max(0, life.potential - before.rating);
+    const practice = Math.min(1, scrims * 0.25);
+    const full = Math.min(1, played / 12);
+    // No free XP for an unused slot. Round-weighted ACS, real appearances
+    // and practice affect pace, bounded both by remaining POT and annual cap.
+    const earned = Math.round(practice + full * (2 + Math.min(1, room / 10)
+      + Math.max(-0.5, Math.min(1.25, (avg - 180) / 55)) + (winRate - 0.35) * 2));
+    const paid = p.rating - before.rating;
+    gain = Math.max(0, Math.min(5, room, Math.ceil(room * 0.43), earned) - paid);
+    mechanical = sense = support = gain;
+  } else if (age <= 26) {
+    const good = played >= 8 && (avg >= 225 || winRate >= 0.62);
+    const rough = played >= 8 && avg < 165 && winRate < 0.40;
+    sense = good && p.rating < life.potential ? 1 : 0;
+    support = rough ? -1 : 0;
+    gain = sense + support;
+  } else {
+    // The engine has one shared mechanical skill (aim / reaction). Never
+    // lower sense, clutch or leadership to fake the veteran's rating loss.
+    mechanical = age < 30 ? -1 : -(2 + Number(rng() < Math.min(0.9, (age - 29) * 0.20)));
+    gain = Math.round(Math.max(1 - p.aim, mechanical) * 0.55);
+  }
+  // Respect explicit library overrides; they stay authoritative until reset.
+  // An idle young custom free agent has DOB already; leave the listing intact.
+  const unchanged = !gain && !mechanical && !sense && !support;
+  let next = p;
+  if (edited || !unchanged || age === 21 || (!p.customProfile && !isYouth(p))) next = { ...p, development: life };
+  if (!edited && !unchanged) {
+    const rating = bounded(p.rating + gain);
+    next = { ...next, rating, aim: bounded(p.aim + mechanical),
+      gameSense: bounded(p.gameSense + sense), clutch: bounded(p.clutch + sense),
+      utility: bounded(p.utility + support), composure: bounded(p.composure + support),
+      ...(p.iglReading != null ? { iglReading: bounded(p.iglReading + sense) } : {}),
+      ...(p.iglCalling != null ? { iglCalling: bounded(p.iglCalling + sense) } : {}),
+      marketValue: Math.max(0, (p.marketValue ?? p.rating * 1800) + (rating - p.rating) * 1800) };
+  }
+  if (isYouth(next) && next.youth.seasonStart) {
+    const youth = { ...next.youth };
+    delete youth.seasonStart;
+    next = { ...next, youth } as YouthPlayer;
+  }
+  return { next, row: {
+    id: p.id, handle: p.handle, simulatedAge: life.simulatedAge, age: age + 1, potential: life.potential,
+    before, after: snapshot(next), played, won, acs, scrims, retired,
+  } };
+}
+
+function rookie(team: Team, role: Player['role'], year: number, seat: number): Player {
+  const key = 'rookie-' + year + '-' + clubKey(team.id) + '-' + seat;
+  const rng = createSeededRng(key);
+  const roll = (n: number) => Math.floor(rng() * n);
+  const rating = 68 + roll(8);
+  const name = ['Lynx', 'Halo', 'Kite', 'Jade', 'Pico', 'Coda'][roll(6)] + String(year % 100) + seat;
+  const agents = AGENT_CATALOG.filter(a => a.role === (role === 'Flex' ? 'Initiator' : role));
+  const first = roll(agents.length);
+  return {
+    id: team.id + ':p:' + key, name, handle: name + '-' + team.shortName, teamId: team.id, originRegion: team.region,
+    nationality: { CN: 'CN', Pacific: 'KR', EMEA: 'FR', Americas: 'BR' }[team.region],
+    role, rating, traits: [], agentPool: [...agents.slice(first), ...agents.slice(0, first)].slice(0, 3).map(a => a.id),
+    aim: rating + 1, utility: rating, composure: rating, gameSense: rating - 1, clutch: rating,
+    marketValue: rating * 1800, development: {
+      birthYear: year - 16 - roll(4), potential: 82 + roll(14), simulatedAge: false,
+    },
+  };
+}
+
+export function settleDevelopment(state: CareerState) {
+  const evidence = seasonEvidence(state);
+  const year = state.seasonYear;
+  const review: SeasonReview = {
+    year, team: state.teams[state.userTeamId!]!.shortName, players: [], retirements: 0,
+    retiredKeys: [...(state.seasonReview?.retiredKeys ?? [])],
+  };
+  function settle(p: Player, place: SeasonLine['place'], edited = !!state.playerPatches[p.id]) {
+    const { next, row } = settlePlayer(p, year, evidence(p.id), edited);
+    if (p.teamId === state.userTeamId) review.players.push({ ...row, place });
+    if (!row.retired) return next;
+    review.retirements++;
+    if (state.historical) review.retiredKeys.push(playerKey(p));
+    return null;
+  }
+  const academy = state.youthAcademy;
+  const prospects = academy.players.map(p => settle(p, '青训')).filter((p): p is YouthPlayer => !!p && isYouth(p));
+  const reserves = academy.reserves.flatMap(slot => {
+    const player = settle(slot.player, '替补', !!slot.edit);
+    return player ? [{ ...slot, player }] : [];
+  });
+  // Optional reserve lists are independent of the academy's existing bench.
+  const teams: Record<string, Team> = {};
+  for (const team of Object.values(state.teams)) {
+    const bench = team.reserves?.map(p => settle(p, '替补')).filter((p): p is Player => !!p);
+    const roster = team.roster.map((p, seat) => {
+      const player = settle(p, '首发');
+      if (player) return player;
+      const best = prospects.filter(q => q.teamId === team.id && playerRegion(q) === team.region)
+        .sort((a, b) => Number(b.role === p.role) - Number(a.role === p.role) || b.rating - a.rating)[0];
+      const successor = best ?? rookie(team, p.role, year + 1, seat + 1);
+      if (best) prospects.splice(prospects.indexOf(best), 1);
+      const line = review.players.find(r => r.id === p.id);
+      if (line) line.successor = successor.handle;
+      return successor;
+    });
+    teams[team.id] = { ...team, roster, ...(bench ? { reserves: bench } : {}) };
+  }
+  const freeAgents = state.freeAgents.map(p => settle(p, '替补')).filter((p): p is Player => !!p);
+  return { ...carryEdits({ teams, freeAgents }, state.playerPatches), seasonReview: review,
+    youthAcademy: { ...academy, players: prospects, reserves, scouted: false, listed: [] } };
+}
