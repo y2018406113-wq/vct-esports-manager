@@ -202,6 +202,8 @@ export function registrationError(s:CareerState, team:Team, departing:Player[] =
   const used = clubPlayers(team).map(playerKey);
   if (team.roster.length > 5 || new Set(used).size !== used.length) return '球员重复或首发槽位异常，请重新选择。';
   const previous = s.teams[team.id];
+  const residency = residencyError(previous, team, beforeBench, afterBench);
+  if (residency) return residency;
   const counts = registeredPlayers(team, afterBench);
   const before = previous ? registeredPlayers(previous, beforeBench) : [];
   const bench = counts.length - team.roster.length;
@@ -209,7 +211,7 @@ export function registrationError(s:CareerState, team:Team, departing:Player[] =
   if ((counts.length > MAX_REGISTERED && counts.length >= before.length)
         || (bench > MAX_BENCH && bench >= before.length - (previous?.roster.length ?? 0)))
     return team.shortName + ' 最多注册 7 人（5 名首发、2 名替补）。请先转出选手或补入首发空位。';
-  return residencyError(previous, team, beforeBench, afterBench);
+
 }
 
 type Proposal = Pick<Talk, 'targetId'|'targetIds'|'outgoingIds'|'sellerId'|'outgoingId'|'kind'|'seat'>;
