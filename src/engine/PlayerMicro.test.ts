@@ -122,9 +122,15 @@ describe('微操进入实况路径，不改战斗结算', () => {
       util: d.util, next: { x: 590, y: 500 }, flank: false, opening: false };
     for (const id of ['s1', 's2']) d.util.activeUtilities.push({ id, ownerPlayerId: 'enemy', agentId: 'omen',
       utilityType: 'smoke', position: { x: 550, y: 500 }, radius: 40, totalSec: 10, remainingSec: 10 });
+    // An unsupported wait or an active team rotation would only split the pack.
+    expect(d.micro.pace(ctx)).toBeUndefined();
+    d.ally.position.x = at.x - 65;
+    expect(d.micro.pace({ ...ctx, coordinating: true })).toBeUndefined();
     expect(d.micro.pace(ctx)?.factor).toBe(0);
     expect(d.micro.pace({ ...ctx, now: 6 })?.factor).toBe(0);
     expect(d.micro.pace({ ...ctx, now: 7 })).toBeUndefined();
+    expect(d.micro.pace({ ...ctx, now: 8, coordinating: true, opponents: 1 })).toBeUndefined();
+    d.ally.position.x = 700;
     expect(d.micro.pace({ ...ctx, now: 8, opponents: 1 })?.factor).toBeLessThan(1);
     d.p.blindTimer = 1;
     expect(d.micro.pace({ ...ctx, now: 9 })?.scene).toBe('flash');
@@ -168,6 +174,32 @@ describe('微操进入实况路径，不改战斗结算', () => {
     const late = fixture(high, true);
     late.step(3, false, 6.9);
     expect(late.p.aiState).toBe('SAVE');
+  });
+  it('守包选手听到真实拆包声即应对，不被既有切角拖住', () => {
+    const localSpike = { x: 550, y: 448 };
+    const arena = { ...open, collisionPolygons: [{
+      id: 'box', kind: 'box' as const, label: '箱', blocksSight: true, blocksVision: true, blocksBullets: true,
+      points: [{ x: 535, y: 459 }, { x: 555, y: 459 }, { x: 555, y: 476 }, { x: 535, y: 476 }],
+    }] };
+    const ai = new TacticalAI(), utilities = new UtilitySystem();
+    const solo = actor('solo', 'A', 500);
+    const other = [actor('left', 'B', 400), actor('right', 'B', 600)];
+    other.forEach(p => { p.microCommand = 'HOLD_ANGLE'; });
+    const def = { ...actor('defuser', 'B', 550), position: localSpike };
+    const players = [solo, ...other, def];
+    const rosterById = { solo: { ...TEAMS_BY_ID.xlg!.roster[0]!, id: 'solo',
+      customProfile: { birthYear: 2007, microStyle: high } } };
+    const plan = ai.initRound({ map: arena, players, rosterById, attackingSide: 'A', roundNumber: 8 });
+    players.forEach(p => { p.hasSpike = false; });
+    const step = (now: number) => ai.step({ dt: FIXED_DT, map: arena, players, attackingSide: 'A',
+      roundTimeSec: now, phaseTimeRemainingSec: 55, spikePlanted: true, spikeTimerSec: 24,
+      spikeSite: 'A', spikePosition: localSpike, utilities, tacticalMarkers: [],
+    });
+    expect(step(40).defuseStarted).toBe(true);
+    expect(solo.intentLabel).toContain('切角');
+    expect(plan.defuseTapAlert.listeners).toEqual(['solo']);
+    step(plan.defuseTapAlert.reactAtSec + 0.01);
+    expect(solo.intentLabel).toContain('听到拆包');
   });
   it('经济局走到真实拾取范围才换枪，不能隔烟或从远处瞬移拿枪', () => {
     const drop: DroppedWeapon = { id: 'eco', weaponId: 'vandal', ownerSide: 'A', droppedAtRound: 8,

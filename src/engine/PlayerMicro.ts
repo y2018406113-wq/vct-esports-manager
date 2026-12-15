@@ -106,7 +106,9 @@ export class PlayerMicro {
   }
 
   /** Pace only: never change the captain's route, release a split or cross a wall. */
-  pace(ctx: Local & { opponents: number; next: Point2D; flank: boolean; intercept?: boolean; opening: boolean }): Pace | undefined {
+  pace(ctx: Local & {
+    opponents: number; next: Point2D; flank: boolean; intercept?: boolean; opening: boolean; coordinating?: boolean;
+  }): Pace | undefined {
     const { actor: p, now, allies, opponents, next, util, map } = ctx;
     const m = this.actors.get(p.playerId);
     if (!m) return;
@@ -115,7 +117,9 @@ export class PlayerMicro {
       if (discipline >= 72 && !p.hasSpike) return { scene: 'flash', label: '吃闪急停，等视野恢复', factor: 0 };
       return;
     }
-    if (p.hasSpike) return;
+    // Team movement (a rotation already called, a split release or a pack)
+    // outranks discretionary waits. A flash still removes you from the fight.
+    if (p.hasSpike || ctx.coordinating) return;
     if (discipline >= 72 && aggression < 75) {
       if ((m.brakeUntil ?? 0) > now) return { scene: 'smoke', label: '烟边收步，等队友', factor: 0 };
       for (const smoke of util.activeUtilities) {
@@ -124,6 +128,13 @@ export class PlayerMicro {
         const gap = distance(p.position, smoke.position) - smoke.radius;
         if (gap <= 0 || gap > 15 || pointToSegmentDistance(smoke.position, p.position, next) >= smoke.radius ||
             checkLineOfSight(map, p.position, smoke.position) === 'wall') continue;
+        // The pause only makes sense if a live teammate can close the gap
+        // behind us on this side of the smoke; do not leave a rotation stranded.
+        if (!allies.some(a => a !== p && !a.blindTimer &&
+          (a.position.x - p.position.x) * (next.x - p.position.x) +
+          (a.position.y - p.position.y) * (next.y - p.position.y) < 0 &&
+          distance(a.position, p.position) <= 95 &&
+          checkLineOfSight(map, p.position, a.position, util.activeUtilities) === 'clear')) continue;
         (m.seenSmoke ??= new Set()).add(smoke.id);
         m.brakeUntil = now + Math.min(smoke.remainingSec, 0.3 + (discipline - 72) / 100);
         return { scene: 'smoke', label: '烟边收步，等队友', factor: 0 };

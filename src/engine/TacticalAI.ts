@@ -2751,7 +2751,8 @@ export class TacticalAI {
       this.micro.report(output, p, action.scene, action.label);
       return true;
     };
-    const advance = (p: LivePlayerState, allies: LivePlayerState[], opponents: number, target: Point2D | null) => {
+    const advance = (p: LivePlayerState, allies: LivePlayerState[], opponents: number, target: Point2D | null,
+      rotating = false) => {
       const move = this.movements.get(p.playerId)!;
       const next = move.waypoints[move.waypointIndex];
       if (!target && next && move.speedMultiplier > 0 && canChoose(p) && !this.isPlayerBusyWithSpike(p.playerId) &&
@@ -2761,7 +2762,7 @@ export class TacticalAI {
         const flank = !packRoute && p.teamSide === attackingSide && this.plan.attackerRoles.get(p.playerId) === 'LURK' &&
           (phase === 'A_CONTROL' || (!phase && this.plan.executeStartSec === null));
         const pace = this.micro.pace({ actor: p, allies, opponents, now: roundTimeSec, map, util: utilities, next,
-          flank, intercept: !packRoute && phase === 'B_INTERCEPT',
+          flank, intercept: !packRoute && phase === 'B_INTERCEPT', coordinating: rotating || (p.teamSide === attackingSide && packRoute),
           opening: this.plan.executeStartSec === null && !this.firstBlood &&
             (p.teamSide === attackingSide ? !packRoute : defStyle !== 'ambush' && defStyle !== 'retake') });
         if (pace) {
@@ -3209,11 +3210,13 @@ export class TacticalAI {
         // PHASE 3: POST-PLANT 守包期
         atk.aiState = isClutch && attackers.length === 1 ? 'CLUTCH' : 'POST_PLANT';
 
-        if (attackers.length === 1 && this.cutCrossfire(atk, defenders, map, utilities, roundTimeSec, dt, canChoose(atk) ? output : undefined)) continue;
-        // While a teammate can hold the crossfire, let our denial land before leaving cover.
-        // The last attacker still has to contest a possible full defuse in person.
-        if (spikePosition && atk.playerId === responder && this.defuse.heard(atk.playerId, roundTimeSec) &&
-            (attackers.length === 1 || !objectiveCovered(utilities, atk, spikePosition))) {
+        // A heard tap is an active objective. The last attacker must answer
+        // it; personal angle-cutting cannot keep reassigning the route.
+        const answerTap = spikePosition && atk.playerId === responder && this.defuse.heard(atk.playerId, roundTimeSec) &&
+          (attackers.length === 1 || !objectiveCovered(utilities, atk, spikePosition));
+        if (!answerTap && attackers.length === 1 &&
+            this.cutCrossfire(atk, defenders, map, utilities, roundTimeSec, dt, canChoose(atk) ? output : undefined)) continue;
+        if (spikePosition && answerTap) {
           atk.intentLabel = '听到拆包声，拉出清包点！';
           this.setGoal(map, atk, spikePosition, spikePosition, 1.06);
         } else if (
@@ -3491,7 +3494,7 @@ export class TacticalAI {
           this.setGoal(map, def, dry, hold.watch, 0.92);
         }
         const defCombatTarget = findClearDuelTarget(def, attackers, duelRange);
-        advance(def, defenders, attackers.length, defCombatTarget);
+        advance(def, defenders, attackers.length, defCombatTarget, shouldDefendersRotatePrePlant || probePlayers.includes(def));
         continue;
       }
 
