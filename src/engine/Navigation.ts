@@ -1,4 +1,5 @@
 import type { CollisionPolygon, NavEdge, NavNode, Point2D, TacticalMapData } from '../types';
+import { MAP_UNITS_TO_METERS, SMOKE_COMBAT_CALIBRATION } from './SimulationCalibration';
 
 export type LineOfSightResult = 'clear' | 'smoke' | 'wall';
 
@@ -9,6 +10,7 @@ export interface SmokeVolume {
   radius: number;
   remainingSec?: number;
   utilityType?: string;
+  agentId?: string;
 }
 
 export interface FindPathOptions {
@@ -435,27 +437,27 @@ export function checkLineOfSight(
     }
   }
 
+  // 实体技能墙优先级高于圆烟；烟幕哪怕先插入也不能让另一侧受到压制伤害。
+  let obscured = false;
   for (const smoke of activeSmokes) {
-    if (smoke.remainingSec !== undefined && smoke.remainingSec <= 0) {
-      continue;
-    }
+    if (smoke.remainingSec !== undefined && smoke.remainingSec <= 0) continue;
     const kind = smoke.utilityType;
     if (kind === undefined || kind === 'smoke') {
+      if (obscured) continue;
       const center = smoke.position ?? smoke.center;
-      if (!center) continue;
-      if (segmentIntersectsCircle(from, to, center, smoke.radius)) {
-        return 'smoke';
-      }
+      if (!center || !segmentIntersectsCircle(from, to, center, smoke.radius)) continue;
+      // 只豁免当前烟团。另一团烟的边界或技能墙仍会挡住视线。
+      if (distance(from, to) * MAP_UNITS_TO_METERS <= SMOKE_COMBAT_CALIBRATION.contactMeters + EPS &&
+          distance(from, center) <= smoke.radius && distance(to, center) <= smoke.radius) continue;
+      obscured = true;
     } else if (kind === 'wall' && smoke.position && smoke.endPosition) {
-      const halfWidth = Math.max(4, smoke.radius || 8);
-      if (
-        segmentToSegmentDistance(from, to, smoke.position, smoke.endPosition) <=
-        halfWidth
-      ) {
-        return 'smoke';
+      if (segmentToSegmentDistance(from, to, smoke.position, smoke.endPosition) <= Math.max(4, smoke.radius || 8)) {
+        if (smoke.agentId === 'sage' || smoke.agentId === 'deadlock') return 'wall';
+        obscured = true;
       }
     }
   }
+  if (obscured) return 'smoke';
 
   return 'clear';
 }

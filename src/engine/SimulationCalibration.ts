@@ -15,7 +15,18 @@ export interface MapTacticalCalibration {
   preferBackHoldAnchor: boolean;
 }
 
+export const MAP_UNITS_TO_METERS = 0.085;
+
 export const SMOKE_COMBAT_CALIBRATION = {
+  /** 同烟仅本地互见；出烟奖励只给提前架住该方向的首发。 */
+  contactMeters: 2.1,
+  exitWindowSec: 0.42,
+  preAimHalfAngleRad: Math.PI / 10,
+  exitReactionScale: 0.55,
+  exitFirstHitScale: 1.15,
+  /** 声音只定位约 2 米的区域，不跟踪烟里移动的选手。 */
+  soundCellUnits: 24,
+  soundHitChance: 0.04,
   /** Rule 1 (Blind spam): max angular cone in radians from shooter crosshair */
   blindSpamAngleRad: Math.PI * 0.18,
   /** Rule 1 (Blind spam): max gunfight range in map units */

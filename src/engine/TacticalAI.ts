@@ -3,6 +3,7 @@ import { EXTENDED_PLANS } from '../data/extendedAgents';
 import { armedUltimate, PRO_KITS, shouldUseWeaponUlt, ultFor } from './ProAbilities';
 import { OPENING_HOLD_SEC } from './CoachControl';
 import { MAP_UNITS_TO_METERS } from './CombatResolver';
+import { smokeEdgeHold } from './SmokePhysics';
 import {
   resolveWhiteboardOrder, WB_MAP_MARGIN, WHITEBOARD_HOLD_SEC, whiteboardMarkInRange,
   type ResolvedBoardOrder,
@@ -2639,7 +2640,8 @@ export class TacticalAI {
             this.plan.postPlantAssignments.set(atk.playerId, assigned);
           }
           atk.intentLabel = `包后交叉架枪 (${activeTargetSite})`;
-          this.setGoal(map, atk, assigned.position, assigned.watchPoint, 0.96);
+          const dry = smokeEdgeHold(map, atk, assigned.position, assigned.watchPoint, utilities.activeUtilities);
+          this.setGoal(map, atk, dry, assigned.watchPoint, 0.96);
         }
       }
 
@@ -2845,7 +2847,8 @@ export class TacticalAI {
           const hold = findDefenderHoldSpot(map, assigned, siteSlotIdx);
           def.intentLabel =
             assigned === 'Mid' ? '中路架点控信息' : `防守 ${assigned} 区关键点位`;
-          this.setGoal(map, def, hold.position, hold.watch, 0.92);
+          const dry = smokeEdgeHold(map, def, hold.position, hold.watch, utilities.activeUtilities);
+          this.setGoal(map, def, dry, hold.watch, 0.92);
         }
         const defCombatTarget = findClearDuelTarget(def, attackers, 320);
         this.advancePlayerMovement(dt, map, def, false, defCombatTarget);

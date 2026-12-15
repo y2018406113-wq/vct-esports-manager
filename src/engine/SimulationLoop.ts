@@ -2142,6 +2142,7 @@ export class MatchSimulator {
         isPlayerLurking: (pid) => this.tacticalAI.isPlayerLurking(pid),
         isPlayerSaving: (pid) => this.tacticalAI.isPlayerSaving(pid),
         spikePlanted: this.spikePlanted,
+        lastKnownPoint: (side, id) => this.tacticalAI.getPlan().knownEnemiesByTeam[side].get(id)?.position,
         isEnemyKnownBySide: (side, enemyId, maxAgeSec) =>
           this.tacticalAI.isEnemyKnownRecently(
             side,
@@ -2165,7 +2166,8 @@ export class MatchSimulator {
       if (shot.hit && shot.headshot) {
         this.pendingAudioCues.push({ type: 'HEADSHOT' });
       }
-      this.tracers.push({
+      // 2D、全息与回放共用此事件源；保留音效及伤害，但不生成消音混烟的枪线。
+      if (!shot.hideTracer) this.tracers.push({
         id: shot.id,
         from: shot.from,
         to: shot.to,
