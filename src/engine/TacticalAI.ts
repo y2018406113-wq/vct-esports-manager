@@ -6,6 +6,7 @@ import { OPENING_HOLD_SEC } from './CoachControl';
 import { chooseGuard, DEFUSE_DURATION_SEC, DEFUSE_RADIUS, DefuseDuel, isolateAngle } from './PostPlant';
 import { MAP_UNITS_TO_METERS } from './CombatResolver';
 import { smokeEdgeHold } from './SmokePhysics';
+import { holdRange, weaponHold } from './WeaponIdentity';
 import {
   resolveWhiteboardOrder, WB_MAP_MARGIN, WHITEBOARD_HOLD_SEC, whiteboardMarkInRange,
   type ResolvedBoardOrder,
@@ -1266,7 +1267,8 @@ export class TacticalAI {
       player.aiState === 'SAVE',
     );
     const zoneSpeed = (player.utilitySlow ?? 0) > 0 ? 0.55 : (player.utilityHaste ?? 0) > 0 ? 1.25 : 1;
-    const stepDist = BASE_MOVE_SPEED * move.speedMultiplier * boost * flashSlow * traitSpeed * dt * zoneSpeed;
+    const mobility = player.weaponId === 'marshal' && !player.disarmedSec && !armedUltimate(player) ? 1.04 : 1;
+    const stepDist = BASE_MOVE_SPEED * move.speedMultiplier * boost * flashSlow * traitSpeed * dt * zoneSpeed * mobility;
 
     if (dist <= stepDist || dist < 1.8) {
       if (isPointWalkable(map, wp, 1)) {
@@ -2627,7 +2629,8 @@ export class TacticalAI {
             this.plan.postPlantAssignments.set(atk.playerId, assigned);
           }
           atk.intentLabel = `包后交叉架枪 (${activeTargetSite})`;
-          const dry = smokeEdgeHold(map, atk, assigned.position, assigned.watchPoint, utilities.activeUtilities);
+          const anchor = armedUltimate(atk) ? assigned.position : weaponHold(map, atk, assigned, utilities.activeUtilities);
+          const dry = smokeEdgeHold(map, atk, anchor, assigned.watchPoint, utilities.activeUtilities);
           this.setGoal(map, atk, dry, assigned.watchPoint, 0.96);
         }
       }
@@ -2794,6 +2797,7 @@ export class TacticalAI {
 
         const isLastAnchorOnOppositeSite =
           dIdx === defenders.length - 1 && assigned !== this.plan.targetSite;
+        let duelRange = 320;
         if (
           shouldDefendersRotatePrePlant &&
           assigned !== this.plan.targetSite &&
@@ -2839,10 +2843,15 @@ export class TacticalAI {
           const hold = findDefenderHoldSpot(map, assigned, siteSlotIdx);
           def.intentLabel =
             assigned === 'Mid' ? '中路架点控信息' : `防守 ${assigned} 区关键点位`;
-          const dry = smokeEdgeHold(map, def, hold.position, hold.watch, utilities.activeUtilities);
+          let anchor = hold.position;
+          if (!armedUltimate(def)) {
+            duelRange = holdRange(def, duelRange);
+            anchor = weaponHold(map, def, hold, utilities.activeUtilities);
+          }
+          const dry = smokeEdgeHold(map, def, anchor, hold.watch, utilities.activeUtilities);
           this.setGoal(map, def, dry, hold.watch, 0.92);
         }
-        const defCombatTarget = findClearDuelTarget(def, attackers, 320);
+        const defCombatTarget = findClearDuelTarget(def, attackers, duelRange);
         this.advancePlayerMovement(dt, map, def, false, defCombatTarget);
         continue;
       }

@@ -1,6 +1,7 @@
 import { createSeededRng } from './SeededRng';
 import { WEAPONS_BY_ID } from '../data';
-import { SmokePhysics, silentWeapon } from './SmokePhysics';
+import { SmokePhysics } from './SmokePhysics';
+import { matchupScale, partialCoverScale, tracerless } from './WeaponIdentity';
 import { DamageAssists } from './DamageAssists';
 import { addCombatDamage } from './CombatScore';
 import { armedUltimate, ultFor } from './ProAbilities';
@@ -49,6 +50,7 @@ import {
 export { MAP_UNITS_TO_METERS };
 export const REFRAG_WINDOW_SEC: number = DUEL_AND_SNOWBALL_CALIBRATION.refragWindowSec;
 export const WEAPON_PICKUP_RANGE = 28;
+const QUIET_HEARING_RANGE = 30 / MAP_UNITS_TO_METERS; // 经理模式明区听觉，不能用于隔烟还击
 const CLEANUP_RANGE = 64; // 约 5.4 米，只在结算的短窗口内顺路回收。
 
 interface PickupContext {
@@ -179,8 +181,9 @@ export function getDamageForDistance(
 
   const meters = distanceUnits * MAP_UNITS_TO_METERS;
   const band =
+    // 30 / 0.085 换算再乘回会成为 30.000000000000004；边界仍归前一档。
     weapon.damageFalloff.find(
-      (b) => meters >= b.minMeters && meters <= b.maxMeters,
+      (b) => meters >= b.minMeters && meters <= b.maxMeters + 1e-9,
     ) ?? weapon.damageFalloff[weapon.damageFalloff.length - 1];
 
   return band ? band[region] : 40;
@@ -209,6 +212,7 @@ export function computeShotModifiers(params: {
   traitAccuracyDelta?: number;
   iglAccuracyBonus?: number;
   settledFirstShot?: boolean;
+  weaponUltimate?: boolean;
   exitFirstShot?: boolean;
   throughSmokeMode?: SmokeMode;
   ownBuyTier?: BuyTier;
@@ -273,8 +277,9 @@ export function computeShotModifiers(params: {
   if (settledFirstShot && !shooterMoving) hitChance += (weapon?.firstShotBonus ?? 0) * rangeFactor;
   if (weapon?.category === 'Sniper') {
     hitChance = shooterMoving ? 0.16 : (0.58 + (aim - 70) * 0.009) * rangeFactor;
-  } else if (weapon?.category === 'SMG' && meters > 24) {
-    hitChance *= 0.72;
+  }
+  if (weapon && !params.weaponUltimate) {
+    hitChance *= matchupScale(weapon, meters, shooterMoving, !!shooter.holdingAngle, settledFirstShot);
   }
   if (weapon?.category === 'Sidearm') {
     hitChance *= ECONOMY_TIER_CALIBRATION.pistolHitScale;
@@ -452,7 +457,7 @@ export class CombatResolver {
   private reactionDelaySec: Map<string, number> = new Map();
   private recentDeaths: RecentDeathRecord[] = [];
   private smoke = new SmokePhysics();
-  private recentGunfire = new Map<string, { at: number; position: Point2D }>();
+  private recentGunfire = new Map<string, { at: number; position?: Point2D }>();
   private magazineState = new Map<string, { remaining: number; reloadUntil: number; lastShot: number }>();
   private uidCounter = 0;
 
@@ -631,7 +636,9 @@ export class CombatResolver {
         const angleDiff = Math.abs(normalizeAngle(angleToEnemy - shooter.facingRad));
         const isRevealed = (enemy.revealedTimer ?? 0) > 0;
         const lastShot = this.recentGunfire.get(enemy.playerId);
-        const recentlyShot = lastShot && ctx.roundTimeSec - lastShot.at < SMOKE_COMBAT_CALIBRATION.returnFireWindowSec;
+        // 明视野里仍能听见近处消音射击，只有非消音曳光能留下隔烟回击坐标。
+        const recentlyShot = lastShot && (lastShot.position || dist <= QUIET_HEARING_RANGE) &&
+          ctx.roundTimeSec - lastShot.at < SMOKE_COMBAT_CALIBRATION.returnFireWindowSec;
         const isRefrag = this.isRefragTarget(
           shooter.teamSide,
           enemy.playerId,
@@ -677,7 +684,7 @@ export class CombatResolver {
             // 隔烟仅能向上一次报点或上一条枪线还击；补枪资格不是透视权限。
             if (teammateSpotted) estimate = ctx.lastKnownPoint?.(shooter.teamSide, enemy.playerId);
             if (estimate) smokeMode = 'info';
-            else if (recentlyShot && dist <= SMOKE_COMBAT_CALIBRATION.blindSpamMaxDistUnits) {
+            else if (recentlyShot && lastShot.position && dist <= SMOKE_COMBAT_CALIBRATION.blindSpamMaxDistUnits) {
               estimate = lastShot.position;
               smokeMode = 'return_fire';
             } else if (canBlindSpam && angleDiff <= SMOKE_COMBAT_CALIBRATION.blindSpamAngleRad &&
@@ -824,23 +831,25 @@ export class CombatResolver {
         if (!magazine.remaining) magazine.reloadUntil = ctx.roundTimeSec + weapon.reloadSec;
       }
       const fireInterval = armed?.interval ?? (
-        weapon && (weapon.category === 'Sniper' || weapon.id === 'bucky')
+        weapon && (weapon.category === 'Sniper' || weapon.category === 'Shotgun')
           ? 1 / Math.max(0.5, weapon.fireRate)
           : Math.max(0.16, Math.min(0.32, 2.2 / Math.max(4, weapon?.fireRate ?? 10)))
       ) * (shooter.agentId === 'reyna' && shooter.ultimateSec ? 0.8 : 1);
       const effectiveInterval =
         bestLos === 'smoke'
-          ? fireInterval * SMOKE_COMBAT_CALIBRATION.smokeFireCooldownScale
+          ? fireInterval * (weapon?.category === 'Heavy' ? 2 : SMOKE_COMBAT_CALIBRATION.smokeFireCooldownScale)
           : fireInterval;
       this.fireCooldownSec.set(shooter.playerId, effectiveInterval);
       this.smoke.consume(shooter.playerId);
-      const quiet = !armed && silentWeapon(equipmentId);
+      const quiet = !armed && tracerless(equipmentId);
       const concealed = quiet && (bestLos === 'smoke' || this.smoke.inside(shooter));
       // 精确报点与声音走不同通道，消音混烟既不产生曳光，也不触发基于曳光的还击。
       if (this.smoke.inside(shooter)) this.smoke.emit(shooter, ctx.roundTimeSec, 'shot', quiet);
       if (concealed || this.smoke.inside(shooter)) this.recentGunfire.delete(shooter.playerId);
       else if (bestSmokeMode !== 'return_fire') {
-        this.recentGunfire.set(shooter.playerId, { at: ctx.roundTimeSec, position: { ...shooter.position } });
+        this.recentGunfire.set(shooter.playerId, {
+          at: ctx.roundTimeSec, position: quiet ? undefined : { ...shooter.position },
+        });
       }
 
       const shot: ShotVisualEvent = {
@@ -951,6 +960,7 @@ export class CombatResolver {
         traitAccuracyDelta: traitAdj.accuracyDelta,
         iglAccuracyBonus: iglBonus,
         settledFirstShot,
+        weaponUltimate: !!armed,
         exitFirstShot,
         throughSmokeMode: bestSmokeMode,
         ownBuyTier: shooterOwnBuyTier,
@@ -961,7 +971,9 @@ export class CombatResolver {
         mapId: ctx.map.id,
       });
 
-      const didHit = rng() <= mods.hitChance;
+      const cover = !armed && weapon && bestLos === 'clear'
+        ? partialCoverScale(ctx.map, shooter.position, bestTarget.position, weapon) : 1;
+      const didHit = rng() <= mods.hitChance * cover;
       let isHeadshot = false;
       let rawDamage = 0;
 

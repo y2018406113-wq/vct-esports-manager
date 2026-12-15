@@ -50,6 +50,7 @@ import type {
 import { canonicalSavedAgents } from '../data/agentMigration';
 import { simulationAgentFit } from './BPEngine';
 import { CombatResolver, shouldDropWeapon } from './CombatResolver';
+import { tracerless } from './WeaponIdentity';
 import { addCombatCounters, addCombatDamage, addCombatKill, addCombatUtilityAssist, chooseCombatAwards,
   initCombatScore } from './CombatScore';
 import {
@@ -2139,8 +2140,8 @@ export class MatchSimulator {
       if (shot.hit && shot.headshot) {
         this.pendingAudioCues.push({ type: 'HEADSHOT' });
       }
-      // 2D、全息与回放共用此事件源；保留音效及伤害，但不生成消音混烟的枪线。
-      if (!shot.hideTracer) this.tracers.push({
+      // 2D、全息与回放共用此事件源；即使双方已互见，消音装备也只留音效与伤害。
+      if (!shot.hideTracer && !tracerless(shot.weaponId)) this.tracers.push({
         id: shot.id,
         from: shot.from,
         to: shot.to,
