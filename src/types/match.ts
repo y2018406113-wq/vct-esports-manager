@@ -348,6 +348,7 @@ export interface LivePlayerState extends CombatCounters {
 }
 
 export interface ActiveUtilityInstance {
+  abilityId?: string;
   id: string;
   ownerPlayerId: string;
   agentId: string;

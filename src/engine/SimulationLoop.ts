@@ -71,6 +71,7 @@ import { findNearestWalkablePoint } from './Navigation';
 import { TacticalAI } from './TacticalAI';
 import { iglBuyOrder } from './IglCalls';
 import { adaptWhiteboardPlaybook, validateWhiteboard, type WhiteboardState } from './TacticalWhiteboard';
+import { areaWarningSec } from './AreaEffects';
 import { UtilitySystem } from './UtilitySystem';
 import { armedUltimate, shouldUseWeaponUlt, ultFor } from './ProAbilities';
 import {
@@ -2953,11 +2954,13 @@ export class MatchSimulator {
   private readPresentation(): BroadcastPresentation {
     const warnings: ActiveUtilityInstance[] = [];
     for (const cast of this.utilitySystem.pendingCasts) {
-      if (cast.utilityType !== 'blast') continue;
+      if (cast.utilityType !== 'blast' && cast.utilityType !== 'molly') continue;
+      const windowSec = cast.utilityType === 'molly' ? areaWarningSec(cast.abilityId) : cast.totalDelaySec;
+      if (cast.remainingDelaySec > windowSec) continue;
       warnings.push({
         id: 'warning-' + cast.id, ownerSide: cast.ownerSide, ownerPlayerId: cast.ownerPlayerId,
         agentId: cast.agentId, utilityType: 'blast-warning', position: cast.targetPos,
-        label: cast.label, radius: cast.radius, remainingSec: cast.remainingDelaySec, totalSec: cast.totalDelaySec,
+        abilityId: cast.abilityId, label: cast.label, radius: cast.radius, remainingSec: cast.remainingDelaySec, totalSec: windowSec,
       });
     }
     return { roundSec: this.roundElapsedSec, positionCuts: { ...this.positionCuts }, warnings };
