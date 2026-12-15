@@ -29,15 +29,29 @@ const starters = (teams: Market['teams']) => Object.values(teams).flatMap(t => t
 const clean = (s: string) => typeof s === 'string' ? s.normalize('NFKC').trim() : '';
 const fail = (reason: string) => ({ ok: false as const, reason });
 
-function createPlayer(state: CareerState, d: CustomDraft): RegistrationResult {
+// The form and the actual registration share normalization and validation.
+// Unlike planRegistration this is safe to run while typing: it allocates no IDs.
+export function draftIssues(state: Pick<Market,'teams'|'freeAgents'>, d: Pick<CustomDraft,'handle'|'nationality'|'age'>) {
   const handle = clean(d.handle), nationality = clean(d.nationality);
-  if (!/^[\p{L}\p{N}_.-]{1,16}$/u.test(handle) || !/[\p{L}\p{N}]/u.test(handle))
-    return fail('ID 限 1–16 字，可用文字、数字、下划线、点和短横线。');
-  if (starters(state.teams).concat(state.freeAgents).some(p => clean(p.handle).toLowerCase() === handle.toLowerCase()))
-    return fail('该 ID 已在联盟或自由市场注册，请换一个。');
-  if (!/^[\p{L}][\p{L}\p{M} ·.'-]{0,23}$/u.test(nationality)) return fail('请填写国籍，限 24 字。');
+  const issues: Partial<Record<'handle'|'nationality'|'age',string>> = {};
+  if (!handle) issues.handle = '请先填写选手 ID。';
+  else if (!/^[\p{L}\p{N}_.-]{1,16}$/u.test(handle) || !/[\p{L}\p{N}]/u.test(handle))
+    issues.handle = 'ID 限 1–16 字，至少含一个文字或数字，可搭配下划线、点和短横线。';
+  else if (starters(state.teams).concat(state.freeAgents).some(p => clean(p.handle).toLowerCase() === handle.toLowerCase()))
+    issues.handle = '该 ID 已在联盟或自由市场注册，请换一个。';
+  if (!nationality) issues.nationality = '请填写国籍。';
+  else if (!/^[\p{L}][\p{L}\p{M} ·.'-]{0,23}$/u.test(nationality))
+    issues.nationality = '国籍须以文字开头，不含数字，限 24 字。';
+  if (!d.age) issues.age = '请填写年龄。';
+  else if (!Number.isInteger(d.age) || d.age < 16 || d.age > 45) issues.age = '年龄需为 16–45 的整数。';
+  return issues;
+}
+
+function createPlayer(state: CareerState, d: CustomDraft): RegistrationResult {
+  const issue = Object.values(draftIssues(state,d))[0];
+  if (issue) return fail(issue);
+  const handle = clean(d.handle), nationality = clean(d.nationality);
   if (!REGION_IDS.includes(d.originRegion) || !Object.hasOwn(customRoles, d.role)) return fail('请选择有效赛区与定位。');
-  if (!Number.isInteger(d.age) || d.age < 16 || d.age > 45) return fail('年龄需为 16–45 的整数。');
   if ([...RATING_DIMENSIONS, 'leadership' as const].some(k => !Number.isInteger(d[k]) || d[k] < 50 || d[k] > 99))
     return fail('六维需为 50–99 的整数。');
   const agentPool = canonicalAgentPool(d.agentPool);
@@ -58,7 +72,7 @@ function createPlayer(state: CareerState, d: CustomDraft): RegistrationResult {
 }
 
 export function eligibility(team: Team, outgoingId: string, region: CustomDraft['originRegion']) {
-  if (team.roster.length !== 5 || !team.roster.some(p => p.id === outgoingId)) return '请选择需要空出首发席位的选手。';
+  if (team.roster.length !== 5 || !team.roster.some(p => p.id === outgoingId)) return '请选择要替换的首发。';
   const kept = team.roster.filter(p => p.id !== outgoingId);
   if (kept.some(p => !playerRegion(p))) return '有选手所属赛区不明，暂时无法签约。';
   const count = kept.filter(p => isImport(p, team)).length + Number(region !== team.region);
