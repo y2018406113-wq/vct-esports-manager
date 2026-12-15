@@ -1427,7 +1427,9 @@ export function TacticalMap({
           } else if (util.utilityType === 'molly' || util.utilityType === 'blast-warning' ||
                      util.utilityType === 'blast') {
             drawHazard(utilityLayer, util, elapsedSec);
-            if (util.utilityType === 'blast-warning') primedBlasts.add(util.ownerPlayerId);
+            if (util.utilityType === 'blast-warning' && (!util.abilityId || util.abilityId === 'raze-showstopper')) {
+              primedBlasts.add(util.ownerPlayerId);
+            }
           } else if (util.utilityType === 'wall' && util.endPosition) {
             utilityLayer
               .moveTo(pos.x, pos.y)

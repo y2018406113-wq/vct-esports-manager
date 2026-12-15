@@ -1,3 +1,4 @@
+import { escapeLane, nearbyHazards, objectiveCovered, openLane } from './AreaEffects';
 import { createSeededRng } from './SeededRng';
 import { AGENTS_BY_ID, WEAPONS_BY_ID } from '../data';
 import { EXTENDED_PLANS } from '../data/extendedAgents';
@@ -71,6 +72,7 @@ export interface KnownEnemyInfo {
 }
 
 interface ActorMovementState {
+  evacuation?: string;
   rawGoal: Point2D;
   goal: Point2D;
   waypoints: Point2D[];
@@ -107,6 +109,7 @@ export interface RoundPlan {
   executeSmokeAttempted: boolean;
   executeSmokesThrown: boolean;
   retakeSmokeThrown: boolean;
+  retakeAreaThrown: boolean;
   executeFlashThrown: boolean;
   executeEntryLaunched: boolean;
   executeTradeLaunched: boolean;
@@ -511,6 +514,7 @@ export class TacticalAI {
       executeSmokeAttempted: false,
       executeSmokesThrown: false,
       retakeSmokeThrown: false,
+      retakeAreaThrown: false,
       executeFlashThrown: false,
       executeEntryLaunched: false,
       executeTradeLaunched: false,
@@ -732,6 +736,7 @@ export class TacticalAI {
         existing.waypointIndex = 0;
         existing.isMoving = false;
         existing.repathCooldownSec = 0;
+        existing.evacuation = undefined;
       }
     }
   }
@@ -1119,6 +1124,53 @@ export class TacticalAI {
     this.syncPositionsToCurrent([p]);
     p.intentLabel = p.agentId === 'jett' ? '逐风撤身' : '瞬影转移，撤回锚点';
     return p.intentLabel;
+  }
+
+  private evadeArea(p: LivePlayerState, allies: LivePlayerState[], util: UtilitySystem, map: TacticalMapData,
+    dt: number, now: number, manual: boolean, urgent: boolean): boolean {
+    const move = this.movements.get(p.playerId);
+    if (!move) return false;
+    const zones = manual || p.microCommand !== 'AUTO' || urgent ? [] : nearbyHazards(p, map, util);
+    if (!zones.some(z => distance(p.position, z.center) < z.radius + (move.evacuation ? 10 : 0))) {
+      if (move.evacuation) {
+        this.syncPositionsToCurrent([p]);
+        move.waypoints = [];
+      }
+      return false;
+    }
+    const key = zones.map(z => z.id).join(':');
+    const clear = zones.every(z => distance(p.position, z.center) >= z.radius + 4);
+    if (move.evacuation && clear) {
+      // Stay on the safe lip rather than oscillating back onto the same active zone.
+      move.isMoving = false;
+      p.holdingAngle = true;
+      p.intentLabel = '避开危险区 · 等待消散';
+      return true;
+    }
+    if (key !== move.evacuation || move.waypointIndex >= move.waypoints.length ||
+        !openLane(map, p.position, move.goal, util.activeUtilities)) {
+      const dest = escapeLane(map, p, allies, zones, util.activeUtilities, id => {
+        const m = this.movements.get(id);
+        return m?.evacuation ? m.goal : undefined;
+      });
+      if (!dest) return false;
+      if (this.plantingPlayerId === p.playerId) {
+        this.plantingPlayerId = null;
+        this.spikePlantProgress = 0;
+      }
+      if (this.defuse.defuserId === p.playerId) this.defuse.interrupt(now);
+      move.evacuation = key;
+      move.rawGoal = move.goal = dest;
+      move.waypoints = [dest];
+      move.waypointIndex = 0;
+      move.speedMultiplier = 1;
+      move.repathCooldownSec = 0;
+    }
+    p.aiState = 'DEFAULT';
+    p.intentLabel = zones[0]!.label;
+    // Commit to the exit. No free perfect facing toward an enemy while sprinting away.
+    this.advancePlayerMovement(dt, map, p);
+    return true;
   }
 
   private evadePressure(p: LivePlayerState, enemies: LivePlayerState[], utilities: UtilitySystem,
@@ -2084,6 +2136,27 @@ export class TacticalAI {
           }
         }
 
+        // Mark a visible stack once; never pre-cast at a hidden opponent. Spare the second charge for the objective.
+        if (!spikePlanted && p.microCommand === 'AUTO' && !this.whiteboardPlayers.has(p.playerId) &&
+            roundTimeSec >= (this.nextPersonalCast.get(p.playerId) ?? 0)) {
+          const area = AGENTS_BY_ID[p.agentId]?.abilities.find(a =>
+            a.utilityType === 'molly' && (a.slot === 'C' || a.slot === 'Q') &&
+            p.utilityCharges?.[a.slot] === a.charges && utilities.canCastAbility(p, a.slot));
+          if (area) {
+            const visible = others.filter(o => clear(o, Math.min(245, area.rangeMeters / MAP_UNITS_TO_METERS)));
+            const cluster = visible.find(o => visible.filter(n =>
+              distance(o.position, n.position) * MAP_UNITS_TO_METERS < area.radiusMeters).length >= 2);
+            if (cluster && !utilities.pendingCasts.some(c => c.ownerSide === p.teamSide && c.utilityType === 'molly' &&
+              distance(c.targetPos, cluster.position) < c.radius) &&
+              utilities.queueAbilityCast({ caster: p, slot: area.slot, targetPos: cluster.position })) {
+              this.nextPersonalCast.set(p.playerId, roundTimeSec + 1.2);
+              output.commentaryMessages.push({ text: p.handle + ' · ' + area.nameZh + ' 逼散抱团',
+                category: 'UTILITY', importance: 'normal' });
+              continue;
+            }
+          }
+        }
+
         if (utilities.canCastAbility(p, 'E') && !armedUltimate(p)) {
           let target: Point2D | undefined;
           let ally: LivePlayerState | undefined;
@@ -2286,14 +2359,16 @@ export class TacticalAI {
       ) {
         const agent = AGENTS_BY_ID[p.agentId];
         const mollyAb = agent?.abilities.find((a) => a.utilityType === 'molly');
-        if (mollyAb && utilities.canCastAbility(p, mollyAb.slot)) {
+        if (mollyAb && utilities.canCastAbility(p, mollyAb.slot) &&
+            roundTimeSec >= (this.nextPersonalCast.get(p.playerId) ?? 0)) {
           utilities.queueAbilityCast({
             caster: p,
             slot: mollyAb.slot,
             targetPos: spikePosition,
             delaySec: 0.35,
-            label: '防拆燃烧弹',
+            label: mollyAb.nameZh,
           });
+          this.nextPersonalCast.set(p.playerId, this.defuse.alert.expiresAtSec);
           output.commentaryMessages.push({
             text: `${p.handle} 投掷 ${mollyAb.nameZh} 覆盖爆能器拖延拆包时间！`,
             category: 'UTILITY',
@@ -2337,6 +2412,13 @@ export class TacticalAI {
     // 3. Attacker Behavior (Default / Execute / Plant / Post-Plant / Save)
     // =========================================================================
     // 通常没有终极技能威胁，不必给每位选手反复扫描对方阵容和待结算队列。
+    const areaActive = utilities.pendingCasts.some(c => c.utilityType === 'molly') ||
+      utilities.activeUtilities.some(u => u.utilityType === 'molly');
+    const dodge = (p: LivePlayerState, allies: LivePlayerState[], urgent: boolean) =>
+      (areaActive || this.movements.get(p.playerId)?.evacuation) &&
+      this.evadeArea(p, allies, utilities, map, dt, roundTimeSec,
+        tacticalMarkers.some(m => (m.teamSide ?? 'A') === p.teamSide &&
+          (m.targetPlayerId === 'TEAM' || m.targetPlayerId === p.playerId)), urgent);
     const pressureActive = this.withdrawUntil.size > 0 ||
       utilities.pendingCasts.some(c => c.utilityType === 'blast') ||
       players.some(p => p.agentId === 'neon' && armedUltimate(p));
@@ -2387,6 +2469,7 @@ export class TacticalAI {
     for (const atk of attackers) {
       const hasWhiteboard = hasPaintedOrders && this.whiteboardPlayers.has(atk.playerId);
       if (!hasWhiteboard && holdingOpening(atk)) continue;
+      if (dodge(atk, attackers, atk.hasSpike && phaseTimeRemainingSec <= PLANT_DURATION_SEC + 0.85)) continue;
       // 从就近入口集结，避免隔着目标点绕到另一侧。
       const lane = siteZone.attackApproaches?.reduce((a, b) =>
         distance(atk.position, a.lobby) <= distance(atk.position, b.lobby) ? a : b,
@@ -2720,7 +2803,10 @@ export class TacticalAI {
         atk.aiState = isClutch && attackers.length === 1 ? 'CLUTCH' : 'POST_PLANT';
 
         if (attackers.length === 1 && this.cutCrossfire(atk, defenders, map, utilities, roundTimeSec, dt)) continue;
-        if (spikePosition && atk.playerId === responder && this.defuse.heard(atk.playerId, roundTimeSec)) {
+        // While a teammate can hold the crossfire, let our denial land before leaving cover.
+        // The last attacker still has to contest a possible full defuse in person.
+        if (spikePosition && atk.playerId === responder && this.defuse.heard(atk.playerId, roundTimeSec) &&
+            (attackers.length === 1 || !objectiveCovered(utilities, atk, spikePosition))) {
           atk.intentLabel = '听到拆包声，拉出清包点！';
           this.setGoal(map, atk, spikePosition, spikePosition, 1.06);
         } else if (
@@ -2798,6 +2884,7 @@ export class TacticalAI {
       const def = defenders[dIdx]!;
       const hasWhiteboard = hasPaintedOrders && this.whiteboardPlayers.has(def.playerId);
       if (!hasWhiteboard && holdingOpening(def)) continue;
+      if (dodge(def, defenders, def === point && spikePlanted && spikeTimerSec <= this.defuse.neededSec + 0.85)) continue;
       if (pressureActive && this.evadePressure(def, attackers, utilities, map, dt, roundTimeSec,
         !redirected(def) && (!spikePlanted || spikeTimerSec > 12), output)) {
         if (def.playerId === this.defuse.defuserId) this.defuse.interrupt(roundTimeSec);
@@ -3059,14 +3146,24 @@ export class TacticalAI {
           const [spot] = utilities.selectSmokePositions(map, 'Defense', activeTargetSite, 1, 'retake');
           if (spot && castSmoke(spot, def)) this.plan.retakeSmokeThrown = true;
         }
-        if (AGENTS_BY_ID[def.agentId]?.role === 'Initiator' && utilities.canCastAbility(def, 'Q')) {
-          utilities.queueAbilityCast({
-            caster: def,
-            slot: 'Q',
-            targetPos: siteZone.center,
-            delaySec: 0.25,
-            label: def.agentId === 'tejo' ? '回防清点震荡' : '回防清点闪光',
-          });
+        const kit = AGENTS_BY_ID[def.agentId];
+        if (kit?.role === 'Initiator' && utilities.canCastAbility(def, 'Q')) {
+          const q = kit.abilities.find(a => a.slot === 'Q');
+          // A retake is one cue, not a fresh command every tick. Only clear a recently contested site.
+          if (q?.utilityType === 'molly') {
+            if (!this.plan.retakeAreaThrown && !this.isPlayerBusyWithSpike(def.playerId) &&
+                knownAtTarget.some(k => roundTimeSec - k.lastSeenRoundSec < 1.5 &&
+                  distance(k.position, siteZone.center) < 90)) {
+              this.plan.retakeAreaThrown = utilities.queueAbilityCast({
+                caster: def, slot: 'Q', targetPos: siteZone.center, label: q.nameZh,
+              });
+            }
+          } else {
+            utilities.queueAbilityCast({
+              caster: def, slot: 'Q', targetPos: siteZone.center, delaySec: 0.25,
+              label: def.agentId === 'tejo' ? '回防清点震荡' : '回防清点闪光',
+            });
+          }
         }
 
         if (isPointDef && canReachSpike(def)) {
