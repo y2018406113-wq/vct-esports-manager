@@ -926,6 +926,8 @@ export class MatchSimulator {
     // Place attackers & defenders behind their respective Buy Barriers at authentic prep spots
     const atkSpots = this.currentMap.buyBarriers.attackPrepSpots ?? [];
     const defSpots = this.currentMap.buyBarriers.defensePrepSpots ?? [];
+    const staging = this.tacticalAI.stageAttackers(this.currentMap, this.players.filter(p =>
+      p.teamSide === this.attackingSide), this.attackingSide);
     const usedAtkSpots = new Set<string>();
     const usedDefSpots = new Set<string>();
     const hasAtkMidSpot = atkSpots.some((s) => s.zone === 'Mid');
@@ -942,7 +944,7 @@ export class MatchSimulator {
             : role === 'SUPPORT' && hasAtkMidSpot
               ? 'Mid'
               : plan.targetSite;
-        const chosenSpot =
+        const chosenSpot = staging?.get(p.playerId) ??
           atkSpots.find((s) => s.zone === preferredZone && !usedAtkSpots.has(s.id)) ??
           atkSpots.find((s) => s.zone === plan.targetSite && !usedAtkSpots.has(s.id)) ??
           atkSpots.find((s) => !usedAtkSpots.has(s.id));
@@ -1638,6 +1640,7 @@ export class MatchSimulator {
 
   private scoreKill(killer: LivePlayerState, victim: LivePlayerState, enemyAlive: number,
     firstBlood: boolean, damageAssists: string[], verified = true): void {
+    if (firstBlood && verified) this.tacticalAI.recordFirstBlood(killer);
     const kills = (this.killsInCurrentRoundByPlayer.get(killer.playerId) ?? 0) + 1;
     this.killsInCurrentRoundByPlayer.set(killer.playerId, kills);
     if (firstBlood && victim.acsPoints !== undefined) victim.firstDeaths = (victim.firstDeaths ?? 0) + 1;
@@ -1956,6 +1959,7 @@ export class MatchSimulator {
           this.roundElapsedSec,
         );
       },
+      { roster: this.rosterById, rng: this.rng },
     );
     for (const ue of utilEvents) {
       const owner = this.players.find(p => p.playerId === ue.ownerPlayerId);
@@ -1982,6 +1986,11 @@ export class MatchSimulator {
           'UTILITY',
           'highlight',
         );
+      }
+      if (ue.kind === 'FLASH_POPPED' && ue.affectedCount > 0) {
+        const turned = ue.turnedCount ?? 0;
+        this.addCommentary((owner?.handle ?? '') + ' · ' + ue.label + '：全白 ' +
+          (ue.affectedCount - turned) + ' 人，背闪减免 ' + turned + ' 人', 'UTILITY');
       }
       if (owner && ue.label.startsWith('画板 · ')) {
         this.addCommentary(owner.handle + ' · ' + ue.label.slice(5) + '已生效' +
