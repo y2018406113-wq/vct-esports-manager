@@ -1,4 +1,5 @@
 import type { PlayerLibrary } from '../store/playerEditor';
+import type { PlayerHonorBook } from './honors';
 import type { TransferBook } from './transfer';
 import type { YouthAcademyState } from '../store/youthAcademy';
 import type { HistoricalMatchPoolSnapshot } from '../store/historicalMatchPool';
@@ -484,6 +485,7 @@ export interface MatchPreparation {
 
 export interface CareerSaveSnapshot {
   seasonReview?: import('../store/playerDevelopment').SeasonReview;
+  playerHonors?: PlayerHonorBook;
   transferMarket?: TransferBook;
   /** Strict fixture bindings only. Absent in all classic and pre-feature preview slots. */
   historicalMapPools?: Record<string, HistoricalMatchPoolSnapshot>;

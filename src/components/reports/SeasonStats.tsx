@@ -5,6 +5,7 @@ import { useCareerStore } from '../../store';
 import { allMatchReports, newestReport, rankPlayers, reportKey, reportSources, sameTeamInReport, seasonLeaderboard, type LeaderStat, type RankedPlayer } from '../../store/matchReports';
 import type { RegionId } from '../../types';
 import { fixed, reportDate, sourceLabel, useOpenReport } from './MatchReportDialog';
+import { LeagueHonors } from './PlayerHonors';
 
 const COLUMNS = [['acs', 'ACS'], ['kd', 'K/D'], ['adr', 'ADR'], ['fk', 'FK'], ['mvp', 'MVP']] as const;
 const PAGE_SIZE = 15;
@@ -70,6 +71,7 @@ export function SeasonStats() {
       <div><span>榜上选手</span><strong>{table.length}</strong></div>
       <div><span>2D 实况战报</span><strong>{season.filter(r => reportSources(r).has('live')).length}</strong></div>
     </div>
+    <LeagueHonors/>
     <div className="stats-layout">
       <section className="circuit-panel stats-main" aria-labelledby="season-ranking-heading">
         <div className="stats-head">
