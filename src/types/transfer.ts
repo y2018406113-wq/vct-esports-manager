@@ -22,7 +22,10 @@ export interface IncomingBid {
   estimated: boolean;
   ceiling: number;
 }
+/** Purchases never release a starter. Older talks still use vacancy-first placement. */
+export type SigningSeat = 'bench' | 'vacancy' | { starterId: string };
 export interface Talk {
+  seat?: SigningSeat;
   id: string;
   targetId: string;
   sellerId: string | null;
@@ -66,7 +69,7 @@ export interface TransferBook {
   bonusClaims: Record<string, number>;
 }
 export type TransferCommand =
-  | { type: 'start'; targetId: string; sellerId: string | null; outgoingId?: string; targetIds?: string[]; outgoingIds?: string[]; kind: DealKind }
+  | { type: 'start'; seat?: SigningSeat; targetId: string; sellerId: string | null; outgoingId?: string; targetIds?: string[]; outgoingIds?: string[]; kind: DealKind }
   | { type: 'club'; id: string; cash: number; bonus: number }
   | ({ type: 'personal'; id: string; confirmReleaseId?: string; extraTerms?: Record<string, Terms> } & Terms)
   | { type: 'cancel'; id: string }

@@ -3,11 +3,7 @@ import { AGENTS_BY_ID, MAPS_BY_ID } from '../../data';
 import { applyBPVetoAction, buildBPSteps, type BPVetoSessionState } from '../../engine/BPEngine';
 import type { MatchPreparation, Team } from '../../types';
 
-export function preparationKey(initial: BPVetoSessionState, phase: string, week: number) {
-  const side = (team: Team) => [team.id, ...team.roster.map(p => p.id)];
-  return JSON.stringify([1, phase, week, initial.bestOf, initial.userSide, initial.upperBracketAdvantageTeamA,
-    initial.availableMaps, side(initial.teamA), side(initial.teamB)]);
-}
+export { preparationKey } from '../../store/benchRotation';
 
 export function packPreparation(
   scope: string, matchId: string, signature: string, veto: BPVetoSessionState,

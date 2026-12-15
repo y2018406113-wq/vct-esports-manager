@@ -1008,6 +1008,8 @@ function NativeLiveMatchView({
         matchId={activeMatchConfig.matchId}
         isCareerMatch={activeMatchConfig.isCareerMatch}
         onDraftChange={onDraftChange}
+        onLineupChange={team => setActiveMatchConfig(cfg => cfg && !cfg.bpCompleted ?
+          {...cfg,[cfg.userSide==='A'?'teamA':'teamB']:team} : cfg)}
         teamA={activeMatchConfig.teamA}
         teamB={activeMatchConfig.teamB}
         bestOf={activeMatchConfig.bestOf}

@@ -46,6 +46,7 @@ import type {
 import { hasUpperFinalist } from '../../store/tournamentEngine';
 import { getActiveStageMatches, liveMatchScope, useCareerStore } from '../../store/useCareerStore';
 import { packPreparation, preparationKey, restorePreparation } from './preparation';
+import { BenchRotation } from '../lobby/BenchRotation';
 import { TeamBadge } from '../lobby/TeamBadge';
 import { OpeningPlan, OpponentFile, ScoutBrief } from './ScoutBrief';
 import { VetoBoard } from './VetoBoard';
@@ -70,6 +71,7 @@ export interface PreMatchBPStageProps {
   onComplete: (result: PreMatchBPResult) => void;
   onCancel?: () => void;
   onDraftChange?: (dirty: boolean) => void;
+  onLineupChange?: (team: Team) => void;
 }
 
 export function canLeaveDraft(dirty: boolean) {
@@ -102,11 +104,12 @@ export function PreMatchBPStage({
   onComplete,
   onCancel,
   onDraftChange,
+  onLineupChange,
 }: PreMatchBPStageProps) {
   const games = useMemo(() => getActiveStageMatches(useCareerStore.getState()), [matchId]);
   const fixture = isCareerMatch ? games.find(game => game.id === matchId) : undefined;
   const upperFinal = bestOf === 5 && (fixture ? hasUpperFinalist(fixture, games) : upperBracketAdvantageTeamA);
-  const [session] = useState(() => {
+  const [session,setSession] = useState(() => {
     const initial = createInitialBPVetoState({
       bestOf,
       teamA,
@@ -241,6 +244,19 @@ export function PreMatchBPStage({
 
   const userTeam = userSide === 'A' ? teamA : teamB;
   const aiTeam = userSide === 'A' ? teamB : teamA;
+
+  // Keep undo/restart and quick-launch on the same five as the live match.
+  const syncRotation = (team: Team) => {
+    const current = useCareerStore.getState();
+    const withTeam = (bp: BPVetoSessionState) => ({...bp, [userSide==='A'?'teamA':'teamB']:team});
+    const initial = withTeam(session.initial);
+    const signature = preparationKey({...initial,upperBracketAdvantageTeamA},current.phase,current.currentWeek);
+    setSession({...session,initial,signature});
+    setVeto(withTeam);
+    setTrail(steps=>steps.map(withTeam));
+    if (current.preparation) setDraftsByMapIndex(current.preparation.drafts);
+    onLineupChange?.(team);
+  };
 
   const activeDraftEntry = veto.pickedMaps[activeDraftMapIdx];
   const activeDraftMapId: MapId = activeDraftEntry?.mapId ?? 'abyss';
@@ -479,6 +495,9 @@ export function PreMatchBPStage({
             </p>
           )}
         </div>
+        {canSave && onLineupChange && <BenchRotation team={userTeam} pending={unsaved} onChange={syncRotation}
+          session={{scope:session.scope,matchId,initial:{...session.initial,upperBracketAdvantageTeamA},
+            maps:veto.completed?veto.pickedMaps.map(p=>p.mapId):[]}}/>}
         {/* ================================================================ */}
         {/* STAGE 1: MAP VETO & SIDE PICK                                    */}
         {/* ================================================================ */}

@@ -115,7 +115,8 @@ export function transferBook(pool: Pool, saved?: TransferBook, nextYear = false)
   if (loan && Object.hasOwn(pool.teams, loan.partnerId) && count(loan.due) && loan.due > fresh.round &&
     typeof loan.targetId === 'string' && typeof loan.outgoingId === 'string') fresh.loan = loan;
   const t = saved.talk;
-  if (!fresh.loan && t && typeof t.id === 'string' && ['club', 'personal'].includes(t.stage)
+  if (!fresh.loan && t && (t.seat === undefined || t.seat === 'bench' || t.seat === 'vacancy'
+      || (t.seat && typeof t.seat.starterId === 'string')) && typeof t.id === 'string' && ['club', 'personal'].includes(t.stage)
     && (t.outgoingId === undefined || typeof t.outgoingId === 'string')
     && [t.targetIds,t.outgoingIds].every(ids=>ids===undefined||(Array.isArray(ids)&&unique(ids)&&ids.every(id=>typeof id==='string')))
     && typeof t.targetId === 'string' && kinds.includes(t.kind)
@@ -187,26 +188,53 @@ export function moveRoster(team: Team, departing: Player[], arriving: Player[]):
   const bench = [...reserves(team).filter(p=>!ids.has(p.id)), ...arrivals];
   return { ...team, roster, ...(team.reserves || bench.length ? {reserves:bench} : {}) };
 }
-const youthBench = (s:CareerState, team:Team) => s.youthAcademy.reserves
+const youthBench = (academy:CareerState['youthAcademy'], team:Team) => academy.reserves
   .filter(slot=>slot.player.teamId===team.id);
-export const teamSales = (s: CareerState, home: Team) => [...clubPlayers(home),...youthBench(s,home).map(x=>x.player)];
+export const MAX_BENCH = 2;
+export const MAX_REGISTERED = 5 + MAX_BENCH;
 
-export function registrationError(s:CareerState, team:Team, departing:Player[] = []) {
+// Some older saves store displaced starters in the academy. Count a registration
+// once by its permanent identity, preferring the current club record.
+export function teamSales(s: CareerState, home: Team) {
+  const rows = clubPlayers(home);
+  const keys = new Set(rows.map(playerKey));
+  for (const { player } of youthBench(s.youthAcademy, home)) {
+    if (!keys.has(playerKey(player))) rows.push(player);
+    keys.add(playerKey(player));
+  }
+  return rows;
+}
+
+export function registrationSummary(s: CareerState, team: Team) {
+  const all = teamSales(s, team), bench = all.slice(team.roster.length);
+  const payroll = (players: Player[]) => players.reduce((sum,p) => sum + contractOf(s.transferMarket,p).salary,0);
+  return {
+    bench, registered: all.length, imports: all.filter(p => marketRegion(p) !== team.region).length,
+    salary: payroll(all), benchSalary: payroll(bench),
+  };
+}
+
+export function registrationError(s:CareerState, team:Team, departing:Player[] = [], academy = s.youthAcademy) {
   const ids = new Set(departing.map(p=>p.id));
-  const registered = [...clubPlayers(team), ...youthBench(s,team).filter(slot=>!ids.has(slot.player.id)).map(slot=>slot.player)];
+  const registered = [...clubPlayers(team), ...youthBench(academy,team).filter(slot=>!ids.has(slot.player.id)).map(slot=>slot.player)];
   const used = registered.map(playerKey);
   if (team.roster.length > 5 || new Set(used).size !== used.length) return '球员重复或首发槽位异常，请重新选择。';
   const unknown = registered.find(p=>!marketRegion(p));
   if (unknown) return '无法核实 ' + unknown.handle + ' 的注册赛区。';
   const imports = (players:Player[]) => players.filter(p=>marketRegion(p)!==team.region).length;
   const count=imports(registered), previous=s.teams[team.id];
+  const before = previous ? teamSales(s,previous) : [];
   // Keep an existing nonconforming save readable. Only a move that strictly
   // reduces its excess is valid before it reaches today's two-import limit.
-  if (count>MAX_IMPORTS && (!previous || count>=imports(teamSales(s,previous))))
+  if (count>MAX_IMPORTS && count>=imports(before))
     return team.shortName + ' 签约后超过外援上限（含替补），每队最多 2 名外援。';
+  const bench = registered.length - team.roster.length;
+  if ((registered.length > MAX_REGISTERED && registered.length >= before.length)
+      || (bench > MAX_BENCH && bench >= before.length - (previous?.roster.length ?? 0)))
+    return team.shortName + ' 最多注册 7 人（5 名首发、2 名替补）。请先转出选手或补入首发空位。';
 }
 
-type Proposal = Pick<Talk, 'targetId'|'targetIds'|'outgoingIds'|'sellerId'|'outgoingId'|'kind'>;
+type Proposal = Pick<Talk, 'targetId'|'targetIds'|'outgoingIds'|'sellerId'|'outgoingId'|'kind'|'seat'>;
 const bundleLimit = 3;
 const unique = (ids: string[]) => ids.length <= bundleLimit && new Set(ids).size === ids.length;
 export function planDeal(s: CareerState, t: Proposal) {
@@ -225,7 +253,22 @@ export function planDeal(s: CareerState, t: Proposal) {
     || [...targets,...outgoing].some(p=>p.emergencyCallUp) || targets.some(p=>outgoing.some(q=>playerKey(q)===playerKey(p)))) return;
   if (t.kind==='loan' && (!seller?.roster.some(p=>p.id===t.targetId) || !home.roster.some(p=>p.id===outgoingIds[0])
     || home.roster.length!==5 || seller.roster.length!==5)) return;
-  const mine = moveRoster(home,outgoing,targets);
+  let mine = moveRoster(home,outgoing,targets);
+  const seat = t.seat;
+  if (seat !== undefined) {
+    if (exchange) return;
+    const p = targets[0]!;
+    if (seat === 'bench') {
+      const signed = moveDynastyPlayer({...p,originRegion:marketRegion(p)},home.id);
+      mine = { ...home, reserves: [...reserves(home),signed] };
+    } else if (seat === 'vacancy') {
+      if (home.roster.length >= 5) return;
+    } else {
+      const leaving = home.roster.find(q => q.id === seat?.starterId);
+      if (!leaving || home.roster.length !== 5) return;
+      mine = { ...replace(home,leaving,p), reserves: [...reserves(home),leaving] };
+    }
+  }
   const theirs = seller ? moveRoster(seller,targets,outgoing) : undefined;
   const error = registrationError(s,mine,outgoing) ?? (theirs && registrationError(s,theirs,targets));
   return { home, seller, targets, outgoing, mine, theirs, error };
@@ -272,7 +315,10 @@ function changeRoster(s: CareerState, mine: Team, theirs: Team | undefined, free
   return {
     ...carryEdits({ teams, freeAgents }, patches),
     ...(slots.length ? {youthAcademy:{...s.youthAcademy,reserves:s.youthAcademy.reserves.filter(x=>!removed.has(x.player.id))}} : {}),
-    clubhouse: createClubhouseForRoster(mine.id, mine.roster), preparation: undefined,
+    // A bench signing or sale does not erase the active five's chemistry.
+    ...(mine.roster.length === s.teams[mine.id]?.roster.length &&
+      mine.roster.every((p,i) => p.id === s.teams[mine.id]!.roster[i]?.id) ? {} :
+      {clubhouse: createClubhouseForRoster(mine.id, mine.roster)}), preparation: undefined,
   };
 }
 
@@ -321,6 +367,7 @@ function sign(s: CareerState, t: Talk, cmd: Extract<TransferCommand, { type:'per
     loan:loan?{partnerId:theirs!.id,targetId:targets[0]!.id,outgoingId:outgoing[0]!.id,due:book.round+3}:null};
   const note=(loan?'双向租借 3 场':outgoing.length?'组合互换':'签约')+' '+targets.map(p=>p.handle).join('、')
     +(outgoing.length?' · 送出 '+outgoing.map(p=>p.handle).join('、'):'；原队员全部保留')
+    +(!outgoing.length ? (mine.roster.some(p=>playerKey(p)===playerKey(targets[0]!))?'，加入首发':'，加入替补席') : '')
     +'；现金 '+(t.cash>=0?'付 '+t.cash:'收 '+(-t.cash))+'，新合同薪资 '+payroll+(t.bonus?'，预留冠军奖 '+t.bonus:'');
   const targetsIds=new Set(targets.map(p=>p.id));
   return ok(note,news(next,s.seasonYear,'sign',theirs?[mine,theirs]:[mine],[...targets,...outgoing],mine.shortName+' · '+note),{
@@ -416,7 +463,7 @@ export function negotiate(s: CareerState, cmd: TransferCommand): Outcome {
     const message=direct?(cmd.kind==='clause'?'触发违约金，选手仍须同意个人条款。':'自由身免转会费，直接谈个人条款。')
       : plan.seller!.shortName+' · '+personality+'，'+(asking<0?'对方愿付补差 '+(-asking):'对方期望 '+asking)+' 游戏币。'+(factors??'');
     return ok(message,{...book,serial:book.serial+1,talk:{
-      kind:cmd.kind,targetId:cmd.targetId,sellerId:cmd.sellerId,
+      kind:cmd.kind,targetId:cmd.targetId,sellerId:cmd.sellerId,...(cmd.seat ? {seat:cmd.seat} : {}),
       targetIds:plan.targets.map(p=>p.id),outgoingIds:plan.outgoing.map(p=>p.id),outgoingId:plan.outgoing[0]?.id,
       id:s.careerId+':'+s.seasonYear+':'+(book.serial+1),personality,asking,premium,
       stage:direct?'personal':'club',cash:direct?asking:0,bonus:0,patience:3,message,

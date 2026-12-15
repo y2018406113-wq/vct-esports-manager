@@ -6,6 +6,7 @@ import { clubKey, moveDynastyPlayer } from './dynasty';
 import { metric, sameTeamInReport } from './matchReports';
 import { getPlayerMorale, getTeamMorale, recomputeTeamChemistry } from './moraleSystem';
 import { carryEdits, type PlayerEdit } from './playerEditor';
+import { contractOf, registrationError, teamSales } from './transferEngine';
 import { importCount, MAX_IMPORTS, playerKey, playerRegion } from './playerRegions';
 import type { CareerState } from './useCareerStore';
 
@@ -39,7 +40,8 @@ export interface YouthAcademyState {
 export type AcademyAction =
   | { kind: 'callup' }
   | { kind: 'scout'; region: RegionId }
-  | { kind: 'promote' | 'restore'; id: string; outgoing: string }
+  | { kind: 'bench'; id: string }
+  | { kind: 'promote' | 'restore'; id: string; outgoing: string; keepRegistered?: boolean }
   | { kind: 'list' | 'withdraw'; id: string }
   | { kind: 'sell'; id: string; buyer: string; price: number };
 
@@ -113,7 +115,7 @@ export function academyPlayers(a: YouthAcademyState, teamId: string) {
 }
 
 export function trainingCost(team: Team, a: YouthAcademyState) {
-  return [...academyPlayers(a, team.id), ...team.roster.filter(isYouth)]
+  return [...academyPlayers(a, team.id), ...contractedPlayers(team).filter(isYouth)]
     .reduce((sum, p) => sum + p.youth.salary, 0);
 }
 
@@ -161,7 +163,9 @@ export function academyAfterSeries(state: CareerState, report: MatchReport | und
   const roster = team.roster.map(p => isYouth(p) ? train(p, season, report) : p);
   return {
     youthAcademy,
-    teams: { ...state.teams, [team.id]: { ...team, roster } },
+    teams: { ...state.teams, [team.id]: { ...team, roster,
+      ...(team.reserves ? { reserves: team.reserves.map(p => isYouth(p) ? train(p, season) : p) } : {}),
+    } },
     clubFinance: finance(state, -cost, '青训津贴 · ' + report.id, 'UPKEEP'),
   };
 }
@@ -189,6 +193,18 @@ export function manageAcademy(state: CareerState, action: AcademyAction): Change
   if (state.activeLiveMatch || state.preparation) return { message: '备战或比赛中，青训操作已锁定。' };
   const a = state.youthAcademy;
   const own = academyPlayers(a, team.id);
+  function register(next: Team, academy: YouthAcademyState, incoming: Player, message: string,
+    extras: Partial<CareerState> = {}): Change {
+    const error = registrationError(state,next,[],academy);
+    if (error) return {message:error};
+    const book = state.transferMarket, key = playerKey(incoming);
+    return { message, patch: {
+      teams:{...state.teams,[next.id]:next}, youthAcademy:academy, ...extras,
+      ...(!book.contracts[key] ? {transferMarket: {...book,contracts: {
+        ...book.contracts, [key]:contractOf(book,incoming),
+      }}} : {}),
+    } };
+  }
   if (action.kind === 'callup') {
     if (team.roster.length>=5) return {message:'首发已满 5 人。'};
     const serial=a.serial+1;
@@ -196,13 +212,11 @@ export function manageAcademy(state: CareerState, action: AcademyAction): Change
     const ratings={rating:68,aim:68,gameSense:68,utility:68,clutch:68,composure:68};
     const recruit:YouthPlayer={...p,...ratings,emergencyCallUp:true,youth:{...p.youth,initialRating:68}};
     const next={...team,roster:[...team.roster,recruit]};
-    return {message:recruit.handle+' 已由本队青训临时提拔，未发生转会费或签约扣费。',patch:{
-      teams:{...state.teams,[team.id]:next},youthAcademy:{...a,serial},
-    }};
+    return register(next,{...a,serial},recruit,recruit.handle+' 已由本队青训临时提拔，未发生转会费或签约扣费。');
   }
   if (action.kind === 'scout') {
     if (!REGION_IDS.includes(action.region) || a.scouted) return { message: '请先完成一场我队正赛再派球探。' };
-    if (own.length + team.roster.filter(isYouth).length >= ACADEMY_CAPACITY) return { message: '青训合约已满。' };
+    if (own.length + teamSales(state,team).filter(isYouth).length >= ACADEMY_CAPACITY) return { message: '青训合约已满。' };
     if (state.clubFinance.balance < SCOUT_FEE) return { message: '预算不足，无法派出球探。' };
     const serial = a.serial + 1;
     const p = discover(state, team, action.region, serial);
@@ -216,6 +230,12 @@ export function manageAcademy(state: CareerState, action: AcademyAction): Change
   const slot = a.reserves.find(x => x.player.id === action.id);
   const listed = a.listed.includes(action.id);
   const unlisted = a.listed.filter(id => id !== action.id);
+  if (action.kind === 'bench') {
+    if (!prospect || listed) return { message: '请先撤牌或重新选择本队青训选手。' };
+    const next = {...team,reserves:[...team.reserves ?? [],prospect]};
+    return register(next,{...a,players:a.players.filter(p=>p!==prospect)},prospect,
+      prospect.handle + ' 已注册为替补，原首发不变。');
+  }
   if (action.kind === 'promote' || action.kind === 'restore') {
     const reserve = action.kind === 'restore' && team.reserves?.find(p => p.id === action.id);
     const incoming = action.kind === 'promote' ? prospect : reserve || slot?.player;
@@ -229,10 +249,14 @@ export function manageAcademy(state: CareerState, action: AcademyAction): Change
     }
     const reserves = a.reserves.filter(x => x !== slot);
     const players = a.players.filter(p => p !== prospect);
-    if (leaving && isYouth(leaving)) players.push(leaving);
-    if (reserve) {
-      after.reserves = team.reserves!.filter(p => p.id !== reserve.id);
-      if (leaving && !isYouth(leaving)) after.reserves.push(leaving);
+    // A first-team rotation is not an academy demotion. Keep both players
+    // registered, including a graduate who is giving up a starting place.
+    const rotate = action.kind==='restore' && action.keepRegistered;
+    const demote = leaving && !rotate && isYouth(leaving) ? leaving : undefined;
+    if (demote) players.push(demote);
+    if (reserve || rotate) {
+      after.reserves = (team.reserves ?? []).filter(p => p.id !== incoming.id);
+      if (leaving && !demote) after.reserves.push(leaving);
     } else if (leaving && !isYouth(leaving)) {
       reserves.push({ player: leaving, edit: state.playerPatches[leaving.id] });
     }
@@ -247,11 +271,11 @@ export function manageAcademy(state: CareerState, action: AcademyAction): Change
         ...getTeamMorale(room, team.id), lineupKey: '', lineupMatches: 0, rosterIds: after.roster.map(p => p.id),
       } },
     }, team.id);
-    return { message: incoming.handle + ' 已首发' + (leaving ? '，' + leaving.handle + (isYouth(leaving)?' 回到青训。':' 转入替补。'):'，原队员全部保留。'), patch: {
-      ...carryEdits({ teams: { ...state.teams, [team.id]: after }, freeAgents: state.freeAgents }, patches),
-      clubhouse,
-      youthAcademy: { ...a, players, reserves },
-    } };
+    return register(after,{...a,players,reserves},incoming,
+      incoming.handle + ' 已首发' + (leaving ? '，' + leaving.handle + (demote?' 回到青训。':' 转入替补。'):'，原队员全部保留。'), {
+        ...carryEdits({ teams: { ...state.teams, [team.id]: after }, freeAgents: state.freeAgents }, patches),
+        clubhouse,
+      });
   }
   if (!prospect) return { message: '该选手不在本队青训营。' };
   if(prospect.emergencyCallUp && action.kind!=='withdraw') return {message:'临时青训补位只能为本队效力。'};

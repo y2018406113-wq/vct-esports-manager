@@ -23,7 +23,7 @@ export function pendingOffers(s: CareerStore): IncomingBid[] {
 export function marketLock(s: CareerStore) {
   if (!s.activeSlotId || !s.userTeamId) return '正在浏览经典赛季，选队开档后即可谈判。';
   if (s.activeLiveMatch) return '对局或复盘尚未结束，阵容暂时锁定。';
-  if (s.preparation) return '请先完成本场备战，期间不能更改首发。';
+  if (s.preparation) return '备战期间暂停交易。可在本场备战页面轮换首发。';
   return '';
 }
 

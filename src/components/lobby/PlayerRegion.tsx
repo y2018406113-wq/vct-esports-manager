@@ -1,3 +1,5 @@
+import { useCareerStore } from '../../store';
+import { registrationSummary } from '../../store/transferEngine';
 import { importCount, isImport, MAX_IMPORTS, playerRegion } from '../../store/playerRegions';
 import type { Player, Team } from '../../types';
 
@@ -11,6 +13,7 @@ export function RegionBadge({ player, team, showLocal = false }: { player: Playe
 }
 
 export function ImportSlots({ team }: { team: Team }) {
-  const count = importCount(team);
+  const count = useCareerStore(s => s.activeSlotId && s.userTeamId === team.id ?
+    registrationSummary(s,team).imports : importCount({...team,roster:[...team.roster,...team.reserves??[]]}));
   return <span className={count >= MAX_IMPORTS ? 'text-warn' : 'text-copy'}>外援 {count}/{MAX_IMPORTS}</span>;
 }

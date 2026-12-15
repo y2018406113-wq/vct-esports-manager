@@ -1,4 +1,6 @@
 import { useRef, useState } from 'react';
+import { BenchRotation } from './BenchRotation';
+import { registrationSummary } from '../../store/transferEngine';
 import { MapPractice, MasteryTip } from './MapPractice';
 import { ageStage, profile } from '../../store/playerDevelopment';
 import { sideSkillScore } from '../../data/playerSideSkills';
@@ -255,6 +257,7 @@ export function TeamRosterModal({
     ? (id: string) => setError(career.designateIgl(id) ? '' : '当前无法切换指挥，请确认本场已结束。')
     : undefined;
   const locked = Boolean(career?.activeLiveMatch || career?.preparation);
+  const bench = onPin && career ? registrationSummary(career,team).bench : team.reserves;
   return (
     <dialog ref={dialog} aria-labelledby="roster-team-title" onCancel={onClose}
       onClick={e => { if (e.target === e.currentTarget) onClose(); }}
@@ -367,6 +370,7 @@ export function TeamRosterModal({
             </div>
 
             <div className="space-y-4 p-3 sm:p-4">
+              {onPin && <BenchRotation key={team.id} team={team}/>}
               {/* 5-Man Roster */}
               <section>
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -391,10 +395,10 @@ export function TeamRosterModal({
                 </div>
               </section>
 
-              {!!team.reserves?.length && <section className="border-t border-rule pt-4" aria-label="签约替补">
-                <h3 className="mb-2 text-xs font-bold text-copy">签约替补{onPin && ' · 可在转会市场 → 青训营 → 替补席调整首发'}</h3>
+              {!!bench?.length && <section className="border-t border-rule pt-4" aria-label="签约替补">
+                <h3 className="mb-2 text-xs font-bold text-copy">签约替补</h3>
                 <div className="grid grid-cols-1 gap-px md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
-                  {team.reserves.map(player => (
+                  {bench.map(player => (
                     <PlayerCard key={player.id} player={player} team={team} onEditCustom={onEditCustom} locked={locked} />
                   ))}
                 </div>
