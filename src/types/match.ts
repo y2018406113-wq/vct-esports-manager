@@ -234,6 +234,9 @@ export interface RoundHistoryEntry {
   teamABuyTier: BuyTier;
   teamBBuyTier: BuyTier;
   attackingSide?: TeamSide;
+  /** Absent in earlier saves. Only same-map attack calls inform the next default. */
+  attackSite?: SiteId;
+  splitMainCount?: number;
   badge?: RoundMedalBadge;
   clutchPlayerHandle?: string;
   savedWeapons?: string[];

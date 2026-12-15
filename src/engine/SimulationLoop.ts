@@ -919,6 +919,7 @@ export class MatchSimulator {
       defendingMastery: defTeam.mapMastery[this.currentMap.id] ?? 80,
       attackingStyleRating: atkTeam.attackRating,
       defendingStyleRating: defTeam.defenseRating,
+      recentAttacks: this.roundHistory.filter(r => r.attackingSide === this.attackingSide),
       captains: { A: this.teamAIglStats, B: this.teamBIglStats },
       rng: this.rng,
     });
@@ -2421,6 +2422,8 @@ export class MatchSimulator {
       teamABuyTier: this.teamAEconomy.buyTier,
       teamBBuyTier: this.teamBEconomy.buyTier,
       attackingSide: this.attackingSide,
+      attackSite: this.tacticalAI.getPlan().targetSite,
+      splitMainCount: this.tacticalAI.getPlan().splitMainCount,
       badge,
       clutchPlayerHandle: clutchHandle,
       ...(savedWeapons.length && { savedWeapons }),
@@ -2901,6 +2904,7 @@ export class MatchSimulator {
       defendingMastery: defTeam.mapMastery[this.currentMap.id] ?? 80,
       attackingStyleRating: atkTeam.attackRating,
       defendingStyleRating: defTeam.defenseRating,
+      recentAttacks: this.roundHistory.filter(r => r.attackingSide === this.attackingSide),
       captains: { A: this.teamAIglStats, B: this.teamBIglStats },
       rng: this.rng,
       overrideTargets: saved.targetSite && saved.secondarySite && saved.defaultDurationSec !== undefined ? {
