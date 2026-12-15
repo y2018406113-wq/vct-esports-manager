@@ -87,16 +87,33 @@ function note(name,details) {
       const sliders=page.locator('.mx-six input[type=range]');
       assert.equal(await sliders.count(),6);
       await sliders.first().press('End');
+      const attack=by('slider','个人进攻');
+      const defense=by('spinbutton','个人防守数值');
+      assert.equal(await attack.inputValue(),'80');assert.equal(await defense.inputValue(),'80');
+      const untuned=Number(await page.locator('.mx-ovr strong').textContent());
+      if(mobile) {
+        await attack.scrollIntoViewIfNeeded();
+        const box=await attack.boundingBox();
+        await attack.tap({position:{x:box.width-2,y:box.height/2}});
+      } else await attack.press('End');
+      const attackSkill=Number(await attack.inputValue());
+      assert(attackSkill>92);
+      await defense.fill('100');
+      assert(await btn('保存修改').isDisabled());
+      await page.locator('#mx-skill-issue').waitFor();
+      await defense.fill('99');
       const ovr=Number(await page.locator('.mx-ovr strong').textContent());
+      assert(ovr>untuned);
+      assert.match(await page.locator('output[aria-label="即时总评"]').innerText(),new RegExp('^'+ovr));
       assert(ovr>old.rating);
       await click(btn('保存修改'));await registered('CurrentIGN 的修改已保存');
       const updated=(await read()).teams.xlg.roster.find(p=>p.id===old.id);
       assert.equal(updated.rating,ovr);assert.equal(updated.aim,99);
       assert.equal(updated.nationality,'中国');assert.equal(updated.role,'Controller');
       assert.deepEqual(updated.agentPool,['omen']);assert.deepEqual(updated.traits,['clutch_master']);
-      assert.equal(updated.customProfile.birthYear,2002);
+      assert.deepEqual(updated.customProfile,{birthYear:2002,attackSkill,defenseSkill:99});
       assert.equal(updated.handle,'CurrentIGN');
-      note('editor',{id:updated.id,role:updated.role,pool:updated.agentPool,from:old.rating,ovr});
+      note('editor',{id:updated.id,role:updated.role,pool:updated.agentPool,from:old.rating,untuned,ovr,attackSkill,defenseSkill:99});
       await page.evaluate(()=>window.scrollTo(0,0));
       await page.screenshot({path:path.join(output,'edit-saved.png'),fullPage:true,animations:'disabled'});
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth - innerWidth),0);
@@ -122,10 +139,14 @@ function note(name,details) {
       await handle.fill('PinnedIGN');await click(btn('保存修改'));await registered('PinnedIGN 的修改已保存');
       const saved=(await read()).teams.xlg;
       assert.equal(saved.designatedIglId,old.id);
+      assert.deepEqual(saved.roster.find(p=>p.id===old.id).customProfile,updated.customProfile);
       assert.equal(saved.roster.filter(p=>p.customProfile).length,1);
       note('roster-shortcut',{id:saved.designatedIglId,handle:'PinnedIGN'});
       await page.reload();await click(btn('读取'));await btn('保存存档').waitFor();
       await click(btn('我队阵容'));await btn('PinnedIGN 已锁定指挥').waitFor();
+      const card=page.locator('.player-card').filter({has:btn('PinnedIGN 已锁定指挥')});
+      assert.match(await card.getByText('个人进攻',{exact:true}).locator('..').innerText(),new RegExp(String(attackSkill)));
+      assert.match(await card.getByText('个人防守',{exact:true}).locator('..').innerText(),/99/);
       await click(btn('关闭阵容详情'));
       const own=btn(/^(进入我队下场直播|进入直播观赛)$/).first();
       for(let i=0;i<9 && !(await own.isVisible());i++) await click(btn(/推进当前轮次|模拟本轮/).first());
@@ -145,7 +166,10 @@ function note(name,details) {
       assert.equal(team.designatedIglId,old.id);assert.equal(playing.handle,'PinnedIGN');
       assert.equal(playing.role,'Controller');assert.deepEqual(playing.agentPool,['omen']);
       assert.equal(playing.rating,ovr);
-      note('loaded-and-live',{id:playing.id,role:playing.role,pool:playing.agentPool,round:match.roundNumber});
+      assert.deepEqual(playing.customProfile,updated.customProfile);
+      assert.deepEqual([team.attackRating,team.defenseRating],[saved.attackRating,saved.defenseRating]);
+      note('loaded-and-live',{id:playing.id,role:playing.role,pool:playing.agentPool,round:match.roundNumber,
+        teamAttack:saved.attackRating,teamDefense:saved.defenseRating,ovr,...playing.customProfile});
       assert.deepEqual(result.errors,[]);
       result.ok=true;
     } catch(e) {

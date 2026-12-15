@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { MapPractice, MasteryTip } from './MapPractice';
 import { ageStage, profile } from '../../store/playerDevelopment';
+import { sideSkillScore } from '../../data/playerSideSkills';
 import { useCoachDialog } from './useCoachDialog';
 import { Award, Crown, MapPin, Pencil, Shield, Sparkles, X } from 'lucide-react';
 import {
@@ -184,6 +185,10 @@ function PlayerCard({ player, team, onPin, locked, onEditCustom }: {
         <PlayerMoraleBadge playerId={player.id} />
 
         <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2.5">
+          {player.customProfile && <>
+            <StatBar label="个人进攻" value={sideSkillScore(player.customProfile.attackSkill)} />
+            <StatBar label="个人防守" value={sideSkillScore(player.customProfile.defenseSkill)} />
+          </>}
           <StatBar label="枪法 Aim" value={player.aim} />
           <StatBar label="意识 Sense" value={player.gameSense} />
           <StatBar label="残局 Clutch" value={player.clutch} />
@@ -291,7 +296,7 @@ export function TeamRosterModal({
                       </span>
                     )}
                     <span className="rounded border border-line bg-black/35 px-2 py-0.5 font-mono text-[11px] text-copy">
-                      进攻火力 {team.attackRating} · 防守韧性 {team.defenseRating}
+                      全队进攻火力 {team.attackRating} · 全队防守韧性 {team.defenseRating}
                     </span>
                   </div>
                 </div>

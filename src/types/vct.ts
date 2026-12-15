@@ -334,6 +334,11 @@ export interface PlayerAttributes {
   composure: number;
 }
 
+export interface PersonalSideSkills {
+  attackSkill?: number;
+  defenseSkill?: number;
+}
+
 export interface Player extends PlayerAttributes {
   id: string;
   handle: string;
@@ -351,7 +356,7 @@ export interface Player extends PlayerAttributes {
   iglCalling?: number;
   marketValue?: number;
   /** Career-local entrant. The season determines age; the sixth skill uses native IGL stats. */
-  customProfile?: { birthYear: number };
+  customProfile?: { birthYear: number } & PersonalSideSkills;
   /** Per-save lifecycle; missing in pre-dynasty saves. Not a real-world date of birth. */
   development?: { birthYear: number; potential: number; simulatedAge: boolean };
   /** Original club key if a starter vacated a seat for a created player. */
