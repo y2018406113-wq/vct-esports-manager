@@ -1,6 +1,7 @@
 import type { CareerStore } from '../../../store';
 import { getTeamIgl } from '../../../engine/IglModifiers';
-import { bidReplacement, clubPlayers, reserves, contractOf, loanWages, marketRegion, salaryRequest } from '../../../store/transferEngine';
+import { transferWindow } from '../../../store/transferWindow';
+import { bidReplacement, clubPlayers, reserves, contractOf, loanWages, marketRegion, planDeal, salaryRequest } from '../../../store/transferEngine';
 import type { Player, PlayerRole, Team } from '../../../types';
 import type { DealKind, IncomingBid, MarketContract, PromiseRole, Talk } from '../../../types/transfer';
 import type { MarketRegion } from '../transferPreview';
@@ -15,7 +16,7 @@ export function engineFor(s: CareerStore) {
 export function pendingOffers(s: CareerStore): IncomingBid[] {
   const book = engineFor(s)?.transferMarket;
   const home = s.userTeamId && s.teams[s.userTeamId];
-  return book && home ? book.inbox.filter(b => b.expires > book.round && s.teams[b.buyerId]
+  return book && home && transferWindow(s).open ? book.inbox.filter(b => b.expires > book.round && s.teams[b.buyerId]
     && home.roster.some(p => p.id === b.playerId)) : [];
 }
 
@@ -42,7 +43,7 @@ export interface Listing { player:Player; seller:Team|null; value:number; bench?
 // Match both rosters, not the current search results or just the display name.
 export function pendingListing(s: CareerStore): Listing | undefined {
   const talk = engineFor(s)?.transferMarket.talk;
-  if (!talk || !s.userTeamId || !s.teams[s.userTeamId]?.roster.some(p => p.id === talk.outgoingId)) return;
+  if (!talk || !s.userTeamId || (talk.kind!=='free' && !transferWindow(s).open) || !planDeal(s,talk)) return;
   const seller = talk.sellerId === null ? null : s.teams[talk.sellerId];
   if (seller === undefined || seller?.id === s.userTeamId) return;
   const player = (seller ? clubPlayers(seller) : s.freeAgents).find(p => p.id === talk.targetId);
@@ -54,7 +55,7 @@ export function listPlayers(s: CareerStore, region: MarketRegion, role: PlayerRo
   const text = query.trim().toLowerCase();
   const rows: Listing[] = [];
   function add(player: Player, seller: Team|null) {
-    if (role !== 'ALL' && player.role !== role) return;
+    if (player.emergencyCallUp || (role !== 'ALL' && player.role !== role)) return;
     if (text && ![player.handle, player.name, seller?.name, seller?.shortName, seller ? '' : '自由身']
         .some(name => name?.toLowerCase().includes(text))) return;
     const value = book ? contractOf(book, player).value : player.marketValue ?? player.rating * 1800;

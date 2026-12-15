@@ -112,9 +112,12 @@ describe('career-local custom players', () => {
     const count = all().length;
     expect(career().simulateMatch(fixture.id, rng(2))).not.toBeNull();
     expect(career().matchReports[reportKey(2026, fixture.id)]!.players.some(p => p[1] === join.player.handle)).toBe(false);
+    expect(career().freeAgents.some(p=>playerKey(p)===playerKey(join.player))).toBe(true);
+    career().simulateCurrentStage(rng(4));
+    expect(career().closeTransferWindow().ok).toBe(true);
     const signed = starters().filter(p => playerKey(p) === playerKey(join.player));
     expect(signed).toHaveLength(1);
-    expect(signed[0]!.teamId).toBe(bids[0]!.team.id);
+    expect(bids.map(b=>b.team.id)).toContain(signed[0]!.teamId);
     expect(importCount(career().teams[signed[0]!.teamId]!)).toBeLessThanOrEqual(2);
     expect(all().length).toBe(count);
     expect(career().freeAgents.some(p => p.handle === low.handle)).toBe(true);
@@ -127,8 +130,6 @@ describe('career-local custom players', () => {
 
   it('will not overbook a club or trade away a domestic player to exceed the import limit', () => {
     career().startNewCareer('xlg', 'created-contested');
-    career().simulateCurrentRound(rng(3));
-    const fixture = career().getNextUserMatch()!;
     for (const handle of ['Scout_01', 'Scout_02']) {
       const request = draft({ handle, originRegion: 'EMEA' });
       expect(career().registerCustomPlayer({ draft: request }, market).ok).toBe(true);
@@ -139,10 +140,10 @@ describe('career-local custom players', () => {
       p.rating = i < 2 ? 99 : 60;
     });
     const state = { ...career(), teams: { xlg: own(), edg: team } };
-    expect(settleCustomMarket(state, fixture)).toEqual({});
+    expect(settleCustomMarket(state)).toEqual({});
     const vacancy = team.roster[0]!;
     vacancy.rating = 64;
-    const settled = settleCustomMarket(state, fixture);
+    const settled = settleCustomMarket(state);
     const buyer = settled.teams!.edg!;
     expect(importCount(buyer)).toBe(2);
     expect(buyer.roster.filter(p => p.customProfile)).toHaveLength(1);
@@ -182,9 +183,9 @@ describe('career-local custom players', () => {
   it('plays, resumes, finalizes real ACS and follows stable identity into the board after a trade', {timeout: 40_000}, async () => {
     const slot = 'created-live';
     career().startNewCareer('xlg', slot);
-    career().simulateCurrentRound(rng(3));
     const start = career().registerCustomPlayer({draft: draft()}, starter(own().roster[0]!.id));
     if (!start.ok) throw Error(start.reason);
+    career().simulateCurrentRound(rng(3));
     const p = start.player, state = career(), game = state.getNextUserMatch()!;
     const sim = new MatchSimulator({
       matchId: game.id, teamA: state.teams[game.teamAId!]!, teamB: state.teams[game.teamBId!]!,
@@ -210,6 +211,8 @@ describe('career-local custom players', () => {
     expect(report.maps.every(m => m[3] === 'live')).toBe(true);
     const totals = resumed.getSnapshot().seriesTotals.find(t => t.playerId === p.id)!;
     expect(metric(row, 'acsPoints')).toBe(totals.acsPoints);
+    expect(career().tradeDynastyStarter(p.id,'edg',career().teams.edg!.roster[0]!.id)).toBe(false);
+    career().simulateCurrentStage(rng(13));
     const partner = career().teams.edg!;
     expect(career().tradeDynastyStarter(p.id, partner.id, partner.roster[0]!.id)).toBe(true);
     await career().saveCurrentCareer();

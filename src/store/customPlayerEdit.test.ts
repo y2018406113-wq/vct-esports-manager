@@ -93,8 +93,8 @@ describe('editing a custom career player in place', () => {
   it('persists the role, full profile and pinned captain; preserves the live snapshot, contract and ACS across trades',
     {timeout: 40_000}, async () => {
       get().startNewCareer('xlg', 'edit-live');
-      get().simulateCurrentRound(rng(3));
       const player = starter(), id = player.id;
+      get().simulateCurrentRound(rng(3));
       expect(get().designateIgl(id)).toBe(true);
       const contract = contractOf(get().transferMarket, player);
       const before = customDraftOf(player, get().seasonYear);
@@ -130,6 +130,8 @@ describe('editing a custom career player in place', () => {
       const key = reportKey(state.seasonYear, game.id);
       const report = get().matchReports[key]!;
       expect(report.players.find(r => r[0] === id)![1]).toBe(revised.handle);
+      expect(get().tradeDynastyStarter(id,'edg',get().teams.edg!.roster[0]!.id)).toBe(false);
+      get().simulateCurrentStage();
       const partner = get().teams.edg!;
       expect(get().tradeDynastyStarter(id, partner.id, partner.roster[0]!.id)).toBe(true);
       const moved = list()[0]!.player;

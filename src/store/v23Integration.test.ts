@@ -32,7 +32,7 @@ async function reload() {
 afterEach(() => get().resetStore());
 
 describe('integrated V2.3 real career actions', () => {
-  it('keeps youth growth, AI custom signing and AI offer on the same managed result and after reload', async () => {
+  it('keeps youth growth during the stage and defers AI bids and custom signings to its intermission', async () => {
     get().startNewCareer('xlg','integrated-series');
     expect(get().academyAction({kind:'scout',region:'CN'}).ok).toBe(true);
     const prospect = academyPlayers(get().youthAcademy,'xlg')[0]!;
@@ -45,17 +45,22 @@ describe('integrated V2.3 real career actions', () => {
     const match = play();
     expect(match.status).toBe('COMPLETED');
     expect(get().transferMarket.round).toBe(round+1);
-    expect(get().transferMarket.inbox.length).toBeGreaterThan(0);
+    expect(get().transferMarket.inbox).toHaveLength(0);
     expect(xpOf(prospect.id)).toBe(40);
     expect(getTeamIgl(home())?.id).toBe(currentCaptain.id);
     const key = playerKey(registered.player);
+    expect(get().freeAgents.some(p=>playerKey(p)===key)).toBe(true);
+    get().simulateCurrentStage(rng);
+    const xp=xpOf(prospect.id), finished=get().transferMarket.round;
+    expect(get().transferMarket.inbox.length).toBeGreaterThan(0);
+    expect(get().closeTransferWindow().ok).toBe(true);
     const owner = Object.values(get().teams).find(t => t.roster.some(p => playerKey(p)===key))!;
     expect(owner.id).not.toBe('xlg');
     expect(get().freeAgents.some(p=>playerKey(p)===key)).toBe(false);
     await reload();
-    expect(xpOf(prospect.id)).toBe(40);
+    expect(xpOf(prospect.id)).toBe(xp);
     expect(get().teams[owner.id]!.roster.some(p=>playerKey(p)===key)).toBe(true);
-    expect(get().transferMarket.round).toBe(round+1);
+    expect(get().transferMarket.round).toBe(finished);
   });
 
   it('does not displace a short-loan starter from another roster workflow', () => {

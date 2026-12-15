@@ -1,21 +1,11 @@
 import { createSeededRng } from '../engine/SeededRng';
-import type { Player, ScheduleMatch, Team } from '../types';
+import type { Player, Team } from '../types';
 import type { CareerState } from './useCareerStore';
+import { transferWindow } from './transferWindow';
 import { clubKey } from './dynasty';
 import { carryEdits } from './playerEditor';
 import { playerKey, playerRegion } from './playerRegions';
-import { contractOf, defaultContract, marketRegion, news, replace, restriction, winRate } from './transferEngine';
-
-// Use the end of a league round, not a panel render / autosave / single fixture.
-// This also advances the market when the managed team has a bye or is eliminated.
-export function closesMarketRound(s: CareerState, match: ScheduleMatch, fixtures: ScheduleMatch[], nextPhase: CareerState['phase']) {
-  // Keep the seeded knockout field intact until the whole Kickoff cup closes.
-  if (s.phase === 'KICKOFF') return nextPhase !== s.phase;
-  const regular = ['STAGE_1_REGULAR', 'STAGE_2_REGULAR', 'REGULAR_SEASON'].includes(s.phase);
-  if (!regular || (match.round !== 1 && match.round % 3 !== 0)) return false;
-  return fixtures.some(f => f.id === match.id) && !fixtures.some(f => f.id !== match.id && f.round === match.round
-    && f.status === 'PENDING' && f.teamAId && f.teamBId);
-}
+import { clubPlayers, contractOf, defaultContract, marketRegion, moveRoster, news, registrationError, replace, reserves, restriction, winRate } from './transferEngine';
 
 const strengths = ['aim','gameSense','clutch','utility','composure'] as const;
 type Strength = typeof strengths[number];
@@ -40,7 +30,7 @@ function afford(team: Team, expense: number) {
 }
 
 export function runLeagueWindow(s: CareerState, key: string): Partial<CareerState> {
-  if (!s.activeSlotId || !s.userTeamId || s.activeLiveMatch || s.preparation) return {};
+  if (!s.activeSlotId || !s.userTeamId || s.activeLiveMatch || s.preparation || !transferWindow(s).open) return {};
   const window = (s.transferMarket.window ?? 0) + 1;
   let book = { ...s.transferMarket, window };
   const blocked = new Set([s.userTeamId, book.loan?.partnerId, book.talk?.sellerId, ...book.inbox.map(b => b.buyerId)]);
@@ -54,7 +44,7 @@ export function runLeagueWindow(s: CareerState, key: string): Partial<CareerStat
     if (blocked.has(team.id) || clubs.has(clubKey(team.id)) || restriction(team)) continue;
     const rate = winRate(s, team);
     for (const player of team.roster) {
-      if (players.has(playerKey(player))) continue;
+      if (player.emergencyCallUp || players.has(playerKey(player))) continue;
       const { salary, value } = contractOf(book, player);
       const loss = team.roster.filter(p => p.role === player.role).length > 1 ? 0 : 7;
       slots.push({team, player, salary, value, loss, rate, gap:lineGap(team,player)});
@@ -72,7 +62,7 @@ export function runLeagueWindow(s: CareerState, key: string): Partial<CareerStat
       if (left < .5 || right < .5) continue;
       const cash = Math.round((b.value - a.value) * .7 / 100) * 100; // positive: A pays B
       if (!afford(a.team, b.salary + Math.max(0, cash)) || !afford(b.team, a.salary + Math.max(0,-cash))) continue;
-      if (restriction(replace(a.team,a.player,b.player)) || restriction(replace(b.team,b.player,a.player))) continue;
+      if (registrationError(s,replace(a.team,a.player,b.player)) || registrationError(s,replace(b.team,b.player,a.player))) continue;
       const score = Math.min(left,right) + (left+right)*.3 - Math.abs(cash)/85000 + roll()*1.8;
       if (!best || best.score < score) best = { a,b,cash,score };
     }
@@ -97,7 +87,7 @@ export function runLeagueWindow(s: CareerState, key: string): Partial<CareerStat
     for (const slot of slots) {
       if (blocked.has(slot.team.id) || !afford(slot.team,salary)) continue;
       const gain = need(slot,incoming);
-      if (gain < 2 || restriction(replace(slot.team,slot.player,incoming))) continue;
+      if (gain < 2 || registrationError(s,replace(slot.team,slot.player,incoming))) continue;
       const score = gain + 3*(1-slot.rate) + roll() - salary/slot.team.budget*10;
       if (!pick || pick.score < score) pick = { slot,incoming,score };
     }
@@ -119,4 +109,54 @@ export function runLeagueWindow(s: CareerState, key: string): Partial<CareerStat
     ...(moved ? carryEdits({teams,freeAgents},s.playerPatches) : {}),
     transferMarket:{ ...book, contracts },
   };
+}
+
+/** Finish AI registrations only at the closing bell. Never spend user's cash,
+ * consume an in-flight free-agent quote, or auto-enrol a player for the coach. */
+export function completeAiRosters(s:CareerState): Partial<CareerState> {
+  const teams={...s.teams}, contracts={...s.transferMarket.contracts};
+  let freeAgents=s.freeAgents, book=s.transferMarket, changed=false;
+  for(const initial of Object.values(teams)) {
+    if(initial.id===s.userTeamId||initial.roster.length>=5) continue;
+    let team=initial;
+    const add:string[]=[];
+    while(team.roster.length<5) {
+      const activeImports=team.roster.filter(p=>marketRegion(p)!==team.region).length;
+      const bench=reserves(team).find(p=>!!marketRegion(p)&&(marketRegion(p)===team.region||activeImports<2));
+      if(bench) {
+        team={...team,roster:[...team.roster,bench],reserves:reserves(team).filter(p=>p.id!==bench.id)};
+        add.push(bench.handle); continue;
+      }
+      const fallback=freeAgents.filter(p=>!p.customRelease&&p.id!==book.talk?.targetId&&marketRegion(p)&&
+        (marketRegion(p)===team.region||clubPlayers(team).filter(q=>marketRegion(q)!==team.region).length<2))
+        .sort((a,b)=>Number(!team.roster.some(p=>p.role===b.role))-Number(!team.roster.some(p=>p.role===a.role))||b.rating-a.rating)
+        .find(p=>afford(team,defaultContract(p,false).salary));
+      if(fallback) {
+        const terms={...defaultContract(fallback,false),years:1};
+        team={...moveRoster(team,[],[fallback]),budget:team.budget-terms.salary};
+        freeAgents=freeAgents.filter(p=>p.id!==fallback.id);
+        contracts[playerKey(fallback)]=terms;
+        add.push(fallback.handle); continue;
+      }
+      // No solvency or availability gamble: a free, local academy emergency
+      // call-up is fictional, cannot be transferred, and costs no club cash.
+      const role:Player['role']=(['Initiator','Controller','Sentinel','Duelist','Flex'] as const)
+        .find(r=>!team.roster.some(p=>p.role===r))??'Flex';
+      const roleAgent={Initiator:'sova',Controller:'omen',Sentinel:'killjoy',Duelist:'jett',Flex:'sage'};
+      const used=new Set([...Object.values(teams).flatMap(clubPlayers),...team.roster,...freeAgents].map(playerKey));
+      let number=1, key='emergency-'+clubKey(team.id)+'-'+s.seasonYear+'-';
+      while(used.has(key+number)) number++;
+      const kid:Player={
+        id:team.id+':p:'+key+number,handle:team.shortName+'-青训'+number,name:'本区青训临时补位（模拟）',
+        teamId:team.id,originRegion:team.region,nationality:'—', role,agentPool:[roleAgent[role]],traits:[],
+        rating:68,aim:68,gameSense:68,clutch:68,utility:68,composure:68,emergencyCallUp:true,
+      };
+      team={...team,roster:[...team.roster,kid]};
+      contracts[playerKey(kid)]={...defaultContract(kid,false),salary:0,years:1};
+      add.push(kid.handle);
+    }
+    teams[team.id]=team; changed=true;
+    book=news(book,s.seasonYear,'free',[team],[],team.shortName+' 名单补齐 · '+add.join('、'));
+  }
+  return changed ? {...carryEdits({teams,freeAgents},s.playerPatches),transferMarket:{...book,contracts}} : {};
 }

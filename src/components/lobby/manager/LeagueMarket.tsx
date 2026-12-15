@@ -5,6 +5,7 @@ import type { Team } from '../../../types';
 import type { TransferCommand } from '../../../types/transfer';
 import { useCareerStore } from '../../../store';
 import { salePlan, teamSales } from '../../../store/transferEngine';
+import { crossTeamLock } from '../../../store/transferWindow';
 import { ClubMark } from '../ClubMark';
 import { playerRoleLabel } from '../TransferMarket';
 import { Dossier } from './Dossier';
@@ -16,7 +17,7 @@ export function NewsFeed() {
   const book = useCareerStore(s => s.transferMarket);
   return <section className="mx-panel mx-inbox" aria-label="联盟转会动态">
     <h2 className="mx-line"><Newspaper size={18}/>联盟转会动态 <small>最近 36 笔</small></h2>
-    <p className="mx-tip">启点赛结束、常规赛首轮及每三轮、休赛期交接时，AI 会按阵容、战绩和预算评估交易。AI 签约后有两个窗口的磨合期。</p>
+    <p className="mx-tip">仅在休赛期或赛段间歇开窗，转会窗结束时 AI 补齐五人并公示操作。比赛期间不跨队换人。</p>
     {book.news?.length ? <ol className="mx-wire">{book.news.map((entry,i) =>
       <li key={i} data-deal={entry.kind}>
         <span>{entry.year} · 窗口 {entry.window}</span>
@@ -28,30 +29,31 @@ export function NewsFeed() {
 type Sale = Extract<TransferCommand, { type:'sell' }>;
 export function Sales({home, disabled}: {home:Team; disabled:boolean}) {
   const state = useCareerStore(), book = state.transferMarket;
-  const players = teamSales(state, home);
+  const players = teamSales(state, home).filter(p=>!p.emergencyCallUp);
   const [playerId, pick] = useState('');
   const [region, filter] = useState('ALL');
   const [buyerId, target] = useState('');
   const [cash, setCash] = useState<number>();
   const [pending, review] = useState<Sale>();
   const [result, say] = useState('');
-  const player = players.find(p => p.id === playerId) ?? players[0]!;
+  const player = players.find(p => p.id === playerId) ?? players[0];
+  if (!player) return <p className="mx-panel">我队暂无可推销选手。可在自由市场或青训营补位。</p>;
   const buyers = Object.values(state.teams).filter(t => t.id !== home.id && (region === 'ALL' || t.region === region))
     .sort((a,b) => a.shortName.localeCompare(b.shortName));
   const buyer = buyers.find(t => t.id === buyerId) ?? buyers[0];
   const deal = buyer && salePlan(state,player.id,buyer.id);
   const amount = cash ?? (deal ? Math.ceil(deal.ceiling*.9) : 0);
-  const blocked = book.talk ? '请先完成或放弃已暂存的谈判。' : book.loan ? '短租到期前锁定阵容。' :
-    !deal ? '对方预算、补强意愿或外援名额不足，试试其他俱乐部。' : '';
+  const blocked = crossTeamLock(state) || (book.talk ? '请先完成或放弃已暂存的谈判。' : book.loan ? '短租到期前锁定阵容。' :
+    !deal ? '对方预算、补强意愿或外援名额不足，试试其他俱乐部。' : '');
   const current = pending && deal && pending.serial === book.serial && pending.buyerId === buyer?.id
-    && pending.playerId === player.id && pending.replaces === deal.vacancy.p.id && pending.coverId === deal.coverPlayer?.id;
+    && pending.playerId === player.id && pending.cash <= deal.ceiling;
   function reset() { review(undefined); setCash(undefined); say(''); }
   function submit() {
     if (!deal || disabled || blocked || !Number.isSafeInteger(amount) || amount <= 0) return;
     if (amount > deal.ceiling) return say('对方拒绝了报价，最高接受 ' + money(deal.ceiling) + '。');
     if (!pending) {
-      review({type:'sell', buyerId:deal.buyer.id, playerId:player.id, cash:amount,
-        coverId:deal.coverPlayer?.id, replaces:deal.vacancy.p.id, serial:book.serial});
+      review({type:'sell', buyerId:deal.buyer.id, playerId:deal.player.id, cash:amount,
+        serial:book.serial});
       say(''); return;
     }
     if (!current) return;
@@ -78,10 +80,10 @@ export function Sales({home, disabled}: {home:Team; disabled:boolean}) {
         <div className="mx-line"><ClubMark team={home} size="sm"/>{player.handle}<ArrowRight size={15}/>
           <ClubMark team={buyer} size="sm"/>{buyer.shortName} · 预算 {money(buyer.budget)}</div>
         {deal && <>
-          <strong>{deal.vacancy.short ? '补齐空缺' : '阵容调整'} · 对方最高接受 {money(deal.ceiling)}</strong>
-          <span>{buyer.shortName} 将另外负担 {money(deal.salary)} 薪资，{deal.vacancy.p.handle} 转为自由身。</span>
-          <span>{deal.coverPlayer ? '我队将签下 ' + deal.coverPlayer.handle + ' 补位，预扣薪资 ' + money(deal.coverCost) + '。' : '本次转出替补，我队首发不变。'}</span>
-          <span>我队净收入 {money(amount-deal.coverCost)} · 结余 {money(state.clubFinance.balance+amount-deal.coverCost)}</span>
+          <strong>{deal.short ? '位置补强' : '阵容调整'} · 对方最高接受 {money(deal.ceiling)}</strong>
+          <span>{buyer.shortName} 负担 {money(deal.salary)} 薪资，其他队员不离队。</span>
+          <span>我队首发 {home.roster.length}/5 → {deal.mine.roster.length}/5 · 不自动补人或扣费</span>
+          <span>我队实收 {money(amount)} · 结余 {money(state.clubFinance.balance+amount)}</span>
         </>}
       </div>}
       {blocked && <p className="mx-tip">{blocked}</p>}

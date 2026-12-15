@@ -43,7 +43,7 @@ function sign() {
 function sale(player: Player, buyer: Team) {
   const deal = salePlan(get(),player.id,buyer.id)!;
   const command = {type:'sell' as const, buyerId:buyer.id, playerId:player.id, cash:deal.ceiling, serial:book().serial,
-    coverId:deal.coverPlayer?.id, replaces:deal.vacancy.p.id};
+    };
   return { deal, command };
 }
 async function reload() {
@@ -106,26 +106,25 @@ describe('league market', () => {
     expect(row?.bench).toBe(true);
     expect(book().contracts[playerKey(reserve)]?.years).toBeGreaterThan(0);
     begin(club,reserve,'cash'); sign();
-    expect(has(home(),reserve)).toBe(true);
+    expect(home().reserves?.some(p=>playerKey(p)===playerKey(reserve))).toBe(true);
     expect(get().teams.edg!.roster).toEqual(seller.roster);
     expect(reserves(get().teams.edg!)).toEqual([]);
     league();
   });
-  it('rejects an unaffordable or stale outgoing bid, prices both payrolls and never sells twice', async () => {
-    const player = home().roster[0]!, buyer = get().teams.edg!, ids = league();
-    const {deal,command} = sale(player,buyer), balance=get().clubFinance.balance;
+  it('rejects unaffordable and stale outgoing bids, paying an exact cash credit without auto-buy',async()=>{
+    const player=home().roster[0]!,buyer=get().teams.edg!,before=get(),{deal,command}=sale(player,buyer);
     expect(send({...command,cash:command.cash+1}).ok).toBe(false);
-    expect(send({...command,coverId:'other'}).ok).toBe(false);
-    expect(get().clubFinance.balance).toBe(balance);
+    expect(send({...command,serial:command.serial+1}).ok).toBe(false);
+    expect(get().clubFinance.balance).toBe(before.clubFinance.balance);
     expect(send(command).ok).toBe(true);
     expect(send(command).ok).toBe(false);
     await reload();
-    expect(get().clubFinance.balance).toBe(balance + command.cash - deal.coverCost);
-    expect(get().teams.edg!.budget).toBe(buyer.budget - command.cash - deal.salary);
-    expect(has(get().teams.edg!,player)).toBe(true);
-    expect(has(home(),deal.coverPlayer!)).toBe(true);
+    expect(home().roster).toHaveLength(4);
+    expect(get().freeAgents).toEqual(before.freeAgents);
+    expect(get().clubFinance.balance).toBe(before.clubFinance.balance+command.cash);
+    expect(get().teams.edg!.budget).toBe(buyer.budget-command.cash-deal.salary);
+    expect(get().teams.edg!.reserves?.some(p=>playerKey(p)===playerKey(player))).toBe(true);
     expect(book().news?.[0]?.kind).toBe('sale');
-    expect(league()).toEqual(ids);
   });
   it('actively markets a substitute after a youth promotion without changing the five', async () => {
     const seller=get().teams.edg!, target=seller.roster[0]!;
@@ -145,7 +144,7 @@ describe('league market', () => {
     await reload();
     expect(home().roster).toEqual(starters);
     expect(get().youthAcademy.reserves).toHaveLength(0);
-    expect(has(get().teams.edg!,player)).toBe(true);
+    expect(get().teams.edg!.reserves?.some(p=>playerKey(p)===playerKey(player))).toBe(true);
     expect(league()).toEqual(ids);
   });
   it('retains pre-market historical free agents and return options but not classic free-agent seeds', async () => {
@@ -178,6 +177,7 @@ describe('league market', () => {
     delete market.news; delete market.window;
     const talk = market.talk!;
     talk.asking -= talk.premium!; talk.cash = talk.asking;
+    delete talk.targetIds; delete talk.outgoingIds;
     delete talk.premium;
     await saveCareerSnapshot(legacy);
     expect(await get().loadCareerFromSlot(legacy.slotId)).toBe(true);
@@ -225,27 +225,22 @@ describe('scheduled AI market', () => {
     expect(none.transferMarket?.news).toEqual([]);
     expect(none.teams).toBeUndefined();
   });
-  it('settles once at a real round boundary, persists news and runs the offseason even without a user fixture', async () => {
-    const ids = league();
-    get().simulateCurrentRound(() => .38);
-    expect(book().window).toBe(0);
-    get().simulateCurrentStage(() => .38);
-    expect(book().window).toBe(1);
-    expect(book().news?.length).toBeGreaterThan(0);
-    const before = book().news;
-    await reload();
-    expect(book().news).toEqual(before);
-    get().simulateCurrentStage(() => .38);
+  it('runs at calendar breaks, never mid-stage, and preserves the exact news after reload',async()=>{
+    get().simulateCurrentRound(()=>.38);
+    expect(book().news).toEqual([]);
+    expect(runLeagueWindow(get(),'locked')).toEqual({});
+    expect(book().closedWindow).toContain('KICKOFF');
+    get().simulateCurrentStage(()=>.38);
+    expect(get().phase).toBe('MASTERS_SANTIAGO');
+    expect(get().closeTransferWindow().ok).toBe(true);
+    expect(book().news?.some(n=>n.kind==='swap')).toBe(true);
+    const before=book().news;
+    await reload(); expect(book().news).toEqual(before);
+    expect(get().closeTransferWindow().ok).toBe(false);
+    get().simulateCurrentStage(()=>.38);
     expect(get().phase).toBe('STAGE_1_REGULAR');
-    get().simulateCurrentRound(() => .38);
-    expect(book().window).toBe(2);
-    get().simulateCurrentRound(() => .38);
-    expect(book().window).toBe(2);
-    get().simulateCurrentRound(() => .38);
-    expect(book().window).toBe(3);
-    set({phase:'COMPLETED'});
-    get().startNextSeason();
-    expect(book().window).toBe(4);
-    expect(league()).toEqual(ids);
+    expect(get().closeTransferWindow().ok).toBe(true);
+    expect(book().closedWindow).toContain('STAGE_1_REGULAR');
+    league();
   });
 });

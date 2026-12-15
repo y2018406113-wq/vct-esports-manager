@@ -93,8 +93,11 @@ describe('two-stage market and contract lifecycle', () => {
     expect(get().tradeDynastyStarter(first('xlg').id, 'edg', first('edg').id)).toBe(false);
     expect(get().clubFinance).toEqual(funds);
     play();
-    expect(start('cash').message).toContain('1 场');
+    expect(start('cash').message).toContain('名单锁定');
+    expect(book().cooldowns[playerKey(first('edg'))]!-book().round).toBe(1);
     play();
+    expect(book().cooldowns[playerKey(first('edg'))]).toBeUndefined();
+    get().simulateCurrentStage(()=>.42);
     expect(start('cash').ok).toBe(true);
     expect(offer(0).message).toContain('拍桌');
   });
@@ -135,37 +138,35 @@ describe('two-stage market and contract lifecycle', () => {
     league();
   });
 
-  it.each(['cash', 'clause'] as const)('supports %s without silently sending the outgoing player in a swap', async kind => {
-    const target = first('prx'), leaving = first('xlg');
-    const balance = get().clubFinance.balance;
-    expect(start(kind, 'prx').ok).toBe(true);
-    const ask = book().talk!.asking;
-    if (kind === 'cash') expect(offer().ok).toBe(true);
-    else expect(book().talk).toMatchObject({ stage: 'personal', cash: contractOf(book(), target).clause });
+  it.each(['cash','clause'] as const)('buys with %s without releasing either club’s other players', async kind=>{
+    const target=first('prx'), existing=home().roster, seedPool=get().freeAgents, balance=get().clubFinance.balance;
+    expect(start(kind,'prx').ok).toBe(true);
+    const ask=book().talk!.asking;
+    if(kind==='cash') expect(offer().ok).toBe(true);
+    else expect(ask).toBe(contractOf(book(),target).clause);
     expect(get().clubFinance.balance).toBe(balance);
-    expect(send({ ...terms(), confirmReleaseId: undefined }).message).toContain('单独确认');
-    expect(send({ ...terms(), confirmReleaseId: first('xlg', 1).id }).ok).toBe(false);
-    expect(first('xlg')).toBe(leaving);
-    expect(get().clubFinance.balance).toBe(balance);
-    expect(send(terms()).ok).toBe(true);
-    expect(get().clubFinance.balance).toBe(balance - ask - 120000);
-    expect(first('xlg').handle).toBe(target.handle);
-    expect(first('prx').handle).not.toBe(leaving.handle);
-    expect(get().freeAgents.map(playerKey)).toContain(playerKey(leaving));
-    expect(importCount(home())).toBe(1);
+    expect(send({...terms(),confirmReleaseId:undefined}).ok).toBe(true);
+    expect(get().clubFinance.balance).toBe(balance-ask-120000);
+    expect(home().roster).toEqual(existing);
+    expect(home().reserves?.some(p=>playerKey(p)===playerKey(target))).toBe(true);
+    expect(get().teams.prx!.roster).toHaveLength(4);
+    expect(get().freeAgents).toEqual(seedPool);
     await reload();
+    expect(get().teams.prx!.roster).toHaveLength(4);
+    expect(home().roster).toEqual(existing);
+    expect(get().closeTransferWindow().ok).toBe(true);
     league();
   });
 
-  it('free agency charges only personal terms and keeps the registration and no duplicates after reload', async () => {
-    const cash = get().clubFinance.balance;
-    expect(start('free', '', 0, 1).ok).toBe(true);
-    expect(book().talk).toMatchObject({ stage: 'personal', cash: 0 });
-    expect(send({ ...terms(), confirmReleaseId: undefined }).ok).toBe(false);
-    expect(send(terms()).ok).toBe(true);
-    expect(get().clubFinance.balance).toBe(cash - 120000);
+  it('signs a free agent from outside the region for contract wages only', async()=>{
+    const cash=get().clubFinance.balance, existing=home().roster;
+    expect(start('free','',0,1).ok).toBe(true);
+    expect(book().talk).toMatchObject({stage:'personal',cash:0});
+    expect(send({...terms(),confirmReleaseId:undefined}).ok).toBe(true);
+    expect(get().clubFinance.balance).toBe(cash-120000);
     await reload();
-    expect(first('xlg')).toMatchObject({ handle: 'yay', originRegion: 'Americas' });
+    expect(home().roster).toEqual(existing);
+    expect(home().reserves).toContainEqual(expect.objectContaining({handle:'yay',originRegion:'Americas'}));
     expect(get().freeAgents.map(playerKey)).not.toContain('fa-yay');
     league();
   });
@@ -255,47 +256,47 @@ describe('two-stage market and contract lifecycle', () => {
     league();
   });
 
-  it('keeps five real match slots even with no initial historical free agents; v4 reload preserves the new market pool', async () => {
-    get().startNewCareer('hist-2024:edg', 'hist-2024:edg:career:fifa');
+  it('fills AI vacancies without charging the player in an historical slot with no free agents', async()=>{
+    get().startNewCareer('hist-2024:edg','hist-2024:edg:career:fifa');
     expect(get().freeAgents).toHaveLength(0);
-    const target = Object.values(get().teams).find(t => t.id !== home().id && t.region === 'CN')!;
-    const leaving = home().roster[0]!;
-    expect(start('cash', target.id).ok).toBe(true);
+    const target=Object.values(get().teams).find(t=>t.id!==home().id&&t.region==='CN')!;
+    const before=home().roster;
+    expect(start('cash',target.id).ok).toBe(true);
     expect(offer().ok).toBe(true);
     expect(send(terms()).ok).toBe(true);
     await reload();
-    expect(get().freeAgents.map(playerKey)).toContain(playerKey(leaving));
-    expect(first(target.id).name).toContain('临时替补');
+    expect(get().teams[target.id]!.roster).toHaveLength(4);
+    expect(home().roster.map(playerKey)).toEqual(before.map(playerKey));
+    const cash=get().clubFinance.balance;
+    expect(get().closeTransferWindow().ok).toBe(true);
+    expect(get().clubFinance.balance).toBe(cash);
+    expect(get().teams[target.id]!.roster.some(p=>p.emergencyCallUp)).toBe(true);
     league();
   });
 });
 
-describe('active poaching', () => {
-  it('uses real scoreboard totals, marks quick estimates, handles cash raises, rejection and expiry after reload', async () => {
+describe('active poaching',()=>{
+  it('uses real ACS only in a window and supports raising, rejecting and invalidating old offers',async()=>{
     play();
-    const bid = book().inbox[0]!;
+    expect(book().inbox).toHaveLength(0);
+    get().simulateCurrentStage(()=>.42);
+    const bid=book().inbox[0]!;
     expect(bid.estimated).toBe(true);
-    expect(bid.acs).toBe(seasonLeaderboard(Object.values(get().matchReports), 2026).find(p =>
-      p.id === playerKey(home().roster.find(x => x.id === bid.playerId)!))?.acs);
+    expect(bid.acs).toBe(seasonLeaderboard(Object.values(get().matchReports),2026).find(p=>
+      p.id===playerKey(home().roster.find(x=>x.id===bid.playerId)!))?.acs);
     await reload();
-    const balance = get().clubFinance.balance;
-    expect(send({ type: 'reply', id: bid.id, action: 'counter', cash: 0 }).ok).toBe(false);
-    expect(send({ type: 'reply', id: bid.id, action: 'counter', cash: bid.ceiling + 1 }).ok).toBe(false);
-    expect(send({ type: 'reply', id: bid.id, action: 'counter', cash: bid.cash + 1000 }).ok).toBe(true);
-    const raised = book().inbox[0]!;
-    expect(raised.cash).toBe(bid.cash + 1000);
-    expect(send({ type: 'reply', id: bid.id, action: 'accept' }).ok).toBe(false);
-    expect(send({ type: 'reply', id: raised.id, action: 'reject' }).ok).toBe(true);
+    const balance=get().clubFinance.balance;
+    expect(send({type:'reply',id:bid.id,action:'counter',cash:0}).ok).toBe(false);
+    expect(send({type:'reply',id:bid.id,action:'counter',cash:bid.ceiling+1}).ok).toBe(false);
+    expect(send({type:'reply',id:bid.id,action:'counter',cash:bid.cash+1000}).ok).toBe(true);
+    const raised=book().inbox[0]!;
+    expect(raised.cash).toBe(bid.cash+1000);
+    expect(send({type:'reply',id:bid.id,action:'accept'}).ok).toBe(false);
+    expect(send({type:'reply',id:raised.id,action:'reject'}).ok).toBe(true);
     expect(get().clubFinance.balance).toBe(balance);
     await reload();
-    play();
-    const stale = book().inbox[0]!;
-    expect(stale.buyerId).not.toBe(raised.buyerId);
-    play();
-    expect(book().inbox.map(b => b.buyerId)).not.toContain(raised.buyerId);
-    play(); play();
-    expect(send({ type: 'reply', id: stale.id, action: 'accept' }).ok).toBe(false);
-    expect(book().inbox.length).toBeLessThanOrEqual(3);
+    expect(book().declinedBuyers[raised.buyerId]).toBeGreaterThan(book().round);
+    expect(book().inbox.some(b=>b.id===raised.id)).toBe(false);
   });
 
   it('ACS changes the player pursued; never fabricates old score-only ACS', () => {
@@ -315,26 +316,28 @@ describe('active poaching', () => {
     expect(fixture(0).estimated).toBe(false);
   });
 
-  it.each([false,true])('accepts exactly once, including requested exchange=%s', async exchange => {
-    play();
-    let bid = book().inbox[0]!;
-    if (exchange) {
-      const swap = first(bid.buyerId);
-      expect(send({ type: 'reply', id: bid.id, action: 'counter', cash: 0, swapId: swap.id }).ok).toBe(true);
-      bid = book().inbox[0]!;
+  it.each([false,true])('accepts exactly once, including an explicitly requested exchange=%s', async exchange=>{
+    get().simulateCurrentStage(()=>.42);
+    let bid=book().inbox[0]!;
+    if(exchange){
+      const swap=first(bid.buyerId);
+      expect(send({type:'reply',id:bid.id,action:'counter',cash:0,swapId:swap.id}).ok).toBe(true);
+      bid=book().inbox[0]!;
     }
-    const before = get(), expected = bidReplacement(before, bid)!;
-    expect(send({ type: 'reply', id: bid.id, action: 'accept' }).message).toContain('补位选手');
+    const before=get(), expected=bidReplacement(before,bid)!;
+    expect(send({type:'reply',id:bid.id,action:'accept'}).message).toContain('核对');
     expect(get().teams).toBe(before.teams);
-    const accept = { type: 'reply', id: bid.id, action: 'accept', confirmReplacementId: expected.incoming.id } as const;
+    const accept={type:'reply',id:bid.id,action:'accept',confirmReplacementId:expected.reviewId} as const;
     expect(send(accept).ok).toBe(true);
     expect(send(accept).ok).toBe(false);
-    expect(get().teams[bid.buyerId]!.roster.map(playerKey)).toContain(playerKey(expected.player));
-    expect(home().roster.map(playerKey)).toContain(playerKey(expected.incoming));
-    expect(get().teams[bid.buyerId]!.budget).toBe(before.teams[bid.buyerId]!.budget - bid.cash);
-    expect(get().clubFinance.balance).toBe(before.clubFinance.balance + bid.cash -
-      (exchange ? 0 : contractOf(book(), expected.incoming).salary));
+    const buyer=get().teams[bid.buyerId]!;
+    expect([...buyer.roster,...buyer.reserves??[]].map(playerKey)).toContain(playerKey(expected.player));
+    if(expected.incoming) expect(home().roster.map(playerKey)).toContain(playerKey(expected.incoming));
+    expect(home().roster).toHaveLength(exchange?5:4);
+    expect(buyer.budget).toBe(before.teams[bid.buyerId]!.budget-bid.cash-expected.salary);
+    expect(get().clubFinance.balance).toBe(before.clubFinance.balance+bid.cash);
+    expect(get().freeAgents).toEqual(before.freeAgents);
     await reload();
-    league();
+    expect(home().roster).toHaveLength(exchange?5:4);
   });
 });

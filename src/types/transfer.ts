@@ -26,7 +26,9 @@ export interface Talk {
   id: string;
   targetId: string;
   sellerId: string | null;
-  outgoingId: string;
+  outgoingId?: string; // legacy one-for-one / short loans
+  targetIds?: string[];
+  outgoingIds?: string[];
   kind: DealKind;
   personality: ClubStyle;
   stage: 'club' | 'personal';
@@ -48,6 +50,9 @@ export interface TransferNews {
 }
 export interface TransferBook {
   window?: number;
+  /** The calendar key closed by the coach before a fixture or via the market. */
+  closedWindow?: string;
+  rosterFormat?: 'flexible-v1';
   news?: TransferNews[];
   round: number; // Completed managed series, not global weeks (those restart between stages).
   serial: number;
@@ -61,11 +66,11 @@ export interface TransferBook {
   bonusClaims: Record<string, number>;
 }
 export type TransferCommand =
-  | { type: 'start'; targetId: string; sellerId: string | null; outgoingId: string; kind: DealKind }
+  | { type: 'start'; targetId: string; sellerId: string | null; outgoingId?: string; targetIds?: string[]; outgoingIds?: string[]; kind: DealKind }
   | { type: 'club'; id: string; cash: number; bonus: number }
-  | ({ type: 'personal'; id: string; confirmReleaseId?: string } & Terms)
+  | ({ type: 'personal'; id: string; confirmReleaseId?: string; extraTerms?: Record<string, Terms> } & Terms)
   | { type: 'cancel'; id: string }
-  | { type: 'sell'; buyerId: string; playerId: string; cash: number; replaces: string; coverId?: string; serial: number }
+  | { type: 'sell'; buyerId: string; playerId: string; cash: number; replaces?: string; coverId?: string; serial: number }
   | { type: 'reply'; id: string; action: 'reject' | 'accept' | 'counter'; cash?: number; swapId?: string; confirmReplacementId?: string };
 export interface TransferResult {
   ok: boolean;

@@ -37,6 +37,7 @@ export interface YouthAcademyState {
 }
 
 export type AcademyAction =
+  | { kind: 'callup' }
   | { kind: 'scout'; region: RegionId }
   | { kind: 'promote' | 'restore'; id: string; outgoing: string }
   | { kind: 'list' | 'withdraw'; id: string }
@@ -188,6 +189,17 @@ export function manageAcademy(state: CareerState, action: AcademyAction): Change
   if (state.activeLiveMatch || state.preparation) return { message: '备战或比赛中，青训操作已锁定。' };
   const a = state.youthAcademy;
   const own = academyPlayers(a, team.id);
+  if (action.kind === 'callup') {
+    if (team.roster.length>=5) return {message:'首发已满 5 人。'};
+    const serial=a.serial+1;
+    const p=discover(state,team,team.region,serial);
+    const ratings={rating:68,aim:68,gameSense:68,utility:68,clutch:68,composure:68};
+    const recruit:YouthPlayer={...p,...ratings,emergencyCallUp:true,youth:{...p.youth,initialRating:68}};
+    const next={...team,roster:[...team.roster,recruit]};
+    return {message:recruit.handle+' 已由本队青训临时提拔，未发生转会费或签约扣费。',patch:{
+      teams:{...state.teams,[team.id]:next},youthAcademy:{...a,serial},
+    }};
+  }
   if (action.kind === 'scout') {
     if (!REGION_IDS.includes(action.region) || a.scouted) return { message: '请先完成一场我队正赛再派球探。' };
     if (own.length + team.roster.filter(isYouth).length >= ACADEMY_CAPACITY) return { message: '青训合约已满。' };
@@ -208,19 +220,20 @@ export function manageAcademy(state: CareerState, action: AcademyAction): Change
     const reserve = action.kind === 'restore' && team.reserves?.find(p => p.id === action.id);
     const incoming = action.kind === 'promote' ? prospect : reserve || slot?.player;
     const leaving = team.roster.find(p => p.id === action.outgoing);
-    if (!incoming || !leaving || listed || team.roster.length !== 5 || incoming.teamId !== team.id ||
+    const fill = !action.outgoing && team.roster.length<5;
+    if (!incoming || (!fill&&!leaving) || listed || incoming.teamId !== team.id ||
         !playerRegion(incoming)) return { message: '阵容或挂牌状态已变更，请重新选择。' };
-    const after = { ...team, roster: team.roster.map(p => p.id === leaving.id ? incoming : p) };
+    const after = { ...team, roster: fill ? [...team.roster,incoming] : team.roster.map(p => p.id === leaving?.id ? incoming : p) };
     if (importCount(after) > MAX_IMPORTS && importCount(after) >= importCount(team)) {
       return { message: '换人后超过 2 名外援限制。' };
     }
     const reserves = a.reserves.filter(x => x !== slot);
     const players = a.players.filter(p => p !== prospect);
-    if (isYouth(leaving)) players.push(leaving);
+    if (leaving && isYouth(leaving)) players.push(leaving);
     if (reserve) {
       after.reserves = team.reserves!.filter(p => p.id !== reserve.id);
-      if (!isYouth(leaving)) after.reserves.push(leaving);
-    } else if (!isYouth(leaving)) {
+      if (leaving && !isYouth(leaving)) after.reserves.push(leaving);
+    } else if (leaving && !isYouth(leaving)) {
       reserves.push({ player: leaving, edit: state.playerPatches[leaving.id] });
     }
     const patches = slot?.edit ? { ...state.playerPatches, [incoming.id]: slot.edit } : state.playerPatches;
@@ -234,13 +247,14 @@ export function manageAcademy(state: CareerState, action: AcademyAction): Change
         ...getTeamMorale(room, team.id), lineupKey: '', lineupMatches: 0, rosterIds: after.roster.map(p => p.id),
       } },
     }, team.id);
-    return { message: incoming.handle + ' 已首发，' + leaving.handle + (isYouth(leaving) ? ' 回到青训。' : ' 转入替补。'), patch: {
+    return { message: incoming.handle + ' 已首发' + (leaving ? '，' + leaving.handle + (isYouth(leaving)?' 回到青训。':' 转入替补。'):'，原队员全部保留。'), patch: {
       ...carryEdits({ teams: { ...state.teams, [team.id]: after }, freeAgents: state.freeAgents }, patches),
       clubhouse,
       youthAcademy: { ...a, players, reserves },
     } };
   }
   if (!prospect) return { message: '该选手不在本队青训营。' };
+  if(prospect.emergencyCallUp && action.kind!=='withdraw') return {message:'临时青训补位只能为本队效力。'};
   if (action.kind === 'sell') {
     const bid = academyBid(state, prospect);
     if (!bid || bid.price !== action.price || bid.team.id !== action.buyer) return { message: '报价已变更，请重新核对。' };

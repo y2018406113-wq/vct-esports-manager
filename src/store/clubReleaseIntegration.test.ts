@@ -33,23 +33,26 @@ it('preserves negotiated deals for both registered and academy reserves and refu
   expect(draftIssues({ ...s, youthAcademy: academy }, { ...draft, handle: academyPlayer.handle }).handle).toBeTruthy();
 });
 
-it('retains official map proficiency on the same real fixture that opens the seeded league window', () => {
-  get().startNewCareer('xlg', 'club-window-training');
-  let counted = 0;
-  const stop = useCareerStore.subscribe((next, previous) => {
-    if ((next.transferMarket.window ?? 0) <= (previous.transferMarket.window ?? 0)) return;
-    const pending = new Set(getActiveStageMatches(previous).filter(m => m.status === 'PENDING').map(m => m.id));
-    const closed = Object.values(next.kickoffBrackets ?? {}).flat().filter(m => pending.has(m.id) && m.status === 'COMPLETED');
-    expect(closed).toHaveLength(1);
-    const match = closed[0]!;
-    const expected = masteryAfterSeries(previous.teams, match);
-    expect(expected).not.toBe(previous.teams);
-    const ids = [match.teamAId!, match.teamBId!];
-    expect(ids.some(id => JSON.stringify(expected[id]!.mapMastery) !== JSON.stringify(previous.teams[id]!.mapMastery))).toBe(true);
-    for (const id of ids) expect(next.teams[id]!.mapMastery).toEqual(expected[id]!.mapMastery);
-    expect(next.transferMarket.news?.length).toBeGreaterThan(0);
-    counted++;
+it('closes a real intermission once and preserves the subsequent official map mastery write',()=>{
+  get().startNewCareer('xlg','club-window-training');
+  get().simulateCurrentStage(()=>.38);
+  expect(get().phase).toBe('MASTERS_SANTIAGO');
+  const fixture=getActiveStageMatches(get()).find(m=>m.status==='PENDING'&&m.teamAId&&m.teamBId)!;
+  let counted=0,touched=0;
+  const stop=useCareerStore.subscribe((next,previous)=>{
+    if((next.transferMarket.window??0)>(previous.transferMarket.window??0)){
+      counted++;
+      expect(next.transferMarket.closedWindow).toContain('MASTERS_SANTIAGO');
+      expect(next.transferMarket.news?.length).toBeGreaterThan(0);
+      for(const [id,t] of Object.entries(next.teams)) expect(t.mapMastery).toEqual(previous.teams[id]!.mapMastery);
+    }
+    const played=getActiveStageMatches(next).find(m=>m.id===fixture.id&&m.status==='COMPLETED');
+    if(!played||getActiveStageMatches(previous).some(m=>m.id===fixture.id&&m.status==='COMPLETED'))return;
+    const expected=masteryAfterSeries(previous.teams,played), ids=[fixture.teamAId!,fixture.teamBId!];
+    expect(ids.some(id=>JSON.stringify(expected[id]!.mapMastery)!==JSON.stringify(previous.teams[id]!.mapMastery))).toBe(true);
+    for(const id of ids) expect(next.teams[id]!.mapMastery).toEqual(expected[id]!.mapMastery);
+    touched++;
   });
-  try { get().simulateCurrentStage(() => .38); } finally { stop(); }
-  expect(counted).toBe(1);
+  try{expect(get().simulateMatch(fixture.id,()=>.38)?.status).toBe('COMPLETED');}finally{stop();}
+  expect([counted,touched]).toEqual([1,1]);
 });

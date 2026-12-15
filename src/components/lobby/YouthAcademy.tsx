@@ -25,6 +25,8 @@ function Substitution({ incoming, team, run, restore = false, loanLocked }: {
   const possible = [...team.roster].sort((a, b) => Number(a.id === iglId) - Number(b.id === iglId)
     || Number(b.role === incoming.role) - Number(a.role === incoming.role) || a.rating - b.rating);
   const outgoing = possible.find(p => p.id === selected) ?? possible[0];
+  if (team.roster.length<5) return <button type="button" className="circuit-cta min-h-11 px-3" disabled={loanLocked}
+    onClick={()=>run({kind:restore?'restore':'promote',id:incoming.id,outgoing:''})}>补入空缺首发</button>;
   if (!outgoing) return null;
   return <div className="grid min-w-0 gap-2">
     <label className="text-muted">换下首发 · {isYouth(outgoing) ? '回青训' : '转替补'}
@@ -112,6 +114,9 @@ function Academy({ team }: { team: Team }) {
         实况 ACS 达 200 / 240 再加 20 / 60 XP，快算不加成。成长期每 100 XP 提升 1 OVR。
         季内在训最多 +1、首发最多 +2；季末按出赛和表现补足，全年最多 +5，不超过 POT。
       </p>
+      {team.roster.length<5&&<p className="text-warn">
+        首发 {team.roster.length}/5。可将已有青训或替补补入空位。<button type="button" className="circuit-link min-h-11 ml-2"
+          disabled={loanLocked} onClick={()=>run({kind:'callup'})}>临时提拔本区青训（免费）</button></p>}
       {locked && <p className="text-warn">备战或比赛中，暂时无法操作。</p>}
       {loanLocked && <p className="text-warn">短租期间不可替换首发，其他青训操作仍可进行。</p>}
       {cost > clubFinance.balance && <p className="text-warn">余额不足以支付青训津贴，下场训练暂停。</p>}

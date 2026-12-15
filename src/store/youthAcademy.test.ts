@@ -202,11 +202,12 @@ describe('youth academy', () => {
     expect(sign(2, 'fnc')).toBe(true);
     const foreign = own().roster[0]!;
     promote(p.id, foreign.id);
-    expect(sign(3, 'sen')).toBe(true);
-    expect(importCount(own())).toBe(2);
     const before = get();
-    expect(act({ kind: 'restore', id: foreign.id, outgoing: p.id }).ok).toBe(false);
+    expect(sign(3, 'sen')).toBe(false); // reserve remains registered; no third import
     expect(get()).toBe(before);
+    expect(importCount(own())).toBe(1);
+    expect(act({ kind: 'restore', id: foreign.id, outgoing: p.id }).ok).toBe(true);
+    expect(importCount(own())).toBe(2);
   });
 
   it.each([1, 2] as const)('initializes old v%i saves in memory and preserves the original archive', async version => {

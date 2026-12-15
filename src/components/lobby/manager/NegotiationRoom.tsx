@@ -1,207 +1,156 @@
-import { useRef, useState } from 'react';
+import { useRef,useState } from 'react';
 import { ArrowRight, Check, Handshake, X } from 'lucide-react';
 import { useCareerStore } from '../../../store';
-import { playerKey } from '../../../store/playerRegions';
-import type { Team } from '../../../types';
-import { ClubMark } from '../ClubMark';
+import { clubPlayers, contractOf, dealTerms, planDeal, teamSales } from '../../../store/transferEngine';
+import { crossTeamLock, transferWindow } from '../../../store/transferWindow';
 import { getTeamIgl } from '../../../engine/IglModifiers';
-import { playerRoleLabel } from '../TransferMarket';
+import type { Player, Team } from '../../../types';
+import type { Terms } from '../../../types/transfer';
+import { ClubMark } from '../ClubMark';
 import { useCoachDialog } from '../useCoachDialog';
 import { Dossier, Kit } from './Dossier';
-import { engineFor, marketHelpers, marketLock, money, pickOutgoing, releaseFor, type Contract, type DealKind, type Listing, type PromiseRole } from './market';
+import { marketHelpers, marketLock, money, pickOutgoing, type DealKind, type Listing, type PromiseRole } from './market';
 
-const kinds = { swap:'选手互换 + 现金', cash:'现金转会', clause:'支付违约金', loan:'短约租借', free:'自由身免签' };
-const positions = { core:'绝对核心', starter:'首发', rotation:'轮换' };
-const steps = ['俱乐部谈判','选手合同','官宣加盟'];
+const kinds={swap:'选手组合互换 + 现金',cash:'纯现金买入',clause:'支付违约金',loan:'短约租借',free:'自由身免签'};
+const positions={core:'绝对核心',starter:'首发',rotation:'轮换'};
+const labels=['俱乐部谈判','选手合同','官宣加盟'];
+const joined=(rows:Player[])=>rows.map(p=>p.handle).join('、');
 
-function ContractFields({ terms, update }: {terms:Contract; update:(next:Contract)=>void}) {
+function ContractFields({terms,update}: {terms:Terms;update:(t:Terms)=>void}) {
   return <div className="mx-fields">
-    <label>年薪<input type="number" min="1" value={terms.salary} onChange={e => update({...terms,salary:Number(e.target.value)})}/></label>
-    <label>合同年限<select value={terms.years} onChange={e => update({...terms,years:Number(e.target.value)})}>
-      {[1,2,3].map(y => <option key={y} value={y}>{y} 年</option>)}</select></label>
-    <label>定位承诺<select value={terms.promise} onChange={e => update({...terms,promise:e.target.value as PromiseRole})}>
-      {Object.entries(positions).map(([id,name]) => <option key={id} value={id}>{name}</option>)}</select></label>
-    <label>解约金<input type="number" min="1" value={terms.clause} onChange={e => update({...terms,clause:Number(e.target.value)})}/></label>
+    <label>年薪<input type="number" min={1} value={terms.salary} onChange={e=>update({...terms,salary:Number(e.target.value)})}/></label>
+    <label>合同年限<select value={terms.years} onChange={e=>update({...terms,years:Number(e.target.value)})}>
+      {[1,2,3].map(y=><option key={y} value={y}>{y} 年</option>)}</select></label>
+    <label>定位承诺<select value={terms.promise} onChange={e=>update({...terms,promise:e.target.value as PromiseRole})}>
+      {Object.entries(positions).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
+    <label>解约金<input type="number" min={1} value={terms.clause} onChange={e=>update({...terms,clause:Number(e.target.value)})}/></label>
   </div>;
 }
-
-// Only editable terms are retained in the hub. Never remember consent
-// to release a starter; require it again after closing a contract.
 export interface NegotiationDraft {
-  talkId: string;
-  counter: number | null;
-  bonus: number;
-  terms: Contract;
+  talkId:string;
+  counter:number|null;
+  bonus:number;
+  terms:Terms;
+  extra:Record<string,Terms>;
 }
 
-export function NegotiationRoom({ listing, home, draft, onClose }: {
-  listing:Listing; home:Team; draft?:NegotiationDraft; onClose:(draft?:NegotiationDraft)=>void;
+export function NegotiationRoom({listing,home,draft,onClose}:{
+  listing:Listing;home:Team;draft?:NegotiationDraft;onClose:(draft?:NegotiationDraft)=>void;
 }) {
-  const dialog = useCoachDialog();
-  const state = useCareerStore();
-  const { player, seller, value } = listing;
-  const book = state.transferMarket;
-  const talk = book.talk;
-  const saved = draft && draft.talkId === talk?.id ? draft : undefined;
-  const release = releaseFor(talk);
-  const [consent, setConsent] = useState<ReturnType<typeof releaseFor>>();
-  const approved = !!release && release.talkId === consent?.talkId && release.outgoingId === consent.outgoingId;
-  const starter = pickOutgoing(home, player);
-  const [outId, choose] = useState(talk?.outgoingId ?? starter?.id ?? '');
-  const outgoing = home.roster.find(p => p.id === outId);
-  const [kind, setKind] = useState<DealKind>(talk?.kind ?? (seller ? 'swap' : 'free'));
-  const [counter, setCash] = useState<number|null>(saved?.counter ?? null);
-  const [bonus, setBonus] = useState(saved?.bonus ?? 0);
-  const [patience, setPatience] = useState(3);
-  const [message, say] = useState('');
-  const [signed, announce] = useState(false);
-  const busy = useRef(false);
-  const contract = marketHelpers.contractOf(book,player);
-  const [terms, update] = useState<Contract>(() => saved?.terms ?? ({
-    value, salary: Math.ceil((contract?.salary ?? value * .12) * 1.25 / 100) * 100,
-    years:2, promise:'starter', clause: Math.round(value * 1.55),
-  }));
-  const step = signed ? 2 : talk?.stage === 'personal' ? 1 : 0;
-  const currentPatience = talk?.patience ?? patience;
-  const ask = talk?.asking ?? 0;
-  const cash = talk?.stage === 'personal' ? talk.cash :
-    counter ?? (talk ? ask : Math.floor(ask * .85));
-  const premium = kind === 'loan' ? 0 : talk?.bonus ?? bonus;
-  const salary = step === 1 && kind !== 'loan'
-    ? marketHelpers.salaryRequest(state,player,terms).minimum : undefined;
-  const payroll = kind === 'loan' ? marketHelpers.loanWages(contract.salary) : terms.salary * terms.years;
-  const expense = cash + (step === 1 ? payroll : 0)
-    + (step === 1 ? premium : bonus);
-  const stale = state.teams[home.id] !== home || (seller && state.teams[seller.id] !== seller)
-    || (talk && (talk.outgoingId !== outId || talk.targetId !== player.id));
-  const block = marketLock(state) || (stale ? '阵容或报价已变，请关闭后重新核对。' : '')
-    || (!outgoing ? '暂无可用首发。' : '') || (book.loan ? '短租到期前锁定阵容。' : '')
-    || (!currentPatience ? '谈判破裂，本次未成交。' : '')
-    || (expense > state.clubFinance.balance && !!talk ? '余额不足，请调整报价。' : '');
-  const exchange = kind === 'swap' || kind === 'loan';
-  const action = block && !currentPatience ? '离开谈判室' : step === 1 ? '确认签约' :
-    !talk ? '开始谈判' : '提交报价';
-
+  const dialog=useCoachDialog(),state=useCareerStore(),book=state.transferMarket,talk=book.talk;
+  const {player,seller}=listing;
+  const saved=draft?.talkId===talk?.id?draft:undefined;
+  const [kind,setKind]=useState<DealKind>(talk?.kind??(seller?'cash':'free'));
+  const [targets,chooseTargets]=useState(talk?.targetIds??[player.id]);
+  const [outgoing,chooseOutgoing]=useState(talk?.outgoingIds??[talk?.outgoingId??pickOutgoing(home,player)?.id??''].filter(Boolean));
+  const [counter,setCash]=useState<number|null>(saved?.counter??null);
+  const [bonus,setBonus]=useState(saved?.bonus??0);
+  const [terms,update]=useState<Terms>(()=>saved?.terms??dealTerms(state,player));
+  const [extra,setExtra]=useState<Record<string,Terms>>(saved?.extra ?? {});
+  const [message,say]=useState('');
+  const [done,announce]=useState<string>();
+  const [dead,retire]=useState(false);
+  const busy=useRef(false);
+  const exchange=kind==='swap'||kind==='loan';
+  const planInput={targetId:player.id,targetIds:kind==='swap'?targets:[player.id],sellerId:seller?.id??null,
+    outgoingIds:exchange?(kind==='loan'?outgoing.slice(0,1):outgoing):[],kind};
+  const plan=planDeal(state,talk??planInput);
+  const extraTargets=plan?.targets.slice(1)??[];
+  const actualExtra=Object.fromEntries(extraTargets.map(p=>[p.id,extra[p.id]??dealTerms(state,p)]));
+  const step=done?2:talk?.stage==='personal'?1:0;
+  const ask=talk?.asking??0,cash=step===1?talk!.cash:counter??ask,heldBonus=step===1?talk!.bonus:bonus;
+  const payroll=kind==='loan'?marketHelpers.loanWages(contractOf(book,player).salary):
+    terms.salary*terms.years+Object.values(actualExtra).reduce((n,p)=>n+p.salary*p.years,0);
+  const expense=cash+heldBonus+(step===1?payroll:0);
+  const block=marketLock(state)||(kind==='free'?'':crossTeamLock(state))
+    ||(book.loan?'短租到期前锁定阵容。':'')||(talk&&talk.targetId!==player.id?'请先继续已暂存的谈判。':'')
+    ||(!plan?'请选择有效选手，每方最多 3 名。':plan.error??'')
+    ||(talk&&expense>state.clubFinance.balance?'余额不足，请修改报价或合同。':'')
+    ||(kind==='loan'&&transferWindow(state).offseason?'休赛期不支持租借。':'');
+  const options=seller?clubPlayers(seller).filter(p=>p.id!==player.id&&!p.emergencyCallUp):[];
+  const mine=teamSales(state,home).filter(p=>!p.emergencyCallUp);
+  const igl=getTeamIgl(home)?.id;
   function close() {
-    // Leave the native top layer synchronously; useCoachDialog restores the
-    // original (still enabled) trigger and removes the tab loop on unmount.
     dialog.current?.close();
-    onClose(talk && !signed ? {talkId:talk.id, counter, bonus, terms} : undefined);
+    onClose(talk&&!done?{talkId:talk.id,counter,bonus,terms,extra}:undefined);
   }
-
+  function toggle(ids:string[],id:string,change:(v:string[])=>void) {
+    if(ids.includes(id)) change(ids.filter(p=>p!==id));
+    else if(ids.length<3) change([...ids,id]);
+  }
   function submit() {
-    if (busy.current || signed || (release && !approved)) return;
-    if (!currentPatience) return close();
-    const s = useCareerStore.getState();
-    if (block || marketLock(s) || s.teams[home.id] !== home || (seller && s.teams[seller.id] !== seller)) return;
-    const engine = engineFor(s);
-    if (!engine) return;
-    if (engine.transferMarket.talk !== talk) return say('谈判已更新，请重新核对。');
-    if (!talk) {
-      const response = engine.negotiateTransfer({type:'start',targetId:player.id,sellerId:seller?.id ?? null,outgoingId:outId,kind});
-      say(response.message); setCash(null); return;
-    }
-    if (step === 0) {
-      const response = engine.negotiateTransfer({type:'club',id:talk.id,cash,bonus});
-      if (!useCareerStore.getState().transferMarket.talk) setPatience(0);
-      say(response.message); return;
-    }
-    const response = engine.negotiateTransfer({type:'personal',id:talk.id,salary:terms.salary,
-      years:terms.years,promise:terms.promise,clause:terms.clause,
-      ...(approved && release ? { confirmReleaseId:release.outgoingId } : {})});
-    say(response.message);
-    if (!response.ok && !useCareerStore.getState().transferMarket.talk) setPatience(0);
-    if (!response.ok || !useCareerStore.getState().teams[home.id]?.roster.some(p => playerKey(p) === playerKey(player))) return;
-    busy.current = true;
-    announce(true);
-    dialog.current?.scrollTo({top:0});
+    if(dead) return close();
+    if(block||busy.current||done) return;
+    const s=useCareerStore.getState();
+    if(s.transferMarket.talk!==talk) return say('谈判已更新，请重新核对。');
+    const res=s.negotiateTransfer(!talk?{type:'start',...planInput}:step===0?
+      {type:'club',id:talk.id,cash,bonus}:{type:'personal',id:talk.id,...terms,extraTerms:actualExtra});
+    say(res.message);
+    if(!talk) setCash(null);
+    if(talk&&!res.ok&&!useCareerStore.getState().transferMarket.talk) retire(true);
+    if(step===1&&res.ok){busy.current=true;announce(res.message);dialog.current?.scrollTo({top:0});}
   }
-  function leaveTalk() {
-    if (!talk || marketLock(state)) return;
-    const result = engineFor(useCareerStore.getState())?.negotiateTransfer({type:'cancel',id:talk.id});
-    // Cancelling after a counter consumes the talk with ok:false (cooldown).
-    if (!useCareerStore.getState().transferMarket.talk) {
-      dialog.current?.close();
-      onClose();
-    } else say(result?.message ?? '谈判状态已更新。');
-  }
-
-  const bubble = message || talk?.message || '先确认转会形式和让出首发位置的选手。';
-  const igl = getTeamIgl(home)?.id;
-  return <dialog ref={dialog} aria-label="转会谈判室" className="mx-room"
-    onCancel={e => { e.preventDefault(); close(); }}>
-    <header className="mx-room-head">
-      <h2><Handshake size={20}/> 转会谈判室</h2>
-      <button type="button" className="mx-close" data-dialog-start aria-label="关闭谈判室"
-        title={talk ? '暂存谈判并关闭' : '关闭谈判室'} onClick={close}><X size={20}/></button>
-    </header>
-    <ol className="mx-steps" aria-label="签约进度">{steps.map((label,i) =>
-      <li key={label} aria-current={i === step ? 'step' : undefined} data-done={i < step}>
-        <b>{i < step ? <Check size={16}/> : '0' + (i+1)}</b>{label}</li>)}</ol>
-    {signed ? <section className="mx-signed" role="status">
-      <Kit handle={player.handle} club={home}/><h3>HERE WE GO · 官宣加盟</h3>
-      <p>{player.handle} <ArrowRight size={18}/> {home.shortName}</p>
+  const moneySide=cash<0?'我队收差价 '+money(-cash):'我队付转会费 '+money(cash);
+  return <dialog ref={dialog} aria-label="转会谈判室" className="mx-room" onCancel={e=>{e.preventDefault();close();}}>
+    <div className="mx-room-head">
+      <h2 className="mx-line"><Handshake size={21}/>转会谈判室</h2>
+      <button type="button" className="mx-close" data-dialog-start aria-label="关闭谈判室" onClick={close}><X size={21}/></button>
+    </div>
+    <ol className="mx-steps">{labels.map((label,i)=><li key={label} aria-current={i===step?'step':undefined}><b>0{i+1}</b>{label}</li>)}</ol>
+    {done?<section className="mx-signed">
+      <Kit club={home} handle={player.handle}/><h3><Check size={22}/> HERE WE GO · 官宣加盟</h3><p>{done}</p>
       <button className="mx-primary" onClick={close}>返回转会市场</button>
-    </section> : <div className="mx-negotiation">
-      <aside><Dossier listing={listing} home={home}/>
-        <p className="mx-funds">可用资金 <strong>{money(state.clubFinance.balance)}</strong></p>
-      </aside>
-      <form className="mx-discussion" onSubmit={e => {e.preventDefault(); submit();}}>
-        <div className="mx-speaker">
-          <div className="mx-line">{seller && <ClubMark team={seller} size="sm"/>}
-            {step === 1 ? player.handle : seller?.shortName ?? player.handle}
-            <span>{step === 1 || !seller ? '选手' : talk?.personality ?? '俱乐部代表'}</span></div>
-          {step === 0 && <div className="mx-patience" aria-label={'谈判耐心 ' + currentPatience + '/3'}>耐心
-            {[1,2,3].map(n => <i key={n} data-on={n <= currentPatience} />)}
-          </div>}
-        </div>
-        <p className="mx-bubble" aria-live="polite">{bubble}</p>
-        {step === 0 ? <>
-          {!talk && seller && <label>转会形式<select value={kind} onChange={e => {setKind(e.target.value as DealKind); say('');}}>
-            {(['swap','cash','clause','loan'] as const).filter(k => !listing.bench || k !== 'loan').map(k => <option key={k} value={k}>{kinds[k]}</option>)}
-          </select></label>}
-          <label>{exchange ? '交换选手' : '解除合同的首发'}<select aria-label="交换选手" disabled={!!talk || !currentPatience}
-            value={outId} onChange={e => { choose(e.target.value); setCash(null); say(''); }}>
-            {home.roster.map(p => <option value={p.id} key={p.id}>
-              {p.handle} · {playerRoleLabel[p.role]}{p.id === igl ? ' / IGL' : ''} · OVR {p.rating}</option>)}</select></label>
-          {talk && <div className="mx-price">
-            <div className="mx-line"><label htmlFor="mgr-range">现金报价</label>
-              <output htmlFor="mgr-range">{money(cash)}</output>
-              <button type="button" onClick={() => setCash(ask)} disabled={!currentPatience}>按要价</button>
-            </div>
-            <input id="mgr-range" type="range" min={0} max={Math.max(ask * 2, 1000)}
-              step={1} disabled={!currentPatience} value={cash} onChange={e => setCash(Number(e.target.value))}/>
-            <div className="mx-range-scale"><span>$0</span><span>要价 {money(ask)}</span></div>
-          </div>}
-          {talk && kind !== 'loan' && <label>夺冠奖金（预留）<input type="number" min={0} value={bonus}
-            onChange={e => setBonus(Number(e.target.value))}/></label>}
-        </> : <>
-          {kind !== 'loan' && <ContractFields terms={terms} update={update}/>}
-          <div className="mx-recap"><strong>{kinds[kind]} · {money(cash)}</strong>
-            <span>首发：{outgoing?.handle} → {player.handle}</span>
-            {salary != null && <span>对方期望年薪 {money(salary)}</span>}
-            <span>预留奖金 {money(premium)} · 锁定薪资 {money(payroll)}</span>
-            <span>签约后余额 {money(state.clubFinance.balance - expense)}</span>
-          </div>
+    </section>:<div className="mx-negotiation">
+      <aside><Dossier listing={listing} home={home}/><p className="mx-funds">可用资金 <strong>{money(state.clubFinance.balance)}</strong></p></aside>
+      <form className="mx-discussion" onSubmit={e=>{e.preventDefault();submit();}}>
+        <div className="mx-line mx-speaker"><ClubMark team={seller??home} size="sm"/><strong>{seller?.shortName??'自由市场'}</strong>
+          <span className="mx-patience" aria-label={'谈判耐心 '+(dead?0:talk?.patience??3)+'/3'}>耐心
+            {[1,2,3].map(n=><i key={n} data-on={!dead&&n<=(talk?.patience??3)}/>)}</span></div>
+        <p className="mx-bubble" aria-live="polite">{message||talk?.message||'先选交易方式和组合。纯现金买入不会释放任何现有队员。'}</p>
+        {!talk&&seller&&<label>转会形式<select value={kind} onChange={e=>{setKind(e.target.value as DealKind);say('');}}>
+          {(['cash','swap','clause','loan'] as const).filter(k=>k!=='loan'||!listing.bench).map(k=><option key={k} value={k}>{kinds[k]}</option>)}</select></label>}
+        {!talk&&kind==='loan'&&<label>短租交换首发<select aria-label="交换选手" value={outgoing[0]??''} onChange={e=>chooseOutgoing([e.target.value])}>
+          {home.roster.map(p=><option key={p.id} value={p.id}>{p.handle}</option>)}</select></label>}
+        {!talk&&kind==='swap'&&<div className="mx-fields mx-bundle">
+          <fieldset><legend>送出选手 · {outgoing.length}/3</legend>
+            {mine.map(p=><label key={p.id}><input type="checkbox" aria-label={'送出 '+p.handle}
+              checked={outgoing.includes(p.id)} disabled={outgoing.length>=3&&!outgoing.includes(p.id)}
+              onChange={()=>toggle(outgoing,p.id,chooseOutgoing)}/>{p.handle}{p.id===igl?' · 指挥':''}</label>)}</fieldset>
+          <fieldset><legend>引进选手 · {targets.length}/3</legend>
+            <label><input type="checkbox" checked disabled aria-label={'引进 '+player.handle}/>{player.handle} · 初始目标</label>
+            {options.map(p=><label key={p.id}><input type="checkbox" aria-label={'引进 '+p.handle}
+              checked={targets.includes(p.id)} disabled={targets.length>=3&&!targets.includes(p.id)}
+              onChange={()=>toggle(targets,p.id,chooseTargets)}/>{p.handle}</label>)}</fieldset>
+        </div>}
+        {talk&&step===0&&<div className="mx-fields">
+          <label>现金报价<input type="number" min={kind==='swap'?-10000000:0} value={cash} onChange={e=>setCash(Number(e.target.value))}/></label>
+          <button type="button" className="mx-secondary" onClick={()=>setCash(ask)}>按要价 · {money(ask)}</button>
+          {kind!=='loan'&&!transferWindow(state).offseason&&<label>夺冠奖金（预留）<input type="number" min={0} value={bonus} onChange={e=>setBonus(Number(e.target.value))}/></label>}
+        </div>}
+        {step===1&&kind!=='loan'&&<>
+          <strong>{player.handle} · 期望年薪 {money(marketHelpers.salaryRequest(state,player,terms).minimum)}</strong>
+          <ContractFields terms={terms} update={update}/>
+          {extraTargets.map(p=><details key={p.id}>
+            <summary>{p.handle} · {actualExtra[p.id]!.years} 年 / 每年 {money(actualExtra[p.id]!.salary)}</summary>
+            <ContractFields terms={actualExtra[p.id]!} update={t=>setExtra({...extra,[p.id]:t})}/>
+          </details>)}
         </>}
-        <p className="mx-tip">{kind === 'loan' ? '双向租借 3 场后归队。' : exchange
-          ? listing.bench ? '对方替补加入我队首发，交换选手转入其替补席。' : '签约后永久交换，双方首发立即变动。' : outgoing?.handle + ' 将解约成为自由人。'}
-          {kind === 'clause' && ' 违约金 ' + money(contract.clause) + '。'}</p>
-        {release && <label className="mx-release">
-          <input required type="checkbox" checked={approved} onChange={e => setConsent(e.target.checked ? release : undefined)}/>
-          我确认签约同时解除 {outgoing?.handle} 的合同，放入自由市场。
-        </label>}
-        {block && <p role="alert">{block}</p>}
+        {plan&&<div className="mx-recap">
+          <strong>签入 {joined(plan.targets)}{plan.outgoing.length?' · 送出 '+joined(plan.outgoing):' · 无人离队'}</strong>
+          <span>我队首发 {home.roster.length}/5 → {plan.mine.roster.length}/5{plan.theirs&&' · 对方 '+plan.theirs.roster.length+'/5'}</span>
+          <span>满 5 人后，新援进入替补席。不自动补人、不自动解约。</span>
+          {step===1&&<span>{moneySide} · 全期薪资 {money(payroll)}{heldBonus>0?' · 预留夺冠奖 '+money(heldBonus):''}
+            {' · '}{expense<0?'净收入 '+money(-expense):'总支出 '+money(expense)}</span>}
+        </div>}
+        {block&&!dead&&<p role="alert">{block}</p>}
         <div className="mx-room-actions">
-          {talk && <>
-            <button type="button" className="mx-secondary" onClick={close}>暂存谈判</button>
-            <button type="button" className="mx-abandon" onClick={leaveTalk} disabled={!!marketLock(state)}>
-              放弃谈判{talk.patience < 3 && '（冷却 2 场）'}
-            </button>
-          </>}
-          {!talk && <button type="button" className="mx-secondary" onClick={close}>暂不考虑</button>}
-          <button type="submit" className="mx-primary" disabled={(!!block && currentPatience > 0) || (!!release && !approved)}
-            onClick={e => { if (e.detail > 1) e.preventDefault(); }}>{action}<ArrowRight size={17}/></button>
+          {talk&&<><button type="button" className="mx-secondary" onClick={close}>暂存谈判</button>
+            <button type="button" className="mx-abandon" onClick={()=>{
+              state.negotiateTransfer({type:'cancel',id:talk.id});dialog.current?.close();onClose();
+            }}>放弃谈判</button></>}
+          {!talk&&!dead&&<button type="button" className="mx-secondary" onClick={close}>暂不考虑</button>}
+          <button type="submit" className="mx-primary" disabled={!!block&&!dead}>
+            {dead?'离开谈判室':step===1?'确认签约':talk?'提交报价':'开始谈判'}<ArrowRight size={17}/></button>
         </div>
       </form>
     </div>}

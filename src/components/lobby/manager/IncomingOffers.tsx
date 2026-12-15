@@ -31,16 +31,15 @@ function OfferCard({ home, buyer, bid, disabled, onResult }:{
   const [swapId, setSwap] = useState(swap?.id || '');
   const [reviewedId, review] = useState<string>();
   const edited = cash !== bid.cash || swapId !== (swap?.id || '');
-  const expires = useCareerStore(s => bid.expires - (engineFor(s)?.transferMarket.round ?? 0));
   const replacement = marketHelpers.bidReplacement(useCareerStore.getState(),bid);
-  const confirmed = !!replacement && replacement.incoming.id === reviewedId;
+  const confirmed = !!replacement && replacement.reviewId === reviewedId;
   function reply(action:'reject'|'counter'|'accept') {
     const s = useCareerStore.getState();
     const engine = engineFor(s);
     if (!engine || marketLock(s) || !pendingOffers(s).includes(bid) || s.teams[home.id] !== home || s.teams[buyer.id] !== buyer)
       return onResult('当前报价或阵容已更新，请重新核对。');
-    if (action === 'accept' && (!confirmed || marketHelpers.bidReplacement(s,bid)?.incoming.id !== reviewedId))
-      return onResult('补位人选已变，请返回核对。');
+    if (action === 'accept' && (!confirmed || marketHelpers.bidReplacement(s,bid)?.reviewId !== reviewedId))
+      return onResult('交易条件已变，请返回核对。');
     const result = engine.negotiateTransfer({type:'reply', id:bid.id, action,
       ...(action === 'accept' ? {confirmReplacementId:reviewedId} : {}),
       ...(action === 'counter' ? {cash, swapId:swapId || undefined} : {})});
@@ -48,14 +47,13 @@ function OfferCard({ home, buyer, bid, disabled, onResult }:{
   }
   return <section className="mx-bid">
     <h3 className="mx-line"><ClubMark team={buyer} size="sm"/>{buyer.shortName} 求购 {target.handle}</h3>
-    <p>来价 {money(bid.cash)} {swap && ' + ' + swap.handle} · {expires} 场后到期
+    <p>来价 {money(bid.cash)} {swap && ' + ' + swap.handle} · 本转会窗有效
       {bid.acs != null && ' · ACS ' + Math.round(bid.acs) + (bid.estimated ? '（快算估算）' : '')}</p>
     <fieldset disabled={disabled} className="mx-line">
       {reviewedId ? <>
         {confirmed ? <p>确认让 {target.handle} 离队{swap ? '，换入 ' + swap.handle :
-          '，签入 ' + replacement.incoming.handle + ' 补位，预扣薪资 ' + money(replacement.salary)}？
-          本次净收入 {money(bid.cash - replacement.salary)}。</p> :
-          <p role="alert">暂无合规的补位方案，请调整互换选手或拒绝报价。</p>}
+          '，不自动补买任何选手'}？本次实收 {money(bid.cash)}，首发 {replacement.mine.roster.length}/5。</p> :
+          <p role="alert">交易不再符合名额或预算，请重新报价。</p>}
         <button className="mx-secondary" onClick={() => review(undefined)}>返回</button>
         <button className="mx-primary" disabled={!confirmed} onClick={() => reply('accept')}>确认接受</button>
       </> : <>
@@ -65,8 +63,8 @@ function OfferCard({ home, buyer, bid, disabled, onResult }:{
           <option value="">无</option>{buyer.roster.map(p => <option value={p.id} key={p.id}>{p.handle} · {p.rating}</option>)}</select></label>
         <button className="mx-secondary" onClick={() => reply('reject')}>拒绝</button>
         <button className="mx-primary" disabled={!Number.isSafeInteger(cash) || cash < 0 || (!edited && !replacement)}
-          onClick={() => edited ? reply('counter') : review(replacement?.incoming.id)}>{edited ? '提交还价' : '接受报价'}</button>
-        {!edited && !replacement && <p>暂无合规补位，请还价要求互换或拒绝报价。</p>}
+          onClick={() => edited ? reply('counter') : review(replacement?.reviewId)}>{edited ? '提交还价' : '接受报价'}</button>
+        {!edited && !replacement && <p>暂无合规方案，请要求互换或拒绝报价。</p>}
       </>}
     </fieldset>
   </section>;

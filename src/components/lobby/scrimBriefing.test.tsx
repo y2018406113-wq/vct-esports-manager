@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
+import { academyPlayers } from '../../store/youthAcademy';
 import { getScrimPlan, useCareerStore } from '../../store/useCareerStore';
 import { ScrimPanel } from './ScrimPanel';
 import { fixturePractice, mapReading, nextMatchAdvice, practiceMaps, practicePartners, practiceSides, seasonPractice } from './scrimBriefing';
@@ -18,7 +19,7 @@ function plan() {
   return result;
 }
 
-it('compares the XLG roster and active pool, then retires advice after a trade, match or new season', () => {
+it('compares the XLG roster and active pool, then retires advice after a legal lineup change, match or new season', () => {
   career().startNewCareer('xlg','scrim-ui');
   const start = plan();
   const { best, weakest, cards } = practiceMaps(start);
@@ -39,7 +40,10 @@ it('compares the XLG roster and active pool, then retires advice after a trade, 
   career().simulateCurrentRound(() => 0.4);
   expect(advice()).toContain(plan().opponent!.shortName);
   const team = career().teams.xlg!, other = career().teams.edg!;
-  expect(career().tradeDynastyStarter(team.roster[0]!.id, other.id, other.roster[1]!.id)).toBe(true);
+  expect(career().tradeDynastyStarter(team.roster[0]!.id, other.id, other.roster[1]!.id)).toBe(false);
+  expect(career().academyAction({kind:'scout',region:'CN'}).ok).toBe(true);
+  const prospect=academyPlayers(career().youthAcademy,team.id)[0]!;
+  expect(career().academyAction({kind:'promote',id:prospect.id,outgoing:team.roster[0]!.id}).ok).toBe(true);
   expect(advice()).toBeNull();
   career().playScrim({ token: plan().token, mapId:'lotus', partnerId:'edg', start:'attack' });
   expect(advice()).toContain('莲华古城');
