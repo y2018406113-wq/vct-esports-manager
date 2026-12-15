@@ -22,8 +22,9 @@ import { calibrateEdition2026 } from '../data/roleCalibration';
 import { historicalChampionsRule, historicalMastersRule } from '../data/eras/historicalTournamentRules';
 import { carryDynastyRosters, clubKey, dynastyOpeningYear, nextDynastySeason, planStarterTrade } from './dynasty';
 import { playerKey, restorePlayerRegions } from './playerRegions';
-import { advanceTransfers, contractOf, negotiate, transferBook } from './transferEngine';
-import { closesMarketRound, runLeagueWindow } from './leagueTransfers';
+import { advanceTransfers, contractOf, negotiate, openWindowOffers, registrationError, transferBook } from './transferEngine';
+import { completeAiRosters, runLeagueWindow } from './leagueTransfers';
+import { crossTeamLock, lineupNotice, playableFive, transferWindow } from './transferWindow';
 import type { TransferBook, TransferCommand, TransferResult } from '../types/transfer';
 import { settleDevelopment, type SeasonReview } from './playerDevelopment';
 import { allMatchReports, readMatchReports, reportKey, withMatchReport } from './matchReports';
@@ -171,6 +172,8 @@ export interface CareerState {
 
 export interface CareerActions {
   negotiateTransfer: (command: TransferCommand) => TransferResult;
+  closeTransferWindow: () => TransferResult;
+  prepareLeagueMatch: (matchId:string) => TransferResult;
   academyAction: (action: AcademyAction) => { ok: boolean; message: string };
   designateIgl: (playerId: string) => boolean;
   dismissIglNotice: () => void;
@@ -1267,7 +1270,7 @@ function cloneFreeAgents(agents: typeof FREE_AGENTS_2026) {
 }
 
 function mergeTeamsWithDefaults(
-  savedTeams: Record<string, Team> | undefined,
+  savedTeams: Record<string, Team> | undefined, flexible = false,
 ): Record<string, Team> {
   const baseTeams = cloneTeamsMap(TEAMS_2026);
   // Do not resurrect a moved player via club defaults, even in pre-v3 partial slots.
@@ -1288,7 +1291,7 @@ function mergeTeamsWithDefaults(
       defenseRating: savedTeam.defenseRating ?? fallback.defenseRating,
       mapMastery: { ...fallback.mapMastery, ...savedTeam.mapMastery },
       roster:
-        savedTeam.roster && savedTeam.roster.length === 5
+        Array.isArray(savedTeam.roster) && (savedTeam.roster.length === 5 || (flexible && savedTeam.roster.length < 5))
           ? savedTeam.roster.map((player) => {
               const fbPlayer = fallback.roster.find((p) => p.id === player.id);
               return {
@@ -1320,7 +1323,7 @@ function isValidV3Snapshot(snapshot: CareerSaveSnapshot): boolean {
 }
 
 function migrateLoadedSnapshot(snapshot: CareerSaveSnapshot): Partial<CareerState> {
-  const mergedTeams = mergeTeamsWithDefaults(snapshot.teams);
+  const mergedTeams = mergeTeamsWithDefaults(snapshot.teams, snapshot.transferMarket?.rosterFormat === 'flexible-v1');
   const resolvedUserTeamId =
     snapshot.userTeamId && mergedTeams[snapshot.userTeamId]
       ? snapshot.userTeamId
@@ -1764,18 +1767,33 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       queueMicrotask(() => { historyFlushQueued = false; flushAutoSaves(); });
     }
   };
+  const closeWindow = (s:CareerState):Partial<CareerState> => {
+    const window=transferWindow(s);
+    if(!window.open) return {};
+    // No optional reshuffle before the opening Kickoff. Mandatory vacancy fill
+    // still happens, and already-prepared 020 fixtures keep their lineups.
+    const choices=!s.preparation&&!s.activeLiveMatch&&(s.phase!=='KICKOFF'||window.offseason)
+      && !(s.phase==='COMPLETED'&&s.historical);
+    const ai=choices?runLeagueWindow(s,window.key):{};
+    const bookAtWindow=ai.transferMarket??{...s.transferMarket,window:(s.transferMarket.window??0)+1};
+    const available={...s,...ai,transferMarket:bookAtWindow};
+    const custom=!choices?{}:settleCustomMarket(available);
+    const updated={...available,...custom};
+    const fill=completeAiRosters(updated);
+    const book=fill.transferMarket??updated.transferMarket;
+    return {...ai,...custom,...fill,
+      transferMarket:{...book,closedWindow:window.key,talk:null,inbox:[]}};
+  };
+
   const finishSeries = (state: CareerState, match: ScheduleMatch, next: Partial<CareerState>) => {
     const teams = masteryAfterSeries(next.teams ?? state.teams, match);
     const completed = { ...state, ...next, teams };
     const training = academyAfterSeries(completed, completed.matchReports[reportKey(state.seasonYear, match.id)], state.seasonYear);
     const trained = { ...completed, ...training };
-    const customMoves = settleCustomMarket(trained, match);
-    // Mastery belongs to the actual slot teams; any academy, transfer or market
-    // replacement consumes those teams rather than resurrecting pre-series teams.
-    const settled = { ...next, teams, ...training, ...customMoves, ...advanceTransfers({ ...trained, ...customMoves }, match) };
-    const window = closesMarketRound(state,match,getActiveStageMatches(state),completed.phase)
-      ? runLeagueWindow({ ...state, ...settled }, state.phase + ':' + match.round) : {};
-    set({ ...settled, ...window });
+    const settled = { ...next, teams, ...training, ...advanceTransfers(trained, match) };
+    const updated = { ...state, ...settled };
+    set({...settled,...(transferWindow(state).key!==transferWindow(updated).key &&
+      transferWindow(updated).open ? {transferMarket:openWindowOffers(updated)} : {})});
   };
   const hydrateCheckpoint = (legacyHistoricalSlot = false) => {
     const state = get();
@@ -1839,7 +1857,9 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       if (state.activeLiveMatch || state.preparation || hydrateCheckpoint()) {
         return { ok: false, message: '备战或比赛中，青训操作已锁定。' };
       }
-      if (state.transferMarket.loan && (action.kind === 'promote' || action.kind === 'restore')) {
+      const saleLock=action.kind==='sell'?crossTeamLock(state):'';
+      if (saleLock) return {ok:false,message:saleLock};
+      if (state.transferMarket.loan && (action.kind === 'promote' || action.kind === 'restore' || action.kind==='callup')) {
         return { ok: false, message: '短租到期前锁定阵容。' };
       }
       const { patch, message } = manageAcademy(state, action);
@@ -1991,7 +2011,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
     },
 
     openDynastyOffseason: (takeoverTeamId) => {
-      const state = get();
+      let state = get();
       const history = state.historical;
       if (!history || !state.userTeamId || history.dynasty?.offseason) return false;
       if (state.phase !== 'COMPLETED') return false;
@@ -2006,7 +2026,9 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         if (!source) return false;
         userTeamId = takeoverTeamId;
       }
-      if (!source || !userTeamId) return false;
+      if (!source || !userTeamId || lineupNotice(state)) return false;
+      const windowPatch=closeWindow(state);
+      state = {...state,...windowPatch};
       const growth = settleDevelopment(state);
       const previous = baseRoster(growth);
       const unavailable = new Set([
@@ -2046,6 +2068,34 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       return true;
     },
 
+    closeTransferWindow: () => {
+      const state=get(), window=transferWindow(state);
+      if (!window.open) return {ok:false,message:'当前已锁定名单。'};
+      const missing=lineupNotice(state);
+      if (missing) return {ok:false,message:missing};
+      if (window.offseason) return {ok:false,message:'请从生涯大厅确认进入下赛季。'};
+      if (state.preparation||state.activeLiveMatch||hydrateCheckpoint()) return {ok:false,message:'请先完成当前备战或比赛。'};
+      set(closeWindow(state)); triggerAutoSave();
+      return {ok:true,message:'名单已锁定，下一次开窗：'+window.next+'。'};
+    },
+
+    prepareLeagueMatch: matchId => {
+      const state=get(), fixture=findMatchById(state,matchId);
+      const missing=lineupNotice(state);
+      if (missing) return {ok:false,message:missing};
+      if (!fixture||fixture.status!=='PENDING'||!fixture.teamAId||!fixture.teamBId||state.historical?.dynasty?.offseason)
+        return {ok:false,message:'对阵尚未就绪，请返回赛历。'};
+      if (state.activeLiveMatch?.isCareerMatch && state.activeLiveMatch.matchId!==matchId)
+        return {ok:false,message:'请先完成当前直播。'};
+      if (matchPoolForCareer(state,matchId).kind==='blocked')
+        return {ok:false,message:'历史图池未核实或地图未实现，暂不能开赛。'};
+      const patch=closeWindow(state), teams=patch.teams??state.teams;
+      if (!playableFive(teams[fixture.teamAId])||!playableFive(teams[fixture.teamBId]))
+        return {ok:false,message:'参赛队伍尚未完成五人注册。'};
+      if (patch.transferMarket) { set(patch); triggerAutoSave(); }
+      return {ok:true,message:''};
+    },
+
     negotiateTransfer: command => {
       if (!get().activeLiveMatch && get().activeSlotId && hydrateCheckpoint()) {
         return { ok: false, message: '已恢复未结束的直播，请先完成本场。' };
@@ -2083,6 +2133,8 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       if (!state.activeLiveMatch && state.activeSlotId && hydrateCheckpoint()) {
         return { ok: false, reason: '已恢复未结束的直播，请先完成本场。' };
       }
+      if (destination.kind==='starter' && 'draft' in input && crossTeamLock(state))
+        return {ok:false,reason:'名单锁定。可先投入自由市场，再按自由身办理注册。'};
       if (destination.kind === 'starter' && state.transferMarket.loan) {
         return { ok: false, reason: '短租到期前锁定阵容。' };
       }
@@ -2090,6 +2142,8 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       if (!plan.ok) return plan;
       if ('team' in plan) {
         const team = plan.team;
+        const error=registrationError(state,team);
+        if(error) return {ok:false,reason:error};
         set({
           ...carryEdits({ teams: { ...state.teams, [team.id]: team }, freeAgents: plan.freeAgents }, state.playerPatches),
           clubhouse: createClubhouseForRoster(team.id, buildMoraleRoster(team)),
@@ -2103,20 +2157,21 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
 
     tradeDynastyStarter: (outgoingId, partnerId, targetId) => {
       const state = get();
-      // No offseason gate. A live match must keep its roster snapshot.
-      if (!state.userTeamId || partnerId === state.userTeamId) return false;
+      if (!state.userTeamId || partnerId === state.userTeamId || crossTeamLock(state)) return false;
       const book = state.transferMarket;
       if (state.activeLiveMatch || state.preparation || book.talk || book.loan) return false;
       const user = state.teams[state.userTeamId], partner = state.teams[partnerId];
       if (!user || !partner) return false;
       const plan = planStarterTrade(user, outgoingId, partner, targetId);
-      if (!plan || plan.limitError || plan.fee > state.clubFinance.balance) return false;
+      if (!plan || plan.limitError || plan.fee > state.clubFinance.balance ||
+        registrationError(state,plan.home.after,[plan.outgoing]) ||
+        registrationError(state,plan.away.after,[plan.target])) return false;
       if ((book.cooldowns[playerKey(plan.target)] ?? 0) > book.round) return false;
       const { outgoing, target, fee, home: { after: incomingTeam }, away: { after: partnerTeam } } = plan;
       const now = new Date().toISOString();
       set({
         ...carryEdits({
-          teams: { ...state.teams, [user.id]: incomingTeam, [partner.id]: partnerTeam },
+          teams: { ...state.teams, [user.id]: incomingTeam, [partner.id]: {...partnerTeam,budget:partnerTeam.budget+fee} },
           freeAgents: state.freeAgents,
         }, state.playerPatches),
         clubhouse:createClubhouseForRoster(user.id,buildMoraleRoster(incomingTeam)),
@@ -2133,10 +2188,14 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
     completeDynastyOffseason: () => {
       const state = get();
       const history = state.historical;
-      if (!history?.dynasty?.offseason) return false;
+      if (!history?.dynasty?.offseason || lineupNotice(state)) return false;
       const kickoffBrackets = state.kickoffBrackets ?? historicalKickoff(history.year, state.teams);
       set({
-        ...runLeagueWindow(state, 'offseason'),
+        ...(() => {
+          const patch=closeWindow(state);
+          return {...patch,transferMarket:{...(patch.transferMarket??state.transferMarket),
+            closedWindow:state.seasonYear+':'+(kickoffBrackets?'KICKOFF':'STAGE_1_REGULAR')}};
+        })(),
         historical: {...history, dynasty: {...history.dynasty, offseason: false}},
         ...(kickoffBrackets ? {
           kickoffBrackets, phase: 'KICKOFF' as const, regularSchedule: [], currentWeek: 1,
@@ -2148,14 +2207,15 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
     },
 
     startNextSeason: () => {
-      const current = get();
-      if (current.historical || !current.userTeamId) return;
+      const snapshot = get();
+      if (snapshot.historical || !snapshot.userTeamId || lineupNotice(snapshot)) return;
+      const current = snapshot.phase==='COMPLETED' ? {...snapshot,...closeWindow(snapshot)} : snapshot;
       // Ignore a duplicate click on a just-opened season. Keep the legacy
       // programmatic first-season transition available to existing saves.
       if (current.seasonReview?.year === current.seasonYear - 1 && current.phase !== 'COMPLETED') return;
       const end = advanceTransfers(current);
       const growth = settleDevelopment({ ...current, ...end });
-      const state = { ...current, ...end, ...growth, userTeamId: current.userTeamId };
+      const state = { ...current, ...end, ...growth, userTeamId: snapshot.userTeamId };
 
       const nextSeasonYear = state.seasonYear + 1;
       const kickoffBrackets = generateAllKickoffBrackets(state.teams);
@@ -2165,9 +2225,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       set({
         ...end,
         ...growth,
-        transferMarket,
-        ...(current.phase === 'COMPLETED'
-          ? runLeagueWindow({ ...state, transferMarket, seasonYear: nextSeasonYear }, 'offseason') : {}),
+        transferMarket:current.phase==='COMPLETED'?{...transferMarket,closedWindow:nextSeasonYear+':KICKOFF'}:transferMarket,
         seasonYear: nextSeasonYear,
         matchReports: allMatchReports(state),
         phase: 'KICKOFF',
@@ -2241,7 +2299,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
     },
 
     simulateMatch: (matchId, rng) => {
-      const state = get();
+      let state = get();
       if (liveFixture(state)?.matchId === matchId) return null;
       if(state.historical?.dynasty?.offseason) return null;
       if(state.historical&&!getActiveStageMatches(state).some(m=>m.id===matchId)) return null;
@@ -2249,6 +2307,17 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       if (!target || target.status === 'COMPLETED') return null;
       if (!target.teamAId || !target.teamBId) return null;
 
+      // A score-only fixture between two other clubs never creates a live
+      // session. Preserve c1c7502's independent scoreboard progression
+      // without closing/opening the market or touching the frozen lineup.
+      const live=liveFixture(state);
+      if(live){
+        if(live.matchId===matchId||target.teamAId===state.userTeamId||target.teamBId===state.userTeamId||
+          lineupNotice(state)||!playableFive(state.teams[target.teamAId])||!playableFive(state.teams[target.teamBId])) return null;
+      } else {
+        if (!get().prepareLeagueMatch(matchId).ok) return null;
+        state=get();
+      }
       const teamA = state.teams[target.teamAId];
       const teamB = state.teams[target.teamBId];
       if (!teamA || !teamB) return null;
@@ -2290,7 +2359,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
     },
 
     recordManualMatchResult: (matchId, mapResults, heatmapPoints, source = 'manual') => {
-      const state = get();
+      let state = get();
       const live = liveFixture(state);
       if (live?.matchId === matchId) {
         if (!live.awaitingConfirmation || !sameResults(live.mapScoreRecords, mapResults)) return null;
@@ -2329,6 +2398,8 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const loserId =
         winnerId === target.teamAId ? target.teamBId : target.teamAId;
 
+      if (!get().prepareLeagueMatch(matchId).ok) return null;
+      state = get();
       const { nextState, updatedMatch } = applyCompletedMatchResult(state, matchId, {
         teamAMapsWon,
         teamBMapsWon,
@@ -2753,16 +2824,19 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
           (draft && (draft.scope !== scope || draft.matchId !== matchId)) ||
           !getActiveStageMatches(state).some(game => game.status === 'PENDING' && game.id === matchId)) return false;
       if (!draft && state.preparation?.matchId !== matchId) return true;
+      if (draft && !get().prepareLeagueMatch(matchId).ok) return false;
       set({ preparation: draft });
       const backend = await get().saveCurrentCareer();
       return backend === 'indexeddb' || backend === 'localstorage';
     },
 
     saveActiveLiveMatch: (live, expectedScope) => {
-      const state = get();
+      let state = get();
       const scope = liveMatchScope(state);
       if (expectedScope !== scope || (live.scope !== undefined && live.scope !== scope) ||
           !checkpointFitsMatch(state, live) || !canReplaceLive(state.activeLiveMatch, live)) return;
+      if (live.isCareerMatch && !state.activeLiveMatch && !get().prepareLeagueMatch(live.matchId).ok) return;
+      state=get();
       const binding = broadcastPool(state, live.matchId, live.isCareerMatch);
       const checkpoint = { ...live, scope, ...(binding?.official ? { historicalMapPool: binding } : {}) };
       set({ activeLiveMatch: checkpoint,

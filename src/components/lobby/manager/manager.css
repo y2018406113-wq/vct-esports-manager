@@ -228,6 +228,12 @@ button.mx-row:hover { background:#1b2c3d; }
 .mx-chart { width:94%; max-width:23rem; margin:.9rem auto; }
 .mx-draft > p { text-align:center; line-height:1.9; color:#c4d9e9; }
 .mx-export { margin-top:1.15rem; padding:var(--mx-inset); border-top:var(--mx-border); font-size:.8rem; color:#acc1d3; }
+.mx-window { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.65rem 1rem; margin:1rem 0; padding:.85rem 1rem; border-left:3px solid var(--color-warn); }
+.mx-window[data-state=open] { border-left-color:var(--color-good); }
+.mx-window-help { flex-basis:100%; display:flex; align-items:center; flex-wrap:wrap; gap:.6rem; color:var(--color-warn); }
+.mx-bundle fieldset { min-width:0; border:1px solid var(--color-line); padding:.45rem; border-radius:.45rem; }
+.mx-bundle label { display:flex; gap:.55rem; align-items:center; padding:.35rem .2rem; overflow-wrap:anywhere; }
+.mx-room .mx-discussion .mx-bundle input[type=checkbox] { min-width:1rem; min-height:1rem; width:1rem; height:1rem; margin:0; accent-color:var(--color-key); }
 .mx-league { display:flex; gap:.85rem; align-items:center; flex-wrap:wrap; margin-bottom:1rem; }
 .mx-league .mx-pills { flex-shrink:0; }
 .mx-league .mx-pills button { padding:.58rem .9rem; }

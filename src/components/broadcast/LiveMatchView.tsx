@@ -896,6 +896,10 @@ function NativeLiveMatchView({
       allTeams[exhibitionTeamBId] ??
       TEAMS_2026.find((t) => t.id !== tA.id) ??
       TEAMS_2026[1]!;
+    if (tA.roster.length!==5 || tB.roster.length!==5) {
+      showBoardNotice('参赛队伍须有五名首发。请先补齐阵容或更换热身赛队伍。');
+      return;
+    }
     setActiveMatchConfig({
       matchId: `exhibition-${tA.id}-${tB.id}-${Date.now()}`,
       teamA: tA,

@@ -15,6 +15,8 @@ import { IncomingOffers } from './IncomingOffers';
 import { PlayerDraft } from './PlayerDraft';
 import { YouthAcademy } from '../YouthAcademy';
 import { NewsFeed, Sales } from './LeagueMarket';
+import { crossTeamLock, lineupNotice, transferWindow } from '../../../store/transferWindow';
+import { teamSales } from '../../../store/transferEngine';
 import './manager.css';
 
 const tabs = [
@@ -23,15 +25,17 @@ const tabs = [
 ] as const;
 type Tab = typeof tabs[number][0];
 
-export default function TransferHub({ onExit, initialCustomId }: { onExit: () => void; initialCustomId?: string }) {
+export default function TransferHub({ onExit, initialCustomId, focus }: { onExit: () => void; initialCustomId?: string; focus?:'free'|'youth' }) {
   const state = useCareerStore();
   const home = state.activeSlotId && state.userTeamId ? state.teams[state.userTeamId] : undefined;
   const count = pendingOffers(state).length;
-  const [tab, setTab] = useState<Tab>(initialCustomId ? 'custom' : 'market');
+  const [tab, setTab] = useState<Tab>(initialCustomId ? 'custom' : focus==='youth'?'youth':'market');
   const [customId, setCustomId] = useState(initialCustomId);
   const [mode, setMode] = useState<'buy'|'sell'|'wire'>('buy');
   const lock = marketLock(state);
   const available = !!home && !lock;
+  const window = transferWindow(state), missing=lineupNotice(state);
+  const [windowNotice,setNotice]=useState('');
   const ids = useRef<(HTMLButtonElement|null)[]>([]);
   const [deal, setDeal] = useState<Listing>();
   const [draft, setDraft] = useState<NegotiationDraft>();
@@ -56,10 +60,20 @@ export default function TransferHub({ onExit, initialCustomId }: { onExit: () =>
         </div>
         {home ? <div className="mx-balance">
           <div><span>俱乐部资金</span><strong>{money(state.clubFinance.balance)}</strong></div>
-          <div><span>外援名额</span><strong>{importCount(home)} <small>/ {MAX_IMPORTS}</small></strong></div>
+          <div><span>外援名额</span><strong>{importCount({...home,roster:teamSales(state,home)})} <small>/ {MAX_IMPORTS}</small></strong></div>
         </div> : <button className="mx-primary" onClick={onExit}>选队开档 <ArrowRight size={17}/></button>}
       </header>
 
+      {home&&<section className="mx-window mx-panel" aria-label="转会窗状态" data-state={window.open?'open':'locked'}>
+        <div><strong>{window.open?'转会窗口开放':'名单锁定期'}</strong><p>{window.open?window.label+' · 开赛前可调整阵容':crossTeamLock(state)}</p>
+          <p className="mx-tip">首发 {home.roster.length}/5 · {window.open?'卖人只收转会费，不自动补签':'仍可签自由人或提拔青训'}</p></div>
+        {window.open&&!window.offseason&&<button className="mx-secondary" disabled={!available} onClick={()=>{
+          setNotice(state.closeTransferWindow().message);
+        }}>结束转会窗</button>}
+        {missing&&<div className="mx-window-help"><p>{missing}</p>
+          <button className="mx-secondary" onClick={()=>setTab('youth')}>去青训营补位</button></div>}
+        {windowNotice&&<p role="status">{windowNotice}</p>}
+      </section>}
       <div className="mx-tabs" role="tablist" aria-label="管理中心分区">
         {tabs.map(([id,label,Icon],i) => <button type="button" role="tab" id={'mgr-' + id} key={id}
           ref={el => {ids.current[i] = el;}} aria-selected={tab === id} aria-controls="mgr-pane"
@@ -85,11 +99,11 @@ export default function TransferHub({ onExit, initialCustomId }: { onExit: () =>
             {mode !== 'wire' && state.transferMarket.news?.[0] && <button className="mx-latest" onClick={() => setMode('wire')}>
               <strong>最新</strong> {state.transferMarket.news[0].headline}</button>}
           </div>}
-          {mode === 'sell' && home ? <Sales home={home} disabled={!available}/>
+          {mode === 'sell' && home ? <Sales home={home} disabled={!available||!window.open}/>
             : mode === 'wire' && home ? <NewsFeed/>
-            : <Directory home={home} disabled={!available} onTalk={setDeal} resume={resume}/>}
+            : <Directory home={home} disabled={!available} onTalk={setDeal} resume={resume} initialClub={focus==='free'?'FREE':undefined}/>}
         </>}
-        {tab === 'offers' && <IncomingOffers home={home} disabled={!available}/>}
+        {tab === 'offers' && <IncomingOffers home={home} disabled={!available||!window.open}/>}
         {tab === 'youth' && (available ? <YouthAcademy /> :
           <div className="mx-empty"><Sprout size={38}/><h2>青训营</h2><p>{lock}</p></div>)}
         {tab === 'custom' && <PlayerDraft disabled={!available} customId={customId} onSelect={setCustomId}/> }
@@ -101,14 +115,14 @@ export default function TransferHub({ onExit, initialCustomId }: { onExit: () =>
 }
 
 const pageSize = 7;
-function Directory({ home, disabled, onTalk, resume }: {
-  home?:Team; disabled:boolean; onTalk:(listing:Listing)=>void; resume:RefObject<HTMLButtonElement|null>;
+function Directory({ home, disabled, onTalk, resume, initialClub }: {
+  home?:Team; disabled:boolean; onTalk:(listing:Listing)=>void; resume:RefObject<HTMLButtonElement|null>; initialClub?:string;
 }) {
   const state = useCareerStore();
   const [query, setQuery] = useState('');
   const [role, setRole] = useState<PlayerRole|'ALL'>('ALL');
   const [region, setRegion] = useState<MarketRegion>('ALL');
-  const [club, setClub] = useState('ALL');
+  const [club, setClub] = useState(initialClub??'ALL');
   const clubs = Object.values(state.teams).filter(t => t.id !== home?.id && (region === 'ALL' || t.region === region))
     .sort((a,b)=>a.shortName.localeCompare(b.shortName));
   const [selected, select] = useState('');
@@ -216,7 +230,7 @@ function Directory({ home, disabled, onTalk, resume }: {
         <Dossier listing={focus} home={home}/>
         <div className="mx-trade">
           <div><span>参考身价</span><strong>{money(focus.value)}</strong></div>
-          <button className="mx-primary" disabled={disabled} onClick={() => enter(focus)}>
+          <button className="mx-primary" disabled={disabled||!!(focus.seller&&crossTeamLock(state))} onClick={() => enter(focus)}>
             {!talk ? '进入谈判室' : pending?.player.id === focus.player.id ? '返回谈判室' : '处理暂存谈判'}
             <ArrowRight size={17}/>
           </button>

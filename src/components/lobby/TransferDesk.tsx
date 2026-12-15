@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useCareerStore } from '../../store/useCareerStore';
 import { bidReplacement, clubStyle, contractOf, loanWages, marketRegion, salaryRequest } from '../../store/transferEngine';
+import { crossTeamLock } from '../../store/transferWindow';
 import { playerKey } from '../../store/playerRegions';
 import type { Player, Team } from '../../types';
 import type { DealKind, IncomingBid, PromiseRole, Talk, TransferCommand } from '../../types/transfer';
@@ -32,7 +33,7 @@ function Negotiation({ talk: t, send, notice }: { talk: Talk; send: Send; notice
   const [clause, setClause] = useState(info?.clause || Math.round((info?.value ?? 0) * 1.55));
   const [salary, setSalary] = useState(info?.salary ?? 0);
   const loan = t.kind === 'loan', club = t.stage === 'club';
-  const release = !club && !loan && t.kind !== 'swap';
+  const release = false; // Cash registration no longer releases the existing starter.
   const [releaseId, setReleaseId] = useState<string>();
   const payroll = loan ? loanWages(info?.salary ?? 0) : salary * years;
   const total = club ? cash + bonus : t.cash + t.bonus + payroll;
@@ -71,7 +72,7 @@ function Negotiation({ talk: t, send, notice }: { talk: Talk; send: Send; notice
       </p>}
       <p className="text-muted">转会费 {fmt(t.cash)} · 全期薪资 {fmt(payroll)} · 预留冠军奖 {fmt(t.bonus)}（未夺冠退回）</p>
     </>}
-    <p className="my-2 text-warn">{leaving?.handle} {loan ? '将双向短租至对方。' : t.kind === 'swap' ? '将永久转会至对方。' : '将解约进入自由市场，腾出首发名额。'}更换首发会重置更衣室。</p>
+    <p className="my-2 text-warn">{leaving?.handle} {loan ? '将双向短租至对方。' : t.kind === 'swap' ? '将永久转会至对方。' : '现有首发全部保留。'}更换首发会重置更衣室。</p>
     {release && leaving && <label className="my-3 flex cursor-pointer items-start gap-2 rounded-board border border-warn p-3 text-warn">
       <input type="checkbox" className="mt-1 size-4 shrink-0" checked={releaseId === leaving.id}
         onChange={e => setReleaseId(e.target.checked ? leaving.id : undefined)} />
@@ -80,7 +81,7 @@ function Negotiation({ talk: t, send, notice }: { talk: Talk; send: Send; notice
     <div className="flex flex-wrap items-center gap-2 border-t border-rule pt-3">
       <span className="mr-auto">{club ? '报价' : '签约扣款'} {fmt(total)} / {fmt(balance)}</span>
       <button type="button" className={button} onClick={cancel}>{t.patience < 3 ? '终止并冷却 2 场' : '退出谈判'}</button>
-      <button type="button" disabled={!target || !leaving || !!s.preparation || !!s.activeLiveMatch || (release && releaseId !== leaving.id)}
+      <button type="button" disabled={!target || ((loan||t.kind==='swap')&&!leaving) || (t.kind!=='free'&&!!crossTeamLock(s)) || !!s.preparation || !!s.activeLiveMatch || (release && releaseId !== leaving?.id)}
         className={primary} onClick={() => send(club ? { type: 'club', id: t.id, cash, bonus }
           : { type: 'personal', id: t.id, salary, years, promise, clause, confirmReleaseId: releaseId })}>
         {club ? '提交报价' : release ? '确认签约并解约' : '确认签约'}</button>
@@ -98,10 +99,10 @@ function Bid({ bid, send }: { bid: IncomingBid; send: Send }) {
   const buyer = s.teams[bid.buyerId]!, deal = bidReplacement(s, bid);
   const player = s.teams[s.userTeamId!]?.roster.find(p => p.id === bid.playerId);
   const reply = (action: 'reject' | 'accept' | 'counter') => send({ type: 'reply', id: bid.id, action, cash, swapId,
-    confirmReplacementId: action === 'accept' ? deal?.incoming.id : undefined });
+    confirmReplacementId: action === 'accept' ? deal?.reviewId : undefined });
   const changed = cash !== bid.cash || swapId !== (bid.swapId ?? '');
   return <article className={box}>
-    <h4 className="font-bold text-ink">{buyer.shortName} 求购 {player?.handle} · {fmt(bid.cash)} {bid.swapId && '+ ' + deal?.incoming.handle}</h4>
+    <h4 className="font-bold text-ink">{buyer.shortName} 求购 {player?.handle} · {fmt(bid.cash)} {bid.swapId && '+ ' + deal?.incoming?.handle}</h4>
     <p className="text-muted">赛季 ACS {bid.acs === undefined ? '暂无数据' : bid.acs.toFixed(1)} {bid.estimated ? '（含模拟估算）' : ''} · {bid.expires - s.transferMarket.round} 场后过期</p>
     <div className="my-3 grid gap-2 sm:grid-cols-2">
       <Amount name="还价金额" value={cash} change={setCash} />
@@ -113,12 +114,11 @@ function Bid({ bid, send }: { bid: IncomingBid; send: Send }) {
         {buyer.roster.map(p => <option key={p.id} value={p.id}>{p.handle} · {marketLabel(p)}</option>)}</select></label>
     </div>
     <p className="text-warn">{changed ? '先提交还价。买方答应后需再次确认成交。' : !deal ? '阵容或外援名额冲突。' :
-      bid.swapId ? `互换加盟：${deal.incoming.handle}` :
-        `签下 ${deal.incoming.handle} 补位，另扣 1 年薪资 ${fmt(deal.salary)}。`}</p>
+      deal.incoming ? '互换加盟：'+deal.incoming.handle : '只收现金，不自动补人。'}</p>
     <div className="mt-2 flex flex-wrap gap-2">
       <button type="button" className={button} onClick={() => reply('reject')}>拒绝</button>
       <button type="button" className={button} disabled={!changed} onClick={() => reply('counter')}>提交还价</button>
-      <button type="button" className={primary} disabled={changed || !deal} onClick={() => reply('accept')}>接受并转出 {player?.handle}，签入 {deal?.incoming.handle}</button>
+      <button type="button" className={primary} disabled={changed || !deal} onClick={() => reply('accept')}>接受并转出 {player?.handle}，{deal?.incoming&&' · 签入 '+deal.incoming.handle}</button>
     </div>
   </article>;
 }
@@ -142,7 +142,7 @@ export function TransferDesk({ outgoing, partner, target, onSettlement }: {
   };
   function start(kind: DealKind) {
     const pick = kind === 'free' ? available : target;
-    if (pick && outgoing) send({ type: 'start', targetId: pick.id, outgoingId: outgoing.id,
+    if (pick) send({ type: 'start', targetId: pick.id, outgoingId: outgoing?.id,
       sellerId: kind === 'free' ? null : partner!.id, kind });
   }
   const due = target && book.cooldowns[playerKey(target)];
@@ -165,14 +165,14 @@ export function TransferDesk({ outgoing, partner, target, onSettlement }: {
         {due && <p className="text-warn">冷却剩余 {due - book.round} 场</p>}
         <div className="flex flex-wrap gap-2">
           {(['cash', 'swap', 'clause', 'loan'] as const).map(kind => <button type="button" key={kind} className={button}
-            disabled={!outgoing || !!due} onClick={() => start(kind)}>{modes[kind]}</button>)}
+            disabled={!!crossTeamLock(s)||((kind==='swap'||kind==='loan')&&!outgoing)||!!due} onClick={() => start(kind)}>{modes[kind]}</button>)}
         </div>
       </div>}
       <div className="my-3 flex flex-wrap items-end gap-2">
         <label className="min-w-0 grow">自由人免签<select value={freeId} className={input} onChange={e => setFree(e.target.value)}>
-          <option value="">{s.freeAgents.length ? '选定我方替下首发后免签' : '暂时没有自由人'}</option>
+          <option value="">{s.freeAgents.length ? '选择自由人（无需解约）' : '暂时没有自由人'}</option>
           {s.freeAgents.map(p => <option value={p.id} key={p.id}>{p.handle} · {marketLabel(p)}</option>)}</select></label>
-        <button className={button} type="button" disabled={!outgoing || !available} onClick={() => start('free')}>洽谈个人合同</button>
+        <button className={button} type="button" disabled={!available} onClick={() => start('free')}>洽谈个人合同</button>
       </div>
       {book.inbox.length > 0 && <h3 className="text-ink">收到报价 · {book.inbox.length}</h3>}
       {book.inbox.map(b => <Bid key={b.id} bid={b} send={send} />)}

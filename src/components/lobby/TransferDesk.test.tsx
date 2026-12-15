@@ -30,18 +30,15 @@ it('renders all paths, the club counter and the up-front cost of a personal cont
   expect(panel()).toContain('▰▰▱');
   expect(send({ type: 'club', id, cash: asking, bonus: 0 }).ok).toBe(true);
   const terms = panel();
-  expect(terms).toContain('暂无替补席。我确认与');
-  expect(terms).toMatch(/type="checkbox"(?![^>]*checked)/);
-  expect(terms).toMatch(/<button[^>]*disabled[^>]*>确认签约并解约/);
-  for (const label of ['全期薪资', '解约进入自由市场', '定位承诺', '确认签约']) expect(terms).toContain(label);
+  expect(terms).not.toContain('确认签约并解约');
+  for (const label of ['全期薪资','现有首发全部保留','定位承诺','确认签约']) expect(terms).toContain(label);
   expect(terms).not.toContain('提交报价');
   expect(send({ type: 'cancel', id }).message).toContain('冷却');
   expect(panel()).not.toContain('确认签约');
 });
 
 it('exposes actionable, attributed inbox bids even when the market starts collapsed', () => {
-  get().simulateCurrentRound(() => .4);
-  if (!get().transferMarket.inbox.length) get().simulateNextUserMatch(() => .4);
+  get().simulateCurrentStage(()=>.4);
   const bid = get().transferMarket.inbox[0]!;
   expect(renderToStaticMarkup(<TransferMarketPanel />)).toContain('收到报价');
   const html = panel();

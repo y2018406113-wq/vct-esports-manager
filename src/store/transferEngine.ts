@@ -5,7 +5,7 @@ import { importCount, MAX_IMPORTS, playerKey, playerRegion } from './playerRegio
 import { carryEdits } from './playerEditor';
 import { createClubhouseForRoster } from './moraleSystem';
 import { sameTeamInReport, seasonLeaderboard } from './matchReports';
-import { resolvePlayerTraits } from '../data/traits';
+import { crossTeamLock, transferWindow } from './transferWindow';
 import { contractedPlayers } from '../data/teams2026';
 import type { CareerState } from './useCareerStore';
 
@@ -15,6 +15,7 @@ const fail = (message: string): Outcome => ({ ok: false, message });
 const ok = (message: string, transferMarket: TransferBook, patch: Partial<CareerState> = {}): Outcome =>
   ({ ok: true, message, patch: { ...patch, transferMarket } });
 const money = (value: number) => Number.isSafeInteger(value) && value >= 0 && value <= 10_000_000;
+const signedMoney = (value:number) => Number.isSafeInteger(value) && Math.abs(value)<=10_000_000;
 const count = (value: number) => Number.isSafeInteger(value) && value >= 0;
 const round100 = (amount: number) => 100 * Math.round(amount / 100);
 const validRole = (role: string) => ['core', 'starter', 'rotation'].includes(role);
@@ -54,9 +55,6 @@ export function reserves(team: Team) {
 export function clubPlayers(team: Team) {
   return [...team.roster, ...reserves(team)];
 }
-function withReserves(team: Team, players: Player[]) {
-  return { ...team, reserves: players };
-}
 export function news(book: TransferBook, year: number, kind: TransferNews['kind'],
   clubs: Team[], players: Player[], headline: string): TransferBook {
   const entry = { year, window: book.window ?? 0, kind, clubs: clubs.map(t => clubKey(t.id)),
@@ -65,7 +63,7 @@ export function news(book: TransferBook, year: number, kind: TransferNews['kind'
 }
 
 /** Optional v3/v4 sidecar. Never rewrite a player, a frozen fixture or an existing ledger to seed it. */
-export function transferBook(pool: Pool & Partial<Pick<CareerState, 'youthAcademy'>>, saved?: TransferBook, nextYear = false): TransferBook {
+export function transferBook(pool: Pool, saved?: TransferBook, nextYear = false): TransferBook {
   const contracts: Record<string, MarketContract> = {};
   function add(p: Player, free: boolean) {
     const key = playerKey(p), fallback = defaultContract(p, free);
@@ -86,6 +84,8 @@ export function transferBook(pool: Pool & Partial<Pick<CareerState, 'youthAcadem
   for (const p of pool.freeAgents) add(p, true);
   const fresh: TransferBook = {
     serial: 0, round: 0, contracts, cooldowns: {}, declinedBuyers: {},
+    ...(saved?.rosterFormat === 'flexible-v1' ? { rosterFormat: saved.rosterFormat } : {}),
+    ...(!nextYear && typeof saved?.closedWindow==='string' ? {closedWindow:saved.closedWindow} : {}),
     window: saved && count(saved.window ?? -1) ? saved.window : 0,
     news: Array.isArray(saved?.news) ? saved.news.filter(n =>
       n && count(n.year) && count(n.window) && typeof n.headline === 'string'
@@ -116,9 +116,11 @@ export function transferBook(pool: Pool & Partial<Pick<CareerState, 'youthAcadem
     typeof loan.targetId === 'string' && typeof loan.outgoingId === 'string') fresh.loan = loan;
   const t = saved.talk;
   if (!fresh.loan && t && typeof t.id === 'string' && ['club', 'personal'].includes(t.stage)
-    && typeof t.outgoingId === 'string' && typeof t.targetId === 'string' && kinds.includes(t.kind)
+    && (t.outgoingId === undefined || typeof t.outgoingId === 'string')
+    && [t.targetIds,t.outgoingIds].every(ids=>ids===undefined||(Array.isArray(ids)&&unique(ids)&&ids.every(id=>typeof id==='string')))
+    && typeof t.targetId === 'string' && kinds.includes(t.kind)
     && (t.kind === 'free' ? t.sellerId === null : !!t.sellerId && Object.hasOwn(pool.teams, t.sellerId))
-    && oneToThree(t.patience) && money(t.cash) && money(t.bonus) && money(t.asking)
+    && oneToThree(t.patience) && (t.kind==='swap'?signedMoney(t.cash)&&signedMoney(t.asking):money(t.cash)&&money(t.asking)) && money(t.bonus)
     && (t.premium === undefined || money(t.premium)) && typeof t.message === 'string' && ['豪门', '务实', '重建'].includes(t.personality)) fresh.talk = t;
   return fresh;
 }
@@ -163,16 +165,6 @@ export function clubDemand(s: CareerState, seller: Team, target: Player, swap?: 
   return { premium, factors };
 }
 
-function askingPrice(book: TransferBook, kind: Talk['kind'], style: ClubStyle, target: Player, leaving: Player, premium = 0) {
-  const contract = contractOf(book, target);
-  if (kind === 'free') return 0;
-  if (kind === 'clause') return contract.clause;
-  const demand = contract.value * ({ 豪门: 1.21, 务实: 1.04, 重建: .92 }[style] + (contract.years - 1) * .045);
-  if (kind === 'loan') return round100(demand * .14);
-  const swap = kind === 'swap' ? contractOf(book, leaving).value * (style === '重建' ? .93 : .74) : 0;
-  return Math.min(contract.clause, Math.max(5000, round100(demand + premium - swap)));
-}
-
 export function replace(team: Team, outgoing: Player, incoming: Player): Team {
   const player = moveDynastyPlayer({ ...incoming, originRegion: marketRegion(incoming) }, team.id);
   return { ...team, roster: team.roster.map(p => p.id === outgoing.id ? player : p) };
@@ -185,43 +177,81 @@ export function restriction(team: Team) {
   if (importCount(team) > MAX_IMPORTS) return `${team.shortName} 签约后超过外援上限，每队最多 2 名外援。`;
 }
 
-// Cash sales do not send the managed player's outgoing starter to the seller.
-// Prefer an eligible unsigned pro. A depleted market (notably the historical
-// five-player editions) uses a clearly fictional local stand-in, not a star clone.
-function cover(s: CareerState, team: Team, departing: Player) {
-  const eligible = s.freeAgents.filter(p => !restriction(replace(team, departing, p)) &&
-    contractOf(s.transferMarket, p).salary <= team.budget);
-  const replacement = eligible.sort((a, b) => Number(b.role === departing.role) - Number(a.role === departing.role)
-    || b.rating - a.rating)[0];
-  if (replacement) return replacement;
-  const key = `standin-${clubKey(team.id)}-${s.seasonYear}-${s.transferMarket.serial}`;
-  const youth: Player = {
-    id: `${team.id}:p:${key}`, handle: `${team.shortName}-R${s.transferMarket.serial}`,
-    name: '本区临时替补（模拟）', teamId: team.id, originRegion: team.region, nationality: '—',
-    role: departing.role, rating: 70, aim: 70, gameSense: 70, utility: 70, clutch: 70, composure: 70,
-    agentPool: [...departing.agentPool], traits: [], marketValue: 75000,
-  };
-  return { ...youth, traits: resolvePlayerTraits(youth) };
+// A bundle changes registration, not the sim. Vacancies go to incoming
+// players in offer order; surplus signs for the bench, never as a sixth starter.
+export function moveRoster(team: Team, departing: Player[], arriving: Player[]): Team {
+  const ids = new Set(departing.map(p=>p.id));
+  const arrivals = arriving.map(p=>moveDynastyPlayer({...p,originRegion:marketRegion(p)},team.id));
+  const roster = team.roster.flatMap(p=>!ids.has(p.id) ? [p] : arrivals.length ? [arrivals.shift()!] : []);
+  while (roster.length < 5 && arrivals.length) roster.push(arrivals.shift()!);
+  const bench = [...reserves(team).filter(p=>!ids.has(p.id)), ...arrivals];
+  return { ...team, roster, ...(team.reserves || bench.length ? {reserves:bench} : {}) };
+}
+const youthBench = (s:CareerState, team:Team) => s.youthAcademy.reserves
+  .filter(slot=>slot.player.teamId===team.id);
+export const teamSales = (s: CareerState, home: Team) => [...clubPlayers(home),...youthBench(s,home).map(x=>x.player)];
+
+export function registrationError(s:CareerState, team:Team, departing:Player[] = []) {
+  const ids = new Set(departing.map(p=>p.id));
+  const registered = [...clubPlayers(team), ...youthBench(s,team).filter(slot=>!ids.has(slot.player.id)).map(slot=>slot.player)];
+  const used = registered.map(playerKey);
+  if (team.roster.length > 5 || new Set(used).size !== used.length) return '球员重复或首发槽位异常，请重新选择。';
+  const unknown = registered.find(p=>!marketRegion(p));
+  if (unknown) return '无法核实 ' + unknown.handle + ' 的注册赛区。';
+  const imports = (players:Player[]) => players.filter(p=>marketRegion(p)!==team.region).length;
+  const count=imports(registered), previous=s.teams[team.id];
+  // Keep an existing nonconforming save readable. Only a move that strictly
+  // reduces its excess is valid before it reaches today's two-import limit.
+  if (count>MAX_IMPORTS && (!previous || count>=imports(teamSales(s,previous))))
+    return team.shortName + ' 签约后超过外援上限（含替补），每队最多 2 名外援。';
 }
 
-function plan(s: CareerState, t: Pick<Talk, 'targetId' | 'sellerId' | 'outgoingId' | 'kind'>) {
-  const home = s.teams[s.userTeamId!];
-  const seller = t.sellerId && Object.hasOwn(s.teams, t.sellerId) ? s.teams[t.sellerId] : undefined;
+type Proposal = Pick<Talk, 'targetId'|'targetIds'|'outgoingIds'|'sellerId'|'outgoingId'|'kind'>;
+const bundleLimit = 3;
+const unique = (ids: string[]) => ids.length <= bundleLimit && new Set(ids).size === ids.length;
+export function planDeal(s: CareerState, t: Proposal) {
+  const home = s.userTeamId && s.teams[s.userTeamId];
+  const seller = t.sellerId && Object.hasOwn(s.teams,t.sellerId) ? s.teams[t.sellerId] : undefined;
   if (!home || !kinds.includes(t.kind) || (t.kind === 'free' ? t.sellerId !== null : !seller || home.id === seller.id)) return;
-  const target = (seller ? clubPlayers(seller) : s.freeAgents).find(p => p.id === t.targetId);
-  const leaving = home.roster.find(p => p.id === t.outgoingId);
-  if (!leaving || !target || playerKey(leaving) === playerKey(target)) return;
   const exchange = t.kind === 'swap' || t.kind === 'loan';
-  const bench = seller && reserves(seller).some(p => p.id === target.id);
-  if (bench && t.kind === 'loan') return; // loan return pairs two starting slots
-  const fill = seller ? exchange ? leaving : bench ? undefined : cover(s, seller, target) : undefined;
-  const mine = replace(home, leaving, target);
-  const theirs = !seller ? undefined : bench
-    ? withReserves(seller, reserves(seller).flatMap(p => p.id !== target.id ? [p] :
-        fill ? [moveDynastyPlayer(fill, seller.id)] : []))
-    : replace(seller, target, fill!);
-  const error = restriction(mine) ?? (theirs && restriction(theirs));
-  return { home, seller, target, leaving, fill, mine, theirs, exchange, error };
+  const targetIds = t.targetIds ?? [t.targetId];
+  const outgoingIds = exchange ? t.outgoingIds ?? (t.outgoingId ? [t.outgoingId] : []) : [];
+  if (targetIds[0] !== t.targetId || !unique(targetIds) || !unique(outgoingIds) || (exchange && !outgoingIds.length)
+    || (t.kind !== 'swap' && targetIds.length !== 1) || (t.kind === 'loan' && outgoingIds.length !== 1)) return;
+  const source = seller ? clubPlayers(seller) : s.freeAgents;
+  const targets = targetIds.map(id=>source.find(p=>p.id===id)).filter((p):p is Player=>!!p);
+  const outgoing = outgoingIds.map(id=>teamSales(s,home).find(p=>p.id===id)).filter((p):p is Player=>!!p);
+  if (targets.length !== targetIds.length || outgoing.length !== outgoingIds.length
+    || [...targets,...outgoing].some(p=>p.emergencyCallUp) || targets.some(p=>outgoing.some(q=>playerKey(q)===playerKey(p)))) return;
+  if (t.kind==='loan' && (!seller?.roster.some(p=>p.id===t.targetId) || !home.roster.some(p=>p.id===outgoingIds[0])
+    || home.roster.length!==5 || seller.roster.length!==5)) return;
+  const mine = moveRoster(home,outgoing,targets);
+  const theirs = seller ? moveRoster(seller,targets,outgoing) : undefined;
+  const error = registrationError(s,mine,outgoing) ?? (theirs && registrationError(s,theirs,targets));
+  return { home, seller, targets, outgoing, mine, theirs, error };
+}
+
+function bundleQuote(s: CareerState, t: Proposal, plan: NonNullable<ReturnType<typeof planDeal>>) {
+  const book = s.transferMarket, seller = plan.seller;
+  const personality = seller ? clubStyle(seller) : '务实';
+  const details = seller && (t.kind==='swap' || t.kind==='cash') ? plan.targets.map(p=>
+    clubDemand(s,seller,p,plan.outgoing.find(q=>q.role===p.role) ?? plan.outgoing[0])) : [];
+  const premium = details.reduce((n,p)=>n+p.premium,0);
+  if (!seller || t.kind==='free') return {personality, asking:0,premium};
+  const target=plan.targets[0]!, contract=contractOf(book,target);
+  if (t.kind==='clause') return {personality,asking:contract.clause,premium};
+  const scale = { 豪门:1.21, 务实:1.04, 重建:.92 }[personality];
+  const price = (p:Player) => {
+    const terms = contractOf(book,p);
+    return Math.min(terms.clause, terms.value * (scale + (terms.years-1)*.045));
+  };
+  if (t.kind==='loan') return {personality,asking:round100(price(target)*.14),premium};
+  const sellerValue=plan.targets.reduce((n,p,i)=>n+Math.min(contractOf(book,p).clause,price(p)+details[i]!.premium),0);
+  const buyerValue=plan.outgoing.reduce((n,p)=>n+contractOf(book,p).value*(personality==='重建'?.93:.74),0);
+  const wages=plan.outgoing.reduce((n,p)=>n+contractOf(book,p).salary,0);
+  const minCash=t.kind==='swap' ? -Math.max(0,seller.budget-wages-Math.max(10000,Math.floor(seller.budget*.08))) : 0;
+  const asking=Math.max(minCash,round100(sellerValue-buyerValue));
+  return {personality,asking,premium,factors:[...new Set(details.map(p=>p.factors))].join(' / ')};
 }
 
 function finance(funds: ClubFinanceState, amount: number, note: string): ClubFinanceState {
@@ -232,141 +262,116 @@ function finance(funds: ClubFinanceState, amount: number, note: string): ClubFin
   };
 }
 
-function changeRoster(s: CareerState, mine: Team, theirs: Team | undefined, freeAgents: Player[]) {
+function changeRoster(s: CareerState, mine: Team, theirs: Team | undefined, freeAgents: Player[], outgoing:Player[] = []) {
   const teams = { ...s.teams, [mine.id]: mine };
   if (theirs) teams[theirs.id] = theirs;
+  const removed = new Set(outgoing.map(p=>p.id));
+  const slots = s.youthAcademy.reserves.filter(x=>removed.has(x.player.id));
+  const patches = { ...s.playerPatches };
+  for (const slot of slots) if (slot.edit) patches[slot.player.id]=slot.edit;
   return {
-    ...carryEdits({ teams, freeAgents }, s.playerPatches),
+    ...carryEdits({ teams, freeAgents }, patches),
+    ...(slots.length ? {youthAcademy:{...s.youthAcademy,reserves:s.youthAcademy.reserves.filter(x=>!removed.has(x.player.id))}} : {}),
     clubhouse: createClubhouseForRoster(mine.id, mine.roster), preparation: undefined,
   };
 }
 
-// Closing a deal is one immutable store patch: the five, player edits, both budgets,
-// available pool, season obligations and the human-readable ledger must agree.
-function sign(s: CareerState, t: Talk, terms: Extract<TransferCommand, { type: 'personal' }>): Outcome {
-  const book = s.transferMarket, offer = plan(s, t);
+export function dealTerms(s: CareerState, target:Player): Terms {
+  const c = contractOf(s.transferMarket,target);
+  const terms = { years:2, clause: Math.max(c.clause,round100(c.value*1.55)), promise:'starter' as const };
+  return {...terms,salary:Math.max(round100(c.salary*1.25),salaryRequest(s,target,terms).minimum)};
+}
+
+function sign(s: CareerState, t: Talk, cmd: Extract<TransferCommand, { type:'personal' }>): Outcome {
+  const book=s.transferMarket, offer=planDeal(s,t);
   if (!offer) return fail('名单已变动，请结束谈判重新选择。');
   if (offer.error) return fail(offer.error);
-  const { target, leaving, fill, mine, theirs, exchange } = offer;
-  // Release permission belongs to this final click, never to a saved quote.
-  if (!exchange && terms.confirmReleaseId !== leaving.id) {
-    return fail(`暂无替补席，请单独确认与 ${leaving.handle} 解约并将其转为自由身。`);
+  const {targets,outgoing,mine,theirs,seller}=offer;
+  const loan=t.kind==='loan', direct=t.kind==='free'||t.kind==='clause';
+  if ((direct && (t.cash!==t.asking || t.bonus)) || (loan && t.bonus) ||
+    t.cash+t.bonus*bonusDiscount[t.personality]<t.asking) return fail('报价已失效，请重新谈判。');
+  if (t.bonus && (s.phase==='COMPLETED'||transferWindow(s).offseason)) return fail('休赛期已结算，不能再约定本季夺冠奖金。');
+  if (loan && transferWindow(s).offseason) return fail('休赛期不支持租借。');
+  const contracts={...book.contracts};
+  let payroll=loan ? loanWages(contractOf(book,targets[0]!).salary) : 0;
+  if (!loan) for (const [i,p] of targets.entries()) {
+    const terms=i===0 ? cmd : cmd.extraTerms?.[p.id] ?? dealTerms(s,p);
+    const previous=contractOf(book,p);
+    if (!money(terms.salary)||!terms.salary||!oneToThree(terms.years)||!validRole(terms.promise)||
+      !money(terms.clause)||terms.clause<previous.value)
+      return fail(p.handle+'：年薪须为正整数，合约 1–3 年，解约金不低于身价。');
+    const minimum=salaryRequest(s,p,terms).minimum;
+    if (terms.salary<minimum) return decline(s,t,p.handle+' 希望年薪至少 '+minimum+'，可调整定位、年限或解约金。');
+    payroll+=terms.salary*terms.years;
+    contracts[playerKey(p)]={value:previous.value,salary:terms.salary,years:terms.years,promise:terms.promise,clause:terms.clause};
   }
-  const previous = contractOf(book, target);
-  const loan = t.kind === 'loan';
-  const asking = askingPrice(book, t.kind, t.personality, target, leaving, t.premium);
-  const direct = t.kind === 'free' || t.kind === 'clause';
-  if (asking !== t.asking || (offer.seller && clubStyle(offer.seller) !== t.personality)
-    || (direct && t.cash !== asking) || ((direct || loan) && t.bonus > 0)
-    || t.cash + t.bonus * bonusDiscount[t.personality] < asking) return fail('报价已失效，请重新谈判。');
-  if (!loan) {
-    if (!money(terms.salary) || !terms.salary || !oneToThree(terms.years) || !validRole(terms.promise) ||
-        !money(terms.clause) || terms.clause < previous.value) return fail('年薪须为正整数，合约 1–3 年，解约金不低于身价。');
-    const { minimum } = salaryRequest(s, target, terms);
-    if (terms.salary < minimum) return decline(s, t, `选手希望年薪至少 ${minimum}，可调整定位、年限或解约金。`);
+  const expense=payroll+t.cash+t.bonus;
+  if (expense>s.clubFinance.balance) return fail('余额不足：含全部球员薪资及已预留奖励。');
+  if (theirs && seller) {
+    const wage=loan ? 0 : outgoing.reduce((n,p)=>n+contractOf(book,p).salary,0);
+    if (seller.budget+t.cash<wage) return fail('对方预算不足以支付差价及承接合同。');
+    theirs.budget=seller.budget+t.cash-wage;
   }
-  const payroll = loan ? loanWages(previous.salary) : terms.salary * terms.years;
-  const expense = payroll + t.cash + t.bonus;
-  if (expense > s.clubFinance.balance) return fail(`余额不足，含薪资和预留奖金还差 ${expense - s.clubFinance.balance}。`);
-  if (t.bonus && s.phase === 'COMPLETED') return fail('赛季已结束，不能再约定夺冠奖金。');
-  if (loan && s.phase === 'COMPLETED') return fail('赛季已结束，下赛季再租借。');
-  if (theirs) theirs.budget += t.cash;
-  const freeAgents = s.freeAgents.filter(p => p.id !== target.id && p.id !== fill?.id);
-  const contracts = { ...book.contracts };
-  const released = { ...leaving, teamId: 'free-agent', originRegion: playerRegion(leaving) };
-  if (!exchange) {
-    freeAgents.push(released);
-    contracts[playerKey(released)] = defaultContract(released, true);
-    if (fill) {
-      const replacementTerms = defaultContract(fill, false);
-      contracts[playerKey(fill)] = replacementTerms;
-      if (theirs && theirs.budget < replacementTerms.salary) return fail('对方暂无补位预算，请调整报价或改用互换。');
-      if (theirs) theirs.budget -= replacementTerms.salary;
-    }
-  }
-  if (!loan) contracts[playerKey(target)] = {
-    value: previous.value, promise: terms.promise, clause: terms.clause, salary: terms.salary, years: terms.years,
-  };
-  if (!money(book.bonusReserve + t.bonus)) return fail('预留奖金超出总额度。');
-  const bonusClaims = { ...book.bonusClaims };
-  if (t.bonus && theirs) bonusClaims[theirs.id] = (bonusClaims[theirs.id] ?? 0) + t.bonus;
-  const next: TransferBook = {
-    ...book, talk: null, contracts, bonusClaims, bonusReserve: book.bonusReserve + t.bonus,
-    inbox: loan ? [] : book.inbox.filter(b => b.playerId !== leaving.id && b.buyerId !== theirs?.id),
-    loan: loan ? { partnerId: theirs!.id, targetId: target.id, outgoingId: leaving.id, due: book.round + 3 } : null,
-  };
-  const action = loan ? '双向租借 3 场' : exchange ? '互换' : '签约';
-  const note = `${action} ${target.handle} · ${leaving.handle}${exchange ? ' 转出' : ' 解约为自由身'}；转会 ${t.cash}，锁定薪资 ${payroll}，预留冠军奖 ${t.bonus}`;
-  return ok(note, news(next, s.seasonYear, 'sign', theirs ? [mine, theirs] : [mine], [target, leaving],
-    mine.shortName + ' · ' + note), {
-    ...changeRoster(s, mine, theirs, freeAgents),
-    clubFinance: finance(s.clubFinance, -expense, note),
+  if (!money(book.bonusReserve+t.bonus)) return fail('预留奖金超出总额度。');
+  const bonusClaims={...book.bonusClaims};
+  if (t.bonus&&theirs) bonusClaims[theirs.id]=(bonusClaims[theirs.id]??0)+t.bonus;
+  const keys=new Set(outgoing.map(p=>p.id));
+  const next:TransferBook={...book,rosterFormat:'flexible-v1',talk:null,contracts,bonusClaims,
+    bonusReserve:book.bonusReserve+t.bonus,inbox:book.inbox.filter(b=>!keys.has(b.playerId)&&b.buyerId!==theirs?.id),
+    loan:loan?{partnerId:theirs!.id,targetId:targets[0]!.id,outgoingId:outgoing[0]!.id,due:book.round+3}:null};
+  const note=(loan?'双向租借 3 场':outgoing.length?'组合互换':'签约')+' '+targets.map(p=>p.handle).join('、')
+    +(outgoing.length?' · 送出 '+outgoing.map(p=>p.handle).join('、'):'；原队员全部保留')
+    +'；现金 '+(t.cash>=0?'付 '+t.cash:'收 '+(-t.cash))+'，新合同薪资 '+payroll+(t.bonus?'，预留冠军奖 '+t.bonus:'');
+  const targetsIds=new Set(targets.map(p=>p.id));
+  return ok(note,news(next,s.seasonYear,'sign',theirs?[mine,theirs]:[mine],[...targets,...outgoing],mine.shortName+' · '+note),{
+    ...changeRoster(s,mine,theirs,s.freeAgents.filter(p=>!targetsIds.has(p.id)),outgoing),
+    clubFinance:finance(s.clubFinance,-expense,note),
   });
 }
 
-export const teamSales = (s: CareerState, home: Team) =>
-  [...clubPlayers(home), ...s.youthAcademy.reserves.map(slot => slot.player).filter(p => p.teamId === home.id)];
-
-// An offer does not itself move players. Re-plan the buyer, registration, cost,
-// departing slot and the named replacement again on explicit confirmation.
-export function salePlan(s: CareerState, playerId: string, buyerId: string) {
-  const home = s.userTeamId && s.teams[s.userTeamId], buyer = s.teams[buyerId];
-  if (!home || !buyer || buyer.id === home.id || !Object.hasOwn(s.teams, buyer.id)) return;
-  const player = teamSales(s, home).find(p => p.id === playerId);
-  if (!player || !marketRegion(player) || clubPlayers(buyer).some(p => playerKey(p) === playerKey(player))) return;
-  const starter = home.roster.some(p => p.id === player.id);
-  const contract = contractOf(s.transferMarket, player);
-  const salary = contract.salary;
-  const reserve = Math.max(10000, Math.ceil(buyer.budget * .08));
-  const buyerRoom = buyer.budget - salary - reserve;
-  const vacancy = buyer.roster.filter(p => !restriction(replace(buyer, p, player))).map(p => {
-    const short = !buyer.roster.some(other => other.role === player.role);
-    const crowded = buyer.roster.filter(other => other.role === p.role).length > 1;
-    const fit = p.role === player.role ? 5 : (short && crowded ? 10 : crowded ? 0 : -7);
-    const score = player.rating - p.rating + fit - (buyer.designatedIglId === p.id ? 6 : 0);
-    return { p, score, short };
-  }).sort((a,b) => b.score - a.score)[0];
-  if (!vacancy || buyerRoom <= 0) return;
-  const value = contract.value * Math.min(1.35, .78 + .15 * (.5 - winRate(s,buyer))
-    + .04 * Math.max(0, contract.years - 1) + .022 * vacancy.score);
-  const ceiling = Math.min(buyerRoom, round100(value));
-  if (ceiling <= 0) return;
-  const coverPlayer = starter ? cover(s, home, player) : undefined;
-  const coverCost = coverPlayer ? defaultContract(coverPlayer, false).salary : 0;
-  return { home, buyer, player, starter, vacancy, coverPlayer, coverCost, ceiling, salary };
+export function salePlan(s: CareerState, playerId: string, buyerId: string, swap?:Player) {
+  const home=s.userTeamId&&s.teams[s.userTeamId], buyer=Object.hasOwn(s.teams,buyerId)?s.teams[buyerId]:undefined;
+  if (!home||!buyer||home.id===buyer.id) return;
+  const player=teamSales(s,home).find(p=>p.id===playerId);
+  if (!player||player.emergencyCallUp||!marketRegion(player)) return;
+  const mine=moveRoster(home,[player],swap?[swap]:[]), theirs=moveRoster(buyer,swap?[swap]:[],[player]);
+  const error=registrationError(s,mine,[player])??registrationError(s,theirs,swap?[swap]:[]);
+  if (error) return;
+  const contract=contractOf(s.transferMarket,player),salary=contract.salary;
+  const room=buyer.budget-salary-Math.max(10000,Math.ceil(buyer.budget*.08));
+  const short=!buyer.roster.some(p=>p.role===player.role);
+  const same=buyer.roster.filter(p=>p.role===player.role);
+  const improvement=player.rating-Math.min(...(same.length?same:buyer.roster).map(p=>p.rating),player.rating);
+  const value=contract.value*Math.min(1.35,.76+.15*(.5-winRate(s,buyer))+.04*Math.max(0,contract.years-1)+
+    (short?.19:0)+.016*improvement+(buyer.roster.length<5?.18:0));
+  const ceiling=Math.min(room,round100(value));
+  if (ceiling<=0) return;
+  return { player,home,buyer,mine,theirs,ceiling,salary,short };
 }
 
-function sell(s: CareerState, cmd: Extract<TransferCommand, {type:'sell'}>): Outcome {
-  const book = s.transferMarket, deal = salePlan(s, cmd.playerId, cmd.buyerId);
-  if (!deal || cmd.serial !== book.serial || cmd.replaces !== deal.vacancy.p.id
-    || cmd.coverId !== deal.coverPlayer?.id) return fail('报价或阵容已变化，请重新核对。');
-  const { buyer, home, player, starter, vacancy, coverPlayer, coverCost, ceiling, salary } = deal;
-  if (!money(cmd.cash) || !cmd.cash || cmd.cash > ceiling) return fail('对方拒绝了报价，最高接受 ' + ceiling + '。');
-  if (s.clubFinance.balance + cmd.cash < coverCost) return fail('余额不足以签下补位选手。');
-  const mine = coverPlayer ? replace(home, player, coverPlayer) : reserves(home).some(p => p.id === player.id)
-    ? withReserves(home, reserves(home).filter(p => p.id !== player.id)) : home;
-  const theirs = replace(buyer, vacancy.p, player);
-  const error = restriction(mine) ?? restriction(theirs);
-  if (error) return fail(error);
-  theirs.budget -= cmd.cash + salary;
-  const released = { ...vacancy.p, teamId: 'free-agent', originRegion: playerRegion(vacancy.p) };
-  const freeAgents = [...s.freeAgents.filter(p => p.id !== coverPlayer?.id), released];
-  const contracts = { ...book.contracts, [playerKey(released)]: defaultContract(released, true),
-    [playerKey(player)]: { ...contractOf(book, player), salary, years: 1 } };
-  if (coverPlayer) contracts[playerKey(coverPlayer)] = { ...defaultContract(coverPlayer, false), years: 1 };
-  const slot = s.youthAcademy.reserves.find(x => x.player.id === player.id);
-  const patches = slot?.edit ? { ...s.playerPatches, [player.id]: slot.edit } : s.playerPatches;
-  const change = starter ? changeRoster(s, mine, theirs, freeAgents) : {
-    ...carryEdits({ teams: { ...s.teams, [mine.id]: mine, [theirs.id]: theirs }, freeAgents }, patches),
-    youthAcademy: { ...s.youthAcademy, reserves: s.youthAcademy.reserves.filter(x => x !== slot) },
-  };
-  const note = home.shortName + ' → ' + buyer.shortName + ' · ' + player.handle + ' 转会费 ' + cmd.cash
-    + (coverPlayer ? '；' + coverPlayer.handle + ' 补位，薪资 ' + coverCost : '；首发不变');
-  const next = { ...book, contracts, serial: book.serial + 1,
-    inbox: book.inbox.filter(b => b.buyerId !== buyer.id && b.playerId !== player.id) };
-  return ok(note, news(next, s.seasonYear, 'sale', [home, buyer], [player, released], note), {
-    ...change, clubFinance: finance(s.clubFinance, cmd.cash - coverCost, note),
+function settleSale(s: CareerState, deal:NonNullable<ReturnType<typeof salePlan>>, cash:number, incoming?:Player) {
+  const {player,home,buyer}=deal, book=s.transferMarket;
+  const mine=incoming?moveRoster(home,[player],[incoming]):deal.mine;
+  const theirs=incoming?moveRoster(buyer,[incoming],[player]):deal.theirs;
+  const error=registrationError(s,mine,[player])??registrationError(s,theirs,incoming?[incoming]:[]);
+  if(error) return fail(error);
+  theirs.budget=buyer.budget-cash-deal.salary;
+  if(theirs.budget<0) return fail('对方预算不足。');
+  const note=home.shortName+' → '+buyer.shortName+' · '+player.handle+' 转会费 '+cash+
+    (incoming?' · 换入 '+incoming.handle:'；不自动买人或扣费');
+  const next={...book,rosterFormat:'flexible-v1' as const,serial:book.serial+1,
+    inbox:book.inbox.filter(b=>b.buyerId!==buyer.id&&b.playerId!==player.id)};
+  return ok(note,news(next,s.seasonYear,'sale',[home,buyer],incoming?[player,incoming]:[player],note),{
+    ...changeRoster(s,mine,theirs,s.freeAgents,[player]),clubFinance:finance(s.clubFinance,cash,note),
   });
+}
+
+function sell(s: CareerState, cmd:Extract<TransferCommand,{type:'sell'}>): Outcome {
+  const deal=salePlan(s,cmd.playerId,cmd.buyerId);
+  if (!deal||cmd.serial!==s.transferMarket.serial) return fail('报价或阵容已变化，请重新核对。');
+  if (!money(cmd.cash)||!cmd.cash||cmd.cash>deal.ceiling)
+    return fail('对方拒绝了报价，最高接受 '+deal.ceiling+'。');
+  return settleSale(s,deal,cmd.cash);
 }
 
 function decline(s: CareerState, t: Talk, message: string, walk = false): Outcome {
@@ -383,121 +388,92 @@ function decline(s: CareerState, t: Talk, message: string, walk = false): Outcom
 }
 
 export function negotiate(s: CareerState, cmd: TransferCommand): Outcome {
-  if (!s.userTeamId || !s.activeSlotId || !s.teams[s.userTeamId]) return fail('请先进入生涯。');
-  if (s.activeLiveMatch || s.preparation) return fail('请先结束备战或比赛。');
-  const book = s.transferMarket, t = book.talk;
-  if (cmd.type === 'reply' && cmd.action === 'reject') return answer(s, cmd);
+  if (!s.userTeamId||!s.activeSlotId||!s.teams[s.userTeamId]) return fail('请先进入生涯。');
+  if (s.activeLiveMatch||s.preparation) return fail('请先结束备战或比赛。');
+  const book=s.transferMarket,t=book.talk;
+  if (cmd.type==='reply'&&cmd.action==='reject') return answer(s,cmd);
+  if (cmd.type==='cancel') {
+    if(!t||t.id!==cmd.id) return fail('这轮谈判已结束。');
+    if(t.patience<3) return decline(s,t,'',true);
+    return ok('已退出谈判，不影响阵容与余额。',{...book,talk:null});
+  }
+  const kind=cmd.type==='start'?cmd.kind:t?.kind;
+  const lock=crossTeamLock(s);
+  if (lock&&((cmd.type==='start'||cmd.type==='personal'||cmd.type==='club')?kind!=='free':true)) return fail(lock);
   if (book.loan) return fail('短租到期前锁定阵容。');
-  if (cmd.type === 'sell') return t ? fail('请先结束当前谈判。') : sell(s, cmd);
-  if (cmd.type === 'start') {
-    if (t) return fail('请先结束当前谈判。');
-    const offer = plan(s, cmd);
-    if (!offer) return fail('请重新选择俱乐部、首发及目标。');
-    if (offer.error) return fail(offer.error);
-    if (cmd.kind === 'loan' && s.phase === 'COMPLETED') return fail('赛季已结束，下赛季再租借。');
-    const { target, seller, leaving } = offer;
-    const remaining = (book.cooldowns[playerKey(target)] ?? 0) - book.round;
-    if (remaining > 0) return fail(`谈判冷却中，还需完成 ${remaining} 场我队比赛。`);
-    const personality = seller ? clubStyle(seller) : '务实';
-    const demand = seller && (cmd.kind === 'swap' || cmd.kind === 'cash')
-      ? clubDemand(s, seller, target, cmd.kind === 'swap' ? leaving : undefined) : undefined;
-    const asking = askingPrice(book, cmd.kind, personality, target, leaving, demand?.premium);
-    const direct = cmd.kind === 'clause' || cmd.kind === 'free';
-    if (direct && asking > s.clubFinance.balance) return fail('预算不足以支付违约金。');
-    const message = direct
-      ? cmd.kind === 'clause' ? '触发违约金，选手仍须同意个人条款。' : '自由身免转会费，直接谈个人条款。'
-      : `${seller!.shortName} · ${personality}，对方期望 ${asking} 游戏币。${demand?.factors ?? ''}`;
-    return ok(message, { ...book, serial: book.serial + 1, talk: {
-      kind: cmd.kind, targetId: cmd.targetId, sellerId: cmd.sellerId, outgoingId: cmd.outgoingId,
-      id: `${s.careerId}:${s.seasonYear}:${book.serial + 1}`, personality, asking, premium: demand?.premium,
-      stage: direct ? 'personal' : 'club', cash: direct ? asking : 0, bonus: 0, patience: 3, message,
-    } });
+  if (cmd.type==='sell') return t?fail('请先结束当前谈判。'):sell(s,cmd);
+  if (cmd.type==='start') {
+    if(t) return fail('请先结束当前谈判。');
+    const plan=planDeal(s,cmd);
+    if(!plan) return fail('请选择有效的俱乐部与选手组合（每方最多 3 名）。');
+    if(plan.error) return fail(plan.error);
+    if(cmd.kind==='loan'&&transferWindow(s).offseason) return fail('休赛期不支持租借。');
+    const remaining=Math.max(...plan.targets.map(p=>(book.cooldowns[playerKey(p)]??0)-book.round));
+    if(remaining>0) return fail('谈判冷却中，还需完成 '+remaining+' 场我队比赛。');
+    const {personality,asking,premium,factors}=bundleQuote(s,cmd,plan);
+    const direct=cmd.kind==='clause'||cmd.kind==='free';
+    if(direct&&asking>s.clubFinance.balance) return fail('预算不足以支付违约金。');
+    const message=direct?(cmd.kind==='clause'?'触发违约金，选手仍须同意个人条款。':'自由身免转会费，直接谈个人条款。')
+      : plan.seller!.shortName+' · '+personality+'，'+(asking<0?'对方愿付补差 '+(-asking):'对方期望 '+asking)+' 游戏币。'+(factors??'');
+    return ok(message,{...book,serial:book.serial+1,talk:{
+      kind:cmd.kind,targetId:cmd.targetId,sellerId:cmd.sellerId,
+      targetIds:plan.targets.map(p=>p.id),outgoingIds:plan.outgoing.map(p=>p.id),outgoingId:plan.outgoing[0]?.id,
+      id:s.careerId+':'+s.seasonYear+':'+(book.serial+1),personality,asking,premium,
+      stage:direct?'personal':'club',cash:direct?asking:0,bonus:0,patience:3,message,
+    }});
   }
-  if (cmd.type === 'reply') return t ? fail('请先结束当前谈判。') : answer(s, cmd);
-  if (!t || t.id !== cmd.id) return fail('这轮谈判已结束。');
-  if (cmd.type === 'cancel') {
-    if (t.patience < 3) return decline(s, t, '', true);
-    return ok('已退出谈判，不影响阵容与余额。', { ...book, talk: null });
-  }
-  if (cmd.type === 'personal') {
-    return t.stage === 'personal' ? sign(s, t, cmd) : fail('俱乐部尚未同意。');
-  }
-  if (cmd.type !== 'club' || t.stage !== 'club') return fail('当前不是俱乐部谈判阶段。');
-  const { cash, bonus } = cmd;
-  if (!money(cash) || !money(bonus) || cash + bonus > s.clubFinance.balance) return fail('金额须为非负整数且在预算内。');
-  if (bonus && (s.phase === 'COMPLETED' || t.kind === 'loan')) return fail('休赛期已结算或短租，不支持本季夺冠奖。');
-  const weight = bonusDiscount[t.personality];
-  const effective = cash + bonus * weight;
-  if (effective < t.asking) {
-    const short = Math.ceil(t.asking - effective);
-    return decline(s, t, `奖金按 ${Math.round(weight * 100)}% 折算，还差 ${short} 现金。`, effective < t.asking * .5);
-  }
-  const message = '俱乐部已放行。确认个人条款前不会扣款或转移选手。';
-  return ok(message, { ...book, talk: { ...t, stage: 'personal', cash, bonus, message } });
+  if (cmd.type==='reply') return t?fail('请先结束当前谈判。'):answer(s,cmd);
+  if(!t||t.id!==cmd.id) return fail('这轮谈判已结束。');
+  if(cmd.type==='personal') return t.stage==='personal'?sign(s,t,cmd):fail('俱乐部尚未同意。');
+  if(t.stage!=='club') return fail('当前不是俱乐部谈判阶段。');
+  const {cash,bonus}=cmd;
+  const funds=t.kind==='swap'?signedMoney(cash):money(cash);
+  if(!funds||!money(bonus)||cash+bonus>s.clubFinance.balance)
+    return fail('金额须为整数且在预算内，只有互换可以收取现金差价。');
+  if(bonus&&(transferWindow(s).offseason||t.kind==='loan')) return fail('休赛期或短租不支持本季夺冠奖。');
+  const weight=bonusDiscount[t.personality],effective=cash+bonus*weight;
+  if(effective<t.asking) return decline(s,t,'奖金按 '+Math.round(weight*100)+'% 折算，还差 '+Math.ceil(t.asking-effective)+' 现金。',
+    t.asking>0&&effective<t.asking*.5);
+  const message='俱乐部已放行。确认全部个人条款前，不扣款、不转移选手。';
+  return ok(message,{...book,talk:{...t,stage:'personal',cash,bonus,message}});
 }
 
 export function bidReplacement(s: CareerState, bid: IncomingBid) {
-  const team = s.teams[s.userTeamId!], buyer = s.teams[bid.buyerId];
-  const player = team?.roster.find(p => p.id === bid.playerId);
-  if (!team || !player || !buyer || buyer.id === team.id) return;
-  const incoming = bid.swapId ? buyer.roster.find(p => p.id === bid.swapId) : cover(s, team, player);
-  if (!incoming) return;
-  const replacement = bid.swapId ? incoming : [...buyer.roster].sort((a, b) =>
-    a.rating - b.rating + (a.role === player.role ? -5 : 0) - (b.role === player.role ? -5 : 0)).find(p => {
-    const test = replace(buyer, p, player);
-    return !restriction(test);
-  });
-  if (!replacement) return;
-  const mine = replace(team, player, incoming), theirs = replace(buyer, replacement, player);
-  if (restriction(mine) || restriction(theirs)) return;
-  return { mine, theirs, incoming, player, replacement, salary: bid.swapId ? 0 : defaultContract(incoming, false).salary };
+  const buyer=s.teams[bid.buyerId];
+  const incoming=bid.swapId&&buyer?clubPlayers(buyer).find(p=>p.id===bid.swapId):undefined;
+  if(bid.swapId&&!incoming) return;
+  const deal=salePlan(s,bid.playerId,bid.buyerId,incoming);
+  if(!deal) return;
+  const mine=incoming?moveRoster(deal.home,[deal.player],[incoming]):deal.mine;
+  const theirs=incoming?moveRoster(deal.buyer,[incoming],[deal.player]):deal.theirs;
+  if(registrationError(s,mine,[deal.player])||registrationError(s,theirs,incoming?[incoming]:[])) return;
+  return {...deal,mine,theirs,incoming,reviewId:incoming?.id??deal.player.id};
 }
 
-function answer(s: CareerState, cmd: Extract<TransferCommand, { type: 'reply' }>): Outcome {
-  const book = s.transferMarket;
-  const bid = book.inbox.find(b => b.id === cmd.id);
-  if (!bid || bid.expires <= book.round) return fail('该报价已失效。');
-  const rest = book.inbox.filter(b => b.id !== bid.id);
-  if (cmd.action === 'reject') return ok('已谢绝报价。对方在接下来两场不会再来询价。', {
-    ...book, inbox: rest, declinedBuyers: { ...book.declinedBuyers, [bid.buyerId]: book.round + 3 },
-  });
-  const counter = cmd.action === 'counter';
-  const next = counter ? { ...bid, swapId: cmd.swapId } : bid;
-  const deal = bidReplacement(s, next);
-  if (!deal) return fail('我方或对方阵容已变化，或交易后外援将超过 2 名。');
-  const { mine, theirs, incoming, player, replacement } = deal;
-  const credit = next.swapId ? round100(contractOf(book, incoming).value * .8) : 0;
-  const max = Math.min(bid.ceiling - credit, theirs.budget);
-  if (counter) {
-    const cash = cmd.cash ?? Math.max(0, bid.cash - credit);
-    if (!money(cash)) return fail('还价必须是非负整数。');
-    if (!next.swapId && (!cash || (!bid.swapId && cash <= bid.cash))) return fail('只收现金时，请提高原报价或直接接受。');
-    if (cash > max) return fail(max < 0 ? '对方不同意送出这名选手。' : `对方最多愿付 ${max}，原报价保留。`);
-    const serial = book.serial + 1;
-    const revised = { ...next, cash, id: `${s.careerId}:${s.seasonYear}:counter:${serial}` };
-    return ok('对方同意还价，确认前仍可拒绝。', { ...book, serial, inbox: [revised, ...rest] });
+function answer(s: CareerState, cmd:Extract<TransferCommand,{type:'reply'}>):Outcome {
+  const book=s.transferMarket,bid=book.inbox.find(b=>b.id===cmd.id);
+  if(!bid||bid.expires<=book.round) return fail('该报价已失效。');
+  const rest=book.inbox.filter(b=>b.id!==bid.id);
+  if(cmd.action==='reject') return ok('已谢绝报价。',{...book,inbox:rest,
+    declinedBuyers:{...book.declinedBuyers,[bid.buyerId]:book.round+3}});
+  const counter=cmd.action==='counter',choice=counter?{...bid,swapId:cmd.swapId}:bid;
+  const deal=bidReplacement(s,choice);
+  if(!deal) return fail('阵容已变或外援超限，请重新选择。');
+  const credit=deal.incoming?round100(contractOf(book,deal.incoming).value*.8):0;
+  const max=Math.min(bid.ceiling-credit,deal.buyer.budget-deal.salary);
+  if(counter){
+    const cash=cmd.cash??Math.max(0,bid.cash-credit);
+    if(!money(cash)||(!choice.swapId&&!cash)) return fail('还价须为有效整数。');
+    if(!choice.swapId&&!bid.swapId&&cash<=bid.cash) return fail('只收现金时请提高原报价，或直接接受。');
+    if(cash>max) return fail(max<0?'对方不同意送出这名选手。':'对方最多愿付 '+max+'，原报价保留。');
+    const serial=book.serial+1,revised={...choice,cash,id:s.careerId+':'+s.seasonYear+':counter:'+serial};
+    return ok('对方同意还价，确认前仍可拒绝。',{...book,serial,inbox:[revised,...rest]});
   }
-  if (cmd.action !== 'accept' || !money(bid.cash) || (!bid.cash && !bid.swapId) || bid.cash > max) return fail('对方报价已失效或可用预算不足。');
-  if (cmd.confirmReplacementId !== incoming.id) return fail('请重新核对并确认补位选手。');
-  const contracts = { ...book.contracts };
-  const salary = deal.salary;
-  if (s.clubFinance.balance + bid.cash < salary) return fail('余额不足以签下补位选手。');
-  const freeAgents = s.freeAgents.filter(p => p.id !== incoming.id);
-  if (!bid.swapId) {
-    const released = { ...replacement, teamId: 'free-agent', originRegion: playerRegion(replacement) };
-    freeAgents.push(released);
-    contracts[playerKey(released)] = defaultContract(released, true);
-    contracts[playerKey(incoming)] = { ...defaultContract(incoming, false), years: 1 };
-  }
-  theirs.budget -= bid.cash;
-  const note = `${theirs.shortName} 签入 ${player.handle}，收入 ${bid.cash}；${incoming.handle} ${bid.swapId ? '互换加盟' : '补位，薪资 ' + salary}`;
-  return ok(note, news({
-    ...book, serial: book.serial + 1, inbox: rest.filter(b => b.playerId !== player.id && b.buyerId !== theirs.id), contracts,
-  }, s.seasonYear, 'sale', [mine, theirs], [player, incoming], note), { ...changeRoster(s, mine, theirs, freeAgents), clubFinance: finance(s.clubFinance, bid.cash - salary, note) });
+  if(cmd.action!=='accept'||!money(bid.cash)||(!bid.cash&&!bid.swapId)||bid.cash>max) return fail('报价已失效或对方余额不足。');
+  if(cmd.confirmReplacementId!==deal.reviewId) return fail('请重新核对并确认交易。');
+  return settleSale(s,deal,bid.cash,deal.incoming);
 }
 
-// Do not consume the match simulator's RNG. Series reports use the exact same
-// round-weighted ACS as the leaderboard; missing stats never become fake zeros.
 function incoming(s: CareerState, book: TransferBook, fixture: string): IncomingBid | null {
   const team = s.teams[s.userTeamId!]!;
   const ranking = seasonLeaderboard(Object.values(s.matchReports), s.seasonYear);
@@ -513,20 +489,28 @@ function incoming(s: CareerState, book: TransferBook, fixture: string): Incoming
     const contract = contractOf(book, player);
     const price = round100(contract.value * (.94 + form + .15 * record + .03 * (contract.years - 1)));
     const buyers = Object.values(s.teams)
-      .filter(t => t.id !== team.id && t.budget >= price && !book.declinedBuyers[t.id]
+      .filter(t => t.id !== team.id && !book.declinedBuyers[t.id]
         && !book.inbox.some(b => b.buyerId === t.id))
       .map(t => {
-        const fit = t.roster.filter(p => !restriction(replace(t, p, player)));
-        const vacancy = Math.min(...fit.map(p => p.rating + (p.role === player.role ? 0 : 5)));
-        return { t, score: player.rating - vacancy + Math.min(8, t.budget / 120000) };
-      }).filter(item => Number.isFinite(item.score)).sort((a, b) => b.score - a.score);
-    const buyer = buyers[0]?.t;
-    if (buyer) return {
-      id: `${s.careerId}:${s.seasonYear}:${fixture}:${player.id}`, buyerId: buyer.id, playerId: player.id,
-      cash: price, ceiling: Math.min(buyer.budget, round100(price * 1.25)), acs, estimated, expires: book.round + 3,
+        const deal=salePlan(s,player.id,t.id);
+        const vacancy=Math.min(...t.roster.map(p=>p.rating+(p.role===player.role?0:5)),player.rating);
+        return { t, score: deal ? player.rating - vacancy + Math.min(8, t.budget / 120000) + (deal.short?3:0) : -Infinity,
+          ceiling:deal?Math.min(t.budget-deal.salary,round100(Math.max(price,deal.ceiling)*1.15)):0 };
+      }).filter(item => Number.isFinite(item.score)&&item.ceiling>=5000).sort((a,b)=>b.score-a.score);
+    const offer=buyers[0];
+    if (offer) return {
+      id:s.careerId+':'+s.seasonYear+':'+fixture+':'+player.id,buyerId:offer.t.id,playerId:player.id,
+      cash:Math.min(price,round100(offer.ceiling*.82)),ceiling:offer.ceiling,acs,estimated,expires:book.round+3,
     };
   }
   return null;
+}
+
+export function openWindowOffers(s:CareerState) {
+  const book=s.transferMarket;
+  if (!s.userTeamId || !transferWindow(s).open || book.loan || book.inbox.length) return book;
+  const bid=incoming(s,book,transferWindow(s).key);
+  return bid ? {...book,inbox:[bid]} : book;
 }
 
 function returnLoan(s: CareerState, loan: NonNullable<TransferBook['loan']>): Partial<CareerState> {
@@ -574,7 +558,7 @@ export function advanceTransfers(s: CareerState, match?: ScheduleMatch): Partial
       book.bonusReserve = 0;
       book.bonusClaims = {};
     }
-  } else if (!book.loan && !patch.teams && book.inbox.length < 3) {
+  } else if (transferWindow(s).open && !book.loan && !patch.teams && book.inbox.length < 3) {
     const bid = incoming(s, book, match.id);
     if (bid) book.inbox.unshift(bid);
   }

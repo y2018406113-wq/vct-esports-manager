@@ -7,7 +7,8 @@ import type { Player, PlayerAttributes, PlayerRole, ScheduleMatch, Team } from '
 import { clubKey, moveDynastyPlayer } from './dynasty';
 import { isImport, MAX_IMPORTS, playerKey, playerRegion } from './playerRegions';
 import type { CareerState } from './useCareerStore';
-import { defaultContract, news } from './transferEngine';
+import { defaultContract, news, registrationError } from './transferEngine';
+import { transferWindow } from './transferWindow';
 
 export type CustomDraft = PlayerAttributes & Pick<Player, 'handle' | 'nationality' | 'role' | 'agentPool' | 'traits'> & {
   age: number;
@@ -201,10 +202,10 @@ export function customSuitors(state: Market, player: Player) {
   return bids.sort((a,b) => b.fit - a.fit || a.team.id.localeCompare(b.team.id));
 }
 
-export function settleCustomMarket(state: CareerState, match: ScheduleMatch): Partial<CareerState> {
-  if (!state.userTeamId || ![match.teamAId, match.teamBId].includes(state.userTeamId) ||
-      (state.activeLiveMatch && state.activeLiveMatch.matchId !== match.id) ||
-      (state.preparation && state.preparation.matchId !== match.id)) return {};
+export function settleCustomMarket(state: CareerState, match?: ScheduleMatch): Partial<CareerState> {
+  if (!state.userTeamId || !transferWindow(state).open ||
+      (match && ![match.teamAId, match.teamBId].includes(state.userTeamId)) ||
+      state.activeLiveMatch || state.preparation) return {};
   const available = state.freeAgents.filter(p => p.customProfile).sort((a,b) => b.rating - a.rating);
   if (!available.length) return {};
   const teams = { ...state.teams };
@@ -223,6 +224,7 @@ export function settleCustomMarket(state: CareerState, match: ScheduleMatch): Pa
       && !cooling.has(clubKey(b.team.id)) && b.team.budget >= terms.salary + Math.max(10000, .08 * b.team.budget));
     if (!bid) continue;
     const result = install(bid.team, player, bid.outgoingId, freeAgents);
+    if (registrationError(state,result.team)) continue;
     const released = bid.team.roster.find(p => p.id === bid.outgoingId)!;
     contracts[playerKey(player)] = terms;
     contracts[playerKey(released)] = defaultContract(released,true);

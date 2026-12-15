@@ -17,10 +17,11 @@ import { HistoricalSeasonHub } from './components/lobby/HistoricalSeasonHub';
 import { SeasonGrowthPanel } from './components/lobby/SeasonGrowthPanel';
 import { DynastyOffseason, DynastySeasonEnd } from './components/lobby/DynastyOffseason';
 import type { HeatmapKillPoint, MapScoreRecord, ScheduleMatch, Team } from './types';
+import { lineupNotice } from './store/transferWindow';
 
 const TransferHub = lazy(() => import('./components/lobby/manager/TransferHub'));
 type AppWorkspaceView = 'CAREER' | 'LIVE_MATCH' | 'MAP_LAB' | 'STATS' | 'MARKET';
-type AppWorkspace = { scope: string; view: AppWorkspaceView; match: ScheduleMatch | null; customId?: string };
+type AppWorkspace = { scope: string; view: AppWorkspaceView; match: ScheduleMatch | null; customId?: string; marketFocus?:'free'|'youth' };
 
 export function App() {
   const phase = useCareerStore((s) => s.phase);
@@ -30,6 +31,8 @@ export function App() {
   const scope = useCareerStore(liveMatchScope);
   const userTeamId = useCareerStore((s) => s.userTeamId);
   const activeLiveMatch = useCareerStore((s) => s.activeLiveMatch);
+  const shortLineup=useCareerStore(lineupNotice);
+  const [matchNotice,setMatchNotice] = useState('');
   const preparedMatch = useCareerStore(s => s.preparation?.scope === scope && s.activeSlotId
     ? getActiveStageMatches(s).find(m => m.id === s.preparation?.matchId && m.status === 'PENDING')
     : undefined);
@@ -62,6 +65,11 @@ export function App() {
     // A schedule row can be stale after restoring a slot. The persisted
     // broadcast or review takes precedence over opening a second fixture.
     const checkpoint = hydrateActiveLiveMatch();
+    if(!checkpoint?.isCareerMatch && match){
+      const result=useCareerStore.getState().prepareLeagueMatch(match.id);
+      if(!result.ok){setMatchNotice(result.message);return;}
+    }
+    setMatchNotice('');
     showWorkspace('LIVE_MATCH', checkpoint?.isCareerMatch ? null : match);
   };
 
@@ -168,10 +176,18 @@ export function App() {
         </div>
       </nav>
 
+      {activeSlotId && workspaceView!=='MARKET' && (shortLineup||matchNotice) && <aside className="circuit-panel mx-auto my-3 max-w-7xl space-y-2 p-4"
+        role="status" aria-label="开赛阵容检查">
+        <p className="text-warn">{shortLineup||matchNotice}</p>
+        {shortLineup&&<div className="flex flex-wrap gap-2">
+          <button className="circuit-cta min-h-11 px-3" onClick={()=>setWorkspace({scope,view:'MARKET',match:null,marketFocus:'free'})}>去自由市场补人</button>
+          <button className="circuit-link min-h-11 px-3" onClick={()=>setWorkspace({scope,view:'MARKET',match:null,marketFocus:'youth'})}>去青训营补位</button>
+        </div>}
+      </aside>}
       {workspaceView === 'CAREER' && activeSlotId && <SeasonGrowthPanel key={scope} />}
       {workspaceView === 'MARKET' ? (
         <Suspense fallback={<p className="p-6" role="status">正在打开转会市场…</p>}>
-          <TransferHub key={scope} onExit={handleExitToCareer} initialCustomId={workspace.customId} />
+          <TransferHub key={scope+':'+(workspace.marketFocus??'home')} onExit={handleExitToCareer} initialCustomId={workspace.customId} focus={workspace.marketFocus} />
         </Suspense>
       ) : workspaceView === 'STATS' && activeSlotId ? (
         <SeasonStats key={scope} />
