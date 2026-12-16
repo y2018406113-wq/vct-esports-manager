@@ -2786,7 +2786,10 @@ export class TacticalAI {
       // An exposed scout can need support even while dodging. This is not
       // gate readiness: their own movement still disperses, and cannot open two lanes.
       const objectiveScout = contact && attackers.find(p => pointInPolygon(p.position, siteZone.plantPolygon));
-      if (assault && objectiveScout) assault.recentObjectiveContact = { actor: objectiveScout, at: roundTimeSec };
+      if (assault && objectiveScout && nearbyHazards(objectiveScout, map, utilities)
+        .some(hazard => distance(objectiveScout.position, hazard.center) < hazard.radius)) {
+        assault.recentObjectiveContact = { actor: objectiveScout, at: roundTimeSec };
+      }
       const lastObjectiveContact = assault?.recentObjectiveContact;
       // The first entrant can briefly dodge outside the site while the cover
       // utility resolves. Their contact still warrants support, not a two-lane call.
