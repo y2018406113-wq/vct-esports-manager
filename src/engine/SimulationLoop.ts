@@ -30,9 +30,11 @@ import type {
   MatchPhase,
   MicroCommandType,
   Player,
+  PostRoundWeaponPickup,
   Point2D,
   RoundHistoryEntry,
   RoundMedalBadge,
+  RoundRecoveryCheckpoint,
   SerializedLiveMatchState,
   SideSwapBannerState,
   SimSpeed,
@@ -79,6 +81,7 @@ import { iglBuyOrder } from './IglCalls';
 import { adaptWhiteboardPlaybook, validateWhiteboard, type WhiteboardState } from './TacticalWhiteboard';
 import { areaWarningSec } from './AreaEffects';
 import { UtilitySystem } from './UtilitySystem';
+import { isWeaponUpgrade, planWeaponRecovery, safeRecoveryRoute, walkIntoPickupRange, WEAPON_RECOVERY_SEC } from './PostRoundWeaponRecovery';
 import { armedUltimate, shouldUseWeaponUlt, ultFor } from './ProAbilities';
 import {
   getIglModifiersSummary,
@@ -421,6 +424,7 @@ export class MatchSimulator {
   private playerAgentFitBonus: Record<string, number> = {};
   private droppedWeapons: DroppedWeapon[] = [];
   private readonly teamRecoveries = new Map<string, string>();
+  private weaponRecovery?: Omit<RoundRecoveryCheckpoint, 'drops' | 'roundSec'>;
   private killFeed: KillFeedEvent[] = [];
   private commentaryFeed: CommentaryEntry[] = [];
   private abilityHighlights: { playerId: string; label: string }[] = [];
@@ -2098,8 +2102,11 @@ export class MatchSimulator {
     }
 
     if (this.phase === 'ROUND_END') {
+      const walkSec = Math.min(dt, this.weaponRecovery?.remainingSec ?? 0);
+      this.roundElapsedSec += walkSec;
+      if (walkSec > 0) this.stepWeaponRecovery(walkSec);
       this.phaseTimerSec -= dt;
-      if (this.phaseTimerSec <= 0) {
+      if (this.phaseTimerSec <= (this.weaponRecovery ? 1e-8 : 0)) {
         this.advanceAfterRoundEnd();
       }
       return;
@@ -2213,7 +2220,7 @@ export class MatchSimulator {
     }
 
     // 3. Dropped Weapon Auto-Pickup
-    this.pickupWeapons(false);
+    this.pickupWeapons();
 
     // 4. Combat Resolution (strict Wall LOS, Holding Angle, Refrag, Smoke/Flash penalties, Side Bias, Mastery)
     const combatOut = this.stepCombatFrame(dt);
@@ -2386,19 +2393,67 @@ export class MatchSimulator {
     this.updateWinProbability(aliveA, aliveB);
   }
 
-  private pickupWeapons(cleanup: boolean, unsafeSpike?: Point2D | null): void {
+  private pickupWeapons(): void {
     if (!this.droppedWeapons.length) return;
     const pickups = this.combatResolver.processWeaponPickups(
       this.players, this.droppedWeapons, id => this.tacticalAI.isPlayerBusyWithSpike(id),
-      { map: this.currentMap, cleanup, unsafeSpike, utilities: this.utilitySystem.activeUtilities,
-        pending: this.utilitySystem.pendingCasts },
+      { map: this.currentMap, utilities: this.utilitySystem.activeUtilities },
     );
     for (const { playerId, pickedWeaponId, teammate } of pickups) {
       const player = this.players.find(p => p.playerId === playerId)!;
       if (teammate && getWeaponCost(pickedWeaponId) >= 2900) this.teamRecoveries.set(playerId, pickedWeaponId);
-      if (!cleanup) this.addCommentary(player.handle + ' 顺手捡起地面掉落的 ' +
+      this.addCommentary(player.handle + ' 顺手捡起地面掉落的 ' +
         (WEAPONS_BY_ID[pickedWeaponId]?.nameZh ?? pickedWeaponId) + ' 完成换枪！', 'TACTIC');
     }
+  }
+
+  private stepWeaponRecovery(dt: number): void {
+    const window = this.weaponRecovery;
+    if (!window) return;
+    window.remainingSec = Math.max(0, window.remainingSec - dt);
+    if (!window.orders.length) return;
+    const pickups: PostRoundWeaponPickup[] = [];
+    const labels: string[] = [];
+    let updatedA = false, updatedB = false;
+    for (let i = 0; i < window.orders.length;) {
+      const order = window.orders[i]!;
+      const p = this.players.find(actor => actor.playerId === order.playerId);
+      const index = this.droppedWeapons.findIndex(drop => drop.id === order.dropId);
+      if (!p?.alive || index < 0) {
+        window.orders.splice(i, 1);
+        continue;
+      }
+      const drop = this.droppedWeapons[index]!;
+      if (!walkIntoPickupRange(p, drop, dt)) {
+        i += 1;
+        continue;
+      }
+      const previousWeaponId = p.weaponId;
+      this.combatResolver.pickUpDrop(p, this.droppedWeapons, index);
+      window.orders.splice(i, 1);
+      const gun = WEAPONS_BY_ID[drop.weaponId]!.nameZh;
+      const source = !drop.ownerSide ? '地面' : drop.ownerSide === p.teamSide ? '队友' : '对手';
+      const line = p.handle + ' 黄金捡枪 · ' + source + '的' + gun +
+        (drop.weaponId === 'operator' ? ' · 保狙成功' : ' · 带入下一回合');
+      p.holdingAngle = true;
+      p.intentLabel = '黄金捡枪 · 已拾取' + gun;
+      labels.push(line);
+      this.addCommentary(line, 'TACTIC', 'highlight');
+      pickups.push({ ...order, side: p.teamSide, weaponId: drop.weaponId, previousWeaponId, sourceSide: drop.ownerSide });
+      if (p.teamSide === 'A') updatedA = true;
+      else updatedB = true;
+    }
+    if (!pickups.length) return;
+    const entry = this.roundHistory.at(-1)!;
+    this.roundHistory = [...this.roundHistory.slice(0, -1), {
+      ...entry, postRoundPickups: [...(entry.postRoundPickups ?? []), ...pickups],
+      savedWeapons: [...(entry.savedWeapons ?? []), ...labels],
+    }];
+    const value = (side: TeamSide) => this.players.reduce(
+      (sum, p) => sum + (p.alive && p.teamSide === side ? getPlayerLoadoutValue(p) : 0), 0,
+    );
+    if (updatedA) this.teamAEconomy.equipmentValue = value('A');
+    if (updatedB) this.teamBEconomy.equipmentValue = value('B');
   }
 
   private finishRound(
@@ -2418,12 +2473,23 @@ export class MatchSimulator {
     }
     this.lastRoundWinner = winnerSide;
 
-    // 最后一击后没有下一帧。只在能继承装备时结算，并核实先前捡到的人仍然存活持枪。
+    // Hand in previously saved guns and only begin a sweep when equipment carries.
+    this.weaponRecovery = undefined;
     const savedWeapons: string[] = [];
     if (this.roundNumber !== HALF_ROUNDS && this.roundNumber < 24 && !this.hasMapWinner()) {
-      this.pickupWeapons(true, this.spikePlanted && reason !== 'SPIKE_DEFUSED' ? this.spikePosition : null);
+      if (this.droppedWeapons.length) {
+        const unsafeSpike = this.spikePlanted && reason !== 'SPIKE_DEFUSED' ? this.spikePosition ?? undefined : undefined;
+        const orders = planWeaponRecovery({
+          map: this.currentMap, players: this.players, unsafeSpike, utilities: this.utilitySystem.activeUtilities,
+          pending: this.utilitySystem.pendingCasts,
+        }, this.droppedWeapons, this.rosterById,
+        { A: this.script('A')?.sniper, B: this.script('B')?.sniper },
+        id => this.tacticalAI.isPlayerBusyWithSpike(id));
+        if (orders.length) this.weaponRecovery = { remainingSec: WEAPON_RECOVERY_SEC, orders, unsafeSpike };
+      }
       for (const p of this.players) {
-        if (!p.alive || this.teamRecoveries.get(p.playerId) !== p.weaponId) continue;
+        if (!p.alive || this.teamRecoveries.get(p.playerId) !== p.weaponId ||
+            this.weaponRecovery?.orders.some(order => order.playerId === p.playerId)) continue;
         const label = p.weaponId === 'operator' ? '保狙' : '保枪';
         const line = p.handle + ' 拾取队友的' + WEAPONS_BY_ID[p.weaponId]!.nameZh + ' · ' + label + '成功';
         savedWeapons.push(line);
@@ -2541,9 +2607,10 @@ export class MatchSimulator {
       'highlight',
     );
 
-    if (this.roundEndDurationSec > 0) {
+    if (this.roundEndDurationSec > 0 || this.weaponRecovery) {
       this.phase = 'ROUND_END';
-      this.phaseTimerSec = this.roundEndDurationSec;
+      this.phaseTimerSec = Math.max(this.roundEndDurationSec, this.weaponRecovery?.remainingSec ?? 0);
+      this.stepWeaponRecovery(0); // In-range actors need not walk before taking the gun.
     } else {
       // 某些对局配置没有赛后停顿；换图或开买前先交出真实的最后一帧。
       onInstantRoundEnd?.({ ...this.readReplayObservation(), phase: 'ROUND_END' });
@@ -2595,6 +2662,7 @@ export class MatchSimulator {
 
   private advanceAfterRoundEnd(): void {
     this.lastRoundBanner = null;
+    this.weaponRecovery = undefined;
     const mapWinner = this.hasMapWinner();
 
     if (!mapWinner) {
@@ -2771,6 +2839,12 @@ export class MatchSimulator {
       lossStreakB: this.lossStreakB,
       lastRoundWinner: this.lastRoundWinner,
       roundHistory: [...this.roundHistory],
+      ...(pendingAdvanceAfterRoundEnd && this.weaponRecovery?.orders.length ? {
+        weaponRecovery: {
+          ...structuredClone(this.weaponRecovery), roundSec: this.roundElapsedSec,
+          drops: this.droppedWeapons.map(d => ({ ...d, position: { ...d.position } })),
+        },
+      } : {}),
       killFeed: [...this.killFeed],
       commentaryFeed: [...this.commentaryFeed],
       heatmapPoints: [...this.heatmapPoints],
@@ -2948,6 +3022,36 @@ export class MatchSimulator {
       return;
     }
     if (saved.pendingAdvanceAfterRoundEnd) {
+      const recovery = saved.weaponRecovery;
+      const entry = this.roundHistory.at(-1);
+      if (recovery && entry?.roundNumber === saved.roundNumber && !this.hasMapWinner()) {
+        const { drops, roundSec, remainingSec, unsafeSpike, orders } = structuredClone(recovery);
+        const usedPlayers = new Set<string>(), usedDrops = new Set<string>();
+        const legal = orders.filter(order => {
+          const p = this.players.find(actor => actor.playerId === order.playerId);
+          const drop = drops.find(d => d.id === order.dropId && d.droppedAtRound === this.roundNumber);
+          if (!p || !drop || !isWeaponUpgrade(p.weaponId, drop.weaponId) ||
+              usedPlayers.has(p.playerId) || usedDrops.has(drop.id) ||
+              // Opponents may have moved along their own reservations since the whistle.
+              !safeRecoveryRoute(p, drop, { map: this.currentMap, players: [], unsafeSpike })) return false;
+          usedPlayers.add(p.playerId);
+          usedDrops.add(drop.id);
+          return true;
+        });
+        if (legal.length) {
+          this.weaponRecovery = { remainingSec, orders: legal, unsafeSpike };
+          this.roundElapsedSec = roundSec;
+          this.droppedWeapons = drops;
+          this.lastRoundBanner = {
+            roundNumber: entry.roundNumber, winnerSide: entry.winnerSide,
+            winnerShortName: (entry.winnerSide === 'A' ? this.teamA : this.teamB).shortName,
+            reason: entry.reason, badge: entry.badge, clutchPlayerHandle: entry.clutchPlayerHandle,
+          };
+          this.phase = 'ROUND_END';
+          this.phaseTimerSec = Math.max(saved.phaseTimerSec, remainingSec);
+          return;
+        }
+      }
       if (saved.pendingTimeoutTeam) {
         this.phase = 'ROUND_END';
         this.phaseTimerSec = saved.phaseTimerSec;
@@ -3056,7 +3160,9 @@ export class MatchSimulator {
 
   /** 仅在有观战观察器时读。观察器同步复制所需字段，不接管仿真或时钟。 */
   private readReplayObservation(): ReplayObservation {
-    const ai = this.tacticalAI.getSnapshotState(this.spikePlanted, this.spikeSite, this.spikePosition);
+    const ai = this.tacticalAI.getPlan()
+      ? this.tacticalAI.getSnapshotState(this.spikePlanted, this.spikeSite, this.spikePosition)
+      : undefined;
     return {
       matchId: this.matchId, map: this.currentMap, teamA: this.teamA, teamB: this.teamB,
       phase: this.phase, bo3: this.bo3, teamARounds: this.teamARounds, teamBRounds: this.teamBRounds,
@@ -3065,8 +3171,8 @@ export class MatchSimulator {
         attackingSide: this.attackingSide, phaseTimeRemainingSec: this.phaseTimeRemainingSec,
         roundElapsedSec: this.roundElapsedSec, roundHistory: this.roundHistory,
         spikePlanted: this.spikePlanted, spikePosition: this.spikePosition, spikeTimerSec: this.spikeTimerSec,
-        defuseProgress: ai.defuseProgress, isFakeDefuse: ai.isFakeDefuse, clutchState: this.activeClutch,
-        defusingPlayerId: ai.defusingPlayerId, defuseCue: ai.defuseCue,
+        defuseProgress: ai?.defuseProgress, isFakeDefuse: ai?.isFakeDefuse, clutchState: this.activeClutch,
+        defusingPlayerId: ai?.defusingPlayerId, defuseCue: ai?.defuseCue,
       },
       players: this.players, activeUtilities: this.utilitySystem.activeUtilities,
       droppedWeapons: this.droppedWeapons, killFeed: this.killFeed,
@@ -3205,6 +3311,7 @@ export class MatchSimulator {
         buyPhaseRemainingSec:
           this.phase === 'BUY_PHASE' ? Number(this.phaseTimerSec.toFixed(2)) : 0,
         buyPhaseTotalSec: this.buyPhaseTotalSec,
+        weaponRecoveryRemainingSec: this.weaponRecovery?.remainingSec,
         barrierDropBanner: this.barrierDropBanner
           ? {
               roundNumber: this.barrierDropBanner.roundNumber,

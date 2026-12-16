@@ -187,6 +187,27 @@ export interface DroppedWeapon {
   ownerSide?: TeamSide;
 }
 
+export interface RoundRecoveryOrder {
+  playerId: string;
+  dropId: string;
+}
+
+export interface PostRoundWeaponPickup extends RoundRecoveryOrder {
+  side: TeamSide;
+  weaponId: string;
+  previousWeaponId: string;
+  sourceSide?: TeamSide;
+}
+
+/** Mid-window checkpoint; older saves intentionally have no such section. */
+export interface RoundRecoveryCheckpoint {
+  remainingSec: number;
+  roundSec: number;
+  orders: RoundRecoveryOrder[];
+  drops: DroppedWeapon[];
+  unsafeSpike?: Point2D;
+}
+
 export interface ClutchState {
   active: boolean;
   playerId: string;
@@ -261,6 +282,7 @@ export interface RoundHistoryEntry {
   badge?: RoundMedalBadge;
   clutchPlayerHandle?: string;
   savedWeapons?: string[];
+  postRoundPickups?: PostRoundWeaponPickup[];
 }
 
 export interface SideSwapBannerState {
@@ -306,6 +328,7 @@ export interface LiveRoundState {
   sideSwapBanner?: SideSwapBannerState | null;
   buyPhaseRemainingSec?: number;
   buyPhaseTotalSec?: number;
+  weaponRecoveryRemainingSec?: number;
   barrierDropBanner?: {
     roundNumber: number;
     remainingSec: number;
