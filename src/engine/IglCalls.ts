@@ -9,7 +9,8 @@ function level(stat: number) {
 }
 
 /** Submit ordinary orders only in marginal buy rounds. Pricing, rewards and hard gates stay in EconomyManager. */
-export function iglBuyOrder(stats: TeamIglStats, buy: DetermineBuyStrategyParams): CoachBuyOrder {
+export function iglBuyOrder(stats: TeamIglStats, buy: DetermineBuyStrategyParams,
+  risk?: 'auto' | 'force' | 'eco'): CoachBuyOrder {
   const order = buy.overrideOrder ?? 'AUTO';
   if (order !== 'AUTO' || !stats.iglPlayer || isKeyBuyRound(buy) ||
       (buy.roundNumber - 1) % 12 < 3 || buy.roundNumber >= 25 || !buy.players.length) return order;
@@ -18,6 +19,8 @@ export function iglBuyOrder(stats: TeamIglStats, buy: DetermineBuyStrategyParams
   const avg = players.reduce((s, p) => s + p.credits, 0) / players.length;
   const style = callStyle(stats);
   const base = determineTeamBuyStrategy({ ...buy, players });
+  if (risk === 'force' && (base === 'HALF_BUY' || (base === 'ECO' && avg >= 1850))) return 'FORCE_BUY';
+  if (risk === 'eco' && (base === 'HALF_BUY' || base === 'FORCE_BUY')) return avg < 2900 ? 'ECO' : 'HALF_BUY';
   if (base === 'HALF_BUY' && style === 'tempo' && buy.oppScore - buy.ownScore >= 2 &&
       avg >= 2850 - 120 * level(stats.calling)) return 'FORCE_BUY';
   if (base === 'FORCE_BUY' && style === 'patient' && buy.ownScore > buy.oppScore &&

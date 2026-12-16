@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { TacticScripts } from './TacticScripts';
 import { AGENTS, MAPS_BY_ID } from '../../data';
 import { makeMapAgentPreset, mapPresetLocks, presetPoolConflicts } from '../../data/mapAgentPresets';
 import { draftWithMapAgentPreset, recommendMapAgents } from '../../engine/BPEngine';
@@ -9,7 +10,9 @@ export function MapAgentPresets({ team, maps, scope, locked }: { team: Team; map
   const [selected, setSelected] = useState<MapId>();
   const mapId = selected && maps.includes(selected) ? selected : maps[0];
   if (!mapId) return null;
-  return <details className="my-2 rounded-board border border-rule bg-raised/60 px-3 py-2">
+  return <>
+  <TacticScripts team={team} maps={maps} scope={scope} locked={locked} />
+  <details className="my-2 rounded-board border border-rule bg-raised/60 px-3 py-2">
     <summary className="min-h-10 cursor-pointer py-2 text-sm font-semibold text-ink">分图默认英雄预设</summary>
     <div className="mb-2 flex flex-wrap items-center gap-2">
       <label className="text-caption text-copy">选择地图 <select aria-label="预设地图" value={mapId}
@@ -19,7 +22,7 @@ export function MapAgentPresets({ team, maps, scope, locked }: { team: Team; map
     </div>
     <PresetEditor key={JSON.stringify([scope, team.id, mapId, team.roster.map(p => p.id)])}
       team={team} mapId={mapId} scope={scope} locked={locked} />
-  </details>;
+  </details></>;
 }
 
 function PresetEditor({ team, mapId, scope, locked }: { team: Team; mapId: MapId; scope: string; locked: boolean }) {

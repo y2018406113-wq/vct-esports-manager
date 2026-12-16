@@ -68,6 +68,7 @@ export function carryDynastyRosters(previous: Record<string, Team>, annual: Reco
     if (continuing) {
       continuing.roster.forEach((player) => add(team, player, true));
       if (continuing.mapAgentPresets) team.mapAgentPresets = continuing.mapAgentPresets;
+      if (continuing.tacticScripts) team.tacticScripts = continuing.tacticScripts;
       // Historical season prefixes change. Match the retained person, not the old ID string.
       const leader = getTeamIgl(continuing);
       if (leader) team.designatedIglId = team.roster.find(p => playerKey(p) === playerKey(leader))?.id;

@@ -1,3 +1,4 @@
+import { validScript } from '../data/tacticScripts';
 import type { CareerSaveSnapshot, Team } from '../types';
 import { validStoredCohesion } from './lineupCohesion';
 import { validLeagueNews } from './leagueNews';
@@ -95,6 +96,8 @@ function validTeam(v: unknown): v is Row {
     optional(v.reserves,n=>Array.isArray(n) && n.length<=2 && n.every(validPlayer)) &&
     validStoredCohesion(v as unknown as Team) &&
     optional(v.mapAgentPresets,n=>dict(n,p=>dict(p,hasText))) &&
+    optional(v.tacticScripts, maps => dict(maps, sides => obj(sides) && Object.entries(sides).every(
+      ([side, script]) => (side === 'attack' || side === 'defense') && validScript(script)))) &&
     optional(v.designatedIglId,identifier);
 }
 function validScore(v: unknown) {
