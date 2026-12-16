@@ -35,6 +35,7 @@ import { useCareerStore } from '../../store';
 import type { PlayerRole, RegionId, SaveSlotMeta, SeasonGroup, Team } from '../../types';
 import { ClubMark } from './ClubMark';
 import { ClubComparison } from './ClubComparison';
+import { GrassrootsEntry } from './challengers/GrassrootsEntry';
 import { useCoachDialog } from './useCoachDialog';
 import './coachroom.css';
 import { getTeamMapMastery } from './teamMapMastery';
@@ -299,6 +300,8 @@ export function TeamSelectLobby({ onInspectTeam, onEditionChange }: TeamSelectLo
             finally { setDeleting(null); }
           }}/>}
         <p className="mb-3 text-sm text-copy empty:hidden" role="status">{saveNotice}</p>
+
+        <GrassrootsEntry />
 
         <header className="season-entry" aria-label="选择执教年份">
           <div className="season-cover">
