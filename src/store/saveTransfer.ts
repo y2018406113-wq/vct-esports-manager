@@ -3,6 +3,7 @@ import type { CareerSaveSnapshot, Team } from '../types';
 import { validStoredCohesion } from './lineupCohesion';
 import { validContractRenewal } from './contractRenewal';
 import { validLeagueNews } from './leagueNews';
+import { REPORT_COMPETITIONS } from '../types/report';
 import { isAiTransferActivity } from '../types/transfer';
 import { parseHistoricalYear, SIMULATED_DYNASTY } from '../data/eras/historicalSeasons';
 import { TRAIT_IDS } from '../data/traits';
@@ -168,7 +169,7 @@ function validReports(v: unknown) {
   return dict(v,r=>obj(r) && identifier(r.id) && year(r.year) && Array.isArray(r.score) &&
     r.score.length === 2 && r.score.every(n=>int(n,0,5)) && team(r.teamA) && team(r.teamB) &&
     array(r.maps,m=>Array.isArray(m) && m.length >= 3 && nullable(m[0],hasText) && int(m[1],0,500) && int(m[2],0,500)) &&
-    optional(r.awardRoles,validAwardRoles) && array(r.players,p=>Array.isArray(p) && p.length >= 4 && identifier(p[0]) && str(p[1]) && side(p[2]) &&
+    optional(r.competition,n=>enumOf(n,REPORT_COMPETITIONS)) && optional(r.awardRoles,validAwardRoles) && array(r.players,p=>Array.isArray(p) && p.length >= 4 && identifier(p[0]) && str(p[1]) && side(p[2]) &&
       int(p[3],0,2500) && p.slice(4).every(n=>nullable(n,num))));
 }
 

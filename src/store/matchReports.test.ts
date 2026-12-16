@@ -3,7 +3,8 @@ import { TEAMS_BY_ID } from '../data';
 import { MatchSimulator } from '../engine/SimulationLoop';
 import { chooseCombatAwards, killCombatPoints } from '../engine/CombatScore';
 import type { CombatPlayerTotals, MapReportPlayer, MapScoreRecord, MatchReport, ScheduleMatch } from '../types';
-import { allMatchReports, createMatchReport, metric, rankPlayers, readMatchReports, reportCombatAwards, reportKey, seasonLeaderboard } from './matchReports';
+import { allMatchReports, createMatchReport, metric, rankPlayers, readMatchReports, reportCombatAwards, reportCompetition,
+  reportKey, seasonLeaderboard, seasonTeamLeaderboard } from './matchReports';
 import { loadCareerSnapshot, saveCareerSnapshot } from './storage';
 import { simulateSeriesResult } from './tournamentEngine';
 import { getActiveStageMatches, liveMatchScope, useCareerStore } from './useCareerStore';
@@ -120,7 +121,7 @@ describe('new simulation evidence', () => {
       const p = series.seriesTotals.find(t => t.playerId === row[0])!;
       expect(row[3]).toBe(p.roundsPlayed);
       for (const key of ['kills', 'deaths', 'assists', 'damageDealt', 'shotHits', 'headshotHits',
-        'acsPoints', 'firstKills', 'firstDeaths'] as const) {
+        'acsPoints', 'firstKills', 'firstDeaths', 'clutchesWon'] as const) {
         expect(metric(row, key)).toBeCloseTo(p[key]!, 8);
       }
       expect(board.find(item => item.id === p.playerId.split(':p:').at(-1))?.acs)
@@ -171,6 +172,45 @@ describe('report and leaderboard', () => {
     expect(JSON.stringify(data)).toBe(before);
     expect(seasonLeaderboard(data, 2025).find(p => p.id === a.id)?.matches).toBe(1);
     expect(rankPlayers(table, 'acs')[0]?.id).toBe(b.id);
+  });
+
+  it('reaggregates both leaderboards from the selected seasons and stages without inventing clutch or combat evidence', () => {
+    const create = (id: string, marks: Partial<ScheduleMatch>, rounds: number, points: number, clutch?: number) => {
+      const { map, fixture } = result(id, rounds, points, 1000);
+      Object.assign(map.reportStats!.players[0]!, { firstKills: 2, clutchesWon: clutch });
+      if (clutch === undefined) map.reportStats!.source = 'quick';
+      return createMatchReport({ seasonYear: 2026, teams: TEAMS_BY_ID, userTeamId: teamA.id }, { ...fixture, ...marks }, [map])!;
+    };
+    const masters = create('cup1', { stage: 'STAGE_PLAYOFFS', tournamentId: 'MASTERS_LONDON' }, 20, 4200, 3);
+    const champions = create('cup2', { stage: 'CHAMPIONS_PLAYOFFS', teamAMapsWon: 1, teamBMapsWon: 2 }, 30, 8400);
+    const domestic = create('local', { stage: 'STAGE_PLAYOFFS' }, 21, 1000, 2);
+    const legacy = { ...create('ch-po-old-unknown', { stage: 'CHAMPIONS_PLAYOFFS' }, 20, 1200), competition: undefined, players: [] };
+    const old = { ...champions, year: 2025 };
+    const loaded = readMatchReports(JSON.parse(JSON.stringify({ masters, champions, domestic, legacy, old })));
+    expect(Object.values(loaded).map(reportCompetition)).toEqual(['masters', 'champions', 'playoffs', 'league', 'champions']);
+    const reports = Object.values(loaded).filter(r => ['masters', 'champions'].includes(reportCompetition(r)));
+    const player = (rows: MatchReport[]) => seasonLeaderboard(rows, 2026).find(p => p.id === teamA.roster[0]!.id)!;
+    const team = (rows: MatchReport[]) => seasonTeamLeaderboard(rows, 2026).find(r => r.id === teamA.id)!;
+    expect(player(reports)).toMatchObject({ matches: 2, wins: 1, winRate: 50, rounds: 50, acs: 252, kd: 5, fk: 4, clutch: 3, clutchRounds: 20 });
+    expect(team(reports)).toMatchObject({ matches: 2, wins: 1, winRate: 50, mapRounds: 50, acs: 50.4, kd: 5, fk: 4, clutch: 3, clutchRounds: 20 });
+    expect(player([champions])).toMatchObject({ matches: 1, winRate: 0, acs: 280, clutchRounds: 0 });
+    expect(player([champions]).clutch).toBeUndefined();
+    expect(team([legacy])).toMatchObject({ matches: 1, winRate: 100, mapRounds: 20, kdRounds: 0, acsRounds: 0 });
+    expect(team([legacy]).acs).toBeUndefined();
+    expect(team([legacy, masters, masters])).toMatchObject({ matches: 2, kdRounds: 100, rounds: 200 });
+    expect(seasonTeamLeaderboard([], 2026)).toEqual([]);
+  });
+
+  it('recovers the competition from a real retained fixture, not from a guessed legacy ID', () => {
+    const { fixture, wrap } = result('odd-report-key', 20, 1600, 2000);
+    const saved = { ...wrap(), competition: undefined };
+    const field = reportKey(2026, saved.id);
+    const state = { ...career(), seasonYear: 2026, matchReports: { [field]: saved }, playoffsBracket: [
+      { ...fixture, stage: 'STAGE_PLAYOFFS', tournamentId: 'CHAMPIONS_SHANGHAI' } as ScheduleMatch,
+    ] };
+    expect(allMatchReports(state)[field]).toEqual({ ...saved, competition: 'champions' });
+    expect(state.matchReports[field]).toEqual(saved);
+    expect(reportCompetition(allMatchReports({ ...state, playoffsBracket: [] })[field]!)).toBe('league');
   });
 
   it('credits exactly one tied MVP using K−D, then ADR, then FK, and keeps the losing-side award independent', () => {
@@ -240,6 +280,7 @@ describe('report and leaderboard', () => {
     const row = report.players[0]!;
     expect(metric(row, 'kills')).toBe(12);
     expect(metric(row, 'firstKills')).toBe(2);
+    expect(metric(row, 'clutchesWon')).toBe(1);
     expect(metric(row, 'firstDeaths')).toBeUndefined();
     expect(metric(row, 'damageDealt')).toBeUndefined();
     expect(metric(row, 'acsPoints')).toBeUndefined();
@@ -275,6 +316,8 @@ describe('report and leaderboard', () => {
     expect(reports.length).toBeGreaterThan(250);
     expect(reports.every(r => r.players.length === 10 && r.maps.every(m => m[3] === 'quick'))).toBe(true);
     const table = seasonLeaderboard(reports, 2026);
+    expect(new Set(reports.map(reportCompetition))).toEqual(new Set(['league', 'playoffs', 'masters', 'champions']));
+    expect(table.every(row => row.clutch === undefined)).toBe(true);
     expect(new Set(table.map(p => p.team.region))).toEqual(new Set(['CN', 'Pacific', 'Americas', 'EMEA']));
     const finalId = career().championsShanghai?.playoffMatches.find(m => m.bracketSlot === 'GF')!.id;
     expect(career().matchReports[reportKey(2026, finalId!)]?.players).toHaveLength(10);

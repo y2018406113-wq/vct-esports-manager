@@ -7,7 +7,7 @@ import type { MapReportPlayer, MapReportStats, PlayerRole, Team, TeamSide } from
 const roleOffset: Record<PlayerRole, number> = {
   Duelist: 2, Controller: -2, Initiator: -2, Sentinel: 0, Flex: 0,
 };
-type QuickRow = Required<MapReportPlayer> & { aim: number; weight: number };
+type QuickRow = Required<Omit<MapReportPlayer, 'clutchesWon'>> & { aim: number; weight: number };
 function rows(team: Team): QuickRow[] {
   return team.roster.map(player => ({
     playerId: player.id, aim: player.aim, roundsPlayed: 0, kills: 0, deaths: 0, assists: 0,

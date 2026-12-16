@@ -2,8 +2,10 @@ import type { MapId, PlayerRole, RegionId } from './vct';
 import type { TeamSide } from './match';
 
 export type ReportSource = 'live' | 'quick';
+export const REPORT_COMPETITIONS = ['league', 'playoffs', 'masters', 'champions'] as const;
+export type ReportCompetition = typeof REPORT_COMPETITIONS[number];
 export const REPORT_METRICS = [
-  'kills', 'deaths', 'assists', 'damageDealt', 'shotHits', 'headshotHits', 'firstKills', 'firstDeaths', 'acsPoints',
+  'kills', 'deaths', 'assists', 'damageDealt', 'shotHits', 'headshotHits', 'firstKills', 'firstDeaths', 'acsPoints', 'clutchesWon',
 ] as const;
 export type ReportMetric = typeof REPORT_METRICS[number];
 
@@ -35,6 +37,8 @@ export interface MatchReport {
   year: number;
   at?: string;
   scoreOnly?: 'legacy' | 'manual' | 'simulated';
+  /** Official fixture scope; absent when an archived score has no known stage. */
+  competition?: ReportCompetition;
   /** Series-only K/D/A evidence from a pre-report live checkpoint. */
   recoveredLive?: true;
   teamA: ReportTeam;

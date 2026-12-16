@@ -71,6 +71,13 @@
 .stats-hero p:not(.report-label), .stats-hero label { color: var(--color-copy); font-size: .77rem; }
 .stats-hero select, .stats-search { min-height: 2.75rem; border: 1px solid var(--color-rule); border-radius: var(--radius-control); background: var(--color-raised); }
 .stats-hero select { display: block; margin-top: .3rem; padding: .25rem .75rem; color: var(--color-ink); }
+.stats-competition { padding: .85rem .8rem .75rem; }
+.stats-competition h2 { display: flex; align-items: center; gap: .45rem; color: var(--color-ink); font-size: .9rem; font-weight: 800; }
+.stats-competition h2 svg { color: var(--color-info); }
+.stats-competition :is(p, small) { color: var(--color-muted); font-size: .7rem; font-weight: 400; }
+.stats-competition .stats-regions { padding: .45rem 0 0; }
+.stats-competition p { margin-top: .5rem; }
+.stats-views button { font-weight: 700; }
 .stats-summary {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px;
   border: 1px solid var(--color-rule); background: var(--color-line); border-radius: var(--radius-control); overflow: hidden;
