@@ -6,6 +6,7 @@ import { CHALLENGERS_RULES, challengersPlayerStats, challengersStandings, nextCh
 import { clubKey } from '../../../store/dynasty';
 import { reportSources, sameTeamInReport } from '../../../store/matchReports';
 import { playerKey } from '../../../store/playerRegions';
+import { isYouth } from '../../../store/youthAcademy';
 import type { RegionId, MatchReport, Team } from '../../../types';
 import type { ChallengersFixture, ChallengersLeague } from '../../../types/challengers';
 import type { TransferResult } from '../../../types/transfer';
@@ -56,6 +57,7 @@ export function GrassrootsSeatPanel() {
     <div className="min-w-0">
       <h2>{club?.shortName ?? '我队'} · VCT 临时席位</h2>
       <p>{enteredYear} 年进入 VCT · {expiresAfter} 赛季末考核 · {year} 赛季</p>
+      {!retention && grassroots.history.at(-1)?.detail && <p>上次结算 · {grassroots.history.at(-1)?.detail}</p>}
       <p className="tier2-help">达国际赛资格可续期，前六可守住席位；赛区末名打 BO3 保级赛。到期未达到守席要求则降回次级。游戏规则，不是现行官方赛程。</p>
       {retention && <p role="status">保级对阵 · {retention.rival.shortName} · {playedRetention
         ? (retentionWon ? '保级成功' : '保级失利') + ' · ' + retention.fixture.teamAMapsWon + ' : ' + retention.fixture.teamBMapsWon
@@ -131,7 +133,7 @@ function LineupStats({ team, league }: { team: Team; league: ChallengersLeague }
         <tbody>{team.roster.map(p => {
           const stats = data.get(playerKey(p));
           return <tr key={p.id}>
-            <th scope="row"><strong>{p.handle}</strong><small>{TIER2_ROLES[p.role]}{p.youth && ' · 青训'}</small></th>
+            <th scope="row"><strong>{p.handle}</strong><small>{TIER2_ROLES[p.role]}{isYouth(p) && ' · 青训'}</small></th>
             <td>{p.rating}</td><td>{stats?.matches ?? 0}</td>
             <td title={stats ? sourceLabel(stats.sources) : undefined}>{fixed(stats?.acs,0)}</td>
             <td>{stats?.kd===Infinity ? '∞' : fixed(stats?.kd,2)}</td>
@@ -226,7 +228,8 @@ export function ChallengersHub({ onWatchMatch, initialView }: {
   const nextSeason = useCareerStore(s => s.advanceGrassrootsSeason);
   const homeRegion = playerClub?.region ?? grassroots?.region ?? 'CN';
   const [region, setRegion] = useState<RegionId>(homeRegion);
-  const [view, setView] = useState<View>(initialView ?? (grassroots ? grassroots.tier==='challengers' ? 'grassroots' : 'league' : 'academy'));
+  const initial = initialView === 'grassroots' && grassroots?.tier !== 'challengers' ? 'league' : initialView;
+  const [view, setView] = useState<View>(initial ?? (grassroots?.tier==='challengers' ? 'grassroots' : grassroots ? 'league' : 'academy'));
   const [selected, select] = useState<string>();
   const [notice, setNotice] = useState<{ok:boolean;message:string}>();
   const [busy, setBusy] = useState(false);
@@ -242,7 +245,11 @@ export function ChallengersHub({ onWatchMatch, initialView }: {
   const next = challengers && inHome && managedId ? nextChallengersFixture(challengers, managedId) : undefined;
   const activeId = inHome ? onDeck?.fixture.id : undefined;
   const matchId = activeId ?? next?.id;
-  const canAdvance = !!league && league.phase !== 'complete' && !onDeck && !busy;
+  const canAdvance = !!league && league.phase !== 'complete' && onDeck?.fixture.region !== region && !busy;
+  const homeId = region===homeRegion ? grassroots?.tier==='challengers' ? grassroots.teamId : academy?.team.id : undefined;
+  const nextRound = league?.fixtures.find(f => f.status==='PENDING')?.round;
+  const roundIncludesUs = homeId && league?.fixtures.some(f => f.status==='PENDING' && f.round===nextRound &&
+    (f.teamAId===homeId || f.teamBId===homeId));
   const canEndLower = grassroots?.tier==='challengers' && inHome && league?.phase === 'complete' && !primaryLive && !onDeck;
   const rank = inHome && league ? challengersStandings(league).find(row=>row.teamId===managedId)?.rank ?? 0 : 0;
   const lastMovement = grassroots?.history.at(-1);
@@ -296,7 +303,7 @@ export function ChallengersHub({ onWatchMatch, initialView }: {
           {next && !onDeck && <TierTwoAction run={run} action={() => simulateFixture(next.id)} disabled={busy}>
             <Play size={16} aria-hidden="true" /> 快算我队下一场</TierTwoAction>}
           {league.phase!=='complete' && <TierTwoAction run={run} action={() => advanceRound(region)} disabled={!canAdvance}>
-            快算赛区本轮{inHome && next && ' · 含我队'}</TierTwoAction>}
+            快算赛区本轮{roundIncludesUs && ' · 含我队'}</TierTwoAction>}
           {canEndLower && <TierTwoAction run={run} action={nextSeason} disabled={busy} primary>
             {league.ascensionWinnerId===grassroots.teamId ? '领取临时席位并进入 VCT' : '结算并开启次级新赛季'}</TierTwoAction>}
         </div>
