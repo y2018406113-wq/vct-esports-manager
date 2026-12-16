@@ -69,7 +69,22 @@ it('keeps the historical fixture, score RNG and score-only archives independent 
   const tracked = createSeededRng(seed), bare = createSeededRng(seed);
   const result = simulateSeriesResult(a, b, game.bestOf, tracked, { mapPool: pool.maps, reportSeed: seed });
   const plain = simulateSeriesResult(a, b, game.bestOf, bare, { mapPool: pool.maps });
-  expect({ ...result, mapResults: result.mapResults.map(({ reportStats: _stats, ...m }) => m) }).toEqual(plain);
+  const scoreFacts = ({ mapResults, ...series }: typeof result) => ({
+    ...series,
+    mapResults: mapResults.map(({ reportStats: _stats, mvpPlayerId: _award, ...score }) => score),
+  });
+  // Optional scoring evidence may award a medal but never move the schedule, score or RNG.
+  expect(scoreFacts(result)).toEqual(scoreFacts(plain));
+  expect(plain.mapResults.every(map => map.mvpPlayerId === '')).toBe(true);
+  for (const map of result.mapResults) {
+    const winnerIds = new Set((map.winnerId === a.id ? a : b).roster.map(player => player.id));
+    const players = map.reportStats!.players.filter(player => winnerIds.has(player.playerId));
+    expect(players).toHaveLength(5);
+    const award = players.find(player => player.playerId === map.mvpPlayerId);
+    expect(award).toBeDefined();
+    expect(award!.acsPoints! / award!.roundsPlayed)
+      .toBe(Math.max(...players.map(player => player.acsPoints! / player.roundsPlayed)));
+  }
   expect(tracked.state()).toBe(bare.state());
   const state = { seasonYear: 2024, teams, userTeamId: a.id };
   const match = { ...game, ...plain, historicalMapPoolId: pool.id, status: 'COMPLETED' as const };

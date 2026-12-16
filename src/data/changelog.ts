@@ -20,6 +20,7 @@ export const CHANGELOG: readonly ChangelogRelease[] = [
       { title: '席位考核与升降级', description: '草根队晋升后迎来两年考核，成绩好可续期，成绩不达标须保级或降回次级再争晋升。' },
       { title: '219 名选手的真实出生年', description: '补齐历史与现役选手的可核实出生年，按当前赛季年末计龄；旧档自动纠偏，保留已练成的能力、潜力与合同。' },
       { title: 'MVP、SVP 与 FMVP 评选', description: '单场 MVP 从胜方评选，败方最佳只获 SVP；总决赛 FMVP 从冠军队评选。' },
+      { title: '实况 HUD 不挡图', description: '击杀播报默认只显示最近三条，可在控制栏关闭；残局提示独立排版，不遮挡地图、打标按钮或回合信息。' },
     ],
   },
   {
