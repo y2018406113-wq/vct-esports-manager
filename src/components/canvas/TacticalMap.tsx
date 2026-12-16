@@ -1141,7 +1141,8 @@ export function TacticalMap({
           const span = state.roundElapsedSec - (prev?.roundElapsedSec ?? 0);
           if (prev && !state.paused && state.replayClockSec === undefined && !state.isBuyPhase &&
               !prev.isBuyPhase && state.map === prev.map && state.roundNumber === prev.roundNumber &&
-              state.roundPhase === prev.roundPhase) {
+              (state.roundPhase === prev.roundPhase ||
+                (prev.roundPhase === 'LIVE_ROUND' && state.roundPhase === 'POST_PLANT'))) {
             for (const p of state.players) {
               const source = prev.players.find(other => other.playerId === p.playerId);
               if (source && canBlendPose(source, p, span, state.map,
