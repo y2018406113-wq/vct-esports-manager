@@ -497,6 +497,7 @@ export interface ExecuteBuyPhaseParams {
   antiEcoBoost?: boolean;
   mapId?: MapId;
   attacking?: boolean;
+  preferredSniper?: string;
   overrideOrder?: CoachBuyOrder;
   rng?: () => number;
 }
@@ -526,15 +527,16 @@ function sniperFit(p: LivePlayerState, profile: Player | undefined) {
 
 /** Regular AI gets at most one real Operator. Existing/manual inventory isn't erased. */
 export function selectAutomaticOperator(
-  stock: readonly LivePlayerState[], rosterById: Readonly<Record<string, Player>>,
+  stock: readonly LivePlayerState[], rosterById: Readonly<Record<string, Player>>, preferred?: string,
 ): string | undefined {
   if (stock.some(p=>p.weaponId==='operator')) return;
   return stock.map(p=>sniperFit(p,rosterById[p.playerId]))
-    .filter(({p,qualified,specialist,trait})=> (qualified || specialist) && !readyWeaponUlt(p) &&
+    .filter(({p,qualified,specialist,trait})=> (qualified || specialist || p.playerId === preferred) && !readyWeaponUlt(p) &&
       (WEAPON_TIER_ORDER[p.weaponId] ?? 0)<8 &&
       (p.credits>=getWeaponCost('operator')+HEAVY_ARMOR_COST ||
         (trait && p.armor>=25 && p.credits>=getWeaponCost('operator'))))
-    .sort((a,b)=> Number(b.qualified)-Number(a.qualified) || Number(b.trait)-Number(a.trait) ||
+    .sort((a,b)=> Number(b.p.playerId === preferred) - Number(a.p.playerId === preferred) ||
+      Number(b.qualified)-Number(a.qualified) || Number(b.trait)-Number(a.trait) ||
       b.aim-a.aim || Number(b.specialist)-Number(a.specialist) || a.p.playerId.localeCompare(b.p.playerId))[0]?.p.playerId;
 }
 
@@ -566,11 +568,12 @@ export function canAcquireOperators(policy: OperatorBuyPolicy, bought: readonly 
 
 // Both automatic and coach buys start from the same physical inventory after free handovers.
 export function shareSavedPrimaries(
-  prepared: (LivePlayerState & { sidearmId: string })[], rosterById: Readonly<Record<string, Player>>,
+  prepared: (LivePlayerState & { sidearmId: string })[], rosterById: Readonly<Record<string, Player>>, preferred?: string,
 ) {
   const ranked = prepared.map(p => sniperFit(p, rosterById[p.playerId]))
-    .filter(({p, qualified}) => qualified && !readyWeaponUlt(p))
-    .sort((a, b) => Number(b.trait) - Number(a.trait) || b.aim - a.aim ||
+    .filter(({p, qualified}) => (qualified || p.playerId === preferred) && !readyWeaponUlt(p))
+    .sort((a, b) => Number(b.p.playerId === preferred) - Number(a.p.playerId === preferred) ||
+      Number(b.trait) - Number(a.trait) || b.aim - a.aim ||
       Number(b.specialist) - Number(a.specialist) ||
       (a.p.playerId < b.p.playerId ? -1 : a.p.playerId > b.p.playerId ? 1 : 0))
     .map(({p}) => p);
@@ -691,9 +694,9 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
     oppScore,
   );
 
-  shareSavedPrimaries(prepared, rosterById);
+  shareSavedPrimaries(prepared, rosterById, params.preferredSniper);
   const full = strategy === 'FULL_BUY' || strategy === 'OVERTIME';
-  const op = full ? selectAutomaticOperator(prepared,rosterById) : undefined;
+  const op = full ? selectAutomaticOperator(prepared,rosterById,params.preferredSniper) : undefined;
   const automaticOperator = op && rng() < (attacking ? OP_BUY_CHANCE.attack : OP_BUY_CHANCE.defense) ? op : undefined;
 
   const buyPlayer = (p: typeof prepared[number], gift?: string, wantOperator = false, rifleRoll?: number) => {

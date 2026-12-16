@@ -1,3 +1,4 @@
+import { quickScript, scriptRoundEdge } from '../engine/ScriptPlanner';
 import { createSeededRng } from '../engine/SeededRng';
 import { autoCompleteBPVeto, createInitialBPVetoState, draftAgentsForMap, simulationAgentFit } from '../engine/BPEngine';
 import { quickReport } from '../engine/reportTelemetry';
@@ -542,6 +543,8 @@ export function simulateSingleMapScore(
   options?: { forceStartingAttackSide?: 'A' | 'B'; reportSeed?: string },
 ): MapScoreRecord {
   const mapData = mapForTeams(MAPS_BY_ID[mapId], teamA, teamB);
+  const attackA = quickScript(teamA, mapId, 'attack'), defenseA = quickScript(teamA, mapId, 'defense');
+  const attackB = quickScript(teamB, mapId, 'attack'), defenseB = quickScript(teamB, mapId, 'defense');
   const ratingA = quickMapRating(teamA, mapId);
   const ratingB = quickMapRating(teamB, mapId);
   const masteryA = teamA.mapMastery[mapId] ?? 75;
@@ -648,6 +651,10 @@ export function simulateSingleMapScore(
     const logit =
       biasLogit +
       (atkPower - defPower) / 15 +
+      (atkIsA ? 1 : -1) * (
+        scriptRoundEdge(atkIsA ? attackA : defenseA, round, lossStreakA, scoreA, scoreB) -
+        scriptRoundEdge(atkIsA ? defenseB : attackB, round, lossStreakB, scoreB, scoreA)
+      ) / 15 +
       momentumLogit +
       (atkIglEdge - defIglEdge) * 2.4;
     const atkWinProb = clamp(1 / (1 + Math.exp(-logit)), 0.12, 0.88);

@@ -1,3 +1,4 @@
+import { scriptFor } from '../data/tacticScripts';
 import { createSeededRng, roundBuyRng, seedWord, type MatchSeed } from './SeededRng';
 import { CORE_AGENT_ROLES, practicedCoreCoverage } from './AgentRoleCoverage';
 import { draftAgentsForMap, draftWithMapAgentPreset } from './BPEngine';
@@ -799,10 +800,16 @@ export class MatchSimulator {
     this.teamTacticB = 'DEFAULT';
   }
 
+  private script(side: TeamSide, attackers = this.attackingSide) {
+    return scriptFor(side === 'A' ? this.teamA : this.teamB, this.currentMap.id,
+      side === attackers ? 'attack' : 'defense');
+  }
+
   private executeBuy(params: ExecuteBuyPhaseParams) {
+    const script = this.script(params.side);
     const stats = params.side === 'A' ? this.teamAIglStats : this.teamBIglStats;
     return executeTeamBuyPhase({ ...params, mapId:this.currentMap.id, attacking:params.side===this.attackingSide,
-      overrideOrder: iglBuyOrder(stats, params) });
+      preferredSniper: script?.sniper, overrideOrder: iglBuyOrder(stats, params, script?.risk) });
   }
 
   // Manual plans belong to this round only; queued timeout orders activate at the next setup.
@@ -968,6 +975,8 @@ export class MatchSimulator {
       teamBScore: this.teamBRounds,
       attackingMastery: atkTeam.mapMastery[this.currentMap.id] ?? 80,
       defendingMastery: defTeam.mapMastery[this.currentMap.id] ?? 80,
+      attackScript: scriptFor(atkTeam, this.currentMap.id, 'attack'),
+      defenseScript: scriptFor(defTeam, this.currentMap.id, 'defense'),
       attackingStyleRating: atkTeam.attackRating,
       defendingStyleRating: defTeam.defenseRating,
       recentAttacks: this.roundHistory.filter(r => r.attackingSide === this.attackingSide),
@@ -1168,13 +1177,15 @@ export class MatchSimulator {
       const round = this.roundNumber + 1;
       return makeCoachBoard(this.currentMap, this.computeAttackingSideForRound(round) === this.controlledSide,
         round, this.players.filter(p => p.teamSide === this.controlledSide), this.rosterById, undefined,
-        this.queuedOpening?.orders ?? [], this.phaseBeforeTimeout !== 'ROUND_END');
+        this.queuedOpening?.orders ?? [], this.phaseBeforeTimeout !== 'ROUND_END',
+        this.script(this.controlledSide, this.computeAttackingSideForRound(round))?.sniper);
     }
     const defaults = this.coachOpening?.defaults ??
       defaultOpening(this.players.filter(p => p.teamSide === this.controlledSide));
     return makeCoachBoard(this.currentMap, this.attackingSide === this.controlledSide, this.roundNumber,
       this.controlledSide === 'A' ? this.preBuyBaselineA : this.preBuyBaselineB,
-      this.rosterById, structuredClone(defaults), this.coachOpening?.plan.orders ?? []);
+      this.rosterById, structuredClone(defaults), this.coachOpening?.plan.orders ?? [], false,
+      this.script(this.controlledSide)?.sniper);
   }
 
   public setCoachPlan(plan: CoachPlan): boolean {
@@ -1235,7 +1246,8 @@ export class MatchSimulator {
     const players = this.players.filter(p => p.teamSide === this.controlledSide);
     const defaults = this.coachOpening?.defaults ?? defaultOpening(players);
     const board = makeCoachBoard(this.currentMap, this.attackingSide === this.controlledSide, this.roundNumber,
-      this.controlledSide === 'A' ? this.preBuyBaselineA : this.preBuyBaselineB, this.rosterById, defaults, []);
+      this.controlledSide === 'A' ? this.preBuyBaselineA : this.preBuyBaselineB, this.rosterById, defaults, [], false,
+      this.script(this.controlledSide)?.sniper);
     const valid = validateOpening(this.currentMap, board, plan.orders, fromQueue);
     if (!valid) return false;
     if (valid.skipped.length) {
@@ -1291,7 +1303,7 @@ export class MatchSimulator {
       // 团队改购改变了代买人的余款；不可让自动方案挤掉已提交的手动单。
       if (side === this.controlledSide && this.coachOpening?.plan.orders.some(o => o.buy?.primaryPayerId)) {
         const board = makeCoachBoard(this.currentMap, this.attackingSide === side,
-          this.roundNumber, baseline, this.rosterById, defaultOpening(rebuy.players), []);
+          this.roundNumber, baseline, this.rosterById, defaultOpening(rebuy.players), [], false, this.script(side)?.sniper);
         if (!validateOpening(this.currentMap, board, this.coachOpening.plan.orders)) return false;
       }
       if (side === 'A') this.coachBuyOrderA = order;
@@ -2967,6 +2979,8 @@ export class MatchSimulator {
       teamBScore: this.teamBRounds,
       attackingMastery: atkTeam.mapMastery[this.currentMap.id] ?? 80,
       defendingMastery: defTeam.mapMastery[this.currentMap.id] ?? 80,
+      attackScript: scriptFor(atkTeam, this.currentMap.id, 'attack'),
+      defenseScript: scriptFor(defTeam, this.currentMap.id, 'defense'),
       attackingStyleRating: atkTeam.attackRating,
       defendingStyleRating: defTeam.defenseRating,
       recentAttacks: this.roundHistory.filter(r => r.attackingSide === this.attackingSide),

@@ -41,7 +41,7 @@ export function defaultOpening(players: LivePlayerState[]): CoachDefault[] {
 export function makeCoachBoard(
   map: TacticalMapData, attacking: boolean, roundNumber: number,
   baseline: LivePlayerState[], rosterById: Readonly<Record<string, Player>>,
-  ai: CoachDefault[] | undefined, orders: CoachOrder[], live = false,
+  ai: CoachDefault[] | undefined, orders: CoachOrder[], live = false, preferredSniper?: string,
 ): CoachBoard {
   const prep = attacking ? map.buyBarriers.attackPrepSpots : map.buyBarriers.defensePrepSpots;
   const unsettled = live && roundNumber !== 13 && roundNumber < 25;
@@ -49,7 +49,7 @@ export function makeCoachBoard(
   const inventory = baseline.map(p => ({
     ...p, ...openingInventory(unsettled ? { ...p, alive: false, credits: MAX_CREDITS } : p, roundNumber),
   }));
-  shareSavedPrimaries(inventory, rosterById);
+  shareSavedPrimaries(inventory, rosterById, preferredSniper);
   return {
     operators: operatorBuyPolicy(inventory, rosterById),
     mapId: map.id, roundNumber, attacking, next: !ai, unsettled,

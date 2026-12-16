@@ -5,6 +5,7 @@ import { create } from 'zustand';
 import { getTeamIgl, pinTeamIgl } from '../engine/IglModifiers';
 import { canonicalSavedAgents } from '../data/agentMigration';
 import { makeMapAgentPreset } from '../data/mapAgentPresets';
+import { storeScript, type TacticScript, type ScriptSide } from '../data/tacticScripts';
 import {
   applyLibrary, baseRoster, carryEdits, changeEdit, libraryOf, readGlobalLibrary, readLibrary, writeGlobalLibrary,
   type EditorScope, type PlayerEdit, type PlayerPatches,
@@ -198,6 +199,7 @@ export interface CareerActions {
   academyAction: (action: AcademyAction) => { ok: boolean; message: string };
   rotateBench: (incomingId:string, outgoingId:string, session?:RotationSession) => TransferResult;
   designateIgl: (playerId: string) => boolean;
+  saveTacticScript: (scope: string, teamId: string, mapId: MapId, side: ScriptSide, script: TacticScript | null) => Promise<boolean>;
   saveMapAgentPreset: (scope: string, teamId: string, mapId: MapId, picks: Record<string, string> | null) => Promise<boolean>;
   dismissIglNotice: () => void;
   savePlayerEdit: (scope: EditorScope, id: string, edit: PlayerEdit) => Promise<void>;
@@ -1977,6 +1979,24 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       return true;
     },
     dismissIglNotice: () => set({ iglNotice: undefined }),
+    saveTacticScript: async (scope, teamId, mapId, side, script) => {
+      const state = get();
+      const team = state.userTeamId === teamId ? state.teams[teamId] : undefined;
+      if (!team || !state.activeSlotId || scope !== liveMatchScope(state) || state.activeLiveMatch ||
+          !isPlayableMapId(mapId) || !hasTacticalLayout(mapId) || hydrateCheckpoint() ||
+          (side !== 'attack' && side !== 'defense')) return false;
+      const saved = script && storeScript(team, script);
+      if (script && !saved) return false;
+      const scripts = { ...team.tacticScripts };
+      const sides = { ...scripts[mapId] };
+      if (saved) sides[side] = saved;
+      else delete sides[side];
+      if (sides.attack || sides.defense) scripts[mapId] = sides;
+      else delete scripts[mapId];
+      set({ teams: { ...state.teams, [teamId]: { ...team, tacticScripts: Object.keys(scripts).length ? scripts : undefined } } });
+      const backend = await get().saveCurrentCareer();
+      return backend === 'indexeddb' || backend === 'localstorage';
+    },
     saveMapAgentPreset: async (scope, teamId, mapId, picks) => {
       const state = get();
       const team = state.userTeamId === teamId ? state.teams[teamId] : undefined;
