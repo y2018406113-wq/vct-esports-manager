@@ -23,6 +23,7 @@ import type {
   MatchMapDraftConfig,
   MicroCommandType,
   RoundHistoryEntry,
+  RoundRecoveryCheckpoint,
   SimSpeed,
   TacticalMarker,
   TacticalStance,
@@ -439,6 +440,7 @@ export interface SerializedLiveMatchState {
   lossStreakB: number;
   lastRoundWinner: TeamSide | null;
   roundHistory: RoundHistoryEntry[];
+  weaponRecovery?: RoundRecoveryCheckpoint;
   killFeed: KillFeedEvent[];
   commentaryFeed: CommentaryEntry[];
   heatmapPoints: HeatmapKillPoint[];

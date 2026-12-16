@@ -408,8 +408,13 @@ export function BroadcastHeader({
         {/* Live Win Probability Bar */}
         <div className="mdm-odds border-t border-line bg-void px-3 py-1.5">
           {settled ? (
-            <div className="text-center text-xs font-bold text-ink">
-              R{result.roundNumber} · {result.winnerSide === 'A' ? teamA.shortName : teamB.shortName} 胜 · {reasonName[result.reason]}
+            <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-center text-xs font-bold text-ink">
+              <span>R{result.roundNumber} · {result.winnerSide === 'A' ? teamA.shortName : teamB.shortName} 胜 · {reasonName[result.reason]}</span>
+              {(round.weaponRecoveryRemainingSec ?? 0) > 0 && (
+                <span data-testid="weapon-recovery-clock" className="font-mono text-good tabular-nums">
+                  黄金捡枪 {round.weaponRecoveryRemainingSec!.toFixed(1)}s
+                </span>
+              )}
             </div>
           ) : <>
           <div className="flex items-center justify-between gap-2 wrap-anywhere text-[11px] font-bold">

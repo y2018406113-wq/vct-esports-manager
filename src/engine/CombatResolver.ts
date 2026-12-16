@@ -32,7 +32,7 @@ import {
   getIglModifiersSummary,
   type TeamIglStats,
 } from './IglModifiers';
-import { checkLineOfSight, distance, isSegmentWalkable, segmentIntersectsCircle, segmentToSegmentDistance } from './Navigation';
+import { checkLineOfSight, distance, isSegmentWalkable, segmentToSegmentDistance } from './Navigation';
 import {
   DUEL_AND_SNOWBALL_CALIBRATION,
   ECONOMY_TIER_CALIBRATION,
@@ -53,26 +53,9 @@ export { MAP_UNITS_TO_METERS };
 export const REFRAG_WINDOW_SEC: number = DUEL_AND_SNOWBALL_CALIBRATION.refragWindowSec;
 export const WEAPON_PICKUP_RANGE = 28;
 const QUIET_HEARING_RANGE = 30 / MAP_UNITS_TO_METERS; // 经理模式明区听觉，不能用于隔烟还击
-const CLEANUP_RANGE = 64; // 约 5.4 米，只在结算的短窗口内顺路回收。
-
 interface PickupContext {
   map: TacticalMapData;
-  cleanup: boolean;
   utilities: ActiveUtilityInstance[];
-  pending?: readonly { utilityType: string; targetPos: Point2D; radius: number }[];
-  unsafeSpike?: Point2D | null;
-}
-
-function safeRecovery(p: LivePlayerState, drop: DroppedWeapon, players: LivePlayerState[], ctx: PickupContext) {
-  const a = p.position, b = drop.position;
-  if (ctx.unsafeSpike && segmentIntersectsCircle(a, b, ctx.unsafeSpike, 140)) return false;
-  if (ctx.pending?.some(u => (u.utilityType === 'blast' || u.utilityType === 'molly') &&
-    segmentIntersectsCircle(a, b, u.targetPos, u.radius))) return false;
-  if (ctx.utilities.some(u => u.remainingSec > 0 && ['molly', 'blast', 'trap', 'lockdown'].includes(u.utilityType)
-    && segmentIntersectsCircle(a, b, u.position, u.radius))) return false;
-  const middle = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-  return !players.some(e => e.alive && e.teamSide !== p.teamSide && [a, middle, b].some(point =>
-    checkLineOfSight(ctx.map, e.position, point) === 'clear'));
 }
 
 export interface ShotVisualEvent {
@@ -520,10 +503,9 @@ export class CombatResolver {
   ) {
     const pickups: Array<{ playerId: string; pickedWeaponId: string; teammate?: boolean }> = [];
     if (!droppedWeapons.length) return pickups;
-    const cleanup = context?.cleanup;
     // 同时经过冥驹时，让低配队友先选；不改变战斗或阵容的原始迭代顺序。
-    const prioritize = cleanup || droppedWeapons.some(d => d.weaponId === 'operator' && d.ownerSide);
-    const eligible = prioritize ? players.filter(p => !cleanup || getWeaponCost(p.weaponId) < 2900)
+    const prioritize = droppedWeapons.some(d => d.weaponId === 'operator' && d.ownerSide);
+    const eligible = prioritize ? [...players]
       .sort((a, b) => getWeaponCost(a.weaponId) - getWeaponCost(b.weaponId)) : players;
     for (const p of eligible) {
       if (!p.alive || isBusy(p.playerId) || (p.blindTimer ?? 0) > 0) continue;
@@ -536,37 +518,36 @@ export class CombatResolver {
         const drop = droppedWeapons[i]!;
         const dropTier = WEAPON_TIER_ORDER[drop.weaponId] ?? 0;
         if (dropTier <= bestTier) continue;
-        if (distance(p.position, drop.position) > (cleanup ? CLEANUP_RANGE : WEAPON_PICKUP_RANGE)) continue;
-        if (cleanup && (drop.ownerSide !== p.teamSide || getWeaponCost(drop.weaponId) < 2900)) continue;
+        if (distance(p.position, drop.position) > WEAPON_PICKUP_RANGE) continue;
         if (context && !isSegmentWalkable(context.map, p.position, drop.position)) continue;
         if (context?.utilities.some(u => u.utilityType === 'wall' && u.remainingSec > 0 && u.endPosition &&
           (u.agentId === 'sage' || u.agentId === 'deadlock') &&
           segmentToSegmentDistance(p.position, drop.position, u.position, u.endPosition) <= u.radius)) continue;
-        if (context && cleanup && !safeRecovery(p, drop, players, context)) continue;
         bestTier = dropTier;
         bestIdx = i;
       }
 
       if (bestIdx !== -1) {
-        const picked = droppedWeapons[bestIdx]!;
-        const oldWeapon = p.weaponId;
-        p.weaponId = picked.weaponId;
-        droppedWeapons.splice(bestIdx, 1);
-
-        if (shouldDropWeapon(oldWeapon)) {
-          droppedWeapons.push({
-            id: this.nextId('drop'),
-            weaponId: oldWeapon,
-            ownerSide: p.teamSide,
-            position: { ...p.position },
-            droppedAtRound: picked.droppedAtRound,
-          });
-        }
+        const picked = this.pickUpDrop(p, droppedWeapons, bestIdx);
         pickups.push({ playerId: p.playerId, pickedWeaponId: picked.weaponId, teammate: picked.ownerSide === p.teamSide });
       }
     }
 
     return pickups;
+  }
+
+  /** Only the caller that reached and reserved a real drop may transfer it. */
+  public pickUpDrop(p: LivePlayerState, droppedWeapons: DroppedWeapon[], index: number): DroppedWeapon {
+    const [picked] = droppedWeapons.splice(index, 1);
+    const oldWeapon = p.weaponId;
+    p.weaponId = picked!.weaponId;
+    if (shouldDropWeapon(oldWeapon)) {
+      droppedWeapons.push({
+        id: this.nextId('drop'), weaponId: oldWeapon, ownerSide: p.teamSide,
+        position: { ...p.position }, droppedAtRound: picked!.droppedAtRound,
+      });
+    }
+    return picked!;
   }
 
   // 每 tick 都会扫敌；只有发现目标或听到声源才建立接触记录。

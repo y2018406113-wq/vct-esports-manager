@@ -150,6 +150,17 @@ const fixtures = (v: unknown) => array(v,validFixture);
 const point = (v: unknown) => obj(v) && num(v.x,-100_000,100_000) && num(v.y,-100_000,100_000);
 const matchTeams = (v: Row) => validTeam(v.teamA) && v.teamA.id === v.teamAId &&
   validTeam(v.teamB) && v.teamB.id === v.teamBId;
+function validWeaponRecovery(v: unknown, round: unknown) {
+  return obj(v) && num(v.remainingSec, 0, 5) && num(v.roundSec, 0, 200) && optional(v.unsafeSpike, point) &&
+    Array.isArray(v.orders) && v.orders.length > 0 && v.orders.length <= 10 &&
+    v.orders.every(o => obj(o) && identifier(o.playerId) && identifier(o.dropId)) &&
+    new Set(v.orders.map(o => o.playerId)).size === v.orders.length &&
+    new Set(v.orders.map(o => o.dropId)).size === v.orders.length &&
+    Array.isArray(v.drops) && v.drops.length <= 30 &&
+    v.drops.every(d => obj(d) && identifier(d.id) && identifier(d.weaponId) && point(d.position) &&
+      d.droppedAtRound === round && optional(d.ownerSide, side)) &&
+    new Set(v.drops.map(d => d.id)).size === v.drops.length;
+}
 function validLive(v: unknown) {
   return obj(v) && v.version === 1 && v.isCareerMatch === true && identifier(v.matchId) && matchTeams(v) &&
     optional(v.internationalExperience,validInternationalExperience) &&
@@ -176,6 +187,7 @@ function validLive(v: unknown) {
       .every(k=>enumOf(v[k],['AUTO','FULL_BUY','FORCE_BUY','HALF_BUY','ECO'])) && dict(v.playerAgentFitBonus,n=>num(n,-100,100)) && dict(v.streakyStates,hasText) &&
     optional(v.timeoutPreviewWasPaused,paused=>bool(paused) && side(v.pendingTimeoutTeam) &&
       int(v.pendingTimeoutTeam === 'A' ? v.timeoutsLeftA : v.timeoutsLeftB,1,500)) &&
+    optional(v.weaponRecovery, r => v.pendingAdvanceAfterRoundEnd === true && validWeaponRecovery(r, v.roundNumber)) &&
     optional(v.scope, s=>str(s,2000));
 }
 

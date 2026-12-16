@@ -5,9 +5,9 @@ import { CoachControlDialog } from '../components/broadcast/CoachControlDialog';
 import { TEAMS_BY_ID } from '../data';
 import type { CoachOrder, DroppedWeapon, LivePlayerState, RoundHistoryEntry } from '../types';
 import { loadoutFrom, validateOpening } from './CoachControl';
-import { KILL_CREDIT_REWARD, getWeaponCost } from './EconomyManager';
-import { MatchSimulator } from './SimulationLoop';
-import { isSegmentWalkable } from './Navigation';
+import { KILL_CREDIT_REWARD, getPlayerLoadoutValue, getWeaponCost } from './EconomyManager';
+import { FIXED_DT, MatchSimulator } from './SimulationLoop';
+import { distance, isSegmentWalkable } from './Navigation';
 import type { UtilitySystem } from './UtilitySystem';
 
 function start(round = 8) {
@@ -119,6 +119,7 @@ function endFixture(round = 8) {
   const live = sim as unknown as {
     utilitySystem: UtilitySystem;
     players: LivePlayerState[]; droppedWeapons: DroppedWeapon[]; handleUtilityKills(): void;
+    spikePlanted: boolean; spikePosition: LivePlayerState['position'] | null;
     finishRound(side: 'A', reason: RoundHistoryEntry['reason']): void; advanceAfterRoundEnd(): void;
   };
   const [victim, survivor] = live.players.filter(p => p.teamSide === 'A');
@@ -132,7 +133,7 @@ function endFixture(round = 8) {
 }
 
 describe('回合末保枪', () => {
-  it('低价队友优先，能顺路带走普通即时拾取范围外的高价主武器；不会穿过实体墙/火区', () => {
+  it('低价队友优先，先真实走入拾取半径；不会穿过实体墙/火区', () => {
     for (const danger of ['无', '火区', '墙'] as const) {
       const { sim, live, survivor } = endFixture();
       const a = survivor.position;
@@ -150,7 +151,15 @@ describe('回合末保枪', () => {
         remainingSec: 2, totalSec: 3, radius: 5,
       });
       live.finishRound('A', 'ELIMINATION');
+      expect(other.weaponId).toBe('classic');
+      expect(other.position).toEqual(a);
+      expect(sim.getSnapshot().round.roundHistory.at(-1)?.postRoundPickups).toBeUndefined();
+      for (let i = 0; i < 16; i++) sim.stepFixedTick();
       expect(other.weaponId).toBe(danger === '无' ? 'phantom' : 'classic');
+      if (danger === '无') {
+        expect(distance(other.position, b)).toBeCloseTo(28);
+        expect(sim.getSnapshot().round.roundHistory.at(-1)?.postRoundPickups).toHaveLength(1);
+      } else expect(other.position).toEqual(a);
       expect(survivor.weaponId).toBe('spectre');
     }
   });
@@ -180,7 +189,75 @@ describe('回合末保枪', () => {
     if (mode === '远处') live.droppedWeapons[0]!.position = { x: 10, y: 10 };
     if (mode === '危险') Object.assign(live.players.find(p => p.teamSide === 'B')!, { alive: true, position: survivor.position });
     live.finishRound('A', 'TIME_EXPIRED');
+    sim.fastForwardRound();
+    expect(sim.getSnapshot().round.roundHistory.at(-1)?.postRoundPickups).toBeUndefined();
+    // Survivor's raw weapon holds through the settlement itself; halftime/OT may reset next opening stock.
     expect(survivor.weaponId).toBe('spectre');
     expect(sim.getSnapshot().round.roundHistory.at(-1)?.savedWeapons).toBeUndefined();
+  });
+
+  it('活包危险区内不捡枪，拆除后同一把可安全留到下一局', () => {
+    for (const reason of ['ELIMINATION', 'SPIKE_DEFUSED'] as const) {
+      const { sim, live, survivor } = endFixture();
+      live.spikePlanted = true;
+      live.spikePosition = { ...survivor.position };
+      live.finishRound('A', reason);
+      const settled = sim.getSnapshot();
+      expect(survivor.weaponId).toBe(reason === 'SPIKE_DEFUSED' ? 'operator' : 'spectre');
+      expect(settled.round.roundHistory.at(-1)?.postRoundPickups?.length ?? 0)
+        .toBe(reason === 'SPIKE_DEFUSED' ? 1 : 0);
+    }
+  });
+
+  it('两人同枪时优先主狙；存档、战术暂停、直播固定步及快进继承同一把枪且不二次加钱', () => {
+    const { sim, live, survivor } = endFixture();
+    const sniper = live.players.find(p => p.handle === 'ZmjjKK')!;
+    Object.assign(sniper, { alive: true, hp: 100, weaponId: 'vandal', position: { ...survivor.position }, ultPoints: 0, blindTimer: 0 });
+    const a = sniper.position;
+    const point = Array.from({ length: 16 }, (_, i) =>
+      ({ x: a.x + 78 * Math.cos(i * Math.PI / 8), y: a.y + 78 * Math.sin(i * Math.PI / 8) }))
+      .find(p => isSegmentWalkable(sim.getSnapshot().map, a, p, 1))!;
+    const myDrop = live.droppedWeapons[0]!;
+    myDrop.position = point;
+    myDrop.ownerSide = 'B';
+    live.finishRound('A', 'ELIMINATION');
+    expect(sim.getSnapshot().round.weaponRecoveryRemainingSec).toBe(5);
+    expect(sniper.weaponId).toBe('vandal');
+    const settledCredits = sniper.credits;
+    sim.step(FIXED_DT);
+    expect(distance(sniper.position, a)).toBeGreaterThan(0);
+    expect(distance(sniper.position, a)).toBeLessThan(2);
+    expect(survivor.position).toEqual(a);
+    expect(sim.previewTacticalTimeout('A')).toBe(true);
+    const paused = MatchSimulator.restore(JSON.parse(JSON.stringify(sim.exportSessionState(true))));
+    const before = paused.getSnapshot();
+    expect(before.phase).toBe('TACTICAL_TIMEOUT');
+    paused.fastForwardRound();
+    expect(paused.getSnapshot()).toEqual(before);
+    expect(paused.cancelTacticalTimeout('A')).toBe(true);
+    expect(sim.cancelTacticalTimeout('A')).toBe(true);
+    expect(paused.getSnapshot().phase).toBe('ROUND_END');
+    const through = MatchSimulator.restore(JSON.parse(JSON.stringify(sim.exportSessionState(true))));
+    through.fastForwardRound();
+    for (let i = 0; i < 70; i++) sim.step(FIXED_DT);
+    expect(sniper.weaponId).toBe('operator');
+    expect(sniper.credits).toBe(settledCredits);
+    const fresh = sim.getSnapshot();
+    expect(fresh.teamARounds).toBe(5);
+    expect(fresh.round.teamAEconomy?.equipmentValue)
+      .toBe(fresh.players.filter(p => p.teamSide === 'A' && p.alive).reduce((sum, p) => sum + getPlayerLoadoutValue(p), 0));
+    expect(fresh.round.roundHistory.at(-1)?.postRoundPickups).toEqual([{
+      playerId: sniper.playerId, side: 'A', dropId: myDrop.id,
+      previousWeaponId: 'vandal', weaponId: 'operator', sourceSide: 'B',
+    }]);
+    expect(fresh.droppedWeapons.map(d => d.weaponId)).toEqual(['vandal']);
+    sim.fastForwardRound();
+    paused.fastForwardRound();
+    expect(paused.getSnapshot().round.roundHistory).toEqual(sim.getSnapshot().round.roundHistory);
+    expect(through.getSnapshot().round.roundHistory).toEqual(sim.getSnapshot().round.roundHistory);
+    expect(through.getSnapshot().players).toEqual(sim.getSnapshot().players);
+    expect(sim.getSnapshot().playersById[sniper.playerId]!.buyDetail?.weaponSpent).toBe(0);
+    expect(sim.getSnapshot().playersById[sniper.playerId]!.weaponId).toBe('operator');
+    expect(survivor.weaponId).toBe('spectre');
   });
 });

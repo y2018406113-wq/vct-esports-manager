@@ -210,7 +210,7 @@ describe('微操进入实况路径，不改战斗结算', () => {
     const d = fixture(high), resolver = new CombatResolver();
     d.droppedWeapons.push(drop);
     const pickup = () => resolver.processWeaponPickups([d.p], d.droppedWeapons, () => false,
-      { map: open, cleanup: false, utilities: [] });
+      { map: open, utilities: [] });
     expect(pickup()).toEqual([]);
     for (let i = 0; i < 28 && d.droppedWeapons.length; i++) {
       d.step(4 + i * FIXED_DT);

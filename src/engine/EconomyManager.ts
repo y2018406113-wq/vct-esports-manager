@@ -524,7 +524,7 @@ export function openingInventory(p: LivePlayerState, roundNumber: number) {
   };
 }
 
-function sniperFit(p: LivePlayerState, profile: Player | undefined) {
+export function sniperFit(p: LivePlayerState, profile: Player | undefined) {
   const agent = canonicalAgentId(p.agentId) ?? p.agentId;
   const specialist = agent === 'jett' || isChamberAgent(agent);
   const trait = profile?.traits?.includes('operator_ace') ?? false;

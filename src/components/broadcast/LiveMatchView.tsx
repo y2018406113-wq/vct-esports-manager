@@ -1547,7 +1547,8 @@ function NativeLiveMatchView({
               <BarrierDropBannerOverlay banner={snapshot.round.barrierDropBanner} />
               <SideSwapBannerOverlay banner={snapshot.round.sideSwapBanner} />
               <RoundBannerOverlay
-                banner={snapshot.lastRoundBanner}
+                banner={snapshot.round.weaponRecoveryRemainingSec !== undefined &&
+                  snapshot.round.weaponRecoveryRemainingSec <= 4 ? null : snapshot.lastRoundBanner}
                 highlightTags={currentBannerHighlights}
               />
             </div>
