@@ -1,4 +1,4 @@
-import type { CombatAwards, CombatCounters, CombatPlayerTotals, LivePlayerState, TeamSide } from '../types';
+import type { CombatAwards, CombatCounters, CombatPlayerTotals, LivePlayerState, MapScoreRecord, TeamSide } from '../types';
 
 const KILL_BY_ALIVE = [0, 70, 90, 110, 130, 150] as const;
 const MULTIKILL_BONUS = 50;
@@ -50,7 +50,10 @@ export function addCombatCounters<T extends CombatCounters>(total: T, partial: C
   return total;
 }
 
-export function completeACS(player: CombatPlayerTotals): number | null {
+type ACSRow = Pick<CombatPlayerTotals, 'roundsPlayed' | 'acsRounds' | 'acsPoints'>;
+type RankRow = ACSRow & Pick<CombatPlayerTotals, 'playerId' | 'kills' | 'deaths' | 'damageDealt' | 'firstKills'>;
+
+export function completeACS(player: ACSRow): number | null {
   if (!player.roundsPlayed || player.acsRounds !== player.roundsPlayed ||
       player.acsPoints === undefined || !Number.isFinite(player.acsPoints)) return null;
   return player.acsPoints / player.roundsPlayed;
@@ -60,7 +63,7 @@ function orderBy(a: number, b: number): number {
   return Math.abs(b - a) <= 1e-8 ? 0 : b - a;
 }
 
-export function compareCombatPlayers(a: CombatPlayerTotals, b: CombatPlayerTotals): number {
+export function compareCombatPlayers(a: RankRow, b: RankRow): number {
   return orderBy(completeACS(a) ?? -1, completeACS(b) ?? -1)
     || (b.kills - b.deaths) - (a.kills - a.deaths)
     || orderBy(a.damageDealt / Math.max(1, a.roundsPlayed), b.damageDealt / Math.max(1, b.roundsPlayed))
@@ -68,15 +71,27 @@ export function compareCombatPlayers(a: CombatPlayerTotals, b: CombatPlayerTotal
     || (a.playerId < b.playerId ? -1 : a.playerId > b.playerId ? 1 : 0);
 }
 
-export function chooseCombatAwards(rows: CombatPlayerTotals[], winningSide: TeamSide): CombatAwards | null {
-  if (rows.some(row => completeACS(row) === null)) return null;
+export function chooseCombatAwards(rows: readonly CombatPlayerTotals[], winningSide: TeamSide): CombatAwards | null {
+  if (new Set(rows.map(row => row.playerId)).size !== rows.length ||
+      rows.some(row => completeACS(row) === null)) return null;
   const ranked = [...rows].sort(compareCombatPlayers);
   const A = ranked.find(row => row.teamSide === 'A');
   const B = ranked.find(row => row.teamSide === 'B');
   if (!A || !B) return null;
   return {
-    mvpPlayerId: ranked[0]!.playerId,
+    mvpPlayerId: (winningSide === 'A' ? A : B).playerId,
     svpPlayerId: (winningSide === 'A' ? B : A).playerId,
     teamMvpPlayerIds: { A: A.playerId, B: B.playerId },
   };
+}
+
+/** Read observed totals, not a cached trophy ID stored under an older rule. */
+export function mapCombatAwards(score: MapScoreRecord): CombatAwards | null {
+  const { teamAScore:a, teamBScore:b, playerTotals:players } = score;
+  const rounds = a + b;
+  if (a === b || !players || players.length !== 10 ||
+      players.filter(p => p.teamSide === 'A').length !== 5 ||
+      players.filter(p => p.teamSide === 'B').length !== 5 ||
+      players.some(p => p.roundsPlayed !== rounds)) return null;
+  return chooseCombatAwards(players, a > b ? 'A' : 'B');
 }

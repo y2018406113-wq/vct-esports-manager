@@ -1,5 +1,5 @@
 import { createSeededRng } from './SeededRng';
-import { killCombatPoints } from './CombatScore';
+import { compareCombatPlayers, killCombatPoints } from './CombatScore';
 import type { MapReportPlayer, MapReportStats, PlayerRole, Team, TeamSide } from '../types';
 
 // Estimated opportunities, not bonus points. A role shifts involvement by only
@@ -94,6 +94,10 @@ export function quickReport(teamA: Team, teamB: Team, seed: string) {
   }
   return {
     round,
+    winnerMvp(side: TeamSide) {
+      return rosters[side].map(p => ({ ...p, acsRounds: p.roundsPlayed }))
+        .sort(compareCombatPlayers)[0]?.playerId ?? '';
+    },
     finish: (): MapReportStats => ({
       source: 'quick',
       players: players.map(({ aim: _aim, weight: _weight, ...player }) => player),

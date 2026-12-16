@@ -3,6 +3,8 @@ import type { CareerSaveSnapshot, MapScoreRecord, MatchReport, PlayerHonorBook,
   ReportPlayer, ScheduleMatch, Team } from '../types';
 import { createMatchReport, reportCombatAwards, reportKey } from './matchReports';
 import { clubKey } from './dynasty';
+import { reconcileFinalsNews, resultNewsEvents } from './careerNewsEvents';
+import { addLeagueNews } from './leagueNews';
 import { playerKey } from './playerRegions';
 import { CLUB_HALL_MIN, HALL_MIN, honorScore, isHallMember, readOrInitializeHonors,
   settleMatchHonors, validPlayerHonors } from './playerHonors';
@@ -32,17 +34,29 @@ function finalFixture(a:Team,b:Team,id:string,stage:ScheduleMatch['stage'],tourn
 }
 
 describe('career player honors',()=>{
-  it('awards actual final starters, all-side ACS FMVP and a verified Grand Slam without double settlement',()=>{
+  it('awards FMVP to the winning final five only and keeps event MVP independent',()=>{
     get().startNewCareer('xlg','honors-awards');
     const s=get(), a=s.teams.xlg!, b=s.teams.edg!;
     const masters=finalFixture(a,b,'test-masters-final','MASTERS_PLAYOFFS','MASTERS_SANTIAGO');
     const mr=createMatchReport(s,masters,masters.mapResults)!;
+    const prior={...mr,id:'prior-event-round'};
+    const priorFixture={...masters,id:prior.id,bracketSlot:'UB_SF1' as const};
     const group={ ...s,mastersSantiago:{id:'MASTERS_SANTIAGO' as const,nameZh:'圣地亚哥大师赛',topSeeds:[],
-      swissRecords:{},swissMatches:[],playoffMatches:[masters],championTeamId:a.id},matchReports:{[reportKey(s.seasonYear,mr.id)]:mr} };
+      swissRecords:{},swissMatches:[],playoffMatches:[priorFixture,masters],championTeamId:a.id},matchReports:{
+        [reportKey(s.seasonYear,prior.id)]:prior, [reportKey(s.seasonYear,mr.id)]:mr,
+      } };
     const staged=settleMatchHonors(s,group,masters);
     expect(awardRows(staged.playerHonors!,'masters')).toHaveLength(5);
     const best=b.roster[3]!, top=staged.playerHonors!.players[playerKey(best)]!;
-    expect(top.awards[0]).toMatchObject({kind:'fmvp',club:{id:b.id},acs:5200/21,event:'圣地亚哥大师赛'});
+    expect(top.awards).toHaveLength(1);
+    expect(top.awards[0]).toMatchObject({kind:'eventMvp',club:{id:b.id},acs:5200/21,event:'圣地亚哥大师赛'});
+    const champion=staged.playerHonors!.players[playerKey(a.roster[0]!)]!;
+    const fmvp=champion.awards.find(award=>award.kind==='fmvp')!;
+    expect(fmvp).toMatchObject({club:{id:a.id},acs:3800/21,event:'圣地亚哥大师赛',matchId:masters.id});
+    const awardNews=resultNewsEvents(s,staged,masters,mr,group.mastersSantiago.playoffMatches);
+    expect(awardNews.filter(e=>e.kind==='honor'&&e.award==='总决赛 FMVP'))
+      .toMatchObject([{team:{id:a.id},player:champion.handle}]);
+    expect(awardNews).toContainEqual(expect.objectContaining({kind:'honor',award:'赛事 MVP',player:best.handle}));
     expect(staged.playerHonors!.players[playerKey(a.roster[0]!)]!.awards
       .filter(x=>x.kind==='map30')).toHaveLength(1);
     expect(staged.playerHonors!.players[playerKey(a.roster[1]!)]!.awards
@@ -63,6 +77,22 @@ describe('career player honors',()=>{
     const partial=settleMatchHonors(old,{...completed,matchReports:{...old.matchReports,[reportKey(s.seasonYear,wc.id)]:missing}},wc);
     expect(awardRows(partial.playerHonors!,'champions')).toHaveLength(5);
     expect(awardRows(partial.playerHonors!,'fmvp')).toHaveLength(1); // Only the observed Masters final.
+
+    // A legacy final that awarded the runner-up is repaired only from its
+    // retained evidence; the original saved book and non-FMVP awards survive.
+    const legacy=structuredClone(staged.playerHonors!);
+    legacy.players[champion.id]!.awards=champion.awards.filter(row=>row.kind!=='fmvp');
+    legacy.players[top.id]!.awards.push({...fmvp,club:mr.teamB,handle:top.handle,acs:5200/21});
+    const stale=addLeagueNews([], ...resultNewsEvents(s,{playerHonors:legacy},{...masters,winnerId:b.id},mr,[masters]));
+    const fixed=readOrInitializeHonors(legacy,staged.matchReports);
+    expect(fixed).toEqual(staged.playerHonors);
+    expect(legacy.players[top.id]!.awards.at(-1)?.kind).toBe('fmvp');
+    expect(readOrInitializeHonors(legacy,{})).toBe(legacy);
+    expect(readOrInitializeHonors(fixed,staged.matchReports)).toBe(fixed);
+    const fixedNews=reconcileFinalsNews(stale,legacy,fixed);
+    expect(stale.find(article=>article.title.includes('总决赛 FMVP'))?.teamIds).toEqual([b.id]);
+    expect(fixedNews.filter(article=>article.title.includes('总决赛 FMVP'))).toMatchObject([{teamIds:[a.id]}]);
+    expect(fixedNews.find(article=>article.title.includes('赛事 MVP'))?.teamIds).toEqual([b.id]);
   });
 
   it('initializes career milestones from verifiable old rows, never inventing old champions or map kills',()=>{

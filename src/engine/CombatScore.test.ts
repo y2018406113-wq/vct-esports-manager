@@ -197,12 +197,13 @@ const row = (id: string, teamSide: 'A' | 'B', fields: Partial<CombatPlayerTotals
   damageDealt: 2000, firstKills: 1, clutchesWon: 0, acsPoints: 3000, acsRounds: 10, roundsPlayed: 10, ...fields,
 });
 
-it('全场 ACS 首位可以来自败方；全部平手时按 K−D → ADR → FK，再稳定 ID', () => {
+it('败方 ACS 即使全场最高也只拿 SVP；胜方按 ACS → K−D → ADR → FK，再稳定 ID', () => {
   const w = row('winner', 'A', { acsPoints: 3009, kills: 20, damageDealt: 3000, firstKills: 5 });
   const l = row('loser', 'B', { acsPoints: 3010, kills: 11, deaths: 20 });
   expect(chooseCombatAwards([w, l], 'A')).toEqual({
-    mvpPlayerId: 'loser', svpPlayerId: 'loser', teamMvpPlayerIds: { A: 'winner', B: 'loser' },
+    mvpPlayerId: 'winner', svpPlayerId: 'loser', teamMvpPlayerIds: { A: 'winner', B: 'loser' },
   });
+  expect(chooseCombatAwards([w, l], 'B')).toMatchObject({mvpPlayerId:'loser',svpPlayerId:'winner'});
   const sorted = [
     row('K-D', 'A', { kills: 11 }),
     row('ADR', 'A', { damageDealt: 2001 }),
@@ -211,5 +212,5 @@ it('全场 ACS 首位可以来自败方；全部平手时按 K−D → ADR → F
   ];
   expect([...sorted].reverse().sort(compareCombatPlayers)).toEqual(sorted);
   expect(chooseCombatAwards([w, { ...l, acsRounds: 9 }], 'A')).toBeNull();
-  expect(chooseCombatAwards([row('zz', 'A'), row('aa', 'B')], 'A')?.mvpPlayerId).toBe('aa');
+  expect(chooseCombatAwards([row('zz', 'A'), row('aa', 'A'), row('0', 'B')], 'A')?.mvpPlayerId).toBe('aa');
 });

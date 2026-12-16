@@ -501,14 +501,6 @@ export function selectSeriesMaps(
   return [map1, map2, map3, map4, decider];
 }
 
-function pickSeriesMvp(team: Team, rng: RandomFn): string {
-  const sorted = [...team.roster].sort((a, b) => b.rating - a.rating);
-  const roll = rng();
-  if (roll < 0.52 && sorted[0]) return sorted[0].id;
-  if (roll < 0.8 && sorted[1]) return sorted[1].id;
-  return (sorted[2] ?? sorted[0])?.id ?? '';
-}
-
 function hasMapFinished(scoreA: number, scoreB: number): boolean {
   const maxR = Math.max(scoreA, scoreB);
   const minR = Math.min(scoreA, scoreB);
@@ -703,13 +695,16 @@ export function simulateSingleMapScore(
 
   const aWins = scoreA > scoreB;
   const winnerTeam = aWins ? teamA : teamB;
+  // Keep the simulation RNG cursor where the old random award left it.
+  // MVP itself now comes from recorded actions, not a draw or base OVR.
+  rng();
 
   return {
     mapId,
     teamAScore: scoreA,
     teamBScore: scoreB,
     winnerId: winnerTeam.id,
-    mvpPlayerId: pickSeriesMvp(winnerTeam, rng),
+    mvpPlayerId: report?.winnerMvp(aWins ? 'A' : 'B') ?? '',
     startingAttackTeamId: startingAttackSide === 'A' ? teamA.id : teamB.id,
     half1Score: { teamA: half1A, teamB: half1B },
     half2Score: { teamA: half2A, teamB: half2B },

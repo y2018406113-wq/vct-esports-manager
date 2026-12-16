@@ -1,12 +1,12 @@
-import type { FinanceEntry, MatchReport, ScheduleMatch, Team } from '../types';
+import type { FinanceEntry, MatchReport, PlayerHonorBook, ScheduleMatch, Team } from '../types';
 import type { TransferCommand, TransferNews } from '../types/transfer';
 import { clubKey } from './dynasty';
 import { playerKey } from './playerRegions';
 import { reportKey, sameTeamInReport } from './matchReports';
-import { isHallMember } from './playerHonors';
+import { isHallMember, validPlayerHonors } from './playerHonors';
 import { SPONSORS } from './seasonSponsor';
 import type { YouthPlayer } from './youthAcademy';
-import type { LeagueNewsEvent } from './leagueNews';
+import { addLeagueNews, type LeagueNewsEvent, type LeagueNewsItem } from './leagueNews';
 import type { CareerState } from './useCareerStore';
 
 function context(state: CareerState, sourceId: string, seasonYear = state.seasonYear) {
@@ -23,6 +23,34 @@ function shortKey(s: string) {
   let hash = 2166136261;
   for (let i = 0; i < s.length; i++) hash = Math.imul(hash ^ s.charCodeAt(i), 16777619);
   return (hash >>> 0).toString(36);
+}
+const awardSourceId=(id:string,awardId:string) => 'award:'+shortKey(id+':'+awardId);
+
+/** Refresh only news about the specific FMVP entries corrected from match evidence. */
+export function reconcileFinalsNews(news:LeagueNewsItem[], before:PlayerHonorBook|undefined, after:PlayerHonorBook):LeagueNewsItem[] {
+  if (before===after || !validPlayerHonors(before) || !news.length) return news;
+  const finals=Object.values(after.players).flatMap(p=>p.awards.filter(a=>a.kind==='fmvp').map(a=>[a.id,{p,a}] as const));
+  const byAward=new Map(finals);
+  const changes=new Map(Object.values(before.players).flatMap(p=>p.awards.filter(a=>a.kind==='fmvp' &&
+    !after.players[p.id]?.awards.some(row=>row.id===a.id)).map(a=>[awardSourceId(p.id,a.id),byAward.get(a.id)] as const)));
+  if (!changes.size) return news;
+  const result=new Map<string,LeagueNewsItem>();
+  for (const article of news) {
+    if (article.kind!=='honor' || !changes.has(article.source.id)) {
+      if (!result.has(article.id)) result.set(article.id,article);
+      continue;
+    }
+    const replacement=changes.get(article.source.id);
+    if (!replacement) continue;
+    const {p,a}=replacement;
+    const fixed=addLeagueNews([],{
+      seasonYear:article.seasonYear,phase:article.source.phase,week:article.source.week,
+      sourceId:awardSourceId(p.id,a.id),kind:'honor',award:'总决赛 FMVP',event:a.event,
+      team:a.club,player:a.handle,acs:a.acs,
+    })[0];
+    if (fixed && !result.has(fixed.id)) result.set(fixed.id,fixed);
+  }
+  return [...result.values()];
 }
 
 export function transferNewsEvents(state: CareerState, next: Partial<CareerState>): LeagueNewsEvent[] {
@@ -120,8 +148,9 @@ export function resultNewsEvents(state: CareerState, next: Partial<CareerState>,
     if (award.year !== year || !(award.kind in categories)) continue;
     const annualAward = award.kind === 'regionMvp' || award.kind === 'rookie' || award.kind === 'firstTeam';
     if (annualAward ? !annual : award.matchId !== match.id) continue;
+    if (award.kind === 'fmvp' && award.club.id !== match.winnerId) continue;
     if (award.kind === 'firstTeam' && clubKey(award.club.id) !== clubKey(state.userTeamId ?? '')) continue;
-    result.push({...context(state,'award:'+shortKey(person.id+':'+award.id)),kind:'honor',team:award.club,player:award.handle,
+    result.push({...context(state,awardSourceId(person.id,award.id)),kind:'honor',team:award.club,player:award.handle,
       award:categories[award.kind as keyof typeof categories],event:award.event,acs:award.acs});
   }
   return result;

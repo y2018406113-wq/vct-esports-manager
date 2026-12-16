@@ -45,13 +45,21 @@ describe('new simulation evidence', () => {
     const without = seeded(99), withStats = seeded(99);
     const plain = simulateSeriesResult(teamA, teamB, 3, without);
     const sidecar = simulateSeriesResult(teamA, teamB, 3, withStats, { reportSeed: 'quick-evidence' });
-    expect({ ...sidecar, mapResults: sidecar.mapResults.map(({ reportStats: _data, ...m }) => m) }).toEqual(plain);
+    const withoutAwards = (score:MapScoreRecord) => {
+      const { reportStats: _data, mvpPlayerId: _mvp, ...m } = score;
+      return m;
+    };
+    expect({ ...sidecar, mapResults: sidecar.mapResults.map(withoutAwards) })
+      .toEqual({ ...plain, mapResults: plain.mapResults.map(withoutAwards) });
+    expect(plain.mapResults.every(m => !m.mvpPlayerId)).toBe(true);
     expect(withStats()).toBe(without());
     expect(simulateSeriesResult(teamA, teamB, 3, seeded(99), { reportSeed: 'quick-evidence' })).toEqual(sidecar);
     for (const map of sidecar.mapResults) {
       const rows = map.reportStats!.players;
       const rounds = map.teamAScore + map.teamBScore;
       expect(map.reportStats?.source).toBe('quick');
+      const winnerRows = rows.filter(p => (map.winnerId===teamA.id?teamA:teamB).roster.some(s=>s.id===p.playerId));
+      expect(winnerRows.find(p => p.playerId===map.mvpPlayerId)?.acsPoints).toBe(Math.max(...winnerRows.map(p=>p.acsPoints!)));
       expect(rows.map(p => p.playerId)).toEqual([...teamA.roster, ...teamB.roster].map(p => p.id));
       const sum = (key: 'kills' | 'deaths' | 'firstKills' | 'firstDeaths', subset = rows) =>
         subset.reduce((n, p) => n + p[key]!, 0);
@@ -157,18 +165,18 @@ describe('new simulation evidence', () => {
 });
 
 describe('report and leaderboard', () => {
-  it('keeps a losing-player highest ACS, uses raw weighted rounds, de-duplicates matches, and isolates seasons', () => {
+  it('keeps the losing player’s highest ACS but only credits winner MVP; de-duplicates and isolates seasons', () => {
     const one = result('r1', 17, 1700, 8500).wrap();
     const two = result('r2', 29, 5800, 2900).wrap();
     const prior = { ...result('r1', 23, 9200, 4600).wrap(), year: 2025 };
-    expect(reportCombatAwards(one)?.mvpPlayerId).toBe(teamB.roster[0]!.id);
+    expect(reportCombatAwards(one)?.mvpPlayerId).toBe(teamA.roster[0]!.id);
     expect(reportCombatAwards(one)?.svpPlayerId).toBe(teamB.roster[0]!.id);
     const data = [one, two, one, prior];
     const before = JSON.stringify(data);
     const table = seasonLeaderboard(data, 2026);
     const a = table.find(p => p.id === teamA.roster[0]!.id)!;
     const b = table.find(p => p.id === teamB.roster[0]!.id)!;
-    expect([a.matches, a.rounds, a.acs, a.adr, a.mvp, b.mvp]).toEqual([2, 46, 7500 / 46, 100, 1, 1]);
+    expect([a.matches, a.rounds, a.acs, a.adr, a.mvp, b.mvp]).toEqual([2, 46, 7500 / 46, 100, 2, 0]);
     expect(JSON.stringify(data)).toBe(before);
     expect(seasonLeaderboard(data, 2025).find(p => p.id === a.id)?.matches).toBe(1);
     expect(rankPlayers(table, 'acs')[0]?.id).toBe(b.id);
@@ -214,8 +222,9 @@ describe('report and leaderboard', () => {
   });
 
   it('credits exactly one tied MVP using K−D, then ADR, then FK, and keeps the losing-side award independent', () => {
-    const { map, fixture } = result('tied-acs', 20, 5000, 5000);
-    const a = map.reportStats!.players[0]!, b = map.reportStats!.players[5]!;
+    const { map, fixture } = result('tied-acs', 20, 5000, 5500);
+    const a = map.reportStats!.players[0]!, peer = map.reportStats!.players[1]!, b = map.reportStats!.players[5]!;
+    peer.acsPoints=a.acsPoints;
     const decide = () => {
       const report = createMatchReport({ seasonYear: 2026, teams: TEAMS_BY_ID, userTeamId: teamA.id }, fixture, [map])!;
       const awards = reportCombatAwards(report)!;
@@ -223,15 +232,15 @@ describe('report and leaderboard', () => {
       expect(seasonLeaderboard([report], 2026).filter(p => p.mvp === 1).map(p => p.id)).toEqual([awards.mvpPlayerId]);
       return awards.mvpPlayerId;
     };
-    b.kills = 8;
-    expect(decide()).toBe(b.playerId);
-    b.kills = a.kills;
-    b.deaths = a.deaths;
+    peer.kills = 8;
+    expect(decide()).toBe(peer.playerId);
+    peer.kills = a.kills;
+    peer.deaths = a.deaths;
     a.damageDealt = 4000;
     expect(decide()).toBe(a.playerId);
-    b.damageDealt = a.damageDealt;
-    b.firstKills = 2;
-    expect(decide()).toBe(b.playerId);
+    peer.damageDealt = a.damageDealt;
+    peer.firstKills = 2;
+    expect(decide()).toBe(peer.playerId);
     const incomplete = createMatchReport({ seasonYear: 2026, teams: TEAMS_BY_ID, userTeamId: teamA.id },
       { ...fixture, mapResults: [map, { ...map, reportStats: undefined }] }, [map, { ...map, reportStats: undefined }])!;
     expect(reportCombatAwards(incomplete)).toBeNull();

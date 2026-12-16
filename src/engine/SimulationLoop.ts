@@ -58,7 +58,7 @@ import { simulationAgentFit } from './BPEngine';
 import { CombatResolver, shouldDropWeapon, type CombatStepContext } from './CombatResolver';
 import { tracerless } from './WeaponIdentity';
 import { addCombatCounters, addCombatDamage, addCombatKill, addCombatUtilityAssist, chooseCombatAwards,
-  initCombatScore } from './CombatScore';
+  initCombatScore, mapCombatAwards } from './CombatScore';
 import {
   applyOpening, defaultOpening, makeCoachBoard, validateOpening, type CoachBoard,
 } from './CoachControl';
@@ -2894,7 +2894,12 @@ export class MatchSimulator {
     this.killFeed = [...saved.killFeed];
     this.commentaryFeed = [...saved.commentaryFeed];
     this.heatmapPoints = [...saved.heatmapPoints];
-    this.mapScoreRecords = saved.mapScoreRecords.map(cloneMapScore);
+    this.mapScoreRecords = saved.mapScoreRecords.map(record => {
+      const score = cloneMapScore(record);
+      if (!score.playerTotals && !score.combatAwards) return score;
+      const awards = mapCombatAwards(score);
+      return { ...score, mvpPlayerId: awards?.mvpPlayerId ?? '', combatAwards: awards ?? undefined };
+    });
     this.priorMapsTotalsById.clear();
     for (const row of saved.priorMapsTotals) {
       this.priorMapsTotalsById.set(row.playerId, { ...row, assists: row.assists ?? 0 });
