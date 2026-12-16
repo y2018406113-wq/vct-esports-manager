@@ -10,9 +10,9 @@ const site = map.siteZones.find(z => z.site === 'B')!;
 const guards = site.defenseHoldPositions!;
 
 describe('幽邃地窟 B 点默认防守', () => {
-  it('两侧各看住同一入口并保留包点视线，不占安包区，不改变其他图', () => {
+  it('两侧各看住同一入口并保留包点视线，不占安包区，不改变其他既有图', () => {
     expect(ALL_MAPS.flatMap(m => m.siteZones.flatMap(z => z.defenseHoldPositions ? [m.id + ':' + z.site] : [])))
-      .toEqual(['abyss:B']);
+      .toEqual(['abyss:B', 'breeze:A', 'breeze:B', 'icebox:A', 'icebox:B']);
     expect(guards).toHaveLength(2);
     const [north, south] = guards;
     expect(north!.position.y).toBeLessThan(site.plantPoint.y);

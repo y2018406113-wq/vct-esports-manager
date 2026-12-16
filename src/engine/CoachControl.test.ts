@@ -212,8 +212,8 @@ describe('教练接管：引擎实装而非显示覆盖', () => {
     expect(sim.getCoachBoard()!.orders).toEqual([]);
   });
 
-  it('11 张战术图的攻守区均有可用站位；所有可选点可走，不得越到对方出生区', () => {
-    expect(ALL_MAPS).toHaveLength(11);
+  it('13 张战术图的攻守区均有可用站位；所有可选点可走，不得越到对方出生区', () => {
+    expect(ALL_MAPS).toHaveLength(13);
     for (const map of ALL_MAPS) for (const attacking of [true, false]) {
       const valid = openingArea(map, attacking);
       const prep = attacking ? map.buyBarriers.attackPrepSpots : map.buyBarriers.defensePrepSpots;

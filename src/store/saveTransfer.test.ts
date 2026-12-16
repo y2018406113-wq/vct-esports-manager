@@ -1,3 +1,4 @@
+import { legacyScoreFixture } from '../engine/legacyScoreFixture';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MatchSimulator } from '../engine/SimulationLoop';
 import { hasTacticalLayout } from '../data/maps';
@@ -137,11 +138,13 @@ describe('portable career backups',()=>{
     for(let attempt=0; attempt<8 && !get().getNextUserMatch(); attempt++) get().simulateCurrentRound();
     const s=get(), match=s.getNextUserMatch()!;
     expect(match?.bestOf).toBe(3);
+    const restore = legacyScoreFixture('icebox', 'breeze');
     const end=new MatchSimulator({matchId:match.id,bestOf:3,teamA:s.teams[match.teamAId!]!,
       teamB:s.teams[match.teamBId!]!,mapOrder:['icebox','breeze','ascent'],
       scoreOnlyMap:mapId=>({mapId,teamAScore:13,teamBScore:8,winnerId:match.teamAId!,
         mvpPlayerId:s.teams[match.teamAId!]!.roster[0]!.id})});
     const live=end.exportSessionState(true)!;
+    restore();
     expect(live).toMatchObject({players:[],awaitingConfirmation:true});
     get().saveActiveLiveMatch(live,liveMatchScope(get()));
     const original=createSnapshotFromState(get())!;

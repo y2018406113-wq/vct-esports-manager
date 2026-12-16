@@ -62,7 +62,8 @@ export interface BPVetoSessionState {
 }
 
 export const MAP_META_AGENTS: Record<MapId, string[]> = {
-  icebox: [], breeze: [],
+  icebox: ['jett', 'raze', 'viper', 'sova', 'kayo', 'killjoy', 'sage'],
+  breeze: ['jett', 'yoru', 'viper', 'sova', 'kayo', 'cypher', 'skye'],
   split: ['raze', 'omen', 'viper', 'skye', 'breach', 'cypher', 'sage'],
   fracture: ['neon', 'raze', 'brimstone', 'breach', 'fade', 'cypher', 'killjoy'],
   pearl: ['jett', 'astra', 'viper', 'fade', 'kayo', 'killjoy', 'cypher'],

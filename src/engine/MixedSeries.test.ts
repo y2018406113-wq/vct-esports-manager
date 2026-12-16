@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { legacyScoreFixture } from './legacyScoreFixture';
+import { beforeEach, afterEach, describe, expect, it } from 'vitest';
 import { MAPS_BY_ID, TEAMS_BY_ID } from '../data';
 import { simulateSingleMapScore } from '../store/tournamentEngine';
 import type { MapId, MapScoreRecord, TeamSide } from '../types';
@@ -7,6 +8,7 @@ import { MatchSimulator } from './SimulationLoop';
 const teamA = TEAMS_BY_ID.xlg!;
 const teamB = TEAMS_BY_ID.edg!;
 const pearlLayout = MAPS_BY_ID.pearl;
+beforeEach(() => { legacyScoreFixture('breeze', 'icebox'); });
 afterEach(() => { MAPS_BY_ID.pearl = pearlLayout; });
 const scoreOnlyMap = (id: MapId, side: TeamSide, rng: () => number) =>
   simulateSingleMapScore(teamA, teamB, id, rng, false, { forceStartingAttackSide: side });
@@ -55,7 +57,7 @@ describe('比分地图与实况地图混合的系列赛', () => {
   });
 
   it.each([3, 5])('BO%i 双方均可在第一张实况地图前结束系列赛', (bestOf) => {
-    // 现只有两张比分图。BO5 复现旧图池中第三张也仅计比分的情形。
+    // 旧版曾有两张比分图。BO5 复现旧图池中第三张也仅计比分的情形。
     if (bestOf === 5) MAPS_BY_ID.pearl = { ...MAPS_BY_ID.icebox, id: 'pearl' };
     const order: MapId[] = bestOf === 3
       ? ['breeze', 'icebox', 'ascent']

@@ -130,8 +130,8 @@ export type ActiveMapId =
 
 // Legacy saves only guarantee mastery for the original eight maps.
 type BaseMapId = ActiveMapId | 'ascent';
-export type LayoutMapId = BaseMapId | 'split' | 'fracture' | 'pearl';
-export type MapId = LayoutMapId | 'icebox' | 'breeze';
+export type LayoutMapId = BaseMapId | 'split' | 'fracture' | 'pearl' | 'icebox' | 'breeze';
+export type MapId = LayoutMapId;
 export type SiteId = 'A' | 'B' | 'C';
 
 export interface Point2D {

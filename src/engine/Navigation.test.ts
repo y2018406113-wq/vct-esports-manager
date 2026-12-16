@@ -297,7 +297,7 @@ describe('Phase 2 Map Physics & NavGraph Integrity (All 4 Maps)', () => {
     expect(issues).toEqual([]);
   });
 
-  it('has official Riot minimap PNG assets and manifest entries for every map', () => {
+  it('has tactical minimap PNG assets and manifest entries for every map', () => {
     const publicDir = path.resolve(process.cwd(), 'public');
     const manifestPath = path.join(publicDir, 'assets', 'maps', 'manifest.json');
     expect(fs.existsSync(manifestPath)).toBe(true);
@@ -309,7 +309,7 @@ describe('Phase 2 Map Physics & NavGraph Integrity (All 4 Maps)', () => {
       expect(relUrl, `manifest entry missing for ${map.id}`).toBeTruthy();
       expect(map.assetPath).toBe(relUrl);
       const pngPath = path.join(publicDir, relUrl!.replace(/^\/+/, ''));
-      expect(fs.existsSync(pngPath), `official PNG missing for ${map.id}: ${pngPath}`).toBe(true);
+      expect(fs.existsSync(pngPath), `minimap PNG missing for ${map.id}: ${pngPath}`).toBe(true);
       expect(fs.statSync(pngPath).size).toBeGreaterThan(10000);
     }
     expect(MAPS_BY_ID.ascent.activeInPool).toBe(false);

@@ -38,6 +38,7 @@ export interface ExpansionSiteSpec {
   plantPoint: Point2D;
   plantOutline: [number, number][];
   attackApproaches?: SiteZone['attackApproaches'];
+  defenseHoldPositions?: SiteZone['defenseHoldPositions'];
   boundsRect: [number, number, number, number];
   defaultPostPlantPositions: Point2D[];
 }
@@ -144,6 +145,7 @@ export function buildExpansionMap(spec: ExpansionMapSpec): TacticalMapData {
         plantPoint: s.plantPoint,
         plantPolygon: s.plantOutline.map(([x, y]) => pt(x, y)),
         attackApproaches: s.attackApproaches,
+        defenseHoldPositions: s.defenseHoldPositions,
         boundsPolygon: rectPoly(...s.boundsRect),
         defaultPostPlantPositions: s.defaultPostPlantPositions,
       }),
