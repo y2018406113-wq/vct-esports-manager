@@ -3365,9 +3365,12 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const active = restoreChallengersLive(state, state.activeChallengersMatch);
       if (active) return active.fixture.id === matchId ? { ok: true, message: '继续次级联赛对局。' }
         : { ok: false, message: '请先完成挂起的次级联赛对局。' };
-      const next = prepareChallengersLive(state, matchId);
+      const circuit = moveTier2World(state);
+      if (!grassrootsFive(state,circuit))
+        return {ok:false,message:'草根队需要五名合法首发，请先补齐或核对名单。'};
+      const next = prepareChallengersLive({...state,challengers:circuit}, matchId);
       if (!next) return { ok: false, message: '本场不可开赛。请回到次级联赛，选择我队下一场有效赛程。' };
-      set({ activeChallengersMatch: next });
+      set({ challengers:circuit, activeChallengersMatch: next });
       triggerAutoSave();
       return { ok: true, message: '已进入次级联赛备战。' };
     },

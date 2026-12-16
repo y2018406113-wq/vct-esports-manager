@@ -44,7 +44,14 @@ describe('grassroots save and fictional seat lifecycle',()=>{
     const upcoming=nextChallengersFixture(current.challengers!,home.id)!;
     useCareerStore.setState({teams:{...current.teams,[home.id]:{...own,roster:own.roster.slice(0,4)}}});
     expect(get().simulateChallengersFixture(upcoming.id).message).toContain('五名合法首发');
+    expect(get().prepareChallengersMatch(upcoming.id).message).toContain('五名合法首发');
+    expect(get().activeChallengersMatch).toBeUndefined();
     expect(get().challengers?.regions.CN.reports[upcoming.id]).toBeUndefined();
+    const ordered = {...own,roster:[...own.roster].reverse()};
+    useCareerStore.setState({teams:{...get().teams,[home.id]:ordered}});
+    expect(get().prepareChallengersMatch(upcoming.id).ok).toBe(true);
+    const resumed=get().activeChallengersMatch!;
+    expect((resumed.controlledSide==='A'?resumed.teamA:resumed.teamB).roster.map(playerKey)).toEqual(ordered.roster.map(playerKey));
     const other=createChallengers(initial.seasonYear);
     expect(other.regions.CN.entries[home.id]).toBeUndefined();
   });
