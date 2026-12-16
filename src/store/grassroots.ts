@@ -115,7 +115,8 @@ export function grassrootsPremierDecision(s:CareerState) {
   const rank=placement?.played ? placement.rank : undefined;
   if (g.retention?.fixture.status==='COMPLETED') return g.retention.fixture.winnerId===g.teamId
     ? {type:'retain' as const,expiresAfter:Math.max(seat.expiresAfter,s.seasonYear+1),reason:'赢下保级 BO3，保留模拟席位'}
-    : {type:'demote' as const,reason:'保级 BO3 负于 '+g.retention.rival.shortName};
+    : {type:'demote' as const,reason:'保级 BO3 '+g.retention.fixture.teamAMapsWon+':'+
+      g.retention.fixture.teamBMapsWon+' 负于 '+g.retention.rival.shortName};
   if (g.retention || rank===table.length) return {type:'retention' as const,rank};
   if (international) return {type:'extend' as const,expiresAfter:Math.max(seat.expiresAfter,s.seasonYear+2),reason:'获得国际赛资格，续期两年'};
   if (rank!==undefined&&rank<=6) return {type:'retain' as const,expiresAfter:Math.max(seat.expiresAfter,s.seasonYear+1),reason:'联赛总排名前六，达到模拟保级线'};
@@ -136,10 +137,12 @@ export function finishRetention(g:GrassrootsCareer,home:Team,year:number, maps?:
   if (maps) {
     if (maps.length<2||maps.length>3||new Set(maps.map(m=>m.mapId)).size!==maps.length ||
         maps.slice(0,-1).every(m=>m.winnerId===maps[0]!.winnerId) && maps.length===3) return;
+    const pool=challengersMapPool(year);
     if (maps.some(m=>{
       const hi=Math.max(m.teamAScore,m.teamBScore),lo=Math.min(m.teamAScore,m.teamBScore);
       const winner=m.teamAScore>m.teamBScore?home.id:contest.rival.id;
-      return !Number.isInteger(hi)||!Number.isInteger(lo)||lo<0||hi<13||(hi>13?hi-lo!==2:lo>11)||m.winnerId!==winner;
+      return !pool.includes(m.mapId)||!Number.isInteger(hi)||!Number.isInteger(lo)||lo<0||
+        hi<13||(hi>13?hi-lo!==2:lo>11)||m.winnerId!==winner;
     })) return;
     const a=maps.filter(m=>m.winnerId===home.id).length,b=maps.length-a;
     if (a!==2&&b!==2) return;

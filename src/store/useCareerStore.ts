@@ -1980,6 +1980,12 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
     const home=s.grassroots?.tier==='challengers' && s.teams[s.grassroots.teamId];
     return circuit && home ? putChallengersEntry(circuit,grassrootsEntry(home)) : circuit;
   };
+  const grassrootsFive = (s:CareerState,circuit?:ChallengersState) => {
+    const g=s.grassroots;
+    if (g?.tier!=='challengers') return true;
+    const home=s.teams[g.teamId];
+    return playableFive(home)&&circuit?.regions[g.region].entries[g.teamId]?.team===home;
+  };
   const commitTier2 = (s:CareerState,next:ChallengersState|undefined,original:ChallengersState|undefined,message:string):TransferResult=>{
     if (!next||next===original) return {ok:false,message:'所选次级赛程尚未就绪，或本轮已结算。'};
     set({...awardAcademyChallengers(s,next),...afterChallengersResult(s,next)});
@@ -2062,6 +2068,9 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const circuit=moveTier2World(s);
       const frozen=blockedByTier2(s)?.fixture;
       const match=circuit&&getChallengersFixture(circuit,fixtureId)?.fixture;
+      if (s.grassroots?.tier==='challengers' && match &&
+          (match.teamAId===s.grassroots.teamId||match.teamBId===s.grassroots.teamId) && !grassrootsFive(s,circuit))
+        return {ok:false,message:'草根队需要五名合法首发，请先补齐或核对名单。'};
       if (frozen&&match&&[frozen.teamAId,frozen.teamBId].some(id=>!!id && (match.teamAId===id||match.teamBId===id)))
         return {ok:false,message:'这支次级队伍还有已冻结的比赛或备战，请先结束。'};
       return commitTier2(s,circuit&&simulateTier2(circuit,fixtureId),circuit,'次级比赛及选手战报已结算。');
@@ -2071,6 +2080,8 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       if (blockedByTier2(s)?.fixture.region===region)
         return {ok:false,message:'该赛区有比赛或备战待确认，请先结束。'};
       const circuit=moveTier2World(s);
+      if (s.grassroots?.tier==='challengers'&&s.grassroots.region===region && !grassrootsFive(s,circuit))
+        return {ok:false,message:'草根队需要五名合法首发，请先补齐或核对名单。'};
       return commitTier2(s,circuit&&simulateChallengersRound(circuit,region),circuit,'已完成次级赛程当前轮次。');
     },
     advanceGrassrootsSeason:()=>{
