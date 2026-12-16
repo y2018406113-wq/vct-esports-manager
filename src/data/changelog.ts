@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v3.3.0';
+export const APP_VERSION = 'v3.4.0';
 
 export interface ChangelogRelease {
   version: string;
@@ -9,6 +9,17 @@ export interface ChangelogRelease {
 
 // Newest first. Add a release here and update APP_VERSION when publishing it.
 export const CHANGELOG: readonly ChangelogRelease[] = [
+  {
+    version: 'v3.4.0',
+    title: '活联盟 · 从赛前剧本到全图实况',
+    note: '旧存档可继续。已有战报按原记录保存。',
+    entries: [
+      { title: 'AI 俱乐部独立经营', description: 'AI 球队有自己的预算、声望与赛季目标。强队可拿奖金和赞助补强，战绩不佳的队伍会降薪重建；重要动向会进入联盟新闻。' },
+      { title: '每张图一套三阶段战术剧本', description: '按地图和攻防方安排开局控图、中期进点与落包后打算，还可配置强起风险、主狙优先和个人职责。' },
+      { title: '防守抓下包时机', description: '附近防守选手听到或发现正在下包时，可以争取在读条结束前探身或交道具打断。' },
+      { title: '微风岛屿与森寒冬港可打实况', description: '补上两张地图的 2D 地形、包点、走位与烟位，可选特工并执行临场指令。' },
+    ],
+  },
   {
     version: 'v3.3.0',
     title: '王朝经营深化 · 组队不只看身价',
