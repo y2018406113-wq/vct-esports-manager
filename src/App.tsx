@@ -157,7 +157,7 @@ export function App() {
             <button
               type="button"
               onClick={() => { if (canLeaveDraft(draftDirty.current)) handleExitToCareer(); }}
-              aria-current={workspaceView === 'CAREER' ? 'page' : undefined}
+              aria-current={workspaceView === 'CAREER' && !lowerDesk ? 'page' : undefined}
               className="circuit-link"
             >
               <Trophy className="h-4 w-4" />
