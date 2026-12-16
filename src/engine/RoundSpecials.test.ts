@@ -195,9 +195,13 @@ describe('失手枪后防方 Eco 堆点', () => {
     const first = step(FIXED_DT, params).commentaryMessages;
     expect(first.filter(e => e.text.includes(PISTOL_ECO_STACK_START))).toHaveLength(1);
     expect(first.some(e => e.text.includes(PISTOL_ECO_STACK_READY))).toBe(false);
+    expect(defenders.some(p => p.intentLabel?.includes('Eco 赌点'))).toBe(false);
     let reached = '';
     for (let t = 2; t <= 15 / FIXED_DT && !reached; t++) {
       reached = step(t * FIXED_DT, params).commentaryMessages.find(e => e.text.includes(PISTOL_ECO_STACK_READY))?.text ?? '';
+      if (t * FIXED_DT < 2.2) {
+        expect(defenders.some(p => p.intentLabel?.includes('Eco 赌点'))).toBe(false);
+      }
     }
     expect(reached).toMatch(/[AB] 区 5 人/);
     expect(defenders.every(p => p.intentLabel?.includes('Eco 伏击'))).toBe(true);

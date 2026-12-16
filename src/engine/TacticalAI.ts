@@ -86,6 +86,8 @@ const SPIKE_PICKUP_RADIUS = 28;
 const LATE_PLANT_SEC = 15;
 const SPIKE_RUN_SPEED = 1.08;
 const OPENING_SCOUT_SEC = 3.2;
+// Keep initial cover during the economy call; rotate as a group after deployment.
+const PISTOL_ECO_STACK_COMMIT_SEC = 2.2;
 export { DEFUSE_DURATION_SEC, HALF_DEFUSE_SEC } from './PostPlant';
 
 export type AttackerTacticalRole =
@@ -2670,7 +2672,7 @@ export class TacticalAI {
       this.plan.sentinelTrapsPlaced = true;
       for (const def of defenders) {
         if (AGENTS_BY_ID[def.agentId]?.role !== 'Sentinel' || def.agentId === 'sage') continue;
-        const assigned = defAutonomous && this.pistolStack?.posts.has(def.playerId) ? this.pistolStack.site :
+        const assigned = defAutonomous && roundTimeSec >= PISTOL_ECO_STACK_COMMIT_SEC && this.pistolStack?.posts.has(def.playerId) ? this.pistolStack.site :
           this.plan.defenderAssignedSites.get(def.playerId) ?? 'A';
         const siteToTrap: SiteId = assigned === 'Mid' ? map.sites[0]! : assigned;
         const trapPos = findSiteApproachNode(map, siteToTrap, true);
@@ -3759,7 +3761,7 @@ export class TacticalAI {
       defCall ? defCall.defend(activeTargetSite, hasIntel && (defScript?.mid !== 'contact' ||
         knownAtTarget.length >= 2 || execElapsedPrePlant > 2), roundTimeSec) : hasIntel);
 
-    const stack = defAutonomous && !spikePlanted && roundTimeSec <= 18 &&
+    const stack = defAutonomous && !spikePlanted && roundTimeSec >= PISTOL_ECO_STACK_COMMIT_SEC && roundTimeSec <= 18 &&
       (!shouldDefendersRotatePrePlant || this.pistolStack?.site === activeTargetSite) ? this.pistolStack : undefined;
     const defPaceMult = this.plan.paceMultiplierBySide[defendingSide] ?? 1.0;
     const probeSite = defStyle === 'probe' ? this.strategyDefense?.site : undefined;
