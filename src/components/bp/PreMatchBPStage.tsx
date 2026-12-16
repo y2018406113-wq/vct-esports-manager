@@ -40,6 +40,8 @@ import type {
   CoachMapNote,
   MapId,
   MatchMapDraftConfig,
+  MatchPreparation,
+  ScheduleMatch,
   TacticalStance,
   Team,
   TeamSide,
@@ -76,6 +78,12 @@ export interface PreMatchBPStageProps {
   onCancel?: () => void;
   onDraftChange?: (dirty: boolean) => void;
   onLineupChange?: (team: Team) => void;
+  preparationSlot?: {
+    scope: string;
+    fixture: ScheduleMatch;
+    draft?: MatchPreparation;
+    save: (scope: string, draft?: MatchPreparation) => Promise<boolean>;
+  };
 }
 
 export function canLeaveDraft(dirty: boolean) {
@@ -109,10 +117,12 @@ export function PreMatchBPStage({
   onCancel,
   onDraftChange,
   onLineupChange,
+  preparationSlot,
 }: PreMatchBPStageProps) {
-  const games = useMemo(() => getActiveStageMatches(useCareerStore.getState()), [matchId]);
-  const fixture = isCareerMatch ? games.find(game => game.id === matchId) : undefined;
-  const upperFinal = bestOf === 5 && (fixture ? hasUpperFinalist(fixture, games) : upperBracketAdvantageTeamA);
+  const separateFixture = preparationSlot?.fixture;
+  const games = useMemo(() => separateFixture ? [separateFixture] : getActiveStageMatches(useCareerStore.getState()), [matchId, separateFixture]);
+  const fixture = separateFixture ?? (isCareerMatch ? games.find(game => game.id === matchId) : undefined);
+  const upperFinal = bestOf === 5 && (fixture && !separateFixture ? hasUpperFinalist(fixture, games) : upperBracketAdvantageTeamA);
   const [session,setSession] = useState(() => {
     const initial = createInitialBPVetoState({
       bestOf,
@@ -123,10 +133,11 @@ export function PreMatchBPStage({
       upperBracketAdvantageTeamA: bestOf === 5 ? upperFinal : upperBracketAdvantageTeamA,
     });
     const career = useCareerStore.getState();
-    const scope = liveMatchScope(career);
+    const scope = preparationSlot?.scope ?? liveMatchScope(career);
     // Use the original fixture flag in the key, including pre-2.3.1 four-team playoff saves.
-    const signature = preparationKey({ ...initial, upperBracketAdvantageTeamA }, career.phase, career.currentWeek);
-    const saved = isCareerMatch && career.activeSlotId ? career.preparation : undefined;
+    const signature = preparationKey({ ...initial, upperBracketAdvantageTeamA },
+      separateFixture ? 'CHALLENGERS' : career.phase, separateFixture?.round ?? career.currentWeek);
+    const saved = preparationSlot ? preparationSlot.draft : isCareerMatch && career.activeSlotId ? career.preparation : undefined;
     const restored = restorePreparation(initial, scope, matchId, signature, saved, upperBracketAdvantageTeamA);
     return { initial, scope, signature, restored };
   });
@@ -145,13 +156,14 @@ export function PreMatchBPStage({
 
   const scoreOnly = mapPool?.filter(id => MAPS_BY_ID[id].scoreOnly) ?? [];
   const dirty = trail.length > 0;
-  const canSave = isCareerMatch && session.scope !== 'preview' && fixture?.status === 'PENDING';
+  const canSave = (isCareerMatch || !!preparationSlot) && session.scope !== 'preview' && fixture?.status === 'PENDING';
   const draft = useMemo(() => dirty && canSave ? packPreparation(session.scope, matchId, session.signature,
     veto, trail, draftsByMapIndex, openings, activeDraftMapIdx) : undefined,
   [session, matchId, dirty, canSave, veto, trail, draftsByMapIndex, openings, activeDraftMapIdx]);
   const previous = useRef(draft);
   const [saved, setSaved] = useState(draft);
   const [saveError, setSaveError] = useState(false);
+  const saveSeparateDraft = preparationSlot?.save;
   const unsaved = dirty && (!canSave || saved !== draft || saveError);
   useEffect(() => {
     if (!canSave || previous.current === draft ||
@@ -159,11 +171,13 @@ export function PreMatchBPStage({
     previous.current = draft;
     let current = true;
     setSaveError(false);
-    void useCareerStore.getState().savePreparation(matchId, session.scope, draft)
+    const write = saveSeparateDraft ? saveSeparateDraft(session.scope, draft)
+      : useCareerStore.getState().savePreparation(matchId, session.scope, draft);
+    void write
       .then(ok => { if (current) { if (ok) setSaved(draft); else setSaveError(true); } })
       .catch(() => { if (current) setSaveError(true); });
     return () => { current = false; };
-  }, [canSave, draft, matchId, session, veto.completed, bestOf, draftsByMapIndex]);
+  }, [canSave, draft, matchId, session, veto.completed, bestOf, draftsByMapIndex, saveSeparateDraft]);
   useEffect(() => {
     if (!unsaved) return;
     onDraftChange?.(true);
@@ -288,7 +302,7 @@ export function PreMatchBPStage({
   const aiAgentMap =
     userSide === 'A' ? activeDraftRow.teamBAgents : activeDraftRow.teamAAgents;
 
-  const managed = useCareerStore(s => s.userTeamId === userTeam.id ? s.teams[userTeam.id] : undefined);
+  const managed = useCareerStore(s => !separateFixture && s.userTeamId === userTeam.id ? s.teams[userTeam.id] : undefined);
   const savedForMap = stageMode === 'AGENT_DRAFT' && managed
     ? draftWithMapAgentPreset(managed, activeDraftMapId) : undefined;
   const unmet = savedForMap && managed ? presetPoolConflicts(managed, activeDraftMapId, userAgentMap) : [];

@@ -15,6 +15,7 @@ import { readLibrary } from './playerEditor';
 import { validSecondTeam, type SecondTeamAssignment } from './secondTeam';
 import { isKickoff12Bracket } from './tournamentEngine';
 import { checkpointFitsMatch, createInitialState, liveMatchScope, migrateLoadedSnapshot, restoreHistorical } from './useCareerStore';
+import { challengersLiveScope, restoreChallengersLive } from './challengersLive';
 import { commitCareerRestore, readRestoreTarget, type RestoreTarget } from './storage';
 
 const FORMAT = 'esc-manager-career';
@@ -235,6 +236,13 @@ function checkedSnapshot(value: unknown): CareerSaveSnapshot {
   }
   if (!optional(s.activeLiveMatch,v=>nullable(v,validLive)))
     return fail('存档中的实况断点结构不正确。');
+  if (!optional(s.activeChallengersMatch,v=>obj(v) && str(v.scope,2000) &&
+      validFixture(v.fixture) && validTeam(v.teamA) && validTeam(v.teamB) && side(v.controlledSide) &&
+      Array.isArray(v.mapPool) && v.mapPool.length === 7 && v.mapPool.every(isPlayableMapId) &&
+      optional(v.checkpoint,validLive) && optional(v.preparation,p=>obj(p) &&
+        str(p.scope,2000) && identifier(p.matchId) && str(p.signature,4000) && array(p.actions,obj) &&
+        array(p.undoSteps,int) && int(p.activeMap,0,4) && dict(p.drafts,obj) && obj(p.openings))))
+    return fail('存档中的次级联赛断点结构不正确。');
   const finance = optional(s.clubFinance,validFinance);
   if (!optional(s.scrimQuota,validScrims)) return fail('存档中的训练数据结构不正确。');
   if (!finance || !['stage1Regular','stage2Regular'].every(k=>optional(s[k],fixtures)) ||
@@ -290,6 +298,9 @@ function checkedSnapshot(value: unknown): CareerSaveSnapshot {
     ? restoreHistorical(checked)
     : {...createInitialState(),...migrateLoadedSnapshot(checked)};
   if (!restored) return fail('赛程不能恢复，请核对赛季和比赛。');
+  if (checked.activeChallengersMatch && !restoreChallengersLive({
+    ...restored, careerId: checked.careerId ?? null, grassroots: checked.grassroots, challengers: checked.challengers,
+  },checked.activeChallengersMatch)) return fail('次级联赛断点不属于此存档或当前赛季。');
   const live = checked.activeLiveMatch;
   if (live && ((live.scope !== undefined && live.scope !== scopeOf(checked)) ||
       !checkpointFitsMatch({...restored,activeLiveMatch:live},live))) {
@@ -408,6 +419,15 @@ function asRecoveryCopy(s:CareerSaveSnapshot): CareerSaveSnapshot {
   if (copy.activeLiveMatch && (!copy.activeLiveMatch.scope || copy.activeLiveMatch.scope === scopeOf(s)))
     copy.activeLiveMatch = {...copy.activeLiveMatch,scope};
   if (copy.preparation?.scope === scopeOf(s)) copy.preparation = {...copy.preparation,scope};
+  const tier2 = copy.activeChallengersMatch;
+  if (tier2) {
+    const lowerScope = challengersLiveScope({ activeSlotId: copy.slotId, careerId: copy.careerId ?? null,
+      seasonYear: copy.seasonYear }, tier2.fixture.id);
+    copy.activeChallengersMatch = { ...tier2, scope: lowerScope,
+      ...(tier2.checkpoint ? { checkpoint: { ...tier2.checkpoint, scope: lowerScope } } : {}),
+      ...(tier2.preparation ? { preparation: { ...tier2.preparation, scope: lowerScope } } : {}),
+    };
+  }
   return copy;
 }
 

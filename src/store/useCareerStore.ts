@@ -32,6 +32,12 @@ import { completeAiRosters, runLeagueWindow } from './leagueTransfers';
 import { optimizeAiLineup } from './rosterRoleBalance';
 import { crossTeamLock, lineupNotice, playableFive, transferWindow } from './transferWindow';
 import { isAiTransferActivity, type AiTransferActivity, type TransferBook, type TransferCommand, type TransferResult } from '../types/transfer';
+import { awardAcademyChallengers, initializeAcademyChallengers } from './academyChallengers';
+import {
+  challengersCheckpointFits, prepareChallengersLive, restoreChallengersLive, settleLiveChallengers,
+  type ActiveChallengersMatch,
+} from './challengersLive';
+import { afterChallengersResult } from './grassroots';
 import { settleDevelopment, draftMarketRookies, type SeasonReview } from './playerDevelopment';
 import { isSimulatedDynasty, simulatedDynastySeason } from './futureDynasty';
 import { reconcileCohesion, cohesionAfterSeries, cohesionAfterPractice } from './lineupCohesion';
@@ -192,6 +198,7 @@ export interface CareerState {
   matchHeatmaps: Record<string, MatchHeatmapRecord>;
   matchReports: Record<string, MatchReport>;
   activeLiveMatch: SerializedLiveMatchState | null;
+  activeChallengersMatch?: ActiveChallengersMatch;
   preparation?: MatchPreparation;
   /** 选手士气 + 队内化学反应（更衣室），随自动存档一起保存 */
   clubhouse: ClubhouseState;
@@ -289,6 +296,10 @@ export interface CareerActions {
   savePreparation: (matchId: string, scope: string, draft?: MatchPreparation) => Promise<boolean>;
   clearActiveLiveMatch: (matchId: string, expectedScope: string) => void;
   hydrateActiveLiveMatch: () => SerializedLiveMatchState | null;
+  prepareChallengersMatch: (matchId: string) => TransferResult;
+  saveChallengersPreparation: (scope: string, draft?: MatchPreparation) => Promise<boolean>;
+  saveChallengersCheckpoint: (scope: string, live: SerializedLiveMatchState) => void;
+  confirmChallengersResult: (scope: string, scores: MapScoreRecord[]) => boolean;
   resetStore: () => void;
 }
 
@@ -380,6 +391,7 @@ export function createInitialState(): CareerState {
     matchHeatmaps: {},
     matchReports: {},
     activeLiveMatch: null,
+    activeChallengersMatch: undefined,
     preparation: undefined,
     clubhouse: createEmptyClubhouse(),
     saveSlots: [],
@@ -430,6 +442,7 @@ export function createSnapshotFromState(state: CareerState): CareerSaveSnapshot 
     matchHeatmaps: state.matchHeatmaps,
     ...(Object.keys(state.matchReports).length ? { matchReports: state.matchReports } : {}),
     activeLiveMatch: state.activeLiveMatch?.isCareerMatch ? state.activeLiveMatch : null,
+    ...(state.activeChallengersMatch ? { activeChallengersMatch: state.activeChallengersMatch } : {}),
     ...(state.preparation?.scope === liveMatchScope(state) ? { preparation: state.preparation } : {}),
     clubhouse: state.clubhouse,
     updatedAt: new Date().toISOString(),
@@ -1780,6 +1793,17 @@ function newRecordId() {
 }
 
 export const useCareerStore = create<CareerStore>((commit, get) => {
+  const reconcileAcademyLeague = (state: CareerState, patch: Partial<CareerStore>) => {
+    const updated = { ...state, ...patch };
+    if (!('activeChallengersMatch' in patch) && (updated.activeSlotId !== state.activeSlotId ||
+        updated.careerId !== state.careerId || updated.seasonYear !== state.seasonYear)) {
+      patch = { ...patch, activeChallengersMatch: undefined };
+    }
+    if (!updated.challengers || (!('challengers' in patch) && !('teams' in patch) &&
+        !('youthAcademy' in patch) && !('userTeamId' in patch))) return patch;
+    const league = initializeAcademyChallengers(updated);
+    return league && league !== updated.challengers ? { ...patch, challengers: league } : patch;
+  };
   // Reconcile every lineup write (including sales or a demotion) before subscribers or autosave.
   // Never mutate a source roster, a save on disk, or a frozen live-match snapshot.
   const set = (patch: Partial<CareerStore> | ((s: CareerStore) => Partial<CareerStore>)) => commit(state => {
@@ -1798,9 +1822,9 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       ? [...transferNewsEvents(state, raw), ...sponsorNewsEvents(state, raw), ...hallNewsEvents(state, raw)] : [];
     const next = stories.length ? { ...raw, leagueNews: addLeagueNews(raw.leagueNews ?? state.leagueNews, ...stories) } : raw;
     const phaseChanged = next.phase !== undefined && next.phase !== state.phase;
-    if ((!next.teams || next.teams === state.teams) && !phaseChanged) return next;
+    if ((!next.teams || next.teams === state.teams) && !phaseChanged) return reconcileAcademyLeague(state,next);
     const id = 'userTeamId' in next ? next.userTeamId : state.userTeamId;
-    if (!id || next.activeSlotId === null) return { ...next, iglNotice: undefined };
+    if (!id || next.activeSlotId === null) return reconcileAcademyLeague(state,{ ...next, iglNotice: undefined });
     const sameSave = !('activeSlotId' in next);
     const year = next.seasonYear ?? state.seasonYear;
     const teams = {...(next.teams ?? state.teams)};
@@ -1820,7 +1844,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       }
     }
     const transferMarket = dateContracts({...state,...next,teams},sameSave ? state : undefined);
-    return { iglNotice, ...next, teams, transferMarket };
+    return reconcileAcademyLeague(state,{ iglNotice, ...next, teams, transferMarket });
   });
 
   const pendingHistory = new Map<string, CareerSaveSnapshot>();
@@ -2082,7 +2106,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
 
     academyAction: action => {
       const state = get();
-      if (state.activeLiveMatch || state.preparation || hydrateCheckpoint()) {
+      if (state.activeLiveMatch || state.preparation || state.activeChallengersMatch || hydrateCheckpoint()) {
         return { ok: false, message: '备战或比赛中，青训操作已锁定。' };
       }
       const saleLock=action.kind==='sell'?crossTeamLock(state):'';
@@ -2102,7 +2126,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
     rotateBench: (incomingId, outgoingId, session) => {
       const state = get(), home = state.userTeamId && state.teams[state.userTeamId];
       const fail = (message: string) => ({ ok:false, message });
-      if (!state.activeSlotId || !home || state.activeLiveMatch || hydrateCheckpoint())
+      if (!state.activeSlotId || !home || state.activeLiveMatch || state.activeChallengersMatch || hydrateCheckpoint())
         return fail('比赛或复盘中不能轮换。');
       if (state.transferMarket.loan) return fail('短租到期前锁定阵容。');
       if (!outgoingId || !playableFive(home)) return fail('请先补齐五名首发。');
@@ -2310,6 +2334,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
 
     openDynastyOffseason: (takeoverTeamId) => {
       let state = get();
+      if (state.activeChallengersMatch) return false;
       const history = state.historical;
       if (!history || !state.userTeamId || history.dynasty?.offseason) return false;
       if (state.phase !== 'COMPLETED') return false;
@@ -2580,6 +2605,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
 
     startNextSeason: () => {
       const snapshot = get();
+      if (snapshot.activeChallengersMatch) return;
       if (snapshot.historical || !snapshot.userTeamId) return;
       if (snapshot.grassroots?.tier==='challengers') {get().advanceGrassrootsSeason();return;}
       const g=snapshot.grassroots;
@@ -3169,6 +3195,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       migrated.careerId = snapshot.careerId ?? JSON.stringify([
         'legacy', snapshot.slotId, snapshot.userTeamId, snapshot.seasonYear, snapshot.updatedAt,
       ]);
+      migrated.activeChallengersMatch = restoreChallengersLive(migrated, canonicalSavedAgents(snapshot.activeChallengersMatch));
       const archived = snapshot.activeLiveMatch;
       const draft = snapshot.preparation;
       migrated.preparation = !migrated.migrationNotice && draft?.scope === liveMatchScope(migrated) &&
@@ -3323,6 +3350,46 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
     },
 
     hydrateActiveLiveMatch: () => hydrateCheckpoint(),
+
+    prepareChallengersMatch: matchId => {
+      const state = get();
+      const active = restoreChallengersLive(state, state.activeChallengersMatch);
+      if (active) return active.fixture.id === matchId ? { ok: true, message: '继续次级联赛对局。' }
+        : { ok: false, message: '请先完成挂起的次级联赛对局。' };
+      const next = prepareChallengersLive(state, matchId);
+      if (!next) return { ok: false, message: '本场不可开赛。请回到次级联赛，选择我队下一场有效赛程。' };
+      set({ activeChallengersMatch: next });
+      triggerAutoSave();
+      return { ok: true, message: '已进入次级联赛备战。' };
+    },
+
+    saveChallengersPreparation: async (scope, draft) => {
+      const active = restoreChallengersLive(get(), get().activeChallengersMatch);
+      if (!active || active.scope !== scope || active.checkpoint ||
+          (draft && (draft.scope !== scope || draft.matchId !== active.fixture.id))) return false;
+      set({ activeChallengersMatch: { ...active, preparation: draft } });
+      const backend = await get().saveCurrentCareer();
+      return backend === 'indexeddb' || backend === 'localstorage';
+    },
+
+    saveChallengersCheckpoint: (scope, live) => {
+      const active = restoreChallengersLive(get(), get().activeChallengersMatch);
+      if (!active || active.scope !== scope || active.checkpoint?.awaitingConfirmation ||
+          !challengersCheckpointFits(active, live)) return;
+      set({ activeChallengersMatch: { ...active, preparation: undefined, checkpoint: { ...live, scope } } });
+      triggerAutoSave();
+    },
+
+    confirmChallengersResult: (scope, scores) => {
+      const state = get(), active = state.activeChallengersMatch;
+      if (!active || active.scope !== scope) return false;
+      const next = settleLiveChallengers(state, active, scores);
+      if (!next) return false;
+      set({ ...awardAcademyChallengers(state,next), ...afterChallengersResult(state,next),
+        challengers: next, activeChallengersMatch: undefined });
+      triggerAutoSave();
+      return true;
+    },
 
     resetStore: () => {
       removeStoredCheckpoint(get());

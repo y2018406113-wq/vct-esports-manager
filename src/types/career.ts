@@ -554,6 +554,7 @@ export interface CareerSaveSnapshot {
   /** Optional local news sidecar for pre-V3.3 saves. */
   leagueNews?: LeagueNewsItem[];
   activeLiveMatch?: SerializedLiveMatchState | null;
+  activeChallengersMatch?: import('../store/challengersLive').ActiveChallengersMatch;
   preparation?: MatchPreparation;
   /**
    * 选手士气 + 队内化学反应（更衣室）。

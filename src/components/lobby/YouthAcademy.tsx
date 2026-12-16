@@ -93,7 +93,7 @@ function SecondaryCard({ player, team, run }: { player: Player; team: Team; run:
     data-testid={'secondary-player-' + playerKey(player)}>
     <h4 className="break-words font-bold text-ink">{player.handle} · {roles[player.role]}</h4>
     <p>{plan?.active ? '已派往二队历练' : plan ? '已召回，保留历练记录' : '可派往二队'}</p>
-    <p className="text-muted">二队 {plan?.fixtures.length ?? 0} 场 · {plan?.wins ?? 0} 胜 · 估算 ACS {plan?.rounds ? (plan.points/plan.rounds).toFixed(1) : '—'}</p>
+    <p className="text-muted">二队 {plan?.fixtures.length ?? 0} 场 · {plan?.wins ?? 0} 胜 · {plan?.source === 'challengers' ? '联赛' : '旧版估算'} ACS {plan?.rounds ? (plan.points/plan.rounds).toFixed(1) : '—'}</p>
     <p className="text-muted">{mentor ? '同位置老将带教：' + mentor.handle : '暂无同位置资深导师'}</p>
     <button type="button" className={button} onClick={() => run({kind:plan?.active?'recallSecondTeam':'secondTeam',id:player.id})}>
       {plan?.active?'召回青训／替补':'一键派往二队历练'}
@@ -109,7 +109,7 @@ function SecondaryCard({ player, team, run }: { player: Player; team: Team; run:
   </article>;
 }
 
-function Academy({ team }: { team: Team }) {
+function Academy({ team, onOpenChallengers }: { team: Team; onOpenChallengers?: () => void }) {
   const state = useCareerStore();
   const { youthAcademy: a, seasonYear, clubFinance } = state;
   const [region, choose] = useState<RegionId>(team.region);
@@ -122,7 +122,7 @@ function Academy({ team }: { team: Team }) {
   const used = own.length + graduates.length + reserves.filter(isYouth).length;
   const sold = a.players.filter(p => p.teamId !== team.id);
   const cost = trainingCost(team, a);
-  const locked = !!state.preparation || !!state.activeLiveMatch;
+  const locked = !!state.preparation || !!state.activeLiveMatch || !!state.activeChallengersMatch;
   const loanLocked = !!state.transferMarket.loan;
   const unavailable = a.scouted ? '下场正赛后可再派球探' : used >= ACADEMY_CAPACITY ? '青训合约已满'
     : clubFinance.balance < SCOUT_FEE ? '派遣费不足' : '';
@@ -135,6 +135,13 @@ function Academy({ team }: { team: Team }) {
       </div>
       <p>预算 <strong className="text-ink">{amount(clubFinance.balance)}</strong> · 每场津贴 {amount(cost)}</p>
     </header>
+    {onOpenChallengers && state.challengers && !state.grassroots && (
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-info/30 bg-info/10 p-3">
+        <p>二队参加次级联赛。赛果和选手成长独立记录，不占一队首发名额。</p>
+        <button type="button" className="circuit-cta min-h-11 px-3" data-testid="academy-challengers-entry"
+          onClick={onOpenChallengers}>查看二队赛程 / 亲自执教</button>
+      </div>
+    )}
     {registered >= MAX_REGISTERED && <p data-testid="academy-registration-cap"
       className="break-words rounded-control border border-warn/30 bg-warn/10 px-3 py-2 text-sm font-semibold leading-6 text-warn">
       正式名单已满，最多注册 {MAX_REGISTERED} 人（{MAX_REGISTERED - MAX_BENCH} 首发 + {MAX_BENCH} 替补）。
@@ -219,8 +226,8 @@ function Academy({ team }: { team: Team }) {
   </section>;
 }
 
-export function YouthAcademy() {
+export function YouthAcademy({ onOpenChallengers }: { onOpenChallengers?: () => void } = {}) {
   const team = useCareerStore(s => s.userTeamId ? s.teams[s.userTeamId] : undefined);
   const scope = useCareerStore(liveMatchScope);
-  return team ? <Academy key={scope} team={team}/> : null;
+  return team ? <Academy key={scope} team={team} onOpenChallengers={onOpenChallengers}/> : null;
 }
