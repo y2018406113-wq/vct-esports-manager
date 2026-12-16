@@ -51,9 +51,10 @@ export function buildGrassrootsSquad(config:GrassrootsStartInput, year=2026) {
   const salaries=[5900,5700,5600,4000,3800] as const;
   const origins:('低薪自由人'|'本队青训')[]=[];
   const roster=roles.map((role,i):Player=>{
-    const junior=i>=3, rating=(junior?75:72)+Math.floor(rng()*6);
+    // Raise the floor without raising the ceiling of a free starting squad.
+    const junior=i>=3, rating=junior?76+Math.floor(rng()*5):75+Math.floor(rng()*3);
     const birthYear=year-(junior?16+Math.floor(rng()*3):24+Math.floor(rng()*4));
-    const potential=junior?87+Math.floor(rng()*8):rating+3;
+    const potential=junior?89+Math.floor(rng()*6):Math.max(80,rating+4);
     const key='founding-'+id+'-'+(i+1);
     const player:Player=withPlayerResidency({id:id+':p:'+key,teamId:id,role,handle:shortName+'-'+names[i]!,
       name:junior?'本区青训新秀（模拟）':'本区低薪自由选手（模拟）',originRegion:region,

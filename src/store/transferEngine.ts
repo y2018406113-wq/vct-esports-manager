@@ -12,7 +12,7 @@ import { crossTeamLock, transferWindow } from './transferWindow';
 import { sponsorReputation } from './seasonSponsor';
 import { CRISIS_SIGNING_MAX_SALARY, isFinanceCrisis } from './financeCrisis';
 import { missingCoreRole } from './rosterRoleBalance';
-import { projectRenewal } from './contractRenewal';
+import { contractYearsLeft, projectRenewal } from './contractRenewal';
 import type { CareerState } from './useCareerStore';
 
 type Pool = Pick<CareerState, 'teams' | 'freeAgents'> & Partial<Pick<CareerState, 'youthAcademy'|'clubFinance'|'seasonYear'|'phase'|'userTeamId'>>;
@@ -187,11 +187,28 @@ export function winRate(s: CareerState, team: Team) {
   return wins / total;
 }
 
-export function salaryRequest(s: CareerState, target: Player, terms: Omit<Terms, 'salary'>) {
+// A shirt number in the actual post-deal five, not a promise made to a bench signing.
+function grassrootsOpportunity(s: CareerState, target: Player, projected: Team | undefined) {
+  const club = s.grassroots;
+  if (!club || club.teamId !== s.userTeamId || projected?.id !== club.teamId ||
+    !projected.roster.some(p => playerKey(p) === playerKey(target))) return;
+  if (target.teamId === 'free-agent') return '自由身';
+  const seller = s.teams[target.teamId];
+  if (!seller) return;
+  if (reserves(seller).some(p => p.id === target.id)) return '替补转首发';
+  if (target.rating >= 88 || marqueeRate(seller,target)) return;
+  const contract = contractOf(s.transferMarket,target);
+  if (!contract.renewal && contractYearsLeft(contract,s.seasonYear) <= 1) return '合同将到期';
+  if (target.rating >= 75 && target.rating <= 85) return '稳定出场机会';
+}
+
+export function salaryRequest(s: CareerState, target: Player, terms: Omit<Terms, 'salary'>, projected?:Team) {
   const current = contractOf(s.transferMarket, target);
   const home = s.teams[s.userTeamId!]!;
   const region = marketRegion(target) === home.region ? 0 : .12;
-  const record = (.5 - winRate(s, home)) * .45;
+  const opportunity = terms.promise !== 'rotation' && grassrootsOpportunity(s,target,projected);
+  // Cap only the losing-record surcharge. Keep the real contract, buyout and competing bids.
+  const record = Math.min((.5 - winRate(s, home)) * .45, opportunity ? (s.grassroots?.tier==='vct' ? 0 : .04) : Infinity);
   const role = { core: -.10, starter: 0, rotation: .26 }[terms.promise];
   const lockIn = Math.max(0, terms.clause / current.value - 1.5) * .16;
   const bids = s.transferMarket.freeAuctions?.find(a=>a.playerKey===playerKey(target))?.bids ?? [];
@@ -250,10 +267,12 @@ export function ensureCrisisFreeAgents(s:CareerState): Partial<CareerState> {
  * use an invented salary or promise to buy extra points. */
 export function starInterest(s: CareerState, target: Player, projected: Team, terms?: Terms) {
   const seller = s.teams[target.teamId];
-  if (target.rating < 88 && !(seller && marqueeRate(seller,target))) return;
+  const opportunity = terms && terms.promise !== 'rotation' && grassrootsOpportunity(s,target,projected);
+  if (!opportunity && target.rating < 88 && !(seller && marqueeRate(seller,target))) return;
   const key = playerKey(target);
   const starting = projected.roster.some(p => playerKey(p) === key);
-  const rival = projected.roster.filter(p => playerKey(p) !== key && p.role === target.role && p.rating >= 87)
+  const rival = (!opportunity || target.rating>=88) && projected.roster
+    .filter(p => playerKey(p) !== key && p.role === target.role && p.rating >= 87)
     .sort((a,b) => b.rating-a.rating)[0];
   const playsHere = (id?: string | null) => !!id && clubKey(id) === clubKey(projected.id);
   const recent = Object.values(s.matchReports)
@@ -266,15 +285,25 @@ export function starInterest(s: CareerState, target: Player, projected: Team, te
       [row.championTeamId,row.runnerUpTeamId,row.mastersLondonChampionId,row.mastersSantiagoChampionId].some(playsHere));
   // A fresh save is neutral. Smooth short streaks; cash only buys ten points.
   const form = Math.round((wins - recent.length/2) * 75 / (recent.length + 2));
-  const minimum = terms ? salaryRequest(s,target,terms).minimum : 0;
+  const minimum = terms ? salaryRequest(s,target,terms,projected).minimum : 0;
   const wage = terms && minimum > 0 ? Math.min(10,Math.round(25*(terms.salary/minimum - 1))) : 0;
   const promise = terms?.promise === 'core' ? 6 : terms?.promise === 'rotation' ? -10 : 0;
   // An unsigned player is more open to returning to the league as a substitute.
   const benchPenalty = starting ? 0 : seller ? 16 : 8;
   const reputation = sponsorReputation(s);
-  const score = Math.max(0,Math.min(100,62 + wage + promise + form + reputation + (contender ? 9 : 0)
+  const grassroots = s.grassroots?.teamId===projected.id ? s.grassroots : undefined;
+  const protectedCore = grassroots && seller && target.rating>=88 && seller.roster.some(p=>p.id===target.id)
+    && (marqueeRate(seller,target) || contractOf(s.transferMarket,target).promise==='core');
+  const tierRefusal = protectedCore && (grassroots.tier==='challengers'
+    ? '母队核心暂不考虑次级联赛'
+    : !contender && (form<0 || (form===0 && grassroots.seat?.enteredYear===s.seasonYear)) && '核心选手希望先看到一线联赛竞争力');
+  const opportunityBonus = opportunity ? (grassroots?.tier==='vct' ? 10 : 5) : 0;
+  const standing = opportunity ? Math.max(-8, form + reputation) : form + reputation;
+  const score = Math.max(0,Math.min(tierRefusal ? 54 : 100,62 + wage + promise + standing + opportunityBonus + (contender ? 9 : 0)
     - (rival ? 31 : 0) - benchPenalty));
   const reasons = [
+    tierRefusal,
+    opportunity && opportunity+' · '+(grassroots?.tier==='vct'?'VCT 首发席位':'次级联赛首发承诺')+'，降低战绩要求',
     rival && '队内同位置竞争激烈（'+rival.handle+' · '+rival.rating+'）',
     !starting && '签入后只能坐替补席',
     recent.length && (form < 0 ? '近期战绩吸引力不足' : '近期战绩')+'（近 '+recent.length+' 场 '+wins+' 胜）',
@@ -406,22 +435,30 @@ export function planDeal(s: CareerState, t: Proposal) {
 function bundleQuote(s: CareerState, t: Proposal, plan: NonNullable<ReturnType<typeof planDeal>>) {
   const book = s.transferMarket, seller = plan.seller;
   const personality = seller ? clubStyle(seller) : '务实';
-  const details = seller && (t.kind==='swap' || t.kind==='cash') ? plan.targets.map(p=>
-    clubDemand(s,seller,p,plan.outgoing.find(q=>q.role===p.role) ?? plan.outgoing[0])) : [];
+  const details = seller && (t.kind==='swap' || t.kind==='cash') ? plan.targets.map(p=>{
+    const demand = clubDemand(s,seller,p,plan.outgoing.find(q=>q.role===p.role) ?? plan.outgoing[0]);
+    const chance = grassrootsOpportunity(s,p,plan.mine);
+    // A seller can cash in before expiry or free a bench slot. Do not discount
+    // elite starters, loans or contractual release clauses.
+    if (chance==='替补转首发' || chance==='合同将到期')
+      return {premium:0, factors:chance+' · 母队让价', rate:chance==='替补转首发' ? .90 : .95};
+    return {...demand,rate:undefined};
+  }) : [];
   const premium = details.reduce((n,p)=>n+p.premium,0);
   if (!seller || t.kind==='free') return {personality, asking:0,premium};
   const target=plan.targets[0]!, contract=contractOf(book,target);
   if (t.kind==='clause') return {personality,asking:contract.clause,premium};
   const scale = { 豪门:1.21, 务实:1.04, 重建:.92 }[personality];
-  const price = (p:Player) => {
+  const price = (p:Player, rate?:number) => {
     const terms = contractOf(book,p);
-    return Math.min(terms.clause, terms.value * (scale + (terms.years-1)*.045));
+    const standard = scale + (terms.years-1)*.045;
+    return Math.min(terms.clause, terms.value * Math.min(standard,rate??standard));
   };
   if (t.kind==='loan') {
     const rate=marqueeRate(seller,target);
     return {personality,asking:round100(price(target)*.14*(1+rate)),premium,factors:rate?'母队非卖品溢价':''};
   }
-  const sellerValue=plan.targets.reduce((n,p,i)=>n+Math.min(contractOf(book,p).clause,price(p)+details[i]!.premium),0);
+  const sellerValue=plan.targets.reduce((n,p,i)=>n+Math.min(contractOf(book,p).clause,price(p,details[i]!.rate)+details[i]!.premium),0);
   const buyerValue=plan.outgoing.reduce((n,p)=>n+contractOf(book,p).value*(personality==='重建'?.93:.74),0);
   const wages=plan.outgoing.reduce((n,p)=>n+contractOf(book,p).salary,0);
   const minCash=t.kind==='swap' ? -Math.max(0,seller.budget-wages-Math.max(10000,Math.floor(seller.budget*.08))) : 0;
@@ -492,7 +529,7 @@ function sign(s: CareerState, t: Talk, cmd: Extract<TransferCommand, { type:'per
       !money(terms.clause)||terms.clause<previous.value)
       return fail(p.handle+'：年薪须为正整数，合约 1–3 年，解约金不低于身价。');
     if (deferred && (terms.years!==1 || terms.salary>CRISIS_SIGNING_MAX_SALARY)) return fail(crisisContractNotice);
-    const minimum=salaryRequest(s,p,terms).minimum;
+    const minimum=salaryRequest(s,p,terms,mine).minimum;
     if (terms.salary<minimum) return decline(s,t,p.handle+' 希望年薪至少 '+minimum+'，可调整定位、年限或解约金。');
     const interest=starInterest(s,p,mine,terms);
     if (interest?.refusal) return decline(s,t,p.handle+' 拒绝加盟：'+interest.refusal+'。');

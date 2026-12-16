@@ -160,7 +160,7 @@ export function NegotiationRoom({listing,home,draft,onClose}:{
           {kind!=='loan'&&!transferWindow(state).offseason&&<label>夺冠奖金（预留）<input type="number" min={0} value={bonus} onChange={e=>setBonus(Number(e.target.value))}/></label>}
         </div>}
         {step===1&&kind!=='loan'&&<>
-          <strong>{player.handle} · 期望年薪 {money(marketHelpers.salaryRequest(state,player,terms).minimum)}</strong>
+          <strong>{player.handle} · 期望年薪 {money(marketHelpers.salaryRequest(state,player,terms,plan?.mine).minimum)}</strong>
           <ContractFields terms={terms} update={update} deferred={deferred}/>
           {extraTargets.map(p=><details key={p.id}>
             <summary>{p.handle} · {actualExtra[p.id]!.years} 年 / 每年 {money(actualExtra[p.id]!.salary)}</summary>
