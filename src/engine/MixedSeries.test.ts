@@ -28,7 +28,7 @@ function scriptedScore(winners: Partial<Record<MapId, TeamSide>>) {
   };
 }
 
-function series(order: MapId[], seed: number, simulateScore = scoreOnlyMap) {
+function series(order: MapId[], seed: number, simulateScore = scoreOnlyMap, headless = false) {
   return new MatchSimulator({
     matchId: 'mixed-series',
     teamA,
@@ -36,6 +36,7 @@ function series(order: MapId[], seed: number, simulateScore = scoreOnlyMap) {
     bestOf: order.length === 5 ? 5 : 3,
     mapDrafts: order.map((mapId) => ({ mapId, startingAttackSide: 'B' })),
     scoreOnlyMap: simulateScore,
+    ...(headless ? {buyPhaseDurationSec: 0, roundEndDurationSec: 0.1} : {}),
     rng: () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296),
   });
 }
@@ -127,7 +128,8 @@ describe('比分地图与实况地图混合的系列赛', () => {
   });
 
   it('比分图收尾时保留实况汇总，不沿用上一图的场上数据', () => {
-    const sim = series(['lotus', 'icebox', 'breeze'], 1);
+    // This test verifies mixed-series evidence, not the broadcast countdown. Keep live combat at 60 Hz.
+    const sim = series(['lotus', 'icebox', 'breeze'], 1, scoreOnlyMap, true);
     expect(sim.getSnapshot().players).toHaveLength(10);
     sim.fastForwardMap();
     const snap = sim.getSnapshot();
