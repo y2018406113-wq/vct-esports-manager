@@ -400,7 +400,7 @@ export class MatchSimulator {
   private spikePlanted = false;
   private spikeSite: SiteId | null = null;
   private spikePosition: Point2D | null = null;
-  private spikeTimerSec = SPIKE_DURATION_SEC;
+  private spikeTimerSec: number = SPIKE_DURATION_SEC;
 
   private lossStreakA = 0;
   private lossStreakB = 0;
