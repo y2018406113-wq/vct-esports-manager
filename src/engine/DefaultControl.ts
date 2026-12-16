@@ -33,7 +33,10 @@ export function planControl(
   site: SiteId, captain: IglRound | undefined,
   approach: (map: TacticalMapData, zone: SiteId, deep: boolean) => Point2D, contestMid = false,
 ): DefaultControl | undefined {
-  if (!canDefault(players)) return;
+  // Dual-spawn maps need real staging lanes even on pistols: the shortest
+  // route to the opposite wing otherwise passes through a defended site.
+  const twoSpawns = !!map.spawnZones.attack.secondSpawn;
+  if (!canDefault(players) && !(twoSpawns && players.length === 5)) return;
   const retakeClearance = 60;
   const mid = midfieldControlPoint(map);
   const outer = map.sites.length > 2 ? (['A', 'C'] as const) : (['A', 'B'] as const);
@@ -55,10 +58,12 @@ export function planControl(
     n.zone === 'Mid' && !n.id.startsWith('wp-') && distance(r.stagingPosition, n.position) < retakeClearance));
   const split = map.sites.length === 2
     ? (!links.length || links.some(r => r.targetSite === site)) : site === map.sites[1];
-  const staged = contestMid && mid ? undefined : splitSetup(map, site);
+  const staged = contestMid && mid && !twoSpawns ? undefined : splitSetup(map, site);
   if (staged) {
     for (const [lane, node] of [[strong, staged.main], [weak, staged.wing], [middle, staged.link]] as const) {
-      lane.zone = node.zone === 'Mid' ? 'Mid' : site;
+      // On the ring the northern staging point belongs to this site. Calling it
+      // Mid would send the flank screen through the far site's defensive spawn.
+      lane.zone = node.zone === 'Mid' && !twoSpawns ? 'Mid' : site;
       lane.name = node.calloutZh;
       lane.goal = node.position;
       lane.watch = strong.watch;
@@ -82,10 +87,12 @@ export function planControl(
     const lane = lanes[role];
     // Stagger the second and third bodies on the approach side of a common anchor.
     const gap = role === 'SUPPORT' ? 36 : role === 'INITIATOR' ? (midPack ? 62 : 36) : 0;
-    const length = distance(map.attackerSpawn, lane.goal) || 1;
+    const origin = lane === weak && map.spawnZones.attack.secondSpawn
+      ? map.spawnZones.attack.secondSpawn.center : map.attackerSpawn;
+    const length = distance(origin, lane.goal) || 1;
     const goal = gap ? findNearestWalkablePoint(map, {
-      x: lane.goal.x + (map.attackerSpawn.x - lane.goal.x) * gap / length,
-      y: lane.goal.y + (map.attackerSpawn.y - lane.goal.y) * gap / length,
+      x: lane.goal.x + (origin.x - lane.goal.x) * gap / length,
+      y: lane.goal.y + (origin.y - lane.goal.y) * gap / length,
     }, 2) ?? lane.goal : lane.goal;
     orders.set(p.playerId, { ...lane, goal });
   }

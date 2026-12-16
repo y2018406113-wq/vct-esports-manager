@@ -16,7 +16,7 @@ const gates: Record<LayoutMapId, Partial<Record<SiteId, [string, string]>>> = {
   summit:   { A: ['a-choke', 'a-link'], B: ['b-choke', 'b-link'] },
   sunset:   { A: ['a-main', 'a-elbow'], B: ['b-choke', 'b-market'] },
   ascent:   { A: ['a-choke', 'a-tree'], B: ['b-lane', 'mid-market-south'] },
-  fracture: { A: ['e-lobe', 'e-arm-mid'], B: ['b-south', 'b-main'] },
+  fracture: { A: ['e-lobe', 'a-main'], B: ['sw-arm', 'w-arm-top'] },
   pearl:    { A: ['a-lobby', 'mid-east'], B: ['b-lobby', 'mid-west'] },
   split:    { A: ['a-lobby', 'a-ct'], B: ['b-lobby', 'mid-bottom'] },
 };
@@ -24,14 +24,19 @@ const gates: Record<LayoutMapId, Partial<Record<SiteId, [string, string]>>> = {
 // Pre-execute control points, not entry gates. On Bind the second pack goes
 // directly into Short or Hookah, not through a made-up central connector.
 // On Abyss let them clear the deep Mid leg while the main pack holds outside.
-const approaches = {
+const approaches: Partial<Record<TacticalMapData['id'], Record<'A' | 'B', [string, string, string]>>> = {
   bind:  { A: ['a-bath', 'a-short', 'a-link'], B: ['b-long', 'b-short', 'b-link'] },
   abyss: { A: ['a-lobby', 'mid-top', 'mid-vent'], B: ['b-main', 'mid-library', 'mid-bend'] },
-} as const;
+  // Stage outside Main while the wing crosses Catwalk to Tree or Bottom to Market.
+  ascent: { A: ['a-lobby-west', 'mid-catwalk', 'mid-top'], B: ['b-main-entry', 'mid-courtyard', 'mid-link'] },
+  // Fracture's mid belongs to defense. Align the two spawn wings before leaving the outer ring.
+  fracture: { A: ['se-link', 'n-east', 'wp-f-14'], B: ['wp-f-4', 'n-west', 'atk-spawn'] },
+};
 
 export function splitSetup(map: TacticalMapData, site: SiteId) {
-  if ((map.id !== 'bind' && map.id !== 'abyss') || (site !== 'A' && site !== 'B')) return;
-  const [main, wing, link] = approaches[map.id][site].map(id => map.navNodes.find(n => n.id === id));
+  const route = approaches[map.id];
+  if (!route || (site !== 'A' && site !== 'B')) return;
+  const [main, wing, link] = route[site].map(id => map.navNodes.find(n => n.id === id));
   if (main && wing && link) return { main, wing, link };
 }
 
@@ -221,7 +226,11 @@ export function planSplit(
       distance(p.position, a.position) - distance(p.position, b.position);
     return { p, lengths, delta: p === carrier ? (carrierLane ? Infinity : -Infinity) : delta };
   }).sort((a, b) => a.delta - b.delta);
-  const main = players.length === 4 || wingHeavy ? 2 : 3;
+  // Preserve the two independent spawn wings instead of making the fifth
+  // attacker cross the objective to join the other wing before execution.
+  const main = map.spawnZones.attack.secondSpawn
+    ? Math.max(2, Math.min(players.length - 2, costs.filter(c => c.delta <= 0).length))
+    : players.length === 4 || wingHeavy ? 2 : 3;
   const orders = new Map<string, Order>();
   const taken: Point2D[] = [];
   const groups = lanes.map((node, i) => {

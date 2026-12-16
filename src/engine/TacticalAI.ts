@@ -297,6 +297,13 @@ function selectDefenderHoldSpot(
 ): { position: Point2D; watch: Point2D } {
   if (site === 'Mid') {
     const midNodes = map.navNodes.filter((n) => n.zone === 'Mid');
+    // Fracture's west arm is on the attacker's outer ring, not a Mid Top.
+    // Hold the rotation hub between sites, looking towards the western link.
+    if (map.spawnZones.attack.secondSpawn) {
+      const hub = midNodes.find(n => n.id === 'mid-courtyard');
+      const west = midNodes.find(n => n.id === 'mid-west');
+      if (hub && west) return { position: hub.position, watch: west.position };
+    }
     const chosen =
       midNodes.find((n) => n.id.includes('market') || n.id === 'garage-door' || n.id.includes('window') || n.id.includes('pizza')) ??
       midNodes.find((n) => n.id.includes('top') || n.id === 'garage') ??
