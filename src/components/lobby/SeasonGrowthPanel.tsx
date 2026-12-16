@@ -34,7 +34,7 @@ export function SeasonGrowthPanel() {
       </button>
       {open && <div className="space-y-3 p-3">
         <p className="text-xs leading-5 text-muted">
-          正赛出场、ACS、胜率和训练决定潜力兑现。快算 ACS 为估算值，年度变化含青训提升。缺少出生年份的选手使用模拟年龄。
+          正赛出场、ACS、胜率和训练决定潜力兑现。主动手调的技能保留原值，其余仍可成长。快算 ACS 为估算值，缺少出生年份则使用模拟年龄。
         </p>
         <div className="grid gap-2 lg:grid-cols-2">
           {report.players.map(p => <article key={p.id} className="min-w-0 rounded border border-line bg-void/60 p-3">

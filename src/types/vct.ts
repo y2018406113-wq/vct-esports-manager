@@ -355,6 +355,13 @@ export interface CustomAcademyProgress {
   startRating: number;
 }
 
+/** Effective season progression paired with a workshop draft, not a second editable library. */
+export interface EditorSeasonGrowth extends PlayerAttributes {
+  rating: number;
+  draft: string;
+  locks: (keyof PlayerAttributes)[];
+}
+
 export interface Player extends PlayerAttributes {
   id: string;
   handle: string;
@@ -378,7 +385,7 @@ export interface Player extends PlayerAttributes {
   /** Non-transferable game-generated academy cover; never changes combat rules. */
   emergencyCallUp?: boolean;
   /** Per-save lifecycle. `simulatedAge` distinguishes a modeled birth year from supplied/known values. */
-  development?: { birthYear: number; potential: number; simulatedAge: boolean };
+  development?: { birthYear: number; potential: number; simulatedAge: boolean; editorGrowth?: EditorSeasonGrowth };
   /** Original club key if a starter vacated a seat for a created player. */
   customRelease?: string;
 }

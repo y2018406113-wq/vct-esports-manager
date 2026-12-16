@@ -60,6 +60,29 @@ export function editOf({ aim, gameSense, clutch, utility, composure, role, agent
   return { aim, gameSense, clutch, utility, composure, role, agentPool: [...agentPool] };
 }
 
+const draftKey = (edit: PlayerEdit) => JSON.stringify([edit.role, edit.agentPool, ...attributes.map(k => edit[k])]);
+function pairedGrowth(p: Player, edit: PlayerEdit) {
+  const growth = p.development?.editorGrowth;
+  return growth?.draft === draftKey(edit) && Array.isArray(growth.locks) &&
+    growth.locks.every(k => attributes.includes(k)) &&
+    [growth.rating, ...attributes.map(k => growth[k])].every(n => Number.isInteger(n) && n >= 1 && n <= 99)
+    ? growth : undefined;
+}
+
+export function editedSkillLocks(p: Player, edit: PlayerEdit) {
+  const previous = pairedGrowth(p, edit);
+  if (previous) return previous.locks;
+  const original = sourcePlayer(p.id);
+  return original ? attributes.filter(k => original[k] !== edit[k]) : [];
+}
+
+export function rememberEditedGrowth(p: Player, edit: PlayerEdit, locks: ReturnType<typeof editedSkillLocks>): Player {
+  if (!p.development) return p;
+  const { rating, aim, gameSense, clutch, utility, composure } = p;
+  return { ...p, development: { ...p.development,
+    editorGrowth: { draft:draftKey(edit), locks, rating, aim, gameSense, clutch, utility, composure } } };
+}
+
 function sameDraft(a: PlayerEdit, b: PlayerEdit) {
   return a.role === b.role && a.agentPool.length === b.agentPool.length &&
     a.agentPool.every((agent, i) => agent === b.agentPool[i]);
@@ -105,7 +128,7 @@ export function readLibrary(input: unknown, slot?: Roster): PlayerPatches {
   }
   if (!record(input) || input.version !== 1 || !Array.isArray(input.players)) throw new Error('补丁版本或格式不支持。');
   requireFields(input, ['version', 'players']);
-  const allowed = slot ? new Set(playersIn(slot).map(p => p.id)) : official;
+  const allowed = slot ? new Map(playersIn(slot).map(p => [p.id,p])) : official;
   if (input.players.length > allowed.size) throw new Error('补丁中的选手数超出当前范围。');
   const seen = new Set<string>();
   const patches: PlayerPatches = {};
@@ -117,7 +140,9 @@ export function readLibrary(input: unknown, slot?: Roster): PlayerPatches {
     if (!base || seen.has(id)) throw new Error('选手 ID 不存在或重复。');
     seen.add(id);
     const edit = checkedEdit(raw);
-    if (!sameDraft(base, edit) || attributes.some(key => edit[key] !== base[key])) patches[id] = edit;
+    const player = allowed.get(id);
+    if (!sameDraft(base, edit) || attributes.some(key => edit[key] !== base[key]) ||
+        (slot && player && pairedGrowth(player, edit))) patches[id] = edit;
   }
   return patches;
 }
@@ -153,7 +178,11 @@ export function ratingForEdit(player: Player, edit: PlayerEdit): number {
 
 export function editedPlayer(player: Player, patches: PlayerPatches): Player {
   const edit = patches[player.id];
-  return edit ? { ...player, ...editOf(edit), rating: ratingForEdit(player, edit) } : player;
+  if (!edit) return player;
+  const growth = pairedGrowth(player, edit);
+  if (!growth) return { ...player, ...editOf(edit), rating: ratingForEdit(player, edit) };
+  const { rating, aim, gameSense, clutch, utility, composure } = growth;
+  return { ...player, ...editOf(edit), rating, aim, gameSense, clutch, utility, composure };
 }
 
 function updatePatched(team: Team, patches: PlayerPatches, update: (player: Player) => Player): Team {
@@ -174,9 +203,20 @@ function originalPlayer(player: Player): Player {
   return source ? { ...player, ...editOf(source), rating: source.rating } : player;
 }
 
-export function baseRoster({ teams, freeAgents, playerPatches }: Roster & { playerPatches: PlayerPatches }): Roster {
+export function baseRoster({ teams, freeAgents, playerPatches }: Roster & { playerPatches: PlayerPatches },
+  editedAgain?: PlayerPatches): Roster {
   if (!Object.keys(playerPatches).length) return { teams, freeAgents };
-  const restore = (p: Player) => playerPatches[p.id] ? originalPlayer(p) : p;
+  const restore = (p: Player) => {
+    if (!playerPatches[p.id]) return p;
+    const original = originalPlayer(p);
+    // Saving/transfer keeps growth; deliberately replacing/resetting the draft reopens its baseline.
+    if (editedAgain && original.development?.editorGrowth &&
+        (!editedAgain[p.id] || !pairedGrowth(original, editedAgain[p.id]!))) {
+      const { editorGrowth:_, ...development } = original.development;
+      return { ...original, development };
+    }
+    return original;
+  };
   const base = { ...teams };
   for (const team of Object.values(teams)) {
     base[team.id] = updatePatched(team, playerPatches, restore);

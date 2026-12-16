@@ -5,7 +5,7 @@ import { localSimulationNationality, playerResidency, withPlayerResidency } from
 import { awardCustomAcademy } from './customAcademyProgress';
 import type { Player, PlayerAttributes, Team } from '../types';
 import { metric } from './matchReports';
-import { carryEdits } from './playerEditor';
+import { carryEdits, editedSkillLocks, rememberEditedGrowth, type PlayerEdit } from './playerEditor';
 import { playerKey } from './playerRegions';
 import { clubKey } from './dynasty';
 import { isYouth, type YouthPlayer } from './youthAcademy';
@@ -89,7 +89,7 @@ function seasonEvidence(state: CareerState) {
 }
 
 const bounded = (n: number) => Math.min(99, Math.max(1, n));
-function settlePlayer(p: Player, year: number, evidence: Evidence, edited: boolean, program?: SecondTeamAssignment) {
+function settlePlayer(p: Player, year: number, evidence: Evidence, edit?: PlayerEdit, program?: SecondTeamAssignment) {
   const { age, ...life } = profile(p, year);
   const { played, won, points, rounds, scrims } = evidence;
   const acs = rounds ? points / rounds : undefined;
@@ -111,8 +111,8 @@ function settlePlayer(p: Player, year: number, evidence: Evidence, edited: boole
   const retired = rng() < retirementChance;
   if (p.customProfile?.academy) {
     const xp = played ? Math.min(180, 36 + played * 12 + scrims * 4) : Math.min(55, scrims * 14);
-    let next = edited ? p : awardCustomAcademy(p, year, xp, true);
-    if (!edited && age < 20 && secondary) {
+    let next = awardCustomAcademy(p, year, xp, true);
+    if (age < 20 && secondary) {
       const opening = p.customProfile.academy.year === year ? p.customProfile.academy.startRating : p.rating;
       const target = secondTeamAnnualTarget(program,opening,life.potential);
       const extra = Math.max(0,target - next.rating);
@@ -154,20 +154,28 @@ function settlePlayer(p: Player, year: number, evidence: Evidence, edited: boole
     mechanical = age < 30 ? -1 : -(2 + Number(rng() < Math.min(0.9, (age - 29) * 0.20)));
     gain = Math.round(Math.max(1 - p.aim, mechanical) * 0.55);
   }
-  // Respect explicit library overrides; they stay authoritative until reset.
+  // A workshop draft pins only explicitly set skill sliders, not participation or potential.
   // An idle young custom free agent has DOB already; leave the listing intact.
   const unchanged = !gain && !mechanical && !sense && !support;
   let next = p;
-  if (edited || !unchanged || age === 21 || (!p.customProfile && !isYouth(p))) next = { ...p, development: life };
-  if (!edited && !unchanged) {
-    const rating = bounded(p.rating + gain);
-    next = { ...next, rating, aim: bounded(p.aim + mechanical),
-      gameSense: bounded(p.gameSense + sense), clutch: bounded(p.clutch + sense),
-      utility: bounded(p.utility + support), composure: bounded(p.composure + support),
+  if (edit || !unchanged || age === 21 || (!p.customProfile && !isYouth(p)))
+    next = { ...p, development: { ...p.development, ...life } };
+  const locks = edit ? editedSkillLocks(p, edit) : [];
+  if (!unchanged) {
+    const skill = (key: keyof PlayerAttributes, movement: number) => locks.includes(key) ? p[key] : bounded(p[key] + movement);
+    const changes = { aim: skill('aim',mechanical), gameSense: skill('gameSense',sense), clutch: skill('clutch',sense),
+      utility: skill('utility',support), composure: skill('composure',support),
       ...(p.iglReading != null ? { iglReading: bounded(p.iglReading + sense) } : {}),
-      ...(p.iglCalling != null ? { iglCalling: bounded(p.iglCalling + sense) } : {}),
-      marketValue: Math.max(0, (p.marketValue ?? p.rating * 1800) + (rating - p.rating) * 1800) };
+      ...(p.iglCalling != null ? { iglCalling: bounded(p.iglCalling + sense) } : {}) };
+    const skillMoved = !edit || Object.entries(changes).some(([key, n]) => p[key as keyof Player] !== n);
+    // Don't report a numerical OVR change when all relevant underlying skills were pinned.
+    if (skillMoved) {
+      const rating = Math.min(life.potential, bounded(p.rating + gain));
+      next = { ...next, ...changes, rating,
+        marketValue: Math.max(0, (p.marketValue ?? p.rating * 1800) + (rating - p.rating) * 1800) };
+    }
   }
+  if (edit) next = rememberEditedGrowth(next, edit, locks);
   if (isYouth(next) && next.youth.seasonStart) {
     const youth = { ...next.youth };
     delete youth.seasonStart;
@@ -206,10 +214,10 @@ export function settleDevelopment(state: CareerState) {
     retiredKeys: [...(state.seasonReview?.retiredKeys ?? [])],
   };
   const retiredPlayers: Player[] = [];
-  function settle(p: Player, place: SeasonLine['place'], edited = !!state.playerPatches[p.id]) {
+  function settle(p: Player, place: SeasonLine['place'], edit = state.playerPatches[p.id]) {
     const plan = state.youthAcademy.secondTeam?.[playerKey(p)];
     const program = plan?.year === year && plan.club === clubKey(p.teamId) && p.teamId === state.userTeamId ? plan : undefined;
-    const { next, row } = settlePlayer(p, year, evidence(p.id), edited, program);
+    const { next, row } = settlePlayer(p, year, evidence(p.id), edit, program);
     if (p.teamId === state.userTeamId) review.players.push({ ...row, place });
     if (!row.retired) return next;
     review.retirements++;
@@ -220,7 +228,7 @@ export function settleDevelopment(state: CareerState) {
   const academy = state.youthAcademy;
   const prospects = academy.players.map(p => settle(p, '青训')).filter((p): p is YouthPlayer => !!p && isYouth(p));
   const reserves = academy.reserves.flatMap(slot => {
-    const player = settle(slot.player, '替补', !!slot.edit);
+    const player = settle(slot.player, '替补', slot.edit);
     return player ? [{ ...slot, player }] : [];
   });
   // Optional reserve lists are independent of the academy's existing bench.

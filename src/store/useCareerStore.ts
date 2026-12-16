@@ -1860,7 +1860,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
     }
     const next = change(current, state); // Validate the entire patch before projecting even one player.
     pendingHistory.delete(state.activeSlotId!);
-    set(applyLibrary(baseRoster(state), next));
+    set(applyLibrary(baseRoster(state, next), next));
     const backend = await get().saveCurrentCareer();
     if (backend === 'memory' && typeof window !== 'undefined') {
       throw new Error('浏览器存储不可用，当前修改仅在内存生效，请先导出补丁。');

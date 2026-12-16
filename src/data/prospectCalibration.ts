@@ -60,7 +60,7 @@ export function calibrateOpeningTeam(team: Team, year: number): Team {
 }
 /** Only apply the opening policy to an untouched published face; workshop/evolved values are not retroactively nerfed. */
 export function migrateOpeningProspect(p: Player, basis: Player | undefined, year: number) {
-  if (!basis || p.customProfile || reviewId(p) !== reviewId(basis) || p.rating !== basis.rating ||
+  if (!basis || p.customProfile || p.development?.editorGrowth || reviewId(p) !== reviewId(basis) || p.rating !== basis.rating ||
       !skillKeys.every(k => p[k] === basis[k]) ||
       p.iglCalling !== basis.iglCalling || p.iglReading !== basis.iglReading) return p;
   return calibrateOpeningProspect(p, year);

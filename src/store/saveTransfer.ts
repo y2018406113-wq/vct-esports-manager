@@ -78,7 +78,10 @@ function validPlayer(v: unknown) {
     optional(v.youth,y=>obj(y) && enumOf(y.birthplace,regions) && int(y.birthYear,1900,9999) &&
       num(y.potential,0,100) && num(y.initialRating,0,100) && num(y.salary) && num(y.xp)) &&
     optional(v.development, d => obj(d) && int(d.birthYear,1900,9999) &&
-      num(d.potential,0,100) && bool(d.simulatedAge));
+      num(d.potential,0,100) && bool(d.simulatedAge) &&
+      optional(d.editorGrowth,g=>obj(g) && str(g.draft,1000) &&
+        ratingKeys.every(k=>int(g[k],1,99)) && int(g.rating,1,Number(d.potential)) &&
+        array(g.locks,k=>enumOf(k,ratingKeys.slice(0,-1)))));
 }
 function validTeam(v: unknown): v is Row {
   return obj(v) && identifier(v.id) && str(v.name) && str(v.shortName) && enumOf(v.region,regions) &&
