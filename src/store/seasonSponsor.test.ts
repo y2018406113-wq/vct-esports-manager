@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ChampionsTournamentState, ClubFinanceState, ScheduleMatch } from '../types';
-import { CASH_RESERVE, settleClubFinance } from './clubFinance';
-import { canSignSponsor, currentSponsor, sponsorGoalMet, sponsorReputation, sponsorResult, SPONSORS } from './seasonSponsor';
+import { CASH_RESERVE, PRIZES, settleClubFinance } from './clubFinance';
+import { applySeasonRescue, isFinanceCrisis, isSeasonRescue, MIN_RESCUE_BALANCE } from './financeCrisis';
+import { canSignSponsor, currentSponsor, signSeasonSponsor, sponsorGoalMet, sponsorReputation, sponsorRestricted, sponsorResult, SPONSORS } from './seasonSponsor';
 import { exportSaveJson, parseSaveTransfer } from './saveTransfer';
 import { starInterest } from './transferEngine';
 import { createSnapshotFromState, type CareerState, useCareerStore } from './useCareerStore';
@@ -63,7 +64,7 @@ describe('annual sponsor contracts',()=>{
     }
   });
 
-  it('does not sign after kickoff, fabricate a result for a legacy career, or take the emergency reserve',()=>{
+  it('keeps legacy seasons unchanged, books a real sponsor deficit and recovers once on rollover',()=>{
     get().startNewCareer('xlg');
     const s=get();
     const legacy: CareerState={...s,championsShanghai:champs,kickoffBrackets:{...s.kickoffBrackets!,
@@ -74,10 +75,31 @@ describe('annual sponsor contracts',()=>{
     const f=get().clubFinance;
     const result=close({...legacy,clubFinance:{...f,weeklyUpkeep:10_000_000,balance:0,ledger:[...f.ledger,
       {id:'spent',amount:-f.balance,category:'TRANSFER',date:'2026-01-01',note:'预算用尽'}]}});
-    expect(result.balance).toBe(CASH_RESERVE);
+    expect(result.balance).toBe(CASH_RESERVE-SPONSORS[2].penalty);
     expect(result.balance).toBe(ledgerTotal(result));
-    expect(result.ledger.at(-1)).toMatchObject({kind:'sponsorPenalty',amount:0,note:expect.stringContaining('减免')});
+    expect(result.ledger.at(-1)).toMatchObject({kind:'sponsorPenalty',amount:-SPONSORS[2].penalty});
+    expect(isFinanceCrisis(result.balance)).toBe(true);
+    const debted={...legacy,clubFinance:result};
+    const nextWin:ScheduleMatch={...final,id:'later-win',stage:'REGULAR_SEASON',teamAId:'xlg',winnerId:'xlg'};
+    const afterWin=settleClubFinance(debted,debted,nextWin);
+    expect(afterWin.balance).toBe(result.balance+PRIZES.regular);
+    expect(afterWin.balance).toBe(ledgerTotal(afterWin));
     expect(sponsorReputation({...legacy,seasonYear:2027,clubFinance:result})).toBe(-3);
+    const rescued=applySeasonRescue(result,2027,'xlg');
+    expect(rescued.balance).toBe(MIN_RESCUE_BALANCE);
+    expect(ledgerTotal(rescued)).toBe(MIN_RESCUE_BALANCE);
+    expect(rescued.ledger.at(-1)).toMatchObject({kind:'crisisRescue',seasonYear:2027,amount:MIN_RESCUE_BALANCE-result.balance});
+    expect(isSeasonRescue(structuredClone(rescued),2027,'hist-2027:xlg')).toBe(true);
+    const depletedAgain={...rescued,balance:0};
+    expect(applySeasonRescue(depletedAgain,2027,'xlg')).toBe(depletedAgain);
+    expect(applySeasonRescue(rescued,2028,'xlg')).toBe(rescued);
+    const recovered={...s,phase:'OFFSEASON' as const,seasonYear:2027,clubFinance:rescued};
+    expect(sponsorReputation(recovered)).toBe(-7);
+    expect(sponsorRestricted(recovered)).toBe(true);
+    expect(signSeasonSponsor(recovered,'balanced')).toBeNull();
+    expect(signSeasonSponsor(recovered,'title')).toBeNull();
+    expect(signSeasonSponsor(recovered,'steady')?.balance).toBe(MIN_RESCUE_BALANCE+SPONSORS[0].base);
+    expect(sponsorRestricted({...recovered,seasonYear:2028})).toBe(false);
   });
 
   it('carries real EDG receipts through the 2024 calendar, JSON, refresh and a fresh 2025 offer',{timeout:30000},async()=>{

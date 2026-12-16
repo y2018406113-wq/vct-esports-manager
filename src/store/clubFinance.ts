@@ -6,6 +6,7 @@ import { contractOf, defaultContract, teamSales } from './transferEngine';
 import { SCOUT_FEE } from './youthAcademy';
 import { extractBracketTopPlacements } from './tournamentEngine';
 import { settleSeasonSponsor } from './seasonSponsor';
+import { accountedBalance } from './financeCrisis';
 import type { CareerState } from './useCareerStore';
 
 // Career-mode game currency, not real-world cash or tournament prize claims.
@@ -27,7 +28,7 @@ export const FINANCE_LABELS: Record<FinanceEntryKind,string> = {
   regularWin:'常规赛胜场奖', placement:'季后赛名次奖', regionalTitle:'赛区冠军奖',
   mastersTitle:'大师赛冠军奖', championsTitle:'全球冠军赛冠军奖',
   leagueShare:'联盟合作分成', sponsorShare:'赞助与周边分成',
-  sponsorBase:'赛季赞助签约金', sponsorBonus:'赞助达标奖金', sponsorPenalty:'赞助违约扣款',
+  sponsorBase:'赛季赞助签约金', sponsorBonus:'赞助达标奖金', sponsorPenalty:'赞助违约扣款', crisisRescue:'母公司应急保底注资',
   sale:'卖人转会费', purchase:'买人转会费', salary:'选手薪资', squadSalary:'全队薪资', upkeep:'俱乐部维护费',
   escrow:'合约奖金预留', escrowRefund:'合约奖金退回', escrowPaid:'合约奖金兑现',
 };
@@ -183,8 +184,7 @@ function postSettlement(previous:CareerState,s:CareerState,m:ScheduleMatch,award
       amount,note,kind,seasonYear:s.seasonYear,matchId:m.id}];
   });
   if (!entries.length) return f;
-  const opening=Number.isSafeInteger(f.balance) && f.balance>=0 ? f.balance :
-    Math.max(0,f.ledger.reduce((n,row)=>n+(Number.isSafeInteger(row.amount)?row.amount:0),0));
+  const opening=accountedBalance(f);
   // The sponsorship receipt is also the durable once-only boundary marker.
   // Existing old receipts never collect retrospective expenses.
   if (entries.some(row=>row.kind==='sponsorShare')) {
@@ -193,8 +193,7 @@ function postSettlement(previous:CareerState,s:CareerState,m:ScheduleMatch,award
       if (!keys.has(row.id)) entries.push({...row,date,matchId:m.id});
     }
     if (s.phase==='COMPLETED') {
-      const available=opening+entries.reduce((n,row)=>n+row.amount,0)-CASH_RESERVE;
-      const sponsor=settleSeasonSponsor(s,available);
+      const sponsor=settleSeasonSponsor(s);
       if (sponsor) entries.push({...sponsor,date,matchId:m.id});
     }
   }

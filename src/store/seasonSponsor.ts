@@ -1,5 +1,6 @@
 import type { ClubFinanceState, FinanceEntry } from '../types';
 import { clubKey } from './dynasty';
+import { CRISIS_REPUTATION_LOSS, isSeasonRescue, rescueReputationLoss } from './financeCrisis';
 import { extractBracketTopPlacements } from './tournamentEngine';
 import type { CareerState } from './useCareerStore';
 
@@ -18,6 +19,7 @@ const prefix = (s: CareerState, year=s.seasonYear) => `partner:${year}:${clubKey
 // Only the last three finished seasons count. A historical club's year prefix
 // changes, but a takeover never inherits the former club's record.
 export function sponsorReputation(s: CareerState) {
+  if (!s.userTeamId) return 0;
   const end=s.phase==='COMPLETED' ? s.seasonYear : s.seasonYear-1;
   let points=0;
   for (const r of s.clubFinance.ledger) {
@@ -26,7 +28,8 @@ export function sponsorReputation(s: CareerState) {
       points+=r.kind==='sponsorBonus' ? 2 : -3;
     }
   }
-  return Math.max(-9,Math.min(6,points));
+  points-=rescueReputationLoss(s.clubFinance,s.seasonYear,s.userTeamId);
+  return Math.max(-9-3*CRISIS_REPUTATION_LOSS,Math.min(6,points));
 }
 
 export function currentSponsor(s: CareerState) {
@@ -50,10 +53,15 @@ export function canSignSponsor(s: CareerState) {
     (m.teamAId===team.id || m.teamBId===team.id));
 }
 
+export function sponsorRestricted(s: CareerState) {
+  return !!s.userTeamId && isSeasonRescue(s.clubFinance,s.seasonYear,s.userTeamId);
+}
+
 export function signSeasonSponsor(s: CareerState, id: SponsorId): ClubFinanceState | null {
   const p = SPONSORS.find(offer => offer.id===id);
   const f = s.clubFinance;
-  if (!p || !canSignSponsor(s) || !Number.isSafeInteger(f.balance+p.base)) return null;
+  if (!p || !canSignSponsor(s) || (id!=='steady' && sponsorRestricted(s)) ||
+      !Number.isSafeInteger(f.balance+p.base)) return null;
   const receipt: FinanceEntry = {
     id:prefix(s)+'base:'+id, category:'SPONSOR', kind:'sponsorBase',
     seasonYear:s.seasonYear, date:new Date().toISOString(), amount:p.base,
@@ -78,16 +86,14 @@ export function sponsorGoalMet(s: CareerState, id: SponsorId) {
 }
 
 /** Called in the same transaction as the year-end share and payroll. */
-export function settleSeasonSponsor(s: CareerState, available: number): Omit<FinanceEntry,'date'> | null {
+export function settleSeasonSponsor(s: CareerState): Omit<FinanceEntry,'date'> | null {
   if (s.phase!=='COMPLETED' || !s.championsShanghai?.championTeamId) return null;
   const p = currentSponsor(s);
   if (!p || sponsorResult(s)) return null;
   const success = sponsorGoalMet(s,p.id);
-  const charge = Math.min(p.penalty,Math.max(0,available));
-  const waiver = !success && charge<p.penalty ? ' · 应急金保护，减免 '+(p.penalty-charge).toLocaleString('zh-CN') : '';
   return {
     id:prefix(s)+'result', category:'SPONSOR', kind:success?'sponsorBonus':'sponsorPenalty',
-    seasonYear:s.seasonYear, amount:success?p.bonus:(charge ? -charge : 0),
-    note:`${s.seasonYear} · ${p.name} · ${p.goal} · ${success?'已达标，声望 +2':'未达标，声望 −3'}${waiver}`,
+    seasonYear:s.seasonYear, amount:success?p.bonus:-p.penalty,
+    note:`${s.seasonYear} · ${p.name} · ${p.goal} · ${success?'已达标，声望 +2':'未达标，声望 −3'}`,
   };
 }

@@ -1,5 +1,6 @@
 import type { Player, Team, ScheduleMatch, ClubFinanceState, FinanceEntry, FinancePart } from '../types';
-import { playerResidency } from '../data/residency';
+import { localSimulationNationality, playerResidency, withPlayerResidency } from '../data/residency';
+import { createSeededRng } from '../engine/SeededRng';
 import { isAiTransferActivity } from '../types/transfer';
 import type { ClubStyle, IncomingBid, MarketContract, Talk, Terms, TransferBook, TransferCommand, TransferResult, TransferNews } from '../types/transfer';
 import { clubKey, moveDynastyPlayer } from './dynasty';
@@ -9,6 +10,8 @@ import { createClubhouseForRoster } from './moraleSystem';
 import { newestReport, sameTeamInReport, seasonLeaderboard } from './matchReports';
 import { crossTeamLock, transferWindow } from './transferWindow';
 import { sponsorReputation } from './seasonSponsor';
+import { CRISIS_SIGNING_MAX_SALARY, isFinanceCrisis } from './financeCrisis';
+import { missingCoreRole } from './rosterRoleBalance';
 import type { CareerState } from './useCareerStore';
 
 type Pool = Pick<CareerState, 'teams' | 'freeAgents'> & Partial<Pick<CareerState, 'youthAcademy'|'clubFinance'|'seasonYear'|'phase'|'userTeamId'>>;
@@ -25,6 +28,9 @@ const oneToThree = (n: number) => Number.isInteger(n) && n >= 1 && n <= 3;
 const kinds = ['cash', 'swap', 'clause', 'loan', 'free'];
 const bonusDiscount: Record<ClubStyle, number> = { 豪门: .25, 务实: .45, 重建: .6 };
 export const loanWages = (salary: number) => round100(salary * .15);
+const purchaseFrozen = '资金危机：暂停买入、互换、违约金和租借。转会窗内仍可纯现金卖人。';
+export const crisisContractNotice = '资金危机期间仅可免签低薪自由人：一年合同，年薪不超过 '+
+  CRISIS_SIGNING_MAX_SALARY.toLocaleString('zh-CN')+'，不预付薪资。';
 
 export const marketRegion = (player: Player) => playerResidency(player) ?? undefined;
 
@@ -181,6 +187,51 @@ export function salaryRequest(s: CareerState, target: Player, terms: Omit<Terms,
   const lockIn = Math.max(0, terms.clause / current.value - 1.5) * .16;
   const minimum = round100(current.salary * (1 + region + record + role + lockIn + (2 - terms.years) * .04));
   return { minimum, region, record, role };
+}
+
+function crisisFreeTerms(s:CareerState, target:Player): Terms {
+  const clause=contractOf(s.transferMarket,target).value;
+  const starter={years:1,clause,promise:'starter' as const};
+  const salary=Math.max(1,salaryRequest(s,target,starter).minimum);
+  if (salary<=CRISIS_SIGNING_MAX_SALARY) return {...starter,salary};
+  const core={...starter,promise:'core' as const};
+  return {...core,salary:Math.max(1,salaryRequest(s,target,core).minimum)};
+}
+
+export function transferCrisisError(s:CareerState, kind:Talk['kind'], player?:Player) {
+  if (!isFinanceCrisis(s.clubFinance.balance)) return '';
+  if (kind!=='free') return purchaseFrozen;
+  if (player && (player.teamId!=='free-agent' || crisisFreeTerms(s,player).salary>CRISIS_SIGNING_MAX_SALARY))
+    return '该选手不符合低薪免签条件。'+crisisContractNotice;
+  return '';
+}
+
+/** In a debt-bound save, make a real, modest, domestic FA choice available
+ * without changing the classic pool or forcing any signing. */
+export function ensureCrisisFreeAgents(s:CareerState): Partial<CareerState> {
+  const team=s.userTeamId ? s.teams[s.userTeamId] : undefined;
+  if (!s.activeSlotId || !team || !isFinanceCrisis(s.clubFinance.balance)) return {};
+  const academy=s.youthAcademy.reserves.map(slot=>slot.player);
+  const keys=new Set([...Object.keys(s.transferMarket.contracts),
+    ...Object.values(s.teams).flatMap(t=>registeredPlayers(t,academy)).map(playerKey),...s.freeAgents.map(playerKey)]);
+  const affordable=s.freeAgents.filter(p=>!p.emergencyCallUp && marketRegion(p)===team.region && !transferCrisisError(s,'free',p));
+  const additions:Player[]=[];
+  const agents={Duelist:'jett', Initiator:'sova', Controller:'omen', Sentinel:'killjoy', Flex:'sage'} as const;
+  const contracts={...s.transferMarket.contracts};
+  for (let i=1;i<=2 && affordable.length+additions.length<2;i++) {
+    const id=`crisis-fa-${s.seasonYear}-${clubKey(team.id)}-${i}`;
+    if (keys.has(id)) continue;
+    const rng=createSeededRng(id);
+    const rating=65+Math.floor(rng()*5), age=25+Math.floor(rng()*5);
+    const role=missingCoreRole([...team.roster,...affordable,...additions])??(i===1?'Controller':'Initiator');
+    const player=withPlayerResidency<Player>({id,teamId:'free-agent',handle:team.shortName+'-应急'+i,
+      name:'本区应急自由人（模拟）',nationality:localSimulationNationality[team.region],originRegion:team.region,role,
+      agentPool:[agents[role]],traits:[],rating,aim:rating,gameSense:rating,clutch:rating,utility:rating,composure:rating,
+      marketValue:35_000,development:{birthYear:s.seasonYear-age,potential:rating+2,simulatedAge:true}});
+    additions.push(player);
+    contracts[id]=defaultContract(player,true);
+  }
+  return additions.length ? {freeAgents:[...s.freeAgents,...additions],transferMarket:{...s.transferMarket,contracts}} : {};
 }
 
 /** The agent judges the real post-deal five, not the label on a contract.
@@ -393,6 +444,7 @@ function changeRoster(s: CareerState, mine: Team, theirs: Team | undefined, free
 }
 
 export function dealTerms(s: CareerState, target:Player): Terms {
+  if (target.teamId==='free-agent' && isFinanceCrisis(s.clubFinance.balance)) return crisisFreeTerms(s,target);
   const c = contractOf(s.transferMarket,target);
   const terms = { years:2, clause: Math.max(c.clause,round100(c.value*1.55)), promise:'starter' as const };
   return {...terms,salary:Math.max(round100(c.salary*1.25),salaryRequest(s,target,terms).minimum)};
@@ -403,6 +455,10 @@ function sign(s: CareerState, t: Talk, cmd: Extract<TransferCommand, { type:'per
   if (!offer) return fail('名单已变动，请结束谈判重新选择。');
   if (offer.error) return fail(offer.error);
   const {targets,outgoing,mine,theirs,seller}=offer;
+  const freeze=transferCrisisError(s,t.kind,targets[0]);
+  if (freeze) return fail(freeze);
+  const deferred=t.kind==='free' && isFinanceCrisis(s.clubFinance.balance);
+  if (deferred && (t.cash!==0 || t.bonus!==0)) return fail(crisisContractNotice);
   const loan=t.kind==='loan', direct=t.kind==='free'||t.kind==='clause';
   if ((direct && (t.cash!==t.asking || t.bonus)) || (loan && t.bonus) ||
     t.cash+t.bonus*bonusDiscount[t.personality]<t.asking) return fail('报价已失效，请重新谈判。');
@@ -420,16 +476,17 @@ function sign(s: CareerState, t: Talk, cmd: Extract<TransferCommand, { type:'per
     if (!money(terms.salary)||!terms.salary||!oneToThree(terms.years)||!validRole(terms.promise)||
       !money(terms.clause)||terms.clause<previous.value)
       return fail(p.handle+'：年薪须为正整数，合约 1–3 年，解约金不低于身价。');
+    if (deferred && (terms.years!==1 || terms.salary>CRISIS_SIGNING_MAX_SALARY)) return fail(crisisContractNotice);
     const minimum=salaryRequest(s,p,terms).minimum;
     if (terms.salary<minimum) return decline(s,t,p.handle+' 希望年薪至少 '+minimum+'，可调整定位、年限或解约金。');
     const interest=starInterest(s,p,mine,terms);
     if (interest?.refusal) return decline(s,t,p.handle+' 拒绝加盟：'+interest.refusal+'。');
-    payroll+=terms.salary*terms.years;
+    if (!deferred) payroll+=terms.salary*terms.years;
     contracts[playerKey(p)]={value:previous.value,salary:terms.salary,years:terms.years,promise:terms.promise,clause:terms.clause,
-      prepaidThrough:s.seasonYear+Number(s.phase==='COMPLETED')+terms.years-1};
+      prepaidThrough:deferred ? 0 : s.seasonYear+Number(s.phase==='COMPLETED')+terms.years-1};
   }
   const expense=payroll+t.cash+t.bonus;
-  if (expense>s.clubFinance.balance) return fail('余额不足：含全部球员薪资及已预留奖励。');
+  if (!deferred && expense>s.clubFinance.balance) return fail('余额不足：含全部球员薪资及已预留奖励。');
   if (theirs && seller) {
     const wage=loan ? 0 : outgoing.reduce((n,p)=>n+contractOf(book,p).salary,0);
     if (seller.budget+t.cash<wage) return fail('对方预算不足以支付差价及承接合同。');
@@ -445,7 +502,8 @@ function sign(s: CareerState, t: Talk, cmd: Extract<TransferCommand, { type:'per
   const note=(loan?'双向租借 3 场':outgoing.length?'组合互换':'签约')+' '+targets.map(p=>p.handle).join('、')
     +(outgoing.length?' · 送出 '+outgoing.map(p=>p.handle).join('、'):'；原队员全部保留')
     +(!outgoing.length ? (mine.roster.some(p=>playerKey(p)===playerKey(targets[0]!))?'，加入首发':'，加入替补席') : '')
-    +'；现金 '+(t.cash>=0?'付 '+t.cash:'收 '+(-t.cash))+'，新合同薪资 '+payroll+(t.bonus?'，预留冠军奖 '+t.bonus:'');
+    +(deferred?'；签约不扣款，一年期年薪 '+cmd.salary+' 纳入常规薪资结算'
+      :'；现金 '+(t.cash>=0?'付 '+t.cash:'收 '+(-t.cash))+'，新合同薪资 '+payroll+(t.bonus?'，预留冠军奖 '+t.bonus:''));
   const names=targets.map(p=>p.handle).join('、');
   const parts:FinancePart[]=[];
   if (t.cash) parts.push({kind:t.cash<0?'sale':'purchase',amount:-t.cash,note:names+(outgoing.length?' · 互换现金差额':' · 签约转会费')});
@@ -454,7 +512,7 @@ function sign(s: CareerState, t: Talk, cmd: Extract<TransferCommand, { type:'per
   const targetsIds=new Set(targets.map(p=>p.id));
   return ok(note,news(next,s.seasonYear,'sign',theirs?[mine,theirs]:[mine],[...targets,...outgoing],mine.shortName+' · '+note),{
     ...changeRoster(s,mine,theirs,s.freeAgents.filter(p=>!targetsIds.has(p.id)),outgoing),
-    clubFinance:finance(s.clubFinance,-expense,note,{parts}),
+    ...(deferred?{}:{clubFinance:finance(s.clubFinance,-expense,note,{parts})}),
   });
 }
 
@@ -527,6 +585,10 @@ export function negotiate(s: CareerState, cmd: TransferCommand): Outcome {
     return ok('已退出谈判，不影响阵容与余额。',{...book,talk:null});
   }
   const kind=cmd.type==='start'?cmd.kind:t?.kind;
+  if (kind && (cmd.type==='start'||cmd.type==='personal'||cmd.type==='club')) {
+    const freeze=transferCrisisError(s,kind);
+    if (freeze) return fail(freeze);
+  }
   const lock=crossTeamLock(s);
   if (lock&&((cmd.type==='start'||cmd.type==='personal'||cmd.type==='club')?kind!=='free':true)) return fail(lock);
   if (book.loan) return fail('短租到期前锁定阵容。');
@@ -536,12 +598,14 @@ export function negotiate(s: CareerState, cmd: TransferCommand): Outcome {
     const plan=planDeal(s,cmd);
     if(!plan) return fail('请选择有效的俱乐部与选手组合（每方最多 3 名）。');
     if(plan.error) return fail(plan.error);
+    const freeze=transferCrisisError(s,cmd.kind,plan.targets[0]);
+    if(freeze) return fail(freeze);
     if(cmd.kind==='loan'&&transferWindow(s).offseason) return fail('休赛期不支持租借。');
     const remaining=Math.max(...plan.targets.map(p=>(book.cooldowns[playerKey(p)]??0)-book.round));
     if(remaining>0) return fail('谈判冷却中，还需完成 '+remaining+' 场我队比赛。');
     const {personality,asking,premium,factors}=bundleQuote(s,cmd,plan);
     const direct=cmd.kind==='clause'||cmd.kind==='free';
-    if(direct&&asking>s.clubFinance.balance) return fail('预算不足以支付违约金。');
+    if(cmd.kind==='clause'&&asking>s.clubFinance.balance) return fail('预算不足以支付违约金。');
     const message=direct?(cmd.kind==='clause'?'触发违约金，选手仍须同意个人条款。':'自由身免转会费，直接谈个人条款。')
       : plan.seller!.shortName+' · '+personality+'，'+(asking<0?'对方愿付补差 '+(-asking):'对方期望 '+asking)+' 游戏币。'+(factors??'');
     return ok(message,{...book,serial:book.serial+1,talk:{
@@ -591,6 +655,7 @@ function answer(s: CareerState, cmd:Extract<TransferCommand,{type:'reply'}>):Out
   if(cmd.action==='reject') return ok('已谢绝报价。',{...book,inbox:rest,
     declinedBuyers:{...book.declinedBuyers,[bid.buyerId]:book.round+3}});
   const counter=cmd.action==='counter',choice=counter?{...bid,swapId:cmd.swapId}:bid;
+  if (choice.swapId && isFinanceCrisis(s.clubFinance.balance)) return fail(purchaseFrozen);
   const deal=bidReplacement(s,choice);
   if(!deal) return fail('阵容已变或外援超限，请重新选择。');
   // Already accepted counter-offers, including pre-v3.3 saves, keep their agreed terms.

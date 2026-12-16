@@ -14,6 +14,7 @@ import { MatchReportProvider } from './components/reports/MatchReportDialog';
 import { SeasonStats } from './components/reports/SeasonStats';
 import { CareerAwardsNotice } from './components/reports/PlayerHonors';
 import { FinanceNotice } from './components/lobby/ClubFinance';
+import { FinanceCrisisNotice } from './components/lobby/FinanceCrisisNotice';
 import { getActiveStageMatches, liveMatchScope, useCareerStore, useMatchStore } from './store';
 import { HistoricalSeasonHub } from './components/lobby/HistoricalSeasonHub';
 import { SeasonGrowthPanel } from './components/lobby/SeasonGrowthPanel';
@@ -27,7 +28,7 @@ import { lineupNotice } from './store/transferWindow';
 
 const TransferHub = lazy(() => import('./components/lobby/manager/TransferHub'));
 type AppWorkspaceView = 'CAREER' | 'LIVE_MATCH' | 'MAP_LAB' | 'STATS' | 'MARKET';
-type AppWorkspace = { scope: string; view: AppWorkspaceView; match: ScheduleMatch | null; customId?: string; marketFocus?:'free'|'youth' };
+type AppWorkspace = { scope: string; view: AppWorkspaceView; match: ScheduleMatch | null; customId?: string; marketFocus?:'free'|'youth'|'sell' };
 
 export function App() {
   const phase = useCareerStore((s) => s.phase);
@@ -182,6 +183,10 @@ export function App() {
         </div>
       </nav>
       <FinanceNotice/>
+      <FinanceCrisisNotice key={'crisis:' + scope} active={!!activeSlotId && (workspaceView==='CAREER' || workspaceView==='MARKET')}
+        onMarket={()=>setWorkspace({scope,view:'MARKET',match:null,marketFocus:'free'})}
+        onAcademy={()=>setWorkspace({scope,view:'MARKET',match:null,marketFocus:'youth'})}
+        onSell={()=>setWorkspace({scope,view:'MARKET',match:null,marketFocus:'sell'})}/>
 
       {activeSlotId && workspaceView!=='MARKET' && (shortLineup||matchNotice) && <aside className="circuit-panel mx-auto my-3 max-w-7xl space-y-2 p-4"
         role="status" aria-label="开赛阵容检查">

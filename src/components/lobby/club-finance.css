@@ -16,6 +16,7 @@
   margin:0 0 1rem; border:1px solid var(--color-rule); border-radius:var(--radius-control); padding:.7rem; }
 .finance-balance dt,.finance-recent time,.finance-rules p,.finance-rules dd { color:var(--color-copy); font-size:.78rem; }
 .finance-balance dd { color:var(--color-good); font-weight:850; font-size:clamp(1.15rem,4vw,1.6rem); }
+.finance-balance .finance-deficit,.finance-nav .finance-deficit { color:var(--color-warn); }
 .finance-recent-head { display:flex; justify-content:space-between; align-items:center; gap:.5rem; margin-bottom:.5rem; flex-wrap:wrap; }
 .finance-recent-head h3,.finance-report h3 { font-size:.95rem; font-weight:800; }
 .finance-recent-head div { display:flex; gap:.28rem; }

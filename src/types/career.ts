@@ -297,7 +297,7 @@ export interface ChampionshipRecord {
 
 export type FinanceEntryKind =
   | 'regularWin' | 'placement' | 'regionalTitle' | 'mastersTitle' | 'championsTitle'
-  | 'sponsorBase' | 'sponsorBonus' | 'sponsorPenalty'
+  | 'sponsorBase' | 'sponsorBonus' | 'sponsorPenalty' | 'crisisRescue'
   | 'leagueShare' | 'sponsorShare' | 'sale' | 'purchase' | 'salary'
   | 'escrow' | 'escrowRefund' | 'escrowPaid' | 'squadSalary' | 'upkeep';
 

@@ -1,7 +1,8 @@
 import { useRef,useState } from 'react';
 import { ArrowRight, Check, Handshake, X } from 'lucide-react';
 import { useCareerStore } from '../../../store';
-import { clubPlayers, contractOf, dealTerms, marqueeRate, planDeal, starInterest, teamSales } from '../../../store/transferEngine';
+import { clubPlayers, contractOf, crisisContractNotice, dealTerms, marqueeRate, planDeal, starInterest, teamSales, transferCrisisError } from '../../../store/transferEngine';
+import { CRISIS_SIGNING_MAX_SALARY, isFinanceCrisis } from '../../../store/financeCrisis';
 import { crossTeamLock, transferWindow } from '../../../store/transferWindow';
 import { getTeamIgl } from '../../../engine/IglModifiers';
 import type { Player, Team } from '../../../types';
@@ -17,11 +18,12 @@ const positions={core:'绝对核心',starter:'首发',rotation:'轮换'};
 const labels=['俱乐部谈判','选手合同','官宣加盟'];
 const joined=(rows:Player[])=>rows.map(p=>p.handle).join('、');
 
-function ContractFields({terms,update}: {terms:Terms;update:(t:Terms)=>void}) {
+function ContractFields({terms,update,deferred=false}: {terms:Terms;update:(t:Terms)=>void;deferred?:boolean}) {
   return <div className="mx-fields">
-    <label>年薪<input type="number" min={1} value={terms.salary} onChange={e=>update({...terms,salary:Number(e.target.value)})}/></label>
+    <label>年薪<input type="number" min={1} max={deferred?CRISIS_SIGNING_MAX_SALARY:undefined}
+      value={terms.salary} onChange={e=>update({...terms,salary:Number(e.target.value)})}/></label>
     <label>合同年限<select value={terms.years} onChange={e=>update({...terms,years:Number(e.target.value)})}>
-      {[1,2,3].map(y=><option key={y} value={y}>{y} 年</option>)}</select></label>
+      {[1,2,3].map(y=><option key={y} value={y} disabled={deferred&&y!==1}>{y} 年</option>)}</select></label>
     <label>定位承诺<select value={terms.promise} onChange={e=>update({...terms,promise:e.target.value as PromiseRole})}>
       {Object.entries(positions).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
     <label>解约金<input type="number" min={1} value={terms.clause} onChange={e=>update({...terms,clause:Number(e.target.value)})}/></label>
@@ -62,13 +64,16 @@ export function NegotiationRoom({listing,home,draft,onClose}:{
   const actualExtra=Object.fromEntries(extraTargets.map(p=>[p.id,extra[p.id]??dealTerms(state,p)]));
   const step=done?2:talk?.stage==='personal'?1:0;
   const ask=talk?.asking??0,cash=step===1?talk!.cash:counter??ask,heldBonus=step===1?talk!.bonus:bonus;
-  const payroll=kind==='loan'?marketHelpers.loanWages(contractOf(book,player).salary):
+  const deferred=kind==='free'&&isFinanceCrisis(state.clubFinance.balance);
+  const payroll=deferred?0:kind==='loan'?marketHelpers.loanWages(contractOf(book,player).salary):
     terms.salary*terms.years+Object.values(actualExtra).reduce((n,p)=>n+p.salary*p.years,0);
   const expense=cash+heldBonus+(step===1?payroll:0);
   const block=marketLock(state)||(kind==='free'?'':crossTeamLock(state))
     ||(book.loan?'短租到期前锁定阵容。':'')||(talk&&talk.targetId!==player.id?'请先继续已暂存的谈判。':'')
+    ||transferCrisisError(state,kind,player)
     ||(!plan?'请选择有效选手，每方最多 3 名。':plan.error??'')
-    ||(talk&&expense>state.clubFinance.balance?'余额不足，请修改报价或合同。':'')
+    ||(deferred&&step===1&&(terms.years!==1||terms.salary>CRISIS_SIGNING_MAX_SALARY)?crisisContractNotice:'')
+    ||(talk&&!deferred&&expense>state.clubFinance.balance?'余额不足，请修改报价或合同。':'')
     ||(kind==='loan'&&transferWindow(state).offseason?'休赛期不支持租借。':'');
   const options=seller?clubPlayers(seller).filter(p=>p.id!==player.id&&!p.emergencyCallUp):[];
   const mine=teamSales(state,home).filter(p=>!p.emergencyCallUp);
@@ -110,6 +115,7 @@ export function NegotiationRoom({listing,home,draft,onClose}:{
           <span className="mx-patience" aria-label={'谈判耐心 '+(dead?0:talk?.patience??3)+'/3'}>耐心
             {[1,2,3].map(n=><i key={n} data-on={!dead&&n<=(talk?.patience??3)}/>)}</span></div>
         <p className="mx-bubble" aria-live="polite">{message||talk?.message||'先选交易方式和组合。纯现金买入不会释放任何现有队员。'}</p>
+        {deferred&&<p className="mx-tip">{crisisContractNotice} 签约不扣款，后续照常结算年薪。</p>}
         {!dead && plan && plan.targets.map((p,i)=>{
           const interest=starInterest(state,p,plan.mine,kind==='loan'?undefined:i===0?terms:actualExtra[p.id]);
           if (!interest) return null;
@@ -148,7 +154,7 @@ export function NegotiationRoom({listing,home,draft,onClose}:{
         </div>}
         {step===1&&kind!=='loan'&&<>
           <strong>{player.handle} · 期望年薪 {money(marketHelpers.salaryRequest(state,player,terms).minimum)}</strong>
-          <ContractFields terms={terms} update={update}/>
+          <ContractFields terms={terms} update={update} deferred={deferred}/>
           {extraTargets.map(p=><details key={p.id}>
             <summary>{p.handle} · {actualExtra[p.id]!.years} 年 / 每年 {money(actualExtra[p.id]!.salary)}</summary>
             <ContractFields terms={actualExtra[p.id]!} update={t=>setExtra({...extra,[p.id]:t})}/>
@@ -160,8 +166,9 @@ export function NegotiationRoom({listing,home,draft,onClose}:{
           {plan.mine.roster.length === 5 && <span>阵容磨合度 {home.lineupCohesion ?? 100}% → {reconcileCohesion(home,plan.mine).lineupCohesion}%</span>}
           <span>{!exchange && (plan.mine.roster.some(p=>!home.roster.some(q=>q.id===p.id))?'签入首发':'签至替补席')}{!exchange&&' · '}
             注册上限 7 人（含 2 名替补），不自动解约。</span>
-          {step===1&&<span>{moneySide} · 全期薪资 {money(payroll)}{heldBonus>0?' · 预留夺冠奖 '+money(heldBonus):''}
-            {' · '}{expense<0?'净收入 '+money(-expense):'总支出 '+money(expense)}</span>}
+          {step===1&&(deferred ? <span>签约付款 0 · 年薪 {money(terms.salary)} 待常规结算</span> :
+            <span>{moneySide} · 全期薪资 {money(payroll)}{heldBonus>0?' · 预留夺冠奖 '+money(heldBonus):''}
+              {' · '}{expense<0?'净收入 '+money(-expense):'总支出 '+money(expense)}</span>)}
         </div>}
         {block&&!dead&&<p role="alert">{block}</p>}
         <div className="mx-room-actions">

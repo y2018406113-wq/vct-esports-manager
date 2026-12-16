@@ -20,7 +20,8 @@ import { BenchRotation } from '../BenchRotation';
 import { YouthAcademy } from '../YouthAcademy';
 import { NewsFeed, Sales } from './LeagueMarket';
 import { crossTeamLock, lineupNotice, transferWindow } from '../../../store/transferWindow';
-import { registrationSummary } from '../../../store/transferEngine';
+import { crisisContractNotice, registrationSummary, transferCrisisError } from '../../../store/transferEngine';
+import { isFinanceCrisis } from '../../../store/financeCrisis';
 import './manager.css';
 
 const tabs = [
@@ -29,13 +30,13 @@ const tabs = [
 ] as const;
 type Tab = typeof tabs[number][0];
 
-export default function TransferHub({ onExit, initialCustomId, focus }: { onExit: () => void; initialCustomId?: string; focus?:'free'|'youth' }) {
+export default function TransferHub({ onExit, initialCustomId, focus }: { onExit: () => void; initialCustomId?: string; focus?:'free'|'youth'|'sell' }) {
   const state = useCareerStore();
   const home = state.activeSlotId && state.userTeamId ? state.teams[state.userTeamId] : undefined;
   const count = pendingOffers(state).length;
   const [tab, setTab] = useState<Tab>(initialCustomId ? 'custom' : focus==='youth'?'youth':'market');
   const [customId, setCustomId] = useState(initialCustomId);
-  const [mode, setMode] = useState<'buy'|'sell'|'wire'>('buy');
+  const [mode, setMode] = useState<'buy'|'sell'|'wire'>(focus==='sell'?'sell':'buy');
   const lock = marketLock(state);
   const available = !!home && !lock;
   const window = transferWindow(state), missing=lineupNotice(state);
@@ -127,14 +128,17 @@ function Directory({ home, disabled, onTalk, resume, initialClub }: {
   const [query, setQuery] = useState('');
   const [role, setRole] = useState<PlayerRole|'ALL'>('ALL');
   const [region, setRegion] = useState<MarketRegion>('ALL');
-  const [club, setClub] = useState(initialClub??'ALL');
+  const crisis = !!home&&isFinanceCrisis(state.clubFinance.balance);
+  const [clubChoice, setClub] = useState(crisis?'CRISIS_FREE':initialClub??'ALL');
+  const club = !crisis&&clubChoice==='CRISIS_FREE' ? 'FREE' : clubChoice;
   const clubs = Object.values(state.teams).filter(t => t.id !== home?.id && (region === 'ALL' || t.region === region))
     .sort((a,b)=>a.shortName.localeCompare(b.shortName));
   const [selected, select] = useState('');
   const [page, go] = useState(0);
   const [order, sort] = useState('OVR');
   const results = useMemo(() => {
-    const list = listPlayers(state, region, role, query, club);
+    const visible=listPlayers(state,region,role,query,club==='CRISIS_FREE'?'FREE':club);
+    const list=club==='CRISIS_FREE' ? visible.filter(row=>!transferCrisisError(state,'free',row.player)) : visible;
     if (order === 'price') list.sort((a,b) => a.value - b.value);
     if (order === 'local' && home) list.sort((a,b) => Number(isImport(a.player,home)) - Number(isImport(b.player,home)));
     return list;
@@ -156,6 +160,7 @@ function Directory({ home, disabled, onTalk, resume, initialClub }: {
 
   const talk = engineFor(state)?.transferMarket.talk;
   const pending = pendingListing(state);
+  const crisisBlock = focus&&crisis&&transferCrisisError(state,focus.seller?'cash':'free',focus.player);
   const notice = useRef<HTMLDivElement>(null);
   function reset(p=0) { go(p); select(''); }
   function enter(listing:Listing) {
@@ -194,6 +199,7 @@ function Directory({ home, disabled, onTalk, resume, initialClub }: {
           </div>
           <select aria-label="选择战队" value={club} onChange={e => {setClub(e.target.value); reset();}}>
             <option value="ALL">全部战队</option>
+            {crisis && <option value="CRISIS_FREE">可免签应急</option>}
             {home && <option value="FREE">自由身</option>}
             {clubs.map(t => <option key={t.id} value={t.id}>{t.shortName} · {t.name}</option>)}
           </select>
@@ -235,11 +241,13 @@ function Directory({ home, disabled, onTalk, resume, initialClub }: {
         <Dossier listing={focus} home={home}/>
         <div className="mx-trade">
           <div><span>参考身价</span><strong>{money(focus.value)}</strong></div>
-          <button className="mx-primary" disabled={disabled||!!(focus.seller&&crossTeamLock(state))} onClick={() => enter(focus)}>
+          <button className="mx-primary" disabled={disabled||!!(focus.seller&&crossTeamLock(state))||(!talk&&!!crisisBlock)}
+            aria-describedby={crisis?'mx-crisis-eligibility':undefined} onClick={() => enter(focus)}>
             {!talk ? '进入谈判室' : pending?.player.id === focus.player.id ? '返回谈判室' : '处理暂存谈判'}
             <ArrowRight size={17}/>
           </button>
         </div>
+        {crisis&&<p className="mx-tip" id="mx-crisis-eligibility">{crisisBlock||crisisContractNotice}</p>}
       </aside>}
     </div>
   </>;
