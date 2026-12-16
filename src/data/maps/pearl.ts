@@ -138,7 +138,9 @@ export const PEARL_MAP = buildExpansionMap({
   sites: [
     {
       site: 'A', nameZh: 'A 包点',
-      center: { x: 850, y: 315 }, plantPoint: { x: 850, y: 315 },
+      center: { x: 850, y: 315 },
+      // Default nearer the A Main entry, leaving the CT lane open to retake as before.
+      plantPoint: { x: 849, y: 340 },
       plantOutline: [
         [798, 245], [798, 373], [920, 373], [920, 341], [888, 340],
         [889, 282], [885, 281], [885, 264], [866, 245],
@@ -152,7 +154,9 @@ export const PEARL_MAP = buildExpansionMap({
     },
     {
       site: 'B', nameZh: 'B 包点',
-      center: { x: 188, y: 402 }, plantPoint: { x: 188, y: 402 },
+      center: { x: 188, y: 402 },
+      // B Long and Mid converge on the southern edge of the plant polygon.
+      plantPoint: { x: 183, y: 432 },
       plantOutline: [
         [229, 339], [169, 339], [169, 354], [166, 354], [170, 372],
         [154, 376], [150, 361], [144, 361], [144, 466], [170, 466],

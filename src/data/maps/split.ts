@@ -203,10 +203,12 @@ export const SPLIT_MAP = buildExpansionMap({
     smoke('split-smk-mid', 'Mid', 'mid', 'Mid Courtyard', '中路 中庭封视野', 541, 533, ['mid-courtyard', 'wp-s-16']),
   ],
   retakeNodes: [
-    ['split-ret-a-ct', 'A', 'A CT Staging', 'A 警家回防集结', 202, 320, 252, 205, 2.0],
-    ['split-ret-a-west', 'A', 'A West Staging', 'A 西连廊回防集结', 202, 320, 455, 218, 2.0],
-    ['split-ret-b-ct', 'B', 'B CT Staging', 'B 警家回防集结', 218, 722, 245, 708, 2.0],
-    ['split-ret-b-main', 'B', 'B Main Staging', 'B 大道回防集结', 612, 757, 402, 772, 2.0],
+    // Keep existing pre-plant rotations. Once planted, gather at the last
+    // walkable junction and cover the actual choke instead of retreating further.
+    ['split-ret-a-ct', 'A', 'A CT Staging', 'A 警家回防集结', 202, 320, 252, 205, 2.0, [252, 205, 350, 194]],
+    ['split-ret-a-west', 'A', 'A West Staging', 'A 西连廊回防集结', 202, 320, 455, 218, 2.0, [455, 218, 347, 183]],
+    ['split-ret-b-ct', 'B', 'B CT Staging', 'B 警家回防集结', 218, 722, 245, 708, 2.0, [238, 806, 278, 806]],
+    ['split-ret-b-main', 'B', 'B Main Staging', 'B 大道回防集结', 612, 757, 402, 772, 2.0, [402, 772, 358, 802]],
   ],
   postPlantSpots: [
     ['split-pp-a-back', 'A', 'A Back Anchor', 'A 后点守包位', 300, 72, 332, 100, 'anchor'],

@@ -557,7 +557,9 @@ export const ABYSS_MAP: TacticalMapData = {
       site: 'A',
       nameZh: 'A 包点',
       center: { x: 412, y: 128 },
-      plantPoint: { x: 416, y: 132 },
+      // The main/Secret exit joins the southern lip of the legal A plant polygon.
+      // Default to that near-side plant rather than forcing the carrier through the whole room.
+      plantPoint: { x: 448, y: 153 },
       plantPolygon: rectPoly(378, 120, 472, 166),
       boundsPolygon: rectPoly(368, 22, 480, 174),
       defaultPostPlantPositions: [
@@ -575,7 +577,8 @@ export const ABYSS_MAP: TacticalMapData = {
         { position: { x: 348, y: 936 }, watch: { x: 480, y: 865 } },
       ],
       center: { x: 375, y: 895 },
-      plantPoint: { x: 368, y: 886 },
+      // Plant on the bridge-facing legal floor; the B tower still has a normal sightline.
+      plantPoint: { x: 400, y: 901 },
       plantPolygon: rectPoly(338, 868, 436, 912),
       boundsPolygon: rectPoly(328, 862, 446, 954),
       defaultPostPlantPositions: [

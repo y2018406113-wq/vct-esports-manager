@@ -18,9 +18,10 @@ import { barrier, buildNavGraph, highBox, lowBox, prepSpot, rectPoly } from './h
 export type NavTuple = [string, number, number, NavNodeZone, string?, string?];
 /** Compact cover rect: ['low'|'high', id, label, labelZh, x1, y1, x2, y2] */
 export type CoverTuple = ['low' | 'high', string, string, string, number, number, number, number];
-/** Compact retake: [id, targetSite, callout, calloutZh, stagingX, stagingY, entryX, entryY, waitSyncSec] */
+/** Compact retake plus optional [stagingX,stagingY,entryX,entryY] once planted. */
 export type RetakeTuple = [
   string, SiteId, string, string, number, number, number, number, number,
+  [number, number, number, number]?,
 ];
 /** Compact post-plant: [id, site, callout, calloutZh, x, y, watchX, watchY, role] */
 export type PostPlantTuple = [
@@ -151,7 +152,7 @@ export function buildExpansionMap(spec: ExpansionMapSpec): TacticalMapData {
     ),
     smokeSpots: spec.smokeSpots,
     retakeNodes: spec.retakeNodes.map(
-      ([id, targetSite, callout, calloutZh, sx, sy, ex, ey, waitSyncSec]): RetakeNode => ({
+      ([id, targetSite, callout, calloutZh, sx, sy, ex, ey, waitSyncSec, postPlant]): RetakeNode => ({
         id,
         targetSite,
         callout,
@@ -159,6 +160,9 @@ export function buildExpansionMap(spec: ExpansionMapSpec): TacticalMapData {
         stagingPosition: pt(sx, sy),
         entryPosition: pt(ex, ey),
         waitSyncSec,
+        ...(postPlant ? { postPlantRoute: {
+          stagingPosition: pt(postPlant[0], postPlant[1]), entryPosition: pt(postPlant[2], postPlant[3]),
+        } } : {}),
       }),
     ),
     postPlantSpots: spec.postPlantSpots.map(

@@ -217,6 +217,8 @@ export interface RetakeNode {
   stagingPosition: Point2D;
   entryPosition: Point2D;
   waitSyncSec: number;
+  /** Optional final junction and cover angle used only once the spike is planted. */
+  postPlantRoute?: { stagingPosition: Point2D; entryPosition: Point2D };
 }
 
 export interface PostPlantSpot {

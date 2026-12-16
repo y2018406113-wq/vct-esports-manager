@@ -163,7 +163,7 @@ export interface RoundPlan {
   postPlantAssignments: Map<string, { position: Point2D; watchPoint: Point2D }>;
   retakeAssignments: Map<
     string,
-    { staging: Point2D; entry: Point2D; arrivedAtStagingSec: number | null }
+    { staging: Point2D; entry: Point2D; arrivedAtStagingSec: number | null; authoredCover?: boolean }
   >;
   teamTactics: Record<TeamSide, TeamTacticCommand>;
   fakeStartSec: number | null;
@@ -4114,10 +4114,12 @@ export class TacticalAI {
               ? routes.far[activeTargetSite]
               : siteRetakes[dIdx % Math.max(1, siteRetakes.length)]) ??
             map.retakeNodes[0];
+          const route = chosen?.postPlantRoute ?? chosen;
           retakeInfo = {
-            staging: chosen?.stagingPosition ?? map.defenderSpawn,
-            entry: chosen?.entryPosition ?? siteZone.center,
+            staging: route?.stagingPosition ?? map.defenderSpawn,
+            entry: route?.entryPosition ?? siteZone.center,
             arrivedAtStagingSec: null,
+            ...(chosen?.postPlantRoute ? { authoredCover: true } : {}),
           };
           this.plan.retakeAssignments.set(def.playerId, retakeInfo);
         }
@@ -4245,9 +4247,8 @@ export class TacticalAI {
           const sitePostPlantSpots = map.postPlantSpots.filter(
             (s) => s.site === activeTargetSite,
           );
-          const coverSpot =
-            sitePostPlantSpots[dIdx % Math.max(1, sitePostPlantSpots.length)]?.position ??
-            retakeInfo.entry;
+          const coverSpot = retakeInfo.authoredCover ? retakeInfo.entry :
+            sitePostPlantSpots[dIdx % Math.max(1, sitePostPlantSpots.length)]?.position ?? retakeInfo.entry;
           def.intentLabel = `协同拉出掩护队友拆包`;
           if (def === flankRetake && spikeTimerSec > minDefTimeNeeded + 9 && attackers.length) {
             def.intentLabel = '外围绕后 · 掩护回防';
