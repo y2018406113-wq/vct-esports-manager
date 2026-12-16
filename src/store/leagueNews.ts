@@ -157,7 +157,9 @@ function articles(e:LeagueNewsEvent): LeagueNewsItem[] {
     case 'honor':
     case 'hall-of-fame': return [make(e,e.kind,[e.team],
       e.kind==='honor' ? `${e.player} 荣膺${e.award}` : `${e.player} 退役后入选${e.award}`,
-      `${e.team.shortName}${e.event?' · '+e.event:''}。${e.acs===undefined?'':'获奖数据 '+e.acs.toFixed(1)+' ACS。'}已记入个人荣誉柜。`)];
+      `${e.team.shortName}${e.event?' · '+e.event:''}。${e.acs===undefined?'':'获奖数据 '+e.acs.toFixed(1)+' ACS。'}${
+        e.award==='赛事 MVP'?'按全赛事表现评选。':e.award==='总决赛 FMVP'?'仅从冠军队评选。':''
+      }已记入个人荣誉柜。`)];
   }
 }
 

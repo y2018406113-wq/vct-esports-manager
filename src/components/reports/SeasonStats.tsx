@@ -155,7 +155,7 @@ export function SeasonStats() {
         <div className="stats-foot">
           <p>{byTeam ? '场次与胜率含仅比分的比赛；ACS 按有记录的选手回合加权。'
             : '出场成绩随选手。显示当前队伍；过往赛季显示选定范围内最后一次出场的队伍。'}
-            {' '}每场只计一位 MVP。FK＝首杀；残局只计实况记录；—＝无数据，*＝仅部分记录，∞＝有击杀且零死亡。</p>
+            {' '}每场只计胜方一位 MVP，败方 SVP 不计入。FK＝首杀；残局只计实况记录；—＝无数据，*＝仅部分记录，∞＝有击杀且零死亡。</p>
           {pages > 1 && <nav aria-label="排行榜分页">
             <button type="button" className="circuit-link min-h-11" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>上一页</button>
             <span>{currentPage + 1} / {pages}</span>

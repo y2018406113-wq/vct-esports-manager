@@ -15,7 +15,7 @@ import {
 } from '../../engine';
 import type { Bo3ProgressState, MapScoreRecord, Team } from '../../types';
 import type { SeriesPlayerTotals } from '../../engine';
-import { chooseCombatAwards, compareCombatPlayers, completeACS } from '../../engine/CombatScore';
+import { chooseCombatAwards, compareCombatPlayers, completeACS, mapCombatAwards } from '../../engine/CombatScore';
 import { LockerRoomPanel } from '../clubhouse';
 import { CoachReview } from '../coach/CoachReview';
 import { TeamBadge } from '../lobby/TeamBadge';
@@ -63,13 +63,13 @@ export function PostMatchSummaryModal({
   const winnerTeam = bo3.teamAMapsWon >= bo3.teamBMapsWon ? teamA : teamB;
   const winnerSide = bo3.teamAMapsWon >= bo3.teamBMapsWon ? 'A' : 'B';
 
-  const completeSeries = mapScoreRecords.length > 0 && mapScoreRecords.every(rec => rec.combatAwards);
-  const awards = completeSeries ? chooseCombatAwards(seriesTotals, winnerSide) : null;
+  const perMap = mapScoreRecords.map(mapCombatAwards);
+  const completeSeries = perMap.length > 0 && perMap.every(Boolean);
+  const awards = completeSeries && bo3.teamAMapsWon !== bo3.teamBMapsWon ? chooseCombatAwards(seriesTotals, winnerSide) : null;
   const rankedPlayers = [...seriesTotals].sort(compareCombatPlayers);
   const mvp = rankedPlayers.find(p => p.playerId === awards?.mvpPlayerId);
   const awardName = (p: SeriesPlayerTotals) => p.playerId === awards?.mvpPlayerId ? 'MVP'
-    : p.playerId === awards?.svpPlayerId ? 'SVP'
-    : p.playerId === awards?.teamMvpPlayerIds[p.teamSide] ? '队内 MVP' : null;
+    : p.playerId === awards?.svpPlayerId ? 'SVP' : null;
 
   // Sorting or filtering the display must not change the series winner or MVP.
   const shownPlayers = rankedPlayers.filter(player => view === 'all' || player.teamSide === view);
@@ -101,7 +101,7 @@ export function PostMatchSummaryModal({
             </div>
             {mvp && (
               <div className="mdm-result-mvp" data-testid="series-match-mvp">
-                <span><Award size={15} />全场 MVP</span>
+                <span><Award size={15} />本场 MVP · 胜方最佳</span>
                 <strong>{mvp.handle}</strong>
                 <small>ACS {Math.round(completeACS(mvp)!)} · {mvp.kills}/{mvp.deaths}/{mvp.assists}</small>
               </div>
@@ -138,6 +138,7 @@ export function PostMatchSummaryModal({
               {mapScoreRecords.map((rec, idx) => {
                 const mapMeta = MAPS_BY_ID[rec.mapId];
                 const mapWinner = rec.winnerId === teamA.id ? teamA : teamB;
+                const mapAward = perMap[idx];
                 return (
                   <div
                     key={`sum-map-${idx}`}
@@ -159,12 +160,10 @@ export function PostMatchSummaryModal({
                             : ''}
                         </div>
                       )}
-                      {rec.combatAwards && (
+                      {mapAward && (
                         <div className="mt-1 text-xs text-copy" data-testid="map-combat-mvp">
-                          MVP {rec.playerTotals?.find(p => p.playerId === rec.combatAwards?.mvpPlayerId)?.handle}
-                          {rec.combatAwards.svpPlayerId !== rec.combatAwards.mvpPlayerId && (
-                            <> · SVP {rec.playerTotals?.find(p => p.playerId === rec.combatAwards?.svpPlayerId)?.handle}</>
-                          )}
+                          MVP {rec.playerTotals?.find(p => p.playerId === mapAward.mvpPlayerId)?.handle}
+                          {' · SVP '}{rec.playerTotals?.find(p => p.playerId === mapAward.svpPlayerId)?.handle}
                         </div>
                       )}
                     </div>
@@ -186,7 +185,7 @@ export function PostMatchSummaryModal({
               </p>
             )}
             {seriesTotals.length > 0 && !awards && (
-              <p className="mt-2 text-xs text-muted" data-testid="acs-incomplete">没有完整的 ACS 事件，未评选全场 MVP。</p>
+              <p className="mt-2 text-xs text-muted" data-testid="acs-incomplete">没有完整的 ACS 事件，未评选 MVP / SVP。</p>
             )}
             <CoachReview scores={mapScoreRecords} teamA={teamA} teamB={teamB} />
 
@@ -334,7 +333,7 @@ export function PostMatchSummaryModal({
                         <td data-label="选手" className="px-3.5 py-2.5 font-extrabold text-ink">
                           {p.handle}
                           {award && (
-                            <span data-testid={award === 'MVP' ? 'series-row-mvp' : award === 'SVP' ? 'series-row-svp' : 'series-row-team-mvp'}
+                            <span data-testid={award === 'MVP' ? 'series-row-mvp' : 'series-row-svp'}
                               className={'ml-1.5 inline-block rounded px-1.5 py-0.5 font-mono text-[11px] font-black whitespace-nowrap ' +
                                 (award === 'MVP' ? 'bg-warn text-void' : 'bg-raised text-copy')}>
                               {award}

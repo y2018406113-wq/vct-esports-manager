@@ -78,7 +78,7 @@ function countAppearance(row:HonorPerson,p:Identity,report:MatchReport,kills:num
 /** Old score-only reports cannot tell us who actually played; only backfill observed
  * appearances and kills. Never award an old title to today's (possibly traded) roster. */
 export function readOrInitializeHonors(saved:unknown, reports:Record<string,MatchReport>): PlayerHonorBook {
-  if (validPlayerHonors(saved)) return saved;
+  if (validPlayerHonors(saved)) return correctSavedFinalAwards(saved,reports);
   const book=emptyBook();
   for (const report of Object.values(reports).sort((a,b)=>a.year-b.year || -newestReport(a,b))) {
     const seen=new Set<string>();
@@ -91,6 +91,31 @@ export function readOrInitializeHonors(saved:unknown, reports:Record<string,Matc
     }
   }
   return book;
+}
+
+/** Only repair an existing award tied to a retained final with a known winner.
+ * Never invent a trophy for unrecorded history or recompute an event-wide MVP. */
+function correctSavedFinalAwards(saved:PlayerHonorBook,reports:Record<string,MatchReport>):PlayerHonorBook {
+  let updated = saved;
+  for (const p of Object.values(saved.players)) for (const a of p.awards) {
+    if (a.kind!=='fmvp' || !a.matchId) continue;
+    const report=reports[reportKey(a.year,a.matchId)];
+    if (!report || report.score[0]===report.score[1]) continue;
+    const side=report.score[0]>report.score[1]?'A':'B';
+    if (a.club.id!==liveClub(report,side==='A'?'B':'A').id) continue;
+    if (updated===saved) updated={...saved,players:{...saved.players}};
+    const loser=updated.players[p.id]!;
+    updated.players[p.id]={...loser,awards:loser.awards.filter(row=>row.id!==a.id)};
+    const id=reportCombatAwards(report)?.mvpPlayerId;
+    const best=report.players.find(row=>row[0]===id && row[2]===side);
+    if (!best || !knownKey(keyOf(best[0]))) continue;
+    const ref={id:best[0],handle:best[1],club:liveClub(report,side)};
+    const winner=withIdentity(updated,ref,a.year);
+    if (!winner.awards.some(row=>row.id===a.id)) winner.awards=[...winner.awards,{
+      ...a, club:ref.club, handle:ref.handle, acs:metric(best,'acsPoints')!/best[3],
+    }];
+  }
+  return updated;
 }
 
 type Competition = { key:string; name:string; kind:'champions'|'masters'|'regional'; matches:ScheduleMatch[] };
@@ -244,9 +269,10 @@ export function settleMatchHonors(
       }
       const fmvp=reportCombatAwards(report)?.mvpPlayerId;
       const winner=fmvp&&entrants.get(fmvp), stats=fmvp&&performance.get(fmvp);
-      if (winner && stats) award(winner.row,winner.ref,year,'fmvp',event.key,event.name,
+      if (winner && stats && winner.ref.club.id===match.winnerId) award(winner.row,winner.ref,year,'fmvp',event.key,event.name,
         {acs:metric(stats,'acsPoints')!/stats[3],matchId:match.id});
     }
+    // Event MVP is an aggregate across the event, not the final's FMVP.
     const series=event.matches.flatMap(m=>matchReports[reportKey(year,m.id)]??[]);
     const best=countBallots(series).filter(p=>p.matches>=2 && p.rounds>=30).sort(order)[0];
     if(best) award(withIdentity(book,best,year),best,year,'eventMvp',event.key,event.name,{acs:best.acs/best.rounds,matchId:match.id});

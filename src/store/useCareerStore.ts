@@ -51,7 +51,7 @@ import { canEnterAscension, challengersStandings, createChallengers, getChalleng
 import type { ChallengersState } from '../types/challengers';
 import { cancelledRenewals, signRenewal, type RenewalRequest } from './contractRenewal';
 import { addLeagueNews, normalizeLeagueNews, type LeagueNewsItem } from './leagueNews';
-import { hallNewsEvents, negotiationRumor, resultNewsEvents, sponsorNewsEvents, transferNewsEvents, youthNewsEvent } from './careerNewsEvents';
+import { hallNewsEvents, negotiationRumor, reconcileFinalsNews, resultNewsEvents, sponsorNewsEvents, transferNewsEvents, youthNewsEvent } from './careerNewsEvents';
 import { readOrInitializeHonors, retireHonoredPlayers, settleMatchHonors } from './playerHonors';
 import { customAcademyAfterPractice, customAcademyAfterSeries } from './customAcademyProgress';
 import { allMatchReports, readMatchReports, reportKey, withMatchReport } from './matchReports';
@@ -3131,6 +3131,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         });
       }
       migrated.playerHonors = readOrInitializeHonors(snapshot.playerHonors,migrated.matchReports);
+      migrated.leagueNews = reconcileFinalsNews(migrated.leagueNews,snapshot.playerHonors,migrated.playerHonors);
       // Upgrade only this opened classic slot in memory, before applying its overlay.
       // The live checkpoint already has frozen team inputs and must resume with them.
       if (!isHistory && snapshot.classicRatingsVersion === undefined) {

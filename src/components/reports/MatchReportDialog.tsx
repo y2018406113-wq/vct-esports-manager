@@ -57,8 +57,6 @@ function ReportDialog({ report, close }: { report: MatchReport; close: () => voi
   const dialog = useCoachDialog();
   const sources = reportSources(report);
   const awards = reportCombatAwards(report);
-  const sharedAward = awards && awards.mvpPlayerId === awards.svpPlayerId
-    ? report.players.find(p => p[0] === awards.mvpPlayerId)?.[1] : undefined;
   const observed = report.maps.filter(m => m[3]).length;
   const totalRounds = report.maps.reduce((n, m) => n + m[1] + m[2], 0);
   const partial = !report.recoveredLive && (observed < report.maps.length || report.players.some(p => p[3] < totalRounds));
@@ -107,8 +105,8 @@ function ReportDialog({ report, close }: { report: MatchReport; close: () => voi
                     const best = p[0] === awards?.mvpPlayerId, svp = p[0] === awards?.svpPlayerId;
                     return <tr data-top={best || undefined} key={p[0]} title={'统计回合：' + p[3]}>
                       <th scope="row"><strong>{p[1]}</strong>{best
-                        ? <span className="report-mvp" title="全场最高 ACS" data-testid="report-match-mvp">MVP</span>
-                        : svp && <span className="report-chip" data-testid="report-match-svp">SVP</span>}</th>
+                        ? <span className="report-mvp" title="胜方最佳选手" data-testid="report-match-mvp">MVP</span>
+                        : svp && <span className="report-chip" title="败方最佳选手" data-testid="report-match-svp">SVP</span>}</th>
                       <td>{(['kills', 'deaths', 'assists'] as const).map(k => metric(p, k) ?? '—').join(' / ')}</td>
                       <td>{fixed(acs === undefined ? undefined : acs / p[3], 0)}</td>
                       <td>{fixed(damage === undefined ? undefined : damage / p[3])}</td>
@@ -120,8 +118,7 @@ function ReportDialog({ report, close }: { report: MatchReport; close: () => voi
               </section>;
             })}
           </div>
-          {sharedAward && <p className="report-note" data-testid="report-match-svp">败方 SVP：{sharedAward}（同为全场 MVP）</p>}
-          <p className="report-note">MVP 为全场最高 ACS；SVP 为败方最佳。数据不完整时不评选。
+          <p className="report-note">胜方最佳获 MVP，败方最佳获 SVP。先比较 ACS，并列再比 K−D、ADR 和首杀。数据不完整时不评选。
             {' '}ACS：每回合战斗分；ADR：每回合伤害；HS%：有效枪击爆头比例；FK/FD：首杀/首死。</p>
         </>}
       </div>
