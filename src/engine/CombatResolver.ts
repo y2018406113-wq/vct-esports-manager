@@ -496,6 +496,7 @@ export class CombatResolver {
     windowSec = REFRAG_WINDOW_SEC,
     shooterPosition?: Point2D,
   ): boolean {
+    if (!this.recentDeaths.length) return false;
     return this.recentDeaths.some(
       (d) =>
         d.victimSide === shooterSide &&
@@ -565,6 +566,151 @@ export class CombatResolver {
     }
 
     return pickups;
+  }
+
+  // 每 tick 都会扫敌；只有发现目标或听到声源才建立接触记录。
+  // 将高频视野扫描与低频命中/结算隔离，避免罕见事件反复使整段热循环退优化。
+  private acquireContact(
+    shooter: LivePlayerState,
+    alivePlayers: LivePlayerState[],
+    ctx: CombatStepContext,
+    refragWindow: number,
+    areaAim: AreaAimState | undefined,
+    rng: () => number,
+    onKnownEnemy?: (observingSide: TeamSide, enemyId: string, pos: Point2D) => void,
+  ) {
+    // 逐对判断，保留本帧先手淘汰和单挑隔离；无需为每个射手另建一份敌人数组。
+    let hasOpponent = false;
+
+    // Find best visible / actionable enemy
+    let bestTarget: LivePlayerState | null = null;
+    let bestLos: 'clear' | 'smoke' = 'clear';
+    let bestSmokeMode: SmokeMode = 'none';
+    let bestScore = -Infinity;
+    let lastContact: Point2D | undefined;
+    const armed = armedUltimate(shooter);
+    const ability = armed ? ultFor(shooter.agentId) : undefined;
+    const equipmentId = armed?.profile ?? (shooter.disarmedSec ? shooter.sidearmId ?? 'classic' : shooter.weaponId);
+    const shooterWeapon = WEAPONS_BY_ID[equipmentId] ?? WEAPONS_BY_ID.vandal;
+    const canBlindSpam =
+      // 架枪者专注守烟边；无真实信息时不靠随机盲扫抢占自己的出烟首发。
+      areaAim !== 'running' && !shooter.holdingAngle && shooterWeapon?.category !== 'Sniper' &&
+      (this.fireCooldownSec.get(shooter.playerId) ?? 0) <= 0;
+
+    for (const enemy of alivePlayers) {
+      if (!enemy.alive || enemy.teamSide === shooter.teamSide ||
+          (shooter.duelAgainst && shooter.duelAgainst !== enemy.playerId) ||
+          (enemy.duelAgainst && enemy.duelAgainst !== shooter.playerId)) continue;
+      hasOpponent = true;
+      const dist = distance(shooter.position, enemy.position);
+      if (ability && dist > ability.rangeMeters / MAP_UNITS_TO_METERS) continue;
+      const angleToEnemy = Math.atan2(
+        enemy.position.y - shooter.position.y,
+        enemy.position.x - shooter.position.x,
+      );
+      const angleDiff = Math.abs(normalizeAngle(angleToEnemy - shooter.facingRad));
+      const isRevealed = (enemy.revealedTimer ?? 0) > 0;
+      const lastShot = this.recentGunfire.get(enemy.playerId);
+      // 明视野里仍能听见近处消音射击，只有非消音曳光能留下隔烟回击坐标。
+      const recentlyShot = lastShot && (lastShot.position || dist <= QUIET_HEARING_RANGE) &&
+        ctx.roundTimeSec - lastShot.at < SMOKE_COMBAT_CALIBRATION.returnFireWindowSec;
+      const isRefrag = this.isRefragTarget(
+        shooter.teamSide,
+        enemy.playerId,
+        ctx.roundTimeSec,
+        refragWindow, shooter.position,
+      );
+      const teammateSpotted = Boolean(
+        ctx.isEnemyKnownBySide?.(
+          shooter.teamSide,
+          enemy.playerId,
+          SMOKE_COMBAT_CALIBRATION.infoWindowSec,
+        ),
+      );
+
+      // FOV awareness FIRST before expensive polygon raycast
+      if (
+        angleDiff > Math.PI * 0.48 &&
+        dist > 85 &&
+        !isRevealed &&
+        !(isRefrag && teammateSpotted) &&
+        !recentlyShot
+      ) {
+        continue;
+      }
+
+      const los = checkLineOfSight(
+        ctx.map,
+        shooter.position,
+        enemy.position,
+        ctx.activeUtilities,
+      );
+      if (los === 'wall') continue;
+
+      let smokeMode: SmokeMode = 'none';
+      let estimate: Point2D | undefined;
+      if (los === 'smoke') {
+        if (isRevealed) {
+          smokeMode = 'revealed';
+        } else if (this.smoke.inside(enemy) || this.smoke.inside(shooter)) {
+          // 同烟贴脸走 clear；其余烟内目标不能依靠听声、补枪或旧点位锁定实时坐标。
+          continue;
+        } else {
+          // 隔烟仅能向上一次报点或上一条枪线还击；补枪资格不是透视权限。
+          if (teammateSpotted) estimate = ctx.lastKnownPoint?.(shooter.teamSide, enemy.playerId);
+          if (estimate) smokeMode = 'info';
+          else if (recentlyShot && lastShot.position && dist <= SMOKE_COMBAT_CALIBRATION.blindSpamMaxDistUnits) {
+            estimate = lastShot.position;
+            smokeMode = 'return_fire';
+          } else if (canBlindSpam && angleDiff <= SMOKE_COMBAT_CALIBRATION.blindSpamAngleRad &&
+              dist <= SMOKE_COMBAT_CALIBRATION.blindSpamMaxDistUnits &&
+              Math.sin(angleDiff) * dist <= SMOKE_COMBAT_CALIBRATION.soundCellUnits / 2 &&
+              rng() < SMOKE_COMBAT_CALIBRATION.blindSpamAttemptChance) {
+            // 旧盲扫只沿原准星，不向烟后人转头或画出精确的敌方位置。
+            estimate = {
+              x: shooter.position.x + Math.cos(shooter.facingRad) * dist,
+              y: shooter.position.y + Math.sin(shooter.facingRad) * dist,
+            };
+            smokeMode = 'blind';
+          } else continue;
+          if (distance(estimate, enemy.position) > SMOKE_COMBAT_CALIBRATION.soundCellUnits ||
+              checkLineOfSight(ctx.map, shooter.position, estimate, ctx.activeUtilities) === 'wall') continue;
+        }
+      } else if (!this.smoke.inside(enemy) && !this.smoke.inside(shooter)) {
+        // 同烟贴脸只在两人间可见，独立侦察技能仍按原规则结算。
+        if (!shooter.blindTimer) onKnownEnemy?.(shooter.teamSide, enemy.playerId, enemy.position);
+      }
+
+      let score = 1000 - dist;
+      if (los === 'clear') score += 500;
+      else if (smokeMode === 'revealed') score += 260;
+      else if (smokeMode === 'info') score += 180;
+      else if (smokeMode === 'return_fire') score += 140;
+      else score -= 400; // Blind spam never beats real targets
+      // Commit to the confirmed killer first. A trade does not grant sight through smoke or walls.
+      if (isRefrag && !shooter.blindTimer && (los === 'clear' || isRevealed)) score += 1200;
+      if (isRevealed) score += 120;
+      if (angleDiff < 0.35) score += 80;
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestTarget = enemy;
+        bestLos = los;
+        bestSmokeMode = smokeMode;
+        lastContact = estimate;
+      }
+    }
+
+    const cue = !armed && !bestTarget ? this.smoke.hear(shooter, equipmentId, ctx) : undefined;
+    if (!bestTarget && !cue) {
+      if (hasOpponent) this.reactionDelaySec.delete(shooter.playerId);
+      return;
+    }
+    if (cue) {
+      bestSmokeMode = 'sound';
+      bestLos = 'smoke';
+    }
+    return { bestTarget, bestLos, bestSmokeMode, lastContact, armed, ability, equipmentId, shooterWeapon, cue };
   }
 
   public step(
@@ -637,137 +783,10 @@ export class CombatResolver {
       const refragWindow = Math.max(1.5, Math.min(2.5, REFRAG_WINDOW_SEC +
         (shooterMastery - 80) * 0.01 + ((caller?.calling ?? 80) - 80) * 0.012));
 
-      // 逐对判断，保留本帧先手淘汰和单挑隔离；无需为每个射手另建一份敌人数组。
-      let hasOpponent = false;
-
-      // Find best visible / actionable enemy
-      let bestTarget: LivePlayerState | null = null;
-      let bestLos: 'clear' | 'smoke' = 'clear';
-      let bestSmokeMode: SmokeMode = 'none';
-      let bestScore = -Infinity;
-      let lastContact: Point2D | undefined;
-      const armed = armedUltimate(shooter);
-      const ability = armed ? ultFor(shooter.agentId) : undefined;
-      const equipmentId = armed?.profile ?? (shooter.disarmedSec ? shooter.sidearmId ?? 'classic' : shooter.weaponId);
-      const shooterWeapon = WEAPONS_BY_ID[equipmentId] ?? WEAPONS_BY_ID.vandal;
-      const canBlindSpam =
-        // 架枪者专注守烟边；无真实信息时不靠随机盲扫抢占自己的出烟首发。
-        areaAim !== 'running' && !shooter.holdingAngle && shooterWeapon?.category !== 'Sniper' &&
-        (this.fireCooldownSec.get(shooter.playerId) ?? 0) <= 0;
-
-      for (const enemy of alivePlayers) {
-        if (!enemy.alive || enemy.teamSide === shooter.teamSide ||
-            (shooter.duelAgainst && shooter.duelAgainst !== enemy.playerId) ||
-            (enemy.duelAgainst && enemy.duelAgainst !== shooter.playerId)) continue;
-        hasOpponent = true;
-        const dist = distance(shooter.position, enemy.position);
-        if (ability && dist > ability.rangeMeters / MAP_UNITS_TO_METERS) continue;
-        const angleToEnemy = Math.atan2(
-          enemy.position.y - shooter.position.y,
-          enemy.position.x - shooter.position.x,
-        );
-        const angleDiff = Math.abs(normalizeAngle(angleToEnemy - shooter.facingRad));
-        const isRevealed = (enemy.revealedTimer ?? 0) > 0;
-        const lastShot = this.recentGunfire.get(enemy.playerId);
-        // 明视野里仍能听见近处消音射击，只有非消音曳光能留下隔烟回击坐标。
-        const recentlyShot = lastShot && (lastShot.position || dist <= QUIET_HEARING_RANGE) &&
-          ctx.roundTimeSec - lastShot.at < SMOKE_COMBAT_CALIBRATION.returnFireWindowSec;
-        const isRefrag = this.isRefragTarget(
-          shooter.teamSide,
-          enemy.playerId,
-          ctx.roundTimeSec,
-          refragWindow, shooter.position,
-        );
-        const teammateSpotted = Boolean(
-          ctx.isEnemyKnownBySide?.(
-            shooter.teamSide,
-            enemy.playerId,
-            SMOKE_COMBAT_CALIBRATION.infoWindowSec,
-          ),
-        );
-
-        // FOV awareness FIRST before expensive polygon raycast
-        if (
-          angleDiff > Math.PI * 0.48 &&
-          dist > 85 &&
-          !isRevealed &&
-          !(isRefrag && teammateSpotted) &&
-          !recentlyShot
-        ) {
-          continue;
-        }
-
-        const los = checkLineOfSight(
-          ctx.map,
-          shooter.position,
-          enemy.position,
-          ctx.activeUtilities,
-        );
-        if (los === 'wall') continue;
-
-        let smokeMode: SmokeMode = 'none';
-        let estimate: Point2D | undefined;
-        if (los === 'smoke') {
-          if (isRevealed) {
-            smokeMode = 'revealed';
-          } else if (this.smoke.inside(enemy) || this.smoke.inside(shooter)) {
-            // 同烟贴脸走 clear；其余烟内目标不能依靠听声、补枪或旧点位锁定实时坐标。
-            continue;
-          } else {
-            // 隔烟仅能向上一次报点或上一条枪线还击；补枪资格不是透视权限。
-            if (teammateSpotted) estimate = ctx.lastKnownPoint?.(shooter.teamSide, enemy.playerId);
-            if (estimate) smokeMode = 'info';
-            else if (recentlyShot && lastShot.position && dist <= SMOKE_COMBAT_CALIBRATION.blindSpamMaxDistUnits) {
-              estimate = lastShot.position;
-              smokeMode = 'return_fire';
-            } else if (canBlindSpam && angleDiff <= SMOKE_COMBAT_CALIBRATION.blindSpamAngleRad &&
-                dist <= SMOKE_COMBAT_CALIBRATION.blindSpamMaxDistUnits &&
-                Math.sin(angleDiff) * dist <= SMOKE_COMBAT_CALIBRATION.soundCellUnits / 2 &&
-                rng() < SMOKE_COMBAT_CALIBRATION.blindSpamAttemptChance) {
-              // 旧盲扫只沿原准星，不向烟后人转头或画出精确的敌方位置。
-              estimate = {
-                x: shooter.position.x + Math.cos(shooter.facingRad) * dist,
-                y: shooter.position.y + Math.sin(shooter.facingRad) * dist,
-              };
-              smokeMode = 'blind';
-            } else continue;
-            if (distance(estimate, enemy.position) > SMOKE_COMBAT_CALIBRATION.soundCellUnits ||
-                checkLineOfSight(ctx.map, shooter.position, estimate, ctx.activeUtilities) === 'wall') continue;
-          }
-        } else if (!this.smoke.inside(enemy) && !this.smoke.inside(shooter)) {
-          // 同烟贴脸只在两人间可见，独立侦察技能仍按原规则结算。
-          if (!shooter.blindTimer) onKnownEnemy?.(shooter.teamSide, enemy.playerId, enemy.position);
-        }
-
-        let score = 1000 - dist;
-        if (los === 'clear') score += 500;
-        else if (smokeMode === 'revealed') score += 260;
-        else if (smokeMode === 'info') score += 180;
-        else if (smokeMode === 'return_fire') score += 140;
-        else score -= 400; // Blind spam never beats real targets
-        // Commit to the confirmed killer first. A trade does not grant sight through smoke or walls.
-        if (isRefrag && !shooter.blindTimer && (los === 'clear' || isRevealed)) score += 1200;
-        if (isRevealed) score += 120;
-        if (angleDiff < 0.35) score += 80;
-
-        if (score > bestScore) {
-          bestScore = score;
-          bestTarget = enemy;
-          bestLos = los;
-          bestSmokeMode = smokeMode;
-          lastContact = estimate;
-        }
-      }
-
-      const cue = !armed && !bestTarget ? this.smoke.hear(shooter, equipmentId, ctx) : undefined;
-      if (!bestTarget && !cue) {
-        if (hasOpponent) this.reactionDelaySec.delete(shooter.playerId);
-        continue;
-      }
-      if (cue) {
-        bestSmokeMode = 'sound';
-        bestLos = 'smoke';
-      }
+      const contact = this.acquireContact(shooter, alivePlayers, ctx, refragWindow, areaAim, rng, onKnownEnemy);
+      if (!contact) continue;
+      const { bestLos, bestSmokeMode, lastContact, armed, ability, equipmentId, shooterWeapon, cue } = contact;
+      let { bestTarget } = contact;
       const aimPoint = cue?.area ?? lastContact ?? bestTarget!.position;
       const aimAngle = Math.atan2(aimPoint.y - shooter.position.y, aimPoint.x - shooter.position.x);
       const shooterMoving = areaAim === 'running' || ctx.isPlayerMoving(shooter.playerId);

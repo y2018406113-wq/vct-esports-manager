@@ -1374,6 +1374,9 @@ export class TacticalAI {
       return;
     }
 
+    // The existing route cannot be replaced until the cooldown expires.
+    if (move.waypoints.length && move.repathCooldownSec > 0) return;
+
     const safeGoal = isPointWalkable(map, rawGoal, 2)
       ? rawGoal
       : findNearestWalkablePoint(map, rawGoal, 2) ?? player.position;
@@ -1641,6 +1644,333 @@ export class TacticalAI {
     if (output) this.micro.report(output, player, 'clutch', player.intentLabel);
     this.advancePlayerMovement(dt, map, player);
     return true;
+  }
+
+  // Keep agent-specific casts independent of the routing loop. No actor moves until all casts are queued.
+  private stepPersonalUtility(
+    params: Parameters<TacticalAI['step']>[0],
+    attackers: LivePlayerState[],
+    defenders: LivePlayerState[],
+    defendingSide: TeamSide,
+    siteZone: ReturnType<typeof getSiteZone>,
+    approachChoke: Point2D,
+    redirected: (p: LivePlayerState) => boolean,
+    output: TacticalEventOutput,
+  ): void {
+    const { players, map, utilities, attackingSide, roundTimeSec, spikePosition, spikePlanted } = params;
+    // Ultimate & Defensive Utility triggers
+    for (const p of players) {
+      const kit = PRO_KITS[p.agentId];
+      const ownAttack = p.teamSide === attackingSide;
+      const friends = ownAttack ? attackers : defenders;
+      const others = ownAttack ? defenders : attackers;
+      const clear = (target: LivePlayerState, range: number) => distance(p.position, target.position) <= range &&
+        checkLineOfSight(map, p.position, target.position, utilities.activeUtilities) === 'clear';
+      const useUlt = (targetPos: Point2D, targetPlayerId?: string, radius?: number, delaySec?: number) => {
+        if (!utilities.queueAbilityCast({ caster: p, slot: 'X', targetPos, targetPlayerId, overrideRadius: radius,
+          delaySec })) return false;
+        output.commentaryMessages.push({
+          text: p.handle + ' · ' + AGENTS_BY_ID[p.agentId]!.nameZh + ' 开启「' + ultFor(p.agentId)!.nameZh + '」',
+          category: 'UTILITY', importance: 'highlight',
+        });
+        return true;
+      };
+      if (!p.alive) {
+        if (kit?.trigger === 'ownDeath' && friends.length && others.length && utilities.canCastAbility(p, 'X')) {
+          useUlt(p.position, p.playerId, 32, 0.65);
+        }
+        continue;
+      }
+      if (!kit || p.silencedTimer || this.isPlayerBusyWithSpike(p.playerId)) continue;
+      if (kit.trigger === 'round' && shouldUseWeaponUlt(p, params.openingOrders) &&
+          utilities.canCastAbility(p, 'X')) useUlt(p.position);
+
+      // 开枪前布好尚勃勒锚点。原锚超距时重新选择；不按射击命中结果临时造点。
+      if (p.agentId === 'chamber' && utilities.canCastAbility(p, 'E')) {
+        const anchor = this.anchors.get(p.playerId);
+        if (!anchor || distance(p.position, anchor) > 130 || distance(p.position, anchor) < 20) {
+          const threat = others.find(o => !p.blindTimer && clear(o, 400))?.position ??
+            (ownAttack ? map.defenderSpawn : map.attackerSpawn);
+          const exit = this.escapePoint(map, p.position, threat);
+          if (exit) this.anchors.set(p.playerId, exit);
+        }
+      }
+
+      if (roundTimeSec >= 2.2 && !redirected(p) && !p.blindTimer &&
+          roundTimeSec >= (this.nextProDecision.get(p.playerId) ?? 0)) {
+        this.nextProDecision.set(p.playerId, roundTimeSec + 0.18);
+        const contact = utilities.canCastAbility(p, 'E') || utilities.canCastAbility(p, 'X')
+          ? others.find(o => clear(o, 245)) : undefined;
+        const executing = this.plan.executeStartSec !== null && (ownAttack ||
+          this.plan.executeSmokesThrown || this.plan.knownEnemiesByTeam[p.teamSide].size > 0);
+        const objective = spikePosition ?? (executing && distance(p.position, siteZone.center) < 255 ? siteZone.center : null);
+        if (utilities.canCastAbility(p, 'X')) {
+          if (kit.trigger === 'down') {
+            const fallen = players.filter(a => a.teamSide === p.teamSide && !a.alive && clear(a, 150))
+              .sort((a, b) => distance(p.position, a.position) - distance(p.position, b.position))[0];
+            if (fallen && others.length && useUlt(fallen.position, fallen.playerId, 32, 0.65)) continue;
+          } else if (kit.trigger === 'enemyDown') {
+            const fallen = players.find(a => a.teamSide !== p.teamSide && !a.alive && clear(a, 135));
+            if (fallen && others.length && useUlt(fallen.position)) continue;
+          } else if (kit.trigger === 'fight' || kit.trigger === 'objective') {
+            const aim = contact?.position ?? objective;
+            if (kit.effect === 'blast') {
+              // 未见人时只清已进入视野的包点入口，不读取角落中未被看见的防守者。
+              const corner = contact?.position ?? (objective ? approachChoke : undefined);
+              if (corner && distance(p.position, corner) < 345 &&
+                checkLineOfSight(map, p.position, corner, utilities.activeUtilities) === 'clear' &&
+                useUlt(corner, undefined, 72, 0.52)) continue;
+            } else if (aim && (kit.effect !== 'duel' || contact)) {
+              const target = kit.effect === 'warp' ? (objective ?? null) :
+                kit.effect === 'mist' ? p.position : aim;
+              const radius = kit.effect === 'seize' ? 64 : kit.effect === 'stun' || kit.effect === 'decay' ||
+                kit.effect === 'jam' || kit.effect === 'hinder' ? 115 : undefined;
+              if (target && useUlt(target, contact?.playerId, radius)) continue;
+            }
+          }
+        }
+
+        // Mark a visible stack once; never pre-cast at a hidden opponent. Spare the second charge for the objective.
+        if (!spikePlanted && p.microCommand === 'AUTO' && !this.whiteboardPlayers.has(p.playerId) &&
+            roundTimeSec >= (this.nextPersonalCast.get(p.playerId) ?? 0)) {
+          const area = AGENTS_BY_ID[p.agentId]?.abilities.find(a =>
+            a.utilityType === 'molly' && (a.slot === 'C' || a.slot === 'Q') &&
+            p.utilityCharges?.[a.slot] === a.charges && utilities.canCastAbility(p, a.slot));
+          if (area) {
+            const visible = others.filter(o => clear(o, Math.min(245, area.rangeMeters / MAP_UNITS_TO_METERS)));
+            const cluster = visible.find(o => visible.filter(n =>
+              distance(o.position, n.position) * MAP_UNITS_TO_METERS < area.radiusMeters).length >= 2);
+            if (cluster && !utilities.pendingCasts.some(c => c.ownerSide === p.teamSide && c.utilityType === 'molly' &&
+              distance(c.targetPos, cluster.position) < c.radius) &&
+              utilities.queueAbilityCast({ caster: p, slot: area.slot, targetPos: cluster.position })) {
+              this.nextPersonalCast.set(p.playerId, roundTimeSec + 1.2);
+              output.commentaryMessages.push({ text: p.handle + ' · ' + area.nameZh + ' 逼散抱团',
+                category: 'UTILITY', importance: 'normal' });
+              continue;
+            }
+          }
+        }
+
+        if (utilities.canCastAbility(p, 'E') && !armedUltimate(p)) {
+          let target: Point2D | undefined;
+          let ally: LivePlayerState | undefined;
+          if (kit.core === 'heal') {
+            // 交火刚停，优先治疗可见残血队友；没有合适对象才自疗。
+            ally = friends.filter(a => a !== p && a.hp > 0 && a.hp <= 75 && !a.damageRecoverySec && clear(a, 230))
+              .sort((a, b) => a.hp - b.hp)[0] ?? (p.hp <= 75 && !p.damageRecoverySec ? p : undefined);
+            target = ally?.position;
+          } else if (kit.core === 'trap') {
+            if (contact || objective) target = p.position;
+          } else if (kit.core === 'self' || kit.core === 'sprint') {
+            if (contact || objective) target = p.position;
+          } else if (kit.core === 'intel' || kit.core === 'contact') {
+            target = contact?.position ?? objective ?? undefined;
+          } else if (kit.core === 'screen' && contact && !objective) {
+            target = contact.position;
+          }
+          if (target && utilities.queueAbilityCast({ caster: p, slot: 'E', targetPos: target,
+            targetPlayerId: ally?.playerId })) {
+            const sig = AGENTS_BY_ID[p.agentId]!.abilities.find(a => a.slot === 'E')!;
+            if (kit.core !== 'heal') output.commentaryMessages.push({
+              text: p.handle + ' · ' + sig.nameZh, category: 'UTILITY', importance: 'normal',
+            });
+            this.nextPersonalCast.set(p.playerId, roundTimeSec + 1.2);
+            continue;
+          }
+        }
+      }
+
+      // Manager-mode actions for the expanded roster. Target a visible contact or
+      // the announced objective only; the AI must not inspect hidden positions.
+      const plan = EXTENDED_PLANS[p.agentId];
+      if (plan && roundTimeSec >= 1.2 && !redirected(p) &&
+          roundTimeSec >= (this.nextPersonalCast.get(p.playerId) ?? 0)) {
+        const cast = (slot: 'C' | 'Q' | 'E', targetPos: Point2D) => {
+          if (!utilities.queueAbilityCast({ caster: p, slot, targetPos })) return false;
+          this.nextPersonalCast.set(p.playerId, roundTimeSec + 3);
+          output.commentaryMessages.push({
+            text: `${p.handle} · ${AGENTS_BY_ID[p.agentId]!.nameZh} 施放${plan.kit[slot][1]}`,
+            category: 'UTILITY', importance: 'normal',
+          });
+          return true;
+        };
+        const healSlot = 'C';
+        if (p.agentId === 'miks' && utilities.canCastAbility(p, healSlot)) {
+          const ally = friends.filter(a => a.hp <= 75 && distance(p.position, a.position) < 235 &&
+            checkLineOfSight(map, p.position, a.position, utilities.activeUtilities) === 'clear')
+            .sort((a, b) => a.hp - b.hp)[0];
+          if (ally && cast(healSlot, ally.position)) continue;
+        }
+        if (p.agentId === 'reyna' && p.kills > (this.roundStartKills.get(p.playerId) ?? p.kills)) {
+          this.roundStartKills.set(p.playerId, p.kills);
+          if (cast(p.hp < 75 ? 'Q' : 'E', p.position)) continue;
+        }
+        const enemy = (p.blindTimer ?? 0) > 0 ? undefined : others.find(o =>
+          distance(p.position, o.position) < 245 &&
+          checkLineOfSight(map, p.position, o.position, utilities.activeUtilities) === 'clear');
+        const objective = this.plan.executeStartSec !== null && distance(p.position, siteZone.center) < 230;
+        const pos = enemy?.position ?? (objective ? approachChoke : undefined);
+        if (pos) {
+          if (p.agentId === 'deadlock' || p.agentId === 'veto') cast('E', pos);
+          else if (p.agentId === 'tejo') cast(ownAttack && !this.plan.earlyReconThrown ? 'C' : 'E', pos);
+          else if (p.agentId === 'waylay') {
+            if (!cast('C', pos)) cast('E', p.position);
+          } else if (p.agentId === 'sage' || AGENTS_BY_ID[p.agentId]?.role === 'Duelist') {
+            cast(plan.defaultSlot, pos);
+          }
+        }
+      }
+
+      // 尚勃勒猎头手枪：有充能子弹且敌人进入直视射程时实际开火（UtilitySystem 投射物真实结算伤害）
+      if (
+        isChamberAgent(p.agentId) && !armedUltimate(p) &&
+        !redirected(p) &&
+        roundTimeSec >= (this.nextPersonalCast.get(p.playerId) ?? 0)
+      ) {
+        const enemies = p.teamSide === attackingSide ? defenders : attackers;
+        const hhTarget = enemies.find(
+          (o) =>
+            o.alive &&
+            (o.blindTimer ?? 0) <= 0 &&
+            distance(p.position, o.position) <= 260 &&
+            checkLineOfSight(map, p.position, o.position, utilities.activeUtilities) === 'clear',
+        );
+        if (
+          hhTarget &&
+          utilities.queueAbilityCast({
+            caster: p,
+            slot: 'Q',
+            targetPos: hhTarget.position,
+            label: '猎头手枪',
+          })
+        ) {
+          this.nextPersonalCast.set(p.playerId, roundTimeSec + 1.6);
+          output.commentaryMessages.push({
+            text: `${p.handle} · 尚勃勒猎头手枪抽打 ${hhTarget.handle}`,
+            category: 'UTILITY',
+            importance: 'normal',
+          });
+        }
+      }
+
+      // Killjoy Lockdown during Execute or Post-Plant or Retake
+      if (
+        p.agentId === 'killjoy' &&
+        utilities.canCastAbility(p, 'X') &&
+        ((p.teamSide === attackingSide && spikePlanted) ||
+          (p.teamSide === defendingSide && spikePlanted && defenders.length >= 2) ||
+          (p.teamSide === attackingSide && this.plan.executeStartSec !== null))
+      ) {
+        if (
+          utilities.queueAbilityCast({
+            caster: p,
+            slot: 'X',
+            targetPos: p.position,
+            delaySec: 0.3,
+            label: '聚光陷阱',
+          })
+        ) {
+          output.commentaryMessages.push({
+            text: `${p.handle} 拍下奇乐大招「聚光陷阱」，强行逼退包点区域！`,
+            category: 'UTILITY',
+            importance: 'highlight',
+          });
+        }
+      }
+
+      // KAY/O NULL/cmd Ult on Execute or Retake
+      if (
+        p.agentId === 'kayo' &&
+        utilities.canCastAbility(p, 'X') &&
+        ((p.teamSide === attackingSide && this.plan.executeStartSec !== null) ||
+          (p.teamSide === defendingSide && spikePlanted))
+      ) {
+        if (
+          utilities.queueAbilityCast({
+            caster: p,
+            slot: 'X',
+            targetPos: siteZone.center,
+            delaySec: 0.25,
+            label: '无效/命令过载脉冲',
+          })
+        ) {
+          output.commentaryMessages.push({
+            text: `${p.handle} 开启「无效/命令」过载脉冲！`,
+            category: 'UTILITY',
+            importance: 'highlight',
+          });
+        }
+      }
+
+      // Sova Hunter's Fury when enemies revealed or defusing or enemy Lockdown active
+      if (p.agentId === 'sova' && utilities.canCastAbility(p, 'X')) {
+        const revealedEnemy = players.find(
+          (e) => e.alive && e.teamSide !== p.teamSide && (e.revealedTimer ?? 0) > 0,
+        );
+        const enemyLockdown = utilities.activeUtilities.find(
+          (u) => u.utilityType === 'lockdown' && u.ownerSide !== p.teamSide,
+        );
+        const tapTarget = p.teamSide === attackingSide && this.defuse.heard(p.playerId, roundTimeSec)
+          ? spikePosition : null;
+        const beamTarget =
+          enemyLockdown?.position ??
+          tapTarget ??
+          revealedEnemy?.position;
+
+        if (beamTarget) {
+          const ang = Math.atan2(
+            beamTarget.y - p.position.y,
+            beamTarget.x - p.position.x,
+          );
+          if (
+            utilities.queueAbilityCast({
+              caster: p,
+              slot: 'X',
+              targetPos: beamTarget,
+              endPos: {
+                x: p.position.x + Math.cos(ang) * 760,
+                y: p.position.y + Math.sin(ang) * 760,
+              },
+              delaySec: 0.25,
+              label: '狂猎之怒',
+            })
+          ) {
+            output.commentaryMessages.push({
+              text: `${p.handle} 拔弓施放「狂猎之怒」贯穿光束精准轰击！`,
+              category: 'UTILITY',
+              importance: 'highlight',
+            });
+          }
+        }
+      }
+
+      // Post-plant Molly on defuser!
+      if (
+        p.teamSide === attackingSide &&
+        spikePlanted &&
+        spikePosition &&
+        this.defuse.heard(p.playerId, roundTimeSec)
+      ) {
+        const agent = AGENTS_BY_ID[p.agentId];
+        const mollyAb = agent?.abilities.find((a) => a.utilityType === 'molly');
+        if (mollyAb && utilities.canCastAbility(p, mollyAb.slot) &&
+            roundTimeSec >= (this.nextPersonalCast.get(p.playerId) ?? 0)) {
+          utilities.queueAbilityCast({
+            caster: p,
+            slot: mollyAb.slot,
+            targetPos: spikePosition,
+            delaySec: 0.35,
+            label: mollyAb.nameZh,
+          });
+          this.nextPersonalCast.set(p.playerId, this.defuse.alert.expiresAtSec);
+          output.commentaryMessages.push({
+            text: `${p.handle} 投掷 ${mollyAb.nameZh} 覆盖爆能器拖延拆包时间！`,
+            category: 'UTILITY',
+            importance: 'highlight',
+          });
+        }
+      }
+    }
   }
 
   public step(params: {
@@ -2421,319 +2751,7 @@ export class TacticalAI {
       }
     }
 
-    // Ultimate & Defensive Utility triggers
-    for (const p of players) {
-      const kit = PRO_KITS[p.agentId];
-      const ownAttack = p.teamSide === attackingSide;
-      const friends = ownAttack ? attackers : defenders;
-      const others = ownAttack ? defenders : attackers;
-      const clear = (target: LivePlayerState, range: number) => distance(p.position, target.position) <= range &&
-        checkLineOfSight(map, p.position, target.position, utilities.activeUtilities) === 'clear';
-      const useUlt = (targetPos: Point2D, targetPlayerId?: string, radius?: number, delaySec?: number) => {
-        if (!utilities.queueAbilityCast({ caster: p, slot: 'X', targetPos, targetPlayerId, overrideRadius: radius,
-          delaySec })) return false;
-        output.commentaryMessages.push({
-          text: p.handle + ' · ' + AGENTS_BY_ID[p.agentId]!.nameZh + ' 开启「' + ultFor(p.agentId)!.nameZh + '」',
-          category: 'UTILITY', importance: 'highlight',
-        });
-        return true;
-      };
-      if (!p.alive) {
-        if (kit?.trigger === 'ownDeath' && friends.length && others.length && utilities.canCastAbility(p, 'X')) {
-          useUlt(p.position, p.playerId, 32, 0.65);
-        }
-        continue;
-      }
-      if (!kit || p.silencedTimer || this.isPlayerBusyWithSpike(p.playerId)) continue;
-      if (kit.trigger === 'round' && shouldUseWeaponUlt(p, params.openingOrders) &&
-          utilities.canCastAbility(p, 'X')) useUlt(p.position);
-
-      // 开枪前布好尚勃勒锚点。原锚超距时重新选择；不按射击命中结果临时造点。
-      if (p.agentId === 'chamber' && utilities.canCastAbility(p, 'E')) {
-        const anchor = this.anchors.get(p.playerId);
-        if (!anchor || distance(p.position, anchor) > 130 || distance(p.position, anchor) < 20) {
-          const threat = others.find(o => !p.blindTimer && clear(o, 400))?.position ??
-            (ownAttack ? map.defenderSpawn : map.attackerSpawn);
-          const exit = this.escapePoint(map, p.position, threat);
-          if (exit) this.anchors.set(p.playerId, exit);
-        }
-      }
-
-      if (roundTimeSec >= 2.2 && !redirected(p) && !p.blindTimer &&
-          roundTimeSec >= (this.nextProDecision.get(p.playerId) ?? 0)) {
-        this.nextProDecision.set(p.playerId, roundTimeSec + 0.18);
-        const contact = utilities.canCastAbility(p, 'E') || utilities.canCastAbility(p, 'X')
-          ? others.find(o => clear(o, 245)) : undefined;
-        const executing = this.plan.executeStartSec !== null && (ownAttack ||
-          this.plan.executeSmokesThrown || this.plan.knownEnemiesByTeam[p.teamSide].size > 0);
-        const objective = spikePosition ?? (executing && distance(p.position, siteZone.center) < 255 ? siteZone.center : null);
-        if (utilities.canCastAbility(p, 'X')) {
-          if (kit.trigger === 'down') {
-            const fallen = players.filter(a => a.teamSide === p.teamSide && !a.alive && clear(a, 150))
-              .sort((a, b) => distance(p.position, a.position) - distance(p.position, b.position))[0];
-            if (fallen && others.length && useUlt(fallen.position, fallen.playerId, 32, 0.65)) continue;
-          } else if (kit.trigger === 'enemyDown') {
-            const fallen = players.find(a => a.teamSide !== p.teamSide && !a.alive && clear(a, 135));
-            if (fallen && others.length && useUlt(fallen.position)) continue;
-          } else if (kit.trigger === 'fight' || kit.trigger === 'objective') {
-            const aim = contact?.position ?? objective;
-            if (kit.effect === 'blast') {
-              // 未见人时只清已进入视野的包点入口，不读取角落中未被看见的防守者。
-              const corner = contact?.position ?? (objective ? approachChoke : undefined);
-              if (corner && distance(p.position, corner) < 345 &&
-                checkLineOfSight(map, p.position, corner, utilities.activeUtilities) === 'clear' &&
-                useUlt(corner, undefined, 72, 0.52)) continue;
-            } else if (aim && (kit.effect !== 'duel' || contact)) {
-              const target = kit.effect === 'warp' ? (objective ?? null) :
-                kit.effect === 'mist' ? p.position : aim;
-              const radius = kit.effect === 'seize' ? 64 : kit.effect === 'stun' || kit.effect === 'decay' ||
-                kit.effect === 'jam' || kit.effect === 'hinder' ? 115 : undefined;
-              if (target && useUlt(target, contact?.playerId, radius)) continue;
-            }
-          }
-        }
-
-        // Mark a visible stack once; never pre-cast at a hidden opponent. Spare the second charge for the objective.
-        if (!spikePlanted && p.microCommand === 'AUTO' && !this.whiteboardPlayers.has(p.playerId) &&
-            roundTimeSec >= (this.nextPersonalCast.get(p.playerId) ?? 0)) {
-          const area = AGENTS_BY_ID[p.agentId]?.abilities.find(a =>
-            a.utilityType === 'molly' && (a.slot === 'C' || a.slot === 'Q') &&
-            p.utilityCharges?.[a.slot] === a.charges && utilities.canCastAbility(p, a.slot));
-          if (area) {
-            const visible = others.filter(o => clear(o, Math.min(245, area.rangeMeters / MAP_UNITS_TO_METERS)));
-            const cluster = visible.find(o => visible.filter(n =>
-              distance(o.position, n.position) * MAP_UNITS_TO_METERS < area.radiusMeters).length >= 2);
-            if (cluster && !utilities.pendingCasts.some(c => c.ownerSide === p.teamSide && c.utilityType === 'molly' &&
-              distance(c.targetPos, cluster.position) < c.radius) &&
-              utilities.queueAbilityCast({ caster: p, slot: area.slot, targetPos: cluster.position })) {
-              this.nextPersonalCast.set(p.playerId, roundTimeSec + 1.2);
-              output.commentaryMessages.push({ text: p.handle + ' · ' + area.nameZh + ' 逼散抱团',
-                category: 'UTILITY', importance: 'normal' });
-              continue;
-            }
-          }
-        }
-
-        if (utilities.canCastAbility(p, 'E') && !armedUltimate(p)) {
-          let target: Point2D | undefined;
-          let ally: LivePlayerState | undefined;
-          if (kit.core === 'heal') {
-            // 交火刚停，优先治疗可见残血队友；没有合适对象才自疗。
-            ally = friends.filter(a => a !== p && a.hp > 0 && a.hp <= 75 && !a.damageRecoverySec && clear(a, 230))
-              .sort((a, b) => a.hp - b.hp)[0] ?? (p.hp <= 75 && !p.damageRecoverySec ? p : undefined);
-            target = ally?.position;
-          } else if (kit.core === 'trap') {
-            if (contact || objective) target = p.position;
-          } else if (kit.core === 'self' || kit.core === 'sprint') {
-            if (contact || objective) target = p.position;
-          } else if (kit.core === 'intel' || kit.core === 'contact') {
-            target = contact?.position ?? objective ?? undefined;
-          } else if (kit.core === 'screen' && contact && !objective) {
-            target = contact.position;
-          }
-          if (target && utilities.queueAbilityCast({ caster: p, slot: 'E', targetPos: target,
-            targetPlayerId: ally?.playerId })) {
-            const sig = AGENTS_BY_ID[p.agentId]!.abilities.find(a => a.slot === 'E')!;
-            if (kit.core !== 'heal') output.commentaryMessages.push({
-              text: p.handle + ' · ' + sig.nameZh, category: 'UTILITY', importance: 'normal',
-            });
-            this.nextPersonalCast.set(p.playerId, roundTimeSec + 1.2);
-            continue;
-          }
-        }
-      }
-
-      // Manager-mode actions for the expanded roster. Target a visible contact or
-      // the announced objective only; the AI must not inspect hidden positions.
-      const plan = EXTENDED_PLANS[p.agentId];
-      if (plan && roundTimeSec >= 1.2 && !redirected(p) &&
-          roundTimeSec >= (this.nextPersonalCast.get(p.playerId) ?? 0)) {
-        const cast = (slot: 'C' | 'Q' | 'E', targetPos: Point2D) => {
-          if (!utilities.queueAbilityCast({ caster: p, slot, targetPos })) return false;
-          this.nextPersonalCast.set(p.playerId, roundTimeSec + 3);
-          output.commentaryMessages.push({
-            text: `${p.handle} · ${AGENTS_BY_ID[p.agentId]!.nameZh} 施放${plan.kit[slot][1]}`,
-            category: 'UTILITY', importance: 'normal',
-          });
-          return true;
-        };
-        const healSlot = 'C';
-        if (p.agentId === 'miks' && utilities.canCastAbility(p, healSlot)) {
-          const ally = friends.filter(a => a.hp <= 75 && distance(p.position, a.position) < 235 &&
-            checkLineOfSight(map, p.position, a.position, utilities.activeUtilities) === 'clear')
-            .sort((a, b) => a.hp - b.hp)[0];
-          if (ally && cast(healSlot, ally.position)) continue;
-        }
-        if (p.agentId === 'reyna' && p.kills > (this.roundStartKills.get(p.playerId) ?? p.kills)) {
-          this.roundStartKills.set(p.playerId, p.kills);
-          if (cast(p.hp < 75 ? 'Q' : 'E', p.position)) continue;
-        }
-        const enemy = (p.blindTimer ?? 0) > 0 ? undefined : others.find(o =>
-          distance(p.position, o.position) < 245 &&
-          checkLineOfSight(map, p.position, o.position, utilities.activeUtilities) === 'clear');
-        const objective = this.plan.executeStartSec !== null && distance(p.position, siteZone.center) < 230;
-        const pos = enemy?.position ?? (objective ? approachChoke : undefined);
-        if (pos) {
-          if (p.agentId === 'deadlock' || p.agentId === 'veto') cast('E', pos);
-          else if (p.agentId === 'tejo') cast(ownAttack && !this.plan.earlyReconThrown ? 'C' : 'E', pos);
-          else if (p.agentId === 'waylay') {
-            if (!cast('C', pos)) cast('E', p.position);
-          } else if (p.agentId === 'sage' || AGENTS_BY_ID[p.agentId]?.role === 'Duelist') {
-            cast(plan.defaultSlot, pos);
-          }
-        }
-      }
-
-      // 尚勃勒猎头手枪：有充能子弹且敌人进入直视射程时实际开火（UtilitySystem 投射物真实结算伤害）
-      if (
-        isChamberAgent(p.agentId) && !armedUltimate(p) &&
-        !redirected(p) &&
-        roundTimeSec >= (this.nextPersonalCast.get(p.playerId) ?? 0)
-      ) {
-        const enemies = p.teamSide === attackingSide ? defenders : attackers;
-        const hhTarget = enemies.find(
-          (o) =>
-            o.alive &&
-            (o.blindTimer ?? 0) <= 0 &&
-            distance(p.position, o.position) <= 260 &&
-            checkLineOfSight(map, p.position, o.position, utilities.activeUtilities) === 'clear',
-        );
-        if (
-          hhTarget &&
-          utilities.queueAbilityCast({
-            caster: p,
-            slot: 'Q',
-            targetPos: hhTarget.position,
-            label: '猎头手枪',
-          })
-        ) {
-          this.nextPersonalCast.set(p.playerId, roundTimeSec + 1.6);
-          output.commentaryMessages.push({
-            text: `${p.handle} · 尚勃勒猎头手枪抽打 ${hhTarget.handle}`,
-            category: 'UTILITY',
-            importance: 'normal',
-          });
-        }
-      }
-
-      // Killjoy Lockdown during Execute or Post-Plant or Retake
-      if (
-        p.agentId === 'killjoy' &&
-        utilities.canCastAbility(p, 'X') &&
-        ((p.teamSide === attackingSide && spikePlanted) ||
-          (p.teamSide === defendingSide && spikePlanted && defenders.length >= 2) ||
-          (p.teamSide === attackingSide && this.plan.executeStartSec !== null))
-      ) {
-        if (
-          utilities.queueAbilityCast({
-            caster: p,
-            slot: 'X',
-            targetPos: p.position,
-            delaySec: 0.3,
-            label: '聚光陷阱',
-          })
-        ) {
-          output.commentaryMessages.push({
-            text: `${p.handle} 拍下奇乐大招「聚光陷阱」，强行逼退包点区域！`,
-            category: 'UTILITY',
-            importance: 'highlight',
-          });
-        }
-      }
-
-      // KAY/O NULL/cmd Ult on Execute or Retake
-      if (
-        p.agentId === 'kayo' &&
-        utilities.canCastAbility(p, 'X') &&
-        ((p.teamSide === attackingSide && this.plan.executeStartSec !== null) ||
-          (p.teamSide === defendingSide && spikePlanted))
-      ) {
-        if (
-          utilities.queueAbilityCast({
-            caster: p,
-            slot: 'X',
-            targetPos: siteZone.center,
-            delaySec: 0.25,
-            label: '无效/命令过载脉冲',
-          })
-        ) {
-          output.commentaryMessages.push({
-            text: `${p.handle} 开启「无效/命令」过载脉冲！`,
-            category: 'UTILITY',
-            importance: 'highlight',
-          });
-        }
-      }
-
-      // Sova Hunter's Fury when enemies revealed or defusing or enemy Lockdown active
-      if (p.agentId === 'sova' && utilities.canCastAbility(p, 'X')) {
-        const revealedEnemy = players.find(
-          (e) => e.alive && e.teamSide !== p.teamSide && (e.revealedTimer ?? 0) > 0,
-        );
-        const enemyLockdown = utilities.activeUtilities.find(
-          (u) => u.utilityType === 'lockdown' && u.ownerSide !== p.teamSide,
-        );
-        const tapTarget = p.teamSide === attackingSide && this.defuse.heard(p.playerId, roundTimeSec)
-          ? spikePosition : null;
-        const beamTarget =
-          enemyLockdown?.position ??
-          tapTarget ??
-          revealedEnemy?.position;
-
-        if (beamTarget) {
-          const ang = Math.atan2(
-            beamTarget.y - p.position.y,
-            beamTarget.x - p.position.x,
-          );
-          if (
-            utilities.queueAbilityCast({
-              caster: p,
-              slot: 'X',
-              targetPos: beamTarget,
-              endPos: {
-                x: p.position.x + Math.cos(ang) * 760,
-                y: p.position.y + Math.sin(ang) * 760,
-              },
-              delaySec: 0.25,
-              label: '狂猎之怒',
-            })
-          ) {
-            output.commentaryMessages.push({
-              text: `${p.handle} 拔弓施放「狂猎之怒」贯穿光束精准轰击！`,
-              category: 'UTILITY',
-              importance: 'highlight',
-            });
-          }
-        }
-      }
-
-      // Post-plant Molly on defuser!
-      if (
-        p.teamSide === attackingSide &&
-        spikePlanted &&
-        spikePosition &&
-        this.defuse.heard(p.playerId, roundTimeSec)
-      ) {
-        const agent = AGENTS_BY_ID[p.agentId];
-        const mollyAb = agent?.abilities.find((a) => a.utilityType === 'molly');
-        if (mollyAb && utilities.canCastAbility(p, mollyAb.slot) &&
-            roundTimeSec >= (this.nextPersonalCast.get(p.playerId) ?? 0)) {
-          utilities.queueAbilityCast({
-            caster: p,
-            slot: mollyAb.slot,
-            targetPos: spikePosition,
-            delaySec: 0.35,
-            label: mollyAb.nameZh,
-          });
-          this.nextPersonalCast.set(p.playerId, this.defuse.alert.expiresAtSec);
-          output.commentaryMessages.push({
-            text: `${p.handle} 投掷 ${mollyAb.nameZh} 覆盖爆能器拖延拆包时间！`,
-            category: 'UTILITY',
-            importance: 'highlight',
-          });
-        }
-      }
-    }
+    this.stepPersonalUtility(params, attackers, defenders, defendingSide, siteZone, approachChoke, redirected, output);
 
     // Helper: pick closest clear-LOS visible enemy for counter-strafe duel pause
     const findClearDuelTarget = (
