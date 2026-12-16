@@ -79,6 +79,11 @@ export const DUEL_AND_SNOWBALL_CALIBRATION = {
 } as const;
 
 export const POST_PLANT_CALIBRATION = {
+  // 60 Hz match telemetry: first tap median 3.8s, completed retakes P95 20.7s.
+  fuseSec: 21,
+  // Start moving with enough room for the approach, clear and uninterrupted defuse.
+  retakeApproachReserveSec: 10,
+  delayPeekSec: 0.9,
   /** Synced retake wait baseline before defenders push site together */
   retakeSyncWaitBaseSec: 0.42,
   /** Movement speed multiplier for defenders executing post-plant retake */

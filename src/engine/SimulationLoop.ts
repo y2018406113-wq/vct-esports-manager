@@ -1,3 +1,4 @@
+import { POST_PLANT_CALIBRATION } from './SimulationCalibration';
 import { scriptFor } from '../data/tacticScripts';
 import { createSeededRng, roundBuyRng, seedWord, type MatchSeed } from './SeededRng';
 import { CORE_AGENT_ROLES, practicedCoreCoverage } from './AgentRoleCoverage';
@@ -103,7 +104,7 @@ export const FIXED_DT = 1 / 60;
 export const REGULATION_WIN_ROUNDS = 13;
 export const HALF_ROUNDS = 12;
 export const ROUND_TIME_SEC = 100;
-export const SPIKE_DURATION_SEC = 45;
+export const SPIKE_DURATION_SEC = POST_PLANT_CALIBRATION.fuseSec;
 export const BUY_PHASE_DURATION_SEC = 10.0;
 
 type ScoreOnlyMap = (mapId: MapId, side: TeamSide, rng: () => number) => MapScoreRecord;
@@ -2195,7 +2196,7 @@ export class MatchSimulator {
       this.phase = 'POST_PLANT';
       this.pendingAudioCues.push({ type: 'SPIKE_PLANTED' });
       this.addCommentary(
-        `爆能器已在 ${this.spikeSite} 包点成功部署！45 秒倒计时启动！`,
+        `爆能器已在 ${this.spikeSite} 包点成功部署！${SPIKE_DURATION_SEC} 秒倒计时启动！`,
         'SPIKE',
         'highlight',
       );

@@ -5,7 +5,7 @@ export const openingChoices = {
   auto: '交给指挥', rush: '抢占前点', mid: '控制中路', info: '前探拿信息', hold: '保守防前压',
 };
 export const midChoices = { auto: '交给指挥', rotate: '遇重防转点', burst: '交道具提速', contact: '慢摸找突破' };
-export const postChoices = { auto: '交给指挥', cross: '缩点交叉架枪', hunt: '主动抓回防', flank: '外围单摸断后' };
+export const postChoices = { auto: '交给指挥', cross: '借掩体交叉架枪 · 拖包', hunt: '主动抓回防', flank: '外围单摸断后' };
 export const defOpening = { ...openingChoices, rush: '多人前顶', hold: '收缩固守' };
 export const defMid = { ...midChoices, rotate: '见人快速补防', burst: '交道具反清', contact: '静守等信息' };
 export const defPost = { ...postChoices, cross: '集结交叉掩护', hunt: '抢先回防', flank: '分人绕后' };

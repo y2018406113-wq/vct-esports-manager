@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { POST_PLANT_CALIBRATION } from '../engine/SimulationCalibration';
 import type {
   ActiveUtilityInstance,
   Bo3ProgressState,
@@ -118,7 +119,7 @@ function createInitialMatchState(): MatchState {
       spikePlanted: false,
       spikeSite: null,
       spikePosition: null,
-      spikeTimerSec: 45,
+      spikeTimerSec: POST_PLANT_CALIBRATION.fuseSec,
       winProbabilityTeamA: 0.5,
       roundHistory: [],
       tacticalPhase: 'BUY',

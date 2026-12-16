@@ -3024,6 +3024,9 @@ export class TacticalAI {
     const routes = staticRoutes(map);
     const midNode = routes.mid;
     const atkTeamTactic = this.plan.teamTactics[attackingSide];
+    const delayPostPlant = spikePlanted && (atkScript?.post === 'cross' ||
+      ((!atkScript || atkScript.post === 'auto') && attackers.length < defenders.length));
+    const retreatToCover = delayPostPlant && (atkScript?.post === 'cross' || attackers.length <= 2);
     const setup = !control && autonomous && this.plan.executeStartSec === null
       ? routes.setups[activeTargetSite] : undefined;
     const entry = attackers.find(p => this.plan.attackerRoles.get(p.playerId) === 'ENTRY');
@@ -3528,11 +3531,16 @@ export class TacticalAI {
 
         // A heard tap is an active objective. The last attacker must answer
         // it; personal angle-cutting cannot keep reassigning the route.
-        const answerTap = spikePosition && atk.playerId === responder && this.defuse.heard(atk.playerId, roundTimeSec) &&
+        const heardTap = spikePosition && atk.playerId === responder && this.defuse.heard(atk.playerId, roundTimeSec) &&
           (attackers.length === 1 || !objectiveCovered(utilities, atk, spikePosition));
-        if (!answerTap && attackers.length === 1 &&
+        // Only the nearby responder waits half a beat; a distant guard or a late clock reacts at once.
+        // No reading hidden defuse progress, and no extra time granted to the attackers.
+        const delayPeek = spikePosition && heardTap && delayPostPlant && spikeTimerSec > 4.5 &&
+          roundTimeSec - alert.reactAtSec < POST_PLANT_CALIBRATION.delayPeekSec &&
+          distance(atk.position, spikePosition) <= 100;
+        if (!heardTap && attackers.length === 1 &&
             this.cutCrossfire(atk, defenders, map, utilities, roundTimeSec, dt, canChoose(atk) ? output : undefined)) continue;
-        if (spikePosition && answerTap) {
+        if (spikePosition && heardTap && !delayPeek) {
           atk.intentLabel = '听到拆包声，拉出清包点！';
           this.setGoal(map, atk, spikePosition, spikePosition, 1.06);
         } else if (atk === guardFlank ||
@@ -3542,7 +3550,7 @@ export class TacticalAI {
           this.setGoal(map, atk, lane?.entryPosition ?? approachChoke, lane?.stagingPosition ?? map.defenderSpawn,
             atk === guardFlank ? .88 : 1.06);
         } else if (
-          (!atkScript || atkScript.post === 'auto') && role === 'LURK' &&
+          !retreatToCover && (!atkScript || atkScript.post === 'auto') && role === 'LURK' &&
           this.isSentinel(role, atk.agentId) &&
           !atk.hasSpike
         ) {
@@ -3558,8 +3566,9 @@ export class TacticalAI {
             assigned = chooseGuard(map, siteZone, spikePosition ?? siteZone.plantPoint, this.plan.postPlantAssignments);
             this.plan.postPlantAssignments.set(atk.playerId, assigned);
           }
-          atk.intentLabel = `包后交叉架枪 (${activeTargetSite})`;
-          const anchor = armedUltimate(atk) ? assigned.position : weaponHold(map, atk, assigned, utilities.activeUtilities);
+          atk.intentLabel = delayPeek ? '听到拆包声 · 借掩体等半拍' :
+            delayPostPlant ? '守包拖时间 · 借掩体交叉架枪' : `包后交叉架枪 (${activeTargetSite})`;
+          const anchor = retreatToCover || armedUltimate(atk) ? assigned.position : weaponHold(map, atk, assigned, utilities.activeUtilities);
           const dry = smokeEdgeHold(map, atk, anchor, assigned.watchPoint, utilities.activeUtilities);
           this.setGoal(map, atk, dry, assigned.watchPoint, 0.96);
         }
@@ -3921,7 +3930,7 @@ export class TacticalAI {
         }
 
         let stagedCount = 0;
-        for (const d of defenders) if (this.plan.retakeAssignments.get(d.playerId)?.arrivedAtStagingSec !== null) stagedCount++;
+        for (const d of defenders) if (this.plan.retakeAssignments.get(d.playerId)?.arrivedAtStagingSec != null) stagedCount++;
 
         const retakeSyncBase = Math.max(
           0.4,
@@ -3944,7 +3953,7 @@ export class TacticalAI {
         const readyToPushSite = priorityDefuse || defScript?.post === 'hunt' || (!waitingForCover && (
           defenders.length === 1 ||
           stagedCount >= Math.min(2, defenders.length) ||
-          spikeTimerSec < 29 ||
+          spikeTimerSec <= minDefTimeNeeded + POST_PLANT_CALIBRATION.retakeApproachReserveSec ||
           (retakeInfo.arrivedAtStagingSec !== null &&
             roundTimeSec - retakeInfo.arrivedAtStagingSec >= retakeSyncWaitSec) ||
           distance(def.position, spikePosition) < 185));

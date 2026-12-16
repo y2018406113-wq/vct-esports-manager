@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { MAPS_BY_ID, TEAMS_BY_ID } from '../data';
 import type { LivePlayerState, Player, Point2D, TacticalMapData, TeamSide } from '../types';
 import { HighlightRecorder, replayDefuseMoments, sampleReplayClip } from './HighlightRecorder';
-import { checkLineOfSight, distance } from './Navigation';
+import { checkLineOfSight, distance, isPointWalkable } from './Navigation';
+import { defaultScript } from '../data/tacticScripts';
 import { FIXED_DT, MatchSimulator } from './SimulationLoop';
 import { TacticalAI, type TacticalEventOutput } from './TacticalAI';
 import { UtilitySystem } from './UtilitySystem';
@@ -20,7 +21,7 @@ function actor(id: string, teamSide: TeamSide, position: Point2D): LivePlayerSta
   };
 }
 function scenario(players: LivePlayerState[], options: {
-  map?: TacticalMapData; clock?: number; ratings?: Record<string, number>;
+  map?: TacticalMapData; clock?: number; ratings?: Record<string, number>; cross?: boolean;
 } = {}) {
   const map = options.map ?? ascent;
   const ai = new TacticalAI();
@@ -29,7 +30,8 @@ function scenario(players: LivePlayerState[], options: {
   for (const [id, skill] of Object.entries(options.ratings ?? {})) {
     rosterById[id] = { ...TEAMS_BY_ID.xlg!.roster[0]!, id, gameSense: skill, clutch: skill, traits: [] };
   }
-  const plan = ai.initRound({ players, map, rosterById, attackingSide: 'A', roundNumber: 6, rng: () => 0 });
+  const plan = ai.initRound({ players, map, rosterById, attackingSide: 'A', roundNumber: 6, rng: () => 0,
+    attackScript: options.cross ? { ...defaultScript, post: 'cross' } : undefined });
   players.forEach(p => { p.hasSpike = false; });
   const state = () => ai.getSnapshotState(true, 'A', spike);
   let tick = 0;
@@ -131,6 +133,22 @@ describe('残局时钟与可观察信息', () => {
     expect(bait.ai.isPlayerBusyWithSpike('d')).toBe(false);
     expect(bait.def.holdingAngle).toBe(true);
     expect(bait.ai.isPlayerMoving('d')).toBe(false);
+  });
+  it.each([false, true])('劣势或拖包剧本（%s）借掩体拖延，听声后仍及时反拉', cross => {
+    const cover = Array.from({ length: 24 }, (_, i) => ({
+      x: spike.x + Math.cos(i * Math.PI / 12) * 74, y: spike.y + Math.sin(i * Math.PI / 12) * 74,
+    })).find(p => isPointWalkable(ascent, p, 4) && checkLineOfSight(ascent, p, spike) === 'wall')!;
+    expect(cover).toBeDefined();
+    const atk = actor('a', 'A', cover);
+    const def = actor('d', 'B', spike);
+    const defenders = cross ? [def] : [def, actor('d2', 'B', ascent.defenderSpawn)];
+    const { step } = scenario([atk, ...defenders], { cross, clock: 19 });
+    expect(step().defuseStarted).toBe(true);
+    expect(atk.intentLabel).toContain('守包拖时间');
+    step(15);
+    expect(atk.intentLabel).toContain('听到拆包声 · 借掩体');
+    step(54);
+    expect(atk.intentLabel).toContain('拉出清包点');
   });
   it('留人交叉守包；远处听不到的选手后来靠近也不会获得过期声音', () => {
     const near = actor('near', 'A', hidden);

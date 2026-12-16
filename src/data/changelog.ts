@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v3.5.0';
+export const APP_VERSION = 'v3.6.0';
 
 export interface ChangelogRelease {
   version: string;
@@ -9,6 +9,20 @@ export interface ChangelogRelease {
 
 // Newest first. Add a release here and update APP_VERSION when publishing it.
 export const CHANGELOG: readonly ChangelogRelease[] = [
+  {
+    version: 'v3.6.0',
+    title: '让实况更像职业赛',
+    note: '采用《电竞经理》的 2D 跑图节奏；本版模拟概率不等同于现实 VCT 触发率。',
+    entries: [
+      { title: '守包拖时间会真正影响胜负', description: '按实况重标定下包后的时钟，保留满拆与可中断的半拆。劣势或选择拖包时，队伍更倾向借掩体和交叉枪线卡拆包。' },
+      { title: '局末短窗口带枪', description: '存活选手可沿安全近路拾取能用的高价值主武器并带进下一回合。' },
+      { title: '防 Eco 配枪与轻甲反制', description: '手枪胜方有机会配一把飞将，AI 也会按局势与预算用莽侠针对轻甲或半买预期。' },
+      { title: '四杀队友帮找五杀', description: '人数明显占优时，队友可帮四杀选手拉枪线或给闪；紧急自卫优先。' },
+      { title: '经济局赌点与 Abyss 险地', description: '手枪败后的防守省钱局有机会重兵赌点；Abyss 极少数已无解的残局会出现环境坠落。' },
+      { title: '国际赛经验和抗压', description: '国际赛新人在开局短暂承压，抗压和既往出场能减弱影响。' },
+      { title: '非常规站位与吃信息反制', description: '少数防守或残局选手会借盲角放过前排；探测和认真清角能提前拆掉偷背身机会。' },
+    ],
+  },
   {
     version: 'v3.5.0',
     title: '从次级联赛走向 VCT',
