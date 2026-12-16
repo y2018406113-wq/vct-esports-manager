@@ -115,7 +115,11 @@ function validLive(v: unknown) {
     new Set(v.bo3.mapOrder).size===v.bestOf && array(v.bo3.mapScores,m=>obj(m) &&
       str(m.mapId) && int(m.teamARounds,0,500) && int(m.teamBRounds,0,500) && nullable(m.winnerSide,side)) &&
     int(v.bo3.currentMapIndex,0,v.bestOf-1) && array(v.mapScoreRecords,validScore) &&
-    Array.isArray(v.players) && v.players.length === 10 && v.players.every(p=>obj(p) && identifier(p.playerId) &&
+    optional(v.awaitingConfirmation,bool) && Array.isArray(v.players) &&
+    // A completed score-only last map has no combatants. The checkpoint's
+    // fixture and final map scores are independently checked before saving.
+    (v.players.length === 10 || (v.awaitingConfirmation === true && v.players.length === 0)) &&
+    v.players.every(p=>obj(p) && identifier(p.playerId) &&
       side(p.teamSide) && point(p.position) && str(p.agentId) && str(p.weaponId) &&
       bool(p.alive) && num(p.hp,-1000,1000) && num(p.armor,0,1000) && num(p.facingRad,-10_000,10_000)) &&
     ['preBuyBaselineA','preBuyBaselineB','roundHistory','killFeed','commentaryFeed','heatmapPoints','priorMapsTotals',

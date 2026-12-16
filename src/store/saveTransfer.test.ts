@@ -132,6 +132,28 @@ describe('portable career backups',()=>{
     expect((await parseSaveTransfer(JSON.stringify(s))).teams.xlg!.roster).toHaveLength(4);
   });
 
+  it('restores a genuine score-only series waiting for confirmation without inventing players', async()=>{
+    await newSave();
+    for(let attempt=0; attempt<8 && !get().getNextUserMatch(); attempt++) get().simulateCurrentRound();
+    const s=get(), match=s.getNextUserMatch()!;
+    expect(match?.bestOf).toBe(3);
+    const end=new MatchSimulator({matchId:match.id,bestOf:3,teamA:s.teams[match.teamAId!]!,
+      teamB:s.teams[match.teamBId!]!,mapOrder:['icebox','breeze','ascent'],
+      scoreOnlyMap:mapId=>({mapId,teamAScore:13,teamBScore:8,winnerId:match.teamAId!,
+        mvpPlayerId:s.teams[match.teamAId!]!.roster[0]!.id})});
+    const live=end.exportSessionState(true)!;
+    expect(live).toMatchObject({players:[],awaitingConfirmation:true});
+    get().saveActiveLiveMatch(live,liveMatchScope(get()));
+    const original=createSnapshotFromState(get())!;
+    expect(original.activeLiveMatch).toMatchObject({players:[],awaitingConfirmation:true});
+    const parsed=await parseSaveTransfer(await exportSaveJson(original));
+    const saved=parsed.activeLiveMatch!;
+    expect(saved.mapScoreRecords).toEqual(live.mapScoreRecords);
+    expect(MatchSimulator.restore(saved,()=>{throw Error('待确认系列赛不能重算。');}).getSnapshot()).toMatchObject({phase:'MATCH_END',players:[]});
+    await expect(parseSaveTransfer(JSON.stringify({...original,activeLiveMatch:{...saved,awaitingConfirmation:false}})))
+      .rejects.toThrow(/断点/);
+  });
+
   it('preserves a genuine historical checkpoint and independently resumes its recovery copy', {timeout:35_000}, async()=>{
     await newSave('hist-2024:edg');
     for(let attempt=0; attempt<8 && !get().getNextUserMatch(); attempt++) get().simulateCurrentRound();
