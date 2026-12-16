@@ -616,8 +616,9 @@ export const BIND_MAP: TacticalMapData = {
       site: 'A',
       nameZh: 'A 包点',
       center: { x: 725, y: 365 },
-      // Outside the Truck shadow: Short and Bath can both cover the tap.
-      plantPoint: { x: 714, y: 365 },
+      // In front of Truck, between Bath delay and the Short retake smoke.
+      // Both attack approaches retain a live line on a defuse attempt.
+      plantPoint: { x: 730, y: 368 },
       plantPolygon: rectPoly(672, 276, 772, 380),
       boundsPolygon: rectPoly(648, 250, 815, 405),
       defaultPostPlantPositions: [
@@ -698,7 +699,7 @@ export const BIND_MAP: TacticalMapData = {
       callout: 'A Lamps Exit',
       calloutZh: 'A 黑屋出口架包位',
       position: { x: 652, y: 365 },
-      watchPoint: { x: 714, y: 365 },
+      watchPoint: { x: 730, y: 368 },
       role: 'anchor',
     },
     {
@@ -707,7 +708,7 @@ export const BIND_MAP: TacticalMapData = {
       callout: 'A Bath Exit',
       calloutZh: 'A 澡堂出口架包位',
       position: { x: 785, y: 365 },
-      watchPoint: { x: 714, y: 365 },
+      watchPoint: { x: 730, y: 368 },
       role: 'crossfire',
     },
     {
@@ -716,7 +717,7 @@ export const BIND_MAP: TacticalMapData = {
       callout: 'A Short Cubby',
       calloutZh: 'A 小道守包位',
       position: { x: 644, y: 415 },
-      watchPoint: { x: 714, y: 365 },
+      watchPoint: { x: 730, y: 368 },
       role: 'lurk',
     },
     {
