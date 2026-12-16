@@ -158,6 +158,7 @@ const range = (vals) => (vals.length ? `${Math.min(...vals)}–${Math.max(...val
 const lines = [];
 const push = (...a) => lines.push(...a);
 push('# 地图覆盖审计（基线 7f645da）', '',
+  '> V3.4：下表记录旧快照，不是当前可玩性。当前 13 图已接入实况 2D；新增两图为原创平面示意，详见[当前覆盖与复验方法](map-coverage-current.md)。', '',
   `基线：\`${BASELINE}\`（读取方式：${sourceMode}，路径均为 \`git show ${BASELINE}:<路径>\`）。`,
   '复跑：`node scripts/audit-map-coverage.mjs`（重写本文档）。计数全部由脚本从基线源码/JSON 解析，不含手工录入；',
   '无日期戳，输出确定。范围：经典库、历史库（2024–2027）、王朝库（沿历史年序复用同一批历史队，不另计分母）、',

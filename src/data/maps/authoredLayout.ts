@@ -50,11 +50,12 @@ export function startingFive(x: number, y: number) {
 
 export function site(
   id: 'A' | 'B', plant: Point2D, bounds: Rect, planting: Rect, hold: Point2D[],
-  anchors: Rect[],
+  anchors: Rect[], approaches?: Rect[],
 ): ExpansionSiteSpec {
   return {
     site: id, nameZh: id + ' 包点', center: plant, plantPoint: plant,
     plantOutline: rectPoly(...planting).map(({x, y}) => [x, y]),
+    attackApproaches: approaches?.map(([x, y, cx, cy]) => ({ lobby: {x, y}, choke: {x:cx, y:cy} })),
     defenseHoldPositions: anchors.map(([x, y, tx, ty]) => ({ position: {x, y}, watch: {x:tx, y:ty} })),
     boundsRect: bounds, defaultPostPlantPositions: hold,
   };

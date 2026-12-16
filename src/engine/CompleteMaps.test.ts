@@ -242,7 +242,7 @@ describe('CompleteMaps gate — existing-map harness self-check (must pass today
   });
 });
 
-describe('CompleteMaps gate — new maps fracture / pearl / split', () => {
+describe('CompleteMaps gate — additional live layouts', () => {
   it.each(NEW_MAPS)('%s 备战位互不可见，回防和进点引导线逐段可走', (id) => {
     const map = MAPS_BY_ID[id];
     const { attackPrepPositions: attack, defensePrepPositions: defense } = map.buyBarriers;

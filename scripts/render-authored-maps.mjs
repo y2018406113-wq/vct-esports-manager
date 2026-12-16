@@ -5,7 +5,7 @@ import { crc32, deflateSync } from 'node:zlib';
 import { createServer } from 'vite';
 
 const vite = await createServer({
-  configFile: false, server: { middlewareMode: true, hmr: false, watch: null },
+  configFile: false, server: { middlewareMode: true, hmr: false, ws: false, watch: null },
   optimizeDeps: { noDiscovery: true },
 });
 const { BREEZE_MAP, ICEBOX_MAP } = await vite.ssrLoadModule('/src/data/maps/index.ts')
@@ -73,5 +73,8 @@ function render(map, floor, outline) {
   writeFileSync('public'+map.assetPath, png(raster));
 }
 
-render(BREEZE_MAP, [44,83,89], [121,200,191]);
-render(ICEBOX_MAP, [53,79,105], [147,194,232]);
+// Pass one id to regenerate a single illustration.
+const filter = process.argv[2];
+if (filter && filter !== 'breeze' && filter !== 'icebox') throw new Error('Expected breeze or icebox');
+if (!filter || filter === 'breeze') render(BREEZE_MAP, [44,83,89], [121,200,191]);
+if (!filter || filter === 'icebox') render(ICEBOX_MAP, [53,79,105], [147,194,232]);
