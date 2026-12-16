@@ -173,7 +173,7 @@ export function addLeagueNews(current:LeagueNewsItem[], ...events:LeagueNewsEven
   return added.length ? [...added.reverse().flat(),...current].slice(0,LEAGUE_NEWS_LIMIT) : current;
 }
 
-const metadata = new Set<CareerPhase>(['LOBBY','KICKOFF','MASTERS_SANTIAGO','STAGE_1_REGULAR','STAGE_1_PLAYOFFS',
+const metadata = new Set<CareerPhase>(['LOBBY','CHALLENGERS','KICKOFF','MASTERS_SANTIAGO','STAGE_1_REGULAR','STAGE_1_PLAYOFFS',
   'MASTERS_LONDON','STAGE_2_REGULAR','STAGE_2_PLAYOFFS','CHAMPIONS_SHANGHAI','COMPLETED','OFFSEASON',
   'REGULAR_SEASON','INTERNATIONAL_PLAYOFFS']);
 const object = (v:unknown): v is Record<string,unknown> => !!v && typeof v==='object' && !Array.isArray(v);

@@ -40,6 +40,9 @@ function toSlotMeta(snapshot: CareerSaveSnapshot): SaveSlotMeta {
 
   let summaryLabel = `第 ${snapshot.currentWeek} 周常规赛`;
   switch (snapshot.phase) {
+    case 'CHALLENGERS':
+      summaryLabel = '草根模式 · 次级联赛';
+      break;
     case 'KICKOFF':
       summaryLabel = '赛区启点赛 Kickoff';
       break;
