@@ -1680,6 +1680,9 @@ export class MatchSimulator {
         this.accumulatorSec = 0;
         break;
       }
+      // Publish the round result before a later sweep tick can amend its weapon ledger.
+      // Keep residual time so recovery still runs on the same fixed ticks at all render speeds.
+      if (wasLive && this.phase === 'ROUND_END' && this.weaponRecovery) break;
     }
   }
 

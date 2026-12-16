@@ -3005,14 +3005,6 @@ export class TacticalAI {
     // =========================================================================
     // 3. Attacker Behavior (Default / Execute / Plant / Post-Plant / Save)
     // =========================================================================
-    // 通常没有终极技能威胁，不必给每位选手反复扫描对方阵容和待结算队列。
-    const areaActive = utilities.pendingCasts.some(c => c.utilityType === 'molly') ||
-      utilities.activeUtilities.some(u => u.utilityType === 'molly');
-    const dodge = (p: LivePlayerState, allies: LivePlayerState[], urgent: boolean) =>
-      (areaActive || this.movements.get(p.playerId)?.evacuation) &&
-      this.evadeArea(p, allies, utilities, map, dt, roundTimeSec,
-        tacticalMarkers.some(m => (m.teamSide ?? 'A') === p.teamSide &&
-          (m.targetPlayerId === 'TEAM' || m.targetPlayerId === p.playerId)), urgent, canChoose(p) ? output : undefined);
     const ace = params.aceCandidateId ? aceSupportGroup(params.aceCandidateId, attackers, defenders) : undefined;
     if (ace && !this.aceAnnounced && canChoose(ace.lead)) {
       this.aceAnnounced = true;
@@ -3055,6 +3047,14 @@ export class TacticalAI {
       if (roundTimeSec <= this.aceWindow.until) output.aceFireSupport = ace;
     }
     this.stepPersonalUtility(params, attackers, defenders, defendingSide, siteZone, approachChoke, redirected, output);
+    // Read the hazard queue after casts: opponents can react on the first visible warning tick.
+    const areaActive = utilities.pendingCasts.some(c => c.utilityType === 'molly') ||
+      utilities.activeUtilities.some(u => u.utilityType === 'molly');
+    const dodge = (p: LivePlayerState, allies: LivePlayerState[], urgent: boolean) =>
+      (areaActive || this.movements.get(p.playerId)?.evacuation) &&
+      this.evadeArea(p, allies, utilities, map, dt, roundTimeSec,
+        tacticalMarkers.some(m => (m.teamSide ?? 'A') === p.teamSide &&
+          (m.targetPlayerId === 'TEAM' || m.targetPlayerId === p.playerId)), urgent, canChoose(p) ? output : undefined);
     const moveAceSupport = output.aceFireSupport && ((p: LivePlayerState) => {
       const support = output.aceFireSupport, lane = this.aceWindow?.lane;
       if (!support || lane?.actor !== p || !canChoose(p) || !canYieldAceShot(p, support) ||
