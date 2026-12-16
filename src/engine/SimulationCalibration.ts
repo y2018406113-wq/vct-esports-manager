@@ -88,8 +88,8 @@ export const POST_PLANT_CALIBRATION = {
   retakeSyncWaitBaseSec: 0.42,
   /** Movement speed multiplier for defenders executing post-plant retake */
   retakeMoveSpeedMult: 1.22,
-  /** Defender retake composure hit multiplier when spike is planted */
-  retakeDefenderHitScale: 1.145,
+  /** Retake composure bonus, reduced for the shorter fuse and coordinated post-plant tempo. */
+  retakeDefenderHitScale: 1.10,
   /** Attacker post-plant crossfire hit multiplier */
   postPlantAttackerHitScale: 0.935,
 } as const;
@@ -116,7 +116,7 @@ export const MAP_TACTICAL_CALIBRATION: Partial<Record<MapId, MapTacticalCalibrat
   haven: {
     attackerHitScale: 1.02,
     defenderHitScale: 0.98,
-    defaultDurationBiasSec: -0.1,
+    defaultDurationBiasSec: -0.8,
     preferBackHoldAnchor: false,
   },
   lotus: {
