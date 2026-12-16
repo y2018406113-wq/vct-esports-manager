@@ -6,6 +6,7 @@ import type { Team } from '../../types';
 import { SaveTransferButton } from './SaveTransfer';
 import { ClubMark } from './ClubMark';
 import { ClubFinanceButton } from './ClubFinance';
+import { AiTransferActivity } from './AiTransferActivity';
 import { LatestMatchReportButton } from '../reports/MatchReportDialog';
 import './coach-season.css';
 
@@ -91,6 +92,10 @@ export function CoachHeader({ team, stageLabel, points, onPoints, onSchedule, on
             <ArrowLeft size={16} aria-hidden="true"/>选队大厅
           </button>
         </div>
+        <details className="text-xs text-copy">
+          <summary className="min-h-8 cursor-pointer content-center">生涯设置</summary>
+          <AiTransferActivity/>
+        </details>
         <span role="status" className="coach-save" data-alert={backend === 'memory' || feedback.includes('失败')}>
           {(notice || feedback) && <>{stamp && backend !== 'memory' && !feedback && <CheckCheck size={14} aria-hidden="true"/>}{feedback || notice}</>}
         </span>

@@ -5,6 +5,7 @@ import { ACTIVE_MAP_IDS } from '../maps';
 import { completeMapProfile } from '../maps/simulationProfiles';
 import { REGION_IDS } from '../regions';
 import { withPlayerResidency } from '../residency';
+import { computeLegacyPlayerRating } from '../teams2026';
 
 export const SEASON_YEARS = [2024, 2025, 2026, 2027] as const;
 export type { HistoricalCareerMeta, HistoricalYear } from '../../types';
@@ -126,16 +127,29 @@ function checkTeam(team: Team, region: RegionId): void {
   }
 }
 
+// Remove the annual percentile uplift only for reviewed opening rows. Keep the
+// published skills, archive and prior careers intact; use the workshop's own scale.
+const reviewedOpenings = new Map([
+  ['hist-2024:nrg:p:vlr-4164', 93],   // s0m: only 10 maps (215 rounds), VLR 2095.
+  ['hist-2025:drg:p:vlr-4705', 94],   // Flex1n: Paris 0.85, VLR 2283.
+  ['hist-2025:blg:p:vlr-10698', 95],  // nephh: Toronto/Paris 0.93/0.94, VLR 2282/2283.
+]);
+
+function reviewedPlayer(player: Team['roster'][number]) {
+  if (reviewedOpenings.get(player.id) !== player.rating) return player;
+  const rating = computeLegacyPlayerRating(player);
+  return { ...player, rating, marketValue: rating * 1800 };
+}
+
 function rosterForYear(year: HistoricalYear, team: Team): HistoricalTeam {
-  // The edition JSON owns these attributes and OVR, even for names on the classic roster.
   const id = prefix(year, team.id);
   return {
     ...completeMapProfile(team), id,
     roster: team.roster.map((player) => withPlayerResidency({
-      ...calibrateEdition2026({
+      ...reviewedPlayer(calibrateEdition2026({
         ...player, teamId: id, id: prefix(year, `${team.id}:p:${player.id}`),
         agentPool: [...new Set(player.agentPool.map(canonicalAgentId).filter((id): id is string => !!id))],
-      }),
+      })),
       traits: [...player.traits], allowInferredTraits: false,
     })),
   };

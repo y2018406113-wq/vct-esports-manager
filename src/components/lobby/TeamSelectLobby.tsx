@@ -28,6 +28,8 @@ import { projectTeam } from '../../store/playerEditor';
 import { calibrateOpeningTeam } from '../../data/prospectCalibration';
 import { isRecoverySlot } from '../../store/storage';
 import { SaveTransferButton } from './SaveTransfer';
+import { AiTransferActivity } from './AiTransferActivity';
+import { CommunityGroup } from './CommunityGroup';
 import { getTeamIglStats } from '../../engine/IglModifiers';
 import { useCareerStore } from '../../store';
 import type { PlayerRole, RegionId, SaveSlotMeta, SeasonGroup, Team } from '../../types';
@@ -321,6 +323,7 @@ export function TeamSelectLobby({ onInspectTeam, onEditionChange }: TeamSelectLo
           </div>
         </header>
 
+        <CommunityGroup/>
         <details className="season-guide" key={edition} open={previewOnly}>
           <summary>
             <span>{previewOnly ? '赛区资料核验进度' : historical
@@ -387,6 +390,7 @@ export function TeamSelectLobby({ onInspectTeam, onEditionChange }: TeamSelectLo
             <div className="selection-heading">
               <h2>已选执教俱乐部</h2><span>{year} / {historical ? '历史赛季' : '经典数据库'}</span>
             </div>
+            <AiTransferActivity/>
             {selectedTeam
               ? <SelectionSheet team={selectedTeam} historical={historical} onInspect={() => onInspectTeam(selectedTeam)}
                   onStart={() => startNewCareer(selectedTeam.id)} />

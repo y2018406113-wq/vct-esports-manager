@@ -1,44 +1,46 @@
 import { useId, useRef, useState } from 'react';
 import { CheckCircle2, ChevronDown, CircleDashed, CircleDot, Lock } from 'lucide-react';
-import { historicalChampionsRule, historicalMastersRule } from '../../data/eras/historicalTournamentRules';
+import { historicalMastersRule } from '../../data/eras/historicalTournamentRules';
+import { internationalVenue } from '../../data/eras/internationalVenues';
 import { useCareerStore } from '../../store';
 import type { CareerPhase, HistoricalYear, MastersTournamentState, ScheduleMatch } from '../../types';
 
 const STAGES = ['KICKOFF', 'MASTERS_SANTIAGO', 'STAGE_1', 'MASTERS_LONDON', 'STAGE_2', 'CHAMPIONS_SHANGHAI'] as const;
 export type TimelineNodeId = (typeof STAGES)[number];
 
-function timelineLabels(historicalYear: HistoricalYear | undefined) {
-  // Classic careers keep using the 2026 circuit as their simulation template.
+function timelineLabels(seasonYear: number, historicalYear: HistoricalYear | undefined) {
   const ruleYear = historicalYear ?? 2026;
-  const firstMasters = historicalMastersRule(ruleYear, 'MASTERS_SANTIAGO');
-  const secondMasters = historicalMastersRule(ruleYear, 'MASTERS_LONDON');
-  const champions = historicalChampionsRule(ruleYear);
+  const firstMasters = internationalVenue(seasonYear, 'MASTERS_SANTIAGO');
+  const secondMasters = internationalVenue(seasonYear, 'MASTERS_LONDON');
+  const champions = internationalVenue(seasonYear, 'CHAMPIONS_SHANGHAI');
+  const firstSeeds = historicalMastersRule(ruleYear,'MASTERS_SANTIAGO')!.seeds;
+  const secondSeeds = historicalMastersRule(ruleYear,'MASTERS_LONDON')!.seeds;
   const kickoffFormat = historicalYear === 2024 ? '三组双败' : historicalYear === 2026 ? '三败' : '双败';
   const firstStageFormat = historicalYear === 2024 ? '跨组常规赛' : '常规赛及季后赛';
 
   return {
     KICKOFF: {
       title: '赛区启点赛',
-      subtitle: firstMasters ? `${kickoffFormat} · 前 ${firstMasters.seeds} 进${firstMasters.city}` : '赛区资格赛',
+      subtitle: `${kickoffFormat} · 前 ${firstSeeds} 进${firstMasters.city}`,
     },
     MASTERS_SANTIAGO: {
-      title: firstMasters ? `${firstMasters.city}大师赛` : '第一站大师赛',
-      subtitle: firstMasters?.seeds === 2 ? '8 队瑞士轮 · 4 强双败' : '瑞士轮 · 8 强双败',
+      title: `${firstMasters.city}大师赛`,
+      subtitle: firstSeeds === 2 ? '8 队瑞士轮 · 4 强双败' : '瑞士轮 · 8 强双败',
     },
     STAGE_1: {
       title: '第一赛段 Stage 1',
-      subtitle: secondMasters ? `${firstStageFormat} · 前 ${secondMasters.seeds} 进${secondMasters.city}` : firstStageFormat,
+      subtitle: `${firstStageFormat} · 前 ${secondSeeds} 进${secondMasters.city}`,
     },
     MASTERS_LONDON: {
-      title: secondMasters ? `${secondMasters.city}大师赛` : '第二站大师赛',
-      subtitle: secondMasters ? '12 队 · 8 强双败' : '瑞士轮 · 双败淘汰赛',
+      title: `${secondMasters.city}大师赛`,
+      subtitle: '12 队 · 8 强双败',
     },
     STAGE_2: {
       title: '第二赛段 Stage 2',
       subtitle: historicalYear === 2024 ? '组内常规赛 · 六队季后赛' : '常规赛及季后赛 · 决出冠军赛席位',
     },
     CHAMPIONS_SHANGHAI: {
-      title: champions ? `${champions.city}全球冠军赛` : '全球冠军赛',
+      title: `${champions.city}全球冠军赛`,
       subtitle: '16 队小组双败 · 8 强双败',
     },
   };
@@ -113,7 +115,7 @@ export function SeasonTimelineStepper({
   const stage2Playoffs = useCareerStore(s => s.stage2Playoffs);
   const champions = useCareerStore(s => s.championsShanghai);
   const currentIdx = phaseToTimelineIndex(currentPhase);
-  const labels = timelineLabels(historicalYear);
+  const labels = timelineLabels(seasonYear,historicalYear);
   const userQualifier = champions?.qualifiers.find(qualifier => qualifier.teamId === userTeamId);
   const userStatus: Partial<Record<TimelineNodeId, string>> = {
     MASTERS_SANTIAGO: mastersStatus(firstMasters, userTeamId),

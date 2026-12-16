@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Award, CheckCircle2, Sparkles } from 'lucide-react';
 import { REGIONS, REGIONS_BY_ID } from '../../data';
-import { historicalChampionsRule, historicalMastersRule } from '../../data/eras/historicalTournamentRules';
+import { historicalChampionsRule } from '../../data/eras/historicalTournamentRules';
+import { internationalVenue } from '../../data/eras/internationalVenues';
 import { useCareerStore } from '../../store';
 import type { ChampionshipPointsRow, ChampionshipRecord, RegionId, Team } from '../../types';
 import { allMatchReports } from '../../store/matchReports';
@@ -54,9 +55,9 @@ export function ChampionshipPointsPanel({
   const records = useMemo(() => seasonRecords(Object.values(allMatchReports(state)), seasonYear), [state, seasonYear]);
   const historicalYear = archivedSeason?.seasonYear ?? historical?.year;
   const rule = historicalChampionsRule(historicalYear);
-  const city = rule?.city ?? '上海';
-  const firstMasters = historicalMastersRule(historicalYear, 'MASTERS_SANTIAGO')?.city ?? '圣地亚哥';
-  const secondMasters = historicalMastersRule(historicalYear, 'MASTERS_LONDON')?.city ?? '伦敦';
+  const city = internationalVenue(seasonYear,'CHAMPIONS_SHANGHAI').city;
+  const firstMasters = internationalVenue(seasonYear,'MASTERS_SANTIAGO').city;
+  const secondMasters = internationalVenue(seasonYear,'MASTERS_LONDON').city;
   const invitationReplay = historicalYear === 2024 && (archivedSeason ? archivedSeason.invitationReplay : champions && !champions.circuit2024);
   const userTeamId = archivedSeason?.userTeamId ?? currentUserTeam;
   const userRegion = archivedSeason?.finalPoints?.find((row) => row.teamId === userTeamId)?.region || (userTeamId && teams[userTeamId]?.region) || 'CN';
@@ -253,7 +254,7 @@ export function ChampionshipPointsPanel({
           {!invitationReplay && ' · 青色分割线以上为实时积分前四，并非晋级线'}
         </span>
         <span className="font-mono">
-          {rule?.points ?? '启点(4/3/2/1) · 圣地亚哥(6/4/3/2/1) · S1(胜场+1, 季后6/4/3/2) · 伦敦(8/6/5/4/3) · S2(胜场+1, 季后8/6/5/4)'}
+          {rule?.points ?? `启点(4/3/2/1) · ${firstMasters}(6/4/3/2/1) · S1(胜场+1, 季后6/4/3/2) · ${secondMasters}(8/6/5/4/3) · S2(胜场+1, 季后8/6/5/4)`}
         </span>
       </div>
     </div>

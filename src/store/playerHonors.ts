@@ -1,6 +1,6 @@
 import { REGION_IDS } from '../data/regions';
 import { MAPS_BY_ID } from '../data/maps';
-import { historicalChampionsRule } from '../data/eras/historicalTournamentRules';
+import { internationalVenue, mastersEventName } from '../data/eras/internationalVenues';
 import { HONOR_KINDS, type AwardPosition, type HonorKind, type HonorPerson, type MatchReport,
   type MapScoreRecord, type Player, type PlayerHonor, type PlayerHonorBook, type PlayerRole, type RegionId,
   type ReportTeam, type ScheduleMatch, type Team } from '../types';
@@ -94,14 +94,14 @@ export function readOrInitializeHonors(saved:unknown, reports:Record<string,Matc
 }
 
 type Competition = { key:string; name:string; kind:'champions'|'masters'|'regional'; matches:ScheduleMatch[] };
-type StageState = Pick<CareerState,'historical'|'kickoffBrackets'|'stage1Regular'|'stage1Playoffs'|
+type StageState = Pick<CareerState,'seasonYear'|'kickoffBrackets'|'stage1Regular'|'stage1Playoffs'|
   'stage2Regular'|'stage2Playoffs'|'mastersSantiago'|'mastersLondon'|'championsShanghai'>;
 export function matchCompetition(s:StageState,m:ScheduleMatch):Competition|undefined {
   const id=m.tournamentId;
   const r=m.region;
   if (id==='CHAMPIONS_SHANGHAI' || m.stage==='CHAMPIONS_PLAYOFFS') {
     if (!s.championsShanghai) return;
-    const name=historicalChampionsRule(s.historical?.year)?.city ?? '上海';
+    const name=internationalVenue(s.seasonYear,'CHAMPIONS_SHANGHAI').city;
     return {key:'worlds',name:name+'全球冠军赛',kind:'champions',
       matches:[...s.championsShanghai.gslMatches,...s.championsShanghai.playoffMatches]};
   }
@@ -109,7 +109,7 @@ export function matchCompetition(s:StageState,m:ScheduleMatch):Competition|undef
     const masters = id==='MASTERS_SANTIAGO' ? s.mastersSantiago : id==='MASTERS_LONDON' ? s.mastersLondon
       : [s.mastersSantiago,s.mastersLondon].find(v=>v?.playoffMatches.some(match=>match.id===m.id));
     if (!masters) return;
-    return {key:masters.id,name:masters.nameZh,kind:'masters',matches:[...masters.swissMatches,...masters.playoffMatches]};
+    return {key:masters.id,name:s.seasonYear >= 2027 ? mastersEventName(s.seasonYear,masters.id) : masters.nameZh,kind:'masters',matches:[...masters.swissMatches,...masters.playoffMatches]};
   }
   if (!r) return;
   if (id==='KICKOFF' || m.stage==='KICKOFF') {

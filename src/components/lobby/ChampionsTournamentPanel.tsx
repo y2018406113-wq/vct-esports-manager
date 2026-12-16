@@ -1,6 +1,7 @@
 import { ArrowRightCircle, Crown, FastForward, Lock, Play, Radio, SkipForward, Trophy } from 'lucide-react';
 import { REGION_IDS, REGIONS_BY_ID } from '../../data';
 import { historicalChampionsRule } from '../../data/eras/historicalTournamentRules';
+import { internationalVenue, internationalAwardLabel } from '../../data/eras/internationalVenues';
 import { GSL_GROUPS, useCareerStore } from '../../store';
 import type { ChampionsTournamentState, ScheduleMatch, Team } from '../../types';
 import { BracketMatchCard, DoubleElim8View } from './BracketMatchCard';
@@ -36,8 +37,7 @@ export function ChampionsTournamentPanel({
   const startNextSeason = useCareerStore((s) => s.startNextSeason);
 
   const rule = historicalChampionsRule(historicalYear);
-  const city = rule?.city ?? '上海';
-  const cityName = rule?.name ?? 'Shanghai';
+  const { city, name:cityName } = internationalVenue(seasonYear,'CHAMPIONS_SHANGHAI');
   const invitationReplay = historicalYear === 2024 && !champions.circuit2024;
   const nextUserMatch = !readOnly ? getNextUserMatch() : null;
   const gslDone = champions.gslMatches.filter((m) => m.status === 'COMPLETED').length;
@@ -143,7 +143,7 @@ export function ChampionsTournamentPanel({
                     <span>我队成绩: <strong className="text-[#00E5CC]">{latestRecord.userPlacement}</strong></span>
                     {latestRecord.userSeasonTrophies && latestRecord.userSeasonTrophies.length > 0 && (
                       <span>
-                        本季斩获荣誉: {latestRecord.userSeasonTrophies.join(' · ')}
+                        本季斩获荣誉: {latestRecord.userSeasonTrophies.map(trophy => internationalAwardLabel(latestRecord.seasonYear,trophy)).join(' · ')}
                       </span>
                     )}
                   </div>

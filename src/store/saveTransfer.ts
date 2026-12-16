@@ -1,4 +1,5 @@
 import type { CareerSaveSnapshot } from '../types';
+import { isAiTransferActivity } from '../types/transfer';
 import { parseHistoricalYear } from '../data/eras/historicalSeasons';
 import { TRAIT_IDS } from '../data/traits';
 import { REGION_IDS } from '../data/regions';
@@ -211,7 +212,7 @@ function checkedSnapshot(value: unknown): CareerSaveSnapshot {
         array(v.retiredKeys,identifier) && array(v.players,p=>obj(p) && identifier(p.id) && str(p.handle) &&
           num(p.age,0,200) && num(p.potential,0,100) && obj(p.before) && ratings(p.before) &&
           obj(p.after) && ratings(p.after))) ||
-      !optional(s.transferMarket,v=>obj(v) && int(v.round) && int(v.serial) && dict(v.contracts,c=>obj(c) &&
+      !optional(s.transferMarket,v=>obj(v) && int(v.round) && int(v.serial) && optional(v.aiActivity,isAiTransferActivity) && dict(v.contracts,c=>obj(c) &&
         num(c.value) && num(c.salary) && optional(c.prepaidThrough,n=>int(n,0,9999)) && int(c.years,0,3) && num(c.clause) &&
         enumOf(c.promise,['core','starter','rotation'])) &&
         array(v.inbox,b=>obj(b) && str(b.id,2000) && identifier(b.buyerId) && identifier(b.playerId) && int(b.expires) && num(b.cash)) &&

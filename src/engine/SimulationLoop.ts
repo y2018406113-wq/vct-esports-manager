@@ -801,7 +801,8 @@ export class MatchSimulator {
 
   private executeBuy(params: ExecuteBuyPhaseParams) {
     const stats = params.side === 'A' ? this.teamAIglStats : this.teamBIglStats;
-    return executeTeamBuyPhase({ ...params, overrideOrder: iglBuyOrder(stats, params) });
+    return executeTeamBuyPhase({ ...params, mapId:this.currentMap.id, attacking:params.side===this.attackingSide,
+      overrideOrder: iglBuyOrder(stats, params) });
   }
 
   // Manual plans belong to this round only; queued timeout orders activate at the next setup.

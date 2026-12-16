@@ -22,14 +22,14 @@ import { addMissingReserve, migrateClassicPlayerV23, migrateClassicPlayerV27 } f
 import { calibrateEdition2026 } from '../data/roleCalibration';
 import { restorePublishedIdentity } from '../data/playerBiographies';
 import { withPlayerResidency } from '../data/residency';
-import { historicalChampionsRule, historicalMastersRule } from '../data/eras/historicalTournamentRules';
+import { internationalVenue, mastersEventName } from '../data/eras/internationalVenues';
 import { carryDynastyRosters, clubKey, dynastyOpeningYear, nextDynastySeason, planStarterTrade } from './dynasty';
 import { playerKey, restorePlayerRegions } from './playerRegions';
 import { rotatePreparation, type RotationSession } from './benchRotation';
 import { advanceTransfers, contractOf, negotiate, openWindowOffers, registrationError, transferBook } from './transferEngine';
 import { completeAiRosters, runLeagueWindow } from './leagueTransfers';
 import { crossTeamLock, lineupNotice, playableFive, transferWindow } from './transferWindow';
-import type { TransferBook, TransferCommand, TransferResult } from '../types/transfer';
+import { isAiTransferActivity, type AiTransferActivity, type TransferBook, type TransferCommand, type TransferResult } from '../types/transfer';
 import { settleDevelopment, type SeasonReview } from './playerDevelopment';
 import { readOrInitializeHonors, retireHonoredPlayers, settleMatchHonors } from './playerHonors';
 import { customAcademyAfterPractice, customAcademyAfterSeries } from './customAcademyProgress';
@@ -182,6 +182,7 @@ export interface CareerState {
 }
 
 export interface CareerActions {
+  setAiTransferActivity: (activity: AiTransferActivity) => void;
   negotiateTransfer: (command: TransferCommand) => TransferResult;
   closeTransferWindow: () => TransferResult;
   prepareLeagueMatch: (matchId:string) => TransferResult;
@@ -668,7 +669,6 @@ function mastersFromRegionalResults(
   brackets: Record<RegionId, ScheduleMatch[]>,
 ): MastersTournamentState {
   const year = state.historical?.year;
-  const rule = historicalMastersRule(year, id);
   if (id === 'MASTERS_SANTIAGO' && (year === 2024 || year === 2025)) {
     const finalists = Object.fromEntries(REGION_IDS.map((region) => {
       const { first, second } = extractBracketTopPlacements(brackets[region]);
@@ -679,8 +679,7 @@ function mastersFromRegionalResults(
   }
   return createMastersTournamentState({
     id,
-    nameZh: rule ? `${rule.city}大师赛 Masters ${rule.name}` :
-      id === 'MASTERS_SANTIAGO' ? '圣地亚哥大师赛 Masters Santiago' : '伦敦大师赛 Masters London',
+    nameZh: mastersEventName(state.seasonYear,id),
     ...(year === 2024 ? { format2024: 'SHANGHAI' as const } : { historicalYear: year }),
     qualifiersByRegion: extractTop3ByRegion(brackets),
   });
@@ -811,16 +810,16 @@ function buildSeasonChampionshipRecord(
 
   const santiagoChamp = state.mastersSantiago?.championTeamId ?? null;
   if (santiagoChamp && santiagoChamp === state.userTeamId) {
-    const city = historicalMastersRule(state.historical?.year, 'MASTERS_SANTIAGO')?.city ?? '圣地亚哥';
+    const city = internationalVenue(state.seasonYear,'MASTERS_SANTIAGO').city;
     userSeasonTrophies.push(`${city}大师赛冠军`);
   }
   const londonChamp = state.mastersLondon?.championTeamId ?? null;
   if (londonChamp && londonChamp === state.userTeamId) {
-    const city = historicalMastersRule(state.historical?.year, 'MASTERS_LONDON')?.city ?? '伦敦';
+    const city = internationalVenue(state.seasonYear,'MASTERS_LONDON').city;
     userSeasonTrophies.push(`${city}大师赛冠军`);
   }
   if (championTeamId === state.userTeamId) {
-    userSeasonTrophies.push(`${historicalChampionsRule(state.historical?.year)?.city ?? '上海'}全球冠军赛总冠军`);
+    userSeasonTrophies.push(`${internationalVenue(state.seasonYear,'CHAMPIONS_SHANGHAI').city}全球冠军赛总冠军`);
   }
 
   return {
@@ -1993,7 +1992,8 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
 
     startNewCareer: (teamId, slotId) => {
       const year = parseHistoricalYear(teamId);
-      const globalPlayerPatches = get().globalPlayerPatches;
+      const { globalPlayerPatches, transferMarket: { aiActivity } } = get();
+      const marketPreference = isAiTransferActivity(aiActivity) ? { aiActivity } : {};
       const careerId = newRecordId();
       if (year) {
         const source = historicalStartData(teamId);
@@ -2007,7 +2007,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         const kickoff = year===2024 ? kickoff2024(teams) : historicalKickoff(year, teams);
         set({
           ...defaults, ...roster, globalPlayerPatches, saveSlots:get().saveSlots,
-          transferMarket: transferBook(roster),
+          transferMarket: { ...transferBook(roster), ...marketPreference },
           historical:year===2024?{...source.meta,editionVersion:source.meta.editionVersion+':circuit-v1'}:source.meta,
           activeSlotId:id, careerId, seasonYear:year, phase:kickoff?'KICKOFF':'STAGE_1_REGULAR',
           userTeamId:teamId, currentWeek:kickoff?1:deriveCurrentWeek(source.stage1),
@@ -2043,7 +2043,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         userTeamId: teamId,
         currentWeek: 1,
         ...roster,
-        transferMarket: transferBook(roster),
+        transferMarket: { ...transferBook(roster), ...marketPreference },
         preparation: undefined,
         kickoffBrackets,
         mastersSantiago: null,
@@ -2182,6 +2182,13 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         return {ok:false,message:'参赛队伍尚未完成五人注册。'};
       if (patch.transferMarket) { set(patch); triggerAutoSave(); }
       return {ok:true,message:''};
+    },
+
+    setAiTransferActivity: activity => {
+      const { transferMarket } = get();
+      if (!isAiTransferActivity(activity) || (transferMarket.aiActivity ?? 'standard') === activity) return;
+      set({ transferMarket: { ...transferMarket, aiActivity: activity } });
+      triggerAutoSave();
     },
 
     negotiateTransfer: command => {

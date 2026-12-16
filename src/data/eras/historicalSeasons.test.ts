@@ -1,8 +1,9 @@
 import { beforeEach, describe, it, expect } from 'vitest';
 import { historicalEdition, historicalStartData, inspectHistoricalEdition, type HistoricalSeasonData } from './historicalSeasons';
-import { loadCareerSnapshot, listCareerSaveSlots } from '../../store/storage';
+import { loadCareerSnapshot, listCareerSaveSlots, saveCareerSnapshot } from '../../store/storage';
 import { useCareerStore } from '../../store/useCareerStore';
 import source2024 from './season-2024.json';
+import source2025 from './season-2025.json';
 import { PLAYERS_2026 } from '../teams2026';
 import { starterRatingV23 } from '../playerRatingsV23';
 
@@ -62,7 +63,11 @@ describe('real historical edition access from the same normal game', () => {
   it('rates every historical player on the V2.3 72-96 pyramid with aligned 2026 values', () => {
     const bands = (players: Array<{rating:number}>) => [93,88,81,72].map((lo,i,all) =>
       players.filter(p=>p.rating>=lo && p.rating<(all[i-1]??97)).length);
-    const expectedBands = {2024:[9,39,104,68],2025:[10,42,114,74]} as const;
+    // Preserve the frozen pyramid, and separately verify its reviewed game projection.
+    const archived = (data: unknown) => (data as HistoricalSeasonData).regions.flatMap(r => r.teams.flatMap(t => t.roster));
+    expect(bands(archived(source2024))).toEqual([9,39,104,68]);
+    expect(bands(archived(source2025))).toEqual([10,42,114,74]);
+    const expectedBands = {2024:[8,39,105,68],2025:[8,43,115,74]} as const;
     for(const year of [2024,2025,2026] as const){
       const players = historicalEdition(year).playableTeams.flatMap(t=>t.roster);
       expect(players.every(p=>Number.isInteger(p.rating) && p.rating>=72 && p.rating<=96)).toBe(true);
@@ -82,6 +87,33 @@ describe('real historical edition access from the same normal game', () => {
         .toEqual([source.stats.aim,source.stats.gameSense,source.stats.clutch,source.stats.utility,source.stats.composure,source.overall]);
     }
     expect(aligned).toBe(152);
+  });
+
+  it('reviews annual outliers by identity and year, not by spelling, club, or rating alone', () => {
+    const players = (year: 2024 | 2025) => historicalEdition(year).playableTeams.flatMap(t => t.roster);
+    for (const [year, club, handle, rating] of [
+      [2024,'nrg','s0m',87], [2024,'edg','ZmjjKK',94], [2024,'blg','Flex1n',85],
+      [2025,'drg','Flex1n',87], [2025,'prx','f0rsakeN',94], [2025,'blg','nephh',88], [2025,'nrg','s0m',93],
+    ] as const) {
+      const player = players(year).find(p => p.handle === handle);
+      expect(player).toMatchObject({teamId:`hist-${year}:${club}`, rating, marketValue:rating * 1800});
+    }
+  });
+
+  it('starts DRG with the reviewed Flex1n but never resets saved growth to that opening value', async () => {
+    const teamId = 'hist-2025:drg', slot = 'hist-2025:reviewed-drg';
+    const state = useCareerStore.getState;
+    state().startNewCareer(teamId,slot);
+    // Flush the queued opening autosave before storing progressed roster data.
+    await state().saveCurrentCareer();
+    const snapshot = (await loadCareerSnapshot(slot))!;
+    const player = snapshot.teams[teamId]!.roster.find(p => p.id === teamId + ':p:vlr-4705')!;
+    expect(player).toMatchObject({handle:'Flex1n',rating:87,role:'Controller',aim:84,utility:92});
+    const roster = snapshot.teams[teamId]!.roster.map(p => p.id === player.id ? {...p,rating:90,aim:88} : p);
+    await saveCareerSnapshot({...snapshot,teams:{...snapshot.teams,[teamId]:{...snapshot.teams[teamId]!,roster}}});
+    await expect(state().loadCareerFromSlot(slot)).resolves.toBe(true);
+    expect(state().teams[teamId]!.roster.find(p=>p.id===player.id)).toMatchObject({rating:90,aim:88});
+    expect(historicalStartData(teamId)!.teams.find(t=>t.id===teamId)!.roster.find(p=>p.id===player.id)?.rating).toBe(87);
   });
 
   it('ignores incomplete/ambiguous rosters and never adds a 2024 twelfth club', () => {

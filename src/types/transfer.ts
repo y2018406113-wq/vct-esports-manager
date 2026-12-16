@@ -53,7 +53,13 @@ export interface TransferNews {
   kind: 'swap' | 'free' | 'sale' | 'sign';
   headline: string;
 }
+export const AI_TRANSFER_ACTIVITIES = ['conservative', 'standard', 'active'] as const;
+export type AiTransferActivity = typeof AI_TRANSFER_ACTIVITIES[number];
+export const isAiTransferActivity = (value: unknown): value is AiTransferActivity =>
+  AI_TRANSFER_ACTIVITIES.some(activity => activity === value);
+
 export interface TransferBook {
+  aiActivity?: AiTransferActivity;
   window?: number;
   /** The calendar key closed by the coach before a fixture or via the market. */
   closedWindow?: string;

@@ -14,6 +14,8 @@ import {
   useScrollToTopOnStageChange,
 } from './TournamentStagePresentation';
 
+import { internationalVenue } from '../../data/eras/internationalVenues';
+
 interface KickoffBracketPanelProps {
   onOpenClub?: () => void;
   onInspectTeam: (team: Team) => void;
@@ -31,6 +33,7 @@ export function KickoffBracketPanel({
 }: KickoffBracketPanelProps) {
   const seasonYear = useCareerStore((s) => s.seasonYear);
   const historical = useCareerStore((s) => s.historical);
+  const mastersCity = internationalVenue(seasonYear,'MASTERS_SANTIAGO').city;
   const teams = useCareerStore((s) => s.teams);
   const userTeamId = useCareerStore((s) => s.userTeamId);
   const kickoffBrackets = useCareerStore((s) => s.kickoffBrackets);
@@ -154,10 +157,10 @@ export function KickoffBracketPanel({
           <div className="kickoff-rules">
           <p className="text-xs leading-5 text-muted">
             {triple
-              ? '前三号种子由胜者组、中组、败者组的 BO5 决赛胜者依次取得，直通圣地亚哥大师赛。'
+              ? `前三号种子由胜者组、中组、败者组的 BO5 决赛胜者依次取得，直通${mastersCity}大师赛。`
               : bangkok
-                ? '各赛区 12 队双败，败者组决赛和总决赛为 BO5，冠亚军晋级曼谷大师赛。'
-                : '各赛区前 4 种子首轮轮空，12 队双败角逐前 3 名直通圣地亚哥大师赛，启点赛积分 +4 / +3 / +2 / +1。'}
+                ? `各赛区 12 队双败，败者组决赛和总决赛为 BO5，冠亚军晋级${mastersCity}大师赛。`
+                : `各赛区前 4 种子首轮轮空，12 队双败角逐前 3 名直通${mastersCity}大师赛，启点赛积分 +4 / +3 / +2 / +1。`}
           </p>
           {historical && <p className="text-xs leading-5 text-muted">
             本档生成签表及赛果。首轮轮空按上季冠军赛席位安排，签位顺序简化。

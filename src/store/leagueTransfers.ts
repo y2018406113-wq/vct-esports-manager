@@ -1,5 +1,5 @@
 import { createSeededRng } from '../engine/SeededRng';
-import { missingCoreRole, missingRoleCount, roleFit } from './rosterRoleBalance';
+import { missingCoreRole, roleFit } from './rosterRoleBalance';
 import { localSimulationNationality, withPlayerResidency } from '../data/residency';
 import type { Player, Team } from '../types';
 import type { CareerState } from './useCareerStore';
@@ -11,7 +11,7 @@ import { clubPlayers, contractOf, defaultContract, marketRegion, moveRoster, new
 
 const strengths = ['aim','gameSense','clutch','utility','composure'] as const;
 type Strength = typeof strengths[number];
-type Slot = { team:Team; player:Player; salary:number; value:number; loss:number; rate:number; gap:Strength };
+type Slot = { team:Team; player:Player; salary:number; value:number; loss:number; rate:number; gap:Strength; roles:ReadonlyMap<Player['role'],number> };
 
 // Five balanced roles can still hide a shared weakness in the other four players.
 function lineGap(team:Team, leaving:Player) {
@@ -19,17 +19,14 @@ function lineGap(team:Team, leaving:Player) {
   const total = (key:Strength) => others.reduce((n,p) => n + p[key],0);
   return strengths.reduce((weak,key) => total(key) < total(weak) ? key : weak);
 }
-function need(slot: Slot, player: Player, offseason: boolean) {
+function need(slot: Slot, player: Player, offseason: boolean, protectRoles: boolean) {
   const { team, player: outgoing, rate } = slot;
-  let roleRepair = 0;
-  if (offseason) {
-    const remain = team.roster.filter(p => p !== outgoing);
-    const next = [...remain,player];
-    if (missingRoleCount(next)>missingRoleCount(team.roster) ||
-        (player.role==='Duelist' && outgoing.role!=='Duelist' && remain.filter(p=>p.role==='Duelist').length>=2)) return -Infinity;
-    roleRepair=missingRoleCount(team.roster)-missingRoleCount(next);
-  }
-  const newRole = !team.roster.some(p => p.role === player.role);
+  const newRole = !slot.roles.has(player.role);
+  const opens = Number(player.role !== outgoing.role && outgoing.role !== 'Flex' && slot.loss > 0);
+  const fills = Number(player.role !== 'Flex' && newRole);
+  if ((protectRoles && fills < opens) || (offseason && player.role === 'Duelist' && outgoing.role !== 'Duelist' &&
+    (slot.roles.get('Duelist') ?? 0) >= 2)) return -Infinity;
+  const roleRepair = offseason ? fills - opens : 0;
   const gain = .7 * (player.rating - outgoing.rating) + .3 * (player[slot.gap] - outgoing[slot.gap]);
   return gain * (1.18 - .36 * rate) + 10 * roleRepair + (player.role === outgoing.role ? 0
     : (newRole ? 7 : 0) - slot.loss) - (outgoing.id === team.designatedIglId ? 5 : 0);
@@ -42,10 +39,26 @@ function afford(team: Team, expense: number) {
 export function runLeagueWindow(s: CareerState, key: string): Partial<CareerState> {
   if (!s.activeSlotId || !s.userTeamId || s.activeLiveMatch || s.preparation || !transferWindow(s).open) return {};
   const window = (s.transferMarket.window ?? 0) + 1;
+  const activity = s.transferMarket.aiActivity ?? 'standard';
+  if (activity === 'conservative' && window % 3 !== 0)
+    return { transferMarket: { ...s.transferMarket, window } };
   const offseason = transferWindow(s).offseason;
+  let next = s;
+  for (let i = 0; i < (activity === 'active' ? 3 : 1); i++) {
+    const patch = leagueDeals(next, i ? key + ':' + i : key, window, offseason);
+    next = { ...next, ...patch };
+    if (!patch.teams) break;
+  }
+  return { transferMarket:next.transferMarket,
+    ...(next.teams !== s.teams ? { teams:next.teams, freeAgents:next.freeAgents, playerPatches:next.playerPatches } : {}) };
+}
+
+function leagueDeals(s: CareerState, key: string, window: number, offseason: boolean): Partial<CareerState> {
   let book = { ...s.transferMarket, window };
+  // Keep the original standard midseason decision path for existing careers.
+  const protectRoles = offseason || book.aiActivity === 'active' || book.aiActivity === 'conservative';
   const blocked = new Set([s.userTeamId, book.loan?.partnerId, book.talk?.sellerId, ...book.inbox.map(b => b.buyerId)]);
-  const cooling = (book.news ?? []).filter(n => window - n.window <= 2);
+  const cooling = (book.news ?? []).filter(n => window - n.window <= (book.aiActivity === 'active' ? 1 : 2));
   const clubs = new Set(cooling.flatMap(n => n.clubs)), players = new Set(cooling.flatMap(n => n.players));
   const roll = createSeededRng('market:' + s.seasonYear + ':' + key + ':' + window);
   const slots: Slot[] = [];
@@ -54,11 +67,13 @@ export function runLeagueWindow(s: CareerState, key: string): Partial<CareerStat
   for (const team of Object.values(teams)) {
     if (blocked.has(team.id) || clubs.has(clubKey(team.id)) || restriction(team)) continue;
     const rate = winRate(s, team);
+    const roles = new Map<Player['role'],number>();
+    for (const p of team.roster) roles.set(p.role,(roles.get(p.role) ?? 0) + 1);
     for (const player of team.roster) {
       if (player.emergencyCallUp || players.has(playerKey(player))) continue;
       const { salary, value } = contractOf(book, player);
-      const loss = team.roster.filter(p => p.role === player.role).length > 1 ? 0 : 7;
-      slots.push({team, player, salary, value, loss, rate, gap:lineGap(team,player)});
+      const loss = roles.get(player.role)! > 1 ? 0 : 7;
+      slots.push({team, player, salary, value, loss, rate, gap:lineGap(team,player), roles});
     }
   }
 
@@ -69,7 +84,7 @@ export function runLeagueWindow(s: CareerState, key: string): Partial<CareerStat
     for (let k = 0; k < i; k++) {
       const b = slots[k]!;
       if (a.team === b.team) continue;
-      const left = need(a,b.player,offseason), right = need(b,a.player,offseason);
+      const left = need(a,b.player,offseason,protectRoles), right = need(b,a.player,offseason,protectRoles);
       if (left < .5 || right < .5) continue;
       const cash = Math.round((b.value - a.value) * .7 / 100) * 100; // positive: A pays B
       if (!afford(a.team, b.salary + Math.max(0, cash)) || !afford(b.team, a.salary + Math.max(0,-cash))) continue;
@@ -89,7 +104,7 @@ export function runLeagueWindow(s: CareerState, key: string): Partial<CareerStat
   }
 
   let pick: { slot:Slot; incoming:Player; score:number } | undefined;
-  for (const incoming of s.freeAgents) {
+  for (const incoming of best && book.aiActivity === 'conservative' ? [] : s.freeAgents) {
     // Custom-player auctions have their own settlement; never poach a promised
     // free signing, a custom-creator return option, or a just-released player.
     if (incoming.customProfile || incoming.customRelease || incoming.id === book.talk?.targetId
@@ -97,7 +112,7 @@ export function runLeagueWindow(s: CareerState, key: string): Partial<CareerStat
     const salary = defaultContract(incoming,false).salary;
     for (const slot of slots) {
       if (blocked.has(slot.team.id) || !afford(slot.team,salary)) continue;
-      const gain = need(slot,incoming,offseason);
+      const gain = need(slot,incoming,offseason,protectRoles);
       if (gain < 2 || registrationError(s,replace(slot.team,slot.player,incoming))) continue;
       const score = gain + 3*(1-slot.rate) + roll() - salary/slot.team.budget*10;
       if (!pick || pick.score < score) pick = { slot,incoming,score };

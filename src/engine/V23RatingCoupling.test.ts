@@ -33,7 +33,7 @@ describe('same engine hooks with V2.3 inputs', () => {
       players: [{ ...live, agentId, credits: 6000, weaponId: 'classic', sidearmId: 'classic', armor: 0 }],
       rosterById: { [p.id]: { ...profile, traits: [] } }, side: 'A', roundNumber,
       ownScore: 1, oppScore: 1, lossStreak: 0, wonPreviousRound: true,
-      overrideOrder: roundNumber === 1 ? 'AUTO' : 'FULL_BUY', rng: () => 0.5,
+      overrideOrder: roundNumber === 1 ? 'AUTO' : 'FULL_BUY', attacking:false, rng: () => 0.5,
     }).players[0]!;
     expect(buy(p).weaponId).toBe('operator');
     expect(buy({ ...p, aim: 89 }).weaponId).toBe('vandal'); // same 96 OVR

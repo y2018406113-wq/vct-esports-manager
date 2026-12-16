@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { FastForward, Lock, Play, Radio, SkipForward, Trophy, Zap } from 'lucide-react';
 import { REGIONS, REGION_IDS, REGIONS_BY_ID } from '../../data';
+import { internationalVenue } from '../../data/eras/internationalVenues';
 import {
   extractBracketTopPlacements,
   isDoubleEliminationBracket,
@@ -97,6 +98,8 @@ export function PlayoffsBracketPanel({
   }
 
   const isStage2 = stageType === 'STAGE_2_PLAYOFFS';
+  const mastersCity = internationalVenue(seasonYear,'MASTERS_LONDON').city;
+  const championsCity = internationalVenue(seasonYear,'CHAMPIONS_SHANGHAI').city;
   const totalCompleted = REGION_IDS.reduce(
     (sum, r) =>
       sum + regionalBrackets[r].filter((m) => m.status === 'COMPLETED').length,
@@ -136,8 +139,8 @@ export function PlayoffsBracketPanel({
               ? `本档常规赛生成签表，赛果来自游玩或模拟。两组各取前四。${groupSeeds ? '小组第一轮空，第二、第三名交叉对阵，小组第四从败者组打起。' : '八队从胜者组打起。'}`
               : isStage2
               ? legacyTwo ? '旧档：冠亚军直通，另取未直通队伍中全年积分前两名。'
-              : '各赛区前三直通「上海全球冠军赛」，其余队伍中全年积分最高者递补 · 积分：+8 / +6 / +5 / +4'
-              : '各赛区前 3 名晋级「伦敦大师赛」 · 积分：+6 / +4 / +3 / +2'}
+              : `各赛区前三直通「${championsCity}全球冠军赛」，其余队伍中全年积分最高者递补 · 积分：+8 / +6 / +5 / +4`
+              : `各赛区前 3 名晋级「${mastersCity}大师赛」 · 积分：+6 / +4 / +3 / +2`}
           </p>
           {historicalYear && !userQualified && <p className="mt-1 text-xs text-amber-300">我队未晋级，可观赛或快速模拟。</p>}
         </div>
@@ -241,15 +244,15 @@ export function PlayoffsBracketPanel({
           {(
             [
               {
-                label: historicalYear ? '#1 冠军' : isStage2 ? '#1 直通 (+8分)' : '#1 伦敦 (+6分)',
+                label: historicalYear ? '#1 冠军' : isStage2 ? '#1 直通 (+8分)' : `#1 ${mastersCity} (+6分)`,
                 teamId: placements.first,
               },
               {
-                label: historicalYear ? '#2 亚军' : isStage2 ? '#2 直通 (+6分)' : '#2 伦敦 (+4分)',
+                label: historicalYear ? '#2 亚军' : isStage2 ? '#2 直通 (+6分)' : `#2 ${mastersCity} (+4分)`,
                 teamId: placements.second,
               },
               {
-                label: historicalYear ? '#3 季军' : isStage2 ? (legacyTwo ? '#3 (+5分)' : '#3 直通 (+5分)') : '#3 伦敦 (+3分)',
+                label: historicalYear ? '#3 季军' : isStage2 ? (legacyTwo ? '#3 (+5分)' : '#3 直通 (+5分)') : `#3 ${mastersCity} (+3分)`,
                 teamId: placements.third,
               },
             ] as const

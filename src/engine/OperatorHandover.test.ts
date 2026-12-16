@@ -111,16 +111,16 @@ describe('Operator opening inventory and buy quota', () => {
     ledger(swap);
   });
 
-  it('single Operator normally, two only on the two elite actual owners; Chamber ult and other snipers are not OPs', () => {
+  it('automatic purchase caps at one even with two elite owners; Chamber ult and other snipers are not OPs', () => {
     const jett = player('jett', 'jett', { weaponId: 'classic', armor: 0, credits: 8500 });
     const chamber = player('chamber', 'chamber', { weaponId: 'classic', armor: 0, credits: 8500 });
     const ordinary = { jett: profile('jett', 91, true), chamber: profile('chamber', 90, true) };
     const elite = { jett: profile('jett', 94, true), chamber: profile('chamber', 93, true) };
     expect(ops(buy([jett,chamber], ordinary).players)).toEqual(['jett']);
-    const doubled = buy([jett,chamber], elite).players;
-    expect(ops(doubled)).toEqual(['jett','chamber']);
-    expect(doubled.map(p => p.buyDetail?.weaponSpent)).toEqual([4700,4700]);
-    ledger(doubled);
+    const ranked = buy([chamber,jett], elite).players;
+    expect(ops(ranked)).toEqual(['jett']);
+    expect(ranked.map(p => p.buyDetail?.weaponSpent)).toEqual([2900,4700]);
+    ledger(ranked);
     const ult = { ...chamber, ultPoints: 8, weaponId: 'outlaw' };
     const after = buy([ult, jett, player('rifle','sova',{ weaponId: 'warden' })], ordinary).players;
     expect(ops(after)).toEqual(['jett']);

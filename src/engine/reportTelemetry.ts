@@ -1,12 +1,18 @@
 import { createSeededRng } from './SeededRng';
-import type { MapReportPlayer, MapReportStats, Team, TeamSide } from '../types';
-
 import { killCombatPoints } from './CombatScore';
+import type { MapReportPlayer, MapReportStats, PlayerRole, Team, TeamSide } from '../types';
 
-type QuickRow = Required<MapReportPlayer> & { aim: number };
+// Estimated opportunities, not bonus points. A role shifts involvement by only
+// two OVR points either way; a high-rated support can still lead the scoreboard.
+const roleOffset: Record<PlayerRole, number> = {
+  Duelist: 2, Controller: -2, Initiator: -2, Sentinel: 0, Flex: 0,
+};
+type QuickRow = Required<MapReportPlayer> & { aim: number; weight: number };
 function rows(team: Team): QuickRow[] {
   return team.roster.map(player => ({
     playerId: player.id, aim: player.aim, roundsPlayed: 0, kills: 0, deaths: 0, assists: 0,
+    // Smooth odds: +10 OVR is ~1.42x at equal aim, not an abrupt rank jump.
+    weight: Math.exp(0.035 * (player.rating + roleOffset[player.role]) + 0.005 * player.aim),
     damageDealt: 0, shotHits: 0, headshotHits: 0, firstKills: 0, firstDeaths: 0, acsPoints: 0,
   }));
 }
@@ -15,7 +21,8 @@ function rows(team: Team): QuickRow[] {
 export function quickReport(teamA: Team, teamB: Team, seed: string) {
   const rng = createSeededRng(seed), rosters = { A: rows(teamA), B: rows(teamB) };
   const players = [...rosters.A, ...rosters.B];
-  const pick = <T,>(list: T[]) => list[Math.floor(rng() * list.length)]!;
+  const draw = (n: number) => Math.floor(rng() * n);
+  const pick = (list: QuickRow[]) => list[draw(list.length)]!;
   function addHit(player: QuickRow, damage: number, head = false) {
     player.shotHits++;
     if (head) player.headshotHits++;
@@ -25,9 +32,11 @@ export function quickReport(teamA: Team, teamB: Team, seed: string) {
   function round(winner: TeamSide) {
     const loser = winner === 'A' ? 'B' : 'A';
     const alive = { A: [...rosters.A], B: [...rosters.B] };
+    // More contested rounds: 4.44 + 2.50 expected eliminations in a 5v5,
+    // still allowing a clean win or an objective win with opponents alive.
     const target = {
-      [winner]: Math.min(alive[loser].length, 3 + Math.floor(rng() * 3)),
-      [loser]: Math.min(Math.max(0, alive[winner].length - 1), Math.floor(rng() * 5)),
+      [winner]: Math.min(alive[loser].length, 3 + Math.max(draw(3), draw(3))),
+      [loser]: Math.min(Math.max(0, alive[winner].length - 1), Math.max(draw(5), draw(4))),
     } as Record<TeamSide, number>;
     const kills = new Map<string, number>();
     let first = true;
@@ -53,8 +62,10 @@ export function quickReport(teamA: Team, teamB: Team, seed: string) {
       }
     }
     function select(side: TeamSide, enemy: TeamSide): [QuickRow, QuickRow] {
-      const a = pick(alive[side]), b = pick(alive[side]);
-      return [rng() < 0.66 && a.aim < b.aim ? b : a, pick(alive[enemy])];
+      const candidates = alive[side];
+      let ticket = rng() * candidates.reduce((sum, p) => sum + p.weight, 0);
+      const shooter = candidates.find(p => (ticket -= p.weight) < 0) ?? candidates.at(-1)!;
+      return [shooter, pick(alive[enemy])];
     }
     function settle(side: TeamSide, enemy: TeamSide, shooter: QuickRow, victim: QuickRow) {
       const hp = 100 + (rng() < 0.7 ? 50 : 25);
@@ -85,7 +96,7 @@ export function quickReport(teamA: Team, teamB: Team, seed: string) {
     round,
     finish: (): MapReportStats => ({
       source: 'quick',
-      players: players.map(({ aim: _aim, ...player }) => player),
+      players: players.map(({ aim: _aim, weight: _weight, ...player }) => player),
     }),
   };
 }

@@ -7,6 +7,7 @@ import { playerResidency } from '../../../data/residency';
 import type { PlayerRole, Team } from '../../../types';
 import { ClubMark } from '../ClubMark';
 import { ClubFinanceButton } from '../ClubFinance';
+import { AiTransferActivity } from '../AiTransferActivity';
 import { playerRoleLabel } from '../TransferMarket';
 import type { MarketRegion } from '../transferPreview';
 import { engineFor, listPlayers, marketLock, money, pendingListing, pendingOffers, type Listing } from './market';
@@ -77,7 +78,7 @@ export default function TransferHub({ onExit, initialCustomId, focus }: { onExit
           <button className="mx-secondary" onClick={()=>setTab('youth')}>去青训营补位</button></div>}
         {windowNotice&&<p role="status">{windowNotice}</p>}
       </section>}
-      {home && tab==='market' && <BenchRotation team={home}/>}
+      {home && tab==='market' && <><AiTransferActivity/><BenchRotation team={home}/></>}
       <div className="mx-tabs" role="tablist" aria-label="管理中心分区">
         {tabs.map(([id,label,Icon],i) => <button type="button" role="tab" id={'mgr-' + id} key={id}
           ref={el => {ids.current[i] = el;}} aria-selected={tab === id} aria-controls="mgr-pane"

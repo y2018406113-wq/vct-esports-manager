@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { Award, Briefcase, Calendar } from 'lucide-react';
 import { REGIONS_BY_ID } from '../../data';
 import { historicalChampionsRule, historicalMastersRule } from '../../data/eras/historicalTournamentRules';
+import { internationalVenue, internationalAwardLabel } from '../../data/eras/internationalVenues';
 import { regionalPlayoffsComplete, useCareerStore } from '../../store';
 import type { ChampionshipRecord, ScheduleMatch, Team } from '../../types';
 import { ChampionshipPointsPanel } from './ChampionshipPointsPanel';
@@ -20,23 +21,23 @@ import { useScrollToTopOnStageChange } from './TournamentStagePresentation';
 
 function SeasonHonors({ record, onInspectTeam }: {record: ChampionshipRecord; onInspectTeam: (team: Team) => void}) {
   const year = record.seasonYear;
-  const rule = historicalChampionsRule(year);
+  const city = internationalVenue(year,'CHAMPIONS_SHANGHAI').city;
   const names = new Map(record.finalPoints?.map((row) => [row.teamId, row.shortName]));
   const name = (id: string) => names.get(id) ?? id.replace(/^hist-\d+:/, '').toUpperCase();
   const regions = [record.kickoffChampions, record.stage1Champions, record.stage2Champions];
   const labels = ['启点赛', 'Stage 1', 'Stage 2'];
   return <details className="py-2">
-    <summary className="cursor-pointer text-ink">{year} · {rule?.city}全球冠军 {record.championShortName}</summary>
+    <summary className="cursor-pointer text-ink">{year} · {city}全球冠军 {record.championShortName}</summary>
     <div className="mt-2 space-y-2">
-      <p>我队成绩 {record.userPlacement}{record.userSeasonTrophies?.length ? ` · ${record.userSeasonTrophies.join(' / ')}` : ''}</p>
+      <p>我队成绩 {record.userPlacement}{record.userSeasonTrophies?.length ? ` · ${record.userSeasonTrophies.map(trophy => internationalAwardLabel(year,trophy)).join(' / ')}` : ''}</p>
       {regions.map((champions, i) => champions && <p key={labels[i]}>
         {labels[i]}冠军 {Object.values(REGIONS_BY_ID).flatMap((region) => {
           const id = champions[region.id];
           return id ? [`${region.shortName} ${name(id)}`] : [];
         }).join(' / ')}
       </p>)}
-      {record.mastersSantiagoChampionId && <p>{historicalMastersRule(year, 'MASTERS_SANTIAGO')?.city}大师赛冠军 {name(record.mastersSantiagoChampionId)}</p>}
-      {record.mastersLondonChampionId && <p>{historicalMastersRule(year, 'MASTERS_LONDON')?.city}大师赛冠军 {name(record.mastersLondonChampionId)}</p>}
+      {record.mastersSantiagoChampionId && <p>{internationalVenue(year,'MASTERS_SANTIAGO').city}大师赛冠军 {name(record.mastersSantiagoChampionId)}</p>}
+      {record.mastersLondonChampionId && <p>{internationalVenue(year,'MASTERS_LONDON').city}大师赛冠军 {name(record.mastersLondonChampionId)}</p>}
       {record.finalPoints ? <ChampionshipPointsPanel archivedSeason={record} onInspectTeam={onInspectTeam}/>
         : <p className="text-xs text-muted">此存档版本仅保存了该年的荣誉记录。</p>}
     </div>

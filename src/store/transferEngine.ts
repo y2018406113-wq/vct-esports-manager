@@ -1,5 +1,6 @@
 import type { Player, Team, ScheduleMatch, ClubFinanceState, FinanceEntry, FinancePart } from '../types';
 import { playerResidency } from '../data/residency';
+import { isAiTransferActivity } from '../types/transfer';
 import type { ClubStyle, IncomingBid, MarketContract, Talk, Terms, TransferBook, TransferCommand, TransferResult, TransferNews } from '../types/transfer';
 import { clubKey, moveDynastyPlayer } from './dynasty';
 import { importCount, playerKey, registeredPlayers, residencyError } from './playerRegions';
@@ -103,6 +104,7 @@ export function transferBook(pool: Pool, saved?: TransferBook, nextYear = false)
   for (const p of pool.freeAgents) add(p, true);
   const fresh: TransferBook = {
     serial: 0, round: 0, contracts, cooldowns: {}, declinedBuyers: {},
+    ...(isAiTransferActivity(saved?.aiActivity) ? { aiActivity: saved.aiActivity } : {}),
     ...(saved?.rosterFormat === 'flexible-v1' ? { rosterFormat: saved.rosterFormat } : {}),
     ...(!nextYear && typeof saved?.closedWindow==='string' ? {closedWindow:saved.closedWindow} : {}),
     window: saved && count(saved.window ?? -1) ? saved.window : 0,

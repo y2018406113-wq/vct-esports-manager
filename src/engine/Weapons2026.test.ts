@@ -68,15 +68,15 @@ describe('2026 经理模式购买目录 / 真实战斗', () => {
     ['bucky', 'cypher', 900, 83, 80, 'FORCE_BUY', []],
     ['ares', 'omen', 2000, 83, 90, 'FORCE_BUY', []],
     ['outlaw', 'jett', 2850, 92, 80, 'FORCE_BUY', ['operator_ace']],
-    ['warden', 'jett', 4200, 85, 80, 'FULL_BUY', ['operator_ace']],
+    ['warden', 'sova', 4200, 86, 80, 'FULL_BUY', []],
   ] as const)('AI 在合法经济条件实际购入 %s', (id, agentId, credits, aim, utility, order, traits) => {
     const actor = start().getSnapshot().players[0]!;
     Object.assign(actor, { credits, agentId, alive: false, weaponId: 'classic', armor: 0, ultPoints: 0 });
     const profile: Player = { ...TEAMS_BY_ID.xlg!.roster[0]!, aim, utility, traits: [...traits] as PlayerTraitId[] };
     const { players } = executeTeamBuyPhase({
       side: 'A', players: [actor], rosterById: { [actor.playerId]: profile }, roundNumber: 5,
-      ownScore: 2, oppScore: 2, wonPreviousRound: false, lossStreak: 1, rng: () => .5,
-      overrideOrder: order as CoachBuyOrder,
+      ownScore: 2, oppScore: 2, wonPreviousRound: false, lossStreak: 1, rng: () => id === 'warden' ? .002 : .5,
+      attacking:false, mapId:'abyss', overrideOrder: order as CoachBuyOrder,
     });
     expect(players[0]).toMatchObject({ weaponId: id, buyDetail: { weaponSpent: WEAPONS_BY_ID[id]!.cost } });
     expect(players[0]!.credits).toBeGreaterThanOrEqual(0);
@@ -94,7 +94,7 @@ describe('2026 经理模式购买目录 / 真实战斗', () => {
         ownScore: 2, oppScore: 2, wonPreviousRound: false, lossStreak: 1, rng: () => roll, overrideOrder: 'FULL_BUY',
       }).players[0]!.weaponId;
       expect(buy(0)).toBe('operator');
-      expect(buy(.99)).toBe('warden');
+      expect(buy(.99)).toBe('vandal');
       expect(nativeRandom).not.toHaveBeenCalled();
     } finally {
       nativeRandom.mockRestore();

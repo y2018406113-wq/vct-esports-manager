@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Award, Crown, Landmark, Medal, Trophy, X } from 'lucide-react';
 import { REGION_IDS } from '../../data/regions';
+import { internationalAwardLabel } from '../../data/eras/internationalVenues';
 import { clubKey } from '../../store/dynasty';
 import { playerKey } from '../../store/playerRegions';
 import { ANNUAL_KINDS, CLUB_HALL_MIN, HALL_MIN, HONOR_NAMES, POSITION_NAMES, honorScore,
@@ -21,7 +22,7 @@ function HonorTile({award}: {award:PlayerHonor}) {
     <span className={trophy?'honor-icon honor-gold':'honor-icon'} aria-hidden="true">
       {trophy?<Trophy size={16}/>:<Medal size={16}/>}
     </span>
-    <div><strong>{title(award)}</strong><p>{award.year} · {award.event} · {award.club.shortName}</p></div>
+    <div><strong>{title(award)}</strong><p>{award.year} · {internationalAwardLabel(award.year,award.event)} · {award.club.shortName}</p></div>
     {award.acs!==undefined?<b>{award.acs.toFixed(1)} <small>ACS</small></b>
       :award.kind==='map30'?<b>{number(award.value??30)} <small>击杀</small></b>:null}
   </li>;

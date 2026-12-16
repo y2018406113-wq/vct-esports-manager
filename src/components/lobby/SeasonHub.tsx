@@ -1,3 +1,4 @@
+import { internationalVenue, internationalAwardLabel } from '../../data/eras/internationalVenues';
 import { isCircuit2024 } from '../../store/format2024';
 import { Circuit2024Regional } from './Circuit2024Cards';
 import { useContext, useLayoutEffect, useMemo, useState } from 'react';
@@ -50,19 +51,19 @@ function getPhaseLabelZh(phase: CareerPhase, seasonYear: number): string {
     case 'KICKOFF':
       return '阶段一 · 赛区启点赛';
     case 'MASTERS_SANTIAGO':
-      return seasonYear===2024?'阶段二 · 马德里大师赛':'阶段二 · 圣地亚哥大师赛';
+      return `阶段二 · ${internationalVenue(seasonYear,phase).city}大师赛`;
     case 'STAGE_1_REGULAR':
       return '阶段三 · Stage 1 常规赛';
     case 'STAGE_1_PLAYOFFS':
       return '阶段三 · Stage 1 赛区季后赛';
     case 'MASTERS_LONDON':
-      return seasonYear===2024?'阶段四 · 上海大师赛':'阶段四 · 伦敦大师赛';
+      return `阶段四 · ${internationalVenue(seasonYear,phase).city}大师赛`;
     case 'STAGE_2_REGULAR':
       return '阶段五 · Stage 2 常规赛';
     case 'STAGE_2_PLAYOFFS':
       return '阶段五 · Stage 2 赛区季后赛';
     case 'CHAMPIONS_SHANGHAI':
-      return seasonYear===2024?'阶段六 · 首尔全球冠军赛':'阶段六 · 上海全球冠军赛';
+      return `阶段六 · ${internationalVenue(seasonYear,phase).city}全球冠军赛`;
     case 'COMPLETED':
       return `${seasonYear} 赛季圆满收官`;
     default:
@@ -419,7 +420,7 @@ export function SeasonHub({
                           {champTeam && <TeamBadge team={champTeam} size="sm" />}
                           <div>
                             <div className="font-mono text-xs font-black text-amber-300">
-                              {rec.seasonYear} CHAMPIONS {rec.seasonYear === 2024 ? 'SEOUL' : 'SHANGHAI'}
+                              {rec.seasonYear} CHAMPIONS {internationalVenue(rec.seasonYear,'CHAMPIONS_SHANGHAI').name.toUpperCase()}
                             </div>
                             <div className="text-sm font-black text-white">
                               总冠军：{rec.championName}
@@ -428,10 +429,10 @@ export function SeasonHub({
                         </div>
                         <div className="space-y-0.5 border-t border-white/10 pt-2 text-caption text-slate-400">
                           {santiagoTeam && (
-                            <div>{circuit2024?'马德里':'圣地亚哥'}大师赛：{santiagoTeam.shortName}</div>
+                            <div>{internationalVenue(rec.seasonYear,'MASTERS_SANTIAGO').city}大师赛：{santiagoTeam.shortName}</div>
                           )}
                           {londonTeam && (
-                            <div>{circuit2024?'上海':'伦敦'}大师赛：{londonTeam.shortName}</div>
+                            <div>{internationalVenue(rec.seasonYear,'MASTERS_LONDON').city}大师赛：{londonTeam.shortName}</div>
                           )}
                           <div className="text-good">
                             我队成绩：{rec.userPlacement}
@@ -439,7 +440,7 @@ export function SeasonHub({
                           {rec.userSeasonTrophies &&
                             rec.userSeasonTrophies.length > 0 && (
                               <div className="text-amber-300">
-                                赛季奖杯：{rec.userSeasonTrophies.join('、')}
+                                赛季奖杯：{rec.userSeasonTrophies.map(trophy => internationalAwardLabel(rec.seasonYear,trophy)).join('、')}
                               </div>
                             )}
                         </div>

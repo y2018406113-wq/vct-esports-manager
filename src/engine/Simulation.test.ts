@@ -8,6 +8,7 @@ import {
   FIXED_DT,
   MatchSimulator,
   ROUND_TIME_SEC,
+  SIDEARM_WEAPON_IDS,
   TacticalAI,
   UtilitySystem,
   calculatePostRoundCredits,
@@ -196,6 +197,8 @@ describe('Phase 3 EconomyManager (Valorant Authentic Rules)', () => {
       players: richPlayers,
       rosterById,
       side: 'A',
+      attacking:false,
+      rng:()=>.40,
       roundNumber: 4,
       ownScore: 1,
       oppScore: 2,
@@ -719,7 +722,7 @@ describe('VCT 2026 Match Realism: 12-Round Swap, OT Swap, Map Side Bias & Map Ma
     for (const p of r13Buy.players) {
       expect(p.ultPoints).toBe(0);
       expect(p.credits).toBeLessThanOrEqual(800);
-      expect(['classic', 'ghost', 'sheriff']).toContain(p.weaponId);
+      expect(SIDEARM_WEAPON_IDS.has(p.weaponId)).toBe(true);
       expect(p.armor).toBeLessThanOrEqual(25);
     }
 
@@ -755,7 +758,7 @@ describe('VCT 2026 Match Realism: 12-Round Swap, OT Swap, Map Side Bias & Map Ma
         for (const p of snap.players) {
           expect(p.ultPoints).toBe(0);
           expect(p.credits).toBeLessThanOrEqual(800);
-          expect(['classic', 'ghost', 'sheriff']).toContain(p.weaponId);
+          expect(SIDEARM_WEAPON_IDS.has(p.weaponId)).toBe(true);
         }
         // Spawn positions swapped: Team B (now ATK) is on the Attacker side (higher X on official Ascent)
         const teamBAvgX =
