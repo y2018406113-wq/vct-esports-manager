@@ -4,6 +4,7 @@ import { publishedBirth } from '../data/playerBiographies';
 import { createSeededRng } from '../engine/SeededRng';
 import { MatchSimulator } from '../engine';
 import type { Player } from '../types';
+import { dateContracts } from './contractMarket';
 import { ageStage, profile, restorePublishedBirth, rookie, rosterAgeYear } from './playerDevelopment';
 import { playerKey } from './playerRegions';
 import { loadCareerSnapshot, saveCareerSnapshot } from './storage';
@@ -100,8 +101,10 @@ describe('real ages and safe lifetime migration', () => {
     await career().saveCurrentCareer(); // Flush the normal pool autosave before installing the legacy fixture.
     const original = createSnapshotFromState(career())!;
     const teams = {...original.teams,[futId]:changed}, freeAgents = [free,...(original.freeAgents??[])];
-    const book = transferBook({...career(),teams,freeAgents},original.transferMarket);
-    await saveCareerSnapshot({ ...original, teams, freeAgents, transferMarket:book,
+    const state = {...career(),teams,freeAgents};
+    const book = transferBook(state,original.transferMarket);
+    const signedContracts = dateContracts({...state,transferMarket:book});
+    await saveCareerSnapshot({ ...original, teams, freeAgents, transferMarket:signedContracts,
       activeLiveMatch:{...live,scope:liveMatchScope(start)} });
     const disk = await loadCareerSnapshot(slot);
     expect(await career().loadCareerFromSlot(slot)).toBe(true);
