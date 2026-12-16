@@ -390,6 +390,29 @@ export interface Player extends PlayerAttributes {
   customRelease?: string;
 }
 
+export interface AiClubSeason {
+  year: number;
+  reputation: number;
+  goal: 'title' | 'international' | 'playoffs' | 'develop';
+  openingBudget: number;
+  played: number;
+  wins: number;
+  internationalWins: number;
+  prize: number;
+  sponsor: number;
+  expenses: number;
+  settled: string[];
+  /** Last board review survives the two different dynasty calendar rollovers. */
+  recap?: {
+    year: number;
+    plan: 'challenge' | 'rebuild' | 'hold';
+    met: boolean;
+    listed?: string;
+    move?: string;
+    renewed?: string;
+  };
+}
+
 export interface Team {
   /** Mean familiarity of the active five. Pre-v3.3 teams are at full cohesion. */
   lineupCohesion?: number;
@@ -405,6 +428,8 @@ export interface Team {
   primaryColor: string;
   secondaryColor: string;
   budget: number;
+  /** AI only. Cash stays in budget, the same balance used for every transfer. */
+  aiClub?: AiClubSeason;
   isPartner?: boolean;
   transferNotes?: string;
   attackRating: number;

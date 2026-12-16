@@ -51,7 +51,7 @@ export const settlementIncome = (row:FinanceEntry) =>
     row.kind==='sponsorShare' || row.kind==='sponsorBonus');
 
 type Prize = {id:string;kind:FinanceEntryKind;amount:number;note:string};
-function matchPrize(s:CareerState,m:ScheduleMatch,owner:string):Prize|undefined {
+export function matchPrize(s:CareerState,m:ScheduleMatch,owner:string):Prize|undefined {
   if (m.teamAId!==owner && m.teamBId!==owner) return;
   if (m.stage==='REGULAR_SEASON' && m.winnerId===owner) {
     const name=m.tournamentId==='STAGE_1_REGULAR'?'第一赛段':m.tournamentId==='STAGE_2_REGULAR'?'第二赛段':'常规赛';
@@ -83,7 +83,7 @@ const stageBoundaries: Partial<Record<CareerPhase,{next:CareerPhase;name:string;
   STAGE_2_PLAYOFFS:{next:'CHAMPIONS_SHANGHAI',name:'第二赛段',key:'stage2',period:3},
 };
 
-function commercialIncome(previous:CareerState,s:CareerState,owner:string):Prize[] {
+export function commercialIncome(previous:CareerState,s:CareerState,owner:string):Prize[] {
   const r=s.teams[owner]?.region;
   if (!r || previous.phase===s.phase) return [];
   const stage=stageBoundaries[previous.phase];
@@ -130,12 +130,13 @@ export const DEFAULT_ANNUAL_UPKEEP = 28000;
 export const CASH_RESERVE = SCOUT_FEE;
 const money = (n:number, fallback=0) => Number.isSafeInteger(n) && n>=0 ? n : fallback;
 
-function runningCosts(previous:CareerState,s:CareerState,owner:string,cash:number):Omit<FinanceEntry,'date'>[] {
+export function runningCosts(previous:CareerState,s:CareerState,owner:string,cash:number):Omit<FinanceEntry,'date'>[] {
   const stage=stageBoundaries[previous.phase], period=stage?.period??4;
   // Cumulative rounding keeps four instalments equal to the full annual sum.
   const due=(annual:number)=>Math.floor(annual*period/4)-Math.floor(annual*(period-1)/4);
   const roster=teamSales(s,s.teams[owner]!);
-  const loan=s.transferMarket.loan?.targetId.split(':p:').at(-1);
+  const deal=s.transferMarket.loan;
+  const loan=(owner===s.userTeamId ? deal?.targetId : owner===deal?.partnerId ? deal.outgoingId : undefined)?.split(':p:').at(-1);
   let wages=0, billed=0;
   for (const player of roster) {
     const contract=contractOf(s.transferMarket,player);
@@ -144,7 +145,7 @@ function runningCosts(previous:CareerState,s:CareerState,owner:string,cash:numbe
     wages+=due(salary);
     billed++;
   }
-  const maintenance=due(money(s.clubFinance.weeklyUpkeep,DEFAULT_ANNUAL_UPKEEP));
+  const maintenance=due(owner===s.userTeamId ? money(s.clubFinance.weeklyUpkeep,DEFAULT_ANNUAL_UPKEEP) : DEFAULT_ANNUAL_UPKEEP);
   const total=wages+maintenance;
   if (!total) return [];
   // Never borrow against a future stage. Both bills share the same proportional

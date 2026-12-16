@@ -187,7 +187,7 @@ function settlePlayer(p: Player, year: number, evidence: Evidence, edit?: Player
   } };
 }
 
-function rookie(team: Team, role: Player['role'], year: number, seat: number): Player {
+export function rookie(team: Team, role: Player['role'], year: number, seat: number): Player {
   const key = 'rookie-' + year + '-' + clubKey(team.id) + '-' + seat;
   const rng = createSeededRng(key);
   const roll = (n: number) => Math.floor(rng() * n);

@@ -4,6 +4,8 @@ import { localSimulationNationality, withPlayerResidency } from '../data/residen
 import type { Player, Team } from '../types';
 import type { CareerState } from './useCareerStore';
 import { transferWindow } from './transferWindow';
+import { boardWindow } from './aiClubWindow';
+import { closeFreeAuctions } from './contractMarket';
 import { clubKey } from './dynasty';
 import { carryEdits } from './playerEditor';
 import { playerKey, playerRegion } from './playerRegions';
@@ -40,16 +42,15 @@ export function runLeagueWindow(s: CareerState, key: string): Partial<CareerStat
   if (!s.activeSlotId || !s.userTeamId || s.activeLiveMatch || s.preparation || !transferWindow(s).open) return {};
   const window = (s.transferMarket.window ?? 0) + 1;
   const activity = s.transferMarket.aiActivity ?? 'standard';
-  if (activity === 'conservative' && window % 3 !== 0)
-    return { transferMarket: { ...s.transferMarket, window } };
   const offseason = transferWindow(s).offseason;
-  let next = s;
-  for (let i = 0; i < (activity === 'active' ? 3 : 1); i++) {
+  let next = offseason ? boardWindow(closeFreeAuctions(s,window),window) : s;
+  const passes = activity==='active' ? 3 : activity==='conservative' && window%3!==0 ? 0 : 1;
+  for (let i = 0; i < passes; i++) {
     const patch = leagueDeals(next, i ? key + ':' + i : key, window, offseason);
     next = { ...next, ...patch };
     if (!patch.teams) break;
   }
-  return { transferMarket:next.transferMarket,
+  return { transferMarket:{...next.transferMarket,window},
     ...(next.teams !== s.teams ? { teams:next.teams, freeAgents:next.freeAgents, playerPatches:next.playerPatches } : {}) };
 }
 
@@ -70,7 +71,8 @@ function leagueDeals(s: CareerState, key: string, window: number, offseason: boo
     const roles = new Map<Player['role'],number>();
     for (const p of team.roster) roles.set(p.role,(roles.get(p.role) ?? 0) + 1);
     for (const player of team.roster) {
-      if (player.emergencyCallUp || players.has(playerKey(player))) continue;
+      if (player.emergencyCallUp || players.has(playerKey(player)) ||
+          (offseason && team.aiClub?.recap?.renewed===player.handle)) continue;
       const { salary, value } = contractOf(book, player);
       const loss = roles.get(player.role)! > 1 ? 0 : 7;
       slots.push({team, player, salary, value, loss, rate, gap:lineGap(team,player), roles});
@@ -97,6 +99,8 @@ function leagueDeals(s: CareerState, key: string, window: number, offseason: boo
     const { a,b,cash } = best;
     teams[a.team.id] = { ...replace(a.team,a.player,b.player), budget:a.team.budget - cash - b.salary };
     teams[b.team.id] = { ...replace(b.team,b.player,a.player), budget:b.team.budget + cash - a.salary };
+    for (const p of [a.player,b.player])
+      contracts[playerKey(p)] = { ...contractOf(book,p), prepaidThrough:s.seasonYear+Number(s.phase==='COMPLETED') };
     blocked.add(a.team.id); blocked.add(b.team.id);
     const fee = cash ? ' · ' + (cash > 0 ? a : b).team.shortName + ' 补差 $' + Math.abs(cash).toLocaleString('zh-CN') : '';
     book = { ...news(book,s.seasonYear,'swap',[a.team,b.team],[a.player,b.player],
@@ -124,7 +128,7 @@ function leagueDeals(s: CareerState, key: string, window: number, offseason: boo
     const released = { ...player, originRegion:playerRegion(player), teamId:'free-agent' };
     const terms = { ...defaultContract(incoming,false), years:1 };
     teams[team.id] = { ...replace(team,player,incoming), budget:team.budget-terms.salary };
-    contracts[playerKey(incoming)] = terms;
+    contracts[playerKey(incoming)] = { ...terms, prepaidThrough:s.seasonYear+Number(s.phase==='COMPLETED') };
     contracts[playerKey(player)] = defaultContract(released,true);
     freeAgents = [...freeAgents.filter(p => p.id !== incoming.id), released];
     book = { ...news(book,s.seasonYear,'free',[team],[incoming,player],
@@ -142,6 +146,8 @@ function leagueDeals(s: CareerState, key: string, window: number, offseason: boo
 export function completeAiRosters(s:CareerState): Partial<CareerState> {
   const teams={...s.teams}, contracts={...s.transferMarket.contracts};
   let freeAgents=s.freeAgents, book=s.transferMarket, changed=false;
+  const held = new Set([...(book.freeAuctions??[]).map(a=>a.playerKey),
+    ...(book.news??[]).filter(n=>n.operation==='expiry' && (book.window??0)-n.window<=2).flatMap(n=>n.players)]);
   for(const initial of Object.values(teams)) {
     if(initial.id===s.userTeamId||initial.roster.length>=5) continue;
     let team=initial;
@@ -152,7 +158,7 @@ export function completeAiRosters(s:CareerState): Partial<CareerState> {
       const useful=(p:Player)=>!need || !team.roster.some(q=>q.role===p.role) && p.role!=='Flex';
       const compare=(a:Player,b:Player)=>roleFit(team.roster,b.role)-roleFit(team.roster,a.role)||b.rating-a.rating;
       const bench = reserves(team).filter(p=>useful(p)&&!registrationError(s,promote(p))).sort(compare)[0];
-      const fallback=freeAgents.filter(p=>useful(p)&&!p.customRelease&&p.id!==book.talk?.targetId&&marketRegion(p)&&
+      const fallback=freeAgents.filter(p=>!held.has(playerKey(p))&&useful(p)&&!p.customRelease&&p.id!==book.talk?.targetId&&marketRegion(p)&&
         !registrationError(s,moveRoster(team,[],[p])))
         .sort(compare).find(p=>afford(team,defaultContract(p,false).salary));
       if (bench && (!fallback || compare(bench,fallback)<=0 || bench.role===fallback.role)) {
@@ -162,7 +168,7 @@ export function completeAiRosters(s:CareerState): Partial<CareerState> {
         const terms={...defaultContract(fallback,false),years:1};
         team={...moveRoster(team,[],[fallback]),budget:team.budget-terms.salary};
         freeAgents=freeAgents.filter(p=>p.id!==fallback.id);
-        contracts[playerKey(fallback)]=terms;
+        contracts[playerKey(fallback)]={...terms,prepaidThrough:s.seasonYear+Number(s.phase==='COMPLETED')};
         add.push(fallback.handle); continue;
       }
       // No solvency or availability gamble: a free, local academy emergency

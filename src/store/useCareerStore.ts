@@ -43,6 +43,8 @@ import { readOrInitializeHonors, retireHonoredPlayers, settleMatchHonors } from 
 import { customAcademyAfterPractice, customAcademyAfterSeries } from './customAcademyProgress';
 import { allMatchReports, readMatchReports, reportKey, withMatchReport } from './matchReports';
 import { settleClubFinance, settleHistoricalBoundary } from './clubFinance';
+import { payAiFixture, settleAiPeriod, withAiClub } from './aiClubFinance';
+import { dateContracts, expireSeasonContracts } from './contractMarket';
 import { calibrateOpeningTeam, calibrateOpeningProspect, migrateOpeningProspect, prospectStableId } from '../data/prospectCalibration';
 import { academyAfterSeries, emptyAcademy, manageAcademy, restoreAcademy, type AcademyAction, type YouthAcademyState } from './youthAcademy';
 import {
@@ -1758,7 +1760,12 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
     const update = typeof patch === 'function' ? patch(state) : patch;
     const enteringCrisis = update.clubFinance && isFinanceCrisis(update.clubFinance.balance) &&
       ('activeSlotId' in update || !isFinanceCrisis(state.clubFinance.balance));
-    const raw = enteringCrisis ? {...update,...ensureCrisisFreeAgents({...state,...update})} : update;
+    let raw = enteringCrisis ? {...update,...ensureCrisisFreeAgents({...state,...update})} : update;
+    if (!('activeSlotId' in raw) && raw.phase && raw.phase!==state.phase && state.activeSlotId) {
+      const advancing = {...state,...raw};
+      const teams = settleAiPeriod(state,advancing);
+      raw = {...raw,teams,...(raw.phase==='COMPLETED' ? expireSeasonContracts({...advancing,teams}) : {})};
+    }
     const stories = state.activeSlotId && !('activeSlotId' in raw)
       ? [...transferNewsEvents(state, raw), ...sponsorNewsEvents(state, raw), ...hallNewsEvents(state, raw)] : [];
     const next = stories.length ? { ...raw, leagueNews: addLeagueNews(raw.leagueNews ?? state.leagueNews, ...stories) } : raw;
@@ -1766,8 +1773,9 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
     if ((!next.teams || next.teams === state.teams) && !phaseChanged) return next;
     const id = 'userTeamId' in next ? next.userTeamId : state.userTeamId;
     if (!id || next.activeSlotId === null) return { ...next, iglNotice: undefined };
-    const teams = { ...(next.teams ?? state.teams) };
     const sameSave = !('activeSlotId' in next);
+    const year = next.seasonYear ?? state.seasonYear;
+    const teams = {...(next.teams ?? state.teams)};
     let iglNotice = sameSave ? state.iglNotice : undefined;
     for (const [key, team] of Object.entries(teams)) {
       const previous = sameSave ? state.teams[key] : undefined;
@@ -1775,14 +1783,16 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         ? optimizeAiLineup(team) : team;
       const priorId = lineup.designatedIglId ?? previous?.designatedIglId;
       const pinned = pinTeamIgl(priorId && !lineup.designatedIglId ? { ...lineup, designatedIglId: priorId } : lineup);
-      teams[key] = reconcileCohesion(previous, pinned);
+      const bonded = reconcileCohesion(previous, pinned);
+      teams[key] = key===id ? bonded : withAiClub(bonded,year);
       if (key === id && priorId && priorId !== pinned.designatedIglId) {
         const prior = previous?.roster.find(p => p.id === priorId);
         iglNotice = (prior?.handle ?? '原指挥') + ' 已离开首发，' +
           (getTeamIgl(pinned)?.handle ?? '新队员') + ' 顺位接任指挥。可在「我队阵容」重新指定。';
       }
     }
-    return { iglNotice, ...next, teams };
+    const transferMarket = dateContracts({...state,...next,teams},sameSave ? state : undefined);
+    return { iglNotice, ...next, teams, transferMarket };
   });
 
   const pendingHistory = new Map<string, CareerSaveSnapshot>();
@@ -1856,8 +1866,8 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
     const settled = { ...next, ...honors, ...training, teams: grown, ...advanceTransfers(trained, match) };
     const updated = { ...state, ...settled };
     const leagueNews = addLeagueNews(state.leagueNews, ...resultNewsEvents(state, settled, match, report, getActiveStageMatches(state)));
-    set({...settled,leagueNews,clubFinance:settleClubFinance(state,updated,match),...(transferWindow(state).key!==transferWindow(updated).key &&
-      transferWindow(updated).open ? {transferMarket:openWindowOffers(updated)} : {})});
+    set({...settled,teams:payAiFixture(updated,match),leagueNews,clubFinance:settleClubFinance(state,updated,match),...(transferWindow(state).key!==transferWindow(updated).key &&
+      updated.phase!=='COMPLETED' && transferWindow(updated).open ? {transferMarket:openWindowOffers(updated)} : {})});
   };
   const hydrateCheckpoint = (legacyHistoricalSlot = false) => {
     const state = get();
@@ -2155,6 +2165,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const previous = baseRoster(growth);
       const unavailable = new Set([
         ...growth.seasonReview.retiredKeys, ...growth.youthAcademy.reserves.map(s => playerKey(s.player)),
+        ...(state.transferMarket.freeAuctions??[]).map(a=>a.playerKey),
       ]);
       const inherited = carryDynastyRosters(previous.teams,
         cloneTeamsMap(source.teams.map(t => calibrateOpeningTeam(t,source.meta.year))), userTeamId, unavailable,
@@ -2178,7 +2189,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         historical: {...source.meta, playoffHonors:history.playoffHonors, dynasty:{openingYear:dynastyOpeningYear(history), offseason:true}},
         seasonYear:source.meta.year, userTeamId, ...roster, phase:'OFFSEASON',
         clubFinance:applySeasonRescue(state.clubFinance,source.meta.year,userTeamId),
-        transferMarket: transferBook({ ...roster, youthAcademy }, state.transferMarket, true),
+        transferMarket: transferBook({ ...roster, youthAcademy, seasonYear:source.meta.year }, state.transferMarket, true),
         youthAcademy,
         seasonReview: growth.seasonReview,
         playerHonors:retireHonoredPlayers(state.playerHonors,retiredPlayers,state.seasonYear,state.teams),
@@ -2397,7 +2408,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const userRegion = state.teams[state.userTeamId]?.region ?? 'CN';
 
       const freeAgents = [...state.freeAgents, ...draftMarketRookies(state.teams, nextSeasonYear)];
-      const transferMarket = transferBook({ ...state, freeAgents }, state.transferMarket, true);
+      const transferMarket = transferBook({ ...state, freeAgents, seasonYear:nextSeasonYear }, state.transferMarket, true);
       set({
         ...end,
         ...growth,

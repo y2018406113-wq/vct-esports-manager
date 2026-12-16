@@ -72,9 +72,9 @@ export function clubPlayers(team: Team) {
   return [...team.roster, ...reserves(team)];
 }
 export function news(book: TransferBook, year: number, kind: TransferNews['kind'],
-  clubs: Team[], players: Player[], headline: string): TransferBook {
+  clubs: Team[], players: Player[], headline: string, operation?: TransferNews['operation']): TransferBook {
   const entry = { year, window: book.window ?? 0, kind, clubs: clubs.map(t => clubKey(t.id)),
-    players: players.map(playerKey), headline };
+    players: players.map(playerKey), headline, ...(operation ? { operation } : {}) };
   return { ...book, news: [entry, ...(book.news ?? [])].slice(0, 36) };
 }
 
@@ -107,12 +107,15 @@ export function transferBook(pool: Pool, saved?: TransferBook, nextYear = false)
     const value = prev?.value && money(prev.value) ? prev.value : fallback.value;
     const years = prev && oneToThree(prev.years) ? prev.years : fallback.years;
     const prepaidThrough = paidUntil(p, prev);
+    const expiry = !free && Number.isSafeInteger(prev?.expiresAfter) ? prev?.expiresAfter : undefined;
     contracts[key] = {
       value, salary: prev?.salary && money(prev.salary) ? prev.salary : fallback.salary,
       ...(prepaidThrough!==undefined ? {prepaidThrough} : {}),
       promise: prev && validRole(prev.promise) ? prev.promise : fallback.promise,
-      // A starter at expiry stays on a one-season rolling deal, never silently removed from the five.
-      years: free ? 0 : nextYear ? Math.max(1, years - 1) : years,
+      ...(expiry!==undefined ? {expiresAfter:expiry} : {}),
+      // Real departures settle before rollover. Reading a save never moves a player.
+      years: free ? 0 : !nextYear ? years : expiry && pool.seasonYear
+        ? Math.min(3,Math.max(1,expiry-pool.seasonYear+1)) : Math.max(1, years-1),
       clause: free ? 0 : prev?.clause && money(prev.clause) ? prev.clause : fallback.clause,
     };
   }
@@ -122,6 +125,9 @@ export function transferBook(pool: Pool, saved?: TransferBook, nextYear = false)
   const fresh: TransferBook = {
     serial: 0, round: 0, contracts, cooldowns: {}, declinedBuyers: {},
     ...(isAiTransferActivity(saved?.aiActivity) ? { aiActivity: saved.aiActivity } : {}),
+    ...(Array.isArray(saved?.freeAuctions) ? {freeAuctions:saved.freeAuctions.filter(a=>
+      typeof a?.origin==='string' && contracts[a.playerKey]?.years===0 && Array.isArray(a.bids) &&
+      a.bids.every(b=>typeof b?.club==='string' && money(b.salary)))} : {}),
     ...(saved?.rosterFormat === 'flexible-v1' ? { rosterFormat: saved.rosterFormat } : {}),
     ...(!nextYear && typeof saved?.closedWindow==='string' ? {closedWindow:saved.closedWindow} : {}),
     window: saved && count(saved.window ?? -1) ? saved.window : 0,
@@ -185,7 +191,9 @@ export function salaryRequest(s: CareerState, target: Player, terms: Omit<Terms,
   const record = (.5 - winRate(s, home)) * .45;
   const role = { core: -.10, starter: 0, rotation: .26 }[terms.promise];
   const lockIn = Math.max(0, terms.clause / current.value - 1.5) * .16;
-  const minimum = round100(current.salary * (1 + region + record + role + lockIn + (2 - terms.years) * .04));
+  const bids = s.transferMarket.freeAuctions?.find(a=>a.playerKey===playerKey(target))?.bids ?? [];
+  const minimum = Math.max(round100(current.salary * (1 + region + record + role + lockIn + (2 - terms.years) * .04)),
+    ...bids.map(b=>b.salary));
   return { minimum, region, record, role };
 }
 
@@ -278,6 +286,8 @@ export function starInterest(s: CareerState, target: Player, projected: Team, te
 
 export function clubDemand(s: CareerState, seller: Team, target: Player, swap?: Player) {
   const contract = contractOf(s.transferMarket, target);
+  if (seller.aiClub?.recap?.listed === playerKey(target) && transferWindow(s).offseason)
+    return { premium: 0, factors: '重建挂牌 · 免核心溢价' };
   const solo = seller.roster.filter(p => p.role === target.role).length === 1;
   const core = seller.designatedIglId === target.id || contract.promise === 'core'
     || target.rating >= Math.max(...seller.roster.map(p => p.rating));
@@ -483,6 +493,7 @@ function sign(s: CareerState, t: Talk, cmd: Extract<TransferCommand, { type:'per
     if (interest?.refusal) return decline(s,t,p.handle+' 拒绝加盟：'+interest.refusal+'。');
     if (!deferred) payroll+=terms.salary*terms.years;
     contracts[playerKey(p)]={value:previous.value,salary:terms.salary,years:terms.years,promise:terms.promise,clause:terms.clause,
+      expiresAfter:s.seasonYear+Number(s.phase==='COMPLETED')+terms.years-1,
       prepaidThrough:deferred ? 0 : s.seasonYear+Number(s.phase==='COMPLETED')+terms.years-1};
   }
   const expense=payroll+t.cash+t.bonus;
@@ -491,12 +502,15 @@ function sign(s: CareerState, t: Talk, cmd: Extract<TransferCommand, { type:'per
     const wage=loan ? 0 : outgoing.reduce((n,p)=>n+contractOf(book,p).salary,0);
     if (seller.budget+t.cash<wage) return fail('对方预算不足以支付差价及承接合同。');
     theirs.budget=seller.budget+t.cash-wage;
+    if (!loan) for (const p of outgoing)
+      contracts[playerKey(p)] = { ...contractOf(book,p), prepaidThrough:s.seasonYear+Number(s.phase==='COMPLETED') };
   }
   if (!money(book.bonusReserve+t.bonus)) return fail('预留奖金超出总额度。');
   const bonusClaims={...book.bonusClaims};
   if (t.bonus&&theirs) bonusClaims[theirs.id]=(bonusClaims[theirs.id]??0)+t.bonus;
   const keys=new Set(outgoing.map(p=>p.id));
   const next:TransferBook={...book,rosterFormat:'flexible-v1',talk:null,contracts,bonusClaims,
+    freeAuctions:book.freeAuctions?.filter(a=>!targets.some(p=>playerKey(p)===a.playerKey)),
     bonusReserve:book.bonusReserve+t.bonus,inbox:book.inbox.filter(b=>!keys.has(b.playerId)&&b.buyerId!==theirs?.id),
     loan:loan?{partnerId:theirs!.id,targetId:targets[0]!.id,outgoingId:outgoing[0]!.id,due:book.round+3}:null};
   const note=(loan?'双向租借 3 场':outgoing.length?'组合互换':'签约')+' '+targets.map(p=>p.handle).join('、')
@@ -546,7 +560,8 @@ function settleSale(s: CareerState, deal:NonNullable<ReturnType<typeof salePlan>
   if(theirs.budget<0) return fail('对方预算不足。');
   const note=home.shortName+' → '+buyer.shortName+' · '+player.handle+' 转会费 '+cash+
     (incoming?' · 换入 '+incoming.handle:'；不自动买人或扣费');
-  const next={...book,rosterFormat:'flexible-v1' as const,serial:book.serial+1,
+  const paid={...contractOf(book,player),prepaidThrough:s.seasonYear+Number(s.phase==='COMPLETED')};
+  const next={...book,contracts:{...book.contracts,[playerKey(player)]:paid},rosterFormat:'flexible-v1' as const,serial:book.serial+1,
     inbox:book.inbox.filter(b=>b.buyerId!==buyer.id&&b.playerId!==player.id)};
   return ok(note,news(next,s.seasonYear,'sale',[home,buyer],incoming?[player,incoming]:[player],note),{
     ...changeRoster(s,mine,theirs,s.freeAgents,[player]),clubFinance:finance(s.clubFinance,cash,note,{kind:'sale'}),
