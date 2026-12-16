@@ -1,11 +1,13 @@
 import { motion, useReducedMotion } from 'framer-motion';
 import { Wallet, Users, Save, ArrowLeft } from 'lucide-react';
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import { useCareerStore } from '../../store';
 import { ClubFinanceButton } from './ClubFinance';
 import { dynastyOpeningYear, dynastyTakeoverClubs, nextDynastySeason } from '../../store/dynasty';
 import { playerRoleLabel } from './TransferMarket';
 import { ImportSlots, RegionBadge } from './PlayerRegion';
+import { OpenMarket } from './manager/MarketEntry';
+import { lineupNotice } from '../../store/transferWindow';
 
 const money = new Intl.NumberFormat('zh-CN');
 const selectStyle = 'mt-1 block w-full rounded border border-rule bg-panel p-2 text-ink';
@@ -46,8 +48,11 @@ export function DynastyOffseason({onInspect}: {onInspect: () => void}) {
   const team = state.userTeamId ? state.teams[state.userTeamId] : undefined;
   const [notice,setNotice] = useState('');
   const [confirmStart,setConfirmStart] = useState(false);
+  const [startError,setStartError] = useState(false);
+  const openMarket = useContext(OpenMarket);
   const history = state.historical;
   if (!team || !history?.dynasty?.offseason) return null;
+  const missing = lineupNotice(state);
   return <motion.section initial={reduceMotion ? false : { opacity: 0.6 }} animate={{ opacity: 1 }} transition={{ duration: 0.16 }}
     className="broadcast-grid-bg min-h-screen px-gutter py-5" aria-label="休赛期">
     <div className="mx-auto max-w-7xl space-y-4">
@@ -102,12 +107,20 @@ export function DynastyOffseason({onInspect}: {onInspect: () => void}) {
           <h2 className="text-lg font-bold">新赛季揭幕</h2>
           <p className="mt-1 text-body text-muted">休赛期暂停约练，新赛季开打后可安排训练赛。</p>
           <p className="mt-1 text-body text-muted">从 {history.year} 年赛区启点赛开打，使用存档阵容及当年的赛历和积分规则。</p>
+          {missing ? <div className="mt-2">
+            <p id="offseason-lineup-notice" className="text-warn" role="alert">{missing}</p>
+            {openMarket && <button type="button" className="circuit-link min-h-11" onClick={openMarket}>前往管理中心补齐首发</button>}
+          </div> : startError && <p className="mt-2 text-warn" role="alert">暂不能开打，仍在休赛期。请确认首发名单后重试。</p>}
         </div>
         {confirmStart ? <div className="flex flex-wrap items-center gap-3">
-          <span>开打后仍可在赛季大厅继续交易。</span>
-          <button type="button" className="circuit-cta min-h-11 px-4" onClick={state.completeDynastyOffseason}>确认开打</button>
-            <button type="button" className="circuit-link min-h-11" onClick={()=>setConfirmStart(false)}>留在休赛期</button>
-        </div> : <button type="button" className="circuit-cta min-h-11 px-4" onClick={()=>setConfirmStart(true)}>开始 {history.year} 赛季</button>}
+          <span>开打后锁定名单，下次开窗可继续跨队交易。</span>
+          <button type="button" className="circuit-cta min-h-11 px-4" disabled={!!missing}
+            aria-describedby={missing ? 'offseason-lineup-notice' : undefined}
+            onClick={() => setStartError(!state.completeDynastyOffseason())}>确认开打</button>
+          <button type="button" className="circuit-link min-h-11" onClick={() => {setStartError(false);setConfirmStart(false);}}>留在休赛期</button>
+        </div> : <button type="button" className="circuit-cta min-h-11 px-4" disabled={!!missing}
+          aria-describedby={missing ? 'offseason-lineup-notice' : undefined}
+          onClick={() => {setStartError(false);setConfirmStart(true);}}>开始 {history.year} 赛季</button>}
       </div>
     </div>
   </motion.section>;

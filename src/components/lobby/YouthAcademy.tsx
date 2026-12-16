@@ -1,4 +1,4 @@
-import { MAX_BENCH, homegrownWage, registrationSummary } from '../../store/transferEngine';
+import { MAX_BENCH, MAX_REGISTERED, homegrownWage, registrationSummary } from '../../store/transferEngine';
 import { playerKey } from '../../store/playerRegions';
 import { TRAINING_FEE, TRAINING_FOCUS, type TrainingFocus } from '../../store/secondTeam';
 import { ageStage } from '../../store/playerDevelopment';
@@ -118,7 +118,7 @@ function Academy({ team }: { team: Team }) {
   const own = academyPlayers(a, team.id);
   const graduates = team.roster.filter(isYouth);
   const second = secondTeamCandidates(a,team,seasonYear);
-  const {bench:reserves} = registrationSummary(state,team);
+  const { bench: reserves, registered } = registrationSummary(state,team);
   const used = own.length + graduates.length + reserves.filter(isYouth).length;
   const sold = a.players.filter(p => p.teamId !== team.id);
   const cost = trainingCost(team, a);
@@ -135,6 +135,10 @@ function Academy({ team }: { team: Team }) {
       </div>
       <p>预算 <strong className="text-ink">{amount(clubFinance.balance)}</strong> · 每场津贴 {amount(cost)}</p>
     </header>
+    {registered >= MAX_REGISTERED && <p data-testid="academy-registration-cap"
+      className="break-words rounded-control border border-warn/30 bg-warn/10 px-3 py-2 text-sm font-semibold leading-6 text-warn">
+      正式名单已满，最多注册 {MAX_REGISTERED} 人（{MAX_REGISTERED - MAX_BENCH} 首发 + {MAX_BENCH} 替补）。
+    </p>}
     <fieldset disabled={locked} className="min-w-0 space-y-4">
       <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3" role="group" aria-label="球探目的赛区">
         <span className="mr-1 flex items-center gap-2 text-ink"><Radar size={16}/>派遣赛区</span>

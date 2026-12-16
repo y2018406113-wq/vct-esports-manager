@@ -263,7 +263,9 @@ export interface CareerActions {
 
 export type CareerStore = CareerState & CareerActions;
 
-function buildInitialClubFinance(initialBalance: number): ClubFinanceState {
+const initialBudgetNote = (year: number) => year + ' VCT 联赛席位与主赞助商启动预算';
+
+function buildInitialClubFinance(initialBalance: number, openingYear: number): ClubFinanceState {
   return {
     balance: initialBalance,
     prizeMoneyEarned: 0,
@@ -274,10 +276,23 @@ function buildInitialClubFinance(initialBalance: number): ClubFinanceState {
         date: new Date().toISOString(),
         category: 'SPONSOR',
         amount: initialBalance,
-        note: '2026 VCT 联赛席位与主赞助商启动预算',
+        note: initialBudgetNote(openingYear),
       },
     ],
   };
+}
+
+// Correct only the old built-in label. The opening year's row keeps its original
+// amount and date even after the club starts a later season or changes teams.
+function restoreHistoricalFinance(saved: ClubFinanceState | undefined, openingYear: number): ClubFinanceState {
+  if (!saved) return buildInitialClubFinance(0, openingYear);
+  if (openingYear === 2026) return saved;
+  const index = saved.ledger.findIndex(row =>
+    row.id === 'init-sponsor' && row.category === 'SPONSOR' && row.note === initialBudgetNote(2026));
+  if (index < 0) return saved;
+  const ledger = [...saved.ledger];
+  ledger[index] = { ...ledger[index]!, note: initialBudgetNote(openingYear) };
+  return { ...saved, ledger };
 }
 
 function buildScrimQuota(saved?: ScrimQuotaState): ScrimQuotaState {
@@ -319,7 +334,7 @@ export function createInitialState(): CareerState {
     championshipHistory: [],
     migrationNotice: null,
     transferMarket: transferBook({ teams: {}, freeAgents: [] }),
-    clubFinance: buildInitialClubFinance(0),
+    clubFinance: buildInitialClubFinance(0, 2026),
     youthAcademy: emptyAcademy(),
     scrimQuota: buildScrimQuota(),
     freeAgents: FREE_AGENTS_2026.map((fa) => ({
@@ -1412,7 +1427,7 @@ export function migrateLoadedSnapshot(snapshot: CareerSaveSnapshot): Partial<Car
         '检测到旧版赛季存档，已自动无缝升级至 VCT 2026 官方六阶段完整赛历（启点赛→圣地亚哥→Stage 1→伦敦→Stage 2→上海冠军赛）与 2026 年底最新转会阵容，历史冠军荣誉与俱乐部资产已保留。',
       clubFinance:
         snapshot.clubFinance ??
-        buildInitialClubFinance(mergedTeams[resolvedUserTeamId]?.budget ?? 600000),
+        buildInitialClubFinance(mergedTeams[resolvedUserTeamId]?.budget ?? 600000, nextYear),
       scrimQuota: buildScrimQuota(snapshot.scrimQuota),
       freeAgents:
         snapshot.freeAgents && snapshot.freeAgents.length > 0
@@ -1448,7 +1463,7 @@ export function migrateLoadedSnapshot(snapshot: CareerSaveSnapshot): Partial<Car
     migrationNotice: null,
     clubFinance:
       snapshot.clubFinance ??
-      buildInitialClubFinance(mergedTeams[resolvedUserTeamId]?.budget ?? 600000),
+      buildInitialClubFinance(mergedTeams[resolvedUserTeamId]?.budget ?? 600000, snapshot.seasonYear),
     scrimQuota: buildScrimQuota(snapshot.scrimQuota),
     freeAgents:
       snapshot.freeAgents && snapshot.freeAgents.length > 0
@@ -1611,9 +1626,14 @@ function hasRecordedSeoulField(champions: ChampionsTournamentState, teams: Recor
 
 export function restoreHistorical(snapshot: CareerSaveSnapshot): CareerState | null {
   const history = snapshot.historical;
+  const offseason = history?.dynasty?.offseason === true;
+  // Older dynasty saves used STAGE_1_REGULAR as an offseason placeholder.
+  const validPhase = offseason
+    ? snapshot.phase === 'OFFSEASON' || snapshot.phase === 'STAGE_1_REGULAR'
+    : snapshot.phase !== 'OFFSEASON';
   if (!history || snapshot.version !== 4 || snapshot.seasonYear !== history.year
     || parseHistoricalYear(snapshot.slotId) !== dynastyOpeningYear(history) || !REGION_IDS.includes(history.region)
-    || dynastyOpeningYear(history) > history.year || (history.dynasty?.offseason && snapshot.phase !== 'STAGE_1_REGULAR')
+    || dynastyOpeningYear(history) > history.year || !validPhase
     || !history.editionVersion || !snapshot.userTeamId || snapshot.teams[snapshot.userTeamId]?.region !== history.region
     || !Object.keys(snapshot.teams).every((teamId) => parseHistoricalYear(teamId) === history.year)
     ) return null;
@@ -1629,7 +1649,7 @@ export function restoreHistorical(snapshot: CareerSaveSnapshot): CareerState | n
       mastersSantiago:snapshot.mastersSantiago??null,mastersLondon:snapshot.mastersLondon??null,
       stage2TeamsGroupOverrides:snapshot.stage2TeamsGroupOverrides??{},regularSchedule:snapshot.regularSchedule??[],playoffsBracket:snapshot.playoffsBracket??[],
       championsShanghai:ch,championTeamId:snapshot.championTeamId??null,championshipHistory:snapshot.championshipHistory??[],
-      clubFinance:snapshot.clubFinance??buildInitialClubFinance(0),scrimQuota:buildScrimQuota(snapshot.scrimQuota),
+      clubFinance:restoreHistoricalFinance(snapshot.clubFinance,dynastyOpeningYear(history)),scrimQuota:buildScrimQuota(snapshot.scrimQuota),
       customPlaybooks:snapshot.customPlaybooks??[],matchHeatmaps:snapshot.matchHeatmaps??{},clubhouse:normalizeClubhouseState(snapshot.clubhouse),
       lastSavedAt:snapshot.updatedAt,
     };
@@ -1646,13 +1666,13 @@ export function restoreHistorical(snapshot: CareerSaveSnapshot): CareerState | n
       || (snapshot.phase==='COMPLETED')!==Boolean(ch?.championTeamId)) return null;
     return restored;
   }
-  if(!['KICKOFF','MASTERS_SANTIAGO','STAGE_1_REGULAR','STAGE_1_PLAYOFFS','MASTERS_LONDON','STAGE_2_REGULAR','STAGE_2_PLAYOFFS','CHAMPIONS_SHANGHAI','COMPLETED'].includes(snapshot.phase)) return null;
+  if(!['KICKOFF','MASTERS_SANTIAGO','STAGE_1_REGULAR','STAGE_1_PLAYOFFS','MASTERS_LONDON','STAGE_2_REGULAR','STAGE_2_PLAYOFFS','CHAMPIONS_SHANGHAI','COMPLETED','OFFSEASON'].includes(snapshot.phase)) return null;
   const stage1 = snapshot.stage1Regular ?? [], stage2 = snapshot.stage2Regular ?? [];
   const inChampions = snapshot.phase === 'CHAMPIONS_SHANGHAI' || snapshot.phase === 'COMPLETED';
   const ch = inChampions ? snapshot.championsShanghai ?? null : null;
   const inKickoff = snapshot.phase === 'KICKOFF';
   const inMasters = snapshot.phase === 'MASTERS_SANTIAGO' || snapshot.phase === 'MASTERS_LONDON';
-  const first = inKickoff || inMasters || snapshot.phase === 'STAGE_1_REGULAR' || snapshot.phase === 'STAGE_1_PLAYOFFS';
+  const first = offseason || inKickoff || inMasters || snapshot.phase === 'STAGE_1_REGULAR' || snapshot.phase === 'STAGE_1_PLAYOFFS';
   const current = first ? stage1 : stage2;
   const kickoffBrackets = snapshot.kickoffBrackets ?? null;
   const stage1Playoffs = snapshot.stage1Playoffs ?? null;
@@ -1690,7 +1710,7 @@ export function restoreHistorical(snapshot: CareerSaveSnapshot): CareerState | n
     kickoffBrackets, mastersSantiago, stage1Playoffs, mastersLondon, stage2Playoffs,
     regularSchedule:inKickoff || snapshot.phase === 'MASTERS_SANTIAGO' ? [] : current,
     stage2TeamsGroupOverrides:snapshot.stage2TeamsGroupOverrides ?? {},
-    clubFinance:snapshot.clubFinance ?? buildInitialClubFinance(0), scrimQuota:buildScrimQuota(snapshot.scrimQuota),
+    clubFinance:restoreHistoricalFinance(snapshot.clubFinance,dynastyOpeningYear(history)), scrimQuota:buildScrimQuota(snapshot.scrimQuota),
     freeAgents:[], customPlaybooks:snapshot.customPlaybooks ?? [], matchHeatmaps:snapshot.matchHeatmaps ?? {},
     championsShanghai:ch, playoffsBracket:ch?.playoffMatches ?? snapshot.playoffsBracket ?? [], championTeamId:ch?.championTeamId ?? null,
     championshipHistory: snapshot.championshipHistory ?? [],
@@ -1994,7 +2014,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
           regularSchedule:kickoff?[]:source.stage1, stage1Regular:source.stage1,
           kickoffBrackets:kickoff,playoffsBracket:kickoff?.[selected.region]??[],
           stage2Regular:source.stage2, stage2TeamsGroupOverrides:source.stage2Groups,
-          clubFinance:buildInitialClubFinance(selected.budget),
+          clubFinance:buildInitialClubFinance(selected.budget, year),
           clubhouse:createClubhouseForRoster(teamId,buildMoraleRoster(teams[teamId]!)),
         });
         triggerAutoSave();
@@ -2039,7 +2059,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         championTeamId: null,
         championshipHistory: [],
         migrationNotice: null,
-        clubFinance: buildInitialClubFinance(selectedTeam.budget),
+        clubFinance: buildInitialClubFinance(selectedTeam.budget, 2026),
         youthAcademy: emptyAcademy(),
         scrimQuota: buildScrimQuota(),
         customPlaybooks: [],
@@ -2119,7 +2139,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       set({
         historicalMapPools: {},
         historical: {...source.meta, playoffHonors:history.playoffHonors, dynasty:{openingYear:dynastyOpeningYear(history), offseason:true}},
-        seasonYear:source.meta.year, userTeamId, ...roster, phase:'STAGE_1_REGULAR',
+        seasonYear:source.meta.year, userTeamId, ...roster, phase:'OFFSEASON',
         transferMarket: transferBook({ ...roster, youthAcademy }, state.transferMarket, true),
         youthAcademy,
         seasonReview: growth.seasonReview,
@@ -2214,6 +2234,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         if(error) return {ok:false,reason:error};
         set({
           ...carryEdits({ teams: { ...state.teams, [team.id]: team }, freeAgents: plan.freeAgents }, state.playerPatches),
+          ...('transferMarket' in plan && plan.transferMarket ? { transferMarket: plan.transferMarket } : {}),
           clubhouse: createClubhouseForRoster(team.id, buildMoraleRoster(team)),
         });
       } else {
@@ -2256,7 +2277,8 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
     completeDynastyOffseason: () => {
       const state = get();
       const history = state.historical;
-      if (!history?.dynasty?.offseason || lineupNotice(state)) return false;
+      if (!history?.dynasty?.offseason ||
+        !playableFive(state.userTeamId ? state.teams[state.userTeamId] : undefined)) return false;
       const kickoffBrackets = state.kickoffBrackets ?? historicalKickoff(history.year, state.teams);
       set({
         ...(() => {
@@ -2268,7 +2290,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         ...(kickoffBrackets ? {
           kickoffBrackets, phase: 'KICKOFF' as const, regularSchedule: [], currentWeek: 1,
           playoffsBracket: kickoffBrackets[history.region],
-        } : {}),
+        } : { phase: 'STAGE_1_REGULAR' as const }),
       });
       triggerAutoSave();
       return true;

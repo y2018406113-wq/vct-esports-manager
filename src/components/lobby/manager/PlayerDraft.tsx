@@ -8,7 +8,11 @@ import { MAX_SKILL, MIN_SKILL, NEUTRAL_SIDE_SKILL, projectCustomRating, validSki
 import type { Player, PlayerRole, RegionId } from '../../../types';
 import { useCareerStore } from '../../../store';
 import { getTeamIgl } from '../../../engine/IglModifiers';
-import { createdPlayers, customDraftOf, draftIssues, eligibility, templates, type CustomDraft, type CustomRegistration, type Destination } from '../../../store/customPlayer';
+import { createdPlayers, customDraftOf, draftIssues, eligibility, reviewStarterRelease, rosterCapHint, templates, type CustomDraft,
+  type CustomRegistration, type Destination, type StarterReleaseReview } from '../../../store/customPlayer';
+import { registeredPlayers } from '../../../store/playerRegions';
+import { MAX_REGISTERED } from '../../../store/transferEngine';
+import { ConfirmCustomReplacement } from '../ConfirmCustomReplacement';
 import { clubKey } from '../../../store/dynasty';
 import { customStarterLock } from '../customDraftLock';
 import { playerRoleLabel } from '../TransferMarket';
@@ -113,6 +117,7 @@ function DraftForm({ disabled, player, location, onCancel }: {
   const [outgoingId, chooseOutgoing] = useState('');
   const [agentId, chooseAgent] = useState('');
   const [result, say] = useState('');
+  const [pending, requestReview] = useState<{ input: CustomRegistration; outgoingId: string; review: StarterReleaseReview }>();
   const set = (fields:Partial<Draft>) => { edit({...draft,...fields}); say(''); };
   const issues = draftIssues({teams,freeAgents,youthAcademy},draft,player,year);
   const skillIssue = Object.values(invalidSkills).some(v => v !== undefined);
@@ -148,6 +153,7 @@ function DraftForm({ disabled, player, location, onCancel }: {
   const agent = eligibleFree.find(p => p.id === agentId);
   const igl = team && getTeamIgl(team)?.id;
   const reserves = youthAcademy.reserves.map(s => s.player);
+  const full = !!team && registeredPlayers(team,reserves).length >= MAX_REGISTERED;
   const error = team && !starterLock && eligibility(team, outgoingId, residency, reserves);
   const agentError = team && !loanLocked && agent && eligibility(team, outgoingId, playerResidency(agent), reserves);
   const blocked = disabled || !team;
@@ -166,7 +172,13 @@ function DraftForm({ disabled, player, location, onCancel }: {
   }
   function save(input: CustomRegistration, destination: Destination) {
     if (disabled || !team) return;
-    const next = useCareerStore.getState().registerCustomPlayer(input, destination);
+    const state = useCareerStore.getState();
+    const review = destination.kind === 'starter' && destination.confirmRelease === undefined
+      ? reviewStarterRelease(state,input,destination.outgoingId) : null;
+    if (review?.full && destination.kind === 'starter') {
+      return requestReview({input,outgoingId:destination.outgoingId,review});
+    }
+    const next = state.registerCustomPlayer(input, destination);
     if (!next.ok) return say(next.reason);
     say(destination.kind === 'market' ? next.player.handle + ' 已投入自由市场。' : next.player.handle + ' 已加入我队阵容。');
     if ('freeAgentId' in input) chooseAgent('');
@@ -278,6 +290,7 @@ function DraftForm({ disabled, player, location, onCancel }: {
       <p>招牌特工 · {AGENT_CATALOG.find(a => a.id === draft.agentPool[0])?.nameZh}</p>
       <p>{draft.traits.map(t => TRAIT_DEFINITIONS[t].name).join(' / ')}</p>
       <div className="mx-export">
+        {full && <p className="text-warn" data-testid="custom-registration-cap">正式名单已满，{rosterCapHint}。</p>}
         {player && <p className="mx-preserve"><strong>{location}</strong> · 注册赛区、合同、指挥绑定与历史战绩不变。
           {live && '当前实况沿用赛前资料，下场启用修改。'}</p>}
         {!player && team && <label>替换首发（仅入队时需要）
@@ -320,6 +333,11 @@ function DraftForm({ disabled, player, location, onCancel }: {
         {!player && agent && <button type="button" className="mx-secondary" disabled={freeBlocked || !!agentError} aria-describedby="mx-seat-issue"
           onClick={() => save({freeAgentId:agent.id},{kind:'starter',outgoingId})}>注册该自由选手</button>}
         <p role="status" className="empty:hidden" data-testid="custom-register-result">{result}</p>
+        {pending && <ConfirmCustomReplacement review={pending.review} close={()=>requestReview(undefined)}
+          confirm={()=>{
+            requestReview(undefined);
+            save(pending.input,{kind:'starter',outgoingId:pending.outgoingId,confirmRelease:pending.review.key});
+          }}/>}
       </div>
     </aside>
   </div>;

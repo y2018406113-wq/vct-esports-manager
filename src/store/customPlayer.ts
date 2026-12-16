@@ -8,9 +8,9 @@ import { validStyle } from '../data/playerStyle';
 import { TRAIT_IDS } from '../data/traits';
 import type { MicroStyle, PersonalSideSkills, Player, PlayerAttributes, PlayerRole, RegionId, ScheduleMatch, Team } from '../types';
 import { clubKey, moveDynastyPlayer } from './dynasty';
-import { importCount, isImport, playerKey, playerRegion, quotaError, residencyError } from './playerRegions';
+import { importCount, isImport, playerKey, playerRegion, quotaError, registeredPlayers, residencyError } from './playerRegions';
 import type { CareerState } from './useCareerStore';
-import { defaultContract, news, registrationError } from './transferEngine';
+import { contractOf, defaultContract, MAX_REGISTERED, news, registrationError } from './transferEngine';
 import { transferWindow } from './transferWindow';
 
 export type CustomDraft = PlayerAttributes & PersonalSideSkills & Pick<Player, 'handle' | 'nationality' | 'role' | 'agentPool' | 'traits'> & {
@@ -21,7 +21,7 @@ export type CustomDraft = PlayerAttributes & PersonalSideSkills & Pick<Player, '
   potential?: number;
   microStyle?: MicroStyle | null; // null explicitly restores automatic calibration
 };
-export type Destination = { kind: 'market' } | { kind: 'starter'; outgoingId: string };
+export type Destination = { kind: 'market' } | { kind: 'starter'; outgoingId: string; confirmRelease?: string };
 export type CustomRegistration = { draft: CustomDraft } | { freeAgentId: string };
 export type RegistrationResult = { ok: false; reason: string } | { ok: true; player: Player };
 export const customRoles: Record<PlayerRole, string> = {
@@ -199,6 +199,27 @@ export function eligibility(team: Team, outgoingId: string, residency: RegionId 
   return quotaError(team, before - Number(isImport(leaving, team)) + Number(residency !== team.region), before) ?? null;
 }
 
+export const rosterCapHint = '最多注册 7 人（5 首发 + 2 替补）';
+
+export interface StarterReleaseReview {
+  full: boolean; outgoing: string; incoming: string; key: string;
+}
+export function reviewStarterRelease(state: CareerState, input: CustomRegistration, outgoingId: string): StarterReleaseReview | null {
+  if (!state.userTeamId || !state.activeSlotId) return null;
+  const team = state.teams[state.userTeamId], player = team?.roster.find(p => p.id === outgoingId);
+  if (!team || !player) return null;
+  const agent = 'freeAgentId' in input ? state.freeAgents.find(p=>p.id===input.freeAgentId) : undefined;
+  const incoming = 'draft' in input ? clean(input.draft.handle) : agent?.handle;
+  if (!incoming) return null;
+  const roster = registeredPlayers(team,state.youthAcademy.reserves.map(s=>s.player));
+  const window = transferWindow(state);
+  return { full:roster.length>=MAX_REGISTERED, outgoing:player.handle, incoming,
+    key:JSON.stringify([state.activeSlotId,state.careerId,window.key,window.open,team.id,player.id,
+      roster.map(p=>[p.id,p.handle,playerResidency(p)]),
+      'draft' in input ? input.draft : [input.freeAgentId,agent!.handle,playerResidency(agent!)],
+    ]) };
+}
+
 function install(team: Team, entrant: Player, outgoingId: string, freeAgents: Player[]) {
   const outgoing = team.roster.find(p => p.id === outgoingId)!;
   const player = moveDynastyPlayer(entrant, team.id);
@@ -209,13 +230,19 @@ function install(team: Team, entrant: Player, outgoingId: string, freeAgents: Pl
   // Preserve released players' original IDs: old workshop edits may still be bound to this exact edition.
   const released = { ...outgoing, teamId: 'free-agent', originRegion: playerRegion(outgoing),
     customRelease: outgoing.customProfile ? undefined : clubKey(team.id) };
-  return { player, team: { ...team, roster }, freeAgents: [...freeAgents.filter(p => p.id !== entrant.id), released] };
+  return { player, released, team: { ...team, roster }, freeAgents: [...freeAgents.filter(p => p.id !== entrant.id), released] };
 }
 
 export function planRegistration(state: CareerState, input: CustomRegistration, dest: Destination) {
   const team = state.userTeamId && state.teams[state.userTeamId];
   if (!team || !state.activeSlotId || state.phase === 'LOBBY') return fail('请先进入生涯。');
   if (state.activeLiveMatch || state.preparation) return fail('本场备战或比赛已开始，请在结束后调整。');
+  if (dest.kind === 'starter') {
+    const review = reviewStarterRelease(state,input,dest.outgoingId);
+    const full = registeredPlayers(team,state.youthAcademy.reserves.map(s=>s.player)).length >= MAX_REGISTERED;
+    if ((full || dest.confirmRelease !== undefined) && (!review || dest.confirmRelease !== review.key))
+      return fail(dest.confirmRelease === undefined ? '名单已满。请先确认原首发离队，或腾出一个替补位。' : '名单或选手已变化，请重新核对替换。');
+  }
   let player: Player;
   if ('draft' in input) {
     const created = createPlayer(state, input.draft);
@@ -230,7 +257,20 @@ export function planRegistration(state: CareerState, input: CustomRegistration, 
   if (dest.kind !== 'starter') return fail('请选择有效去向。');
   const error = eligibility(team, dest.outgoingId, playerResidency(player), state.youthAcademy.reserves.map(s => s.player));
   if (error) return fail(error);
-  return { ok: true as const, ...install(team, player, dest.outgoingId, state.freeAgents) };
+  const installed = install(team, player, dest.outgoingId, state.freeAgents);
+  if (dest.confirmRelease === undefined) return { ok: true as const, ...installed };
+  const outgoing = team.roster.find(p=>p.id===dest.outgoingId)!;
+  const book = state.transferMarket, previous = contractOf(book,outgoing);
+  const priorOffer = contractOf(book,player), signed = defaultContract(installed.player,false);
+  const transferMarket = news({
+    ...book,
+    contracts:{
+      ...book.contracts, [playerKey(outgoing)]:{...defaultContract(installed.released,true),value:previous.value,salary:previous.salary},
+      [playerKey(installed.player)]:{...signed,value:priorOffer.value,salary:priorOffer.salary},
+    },
+    inbox:book.inbox.filter(b=>b.playerId!==outgoing.id),
+  },state.seasonYear,'free',[team],[installed.player,outgoing],installed.player.handle + ' 加入首发 · ' + outgoing.handle + ' 转为自由身');
+  return { ok: true as const, ...installed, transferMarket };
 }
 
 /** AI clubs bid only for a genuine starter upgrade. No score RNG, no alteration of a match in progress. */

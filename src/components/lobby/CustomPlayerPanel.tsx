@@ -5,9 +5,12 @@ import { playerStyle, STYLE_AXES } from '../../data/playerStyle';
 import { computeLegacyPlayerRating } from '../../data/teams2026';
 import { nationalityResidency, playerResidency } from '../../data/residency';
 import { liveMatchScope, useCareerStore } from '../../store';
-import { customRoles, customSuitors, eligibility, templates, type CustomDraft } from '../../store/customPlayer';
+import { customRoles, customSuitors, eligibility, reviewStarterRelease, rosterCapHint, templates, type CustomDraft,
+  type CustomRegistration, type Destination, type StarterReleaseReview } from '../../store/customPlayer';
+import { MAX_REGISTERED } from '../../store/transferEngine';
+import { ConfirmCustomReplacement } from './ConfirmCustomReplacement';
 import { clubKey } from '../../store/dynasty';
-import { importCount, MAX_IMPORTS } from '../../store/playerRegions';
+import { importCount, MAX_IMPORTS, registeredPlayers } from '../../store/playerRegions';
 import type { Player, PlayerRole, PlayerTraitId, RegionId, Team } from '../../types';
 import { customStarterLock } from './customDraftLock';
 import { AgentGrid, WorkshopSheet } from './PlayerWorkshop';
@@ -42,11 +45,13 @@ function PlayerStudio({ team, close, initialDraft: seed }: StudioProps & { team:
   const [outgoing, choose] = useState('');
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
+  const [pending, requestReview] = useState<{ input: CustomRegistration; outgoingId: string; review: StarterReleaseReview }>();
   const locked = !!(state.preparation || state.activeLiveMatch);
   const starterLock = customStarterLock(state);
   const style = draft.microStyle ?? playerStyle(draft);
   const placement = team.roster.find(p => p.id === outgoing);
   const bench = state.youthAcademy.reserves.map(s => s.player);
+  const full = registeredPlayers(team,bench).length >= MAX_REGISTERED;
   const problem = !market && outgoing && eligibility(team, outgoing, nationalityResidency(draft.nationality), bench);
   const created = Object.values(state.teams).flatMap(t => t.roster.filter(p => p.customProfile));
   const unassigned = state.freeAgents.filter(p => p.customProfile || p.customRelease === clubKey(team.id));
@@ -57,15 +62,22 @@ function PlayerStudio({ team, close, initialDraft: seed }: StudioProps & { team:
   function trait(id: PlayerTraitId) {
     change({ traits: draft.traits.includes(id) ? draft.traits.filter(t => t !== id) : [...draft.traits, id] });
   }
-  function submit(free?: Player) {
-    const result = state.registerCustomPlayer(free ? { freeAgentId: free.id } : { draft },
-      !free && market ? { kind: 'market' } : { kind: 'starter', outgoingId: outgoing });
+  function commit(input: CustomRegistration, destination: Destination) {
+    const current = useCareerStore.getState();
+    const result = current.registerCustomPlayer(input,destination);
     if (!result.ok) { setError(result.reason); return; }
     setNotice(result.player.handle + (result.player.teamId === 'free-agent'
       ? ' 已投入自由市场，我队下一场完赛后结算竞签。'
       : ' 已加入 ' + team.shortName + ' 首发，' + placement?.handle + ' 进入自由市场。'));
-    if (!free) { setDraft(initialDraft(team.region)); setPreset('rookie'); }
+    if ('draft' in input) { setDraft(initialDraft(team.region)); setPreset('rookie'); }
     setError(''); choose(''); showList(true);
+  }
+  function submit(free?: Player) {
+    const input = free ? {freeAgentId:free.id} : {draft};
+    if (!free && market) return commit(input,{kind:'market'});
+    const review = reviewStarterRelease(useCareerStore.getState(),input,outgoing);
+    if (review?.full) return requestReview({input,outgoingId:outgoing,review});
+    commit(input,{kind:'starter',outgoingId:outgoing});
   }
   function switchView(roster: boolean) {
     setError(''); setNotice(''); choose(''); showList(roster);
@@ -80,6 +92,12 @@ function PlayerStudio({ team, close, initialDraft: seed }: StudioProps & { team:
       <button type="button" className="pw-icon" aria-label="关闭自创选手" data-dialog-start onClick={close}><X /></button>
       <p>{team.shortName} · {team.region}　外援 {importCount(team, bench)}/{MAX_IMPORTS}　仅当前存档 · {state.seasonYear} 赛季</p>
     </header>
+    {full && <p className="pw-status" data-testid="custom-registration-cap">正式名单已满，{rosterCapHint}。</p>}
+    {pending && <ConfirmCustomReplacement review={pending.review} close={()=>requestReview(undefined)}
+      confirm={()=>{
+        requestReview(undefined);
+        commit(pending.input,{kind:'starter',outgoingId:pending.outgoingId,confirmRelease:pending.review.key});
+      }}/>}
     {locked && <p className="pw-status" role="alert">当前已备战或比赛中，结束后可调整名单。</p>}
     {notice && <p className="pw-status" role="status">{notice}</p>}
     {error && <p className="pw-status" role="alert">{error}</p>}

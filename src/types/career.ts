@@ -59,6 +59,7 @@ export type CareerPhase =
   | 'STAGE_2_PLAYOFFS'
   | 'CHAMPIONS_SHANGHAI'
   | 'COMPLETED'
+  | 'OFFSEASON'
   | 'REGULAR_SEASON'
   | 'INTERNATIONAL_PLAYOFFS';
 

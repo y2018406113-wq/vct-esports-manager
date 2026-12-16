@@ -18,7 +18,7 @@ const encoder = new TextEncoder();
 const bannedKeys = new Set([...Object.getOwnPropertyNames(Object.prototype), 'prototype']);
 const regions = REGION_IDS;
 const phases = ['KICKOFF','MASTERS_SANTIAGO','STAGE_1_REGULAR','STAGE_1_PLAYOFFS','MASTERS_LONDON',
-  'STAGE_2_REGULAR','STAGE_2_PLAYOFFS','CHAMPIONS_SHANGHAI','COMPLETED','REGULAR_SEASON','INTERNATIONAL_PLAYOFFS'];
+  'STAGE_2_REGULAR','STAGE_2_PLAYOFFS','CHAMPIONS_SHANGHAI','COMPLETED','OFFSEASON','REGULAR_SEASON','INTERNATIONAL_PLAYOFFS'];
 
 type Row = Record<string, unknown>;
 export class SaveTransferError extends Error {}
@@ -185,7 +185,7 @@ function checkedSnapshot(value: unknown): CareerSaveSnapshot {
           (r.stage===1 || r.stage===2) && enumOf(r.region,regions) && identifier(r.teamId) && str(r.teamShortName))) ||
         parseHistoricalYear(s.slotId) !== (obj(h.dynasty) ? h.dynasty.openingYear : h.year))
       return fail('历史赛季与存档版本不匹配。');
-  } else if (s.historical !== undefined || parseHistoricalYear(s.slotId) !== null) {
+  } else if (s.historical !== undefined || parseHistoricalYear(s.slotId) !== null || s.phase === 'OFFSEASON') {
     return fail('经典赛季与历史赛季的存档类型不匹配。');
   }
   if (!optional(s.activeLiveMatch,v=>nullable(v,validLive)))
