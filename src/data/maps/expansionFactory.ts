@@ -80,10 +80,9 @@ function pt(x: number, y: number): Point2D {
 }
 
 /**
- * Data factory for the three expansion maps (Fracture / Pearl / Split).
- * Tactical coordinates are calibrated against the user-supplied 1024px
- * minimaps (scaled to the 0-1000 space); walkable grids and void walls are
- * provided separately by `./expansionGrids`.
+ * Data factory for the expansion maps. Fracture/Pearl/Split use the
+ * existing grids; Breeze/Icebox use original authored 2D floor plans.
+ * Both families share 0–1000 coordinates and the same live simulation.
  */
 export function buildExpansionMap(spec: ExpansionMapSpec): TacticalMapData {
   const { navNodes, navEdges } = buildNavGraph(

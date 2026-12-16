@@ -10,7 +10,6 @@ import { SUNSET_MAP } from './sunset';
 import { FRACTURE_MAP } from './fracture';
 import { PEARL_MAP } from './pearl';
 import { SPLIT_MAP } from './split';
-
 import { BREEZE_MAP } from './breeze';
 import { ICEBOX_MAP } from './icebox';
 

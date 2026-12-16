@@ -73,11 +73,13 @@ describe('deterministic match streams', () => {
     expect(c.acs).not.toEqual(a.acs);
   }, 90_000);
 
-  it('replays Breeze and Icebox as live BO3 maps, including player ACS and events', () => {
+  it.each([
+    ['breeze', 'icebox', 'split'], ['ascent', 'split', 'haven'], ['fracture', 'pearl', 'lotus'],
+  ] as const)('replays %s / %s as live BO3 maps, including ACS and events', (first, second, decider) => {
     banGlobalDraws();
-    const order: MatchSimulatorOptions['mapOrder'] = ['breeze', 'icebox', 'split'];
+    const order: MatchSimulatorOptions['mapOrder'] = [first, second, decider];
     const series = play(20261215, 4, order);
-    expect(series.maps.slice(0, 2).map(m => m.mapId)).toEqual(['breeze', 'icebox']);
+    expect(series.maps.slice(0, 2).map(m => m.mapId)).toEqual([first, second]);
     expect(play(20261215, 2, order)).toEqual(series);
   }, 90_000);
 

@@ -227,41 +227,64 @@ describe('Task IV: IGL System, Zero Personal 1v1 Buff & 100-Game Controlled Expe
     );
   });
 
-  it('100-game controlled experiment: upgrading ONLY IGL reading/calling from 78 to 95 measurably boosts win rate against fixed opponent', () => {
-    const buildControlTeam = (id: string, iglStat: number): Team => {
-      const template = TEAMS_BY_ID.blg!;
-      return {
-        ...template,
-        id,
-        shortName: id.toUpperCase(),
-        attackRating: 85,
-        defenseRating: 85,
-        mapMastery: {
-          abyss: 82,
-          bind: 82,
-          corrode: 82,
-          haven: 82,
-          lotus: 82,
-          summit: 82,
-          sunset: 82,
-          ascent: 82,
-        },
-        roster: template.roster.map((p, idx) => ({
-          ...p,
-          id: `${id}-p${idx}`,
-          aim: 84,
-          gameSense: 84,
-          clutch: 84,
-          utility: 84,
-          composure: 84,
-          rating: 84,
-          traits: ['refrag_specialist'],
-          isIgl: idx === 3,
-          ...(idx === 3 ? { iglReading: iglStat, iglCalling: iglStat } : {}),
-        })),
-      };
+  const buildControlTeam = (id: string, iglStat: number): Team => {
+    const template = TEAMS_BY_ID.blg!;
+    return {
+      ...template,
+      id,
+      shortName: id.toUpperCase(),
+      attackRating: 85,
+      defenseRating: 85,
+      mapMastery: {
+        abyss: 82,
+        bind: 82,
+        corrode: 82,
+        haven: 82,
+        lotus: 82,
+        summit: 82,
+        sunset: 82,
+        ascent: 82,
+      },
+      roster: template.roster.map((p, idx) => ({
+        ...p,
+        id: `${id}-p${idx}`,
+        aim: 84,
+        gameSense: 84,
+        clutch: 84,
+        utility: 84,
+        composure: 84,
+        rating: 84,
+        traits: ['refrag_specialist'],
+        isIgl: idx === 3,
+        ...(idx === 3 ? { iglReading: iglStat, iglCalling: iglStat } : {}),
+      })),
     };
+  };
 
+  it('keeps the IGL contrast on all six additional live maps in the quick engine', () => {
+    const opponent = buildControlTeam('ctrl-opp', 84);
+    const weak = buildControlTeam('ctrl-weak', 78);
+    const strong = buildControlTeam('ctrl-strong', 95);
+    for (const id of ['ascent', 'fracture', 'pearl', 'split', 'breeze', 'icebox'] as const) {
+      for (const t of [opponent, weak, strong]) t.mapMastery[id] = 82;
+      // Pair every game, not only the first one: different series lengths
+      // consume different numbers of random draws. Preserve the 8-point gap.
+      const pairs = 500;
+      const wins = (team: Team) => {
+        let n = 0;
+        for (let i = 0; i < pairs; i++) {
+          if (simulateSingleMapScore(team, opponent, id, createRng(202601 + i)).winnerId === team.id) n++;
+        }
+        return n;
+      };
+      const high = wins(strong);
+      const low = wins(weak);
+      console.info('[igl]', id, high, low);
+      expect(high, id).toBeGreaterThan(low + 0.08 * pairs);
+    }
+  });
+
+  it('100-game controlled experiment: upgrading ONLY IGL reading/calling from 78 to 95 measurably boosts win rate against fixed opponent', () => {
     const opponent = buildControlTeam('ctrl-opp', 84);
     const weakIglTeam = buildControlTeam('ctrl-weak', 78);
     const strongIglTeam = buildControlTeam('ctrl-strong', 95);

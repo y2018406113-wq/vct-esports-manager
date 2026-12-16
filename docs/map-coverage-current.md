@@ -2,6 +2,14 @@
 
 经典和历史队伍分别使用自己的攻防评分、既有八图模拟熟练度。以下参数仅用于游戏模拟，不替代历史实战样本。各图每队的攻防修正单位为百分点，防守修正与进攻相反。对局使用双方攻防修正的均值。
 
+## V3.4 · 实况覆盖
+
+- 地图实验室收录 13 张 2D 战术图。2024 EDG 赛季初 BP 可选森寒冬港和微风岛屿；2026 EDG 赛季初 BP 含微风岛屿。2027 年后的经典王朝沿用当前七图，不凭空补写历史赛事图池。旧赛历中没有可核验图池的对局、已算完且等待确认的旧比分页继续沿用旧记录，不伪造历史选角与个人数据。
+- 微风岛屿与森寒冬港用原创 2D 示意图，非官方底图或 3D 复刻。地形只参考公开的地图主题与连接关系（[Breeze](https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-12-00/)、[Icebox](https://playvalorant.com/en-us/news/game-updates/valorant-patch-notes-8-0/)）。前者以中庭塔柱、遗迹和双锥为地标；后者把高低交叠的管廊与下通道展开成并行路线，不模拟高差、绳索。
+- 两图用同一份本地坐标构建可走栅格、建筑阴影、双路进点、守点与回防路线、烟位视线。缺省模拟熟练度为 75，保留已训练的值，不能当作历史赛果。底图按代码坐标离线生成：`node scripts/render-authored-maps.mjs`。
+- 平衡门：`node node_modules/vitest/vitest.mjs run src/engine/Simulation.test.ts src/engine/ExtendedMapBalance.test.ts -t "balanced 35|extended map balance" --maxWorkers 1 --reporter verbose --silent=false`。每图原三组固定种子，逐帧跑 60 Hz 实况，至少 45 回合；前 2 秒不可阵亡、进攻 35%–65%、下包 ≥30%、超时 ≤25%。逐图复查可将筛选替换为 `-t "60fps: breeze"`。
+- 指挥对照、同种子 BO3、选角和临场：`node node_modules/vitest/vitest.mjs run src/engine/TraitsAndIgl.test.ts src/engine/SeededRng.test.ts src/engine/CompleteMaps.test.ts src/engine/CoachControl.test.ts --maxWorkers 1`。
+
 ## 地图覆盖
 
 | 地图 | 2D | 经典熟练度 | 历史队模拟熟练度 | 进入历史图池的记录数 |
@@ -14,8 +22,8 @@
 | 莲华古城 lotus | 可用 | 48/48 | 140/140 | 57 |
 | 天枢云阙 summit | 可用 | 48/48 | 140/140 | 9 |
 | 日落之城 sunset | 可用 | 48/48 | 140/140 | 39 |
-| 森寒冬港 icebox | 仅比分 | 0/48 | 0/140 | 33 |
-| 微风岛屿 breeze | 仅比分 | 0/48 | 0/140 | 32 |
+| 森寒冬港 icebox | 可用 | 48/48 | 140/140 | 33 |
+| 微风岛屿 breeze | 可用 | 48/48 | 140/140 | 32 |
 | 霓虹町 split | 可用 | 48/48 | 140/140 | 52 |
 | 裂变峡谷 fracture | 可用 | 48/48 | 140/140 | 18 |
 | 深海明珠 pearl | 可用 | 48/48 | 140/140 | 24 |
