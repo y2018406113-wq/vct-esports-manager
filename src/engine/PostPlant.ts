@@ -81,6 +81,7 @@ export class DefuseDuel {
       def.intentLabel = half ? '半拆存盘 · 停拆清人' : '假拆诱敌 · 松手架枪';
     };
 
+    if (!attackers.length && this.phase === 'FAKE_TAPPING') this.phase = 'STICKING_DEFUSE';
     if (this.phase === 'BAITING_ANGLE' || this.phase === 'CLEARING_HALF') {
       this.phaseTimerSec -= dt;
       if (attackers.length && !force && this.phaseTimerSec > EPS) return true;

@@ -9,6 +9,7 @@ import { OPENING_HOLD_SEC } from './CoachControl';
 import { chooseGuard, DEFUSE_DURATION_SEC, DEFUSE_RADIUS, DefuseDuel, isolateAngle } from './PostPlant';
 import { MAP_UNITS_TO_METERS } from './CombatResolver';
 import { smokeEdgeHold } from './SmokePhysics';
+import { spikeWalk } from './SpikeObjectives';
 import { holdRange, weaponHold } from './WeaponIdentity';
 import {
   resolveWhiteboardOrder, WB_MAP_MARGIN, WHITEBOARD_HOLD_SEC, whiteboardMarkInRange,
@@ -70,6 +71,10 @@ import type { UtilitySystem } from './UtilitySystem';
 
 export const BASE_MOVE_SPEED = 62; // map units / sec (~5.4m/s)
 export const PLANT_DURATION_SEC = 4.0;
+const PLANT_RADIUS = 26;
+const SPIKE_PICKUP_RADIUS = 28;
+const LATE_PLANT_SEC = 15;
+const SPIKE_RUN_SPEED = 1.08;
 const OPENING_SCOUT_SEC = 3.2;
 export { DEFUSE_DURATION_SEC, HALF_DEFUSE_SEC } from './PostPlant';
 
@@ -98,6 +103,14 @@ interface ActorMovementState {
   speedMultiplier: number;
   speedBoostTimer: number;
   repathCooldownSec: number;
+}
+
+interface SpikeTrip {
+  actor: LivePlayerState;
+  target: Point2D;
+  path: Point2D[];
+  arrival: number;
+  site?: SiteId;
 }
 
 interface BoardExecution extends ResolvedBoardOrder {
@@ -379,6 +392,9 @@ export class TacticalAI {
   private whiteboardStarted = false;
   private spikePlantProgress = 0;
   private plantingPlayerId: string | null = null;
+  private plantingSite?: SiteId;
+  private spikeTrips: Partial<Record<'plant' | 'recover' | 'defuse', SpikeTrip>> = {};
+  private spikeRetry = { plant: 0, recover: 0, defuse: 0 };
   private defuse = new DefuseDuel();
   private micro!: PlayerMicro;
   private clutchCuts = new Map<string, { nextCheck: number; goal: Point2D | null }>();
@@ -463,8 +479,9 @@ export class TacticalAI {
       delete p.utilityHaste;
       delete p.utilitySlow;
     }
-    this.spikePlantProgress = 0;
-    this.plantingPlayerId = null;
+    this.cancelPlant();
+    this.spikeTrips = {};
+    this.spikeRetry = { plant: 0, recover: 0, defuse: 0 };
     this.defuse = new DefuseDuel();
     this.clutchCuts.clear();
     this.droppedSpikePosition = null;
@@ -1034,6 +1051,61 @@ export class TacticalAI {
     }
   }
 
+  private cancelPlant() {
+    this.plantingPlayerId = null;
+    this.plantingSite = undefined;
+    this.spikePlantProgress = 0;
+  }
+
+  private planSpikeTrip(kind: keyof TacticalAI['spikeRetry'], map: TacticalMapData, actors: readonly LivePlayerState[],
+    targets: readonly { position: Point2D; site?: SiteId }[], radius: number, now: number, available: number, dt: number) {
+    const prior = this.spikeTrips[kind];
+    if (prior && actors.includes(prior.actor) && now <= prior.arrival + 0.6 &&
+        targets.some(t => t.position === prior.target)) return prior;
+    delete this.spikeTrips[kind];
+    if (now < this.spikeRetry[kind] || available < 0) return;
+    this.spikeRetry[kind] = now + 0.5;
+    let best: SpikeTrip | undefined;
+    for (const actor of actors) {
+      const speed = BASE_MOVE_SPEED * SPIKE_RUN_SPEED * getTraitMoveSpeedMultiplier(
+        this.rosterCacheById[actor.playerId], actor.weaponId, false);
+      for (const target of targets) {
+        const time = Math.max(0, distance(actor.position, target.position) - radius) / speed;
+        if (time > available || (best && now + time >= best.arrival)) continue;
+        const walk = spikeWalk(map, actor.position, target.position, radius);
+        if (!walk) continue;
+        const travel = walk.length / speed + (walk.path.length - 1) * dt
+          + Math.min(actor.blindTimer ?? 0, 1) * 0.45 + Math.min(actor.utilitySlow ?? 0, 1) * 0.45;
+        if (travel <= available && (!best || now + travel < best.arrival)) {
+          best = { actor, target: target.position, site: target.site, path: walk.path, arrival: now + travel };
+        }
+      }
+    }
+    this.spikeTrips[kind] = best;
+    return best;
+  }
+
+  private followSpikeTrip(trip: SpikeTrip, map: TacticalMapData, utilities: UtilitySystem, dt: number) {
+    const actor = trip.actor;
+    const move = this.movements.get(actor.playerId);
+    if (!move) return;
+    if (move.waypoints !== trip.path) {
+      move.goal = move.rawGoal = trip.path.at(-1)!;
+      move.waypoints = trip.path;
+      move.waypointIndex = 1;
+      move.repathCooldownSec = 0;
+    }
+    move.watchTarget = trip.target;
+    move.speedMultiplier = SPIKE_RUN_SPEED;
+    const next = move.waypoints[move.waypointIndex];
+    if (next && utilities.activeUtilities.some(u => u.utilityType === 'wall' && u.remainingSec > 0 && u.endPosition &&
+        (u.agentId === 'sage' || u.agentId === 'deadlock') &&
+        segmentToSegmentDistance(actor.position, next, u.position, u.endPosition) <= u.radius + 1)) {
+      move.speedMultiplier = 0;
+    }
+    this.advancePlayerMovement(dt, map, actor);
+  }
+
   public isPlayerBusyWithSpike(playerId: string): boolean {
     return this.plantingPlayerId === playerId || this.defuse.operatorId === playerId;
   }
@@ -1281,10 +1353,7 @@ export class TacticalAI {
         return m?.evacuation ? m.goal : undefined;
       });
       if (!dest) return false;
-      if (this.plantingPlayerId === p.playerId) {
-        this.plantingPlayerId = null;
-        this.spikePlantProgress = 0;
-      }
+      if (this.plantingPlayerId === p.playerId) this.cancelPlant();
       if (this.defuse.defuserId === p.playerId) this.defuse.interrupt(now);
       move.evacuation = key;
       move.rawGoal = move.goal = dest;
@@ -2082,9 +2151,8 @@ export class TacticalAI {
           redirected(p) || this.isPlayerBusyWithSpike(p.playerId))) this.releaseWhiteboard(p, utilities);
     }
     const hasPaintedOrders = this.whiteboardPlayers.size > 0;
-    if (this.plantingPlayerId && attackers.some(p => p.playerId === this.plantingPlayerId && redirected(p))) {
-      this.plantingPlayerId = null;
-      this.spikePlantProgress = 0;
+    if (this.plantingPlayerId && !attackers.some(p => p.playerId === this.plantingPlayerId && p.hasSpike && !redirected(p))) {
+      this.cancelPlant();
     }
     const retakers = spikePosition ? defenders.filter(d => !redirected(d)) : undefined;
     const castSmoke = (spot: SmokeSpot, onlyCaster?: LivePlayerState, label?: string) => {
@@ -2101,14 +2169,22 @@ export class TacticalAI {
       });
     };
     // Elect once before anyone moves; never transfer fractional progress to a faster teammate.
-    const canReachSpike = (p: LivePlayerState) => spikePosition &&
-      distance(p.position, spikePosition) <= DEFUSE_RADIUS &&
-      checkLineOfSight(map, p.position, spikePosition) !== 'wall';
+    const canTouch = (p: LivePlayerState, target: Point2D, radius: number) =>
+      distance(p.position, target) <= radius &&
+      checkLineOfSight(map, p.position, target, utilities.activeUtilities) !== 'wall';
+    const canReachSpike = (p: LivePlayerState) => spikePosition && canTouch(p, spikePosition, DEFUSE_RADIUS);
     const owner = this.defuse.defuserId ? retakers?.find(p => p.playerId === this.defuse.defuserId && canReachSpike(p)) : undefined;
     if (this.defuse.defuserId && !owner) this.defuse.interrupt(roundTimeSec);
     if (!owner && retakers && spikePosition) retakers.sort((a, b) =>
       distance(a.position, spikePosition) - distance(b.position, spikePosition));
-    const point = owner ?? retakers?.find(canReachSpike) ?? retakers?.[0];
+    const clearWindow = spikePlanted && spikePosition && attackers.length === 0 &&
+      !!retakers?.length && spikeTimerSec + dt >= this.defuse.neededSec;
+    if (!clearWindow) delete this.spikeTrips.defuse;
+    let rescue: SpikeTrip | undefined;
+    const clearDefuser = clearWindow ? owner ?? retakers!.find(canReachSpike) ??
+      (rescue = this.planSpikeTrip('defuse', map, retakers!, [{ position: spikePosition }], DEFUSE_RADIUS,
+        roundTimeSec, spikeTimerSec - this.defuse.neededSec, dt))?.actor : undefined;
+    const point = clearDefuser ?? owner ?? retakers?.find(canReachSpike) ?? retakers?.[0];
     const alert = this.defuse.alert;
     if (roundTimeSec >= alert.expiresAtSec) alert.active = false;
     const responder = alert.active && alert.listeners.find(id =>
@@ -2125,15 +2201,20 @@ export class TacticalAI {
           deadCarrier.hasSpike = false;
           this.droppedSpikePosition = { ...deadCarrier.position };
         }
-        if (this.droppedSpikePosition && attackers.length > 0) {
-          const nearest = [...attackers].sort(
-            (a, b) =>
-              distance(a.position, this.droppedSpikePosition!) -
-              distance(b.position, this.droppedSpikePosition!),
-          )[0];
-          if (nearest && distance(nearest.position, this.droppedSpikePosition) <= 28) {
+        if (this.droppedSpikePosition) {
+          const dropped = this.droppedSpikePosition;
+          const opener = this.spikeTrips.recover?.actor;
+          let nearest: LivePlayerState | undefined, near = Infinity;
+          for (const atk of attackers) {
+            const gap = distance(atk.position, dropped);
+            if (gap >= near || !canTouch(atk, dropped, SPIKE_PICKUP_RADIUS)) continue;
+            nearest = atk; near = gap;
+            if (atk === opener) break;
+          }
+          if (nearest) {
             nearest.hasSpike = true;
             this.droppedSpikePosition = null;
+            delete this.spikeTrips.recover;
           }
         }
       }
@@ -2907,6 +2988,19 @@ export class TacticalAI {
       return true;
     };
 
+    const latePlant = phaseTimeRemainingSec <= LATE_PLANT_SEC;
+    const attackThreat = (actor: LivePlayerState, objective: Point2D) => defenders.some(d => {
+      if ((d.blindTimer ?? 0) > 0) return false;
+      const gap = distance(d.position, actor.position);
+      return (gap < 112 || distance(d.position, objective) < 70) &&
+        checkLineOfSight(map, actor.position, d.position, utilities.activeUtilities) === 'clear';
+    });
+    const dropped = !spikePlanted ? this.droppedSpikePosition : null;
+    const recover = dropped && phaseTimeRemainingSec > PLANT_DURATION_SEC && atkTeamTactic !== 'SAVE'
+      ? roundTimeSec < this.spikeRetry.recover ? this.spikeTrips.recover : this.planSpikeTrip('recover', map,
+        attackers.filter(a => distance(a.position, dropped) <= 180 && !redirected(a) && !attackThreat(a, dropped)),
+        [{ position: dropped }], SPIKE_PICKUP_RADIUS, roundTimeSec, phaseTimeRemainingSec - PLANT_DURATION_SEC, dt)
+      : undefined;
     for (const atk of attackers) {
       const hasWhiteboard = hasPaintedOrders && this.whiteboardPlayers.has(atk.playerId);
       if (!hasWhiteboard && holdingOpening(atk)) continue;
@@ -2919,6 +3013,65 @@ export class TacticalAI {
       const role = this.plan.attackerRoles.get(atk.playerId) ?? 'SUPPORT';
       if (pressureActive && this.evadePressure(atk, defenders, utilities, map, dt, roundTimeSec,
         !redirected(atk) && !atk.hasSpike && phaseTimeRemainingSec > 8, output)) continue;
+      const ordered = !redirected(atk) && !tacticalMarkers.some(m =>
+        m.targetPlayerId === 'TEAM' && (m.teamSide ?? 'A') === attackingSide);
+      if (!spikePlanted && atk.hasSpike && ordered) {
+        let plant = this.plantingPlayerId === atk.playerId && this.plantingSite
+          ? getSiteZone(map, this.plantingSite) : undefined;
+        if (plant && !canTouch(atk, plant.plantPoint, PLANT_RADIUS)) {
+          this.cancelPlant();
+          plant = undefined;
+        }
+        if (!plant && phaseTimeRemainingSec + dt >= PLANT_DURATION_SEC) {
+          const ready = [siteZone, ...map.siteZones.filter(s => s !== siteZone)].find(s =>
+            canTouch(atk, s.plantPoint, PLANT_RADIUS) && (latePlant || !attackThreat(atk, s.plantPoint)));
+          plant = ready;
+        }
+        if (plant) {
+          if (hasWhiteboard) this.releaseWhiteboard(atk, utilities);
+          atk.aiState = 'PLANTING';
+          atk.intentLabel = `正在 ${plant.site} 包点安装爆能器`;
+          this.plantingPlayerId = atk.playerId;
+          this.plantingSite = plant.site;
+          this.spikePlantProgress += dt;
+          this.advancePlayerMovement(dt, map, atk);
+          if (this.spikePlantProgress + 1e-8 >= PLANT_DURATION_SEC) {
+            output.spikePlantedNow = { site: plant.site, position: { ...plant.plantPoint }, planterId: atk.playerId };
+            atk.hasSpike = false;
+            atk.ultPoints = Math.min(atk.maxUltPoints, atk.ultPoints + 1);
+            this.cancelPlant();
+          }
+          continue;
+        }
+        const secured = !latePlant && this.plan.executeStartSec !== null &&
+          distance(atk.position, siteZone.plantPoint) <= 70 && !attackThreat(atk, siteZone.plantPoint) &&
+          attackers.some(a => a !== atk && distance(a.position, siteZone.plantPoint) <= 44 &&
+            !attackThreat(a, siteZone.plantPoint));
+        if ((latePlant || secured) && phaseTimeRemainingSec > PLANT_DURATION_SEC) {
+          const targets = [{ position: siteZone.plantPoint, site: siteZone.site }];
+          if (latePlant && atkTeamTactic === 'DEFAULT') for (const s of map.siteZones) {
+            if (s !== siteZone) targets.push({ position: s.plantPoint, site: s.site });
+          }
+          const trip = this.planSpikeTrip('plant', map, [atk], targets, PLANT_RADIUS,
+            roundTimeSec, phaseTimeRemainingSec - PLANT_DURATION_SEC, dt);
+          if (trip) {
+            if (hasWhiteboard) this.releaseWhiteboard(atk, utilities);
+            atk.aiState = 'EXECUTE';
+            atk.intentLabel = `${latePlant ? '时间告急' : '包点已清'} · 前往 ${trip.site} 点下包`;
+            this.followSpikeTrip(trip, map, utilities, dt);
+            continue;
+          }
+        }
+      } else if (this.plantingPlayerId === atk.playerId) {
+        this.cancelPlant();
+      }
+      if (dropped && ordered && recover?.actor === atk && !attackThreat(atk, dropped)) {
+        if (hasWhiteboard) this.releaseWhiteboard(atk, utilities);
+        atk.aiState = 'EXECUTE';
+        atk.intentLabel = '安全窗口 · 拾取掉落爆能器';
+        this.followSpikeTrip(recover, map, utilities, dt);
+        continue;
+      }
       if (hasWhiteboard && this.followWhiteboard(map, atk, utilities,
         whiteboardThreat(atk, defenders), dt, roundTimeSec, output)) continue;
 
@@ -3149,45 +3302,6 @@ export class TacticalAI {
           // PHASE 2: EXECUTE 爆弹期
           const execElapsed = roundTimeSec - this.plan.executeStartSec;
 
-          // If Spike Carrier reaches plantPoint and site is reasonably clear (no close unsmoked threat) -> PLANT!
-          if (atk.hasSpike) {
-            const distToPlant = distance(atk.position, siteZone.plantPoint);
-            const closeThreat = defenders.some((d) => {
-              if ((d.blindTimer ?? 0) > 0) return false;
-              const dist = distance(d.position, atk.position);
-              if (dist < 45) return true;
-              return (
-                dist < 112 &&
-                checkLineOfSight(map, atk.position, d.position, utilities.activeUtilities) ===
-                  'clear'
-              );
-            });
-
-            if (distToPlant <= 26 && (!closeThreat || phaseTimeRemainingSec <= 14)) {
-              atk.aiState = 'PLANTING';
-              atk.intentLabel = `正在 ${activeTargetSite} 包点安装爆能器`;
-              this.plantingPlayerId = atk.playerId;
-              this.spikePlantProgress += dt;
-
-              if (this.spikePlantProgress >= PLANT_DURATION_SEC) {
-                output.spikePlantedNow = {
-                  site: activeTargetSite,
-                  position: { ...siteZone.plantPoint },
-                  planterId: atk.playerId,
-                };
-                atk.hasSpike = false;
-                atk.ultPoints = Math.min(atk.maxUltPoints, atk.ultPoints + 1);
-                this.plantingPlayerId = null;
-                this.spikePlantProgress = 0;
-              }
-              this.advancePlayerMovement(dt, map, atk);
-              continue;
-            } else if (this.plantingPlayerId === atk.playerId) {
-              this.plantingPlayerId = null;
-              this.spikePlantProgress = Math.max(0, this.spikePlantProgress - dt * 1.5);
-            }
-          }
-
           const order = assault?.orders.get(atk.playerId);
           // A real contact still releases the sentinel to intercept a rotation.
           // Free the next slot too: the detached player won't cross this gate.
@@ -3393,12 +3507,17 @@ export class TacticalAI {
       const hasWhiteboard = hasPaintedOrders && this.whiteboardPlayers.has(def.playerId);
       if (!hasWhiteboard && holdingOpening(def)) continue;
       if (dodge(def, defenders, def === point && spikePlanted && spikeTimerSec <= this.defuse.neededSec + 0.85)) continue;
-      if (pressureActive && this.evadePressure(def, attackers, utilities, map, dt, roundTimeSec,
+      const priorityDefuse = def === clearDefuser;
+      if (priorityDefuse) {
+        if (hasWhiteboard) this.releaseWhiteboard(def, utilities);
+        this.playerSaveFlags.delete(def.playerId);
+      }
+      if (!priorityDefuse && pressureActive && this.evadePressure(def, attackers, utilities, map, dt, roundTimeSec,
         !redirected(def) && (!spikePlanted || spikeTimerSec > 12), output)) {
         if (def.playerId === this.defuse.defuserId) this.defuse.interrupt(roundTimeSec);
         continue;
       }
-      if (hasWhiteboard && this.followWhiteboard(map, def, utilities,
+      if (!priorityDefuse && hasWhiteboard && this.followWhiteboard(map, def, utilities,
         whiteboardThreat(def, attackers), dt, roundTimeSec, output)) continue;
 
       const defPersonalMarker = tacticalMarkers.find(
@@ -3421,11 +3540,11 @@ export class TacticalAI {
         ((defenders.length <= 2 && attackers.length - defenders.length >= 2) ||
           spikeTimerSec < minDefTimeNeeded + minDefDistance / BASE_MOVE_SPEED + 0.8);
 
-      if (
+      if (!priorityDefuse && (
         (defTeamTactic === 'SAVE' && !defenderSaveBanned) ||
         (defenderSavingCondition && HIGH_VALUE_WEAPONS.has(def.weaponId)) ||
         defSaveInstinct || keepDef
-      ) {
+      )) {
         if (keepDef) this.micro.report(output, def, 'clutch', '拆包时间不足，撤退保枪');
         if (this.defuse.defuserId === def.playerId) this.defuse.interrupt(roundTimeSec);
         if (defCall) defCall.message = '放弃回防，保枪撤退';
@@ -3627,13 +3746,13 @@ export class TacticalAI {
         }
         const waitingForCover = defStyle === 'retake' && roundTimeSec < this.coverUntil && distToStaging < 170 &&
           !canReachSpike(def) && spikeTimerSec > minDefTimeNeeded + 9;
-        const readyToPushSite = !waitingForCover && (
+        const readyToPushSite = priorityDefuse || (!waitingForCover && (
           defenders.length === 1 ||
           stagedCount >= Math.min(2, defenders.length) ||
           spikeTimerSec < 29 ||
           (retakeInfo.arrivedAtStagingSec !== null &&
             roundTimeSec - retakeInfo.arrivedAtStagingSec >= retakeSyncWaitSec) ||
-          distance(def.position, spikePosition) < 185);
+          distance(def.position, spikePosition) < 185));
 
         if (!readyToPushSite) {
           def.aiState = 'RETAKE_STAGING';
@@ -3675,6 +3794,12 @@ export class TacticalAI {
           }
         }
 
+        if (priorityDefuse && rescue?.actor === def && !canReachSpike(def)) {
+          def.aiState = 'RETAKE_EXEC';
+          def.intentLabel = '对手已全灭 · 赶赴爆能器拆包';
+          this.followSpikeTrip(rescue, map, utilities, dt);
+          continue;
+        }
         if (isPointDef && canReachSpike(def)) {
           const exposed = !(def.blindTimer && def.blindTimer > 0) && attackers.some(a =>
             checkLineOfSight(map, def.position, a.position, utilities.activeUtilities) === 'clear');
