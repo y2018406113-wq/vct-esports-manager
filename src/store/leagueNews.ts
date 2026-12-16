@@ -52,7 +52,7 @@ export type LeagueNewsEvent = Moment & (
   | ResultEvent
   | {kind:'transfer-rumor'; player:string; buyer:NewsTeam; seller?:NewsTeam; reason:string; offer?:number}
   | {kind:'transfer-official'; players:readonly string[]; teams:readonly NewsTeam[]; headline?:string;
-    transferFee?:number; mode?:'sign'|'swap'|'free'|'loan'|'sale'}
+    transferFee?:number; release?:boolean; mode?:'sign'|'swap'|'free'|'loan'|'sale'}
   | {kind:'sponsor-signed'|'sponsor-bonus'|'sponsor-penalty'; team:NewsTeam; sponsor:string; amount:number; goal?:string}
   | {kind:'youth-promoted'; team:NewsTeam; player:string; age?:number; rating?:number; potential?:number; seat?:'starter'|'bench'}
   | {kind:'honor'|'hall-of-fame'; team:NewsTeam; player:string; award:string; event?:string; acs?:number}
@@ -140,7 +140,7 @@ function articles(e:LeagueNewsEvent): LeagueNewsItem[] {
       const action=e.mode==='loan'?'短租签约':e.mode==='swap'?'球员交换':e.mode==='free'?'自由球员签约':'转会';
       return [make(e,e.kind,e.teams,e.headline || `${clubs} 确认${action}：${names}`,
         `${names ? '涉及选手：'+names+'。' : ''}${clubs ? '相关俱乐部：'+clubs+'。' : ''}${
-          e.transferFee===undefined ? '' : '实付转会费 '+amount(e.transferFee)+'。'}交易已确认。`)];
+          e.transferFee===undefined ? '' : '实付转会费 '+amount(e.transferFee)+'。'}${e.release?'现已进入自由市场，可在转会窗关闭前参与免签。':'交易已确认。'}`)];
     }
     case 'sponsor-signed': return [make(e,e.kind,[e.team],`${e.sponsor} 签约 ${e.team.shortName}`,
       `基础赞助费 +${amount(e.amount)} 已入账。${e.goal ? '本季目标：'+e.goal+'。' : ''}`)];

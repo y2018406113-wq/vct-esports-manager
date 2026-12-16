@@ -41,9 +41,9 @@ export function transferNewsEvents(state: CareerState, next: Partial<CareerState
     const known = row.players.flatMap(key => { const p = players.get(key); return p ? [p] : []; });
     const userInvolved = row.clubs.includes(clubKey(state.userTeamId ?? ''));
     // Routine low-rated AI moves stay in the transfer desk's dedicated log.
-    if (!involved.length || !known.length || (!userInvolved && !known.some(p => p.rating >= 88))) continue;
+    if (!involved.length || !known.length || (!row.operation && !userInvolved && !known.some(p => p.rating >= 88))) continue;
     result.push({ ...context(state, 'market:' + shortKey(transferKey(row)), row.year), kind:'transfer-official',
-      players: known.map(p => p.handle), teams: involved, headline: row.headline, mode: row.kind });
+      players: known.map(p => p.handle), teams: involved, headline: row.headline, mode: row.kind, ...(row.operation==='expiry' ? {release:true} : {}) });
   }
   return result;
 }

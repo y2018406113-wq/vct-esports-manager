@@ -2,7 +2,9 @@ import { ArrowLeft, ArrowRight, ArrowRightLeft, ChevronLeft, ChevronRight, Eye, 
 import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { REGION_IDS } from '../../../data';
 import { useCareerStore } from '../../../store';
-import { isImport, MAX_IMPORTS } from '../../../store/playerRegions';
+import { goalLabels } from '../../../store/aiClubFinance';
+import { clubKey } from '../../../store/dynasty';
+import { isImport, MAX_IMPORTS, playerKey } from '../../../store/playerRegions';
 import { playerResidency } from '../../../data/residency';
 import type { PlayerRole, Team } from '../../../types';
 import { ClubMark } from '../ClubMark';
@@ -121,6 +123,24 @@ export default function TransferHub({ onExit, initialCustomId, focus }: { onExit
 }
 
 const pageSize = 7;
+function ClubBoard({club,offseason}:{club:Team;offseason:boolean}) {
+  const a = club.aiClub;
+  if (!a) return null;
+  const r = a.recap;
+  const plan = r ? {challenge:'补强冲冠',rebuild:'精简重建',hold:'稳定阵容'}[r.plan] : '赛季目标';
+  const listed = offseason && club.roster.find(p=>playerKey(p)===r?.listed);
+  return <section className="mx-ai-board" data-testid="ai-club-board" aria-label="俱乐部经营">
+    <header><strong>{club.shortName} · {plan}</strong><b>声望 {a.reputation}</b></header>
+    <div>目标 · {goalLabels[a.goal]}　{a.wins} 胜 {a.played-a.wins} 负</div>
+    <dl><div><dt>可用资金</dt><dd>{money(club.budget)}</dd></div>
+      <div><dt>赛事奖金</dt><dd>{money(a.prize)}</dd></div>
+      <div><dt>分成与赞助</dt><dd>{money(a.sponsor)}</dd></div></dl>
+    {listed && <strong>挂牌 · {listed.handle}，免核心溢价</strong>}
+    {r?.move && <div>{r.move}</div>}
+    {r?.renewed && <div>核心续约 · {r.renewed}</div>}
+  </section>;
+}
+
 function Directory({ home, disabled, onTalk, resume, initialClub }: {
   home?:Team; disabled:boolean; onTalk:(listing:Listing)=>void; resume:RefObject<HTMLButtonElement|null>; initialClub?:string;
 }) {
@@ -147,6 +167,9 @@ function Directory({ home, disabled, onTalk, resume, initialClub }: {
   const index = Math.min(page, Math.max(0, total - 1));
   const rows = results.slice(index * pageSize, (index + 1) * pageSize);
   const focus = rows.find(x => x.player.id === selected) ?? rows[0];
+  const auctions = state.transferMarket.freeAuctions ?? [];
+  const bidding = focus && auctions.find(a=>a.playerKey===playerKey(focus.player));
+  const clubName = (id:string) => Object.values(state.teams).find(t=>clubKey(t.id)===id)?.shortName ?? id;
   const details = useRef<HTMLElement>(null);
   function inspect(id:string) {
     select(id);
@@ -221,7 +244,7 @@ function Directory({ home, disabled, onTalk, resume, initialClub }: {
             return <button key={player.id} type="button" className="mx-row" aria-pressed={player.id === focus.player.id}
               onClick={() => inspect(player.id)}>
               <b>{player.rating}</b>
-              <span className="mx-name">{player.handle} {row.bench && <small>替补</small>} {player.isIgl && <small>IGL</small>}</span>
+              <span className="mx-name">{player.handle} {auctions.some(a=>a.playerKey===playerKey(player)) && <small>到期</small>} {row.bench && <small>替补</small>} {player.isIgl && <small>IGL</small>}</span>
               <span className="mx-club">{seller && <ClubMark team={seller} size="sm"/>}{seller?.shortName ?? '自由身'}
                 <small>{seller?.region ?? playerResidency(player) ?? '待核实'}</small></span>
               <span>{playerRoleLabel[player.role]}</span>
@@ -239,6 +262,12 @@ function Directory({ home, disabled, onTalk, resume, initialClub }: {
       </div>
       {focus && <aside className="mx-panel" ref={details} tabIndex={-1} aria-label="球探报告">
         <Dossier listing={focus} home={home}/>
+        {focus.seller && <ClubBoard club={focus.seller} offseason={transferWindow(state).offseason}/>}
+        {bidding && <section className="mx-ai-board" data-testid="free-auction" aria-label="到期自由人竞价">
+          <header><strong>合同到期 · {clubName(bidding.origin)}</strong><b>{bidding.bids.length} 份报价</b></header>
+          {bidding.bids.map(b=><div key={b.club}>{clubName(b.club)}　年薪 {money(b.salary)}</div>)}
+          <div>{bidding.bids.length ? '年薪至少匹配最高报价，仍须球员同意。' : '暂未收到其他俱乐部报价。'}收窗前可免签。</div>
+        </section>}
         <div className="mx-trade">
           <div><span>参考身价</span><strong>{money(focus.value)}</strong></div>
           <button className="mx-primary" disabled={disabled||!!(focus.seller&&crossTeamLock(state))||(!talk&&!!crisisBlock)}

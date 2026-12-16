@@ -59,6 +59,7 @@ export interface TransferNews {
   clubs: string[];
   players: string[];
   kind: 'swap' | 'free' | 'sale' | 'sign';
+  operation?: 'challenge' | 'rebuild' | 'expiry' | 'auction';
   headline: string;
 }
 export const AI_TRANSFER_ACTIVITIES = ['conservative', 'standard', 'active'] as const;
@@ -66,7 +67,14 @@ export type AiTransferActivity = typeof AI_TRANSFER_ACTIVITIES[number];
 export const isAiTransferActivity = (value: unknown): value is AiTransferActivity =>
   AI_TRANSFER_ACTIVITIES.some(activity => activity === value);
 
+export interface FreeAuction {
+  playerKey: string;
+  origin: string;
+  bids: {club:string; salary:number}[];
+}
 export interface TransferBook {
+  /** Stable club and player identities survive the historical team-ID prefix change. */
+  freeAuctions?: FreeAuction[];
   aiActivity?: AiTransferActivity;
   window?: number;
   /** The calendar key closed by the coach before a fixture or via the market. */

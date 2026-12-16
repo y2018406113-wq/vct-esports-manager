@@ -298,7 +298,9 @@ export function settleCustomMarket(state: CareerState, match?: ScheduleMatch): P
   if (!state.userTeamId || !transferWindow(state).open ||
       (match && ![match.teamAId, match.teamBId].includes(state.userTeamId)) ||
       state.activeLiveMatch || state.preparation) return {};
-  const available = state.freeAgents.filter(p => p.customProfile).sort((a,b) => b.rating - a.rating);
+  const released = new Set((state.transferMarket.news??[]).filter(n=>n.operation==='expiry' &&
+    (state.transferMarket.window??0)-n.window<=2).flatMap(n=>n.players));
+  const available = state.freeAgents.filter(p => p.customProfile && !released.has(playerKey(p))).sort((a,b) => b.rating - a.rating);
   if (!available.length) return {};
   const teams = { ...state.teams };
   const signed = new Set<string>();
@@ -318,7 +320,7 @@ export function settleCustomMarket(state: CareerState, match?: ScheduleMatch): P
     const result = install(bid.team, player, bid.outgoingId, freeAgents);
     if (registrationError(state,result.team)) continue;
     const released = bid.team.roster.find(p => p.id === bid.outgoingId)!;
-    contracts[playerKey(player)] = terms;
+    contracts[playerKey(player)] = { ...terms, prepaidThrough:state.seasonYear+Number(state.phase==='COMPLETED') };
     contracts[playerKey(released)] = defaultContract(released,true);
     teams[bid.team.id] = { ...result.team, budget:bid.team.budget-terms.salary };
     transferMarket = news(transferMarket,state.seasonYear,'free',[bid.team],[player,released],

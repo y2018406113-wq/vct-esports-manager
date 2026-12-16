@@ -128,6 +128,12 @@ button.mx-row:hover { background:#1b2c3d; }
 .mx-ratings b { display:block; height:100%; background:var(--color-good); }
 .mx-pool { gap:.55rem; }
 .mx-agent { display:flex; align-items:center; gap:.14rem; font-size:.78rem; }
+.mx-ai-board { border-top:var(--mx-border); padding:1rem var(--mx-inset); display:grid; gap:.55rem; font-size:.81rem; color:var(--color-muted); overflow-wrap:anywhere; }
+.mx-ai-board header { display:flex; flex-wrap:wrap; justify-content:space-between; gap:.4rem; }
+.mx-ai-board b, .mx-ai-board > strong { color:var(--color-good); }
+.mx-ai-board dl { margin:.15rem 0 0; display:grid; grid-template-columns:repeat(auto-fit,minmax(5.2rem,1fr)); gap:.5rem; }
+.mx-ai-board dd, .mx-ai-board header strong { font-weight:750; color:var(--color-ink); }
+.mx-ai-board dd { margin:.2rem 0 0; font-variant-numeric:tabular-nums; }
 .mx-trade { border-top:var(--mx-border); background:#152231; padding:1.1rem var(--mx-inset); }
 .mx-trade strong { font-size:1.7rem; }
 .mx-trade button { flex:0 1 52%; min-width:8.2rem; min-height:3rem; }

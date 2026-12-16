@@ -88,6 +88,13 @@ function validPlayer(v: unknown) {
         ratingKeys.every(k=>int(g[k],1,99)) && int(g.rating,1,Number(d.potential)) &&
         array(g.locks,k=>enumOf(k,ratingKeys.slice(0,-1)))));
 }
+function validAiClub(v:unknown) {
+  return obj(v) && year(v.year) && int(v.reputation,0,100) && enumOf(v.goal,['title','international','playoffs','develop']) &&
+    num(v.openingBudget) && ['played','wins','internationalWins','prize','sponsor','expenses'].every(k=>int(v[k])) &&
+    Array.isArray(v.settled) && v.settled.length<=4 && v.settled.every(hasText) &&
+    optional(v.recap,r=>obj(r) && year(r.year) && enumOf(r.plan,['challenge','rebuild','hold']) && bool(r.met) &&
+      optional(r.listed,hasText) && optional(r.move,hasText) && optional(r.renewed,hasText));
+}
 function validTeam(v: unknown): v is Row {
   return obj(v) && identifier(v.id) && str(v.name) && str(v.shortName) && enumOf(v.region,regions) &&
     enumOf(v.group,['Alpha','Omega']) && color(v.primaryColor) && color(v.secondaryColor) &&
@@ -95,7 +102,7 @@ function validTeam(v: unknown): v is Row {
     dict(v.mapMastery,n=>num(n,0,100)) && array(v.roster,validPlayer) &&
     Array.isArray(v.roster) && v.roster.length <= 5 &&
     optional(v.reserves,n=>Array.isArray(n) && n.length<=2 && n.every(validPlayer)) &&
-    validStoredCohesion(v as unknown as Team) &&
+    validStoredCohesion(v as unknown as Team) && optional(v.aiClub,validAiClub) &&
     optional(v.mapAgentPresets,n=>dict(n,p=>dict(p,hasText))) &&
     optional(v.tacticScripts, maps => dict(maps, sides => obj(sides) && Object.entries(sides).every(
       ([side, script]) => (side === 'attack' || side === 'defense') && validScript(script)))) &&
@@ -221,10 +228,13 @@ function checkedSnapshot(value: unknown): CareerSaveSnapshot {
         array(v.retiredKeys,identifier) && array(v.players,p=>obj(p) && identifier(p.id) && str(p.handle) &&
           num(p.age,0,200) && num(p.potential,0,100) && obj(p.before) && ratings(p.before) &&
           obj(p.after) && ratings(p.after))) ||
-      !optional(s.transferMarket,v=>obj(v) && int(v.round) && int(v.serial) && optional(v.aiActivity,isAiTransferActivity) && dict(v.contracts,c=>obj(c) &&
-        num(c.value) && num(c.salary) && optional(c.prepaidThrough,n=>int(n,0,9999)) &&
-        optional(c.expiresAfter,year) && optional(c.renewal,r=>validContractRenewal(r,c.expiresAfter as number|undefined)) &&
-        int(c.years,0,3) && num(c.clause) &&
+      !optional(s.transferMarket,v=>obj(v) && int(v.round) && int(v.serial) && optional(v.aiActivity,isAiTransferActivity) &&
+        optional(v.freeAuctions,rows=>Array.isArray(rows) && rows.length<=350 && rows.every(a=>obj(a) &&
+          hasText(a.playerKey) && hasText(a.origin) && Array.isArray(a.bids) && a.bids.length<=4 &&
+          a.bids.every(b=>obj(b) && hasText(b.club) && int(b.salary,1,10000000)))) &&
+        dict(v.contracts,c=>obj(c) &&
+        num(c.value) && num(c.salary) && optional(c.expiresAfter,year) && optional(c.renewal,r=>validContractRenewal(r,c.expiresAfter as number|undefined)) &&
+        optional(c.prepaidThrough,n=>int(n,0,9999)) && int(c.years,0,3) && num(c.clause) &&
         enumOf(c.promise,['core','starter','rotation'])) &&
         array(v.inbox,b=>obj(b) && str(b.id,2000) && identifier(b.buyerId) && identifier(b.playerId) && int(b.expires) && num(b.cash)) &&
         nullable(v.talk,t=>obj(t) && str(t.id,2000) && identifier(t.targetId) && enumOf(t.stage,['club','personal']) &&
