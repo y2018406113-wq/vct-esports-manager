@@ -118,6 +118,7 @@ export interface CombatStepContext {
   firstBloodTaken: boolean;
   isPlayerMoving: (playerId: string) => boolean;
   areaAimState?: (playerId: string) => AreaAimState | undefined;
+  internationalPressure?: ReadonlyMap<string, {accuracyScale: number; reactionSec: number}>;
   onShot?: (player: LivePlayerState, target: Point2D) => void;
   onFatal?: (player: LivePlayerState) => boolean;
   onKill?: (killer: LivePlayerState, victim: LivePlayerState, enemyAlive: number,
@@ -786,6 +787,7 @@ export class CombatResolver {
       const contact = this.acquireContact(shooter, alivePlayers, ctx, refragWindow, areaAim, rng, onKnownEnemy);
       if (!contact) continue;
       const { bestLos, bestSmokeMode, lastContact, armed, ability, equipmentId, shooterWeapon, cue } = contact;
+      const pressure = armed ? undefined : ctx.internationalPressure?.get(shooter.playerId);
       let { bestTarget } = contact;
       const aimPoint = cue?.area ?? lastContact ?? bestTarget!.position;
       const aimAngle = Math.atan2(aimPoint.y - shooter.position.y, aimPoint.x - shooter.position.x);
@@ -852,6 +854,7 @@ export class CombatResolver {
           react *= DUEL_AND_SNOWBALL_CALIBRATION.outnumberedReactScale;
         }
         react *= 1 - ((shooterMastery - 80) / 100) * 0.45;
+        if (pressure) react += pressure.reactionSec;
         if ((shooter.blindTimer ?? 0) > 0) react += 0.25;
         this.reactionDelaySec.set(shooter.playerId, Math.max(0.05, react));
       }
@@ -1028,7 +1031,7 @@ export class CombatResolver {
 
       const cover = !armed && weapon && bestLos === 'clear'
         ? partialCoverScale(ctx.map, shooter.position, bestTarget.position, weapon) : 1;
-      const didHit = rng() <= mods.hitChance * cover;
+      const didHit = rng() <= mods.hitChance * cover * (pressure?.accuracyScale ?? 1);
       let isHeadshot = false;
       let rawDamage = 0;
 

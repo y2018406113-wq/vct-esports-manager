@@ -4,6 +4,7 @@ import { validStoredCohesion } from './lineupCohesion';
 import { validContractRenewal } from './contractRenewal';
 import { validChallengersState } from './challengers';
 import { validLeagueNews } from './leagueNews';
+import { validInternationalExperience } from '../engine/InternationalPressure';
 import { REPORT_COMPETITIONS } from '../types/report';
 import { isAiTransferActivity } from '../types/transfer';
 import { parseHistoricalYear, SIMULATED_DYNASTY } from '../data/eras/historicalSeasons';
@@ -151,6 +152,7 @@ const matchTeams = (v: Row) => validTeam(v.teamA) && v.teamA.id === v.teamAId &&
   validTeam(v.teamB) && v.teamB.id === v.teamBId;
 function validLive(v: unknown) {
   return obj(v) && v.version === 1 && v.isCareerMatch === true && identifier(v.matchId) && matchTeams(v) &&
+    optional(v.internationalExperience,validInternationalExperience) &&
     side(v.controlledSide) && side(v.attackingSide) && side(v.initialAttackingSide) &&
     timestamp(v.updatedAt) && int(v.roundNumber,1,500) && int(v.teamARounds,0,500) && int(v.teamBRounds,0,500) &&
     int(v.uidCounter) && num(v.totalClockSec) && num(v.buyPhaseDurationSec,0,1000) &&

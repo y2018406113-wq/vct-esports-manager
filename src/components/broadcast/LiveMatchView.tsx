@@ -1,5 +1,6 @@
 import { fixtureSeed } from '../../engine/SeededRng';
-import { broadcastPool, checkpointMatchesFixture, findMatchById, liveMatchScope, matchPoolForCareer } from '../../store/useCareerStore';
+import { broadcastPool, checkpointMatchesFixture, findMatchById, getActiveStageMatches, liveMatchScope, matchPoolForCareer } from '../../store/useCareerStore';
+import { careerInternationalExperience } from '../../store/internationalExperience';
 import { scopeForHistoricalFixture } from '../../store/historicalMatchPool';
 import type { ActiveChallengersMatch } from '../../store/challengersLive';
 import { resolveVctMapPool } from '../../data/eras/vctMapPools';
@@ -370,14 +371,19 @@ function NativeLiveMatchView({
 
       const scoreOnlyMap = cfg.isCareerMatch ? (mapId: MapId, side: TeamSide, rng: () => number) =>
         simulateSingleMapScore(cfg.teamA, cfg.teamB, mapId, rng, cfg.upperBracketAdvantageTeamA, {forceStartingAttackSide: side}) : undefined;
+      const career = useCareerStore.getState();
+      const internationalExperience = cfg.isCareerMatch && !challengerScope && !cfg.restoreState
+        ? careerInternationalExperience(career, getActiveStageMatches(career).find(m => m.id === cfg.matchId), cfg.teamA, cfg.teamB)
+        : undefined;
       const sim = cfg.restoreState
         ? MatchSimulator.restore(cfg.restoreState, scoreOnlyMap)
         : new MatchSimulator({
             matchId: cfg.matchId,
             seed: cfg.isCareerMatch
-              ? fixtureSeed(useCareerStore.getState().seasonYear, cfg.matchId, cfg.teamA.id, cfg.teamB.id)
+              ? fixtureSeed(career.seasonYear, cfg.matchId, cfg.teamA.id, cfg.teamB.id)
               : JSON.stringify(['exhibition', cfg.teamA.id, cfg.teamB.id, cfg.bestOf]),
-            historicalMapPool: challengerScope ? undefined : broadcastPool(useCareerStore.getState(), cfg.matchId, cfg.isCareerMatch),
+            historicalMapPool: challengerScope ? undefined : broadcastPool(career, cfg.matchId, cfg.isCareerMatch),
+            internationalExperience,
             teamA: cfg.teamA,
             teamB: cfg.teamB,
             bestOf: cfg.bestOf,
