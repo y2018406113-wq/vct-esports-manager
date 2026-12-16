@@ -6,6 +6,7 @@ import { CHALLENGERS_RULES, challengersPlayerStats, challengersStandings, nextCh
 import { clubKey } from '../../../store/dynasty';
 import { reportSources, sameTeamInReport } from '../../../store/matchReports';
 import { playerKey } from '../../../store/playerRegions';
+import { isYouth } from '../../../store/youthAcademy';
 import type { RegionId, MatchReport, Team } from '../../../types';
 import type { ChallengersFixture, ChallengersLeague } from '../../../types/challengers';
 import type { TransferResult } from '../../../types/transfer';
@@ -132,7 +133,7 @@ function LineupStats({ team, league }: { team: Team; league: ChallengersLeague }
         <tbody>{team.roster.map(p => {
           const stats = data.get(playerKey(p));
           return <tr key={p.id}>
-            <th scope="row"><strong>{p.handle}</strong><small>{TIER2_ROLES[p.role]}{p.youth && ' · 青训'}</small></th>
+            <th scope="row"><strong>{p.handle}</strong><small>{TIER2_ROLES[p.role]}{isYouth(p) && ' · 青训'}</small></th>
             <td>{p.rating}</td><td>{stats?.matches ?? 0}</td>
             <td title={stats ? sourceLabel(stats.sources) : undefined}>{fixed(stats?.acs,0)}</td>
             <td>{stats?.kd===Infinity ? '∞' : fixed(stats?.kd,2)}</td>
