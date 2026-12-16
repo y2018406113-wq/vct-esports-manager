@@ -7,6 +7,7 @@ import { parseSaveTransfer } from './saveTransfer';
 import { loadCareerSnapshot, saveCareerSnapshot } from './storage';
 import { runLeagueWindow } from './leagueTransfers';
 import { boardWindow } from './aiClubWindow';
+import { renewalQuote } from './contractRenewal';
 
 const get = useCareerStore.getState;
 const set = useCareerStore.setState;
@@ -145,4 +146,26 @@ it('requires real funds for a competing transfer, boosts the buyer and protects 
   expect(moved.teams.edg).toEqual(s.teams.edg);
   const broke=Object.fromEntries(Object.values(teams).map(t=>[t.id,{...t,budget:100}]));
   expect(boardWindow({...before,teams:broke},1).transferMarket.news?.some(n=>n.operation==='challenge')).toBe(false);
+});
+
+it('keeps a manually renewed starter out of the expiry auction and activates the prepaid deal only after rollover', {timeout:18000},async()=>{
+  get().startNewCareer('xlg','v340-renew-with-league');
+  const initial=get(), star=initial.teams.xlg!.roster.find(p=>p.handle==='ZmjjKK')!, key=playerKey(star);
+  const current=contractOf(initial.transferMarket,star), year=initial.seasonYear;
+  set({transferMarket:{...initial.transferMarket,contracts:{...initial.transferMarket.contracts,
+    [key]:{...current,expiresAfter:year,years:1,prepaidThrough:0}}}});
+  const quote=renewalQuote(get(),star.id,2,'core')!;
+  expect((await get().renewPlayerContract({playerId:star.id,years:2,promise:'core',salary:quote.floor,quoteId:quote.quoteId})).ok).toBe(true);
+  finish();
+  const completed=get(), pending=completed.transferMarket.contracts[key]!;
+  expect(pending).toMatchObject({salary:current.salary,prepaidThrough:0,expiresAfter:year+2,renewal:{startsSeason:year+1}});
+  expect(completed.transferMarket.freeAuctions?.some(a=>a.playerKey===key)).not.toBe(true);
+  expect(completed.freeAgents.some(p=>playerKey(p)===key)).toBe(false);
+  get().startNextSeason();
+  const next=get(), active=next.transferMarket.contracts[key]!;
+  expect(next.seasonYear).toBe(year+1);
+  expect(next.teams.xlg!.roster.some(p=>playerKey(p)===key)).toBe(true);
+  expect(active).toMatchObject({salary:quote.floor,years:2,prepaidThrough:year+2,expiresAfter:year+2});
+  expect(active.renewal).toBeUndefined();
+  expect(next.clubFinance.ledger.filter(row=>row.id.startsWith('renewal:')&&row.amount===-2*quote.floor)).toHaveLength(1);
 });
