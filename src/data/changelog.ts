@@ -14,6 +14,7 @@ export const CHANGELOG: readonly ChangelogRelease[] = [
     title: '让实况更像职业赛',
     note: '采用《电竞经理》的 2D 跑图节奏；本版模拟概率不等同于现实 VCT 触发率。',
     entries: [
+      { title: '转出清单与草根引援', description: '确认报价前逐项核对双方筹码；草根队可用首发机会和合理薪资争取即战力，开局阵容更有培养空间。' },
       { title: '守包拖时间会真正影响胜负', description: '按实况重标定下包后的时钟，保留满拆与可中断的半拆。劣势或选择拖包时，队伍更倾向借掩体和交叉枪线卡拆包。' },
       { title: '局末短窗口带枪', description: '存活选手可沿安全近路拾取能用的高价值主武器并带进下一回合。' },
       { title: '防 Eco 配枪与轻甲反制', description: '手枪胜方有机会配一把飞将，AI 也会按局势与预算用莽侠针对轻甲或半买预期。' },
