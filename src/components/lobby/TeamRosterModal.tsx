@@ -6,10 +6,9 @@ import { registrationSummary } from '../../store/transferEngine';
 import { MapPractice, MasteryTip } from './MapPractice';
 import { MapAgentPresets } from './MapAgentPresets';
 import { liveMatchScope } from '../../store/useCareerStore';
-import { ageStage, profile } from '../../store/playerDevelopment';
+import { ageStage, profile, rosterAgeYear } from '../../store/playerDevelopment';
 import { playerStyle, STYLE_AXES } from '../../data/playerStyle';
 import { sideSkillScore } from '../../data/playerSideSkills';
-import { parseHistoricalYear } from '../../data/eras/historicalSeasons';
 import { publishedBirth } from '../../data/playerBiographies';
 import { useCoachDialog } from './useCoachDialog';
 import { Award, Crown, MapPin, Pencil, Shield, Sparkles, X } from 'lucide-react';
@@ -92,9 +91,7 @@ function PlayerCard({ player, team, onPin, locked, onEditCustom }: {
   const isIgl = getTeamIgl(team)?.id === player.id;
   const stats = getIglStats(player);
   const style = { tempo: '快攻', patient: '运营', balanced: '均衡' }[callStyle(stats)];
-  const season = useCareerStore(s => s.seasonYear);
-  // A historical team can be inspected before a career has started.
-  const profileYear = parseHistoricalYear(team.id) ?? season;
+  const profileYear = useCareerStore(s => rosterAgeYear(s,team.id));
   const life = profile(player, profileYear);
   const publicBirth = publishedBirth(player);
   const roleMeta = ROLE_STYLES[player.role];
@@ -132,9 +129,12 @@ function PlayerCard({ player, team, onPin, locked, onEditCustom }: {
                 {ageStage(life.age)}
               </span>
               <span className="text-muted" title={publicBirth && life.birthYear === publicBirth.year
-                ? `公开出生资料：${publicBirth.date ?? publicBirth.year} · 按 ${profileYear} 赛季年末计龄` : undefined}>
+                ? `公开出生资料：${publicBirth.date ?? publicBirth.year} · 按 ${profileYear} 赛季年末计龄`
+                : life.simulatedAge ? '未查到可核实的公开出生年，显示游戏模拟年龄' : `按 ${profileYear} 赛季年末计龄`}>
                 {life.simulatedAge ? '模拟 ' : ''}{life.age} 岁 · POT {life.potential}
               </span>
+              {publicBirth?.birthSource && <a className="text-info underline underline-offset-2"
+                href={publicBirth.birthSource} target="_blank" rel="noreferrer" aria-label={player.handle + ' 的公开出生资料'}>出生资料</a>}
             </div>
             {isIgl && !onPin && (
               <div className="mt-1 inline-flex items-center gap-2 rounded bg-warn/10 px-2 py-0.5 font-mono text-[11px] text-warn">

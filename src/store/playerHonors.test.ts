@@ -149,7 +149,7 @@ describe('career player honors',()=>{
       const team=get().teams[wc.winnerId!]!;
       const retired=team.roster[0]!, key=playerKey(retired);
       const teams={...get().teams,[team.id]:{...team,roster:team.roster.map(p=>p.id===retired.id
-        ? {...p,development:{birthYear:1989,potential:p.rating,simulatedAge:false}} : p)}};
+        ? {...p,customProfile:{birthYear:1989},development:{birthYear:1989,potential:p.rating,simulatedAge:false}} : p)}};
       useCareerStore.setState({teams});
       expect(get().openDynastyOffseason()).toBe(true);
       expect(get().seasonYear).toBe(2025);

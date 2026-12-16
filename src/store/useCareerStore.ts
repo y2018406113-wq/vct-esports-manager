@@ -37,7 +37,7 @@ import {
   challengersCheckpointFits, prepareChallengersLive, restoreChallengersLive, settleLiveChallengers,
   type ActiveChallengersMatch,
 } from './challengersLive';
-import { settleDevelopment, draftMarketRookies, type SeasonReview } from './playerDevelopment';
+import { settleDevelopment, draftMarketRookies, restorePublishedBirth, type SeasonReview } from './playerDevelopment';
 import { isSimulatedDynasty, simulatedDynastySeason } from './futureDynasty';
 import { reconcileCohesion, cohesionAfterSeries, cohesionAfterPractice } from './lineupCohesion';
 import { signSeasonSponsor, type SponsorId } from './seasonSponsor';
@@ -3198,6 +3198,15 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
           badOverlay = true;
         }
       }
+      // Run after the workshop overlay. Only ages in the live career roster
+      // change; never rewrite archived reports or the match input.
+      for (const [id, team] of Object.entries(migrated.teams)) {
+        migrated.teams[id] = { ...team, roster: team.roster.map(restorePublishedBirth),
+          ...(team.reserves ? { reserves: team.reserves.map(restorePublishedBirth) } : {}) };
+      }
+      migrated.freeAgents = migrated.freeAgents.map(restorePublishedBirth);
+      migrated.youthAcademy.reserves = migrated.youthAcademy.reserves
+        .map(slot => ({ ...slot, player: restorePublishedBirth(slot.player) }));
       if (migrated.seasonYear !== snapshot.seasonYear || migrated.userTeamId !== snapshot.userTeamId) {
         migrated.scrimQuota = refreshScrimQuota(migrated.scrimQuota);
       }
