@@ -1,5 +1,6 @@
 import type { CareerSaveSnapshot, Team } from '../types';
 import { validStoredCohesion } from './lineupCohesion';
+import { validContractRenewal } from './contractRenewal';
 import { validLeagueNews } from './leagueNews';
 import { isAiTransferActivity } from '../types/transfer';
 import { parseHistoricalYear, SIMULATED_DYNASTY } from '../data/eras/historicalSeasons';
@@ -218,7 +219,9 @@ function checkedSnapshot(value: unknown): CareerSaveSnapshot {
           num(p.age,0,200) && num(p.potential,0,100) && obj(p.before) && ratings(p.before) &&
           obj(p.after) && ratings(p.after))) ||
       !optional(s.transferMarket,v=>obj(v) && int(v.round) && int(v.serial) && optional(v.aiActivity,isAiTransferActivity) && dict(v.contracts,c=>obj(c) &&
-        num(c.value) && num(c.salary) && optional(c.prepaidThrough,n=>int(n,0,9999)) && int(c.years,0,3) && num(c.clause) &&
+        num(c.value) && num(c.salary) && optional(c.prepaidThrough,n=>int(n,0,9999)) &&
+        optional(c.expiresAfter,year) && optional(c.renewal,r=>validContractRenewal(r,c.expiresAfter as number|undefined)) &&
+        int(c.years,0,3) && num(c.clause) &&
         enumOf(c.promise,['core','starter','rotation'])) &&
         array(v.inbox,b=>obj(b) && str(b.id,2000) && identifier(b.buyerId) && identifier(b.playerId) && int(b.expires) && num(b.cash)) &&
         nullable(v.talk,t=>obj(t) && str(t.id,2000) && identifier(t.targetId) && enumOf(t.stage,['club','personal']) &&

@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { BenchRotation } from './BenchRotation';
+import { ContractDesk } from './ContractDesk';
 import { LineupCohesion } from './LineupCohesion';
 import { registrationSummary } from '../../store/transferEngine';
 import { MapPractice, MasteryTip } from './MapPractice';
@@ -381,6 +382,7 @@ export function TeamRosterModal({
             <div className="space-y-4 p-3 sm:p-4">
               {career?.activeSlotId && <LineupCohesion team={team} />}
               {onPin && <BenchRotation key={team.id} team={team}/>}
+              {onPin && <ContractDesk key={'contracts:'+team.id} team={team}/>}
               {/* 5-Man Roster */}
               <section>
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">

@@ -2,6 +2,7 @@ import { ArrowLeft, BookOpen, CalendarDays, CheckCheck, Eye, Radio, Save } from 
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { MAPS_BY_ID, REGIONS_BY_ID, getTeamAverageRating } from '../../data';
 import { useCareerStore } from '../../store';
+import { expiringCount } from '../../store/contractRenewal';
 import type { Team } from '../../types';
 import { SaveTransferButton } from './SaveTransfer';
 import { ClubMark } from './ClubMark';
@@ -26,6 +27,7 @@ export function CoachHeader({ team, stageLabel, points, onPoints, onSchedule, on
   const lobby = useCareerStore(s => s.returnToLobby);
   const savedAt = useCareerStore(s => s.lastSavedAt);
   const backend = useCareerStore(s => s.storageBackend);
+  const expiring = useCareerStore(s => expiringCount(s,team));
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState('');
@@ -83,6 +85,7 @@ export function CoachHeader({ team, stageLabel, points, onPoints, onSchedule, on
           <button type="button" className="circuit-link" onClick={() => onInspect(team)}>
             <Eye size={16} aria-hidden="true"/>我队阵容
           </button>
+          {expiring>0 && <span className="text-xs text-warn">{expiring} 人合同本季到期</span>}
           <LatestMatchReportButton teamId={team.id} />
           <button type="button" className="circuit-link" onClick={handleSave} disabled={saving}>
             <Save size={16} aria-hidden="true"/>保存存档
