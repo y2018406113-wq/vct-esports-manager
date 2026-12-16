@@ -1,6 +1,7 @@
-import type { CareerSaveSnapshot } from '../types';
+import type { CareerSaveSnapshot, Team } from '../types';
+import { validStoredCohesion } from './lineupCohesion';
 import { isAiTransferActivity } from '../types/transfer';
-import { parseHistoricalYear } from '../data/eras/historicalSeasons';
+import { parseHistoricalYear, SIMULATED_DYNASTY } from '../data/eras/historicalSeasons';
 import { TRAIT_IDS } from '../data/traits';
 import { REGION_IDS } from '../data/regions';
 import { isPlayableMapId } from '../data/maps/seriesPool';
@@ -91,6 +92,7 @@ function validTeam(v: unknown): v is Row {
     dict(v.mapMastery,n=>num(n,0,100)) && array(v.roster,validPlayer) &&
     Array.isArray(v.roster) && v.roster.length <= 5 &&
     optional(v.reserves,n=>Array.isArray(n) && n.length<=2 && n.every(validPlayer)) &&
+    validStoredCohesion(v as unknown as Team) &&
     optional(v.mapAgentPresets,n=>dict(n,p=>dict(p,hasText))) &&
     optional(v.designatedIglId,identifier);
 }
@@ -180,7 +182,8 @@ function checkedSnapshot(value: unknown): CareerSaveSnapshot {
   if (s.version === 4) {
     const h = s.historical;
     if (!obj(h) || s.seasonYear !== h.year || !enumOf(h.region,regions) ||
-        !str(h.editionVersion) ||
+        !str(h.editionVersion) || (s.seasonYear > 2027 && h.editionVersion !== SIMULATED_DYNASTY) ||
+        (h.editionVersion === SIMULATED_DYNASTY && (s.seasonYear < 2027 || !obj(h.dynasty))) ||
         (h.dynasty !== undefined && (!obj(h.dynasty) || !bool(h.dynasty.offseason))) ||
         !optional(h.playoffHonors, rows=>array(rows,r=>obj(r) && year(r.year) &&
           (r.stage===1 || r.stage===2) && enumOf(r.region,regions) && identifier(r.teamId) && str(r.teamShortName))) ||

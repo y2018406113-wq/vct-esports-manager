@@ -4,6 +4,7 @@ import type { HistoricalYear, Player, Team } from '../types';
 import { importCount, isImport, MAX_IMPORTS, playerKey, playerRegion, residencyError } from './playerRegions';
 import { playerResidency, withPlayerResidency } from '../data/residency';
 import { roleFit } from './rosterRoleBalance';
+import { reconcileCohesion } from './lineupCohesion';
 
 export const clubKey = (id: string) => id.replace(/^hist-\d+:/, '');
 
@@ -16,7 +17,7 @@ export function nextDynastySeason(teamId: string) {
 export function nextDynastyYearSource(teamId: string) {
   const year = parseHistoricalYear(teamId);
   if (!year || year >= 2027) return null;
-  const probe = historicalEdition((year + 1) as HistoricalYear).playableTeams[0];
+  const probe = historicalEdition(year + 1).playableTeams[0];
   return probe ? historicalStartData(probe.id) : null;
 }
 
@@ -83,6 +84,7 @@ export function carryDynastyRosters(previous: Record<string, Team>, annual: Reco
   };
   for (const team of ordered) fill(team,known.filter(player=>player.teamId===team.id));
   for (const team of ordered) if (team.roster.length < 5) fill(team,pool);
+  for (const team of ordered) annual[team.id] = reconcileCohesion(clubs.get(clubKey(team.id)), team);
   return annual;
 }
 

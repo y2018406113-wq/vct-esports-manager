@@ -108,7 +108,7 @@ function Consequences({ offer }: { offer: TradePreview }) {
   const { home, morale, nextMorale, nextPlayer } = offer;
   return <>
     <Lineup side={home} />
-    <p className="mt-2 border-t border-line pt-2 text-warn">化学反应 {morale?.chemistry ?? '未知'} → {nextMorale.chemistry} · 阵容稳定 {morale?.lineupMatches ?? '未知'} → {nextMorale.lineupMatches} 场</p>
+    <p className="mt-2 border-t border-line pt-2 text-warn">更衣室氛围 {morale?.chemistry ?? '未知'} → {nextMorale.chemistry} · 阵容稳定 {morale?.lineupMatches ?? '未知'} → {nextMorale.lineupMatches} 场</p>
     <p className="mt-1 text-muted">全队更衣室重置，士气回到 {nextPlayer.morale}，状态回到 {nextPlayer.form}，连胜连败与近期表现清空。</p>
   </>;
 }

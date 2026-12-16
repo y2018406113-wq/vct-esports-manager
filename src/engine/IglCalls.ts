@@ -46,9 +46,12 @@ export class IglRound {
     this.stats = stats;
     this.style = callStyle(stats);
     this.baseRead = level(stats.reading);
-    this.baseSync = level(stats.calling);
-    this.commandDelay = tacticalCommandLatency(stats.calling);
-    this.deputyDelay = tacticalCommandLatency(stats.calling, true);
+    // New pairs take longer to execute the same call; don't weaken the
+    // caller's reading, change their style, or roll extra match RNG.
+    const gap = stats.coordinationGap ?? 0;
+    this.baseSync = level(stats.calling) - gap;
+    this.commandDelay = tacticalCommandLatency(stats.calling) + 0.4 * gap;
+    this.deputyDelay = tacticalCommandLatency(stats.calling, true) + 0.4 * gap;
     this.fullIntelWindow = intelWindow(stats.reading);
     this.deputyIntelWindow = intelWindow(stats.reading, true);
   }
@@ -84,7 +87,8 @@ export class IglRound {
       this.intelSite = site;
       this.intelSince = seconds;
     }
-    const latency = 0.34 - 0.26 * this.read + (this.style === 'patient' ? 0.06 : 0);
+    const latency = 0.34 - 0.26 * this.read + (this.style === 'patient' ? 0.06 : 0) +
+      0.25 * (this.stats.coordinationGap ?? 0);
     return seconds - this.intelSince >= latency;
   }
 

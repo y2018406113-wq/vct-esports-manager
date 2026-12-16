@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v3.2.1';
+export const APP_VERSION = 'v3.3.0';
 
 export interface ChangelogRelease {
   version: string;
@@ -9,6 +9,17 @@ export interface ChangelogRelease {
 
 // Newest first. Add a release here and update APP_VERSION when publishing it.
 export const CHANGELOG: readonly ChangelogRelease[] = [
+  {
+    version: 'v3.3.0',
+    title: '王朝经营深化 · 组队不只看身价',
+    note: '旧档可继续游玩。真实历史开档与 2027 年起的游戏内模拟赛季明确区分。',
+    entries: [
+      { title: '非卖品与球星意愿', description: '豪门核心有留队溢价。球星也会看同位置竞争、近期战绩和争冠机会，谈判时会说明阻碍。' },
+      { title: '五人磨合度', description: '新阵容需要时间协同，正式比赛和训练可提升磨合；实况和快算都会反映磨合差异。' },
+      { title: '赛季赞助三选一', description: '在稳定收入、阶段目标和争冠对赌中选择合同，签约款与最终奖惩可查账。' },
+      { title: '模拟王朝继续跨年', description: '延续阵容与荣誉至 2027 及以后；每年有新秀入市、赛事目标和轮换举办城市。' },
+    ],
+  },
   {
     version: 'v3.2.1',
     title: 'AI 首发阵容热修',

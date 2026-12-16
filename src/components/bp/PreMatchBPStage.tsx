@@ -50,6 +50,7 @@ import { presetPoolConflicts } from '../../data/mapAgentPresets';
 import { getActiveStageMatches, liveMatchScope, useCareerStore } from '../../store/useCareerStore';
 import { packPreparation, preparationKey, restorePreparation } from './preparation';
 import { BenchRotation } from '../lobby/BenchRotation';
+import { LineupCohesion } from '../lobby/LineupCohesion';
 import { TeamBadge } from '../lobby/TeamBadge';
 import { OpeningPlan, OpponentFile, ScoutBrief } from './ScoutBrief';
 import { VetoBoard } from './VetoBoard';
@@ -533,6 +534,7 @@ export function PreMatchBPStage({
             </p>
           )}
         </div>
+        {canSave && <LineupCohesion team={userTeam} />}
         {canSave && onLineupChange && <BenchRotation team={userTeam} pending={unsaved} onChange={syncRotation}
           session={{scope:session.scope,matchId,initial:{...session.initial,upperBracketAdvantageTeamA},
             maps:veto.completed?veto.pickedMaps.map(p=>p.mapId):[]}}/>}

@@ -1,5 +1,5 @@
 import { WorkshopButton } from './components/lobby/PlayerWorkshop';
-import type { CoachingEdition } from './data/eras/historicalSeasons';
+import { isArchivedSeasonYear, type CoachingEdition } from './data/eras/historicalSeasons';
 import { isCircuit2024 } from './store/format2024';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { MarketEntry, OpenMarket } from './components/lobby/manager/MarketEntry';
@@ -18,6 +18,9 @@ import { getActiveStageMatches, liveMatchScope, useCareerStore, useMatchStore } 
 import { HistoricalSeasonHub } from './components/lobby/HistoricalSeasonHub';
 import { SeasonGrowthPanel } from './components/lobby/SeasonGrowthPanel';
 import { DynastyOffseason, DynastySeasonEnd } from './components/lobby/DynastyOffseason';
+import { DynastyRoadmap } from './components/lobby/DynastyRoadmap';
+import { SeasonSponsor } from './components/lobby/SeasonSponsor';
+import { isSimulatedDynasty } from './store/futureDynasty';
 import type { HeatmapKillPoint, MapScoreRecord, ScheduleMatch, Team } from './types';
 import { lineupNotice } from './store/transferWindow';
 
@@ -172,7 +175,7 @@ export function App() {
               aria-current={workspaceView === 'STATS' ? 'page' : undefined}>
               <BarChart3 className="h-4 w-4" aria-hidden="true" /><span>赛季数据</span>
             </button>}
-            {workspaceView === 'CAREER' && <WorkshopButton edition={activeSlotId ? historical?.year ?? 'classic' : lobbyEdition} />}
+            {workspaceView === 'CAREER' && <WorkshopButton edition={activeSlotId ? historical && isArchivedSeasonYear(historical.year) ? historical.year : 'classic' : lobbyEdition} />}
             <UpdateChangelog ready={noticeReady}/>
           </div>
         </div>
@@ -188,6 +191,7 @@ export function App() {
         </div>}
       </aside>}
       {workspaceView === 'CAREER' && activeSlotId && <SeasonGrowthPanel key={scope} />}
+      {workspaceView === 'CAREER' && activeSlotId && <><SeasonSponsor key={'sponsor:' + scope} /><DynastyRoadmap /></>}
       {workspaceView === 'CAREER' && activeSlotId && <CareerAwardsNotice onOpen={()=>showWorkspace('STATS')}/>}
       {workspaceView === 'MARKET' ? (
         <Suspense fallback={<p className="p-6" role="status">正在打开转会市场…</p>}>
@@ -218,7 +222,7 @@ export function App() {
         <TeamSelectLobby onEditionChange={setLobbyEdition} onInspectTeam={(team) => setInspectedTeam(team)} />
       ) : historical?.dynasty?.offseason && userTeamId ? (
         <DynastyOffseason onInspect={() => setInspectedTeam(useCareerStore.getState().teams[userTeamId] ?? null)} />
-      ) : historical && !isCircuit2024(historical) ? (
+      ) : historical && !isCircuit2024(historical) && !isSimulatedDynasty(historical) ? (
         <>
         <DynastySeasonEnd key={historical.year} />
         <HistoricalSeasonHub

@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { AGENT_CATALOG } from '../../data/agentCatalog';
 import { AGENTS_BY_ID, contractedPlayers, FREE_AGENTS_2026, REGIONS, TEAMS_2026 } from '../../data';
-import { historicalEdition, parseHistoricalYear, type CoachingEdition } from '../../data/eras/historicalSeasons';
+import { historicalEdition, isArchivedSeasonYear, parseHistoricalYear, type CoachingEdition } from '../../data/eras/historicalSeasons';
 import { useCareerStore } from '../../store';
 import {
   MAX_PATCH_BYTES, editOf, editedPlayer, officialPlayer, projectTeam, ratingForEdit,
@@ -225,7 +225,8 @@ export function useInspectedTeam(team: Team | null) {
   const current = useCareerStore(s => active && team ? s.teams[team.id] : undefined);
   const defaults = useCareerStore(s => s.globalPlayerPatches);
   if (!team || active) return current ?? team;
-  const source = publishedTeams(parseHistoricalYear(team.id) ?? 'classic').find(t => t.id === team.id);
+  const year = parseHistoricalYear(team.id);
+  const source = publishedTeams(year && isArchivedSeasonYear(year) ? year : 'classic').find(t => t.id === team.id);
   return source && defaults ? projectTeam(source, defaults) : team;
 }
 

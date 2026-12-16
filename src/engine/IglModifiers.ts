@@ -8,6 +8,8 @@ export interface TeamIglStats {
   iglPlayer: Player | null;
   reading: number;
   calling: number;
+  /** Unfamiliarity of these five, not a change to the captain's ratings. */
+  coordinationGap?: number;
 }
 
 export interface IglModifiersSummary {
@@ -38,7 +40,10 @@ export function pinTeamIgl(team: Team): Team {
 }
 
 export function getTeamIglStats(team?: Team | null): TeamIglStats {
-  return getIglStats(getTeamIgl(team));
+  const stats = getIglStats(getTeamIgl(team));
+  const cohesion = team?.lineupCohesion ?? 100;
+  if (Number.isFinite(cohesion) && cohesion < 100) stats.coordinationGap = Math.min(1, (100 - cohesion) / 60);
+  return stats;
 }
 
 export function getIglStats(iglPlayer: Player | null): TeamIglStats {
@@ -179,7 +184,11 @@ export function computeTournamentIglRoundEdge(params: {
   isEcoUpsetRiskRound: boolean;
 }): number {
   const mods = getIglModifiersSummary(params.iglStats);
-  let edge = 0;
+  // The familiar core can carry a newcomer on rehearsed plays. A five-way
+  // breakdown is rarer, but after three losses even one missed adjustment
+  // matters. At most 0.14 edge, scaled to 0.336 logit (~8 points at even odds).
+  const gap = params.iglStats.coordinationGap ?? 0;
+  let edge = -0.14 * (params.consecutiveLosses >= 3 ? gap : gap ** 5);
 
   // Baseline refrag + anti-throw macro discipline contributes steady round conversion
   edge += mods.refragBonus * 0.38;

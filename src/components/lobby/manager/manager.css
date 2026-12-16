@@ -176,6 +176,11 @@ button.mx-row:hover { background:#1b2c3d; }
 .mx-range-scale { display:flex; justify-content:space-between; }
 .mx-price input, .mx-stat input[type=range] { display:block; width:100%; min-width:0; height:1.8rem; accent-color:var(--color-key); cursor:pointer; }
 .mx-discussion [role=alert], .mx-export [role=status] { color:var(--color-warn); }
+.mx-interest { display:grid; gap:.25rem; padding:.7rem .9rem; border-left:3px solid var(--color-good); background:#152733; color:#d0dfec; font-size:.84rem; line-height:1.55; overflow-wrap:anywhere; }
+.mx-interest strong { color:var(--color-good); }
+.mx-interest[data-low=true] { border-left-color:var(--color-warn); background:#302529; }
+.mx-interest[data-low=true] strong { color:var(--color-warn); }
+.mx-interest small { color:#b7c7d6; font-size:.77rem; }
 .mx-room-actions { margin-top:auto; border-top:var(--mx-border); padding-top:1rem; }
 .mx-room-actions .mx-primary { flex:1; }
 .mx-signed { display:flex; position:relative; isolation:isolate; overflow:hidden; text-align:center; min-height:23rem; flex-direction:column; align-items:center; justify-content:center; gap:1.1rem; padding:2rem 1rem; background:linear-gradient(0deg,#081520 5%,#0c17268a 80%),url("/assets/ui/arena.webp") center/cover; }

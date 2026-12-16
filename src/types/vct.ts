@@ -391,6 +391,10 @@ export interface Player extends PlayerAttributes {
 }
 
 export interface Team {
+  /** Mean familiarity of the active five. Pre-v3.3 teams are at full cohesion. */
+  lineupCohesion?: number;
+  /** Practice units still needed by unfamiliar pairs, including registered substitutes. */
+  lineupBonds?: Record<string, number>;
   /** Per-save starting caller. Player.isIgl remains source data, not mutable team state. */
   designatedIglId?: string;
   id: string;

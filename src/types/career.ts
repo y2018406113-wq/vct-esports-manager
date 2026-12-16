@@ -30,7 +30,8 @@ import type {
   WhiteboardPlan,
 } from './match';
 
-export type HistoricalYear = 2024 | 2025 | 2026 | 2027;
+// Archived starting editions are fixed; a dynasty may continue into simulated years.
+export type HistoricalYear = number;
 
 export interface HistoricalPlayoffHonor {
   year: HistoricalYear;
@@ -295,6 +296,7 @@ export interface ChampionshipRecord {
 
 export type FinanceEntryKind =
   | 'regularWin' | 'placement' | 'regionalTitle' | 'mastersTitle' | 'championsTitle'
+  | 'sponsorBase' | 'sponsorBonus' | 'sponsorPenalty'
   | 'leagueShare' | 'sponsorShare' | 'sale' | 'purchase' | 'salary'
   | 'escrow' | 'escrowRefund' | 'escrowPaid' | 'squadSalary' | 'upkeep';
 

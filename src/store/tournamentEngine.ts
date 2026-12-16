@@ -1449,6 +1449,11 @@ export function extractBracketTopPlacements(bracket: ScheduleMatch[]): {
 // Masters Tournaments (Santiago & London: 4 #1 Seeds Bye + 8-Team Swiss -> 8-Team DE)
 // ============================================================================
 
+function mastersFixturePrefix(year: number | undefined, id: MastersTournamentState['id'], slug?: string) {
+  const suffix = slug ?? (id === 'MASTERS_SANTIAGO' ? 'ms' : 'ml');
+  return year ? `hist-${year}:${suffix}` : suffix;
+}
+
 export function createMastersTournamentState(params: {
   id: 'MASTERS_SANTIAGO' | 'MASTERS_LONDON';
   nameZh: string;
@@ -1459,7 +1464,7 @@ export function createMastersTournamentState(params: {
   const { id, nameZh, qualifiersByRegion } = params;
   const year = params.historicalYear ?? (params.format2024 ? 2024 : undefined);
   const rule = historicalMastersRule(year, id);
-  const prefix = rule ? `hist-${year}:${rule.slug}` : id === 'MASTERS_SANTIAGO' ? 'ms' : 'ml';
+  const prefix = mastersFixturePrefix(year, id, rule?.slug);
 
   const topSeeds = REGION_IDS.map((region) => ({
     teamId: qualifiersByRegion[region][0],
@@ -1632,7 +1637,7 @@ export function advanceMastersTournamentState(
 ): MastersTournamentState {
   const year = masters.historicalYear ?? (masters.format2024 ? 2024 : undefined);
   const rule = historicalMastersRule(year, masters.id);
-  const prefix = rule ? `hist-${year}:${rule.slug}` : masters.id === 'MASTERS_SANTIAGO' ? 'ms' : 'ml';
+  const prefix = mastersFixturePrefix(year, masters.id, rule?.slug);
   const fourTeamPlayoffs = masters.topSeeds.length === 0;
   const poolPairs = (pool:SwissTeamRecord[])=>{
     if(!masters.format2024 && !fourTeamPlayoffs) return pairFourTeamsSwiss(pool);
@@ -1818,7 +1823,7 @@ export function generateStageRegionalPlayoffs(params: {
   teams: Record<string, Team>;
   regularSchedule: ScheduleMatch[];
   groupOverrides?: Record<string, SeasonGroup>;
-  historicalYear?: 2025 | 2026 | 2027;
+  historicalYear?: HistoricalYear;
 }): Record<RegionId, ScheduleMatch[]> {
   const result = {} as Record<RegionId, ScheduleMatch[]>;
 

@@ -9,7 +9,9 @@ import { computeLegacyPlayerRating } from '../teams2026';
 
 export const SEASON_YEARS = [2024, 2025, 2026, 2027] as const;
 export type { HistoricalCareerMeta, HistoricalYear } from '../../types';
-export type CoachingEdition = 'classic' | HistoricalYear;
+export type ArchivedSeasonYear = (typeof SEASON_YEARS)[number];
+export type CoachingEdition = 'classic' | ArchivedSeasonYear;
+export const SIMULATED_DYNASTY = 'dynasty-sim-v1';
 export type RegistrationConfidence = 'verified' | 'incomplete' | 'projected';
 
 export interface HistoricalFixtureData {
@@ -83,15 +85,16 @@ type HistoricalTeam = Team & { roster: Array<Team['roster'][number] & { allowInf
 
 const sourceFiles = import.meta.glob<unknown>('./season-*.json', { eager: true, import: 'default' });
 const prefix = (year: HistoricalYear, bare: string) => `hist-${year}:${bare}`;
-const hasYear = (value: number): value is HistoricalYear => SEASON_YEARS.some((year) => year === value);
+export const isArchivedSeasonYear = (value: number): value is ArchivedSeasonYear => SEASON_YEARS.some((year) => year === value);
 const slugIsSafe = (id: string) => /^[a-z0-9][a-z0-9_-]{0,79}$/i.test(id);
 const validNumber = (n: number) => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 100;
 const isGroup = (g: string) => g === 'Alpha' || g === 'Omega';
 const attributes = ['aim', 'gameSense', 'clutch', 'utility', 'composure'] as const;
 
 export function parseHistoricalYear(id: string): HistoricalYear | null {
-  const found = /^hist-(2024|2025|2026|2027):/.exec(id);
-  return found && hasYear(Number(found[1])) ? Number(found[1]) as HistoricalYear : null;
+  const found = /^hist-(\d{4}):/.exec(id);
+  const year = Number(found?.[1]);
+  return Number.isInteger(year) && year >= 2024 ? year : null;
 }
 
 export function hasHistoricalFixtureMatchId(id: string): boolean {
@@ -243,11 +246,12 @@ export function inspectHistoricalEdition(year: HistoricalYear, data?: Historical
 const statusByYear = new Map(SEASON_YEARS.map((year) => [
   year, inspectHistoricalEdition(year, sourceFiles[`./season-${year}.json`] as HistoricalSeasonData | undefined),
 ]));
-export const historicalEdition = (year: HistoricalYear) => statusByYear.get(year)!;
+export const historicalEdition = (year: HistoricalYear) => isArchivedSeasonYear(year)
+  ? statusByYear.get(year)! : inspectHistoricalEdition(year);
 
 export function historicalStartData(teamId: string) {
   const year = parseHistoricalYear(teamId);
-  if (!year) return null;
+  if (year === null || !isArchivedSeasonYear(year)) return null;
   const edition = historicalEdition(year);
   const picked = edition.regions.find((region) => region.teams.some((team) => team.id === teamId));
   if (!picked?.stage1 || !edition.version) return null;

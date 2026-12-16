@@ -5,6 +5,7 @@ import { CASH_RESERVE, DEFAULT_ANNUAL_UPKEEP, FINANCE_LABELS, fundingLines, PRIZ
 import { useCareerStore } from '../../store';
 import type { FinanceEntry } from '../../types';
 import { useCoachDialog } from './useCoachDialog';
+import { SeasonSponsor } from './SeasonSponsor';
 import './club-finance.css';
 
 const digits = new Intl.NumberFormat('zh-CN');
@@ -46,13 +47,15 @@ function FinanceRules({upkeep}:{upkeep:number}) {
 function FinanceDialog({close}:{close:()=>void}) {
   const ref=useCoachDialog();
   const summary=useCareerStore(s=>s.clubFinance);
-  const [filter,setFilter]=useState<'all'|'in'|'out'>('all');
-  const rows=useMemo(()=>summary.ledger.slice(-36).reverse().flatMap<DisplayLine>(row=>{
+  const [filter,setFilter]=useState<'all'|'in'|'out'|'partner'>('all');
+  const rows=useMemo(()=>(filter==='partner'
+    ? summary.ledger.filter(row=>row.kind==='sponsorBase'||row.kind==='sponsorBonus'||row.kind==='sponsorPenalty')
+    : summary.ledger.slice(-36)).reverse().flatMap<DisplayLine>(row=>{
     const parts=fundingLines(row);
     return parts.length?parts.map((p,i)=>({...p,id:row.id+':'+i,date:row.date,label:FINANCE_LABELS[p.kind]})):
       [{id:row.id,date:row.date,kind:undefined,amount:row.amount,note:row.note,label:oldLabels[row.category]}];
-  }),[summary.ledger]);
-  const visible=rows.filter(r=>filter==='all'||(filter==='in'?r.amount>0:r.amount<0)).slice(0,18);
+  }),[summary.ledger,filter]);
+  const visible=filter==='partner'?rows:rows.filter(r=>filter==='all'||(filter==='in'?r.amount>0:r.amount<0)).slice(0,18);
   return <dialog ref={ref} className="finance-dialog" aria-labelledby="club-finance-title" onCancel={e=>{e.preventDefault();close();}}>
     <header className="finance-head">
       <div><p><Wallet size={15} aria-hidden="true"/>生涯管理 · 资金账本</p><h2 id="club-finance-title">俱乐部财务</h2></div>
@@ -61,10 +64,11 @@ function FinanceDialog({close}:{close:()=>void}) {
     <div className="finance-body">
       <dl className="finance-balance"><div><dt>可用资金 · 游戏币</dt><dd data-testid="finance-balance">{amount(summary.balance)}</dd></div>
         <div><dt>生涯累计赛事奖金</dt><dd>{amount(summary.prizeMoneyEarned??0)}</dd></div></dl>
+      <SeasonSponsor finance/>
       <FinanceRules upkeep={summary.weeklyUpkeep}/>
       <section aria-labelledby="club-finance-recent">
         <div className="finance-recent-head"><h3 id="club-finance-recent">最近收支流水</h3>
-          <div role="group" aria-label="流水筛选">{([['all','全部'],['in','收入'],['out','支出']] as const).map(([id,label])=>
+          <div role="group" aria-label="流水筛选">{([['all','全部'],['in','收入'],['out','支出'],['partner','历年赞助']] as const).map(([id,label])=>
             <button type="button" key={id} className="circuit-link" aria-pressed={filter===id} onClick={()=>setFilter(id)}>{label}</button>)}</div></div>
         {visible.length ? <ol className="finance-recent" aria-label="最近收支流水">
           {visible.map(x=><li key={x.id} data-finance-kind={x.kind} data-finance-amount={x.amount}>
@@ -130,7 +134,7 @@ export function FinanceNotice() {
 export function MatchFinanceCredits({season,matchId}:{season:number;matchId:string}) {
   const ledger=useCareerStore(s=>s.clubFinance.ledger);
   const lines=useMemo(()=>ledger.filter(x=>x.seasonYear===season && x.matchId===matchId &&
-    (settlementIncome(x) || x.kind==='squadSalary' || x.kind==='upkeep')),
+    (settlementIncome(x) || x.kind==='squadSalary' || x.kind==='upkeep' || x.kind==='sponsorPenalty')),
     [ledger,season,matchId]);
   if(!lines.length) return null;
   return <section aria-label="战报奖金与分成" className="finance-report">

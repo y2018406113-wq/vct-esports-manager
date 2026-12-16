@@ -9,7 +9,7 @@ const STAGES = ['KICKOFF', 'MASTERS_SANTIAGO', 'STAGE_1', 'MASTERS_LONDON', 'STA
 export type TimelineNodeId = (typeof STAGES)[number];
 
 function timelineLabels(seasonYear: number, historicalYear: HistoricalYear | undefined) {
-  const ruleYear = historicalYear ?? 2026;
+  const ruleYear = historicalYear && historicalYear < 2027 ? historicalYear : 2026;
   const firstMasters = internationalVenue(seasonYear, 'MASTERS_SANTIAGO');
   const secondMasters = internationalVenue(seasonYear, 'MASTERS_LONDON');
   const champions = internationalVenue(seasonYear, 'CHAMPIONS_SHANGHAI');

@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { BenchRotation } from './BenchRotation';
+import { LineupCohesion } from './LineupCohesion';
 import { registrationSummary } from '../../store/transferEngine';
 import { MapPractice, MasteryTip } from './MapPractice';
 import { MapAgentPresets } from './MapAgentPresets';
@@ -378,6 +379,7 @@ export function TeamRosterModal({
             </div>
 
             <div className="space-y-4 p-3 sm:p-4">
+              {career?.activeSlotId && <LineupCohesion team={team} />}
               {onPin && <BenchRotation key={team.id} team={team}/>}
               {/* 5-Man Roster */}
               <section>

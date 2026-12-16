@@ -1,12 +1,13 @@
 import { useRef,useState } from 'react';
 import { ArrowRight, Check, Handshake, X } from 'lucide-react';
 import { useCareerStore } from '../../../store';
-import { clubPlayers, contractOf, dealTerms, planDeal, teamSales } from '../../../store/transferEngine';
+import { clubPlayers, contractOf, dealTerms, marqueeRate, planDeal, starInterest, teamSales } from '../../../store/transferEngine';
 import { crossTeamLock, transferWindow } from '../../../store/transferWindow';
 import { getTeamIgl } from '../../../engine/IglModifiers';
 import type { Player, Team } from '../../../types';
 import type { SigningSeat, Terms } from '../../../types/transfer';
 import { ClubMark } from '../ClubMark';
+import { reconcileCohesion } from '../../../store/lineupCohesion';
 import { useCoachDialog } from '../useCoachDialog';
 import { Dossier, Kit } from './Dossier';
 import { marketHelpers, marketLock, money, pickOutgoing, type DealKind, type Listing, type PromiseRole } from './market';
@@ -109,6 +110,17 @@ export function NegotiationRoom({listing,home,draft,onClose}:{
           <span className="mx-patience" aria-label={'谈判耐心 '+(dead?0:talk?.patience??3)+'/3'}>耐心
             {[1,2,3].map(n=><i key={n} data-on={!dead&&n<=(talk?.patience??3)}/>)}</span></div>
         <p className="mx-bubble" aria-live="polite">{message||talk?.message||'先选交易方式和组合。纯现金买入不会释放任何现有队员。'}</p>
+        {!dead && plan && plan.targets.map((p,i)=>{
+          const interest=starInterest(state,p,plan.mine,kind==='loan'?undefined:i===0?terms:actualExtra[p.id]);
+          if (!interest) return null;
+          const protectedStar=step===0 && plan.seller && marqueeRate(plan.seller,p)>0;
+          return <div key={p.id} className="mx-interest" data-low={!!interest.refusal} aria-live="polite">
+            <strong>{p.handle} · {step===0?'预估':''}加盟意愿 {interest.score}/100 · {interest.refusal?'暂不接受':'愿意加盟'}</strong>
+            {protectedStar && <span>母队非卖品溢价 · 付解约金也须选手同意</span>}
+            {interest.reasons && <span>{interest.reasons}</span>}
+            <small>意愿需达 55 分{kind!=='loan'?'且满足年薪要求':''}。{interest.refusal==='年薪低于预期'?'当前年薪低于预期。':interest.refusal?'加薪最多提升 10 分，首发机会和战绩同样重要。':''}</small>
+          </div>;
+        })}
         {!talk&&seller&&<label>转会形式<select value={kind} onChange={e=>{setKind(e.target.value as DealKind);say('');}}>
           {(['cash','swap','clause','loan'] as const).filter(k=>k!=='loan'||!listing.bench).map(k=><option key={k} value={k}>{kinds[k]}</option>)}</select></label>}
         {!talk&&!exchange&&<label>签入位置<select aria-label="签入位置" value={place} onChange={e=>setPlace(e.target.value)}>
@@ -145,6 +157,7 @@ export function NegotiationRoom({listing,home,draft,onClose}:{
         {plan&&<div className="mx-recap">
           <strong>签入 {joined(plan.targets)}{plan.outgoing.length?' · 送出 '+joined(plan.outgoing):' · 无人离队'}</strong>
           <span>我队首发 {home.roster.length}/5 → {plan.mine.roster.length}/5{plan.theirs&&' · 对方 '+plan.theirs.roster.length+'/5'}</span>
+          {plan.mine.roster.length === 5 && <span>阵容磨合度 {home.lineupCohesion ?? 100}% → {reconcileCohesion(home,plan.mine).lineupCohesion}%</span>}
           <span>{!exchange && (plan.mine.roster.some(p=>!home.roster.some(q=>q.id===p.id))?'签入首发':'签至替补席')}{!exchange&&' · '}
             注册上限 7 人（含 2 名替补），不自动解约。</span>
           {step===1&&<span>{moneySide} · 全期薪资 {money(payroll)}{heldBonus>0?' · 预留夺冠奖 '+money(heldBonus):''}

@@ -5,6 +5,7 @@ import { playerKey } from './playerRegions';
 import { contractOf, defaultContract, teamSales } from './transferEngine';
 import { SCOUT_FEE } from './youthAcademy';
 import { extractBracketTopPlacements } from './tournamentEngine';
+import { settleSeasonSponsor } from './seasonSponsor';
 import type { CareerState } from './useCareerStore';
 
 // Career-mode game currency, not real-world cash or tournament prize claims.
@@ -26,6 +27,7 @@ export const FINANCE_LABELS: Record<FinanceEntryKind,string> = {
   regularWin:'常规赛胜场奖', placement:'季后赛名次奖', regionalTitle:'赛区冠军奖',
   mastersTitle:'大师赛冠军奖', championsTitle:'全球冠军赛冠军奖',
   leagueShare:'联盟合作分成', sponsorShare:'赞助与周边分成',
+  sponsorBase:'赛季赞助签约金', sponsorBonus:'赞助达标奖金', sponsorPenalty:'赞助违约扣款',
   sale:'卖人转会费', purchase:'买人转会费', salary:'选手薪资', squadSalary:'全队薪资', upkeep:'俱乐部维护费',
   escrow:'合约奖金预留', escrowRefund:'合约奖金退回', escrowPaid:'合约奖金兑现',
 };
@@ -44,7 +46,8 @@ export function fundingLines(row:FinanceEntry) {
 }
 
 export const settlementIncome = (row:FinanceEntry) =>
-  row.amount>0 && !!row.matchId && (row.category==='PRIZE' || row.kind==='leagueShare' || row.kind==='sponsorShare');
+  row.amount>0 && !!row.matchId && (row.category==='PRIZE' || row.kind==='leagueShare' ||
+    row.kind==='sponsorShare' || row.kind==='sponsorBonus');
 
 type Prize = {id:string;kind:FinanceEntryKind;amount:number;note:string};
 function matchPrize(s:CareerState,m:ScheduleMatch,owner:string):Prize|undefined {
@@ -188,6 +191,11 @@ function postSettlement(previous:CareerState,s:CareerState,m:ScheduleMatch,award
     const cash=opening+entries.reduce((n,row)=>n+row.amount,0);
     for (const row of runningCosts(previous,s,owner,cash)) {
       if (!keys.has(row.id)) entries.push({...row,date,matchId:m.id});
+    }
+    if (s.phase==='COMPLETED') {
+      const available=opening+entries.reduce((n,row)=>n+row.amount,0)-CASH_RESERVE;
+      const sponsor=settleSeasonSponsor(s,available);
+      if (sponsor) entries.push({...sponsor,date,matchId:m.id});
     }
   }
   return {

@@ -1,6 +1,8 @@
 import { MAP_IDS, RETIRED_MAP_IDS, MAPS_BY_ID, REGIONS_BY_ID, getMapMasteryTier, getTeamAverageMapMastery, isMapActiveInPool } from '../../data';
 import historicalMastery from '../../data/eras/historical-map-mastery.json';
 import { parseHistoricalYear } from '../../data/eras/historicalSeasons';
+import { internationalVenue } from '../../data/eras/internationalVenues';
+import { isSimulatedDynasty } from '../../store/futureDynasty';
 import { historicalChampionsRule, historicalMastersRule } from '../../data/eras/historicalTournamentRules';
 import { resolveVctMapPool } from '../../data/eras/vctMapPools';
 import { historicalKickoffScope, scopeForHistoricalFixture } from '../../store/historicalMatchPool';
@@ -66,6 +68,7 @@ export function getTeamMapMastery(team: Team, activeCareer?: CareerState) {
   const year = parseHistoricalYear(team.id);
   const career = activeCareer?.historical?.year === year && activeCareer.phase !== 'LOBBY' && !activeCareer.historical.dynasty?.offseason
     ? activeCareer : undefined;
+  const projected = isSimulatedDynasty(activeCareer?.historical) && activeCareer?.historical?.year === year;
   const phase = career?.phase ?? 'KICKOFF';
   const masters = phase === 'MASTERS_SANTIAGO' || phase === 'MASTERS_LONDON';
   const champions = phase === 'CHAMPIONS_SHANGHAI' || phase === 'COMPLETED';
@@ -74,39 +77,39 @@ export function getTeamMapMastery(team: Team, activeCareer?: CareerState) {
   const week = regular ? career?.currentWeek : undefined;
   const region = REGIONS_BY_ID[team.region].shortName;
   const second = phase === 'STAGE_2_REGULAR' || phase === 'STAGE_2_PLAYOFFS';
-  const event = masters ? `${historicalMastersRule(year ?? undefined, phase)?.city ?? ''}大师赛`
-    : champions ? `${historicalChampionsRule(year ?? undefined)?.city ?? ''}全球冠军赛`
+  const event = masters ? `${projected ? internationalVenue(year!, phase).city : historicalMastersRule(year ?? undefined, phase)?.city ?? ''}大师赛`
+    : champions ? `${projected ? internationalVenue(year!, 'CHAMPIONS_SHANGHAI').city : historicalChampionsRule(year ?? undefined)?.city ?? ''}全球冠军赛`
     : phase === 'KICKOFF' ? `${region} 启点赛`
     : `${region} 第${second ? '二' : '一'}赛段${regular ? `常规赛 · 第 ${week} 周` : '季后赛'}`;
 
   const pool = year && (career ? careerPool(career, year, team, week, regional) : kickoffPool(year, team));
-  const mapIds = year ? (pool ? pool.maps : []) : [...MAP_IDS, ...RETIRED_MAP_IDS];
+  const mapIds = projected ? MAP_IDS : year ? (pool ? pool.maps : []) : [...MAP_IDS, ...RETIRED_MAP_IDS];
   const recorded = masteryByTeam[team.id];
   const cards = mapIds.map(id => {
     const entry = getRecordedMapMastery(team.id, id);
-    const classicScore = year ? undefined : team.mapMastery[id];
-    const score = year ? entry?.score : typeof classicScore === 'number' && Number.isFinite(classicScore) ? classicScore : 75;
+    const classicScore = !year || projected ? team.mapMastery[id] : undefined;
+    const score = year && !projected ? entry?.score : typeof classicScore === 'number' && Number.isFinite(classicScore) ? classicScore : 75;
     return {
       map: MAPS_BY_ID[id],
       score,
       samples: entry?.samples,
       source: entry?.source,
-      emptyReason: year && !entry ? zeroSampleLabels[zeroSamples[team.id]?.[id] ?? 'unverified'] : undefined,
+      emptyReason: year && !projected && !entry ? zeroSampleLabels[zeroSamples[team.id]?.[id] ?? 'unverified'] : undefined,
       tier: score === undefined ? undefined : getMapMasteryTier(score),
       active: Boolean(year) || isMapActiveInPool(id),
     };
   });
   const recordedScores = cards.flatMap(({ score }) => score === undefined ? [] : [score]);
-  const average = !year ? getTeamAverageMapMastery(team) : recordedScores.length
+  const average = !year || projected ? getTeamAverageMapMastery(team) : recordedScores.length
     ? Math.round(10 * recordedScores.reduce((sum, score) => sum + score, 0) / recordedScores.length) / 10
     : null;
   return {
     cards,
     average,
     recordedCount: recordedScores.length,
-    historical: Boolean(year),
+    historical: Boolean(year) && !projected,
     version: recorded ? historicalMastery.version : undefined,
-    title: year ? `${year} ${event} · ${pool ? '地图熟练度' : '历史图池待核'}` : 'V26 Act 6 排位七图熟练度',
+    title: projected ? `${year} ${event} · 模拟图池熟练度` : year ? `${year} ${event} · ${pool ? '地图熟练度' : '历史图池待核'}` : 'V26 Act 6 排位七图熟练度',
     patch: pool ? pool.patch : undefined,
   };
 }

@@ -206,6 +206,21 @@ function rookie(team: Team, role: Player['role'], year: number, seat: number): P
   });
 }
 
+/** Two new domestic free agents per region per season, separate from retiree replacements. */
+export function draftMarketRookies(teams: Record<string, Team>, year: number): Player[] {
+  const clubs = Object.values(teams).sort((a,b) => a.id.localeCompare(b.id));
+  const regions = [...new Set(clubs.map(t => t.region))];
+  const roles = ['Duelist', 'Initiator', 'Controller', 'Sentinel'] as const;
+  return regions.flatMap((region, i) => {
+    const club = clubs.find(t => t.region === region)!;
+    return [0, 1].map(j => {
+      const p = rookie(club, roles[(year + i + 2 * j) % roles.length]!, year, 20 + j);
+      return { ...p, id: `market-prospect-${year}-${region.toLowerCase()}-${j + 1}`,
+        handle: p.handle.split('-')[0] + '-' + region, teamId: 'free-agent' };
+    });
+  });
+}
+
 export function settleDevelopment(state: CareerState) {
   const evidence = seasonEvidence(state);
   const year = state.seasonYear;

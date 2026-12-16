@@ -1,0 +1,26 @@
+import { Users } from 'lucide-react';
+import type { Team } from '../../types';
+import { cohesionAfterPractice } from '../../store/lineupCohesion';
+
+export function LineupCohesion({ team }: { team: Team }) {
+  const value = team.lineupCohesion ?? 100;
+  const gain = (maps: number) => Math.round(((cohesionAfterPractice(team, maps).lineupCohesion ?? 100) - value) * 10) / 10;
+  const tone = value === 100 ? 'text-good' : 'text-warn';
+  return <section data-testid="lineup-cohesion" aria-label="阵容磨合度"
+    className="mb-3 flex min-w-0 flex-wrap items-center gap-x-5 gap-y-1.5 rounded-control border border-rule bg-raised px-4 py-3 text-copy">
+    <div className="flex min-w-0 flex-1 basis-64 items-center gap-2 text-sm font-bold">
+      <Users size={16} aria-hidden="true" className={tone} />
+      <span className="text-ink">阵容磨合度</span>
+      <div role="meter" aria-label="首发配合" aria-valuemin={0} aria-valuemax={100} aria-valuenow={value}
+        className="h-1.5 min-w-4 flex-1 overflow-hidden rounded-full bg-line">
+        <div className={'h-full rounded-full bg-current ' + tone} style={{ width: value + '%' }} />
+      </div>
+      <strong className={'tabular-nums ' + tone}>{value}%</strong>
+    </div>
+    <p className="text-caption leading-5">
+      {team.roster.length < 5 ? '补齐首发后，参加正赛或约练培养默契。' : value === 100
+        ? '首发配合默契。新援上场后，可通过正赛或约练恢复磨合度。'
+        : <>补枪与转点配合较慢。保持首发：下场正赛 +{gain(2)}，约练一图 +{gain(1)}。</>}
+    </p>
+  </section>;
+}

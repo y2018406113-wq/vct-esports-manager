@@ -2,7 +2,7 @@ import type { MapId } from '../../types';
 import { isPlayableMapId } from '../maps/seriesPool';
 
 export type OfficialMapId = MapId | 'breeze' | 'fracture' | 'icebox' | 'pearl' | 'split';
-type Year = 2024 | 2025 | 2026 | 2027;
+type Year = number;
 type Event = 'kickoff' | 'stage-1' | 'stage-2' | 'masters-1' | 'masters-2' | 'champions'
   | 'open-1' | 'open-2' | 'play-in-1' | 'play-in-2' | 'cup-1' | 'cup-2';
 type Region = 'global' | 'americas' | 'emea' | 'pacific' | 'cn';

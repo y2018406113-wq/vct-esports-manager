@@ -13,10 +13,10 @@ import {
   masteryAfterSeries, prepareScrim, refreshScrimQuota, simulateMapTraining, simulateScrim,
   type MapTrainingRequest, type ScrimRequest,
 } from './scrims';
-import { hasTacticalLayout } from '../data/maps';
+import { hasTacticalLayout, MAP_IDS } from '../data/maps';
 import { isPlayableMapId } from '../data/maps/seriesPool';
 import { completeMapProfile } from '../data/maps/simulationProfiles';
-import { historicalStartData, parseHistoricalYear } from '../data/eras/historicalSeasons';
+import { historicalStartData, parseHistoricalYear, SIMULATED_DYNASTY } from '../data/eras/historicalSeasons';
 import { CLASSIC_RATINGS_VERSION } from '../data/playerRatingsV23';
 import { addMissingReserve, migrateClassicPlayerV23, migrateClassicPlayerV27 } from '../data/teams2026';
 import { calibrateEdition2026 } from '../data/roleCalibration';
@@ -31,7 +31,10 @@ import { completeAiRosters, runLeagueWindow } from './leagueTransfers';
 import { optimizeAiLineup } from './rosterRoleBalance';
 import { crossTeamLock, lineupNotice, playableFive, transferWindow } from './transferWindow';
 import { isAiTransferActivity, type AiTransferActivity, type TransferBook, type TransferCommand, type TransferResult } from '../types/transfer';
-import { settleDevelopment, type SeasonReview } from './playerDevelopment';
+import { settleDevelopment, draftMarketRookies, type SeasonReview } from './playerDevelopment';
+import { isSimulatedDynasty, simulatedDynastySeason } from './futureDynasty';
+import { reconcileCohesion, cohesionAfterSeries, cohesionAfterPractice } from './lineupCohesion';
+import { signSeasonSponsor, type SponsorId } from './seasonSponsor';
 import { readOrInitializeHonors, retireHonoredPlayers, settleMatchHonors } from './playerHonors';
 import { customAcademyAfterPractice, customAcademyAfterSeries } from './customAcademyProgress';
 import { allMatchReports, readMatchReports, reportKey, withMatchReport } from './matchReports';
@@ -203,6 +206,7 @@ export interface CareerActions {
   pinHistoricalMatchPool: (matchId: string) => MatchPoolCheck;
   startNewCareer: (teamId: string, slotId?: string) => void;
   startNextSeason: () => void;
+  signSponsor: (id: SponsorId) => boolean;
   openDynastyOffseason: (takeoverTeamId?: string) => boolean;
   completeDynastyOffseason: () => boolean;
   editCustomPlayer: (id: string, draft: CustomDraft) => Promise<RegistrationResult>;
@@ -1482,6 +1486,7 @@ export function matchPoolForCareer(state: CareerState, matchId: string): MatchPo
   const year = state.historical.year;
   const fixture = findMatchById(state, matchId);
   if (!fixture) return { kind: 'blocked', reason: 'invalid-snapshot' };
+  if (isSimulatedDynasty(state.historical)) return { kind: 'ready', maps: MAP_IDS };
   const pin = state.historicalMapPools[matchId];
   const bound = readHistoricalMatchPool(year, fixture, pin);
   if (bound.kind === 'ready') return {...bound, poolId: pin?.official?.id};
@@ -1505,7 +1510,8 @@ export function getScrimPlan(state: CareerState) {
 
 /** 同一份核验用于首次进场和写断点，不能到读档才切换比赛版本。 */
 export function broadcastPool(state: CareerState, matchId: string, isCareerMatch: boolean) {
-  if (!isCareerMatch || !state.historical || matchPoolForCareer(state, matchId).kind !== 'ready') return;
+  if (!isCareerMatch || !state.historical || isSimulatedDynasty(state.historical) ||
+      matchPoolForCareer(state, matchId).kind !== 'ready') return;
   const fixture = findMatchById(state, matchId);
   if (!fixture) return;
   const binding = captureHistoricalMatchPool(state.historical.year, fixture);
@@ -1634,7 +1640,9 @@ export function restoreHistorical(snapshot: CareerSaveSnapshot): CareerState | n
   if (!history || snapshot.version !== 4 || snapshot.seasonYear !== history.year
     || parseHistoricalYear(snapshot.slotId) !== dynastyOpeningYear(history) || !REGION_IDS.includes(history.region)
     || dynastyOpeningYear(history) > history.year || !validPhase
-    || !history.editionVersion || !snapshot.userTeamId || snapshot.teams[snapshot.userTeamId]?.region !== history.region
+    || !history.editionVersion || (history.year > 2027 && !isSimulatedDynasty(history))
+    || (history.editionVersion === SIMULATED_DYNASTY && (!isSimulatedDynasty(history) || !history.dynasty))
+    || !snapshot.userTeamId || snapshot.teams[snapshot.userTeamId]?.region !== history.region
     || !Object.keys(snapshot.teams).every((teamId) => parseHistoricalYear(teamId) === history.year)
     ) return null;
   if (snapshot.historicalMapPools !== undefined && (!snapshot.historicalMapPools || typeof snapshot.historicalMapPools !== 'object' || Array.isArray(snapshot.historicalMapPools))) return null;
@@ -1753,7 +1761,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         ? optimizeAiLineup(team) : team;
       const priorId = lineup.designatedIglId ?? previous?.designatedIglId;
       const pinned = pinTeamIgl(priorId && !lineup.designatedIglId ? { ...lineup, designatedIglId: priorId } : lineup);
-      teams[key] = pinned;
+      teams[key] = reconcileCohesion(previous, pinned);
       if (key === id && priorId && priorId !== pinned.designatedIglId) {
         const prior = previous?.roster.find(p => p.id === priorId);
         iglNotice = (prior?.handle ?? '原指挥') + ' 已离开首发，' +
@@ -1824,7 +1832,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
   };
 
   const finishSeries = (state: CareerState, match: ScheduleMatch, next: Partial<CareerState>) => {
-    const teams = masteryAfterSeries(next.teams ?? state.teams, match);
+    const teams = cohesionAfterSeries(masteryAfterSeries(next.teams ?? state.teams, match), match);
     const completed = { ...state, ...next, teams };
     const honors = settleMatchHonors(state,completed,match);
     const report = completed.matchReports[reportKey(state.seasonYear, match.id)];
@@ -2104,7 +2112,10 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const history = state.historical;
       if (!history || !state.userTeamId || history.dynasty?.offseason) return false;
       if (state.phase !== 'COMPLETED') return false;
-      let source = nextDynastySeason(state.userTeamId);
+      const archive = nextDynastySeason(state.userTeamId);
+      const projected = history.year >= 2026 && !archive
+        ? simulatedDynastySeason(history.year + 1, state.userTeamId, state.teams) : null;
+      let source = archive ?? projected;
       let userTeamId = source ? `hist-${source.meta.year}:${clubKey(state.userTeamId)}` : null;
       if (!source) {
         // The user's club left next year's league. Continuing is only possible
@@ -2128,13 +2139,13 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         growth.youthAcademy.reserves.map(s => s.player));
       const roster = carryEdits({
         teams: inherited,
-        freeAgents: carryCustomMarket(previous, inherited),
+        freeAgents: [...carryCustomMarket(previous, inherited), ...(projected ? draftMarketRookies(inherited, source.meta.year) : [])],
       }, growth.playerPatches);
       const { teams } = roster;
       const team = teams[userTeamId];
       if (!team || Object.values(teams).some((entry) => entry.roster.length !== 5)) return false;
       const youthAcademy = restoreAcademy(growth.youthAcademy, teams, userTeamId, true);
-      const kickoffBrackets = historicalKickoff(source.meta.year, teams, state.championsShanghai?.qualifiers.map((q) => q.teamId));
+      const kickoffBrackets = projected?.kickoffBrackets ?? historicalKickoff(source.meta.year, teams, state.championsShanghai?.qualifiers.map((q) => q.teamId));
       const championshipHistory = state.championshipHistory.map((record): ChampionshipRecord =>
         record.seasonYear === state.seasonYear && !record.finalPoints ? {
           ...record, finalPoints: finalHistoricalPoints(state),
@@ -2317,6 +2328,14 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       return true;
     },
 
+    signSponsor: id => {
+      const clubFinance = signSeasonSponsor(get(), id);
+      if (!clubFinance) return false;
+      set({ clubFinance });
+      triggerAutoSave();
+      return true;
+    },
+
     startNextSeason: () => {
       const snapshot = get();
       if (snapshot.historical || !snapshot.userTeamId || lineupNotice(snapshot)) return;
@@ -2332,10 +2351,12 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const kickoffBrackets = generateAllKickoffBrackets(state.teams);
       const userRegion = state.teams[state.userTeamId]?.region ?? 'CN';
 
-      const transferMarket = transferBook(state, state.transferMarket, true);
+      const freeAgents = [...state.freeAgents, ...draftMarketRookies(state.teams, nextSeasonYear)];
+      const transferMarket = transferBook({ ...state, freeAgents }, state.transferMarket, true);
       set({
         ...end,
         ...growth,
+        freeAgents,
         transferMarket:current.phase==='COMPLETED'?{...transferMarket,closedWindow:nextSeasonYear+':KICKOFF'}:transferMarket,
         seasonYear: nextSeasonYear,
         playerHonors:retireHonoredPlayers(current.playerHonors,retiredPlayers,current.seasonYear,current.teams),
@@ -2389,7 +2410,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const { team, records } = result;
       const quota = state.scrimQuota;
       set({
-        teams: { ...state.teams, [team.id]: customAcademyAfterPractice(team, state.seasonYear, records) },
+        teams: { ...state.teams, [team.id]: cohesionAfterPractice(customAcademyAfterPractice(team, state.seasonYear, records), records.length) },
         scrimQuota: { ...quota, remainingThisWeek: quota.remainingThisWeek - records.length, history: [...quota.history, ...records] },
       });
       triggerAutoSave();
@@ -2403,7 +2424,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const record = simulateScrim(state, plan, request);
       if (!record) return null;
       const quota = state.scrimQuota;
-      const team = customAcademyAfterPractice(plan.team, state.seasonYear, [record]);
+      const team = cohesionAfterPractice(customAcademyAfterPractice(plan.team, state.seasonYear, [record]), 1);
       set({ ...(team !== plan.team ? { teams: { ...state.teams, [team.id]: team } } : {}), scrimQuota: {
         ...quota, remainingThisWeek: quota.remainingThisWeek - 1, history: [...quota.history, record],
       } });

@@ -22,12 +22,15 @@ export function DynastySeasonEnd() {
   if (!history || !teamId || history.dynasty?.offseason) return null;
   if (phase !== 'COMPLETED') return null;
   const next = nextDynastySeason(teamId);
-  const takeoverClubs = next ? [] : dynastyTakeoverClubs(teamId);
+  const projectedYear = !next && history.year >= 2026 && history.year < 9999 ? history.year + 1 : undefined;
+  const nextYear = next?.meta.year ?? projectedYear;
+  const takeoverClubs = nextYear ? [] : dynastyTakeoverClubs(teamId);
   return <section className="circuit-panel mx-4 mt-5 p-4 sm:mx-8" aria-label="生涯续季">
     <h2 className="vct-display text-xl text-ink">{history.year} 赛季结束</h2>
-    {next ? <>
+    {nextYear ? <>
       <p className="my-2 text-sm text-copy">同一个存档继续执教：可随时转会，阵容、余额和已获荣誉不会重置。</p>
-      <button type="button" className="circuit-cta px-4 py-2" onClick={() => setError(!open())}>进入休赛期 · 备战 {next.meta.year}</button>
+      {projectedYear && <p className="mb-2 text-sm text-copy">下季进入模拟王朝：延续本档阵容、自由市场和荣誉，赛程与举办城市为游戏内模拟，不是官方赛历。</p>}
+      <button type="button" className="circuit-cta px-4 py-2" onClick={() => setError(!open())}>进入休赛期 · 备战 {nextYear}</button>
     </> : takeoverClubs.length > 0 ? <>
       <p className="my-2 text-sm text-copy">你的俱乐部已离开 {history.year + 1} 年联赛，无法以原俱乐部续季。选择一支 {history.year + 1} 年的俱乐部接管，继续这段执教生涯：你将执教新俱乐部的当年阵容，余额和已获荣誉保留。</p>
       <label className="block max-w-md text-sm text-copy">接管俱乐部
