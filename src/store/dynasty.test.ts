@@ -1,4 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { retainForTest } from './contractRenewal.fixture';
+import { reportKey } from './matchReports';
+import { profile } from './playerDevelopment';
+import { playerKey } from './playerRegions';
 import { useCareerStore } from './useCareerStore';
 
 const get = useCareerStore.getState;
@@ -23,14 +27,20 @@ describe('continuous era career', () => {
     expect(get().clubFinance.balance).toBe(balance);
     expect(get().simulateMatch(get().stage1Regular[0]!.id)).toBeNull();
     const user = get().teams[get().userTeamId!]!;
-    const partner = Object.values(get().teams).find(t=>t.id!==user.id && t.region===user.region)!;
-    const outgoing = user.roster[0]!, incoming = partner.roster[0]!;
+    const partner = get().teams['hist-2025:ag']!;
+    // A roster's first seat can be an end-of-term emergency player. Use a
+    // documented young starter and a valid deal that actually spans rollover.
+    const outgoing = user.roster[0]!, incoming = partner.roster.find(p=>playerKey(p)==='vlr-10821')!;
+    expect(profile(incoming,2025)).toMatchObject({age:21,simulatedAge:false}); // deLb
     expect(get().tradeDynastyStarter(outgoing.id,partner.id,'glitch')).toBe(false);
     expect(get().tradeDynastyStarter(outgoing.id,partner.id,incoming.id)).toBe(true);
     expect(get().clubFinance.balance).toBeLessThan(balance);
     expect(get().teams[partner.id]!.roster).toHaveLength(5);
     expect(get().teams[partner.id]!.roster.some(p=>p.handle===outgoing.handle)).toBe(true);
     expect(get().teams[user.id]!.roster.some(p=>p.handle===incoming.handle)).toBe(true);
+    const signed = get().teams[user.id]!.roster.find(p=>playerKey(p)===playerKey(incoming))!;
+    await retainForTest(signed.id);
+    expect(get().transferMarket.contracts[playerKey(incoming)]?.expiresAfter).toBeGreaterThan(2025);
     const globalKeys = Object.values(get().teams).flatMap(t=>t.roster.map(p=>p.id.split(':p:').at(-1)));
     expect(new Set(globalKeys).size).toBe(globalKeys.length);
     await get().saveCurrentCareer();
@@ -44,7 +54,9 @@ describe('continuous era career', () => {
     expect(get().phase).toBe('KICKOFF');
     get().simulateCurrentRound();
     expect(get().getNextUserMatch()?.id).toMatch(/^hist-2025:/);
-    expect(get().simulateNextUserMatch()?.status).toBe('COMPLETED');
+    const match = get().simulateNextUserMatch();
+    expect(match?.status).toBe('COMPLETED');
+    expect(get().matchReports[reportKey(2025,match!.id)]?.players.some(([id])=>id===signed.id)).toBe(true);
     get().simulateCurrentStage();
     expect(get().phase).toBe('MASTERS_SANTIAGO');
     get().simulateCurrentStage();
@@ -72,7 +84,9 @@ describe('continuous era career', () => {
     expect(get().openDynastyOffseason()).toBe(true);
     expect(get().seasonYear).toBe(2026);
     expect(get().activeSlotId).toBe(slot);
-    expect(get().teams[get().userTeamId!]!.roster.some(p=>p.handle===incoming.handle)).toBe(true);
+    const retained = get().teams[get().userTeamId!]!.roster.find(p=>playerKey(p)===playerKey(incoming));
+    expect(retained?.id).toBe('hist-2026:edg:p:'+playerKey(incoming));
+    expect(profile(retained!,2026)).toMatchObject({age:22,simulatedAge:false});
     expect(get().championshipHistory).toEqual(finished);
     expect(get().getChampionshipPointsBoard().every(row => row.totalPoints === 0)).toBe(true);
     expect(get().historical?.playoffHonors?.filter(h => h.year === 2025)).toHaveLength(8);
@@ -80,6 +94,7 @@ describe('continuous era career', () => {
     get().returnToLobby();
     expect(await get().loadCareerFromSlot(slot)).toBe(true);
     expect(get().historical?.dynasty).toEqual({openingYear:2024,offseason:true});
+    expect(get().teams['hist-2026:edg']!.roster.some(p=>p.id===retained!.id)).toBe(true);
   });
 
   it('hands a departed club over to a chosen next-year club instead of dead-ending the save', async () => {
