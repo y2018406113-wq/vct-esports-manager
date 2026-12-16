@@ -145,7 +145,16 @@ export interface WhiteboardPlan {
   orders: WhiteboardOrder[];
 }
 
+export interface CounterBuyRecord {
+  /** Inferred from pre-buy public team cash and past scores, never opponent loadouts. */
+  window: 'pistol' | 'light-armor' | 'bonus';
+  weaponId: 'marshal' | 'outlaw';
+  purchased?: string;
+}
+
 export interface PlayerBuyDetail {
+  /** Actual self-paid counter purchase, absent on retained/manual/gifted weapons. */
+  counterBuy?: CounterBuyRecord['window'];
   startingCredits: number;
   primaryWeaponId: string | null;
   /** 未指定时由持有人自付。自动发枪保留未获代买的报价，供教练撤销或改购。 */
@@ -167,6 +176,8 @@ export interface PlayerBuyDetail {
 
 export interface TeamEconomyState {
   side: TeamSide;
+  /** Present only when this team had a legal automatic counter-buy opportunity. */
+  counterBuy?: CounterBuyRecord;
   totalCredits: number;
   avgCredits: number;
   totalSpent: number;
