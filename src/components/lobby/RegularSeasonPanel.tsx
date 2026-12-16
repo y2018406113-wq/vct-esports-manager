@@ -710,6 +710,7 @@ export function RegularSeasonPanel({
         })}
       </div>
 
+      <p className="text-xs text-muted">分组榜只统计本赛段已完赛的常规赛，不随下方赛程筛选变化。全年胜负见「全年冠军赛积分」。</p>
       {cumulative && <StandingsCard
         title={`${regionName} · 累计晋级榜`}
         rows={cumulative}

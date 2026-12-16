@@ -1,9 +1,11 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Award, CheckCircle2, Sparkles } from 'lucide-react';
 import { REGIONS, REGIONS_BY_ID } from '../../data';
 import { historicalChampionsRule, historicalMastersRule } from '../../data/eras/historicalTournamentRules';
 import { useCareerStore } from '../../store';
 import type { ChampionshipPointsRow, ChampionshipRecord, RegionId, Team } from '../../types';
+import { allMatchReports } from '../../store/matchReports';
+import { seasonRecords } from './seasonRecord';
 import { TeamBadge } from './TeamBadge';
 
 interface ChampionshipPointsPanelProps {
@@ -46,14 +48,10 @@ export function ChampionshipPointsPanel({
   onInspectTeam,
   archivedSeason,
 }: ChampionshipPointsPanelProps) {
-  const currentYear = useCareerStore((s) => s.seasonYear);
-  const historical = useCareerStore((s) => s.historical);
-  const teams = useCareerStore((s) => s.teams);
-  const currentUserTeam = useCareerStore((s) => s.userTeamId);
-  const getChampionshipPointsBoard = useCareerStore((s) => s.getChampionshipPointsBoard);
-  const champions = useCareerStore((s) => s.championsShanghai);
-
-  const seasonYear = archivedSeason?.seasonYear ?? currentYear;
+  const state = useCareerStore();
+  const { historical, teams, userTeamId: currentUserTeam, getChampionshipPointsBoard, championsShanghai: champions } = state;
+  const seasonYear = archivedSeason?.seasonYear ?? state.seasonYear;
+  const records = useMemo(() => seasonRecords(Object.values(allMatchReports(state)), seasonYear), [state, seasonYear]);
   const historicalYear = archivedSeason?.seasonYear ?? historical?.year;
   const rule = historicalChampionsRule(historicalYear);
   const city = rule?.city ?? '上海';
@@ -65,6 +63,11 @@ export function ChampionshipPointsPanel({
   const [selectedRegion, setSelectedRegion] = useState<RegionId>(userRegion);
 
   const rows = archivedSeason ? (archivedSeason.finalPoints ?? []).filter((row) => row.region === selectedRegion) : getChampionshipPointsBoard(selectedRegion);
+  // Pre-report archives may have only a frozen points table. Never replace real wins with missing data.
+  const incomplete = new Set(rows.filter(row => {
+    const record = records.get(row.teamId);
+    return (record?.seriesWins ?? 0) < row.seriesWins || (record?.seriesLosses ?? 0) < row.seriesLosses;
+  }).map(row => row.teamId));
   const archivedNames = new Map(archivedSeason?.finalPoints?.map((row) => [row.teamId, row]));
   const stage2DirectCount = rows.filter(
     (r) => r.qualificationStatus === 'STAGE_2_DIRECT',
@@ -84,7 +87,11 @@ export function ChampionshipPointsPanel({
           <p className="mt-1 text-xs text-muted">
             {invitationReplay ? '积分与排名按本档赛果计算，首尔席位采用实录名单。' :
               `每赛区四席，Stage 2 季后赛前 ${legacyTwo ? 2 : 3} 名直通${city}，剩余席位按积分顺延。`}
-            {!rule && '同分依序比大场净胜、净胜图和净胜回合。'}
+            {!rule && '同分按积分期内大场净胜、净胜图和净胜回合依次比较。'}
+          </p>
+          <p data-testid="season-record-scope" className="mt-1 text-xs leading-5 text-copy">
+            胜负、图差和小分差统计全赛季已完赛大场（含全球冠军赛，不含轮空和训练赛），与赛季战报按场次去重。积分和晋级资格只算到第二赛段季后赛。
+            {incomplete.size > 0 && ' 标 * 的队伍缺少完整赛程，保留原积分期战绩。'}
           </p>
           {rule && <p className="mt-1 text-xs text-muted">
             {historicalYear === 2024 ? '同分比较交手及常规赛表现。' : selectedRegion === 'Americas' && historicalYear === 2025
@@ -149,6 +156,7 @@ export function ChampionshipPointsPanel({
           <tbody className="divide-y divide-line">
             {rows.map((row, idx) => {
               const team = teams[row.teamId];
+              const record = incomplete.has(row.teamId) ? row : records.get(row.teamId) ?? row;
               const title = archivedNames.get(row.teamId) ?? team;
               if (!title) return null;
               const isUser = row.teamId === userTeamId;
@@ -222,12 +230,12 @@ export function ChampionshipPointsPanel({
                   <td data-label="总积分" className="px-3 py-2.5 text-center font-mono text-base font-black text-warn tabular-nums">
                     {row.totalPoints}
                   </td>
-                  <td data-label="胜负" className="px-2 py-2.5 text-center font-mono text-copy tabular-nums">
-                    {row.seriesWins}W-{row.seriesLosses}L
+                  <td data-label="胜负" data-team-id={row.teamId} className="px-2 py-2.5 text-center font-mono text-copy tabular-nums">
+                    {record.seriesWins}W-{record.seriesLosses}L{incomplete.has(row.teamId) && '*'}
                   </td>
                   <td data-label="图差 / 小分差" className="px-2 py-2.5 text-center font-mono text-muted tabular-nums">
-                    {row.mapDiff >= 0 ? `+${row.mapDiff}` : row.mapDiff} /{' '}
-                    {row.roundDiff >= 0 ? `+${row.roundDiff}` : row.roundDiff}
+                    {record.mapDiff >= 0 ? `+${record.mapDiff}` : record.mapDiff} /{' '}
+                    {record.roundDiff >= 0 ? `+${record.roundDiff}` : record.roundDiff}
                   </td>
                   <td data-label="资格" className="px-3 py-2.5 text-right">
                     {invitationReplay ? <span className="text-muted">实录席位另列</span> : <QualificationPill row={row} />}

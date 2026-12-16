@@ -25,6 +25,9 @@ import {
   getTeamAverageRating,
 } from '../../data';
 import { projectTeam } from '../../store/playerEditor';
+import { calibrateOpeningTeam } from '../../data/prospectCalibration';
+import { isRecoverySlot } from '../../store/storage';
+import { SaveTransferButton } from './SaveTransfer';
 import { getTeamIglStats } from '../../engine/IglModifiers';
 import { useCareerStore } from '../../store';
 import type { PlayerRole, RegionId, SaveSlotMeta, SeasonGroup, Team } from '../../types';
@@ -138,7 +141,8 @@ export function TeamSelectLobby({ onInspectTeam, onEditionChange }: TeamSelectLo
   useEffect(() => { onEditionChange?.(edition); }, [edition, onEditionChange]);
   const defaults = useCareerStore(s => s.globalPlayerPatches);
   const eraTeams = useMemo(() => {
-    const published = historical ? historical.playableTeams : TEAMS_2026;
+    const published = (historical ? historical.playableTeams : TEAMS_2026)
+      .map(team => calibrateOpeningTeam(team, historical?.year ?? 2026));
     return defaults && Object.keys(defaults).length ? published.map(t => projectTeam(t, defaults)) : published;
   }, [historical, defaults]);
   const masteryByTeam = useMemo(() => new Map(eraTeams.map(team => [team.id, getTeamMapMastery(team)])), [eraTeams]);
@@ -256,25 +260,28 @@ export function TeamSelectLobby({ onInspectTeam, onEditionChange }: TeamSelectLo
     <motion.main initial={reduceMotion ? false : { opacity: 0.6 }} animate={{ opacity: 1 }}
       transition={{ duration: 0.16 }} className="career-start">
       <div className="mx-auto max-w-7xl">
-        {saveSlots.length > 0 && (
-          <section className="save-strip" aria-labelledby="career-saves-title">
-            <h2 id="career-saves-title"><FolderOpen size={17}/>本地生涯存档 ({saveSlots.length})</h2>
-            <div className="save-scroll" role="list">
+        <section className="save-strip" aria-labelledby="career-saves-title">
+            <div className="portable-save-heading">
+              <h2 id="career-saves-title"><FolderOpen size={17}/>本地生涯存档 ({saveSlots.length})</h2>
+              <SaveTransferButton mode="import" label="导入存档"/>
+            </div>
+            {saveSlots.length ? <div className="save-scroll" role="list">
               {saveSlots.map(slot => (
                 <div role="listitem" key={slot.slotId} className="save-row">
                   <div className="min-w-0">
                     <strong>{slot.teamShortName}</strong>
+                    {isRecoverySlot(slot.slotId) && <span className="portable-backup">覆盖前备份</span>}
                     <span>{slot.seasonYear} · {slot.historical?.dynasty ? `王朝 · ${slot.historical.dynasty.openingYear} 开档 · ` : ''}{slot.summaryLabel}</span>
                     <time dateTime={slot.updatedAt}>更新于 {new Date(slot.updatedAt).toLocaleString()}</time>
                   </div>
                   <button type="button" className="circuit-link read-save" onClick={() => void readSave(slot.slotId)}>读取</button>
+                  <SaveTransferButton mode="export" slotId={slot.slotId} label={`导出 ${slot.seasonYear} ${slot.teamShortName} 存档`}>导出</SaveTransferButton>
                   <button type="button" className="circuit-link remove-save" title="删除存档" aria-label={`删除 ${slot.seasonYear} ${slot.teamShortName} 存档`}
                     onClick={() => setDeleting(slot)}><Trash2 size={16}/></button>
                 </div>
               ))}
-            </div>
-          </section>
-        )}
+            </div> : <p className="text-sm text-copy">换设备或域名？用原站导出的 JSON 文件或存档码，找回你的生涯。</p>}
+        </section>
         {deleting && <DeleteSaveDialog slot={deleting} onCancel={() => setDeleting(null)}
           onConfirm={async () => {
             try {

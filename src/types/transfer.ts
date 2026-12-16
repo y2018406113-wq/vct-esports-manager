@@ -10,6 +10,8 @@ export interface Terms {
 }
 export interface MarketContract extends Terms {
   value: number;
+  /** Inclusive last season covered by wages paid in full on signing. */
+  prepaidThrough?: number;
 }
 export interface IncomingBid {
   id: string;

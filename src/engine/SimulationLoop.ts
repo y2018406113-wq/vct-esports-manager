@@ -450,6 +450,8 @@ export class MatchSimulator {
   private timeoutsLeftA = 2;
   private timeoutsLeftB = 2;
   private activeTimeoutTeam: TeamSide | null = null;
+  // Boolean (including false) = unspent preview. Older pending saves already reserved a timeout.
+  private timeoutPreviewWasPaused?: boolean;
   private lastSelectedBuff: TimeoutBuffType | null = null;
   private timeoutBuffStateA: ActiveTimeoutBuffState | null = null;
   private timeoutBuffStateB: ActiveTimeoutBuffState | null = null;
@@ -535,6 +537,7 @@ export class MatchSimulator {
         this.phase = 'TACTICAL_TIMEOUT';
         this.paused = true;
         this.activeTimeoutTeam = pendingTimeoutTeam;
+        this.timeoutPreviewWasPaused = options.restoreState.timeoutPreviewWasPaused;
         this.resumedWhiteboardTimeoutForNext = options.restoreState.whiteboardTimeoutForNext === true;
       }
       return;
@@ -1484,32 +1487,73 @@ export class MatchSimulator {
     }
   }
 
-  public requestTacticalTimeout(side: TeamSide): boolean {
+  /** Preview freezes the same phase as a timeout, without spending or announcing it. */
+  public previewTacticalTimeout(side: TeamSide): boolean {
     if (this.phase === 'MATCH_END' || this.phase === 'TACTICAL_TIMEOUT') {
       return false;
     }
     const left = side === 'A' ? this.timeoutsLeftA : this.timeoutsLeftB;
     if (left <= 0) return false;
 
-    if (side === 'A') this.timeoutsLeftA -= 1;
-    else this.timeoutsLeftB -= 1;
-
+    this.timeoutPreviewWasPaused = this.paused;
     this.phaseBeforeTimeout = this.phase;
     this.phase = 'TACTICAL_TIMEOUT';
     this.paused = true;
     this.activeTimeoutTeam = side;
+    return true;
+  }
 
+  /** Confirmed requests (including legacy replay callers) reserve their turn immediately. */
+  public requestTacticalTimeout(side: TeamSide): boolean {
+    if (!this.previewTacticalTimeout(side)) return false;
+    this.spendTimeout(side);
+    return true;
+  }
+
+  private spendTimeout(side: TeamSide) {
+    if (side === 'A') this.timeoutsLeftA -= 1;
+    else this.timeoutsLeftB -= 1;
+    this.timeoutPreviewWasPaused = undefined;
     const team = side === 'A' ? this.teamA : this.teamB;
     this.addCommentary(
       `⏸️ ${team.shortName} 请求了战术暂停！（剩余 ${side === 'A' ? this.timeoutsLeftA : this.timeoutsLeftB} 次）`,
       'TACTIC',
       'highlight',
     );
+  }
+
+  public cancelTacticalTimeout(side: TeamSide): boolean {
+    if (this.phase !== 'TACTICAL_TIMEOUT' || this.activeTimeoutTeam !== side) return false;
+    // An old session may already have reserved this turn before the player saw the cards.
+    if (this.timeoutPreviewWasPaused === undefined) {
+      if (side === 'A') this.timeoutsLeftA += 1;
+      else this.timeoutsLeftB += 1;
+    }
+    this.leaveTimeout(this.timeoutPreviewWasPaused ?? false);
     return true;
+  }
+
+  private leaveTimeout(paused: boolean) {
+    this.phase = this.phaseBeforeTimeout;
+    this.paused = paused;
+    this.activeTimeoutTeam = null;
+    this.timeoutPreviewWasPaused = undefined;
+    this.resumedWhiteboardTimeoutForNext = false;
   }
 
   public applyTimeoutBuff(side: TeamSide, buff: TimeoutBuffType): void {
     if (this.phase !== 'TACTICAL_TIMEOUT' || this.activeTimeoutTeam !== side) return;
+    const buffLabels: Record<TimeoutBuffType, string> = {
+      ANTI_ECO_PROTOCOL: '复盘对手习惯（架枪反应与 Refrag 精准度↑）',
+      CLUTCH_COMPOSURE: '稳住队内心态（清零连败压力 · 残局与抗压枪法↑）',
+      UTILITY_SYNC: '提速爆弹执行（道具同步与突破移速↑）',
+      PISTOL_EXECUTE_BOOST: '铁血回防纪律（转点速度、回防同步与假拆↑）',
+    };
+    if (!Object.hasOwn(buffLabels, buff)) return;
+    if (this.timeoutPreviewWasPaused !== undefined) {
+      if ((side === 'A' ? this.timeoutsLeftA : this.timeoutsLeftB) <= 0) return;
+      this.spendTimeout(side);
+    }
     const buffObj: ActiveTimeoutBuffState = {
       buff,
       remainingRounds: 2,
@@ -1525,24 +1569,15 @@ export class MatchSimulator {
     }
     this.lastSelectedBuff = buff;
 
-    this.phase = this.phaseBeforeTimeout;
-    this.paused = false;
-    this.activeTimeoutTeam = null;
-    this.resumedWhiteboardTimeoutForNext = false;
+    this.leaveTimeout(false);
 
     const team = side === 'A' ? this.teamA : this.teamB;
-    const buffLabels: Record<TimeoutBuffType, string> = {
-      ANTI_ECO_PROTOCOL: '复盘对手习惯（架枪反应与 Refrag 精准度↑）',
-      CLUTCH_COMPOSURE: '稳住队内心态（清零连败压力 · 残局与抗压枪法↑）',
-      UTILITY_SYNC: '提速爆弹执行（道具同步与突破移速↑）',
-      PISTOL_EXECUTE_BOOST: '铁血回防纪律（转点速度、回防同步与假拆↑）',
-    };
     this.addCommentary(
       `🔥 ${team.shortName} 战术暂停布置完成：【${buffLabels[buff]}】，未来 2 回合强力生效！`,
       'TACTIC',
       'highlight',
     );
-    if (this.phase === 'BUY_PHASE') {
+    if (this.phaseBeforeTimeout === 'BUY_PHASE') {
       this.captureRoundStartCheckpoint();
     }
   }
@@ -2826,6 +2861,7 @@ export class MatchSimulator {
       timeoutBuffStateA: this.timeoutBuffStateA ? { ...this.timeoutBuffStateA } : null,
       timeoutBuffStateB: this.timeoutBuffStateB ? { ...this.timeoutBuffStateB } : null,
       ...(this.activeTimeoutTeam ? { pendingTimeoutTeam: this.activeTimeoutTeam } : {}),
+      ...(this.timeoutPreviewWasPaused !== undefined ? { timeoutPreviewWasPaused: this.timeoutPreviewWasPaused } : {}),
       ...(this.activeTimeoutTeam === this.controlledSide &&
         (phase !== 'BUY_PHASE' || this.resumedWhiteboardTimeoutForNext) ? { whiteboardTimeoutForNext: true } : {}),
     };

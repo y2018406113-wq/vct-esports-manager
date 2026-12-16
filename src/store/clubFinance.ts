@@ -1,6 +1,9 @@
 import { REGIONS_BY_ID } from '../data/regions';
 import type { CareerPhase, ClubFinanceState, FinanceEntry, FinanceEntryKind, ScheduleMatch } from '../types';
 import { matchCompetition } from './playerHonors';
+import { playerKey } from './playerRegions';
+import { contractOf, defaultContract, teamSales } from './transferEngine';
+import { SCOUT_FEE } from './youthAcademy';
 import { extractBracketTopPlacements } from './tournamentEngine';
 import type { CareerState } from './useCareerStore';
 
@@ -9,7 +12,7 @@ export const PRIZES = {
   regular:4000,
   regional:[42000,18000,11000,6500,3500],
   masters:[95000,38000,22000,14000,8000],
-  champions:[220000,80000,45000,24000,14000],
+  champions:[220000,80000,45000,24000,14000,8000],
   kickoffSeeds:[18000,11000,6500,3500],
 } as const;
 export const SHARES = {
@@ -23,14 +26,15 @@ export const FINANCE_LABELS: Record<FinanceEntryKind,string> = {
   regularWin:'常规赛胜场奖', placement:'季后赛名次奖', regionalTitle:'赛区冠军奖',
   mastersTitle:'大师赛冠军奖', championsTitle:'全球冠军赛冠军奖',
   leagueShare:'联盟合作分成', sponsorShare:'赞助与周边分成',
-  sale:'卖人转会费', purchase:'买人转会费', salary:'选手薪资',
+  sale:'卖人转会费', purchase:'买人转会费', salary:'选手薪资', squadSalary:'全队薪资', upkeep:'俱乐部维护费',
   escrow:'合约奖金预留', escrowRefund:'合约奖金退回', escrowPaid:'合约奖金兑现',
 };
 
-const positionName=['冠军','亚军','季军','四强','五至六名'] as const;
+const positionName=['冠军','亚军','季军','四强','五至六名','七至八名'] as const;
 const titleKinds={regional:'regionalTitle',masters:'mastersTitle',champions:'championsTitle'} as const;
 const teamWins = (matches: readonly ScheduleMatch[], team: string) =>
-  matches.reduce((sum,m)=>sum+Number(m.status==='COMPLETED' && m.winnerId===team),0);
+  new Set(matches.filter(m=>m.status==='COMPLETED' && m.teamAId && m.teamBId &&
+    m.winnerId===team && (m.teamAId===team || m.teamBId===team)).map(m=>m.id)).size;
 
 export function fundingLines(row:FinanceEntry) {
   if (Array.isArray(row.parts) && row.parts.length>0 &&
@@ -62,15 +66,17 @@ function matchPrize(s:CareerState,m:ScheduleMatch,owner:string):Prize|undefined 
   }
   const won=m.winnerId===owner;
   const rank=slot==='GF'?(won?1:2):won?0:slot==='LB_F'?3:slot==='LB_SF'?4:
-    slot==='LB_QF1'||slot==='LB_QF2'?5:0;
+    slot==='LB_QF1'||slot==='LB_QF2'?5:
+    event.kind==='champions' && (slot==='LB_R1_1'||slot==='LB_R1_2') &&
+      s.championsShanghai?.playoffMatches.some(g=>g.id===m.id)?6:0;
   if (rank) return {id,kind:rank===1?titleKinds[event.kind]:'placement',
     amount:PRIZES[event.kind][rank-1]!,note:event.name+' · '+positionName[rank-1]};
 }
 
-const stageBoundaries: Partial<Record<CareerPhase,{next:CareerPhase;name:string;key:string}>> = {
-  KICKOFF:{next:'MASTERS_SANTIAGO',name:'启点赛',key:'kickoff'},
-  STAGE_1_PLAYOFFS:{next:'MASTERS_LONDON',name:'第一赛段',key:'stage1'},
-  STAGE_2_PLAYOFFS:{next:'CHAMPIONS_SHANGHAI',name:'第二赛段',key:'stage2'},
+const stageBoundaries: Partial<Record<CareerPhase,{next:CareerPhase;name:string;key:string;period:number}>> = {
+  KICKOFF:{next:'MASTERS_SANTIAGO',name:'启点赛',key:'kickoff',period:1},
+  STAGE_1_PLAYOFFS:{next:'MASTERS_LONDON',name:'第一赛段',key:'stage1',period:2},
+  STAGE_2_PLAYOFFS:{next:'CHAMPIONS_SHANGHAI',name:'第二赛段',key:'stage2',period:3},
 };
 
 function commercialIncome(previous:CareerState,s:CareerState,owner:string):Prize[] {
@@ -81,16 +87,21 @@ function commercialIncome(previous:CareerState,s:CareerState,owner:string):Prize
     const bracket=(stage.key==='kickoff'?s.kickoffBrackets:stage.key==='stage1'?s.stage1Playoffs:s.stage2Playoffs)?.[r]??[];
     const played=bracket.some(m=>m.status==='COMPLETED' && (m.teamAId===owner||m.teamBId===owner));
     const { first, second, third }=extractBracketTopPlacements(bracket);
-    const local=stage.key==='kickoff'?bracket:stage.key==='stage1'?s.stage1Regular:s.stage2Regular;
+    const regular=stage.key==='kickoff'?[]:stage.key==='stage1'?s.stage1Regular:s.stage2Regular;
+    const wins=teamWins([...regular,...bracket],owner);
+    const rewarded=Math.min(SHARES.stageWinCap,wins);
     const international=stage.key==='stage1'?s.mastersSantiago:stage.key==='stage2'?s.mastersLondon:null;
     const marketWins=international?teamWins([...international.swissMatches,...international.playoffMatches],owner):0;
     const podium=played && first===owner?SHARES.stageFirst:played && [second,third].includes(owner)?SHARES.stagePodium:0;
-    const amount=SHARES.stageBase+Math.min(SHARES.stageWinCap,teamWins(local,owner))*SHARES.stageWin+
+    const amount=SHARES.stageBase+rewarded*SHARES.stageWin+
       Math.min(SHARES.stageIntlCap,marketWins)*SHARES.stageInternational+podium;
     const name=REGIONS_BY_ID[r].shortName+' '+stage.name;
     return [
       {id:stage.key+':league',kind:'leagueShare',amount:SHARES.stageLeague,note:name+' · 阶段固定分成'},
-      {id:stage.key+':sponsor',kind:'sponsorShare',amount,note:name+' · 阶段商业分成'},
+      {id:stage.key+':sponsor',kind:'sponsorShare',amount,note:name+' · 阶段商业分成 · '+
+        wins+' 胜，计 '+rewarded+' 胜 × '+SHARES.stageWin.toLocaleString('zh-CN')+
+        (marketWins?' · 大师赛计 '+Math.min(marketWins,SHARES.stageIntlCap)+' 胜':'')+
+        (podium?' · 前三奖励 '+podium.toLocaleString('zh-CN'):'')},
     ];
   }
   if (s.phase!=='COMPLETED' || !s.championsShanghai?.championTeamId) return [];
@@ -109,13 +120,54 @@ function commercialIncome(previous:CareerState,s:CareerState,owner:string):Prize
   ];
 }
 
-/** Called only by the active career's accepted result commit. Loading a save or
- * opening a report never calls this function, so an old trophy is not a receipt. */
-export function settleClubFinance(previous:CareerState,s:CareerState,m:ScheduleMatch):ClubFinanceState {
+// The pre-3.1 weeklyUpkeep field was never charged. It is retained as the
+// annual maintenance envelope and split across the four actual pay periods.
+export const DEFAULT_ANNUAL_UPKEEP = 28000;
+export const CASH_RESERVE = SCOUT_FEE;
+const money = (n:number, fallback=0) => Number.isSafeInteger(n) && n>=0 ? n : fallback;
+
+function runningCosts(previous:CareerState,s:CareerState,owner:string,cash:number):Omit<FinanceEntry,'date'>[] {
+  const stage=stageBoundaries[previous.phase], period=stage?.period??4;
+  // Cumulative rounding keeps four instalments equal to the full annual sum.
+  const due=(annual:number)=>Math.floor(annual*period/4)-Math.floor(annual*(period-1)/4);
+  const roster=teamSales(s,s.teams[owner]!);
+  const loan=s.transferMarket.loan?.targetId.split(':p:').at(-1);
+  let wages=0, billed=0;
+  for (const player of roster) {
+    const contract=contractOf(s.transferMarket,player);
+    if (playerKey(player)===loan || (contract.prepaidThrough??0)>=s.seasonYear) continue;
+    const salary=money(contract.salary) || money(defaultContract(player,false).salary);
+    wages+=due(salary);
+    billed++;
+  }
+  const maintenance=due(money(s.clubFinance.weeklyUpkeep,DEFAULT_ANNUAL_UPKEEP));
+  const total=wages+maintenance;
+  if (!total) return [];
+  // Never borrow against a future stage. Both bills share the same proportional
+  // waiver if paying in full would use up the emergency scouting reserve.
+  const payable=Math.min(total,Math.max(0,cash-CASH_RESERVE));
+  const salaryPaid=Math.round(payable*wages/total);
+  const label=stage?.name??'年终';
+  const rows:Omit<FinanceEntry,'date'>[]=[];
+  function charge(category:'SALARY'|'UPKEEP',kind:'squadSalary'|'upkeep',nominal:number,paid:number,detail:string) {
+    if (!paid) return;
+    const note=label+' · '+detail+(nominal>paid?' · 资金保护减免 '+(nominal-paid).toLocaleString('zh-CN'):'');
+    rows.push({category,kind,amount:-paid,note,seasonYear:s.seasonYear,
+      id:'expense:'+s.seasonYear+':'+owner+':'+(stage?.key??'year')+':'+kind});
+  }
+  charge('SALARY','squadSalary',wages,salaryPaid,
+    '首发与替补 '+roster.length+' 人，计薪 '+billed+' 人'+(roster.length>billed?'（已预付免扣）':''));
+  charge('UPKEEP','upkeep',maintenance,payable-salaryPaid,'俱乐部维护费');
+  return rows;
+}
+
+/** Only an accepted result may pay its own prize. A legacy stage advancement
+ * can close the books but cannot re-award the already played fixture. */
+function postSettlement(previous:CareerState,s:CareerState,m:ScheduleMatch,award:boolean):ClubFinanceState {
   const f=s.clubFinance, owner=previous.userTeamId;
   if(!owner || m.status!=='COMPLETED' || !m.teamAId || !m.teamBId || !m.winnerId ||
       (m.winnerId!==m.teamAId && m.winnerId!==m.teamBId)) return f;
-  const prize=matchPrize(s,m,owner);
+  const prize=award?matchPrize(s,m,owner):undefined;
   const credits=[...(prize?[prize]:[]),...commercialIncome(previous,s,owner)];
   if(!credits.length) return f;
   const keys=new Set(f.ledger.map(row=>row.id));
@@ -127,9 +179,33 @@ export function settleClubFinance(previous:CareerState,s:CareerState,m:ScheduleM
     return [{id:key, date, category:kind==='leagueShare'||kind==='sponsorShare'?'SPONSOR':'PRIZE',
       amount,note,kind,seasonYear:s.seasonYear,matchId:m.id}];
   });
-  return entries.length ? {
-    ...f,balance:f.balance+entries.reduce((n,row)=>n+row.amount,0),
-    prizeMoneyEarned:(f.prizeMoneyEarned??0)+entries.reduce((n,row)=>n+(row.category==='PRIZE'?row.amount:0),0),
+  if (!entries.length) return f;
+  const opening=Number.isSafeInteger(f.balance) && f.balance>=0 ? f.balance :
+    Math.max(0,f.ledger.reduce((n,row)=>n+(Number.isSafeInteger(row.amount)?row.amount:0),0));
+  // The sponsorship receipt is also the durable once-only boundary marker.
+  // Existing old receipts never collect retrospective expenses.
+  if (entries.some(row=>row.kind==='sponsorShare')) {
+    const cash=opening+entries.reduce((n,row)=>n+row.amount,0);
+    for (const row of runningCosts(previous,s,owner,cash)) {
+      if (!keys.has(row.id)) entries.push({...row,date,matchId:m.id});
+    }
+  }
+  return {
+    ...f,balance:opening+entries.reduce((n,row)=>n+row.amount,0),
+    weeklyUpkeep:money(f.weeklyUpkeep,DEFAULT_ANNUAL_UPKEEP),
+    prizeMoneyEarned:money(f.prizeMoneyEarned)+entries.reduce((n,row)=>n+(row.category==='PRIZE'?row.amount:0),0),
     ledger:[...f.ledger,...entries],
-  } : f;
+  };
+}
+
+export function settleClubFinance(previous:CareerState,s:CareerState,m:ScheduleMatch):ClubFinanceState {
+  return postSettlement(previous,s,m,true);
+}
+
+export function settleHistoricalBoundary(s:CareerState,next:'MASTERS_LONDON'|'CHAMPIONS_SHANGHAI') {
+  const playoff=next==='MASTERS_LONDON'?s.stage1Playoffs:s.stage2Playoffs;
+  if (!s.historical || !playoff || stageBoundaries[s.phase]?.next!==next) return s.clubFinance;
+  const last=Object.values(playoff).flat().filter(m=>m.status==='COMPLETED' && m.teamAId && m.teamBId && m.winnerId)
+    .sort((a,b)=>(a.completedAt??'').localeCompare(b.completedAt??'')).at(-1);
+  return last ? postSettlement(s,{...s,phase:next},last,false) : s.clubFinance;
 }

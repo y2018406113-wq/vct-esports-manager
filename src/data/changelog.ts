@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v3.0.0';
+export const APP_VERSION = 'v3.1.0';
 
 export interface ChangelogRelease {
   version: string;
@@ -9,6 +9,17 @@ export interface ChangelogRelease {
 
 // Newest first. Add a release here and update APP_VERSION when publishing it.
 export const CHANGELOG: readonly ChangelogRelease[] = [
+  {
+    version: 'v3.1.0',
+    title: '青训 2.0 · 生涯账本与迁档',
+    note: '本地预览版本。导出存档后可在另一浏览器或新域名恢复。',
+    entries: [
+      { title: '账本对得上', description: '阶段与年终可核对薪资开支、维护费、商业分成和奖金，不重复扣同一笔。' },
+      { title: '青训有不同成长路线', description: '部分新秀有突出的枪法和清晰的短板；二队历练、老将带教和付费特训单独记账，不占一队比赛。' },
+      { title: '复盘和备战更清楚', description: '暂停可无消耗取消，地图差值统一精度，积分榜注明统计范围。' },
+      { title: '存档带得走', description: '下载存档文件或复制存档码。覆盖前保留本地备份，换浏览器或域名也能继续。' },
+    ],
+  },
   {
     version: 'v3.0.0',
     title: '战术引擎 Phase 4 · 俱乐部财务',

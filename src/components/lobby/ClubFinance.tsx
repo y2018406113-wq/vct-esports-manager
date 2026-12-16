@@ -1,7 +1,7 @@
 import { Banknote, CircleDollarSign, Wallet, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { FINANCE_LABELS, fundingLines, PRIZES, settlementIncome, SHARES } from '../../store/clubFinance';
+import { CASH_RESERVE, DEFAULT_ANNUAL_UPKEEP, FINANCE_LABELS, fundingLines, PRIZES, settlementIncome, SHARES } from '../../store/clubFinance';
 import { useCareerStore } from '../../store';
 import type { FinanceEntry } from '../../types';
 import { useCoachDialog } from './useCoachDialog';
@@ -12,12 +12,12 @@ const amount = (value:number) => digits.format(value);
 const signed = (value:number) => (value>0?'+':value<0?'−':'')+amount(Math.abs(value));
 const dateFormat = new Intl.DateTimeFormat('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});
 const oldLabels:Record<FinanceEntry['category'],string> = {
-  SPONSOR:'启动预算／赞助旧账', PRIZE:'赛事奖金', TRANSFER:'转会与合约收支（旧账）', UPKEEP:'俱乐部运营', SCRIM:'训练支出',
+  SPONSOR:'启动预算／赞助旧账', PRIZE:'赛事奖金', TRANSFER:'转会与合约收支（旧账）', SALARY:'全队薪资', UPKEEP:'俱乐部运营', SCRIM:'训练支出',
 };
-const columns=['冠军','亚军','季军','四强','五至六名'];
+const columns=['冠军','亚军','季军','四强','5–6 名','7–8 名'];
 type DisplayLine = Pick<FinanceEntry,'id'|'date'|'amount'|'kind'|'note'> & {label:string};
 
-function FinanceRules() {
+function FinanceRules({upkeep}:{upkeep:number}) {
   return <details className="finance-rules">
     <summary>赚钱途径与奖金标准</summary>
     <p>使用游戏币，金额是生涯模式的平衡设定，不是 VCT 真实奖金。赛果确认后即时到账；旧奖杯和回放不会重复发钱。</p>
@@ -25,18 +25,21 @@ function FinanceRules() {
     <div className="finance-ranks">
       <table aria-label="季后赛奖金标准"><thead><tr><th scope="col">赛事</th>{columns.map(p=><th key={p} scope="col">{p}</th>)}</tr></thead>
         <tbody>{(['regional','masters','champions'] as const).map((k,i)=><tr key={k}>
-          <th scope="row">{['赛区','大师赛','全球冠军赛'][i]}</th>{PRIZES[k].map((n,x)=><td key={x}>{amount(n)}</td>)}
+          <th scope="row">{['赛区','大师赛','全球冠军赛'][i]}</th>{columns.map((p,x)=>
+            <td key={p}>{PRIZES[k][x]===undefined?'—':amount(PRIZES[k][x]!)}</td>)}
         </tr>)}</tbody>
       </table>
     </div>
+    <p>全球冠军赛败者组首轮出局计第 7–8 名，小组赛出局不计入八强。</p>
     <p>无总决赛的启点赛按席位／名次发奖（{PRIZES.kickoffSeeds.map(amount).join('／')}），不会把头号种子当冠军。</p>
     <dl className="finance-income-rules">
       <div><dt>启点赛与两赛段结束</dt><dd>联盟固定 {amount(SHARES.stageLeague)}，赞助保底 {amount(SHARES.stageBase)}。
-        阶段每胜 +{amount(SHARES.stageWin)}（最多 {SHARES.stageWinCap} 胜）、上站大师赛每胜 +{amount(SHARES.stageInternational)}（最多 {SHARES.stageIntlCap} 胜），赛区第一 +{amount(SHARES.stageFirst)}、其余前三 +{amount(SHARES.stagePodium)}。</dd></div>
+        阶段每胜 +{amount(SHARES.stageWin)}（最多 {SHARES.stageWinCap} 胜），常规赛和季后赛合计，启点赛单独计算。上站大师赛每胜 +{amount(SHARES.stageInternational)}（最多 {SHARES.stageIntlCap} 胜），赛区第一 +{amount(SHARES.stageFirst)}、其余前三 +{amount(SHARES.stagePodium)}。</dd></div>
       <div><dt>年度结束</dt><dd>联盟固定 {amount(SHARES.yearLeague)}，商业／周边保底 {amount(SHARES.yearBase)}。
         常规赛每胜 +{amount(SHARES.yearWin)}（最多 {SHARES.yearWinCap} 胜）、国际赛每胜 +{amount(SHARES.yearInternational)}（最多 {SHARES.yearIntlCap} 胜），全球冠军 +{amount(SHARES.yearWorldTitle)} 或大师赛冠军 +{amount(SHARES.yearMastersTitle)}，只取最高档。</dd></div>
     </dl>
-    <p>也可出售队员赚取转会费。签约时的全期薪资、转会费、合约奖金预留分别列账；兑现已预留奖金不会再扣一次。</p>
+    <p><strong>固定支出</strong> · 启点赛、第一赛段、第二赛段、年终各结算一次。按当期首发和替补的年薪、俱乐部全年维护费 {amount(Number.isSafeInteger(upkeep)&&upkeep>=0?upkeep:DEFAULT_ANNUAL_UPKEEP)} 各扣四分之一。已预付的合约和短租不重复扣薪；青训津贴按场另计。</p>
+    <p>资金不足时，按比例减免两项支出，留出 {amount(CASH_RESERVE)} 应急金，不欠账。也可出售队员赚取转会费；兑现已预留的合约奖金不会再扣一次。</p>
   </details>;
 }
 
@@ -58,7 +61,7 @@ function FinanceDialog({close}:{close:()=>void}) {
     <div className="finance-body">
       <dl className="finance-balance"><div><dt>可用资金 · 游戏币</dt><dd data-testid="finance-balance">{amount(summary.balance)}</dd></div>
         <div><dt>生涯累计赛事奖金</dt><dd>{amount(summary.prizeMoneyEarned??0)}</dd></div></dl>
-      <FinanceRules/>
+      <FinanceRules upkeep={summary.weeklyUpkeep}/>
       <section aria-labelledby="club-finance-recent">
         <div className="finance-recent-head"><h3 id="club-finance-recent">最近收支流水</h3>
           <div role="group" aria-label="流水筛选">{([['all','全部'],['in','收入'],['out','支出']] as const).map(([id,label])=>
@@ -92,14 +95,18 @@ export function FinanceNotice() {
   const ledger=useCareerStore(s=>s.clubFinance.ledger);
   const scope=useCareerStore(s=>s.activeSlotId);
   const last=useRef({scope,ledger});
-  const [receipt,setReceipt]=useState<{scope:string;lines:FinanceEntry[]}>();
+  const [receipt,setReceipt]=useState<{scope:string;lines:FinanceEntry[];income:number;spent:number}>();
   useEffect(()=>{
     const previous=last.current;
     last.current={scope,ledger};
     if(!scope||scope!==previous.scope||ledger.length<=previous.ledger.length||
         (previous.ledger.length>0 && ledger[previous.ledger.length-1]?.id!==previous.ledger.at(-1)?.id)) return;
-    const lines=ledger.slice(previous.ledger.length).filter(settlementIncome);
-    if (lines.length) setReceipt({scope,lines});
+    const additions=ledger.slice(previous.ledger.length);
+    const lines=additions.filter(settlementIncome);
+    if (lines.length) setReceipt({scope,lines,
+      income:additions.reduce((n,e)=>n+Math.max(0,e.amount),0),
+      spent:additions.reduce((n,e)=>n+Math.min(0,e.amount),0),
+    });
   },[ledger,scope]);
   useEffect(()=>{
     if(!receipt) return;
@@ -108,12 +115,13 @@ export function FinanceNotice() {
   },[receipt]);
   if(!receipt || receipt.scope!==scope) return null;
   const main=receipt.lines.reduce((a,b)=> (a.category===b.category?b.amount>a.amount:b.category==='PRIZE') ? b:a);
-  const paid=receipt.lines.reduce((n,x)=>n+x.amount,0);
+  const {income,spent}=receipt;
   return <aside className="finance-notice" role="status" aria-label="奖金到账提示">
     <CircleDollarSign size={23} aria-hidden="true"/>
     <div><strong>{main.category==='PRIZE'?'赛事奖金到账':'经营分成到账'}</strong>
       <p>{main.note} {signed(main.amount)}</p>
-      {receipt.lines.length>1 && <small>本次入账合计 {signed(paid)}</small>}
+      {spent<0 ? <small>收入 {signed(income)} · 支出 {signed(spent)} · 净变动 {signed(income+spent)}</small>
+        : receipt.lines.length>1 && <small>本次入账合计 {signed(income)}</small>}
     </div>
     <button type="button" className="circuit-link" aria-label="关闭到账提示" onClick={()=>setReceipt(undefined)}><X size={17}/></button>
   </aside>;
@@ -121,11 +129,13 @@ export function FinanceNotice() {
 
 export function MatchFinanceCredits({season,matchId}:{season:number;matchId:string}) {
   const ledger=useCareerStore(s=>s.clubFinance.ledger);
-  const income=useMemo(()=>ledger.filter(x=>x.seasonYear===season && x.matchId===matchId && settlementIncome(x)),
+  const lines=useMemo(()=>ledger.filter(x=>x.seasonYear===season && x.matchId===matchId &&
+    (settlementIncome(x) || x.kind==='squadSalary' || x.kind==='upkeep')),
     [ledger,season,matchId]);
-  if(!income.length) return null;
+  if(!lines.length) return null;
   return <section aria-label="战报奖金与分成" className="finance-report">
-    <h3><Banknote size={16} aria-hidden="true"/>俱乐部已入账</h3>
-    <ul>{income.map(x=><li key={x.id} data-finance-kind={x.kind} data-finance-amount={x.amount}><span>{x.note}</span><b>{signed(x.amount)}</b></li>)}</ul>
+    <h3><Banknote size={16} aria-hidden="true"/>俱乐部收支</h3>
+    <ul>{lines.map(x=><li key={x.id} data-finance-kind={x.kind} data-finance-amount={x.amount}>
+      <span>{x.note}</span><b style={x.amount<0?{color:'var(--color-warn)'}:undefined}>{signed(x.amount)}</b></li>)}</ul>
   </section>;
 }

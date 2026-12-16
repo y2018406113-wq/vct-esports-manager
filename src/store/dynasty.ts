@@ -3,6 +3,7 @@ import { getTeamIgl } from '../engine/IglModifiers';
 import type { HistoricalYear, Player, Team } from '../types';
 import { importCount, isImport, MAX_IMPORTS, playerKey, playerRegion, residencyError } from './playerRegions';
 import { playerResidency, withPlayerResidency } from '../data/residency';
+import { roleFit } from './rosterRoleBalance';
 
 export const clubKey = (id: string) => id.replace(/^hist-\d+:/, '');
 
@@ -71,13 +72,17 @@ export function carryDynastyRosters(previous: Record<string, Team>, annual: Reco
       if (leader) team.designatedIglId = team.roster.find(p => playerKey(p) === playerKey(leader))?.id;
     }
   }
-  for (const team of ordered) {
-    known.filter((player) => player.teamId === team.id).forEach((player) => add(team, player));
-  }
-  for (const team of ordered) {
-    if (team.roster.length === 5) continue;
-    pool.forEach((player) => add(team, player));
-  }
+  const fill = (team: Team, candidates: Player[]) => {
+    if (team.id === userTeamId) { candidates.forEach(p=>add(team,p)); return; }
+    const spare = candidates.filter(p=>!used.has(playerKey(p)));
+    while (team.roster.length < 5 && spare.length) {
+      // Re-evaluate after every selection; an essential role stops being a gap once filled.
+      spare.sort((a,b) => roleFit(team.roster,b.role) - roleFit(team.roster,a.role) || b.rating-a.rating);
+      add(team,spare.shift()!);
+    }
+  };
+  for (const team of ordered) fill(team,known.filter(player=>player.teamId===team.id));
+  for (const team of ordered) if (team.roster.length < 5) fill(team,pool);
   return annual;
 }
 

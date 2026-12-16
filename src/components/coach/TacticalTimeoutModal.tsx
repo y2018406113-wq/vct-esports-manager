@@ -1,4 +1,4 @@
-import { Flame, HeartPulse, ShieldCheck, Sparkles, Timer, Zap } from 'lucide-react';
+import { Flame, HeartPulse, ShieldCheck, Sparkles, Timer, X, Zap } from 'lucide-react';
 import { useId, useLayoutEffect, useRef } from 'react';
 import type { Team, TeamSide, TimeoutBuffType } from '../../types';
 
@@ -47,6 +47,7 @@ export interface TacticalTimeoutModalProps {
   timeoutsLeft: number;
   roundNumber: number;
   onSelectBuff: (buff: TimeoutBuffType) => void;
+  onCancel: () => void;
   onOpenCoach?: () => void;
   onOpenWhiteboard?: () => void;
   nextRound?: boolean;
@@ -58,6 +59,7 @@ export function TacticalTimeoutModal({
   timeoutsLeft,
   roundNumber,
   onSelectBuff,
+  onCancel,
   onOpenCoach,
   onOpenWhiteboard,
   nextRound,
@@ -91,7 +93,7 @@ export function TacticalTimeoutModal({
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
-      onCancel={(event) => event.preventDefault()}
+      onCancel={(event) => { event.preventDefault(); onCancel(); }}
       onKeyDown={(event) => {
         if (event.key !== 'Tab') return;
         const choices = event.currentTarget.querySelectorAll('button');
@@ -123,9 +125,14 @@ export function TacticalTimeoutModal({
               </div>
             </div>
             <div className="rounded-lg border border-white/15 bg-black/40 px-3 py-1 font-mono text-[11px] font-bold text-slate-200">
-              {halfLabel} · 本次后余 {timeoutsLeft} 次
+              {halfLabel} · 剩余 {timeoutsLeft} 次
             </div>
+            <button type="button" onClick={onCancel} data-testid="timeout-cancel"
+              className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-white/20 px-3 text-sm font-bold text-white hover:bg-white/10">
+              <X className="h-4 w-4" aria-hidden="true" />取消暂停
+            </button>
           </div>
+          <p className="mt-2 text-xs leading-5 text-slate-300">选卡恢复比赛时才消耗 1 次。取消或按 Esc 不扣次数。</p>
         </div>
 
         {(onOpenCoach || onOpenWhiteboard) && (

@@ -10,6 +10,7 @@ import { useCareerStore } from '../../../store';
 import { getTeamIgl } from '../../../engine/IglModifiers';
 import { createdPlayers, customDraftOf, draftIssues, eligibility, templates, type CustomDraft, type CustomRegistration, type Destination } from '../../../store/customPlayer';
 import { clubKey } from '../../../store/dynasty';
+import { customStarterLock } from '../customDraftLock';
 import { playerRoleLabel } from '../TransferMarket';
 import { attributes } from './market';
 
@@ -105,6 +106,7 @@ function DraftForm({ disabled, player, location, onCancel }: {
   const teams = useCareerStore(s => s.teams);
   const freeAgents = useCareerStore(s => s.freeAgents);
   const loanLocked = useCareerStore(s => !!s.transferMarket.loan);
+  const starterLock = useCareerStore(customStarterLock);
   const [draft, edit] = useState(() => player ? customDraftOf(player, year) : initial);
   const [invalidSkills, setInvalidSkills] = useState<Partial<Record<Skill, string>>>({});
   const [preset, choose] = useState(player ? '自定义自由捏人' : '均衡新秀');
@@ -146,11 +148,12 @@ function DraftForm({ disabled, player, location, onCancel }: {
   const agent = eligibleFree.find(p => p.id === agentId);
   const igl = team && getTeamIgl(team)?.id;
   const reserves = youthAcademy.reserves.map(s => s.player);
-  const error = team && !loanLocked && eligibility(team, outgoingId, residency, reserves);
+  const error = team && !starterLock && eligibility(team, outgoingId, residency, reserves);
   const agentError = team && !loanLocked && agent && eligibility(team, outgoingId, playerResidency(agent), reserves);
   const blocked = disabled || !team;
-  const starterBlocked = blocked || loanLocked;
-  const seatIssue = !player && !starterBlocked && !!(error || agentError);
+  const freeBlocked = blocked || loanLocked;
+  const starterBlocked = blocked || !!starterLock;
+  const seatIssue = !player && !freeBlocked && !!(error || agentError);
   async function update() {
     if (!player || saving || invalid) return;
     setSaving(true);
@@ -278,8 +281,8 @@ function DraftForm({ disabled, player, location, onCancel }: {
         {player && <p className="mx-preserve"><strong>{location}</strong> · 注册赛区、合同、指挥绑定与历史战绩不变。
           {live && '当前实况沿用赛前资料，下场启用修改。'}</p>}
         {!player && team && <label>替换首发（仅入队时需要）
-          <select aria-label="自创替换首发" disabled={starterBlocked} aria-invalid={seatIssue}
-            aria-describedby={seatIssue ? 'mx-seat-issue' : undefined}
+          <select aria-label="自创替换首发" disabled={freeBlocked || (starterBlocked && !eligibleFree.length)} aria-invalid={seatIssue}
+            aria-describedby={seatIssue || starterLock ? 'mx-seat-issue' : undefined}
             value={outgoingId} onChange={e => { chooseOutgoing(e.target.value); say(''); }}>
             <option value="">请选择</option>
             {team.roster.map(p => <option key={p.id} value={p.id}>{p.handle} · {playerRoleLabel[p.role]}{p.id === igl ? ' · 指挥' : ''}</option>)}
@@ -291,8 +294,8 @@ function DraftForm({ disabled, player, location, onCancel }: {
             {Object.entries(issues).map(([field,text]) => <button type="button" key={field}
               id={'mx-'+field+'-issue'} onClick={() => document.getElementById('mx-'+field)?.focus()}>{text}</button>)}
           </div>
-          {!player && loanLocked && <p id="mx-seat-issue">短租到期前不可更换首发，仍可投入自由市场。</p>}
-          {seatIssue && <div id="mx-seat-issue">
+          {!player && <div id="mx-seat-issue">
+            {starterLock && <p className="text-warn" data-testid="custom-starter-lock">{starterLock}</p>}
             {error && <p>加入我队：{error}</p>}
             {agentError && error !== agentError && <p>注册自由人：{agentError}</p>}
           </div>}
@@ -314,7 +317,7 @@ function DraftForm({ disabled, player, location, onCancel }: {
             {eligibleFree.map(p => <option key={p.id} value={p.id}>{p.handle} · {playerResidency(p) ?? '待核实'}</option>)}
           </select>
         </label>}
-        {!player && agent && <button type="button" className="mx-secondary" disabled={starterBlocked || !!agentError} aria-describedby="mx-seat-issue"
+        {!player && agent && <button type="button" className="mx-secondary" disabled={freeBlocked || !!agentError} aria-describedby="mx-seat-issue"
           onClick={() => save({freeAgentId:agent.id},{kind:'starter',outgoingId})}>注册该自由选手</button>}
         <p role="status" className="empty:hidden" data-testid="custom-register-result">{result}</p>
       </div>

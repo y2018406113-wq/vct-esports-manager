@@ -804,10 +804,17 @@ function NativeLiveMatchView({
     handleUnlockAudio();
     const sim = simRef.current;
     if (!sim || !snapshot) return;
-    const ok = sim.requestTacticalTimeout(snapshot.controlledSide);
+    const ok = sim.previewTacticalTimeout(snapshot.controlledSide);
     if (ok) {
       syncImmediate();
     }
+  };
+
+  const handleCancelTacticalTimeout = () => {
+    const side = snapshot?.timeout.activeTimeoutTeam;
+    if (!side || !simRef.current?.cancelTacticalTimeout(side)) return;
+    syncImmediate();
+    requestAnimationFrame(() => pauseButtonRef.current?.focus({ preventScroll: true }));
   };
 
   const handleApplyTimeoutBuff = (buff: TimeoutBuffType) => {
@@ -1740,6 +1747,7 @@ function NativeLiveMatchView({
                   : snapshot.timeout.teamBTimeoutsLeft
               }
               roundNumber={snapshot.round.roundNumber}
+              onCancel={handleCancelTacticalTimeout}
               onSelectBuff={handleApplyTimeoutBuff}
               onOpenCoach={timeoutBoard ? () => openCoach() : undefined}
               onOpenWhiteboard={timeoutBoard ? openWhiteboard : undefined}

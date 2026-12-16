@@ -4,7 +4,7 @@ import { RETIRED_MAP_IDS, MAPS_BY_ID, MAP_IDS, MAP_SIDE_BIAS, getMapMasteryTier 
 import type { BPVetoSessionState } from '../../engine/BPEngine';
 import type { MapId, ScheduleMatch, Team } from '../../types';
 import { BpScrimHint } from './BpScrimHint';
-import { previousRecord, scoutVeto, simulationMastery } from './scouting';
+import { bpRating, previousRecord, scoutVeto, simulationMastery } from './scouting';
 
 type SortOrder = 'pool' | 'advantage' | 'risk';
 
@@ -16,7 +16,7 @@ export function mapComparisons(veto: BPVetoSessionState, mapPool: readonly MapId
     const a = simulationMastery(ours, id);
     const b = simulationMastery(theirs, id);
     const retired = !(mapPool ?? (MAP_IDS as readonly MapId[])).includes(id);
-    return { id, retired, a, b, gap: a === undefined || b === undefined || retired ? undefined : a - b };
+    return { id, retired, a, b, gap: a === undefined || b === undefined || retired ? undefined : bpRating(a - b) };
   });
   if (order !== 'pool') rows.sort((a, b) => {
     if (a.retired !== b.retired) return a.retired ? 1 : -1;

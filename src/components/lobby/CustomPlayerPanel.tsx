@@ -9,6 +9,7 @@ import { customRoles, customSuitors, eligibility, templates, type CustomDraft } 
 import { clubKey } from '../../store/dynasty';
 import { importCount, MAX_IMPORTS } from '../../store/playerRegions';
 import type { Player, PlayerRole, PlayerTraitId, RegionId, Team } from '../../types';
+import { customStarterLock } from './customDraftLock';
 import { AgentGrid, WorkshopSheet } from './PlayerWorkshop';
 import './custom-player.css';
 
@@ -42,6 +43,7 @@ function PlayerStudio({ team, close, initialDraft: seed }: StudioProps & { team:
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const locked = !!(state.preparation || state.activeLiveMatch);
+  const starterLock = customStarterLock(state);
   const style = draft.microStyle ?? playerStyle(draft);
   const placement = team.roster.find(p => p.id === outgoing);
   const bench = state.youthAcademy.reserves.map(s => s.player);
@@ -101,7 +103,7 @@ function PlayerStudio({ team, close, initialDraft: seed }: StudioProps & { team:
                 : bids.length + ' 家有意：' + bids.slice(0, 3).map(b => b.team.shortName).join('、')}</small>
               {issue && <small className="text-warn">{issue}</small>}
             </span>
-            <button type="button" disabled={locked || !placement || !!issue} className="pw-btn"
+            <button type="button" disabled={locked || !!state.transferMarket.loan || !placement || !!issue} className="pw-btn"
               onClick={() => submit(p)}>签入首发</button>
           </div>;
         })}
@@ -174,11 +176,11 @@ function PlayerStudio({ team, close, initialDraft: seed }: StudioProps & { team:
           <button type="button" aria-pressed={market} onClick={() => { setMarket(true); setError(''); }}>自由市场</button>
         </div>
         {!market && <StarterPicker team={team} outgoing={outgoing} choose={id => { choose(id); setError(''); }} />}
-        <button type="button" className="pw-btn pw-main" disabled={locked || !!problem || (!market && !placement)}
+        <button type="button" className="pw-btn pw-main" disabled={locked || !!problem || (!market && (!!starterLock || !placement))}
           onClick={() => submit()}>{market ? '投入自由市场' : '确认加入首发'}</button>
         <p className={problem || (!market && placement) ? 'text-warn' : undefined} aria-live="polite">
           {market ? '我队下场完赛后联盟按补强需求自动竞签，无人报价则继续待签。'
-            : problem || (placement ? placement.handle + ' 进入自由市场，更衣室重置。'
+            : starterLock || problem || (placement ? placement.handle + ' 进入自由市场，更衣室重置。'
               + (team.roster.some(p => p.isIgl && p.id !== outgoing) ? '' : '新选手接任指挥。')
               : '需先选一位替换；外援按国籍归属、首发与替补合计。')}
         </p>

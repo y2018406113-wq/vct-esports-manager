@@ -52,6 +52,7 @@ export function SeasonGrowthPanel() {
               </div>)}
             </dl>
             <p className="text-xs text-muted">正赛 {p.played} 场 · {p.won} 胜 · ACS {p.acs?.toFixed(1) ?? '未记录'} · 约练 {p.scrims} 场</p>
+            {p.secondary && <p className="mt-1 text-xs text-info">二队 {p.secondary.played} 场 · {p.secondary.won} 胜 · 估算 ACS {p.secondary.acs.toFixed(1)} · 带教 {p.secondary.mentoring} 场</p>}
             {p.successor && <p className="mt-1 text-xs text-warn">退役空位由 {p.successor} 接替</p>}
           </article>)}
         </div>

@@ -295,7 +295,7 @@ export interface ChampionshipRecord {
 export type FinanceEntryKind =
   | 'regularWin' | 'placement' | 'regionalTitle' | 'mastersTitle' | 'championsTitle'
   | 'leagueShare' | 'sponsorShare' | 'sale' | 'purchase' | 'salary'
-  | 'escrow' | 'escrowRefund' | 'escrowPaid';
+  | 'escrow' | 'escrowRefund' | 'escrowPaid' | 'squadSalary' | 'upkeep';
 
 export interface FinancePart {
   kind: FinanceEntryKind;
@@ -306,7 +306,7 @@ export interface FinancePart {
 export interface FinanceEntry {
   id: string;
   date: string;
-  category: 'SPONSOR' | 'PRIZE' | 'TRANSFER' | 'UPKEEP' | 'SCRIM';
+  category: 'SPONSOR' | 'PRIZE' | 'TRANSFER' | 'SALARY' | 'UPKEEP' | 'SCRIM';
   amount: number;
   note: string;
   kind?: FinanceEntryKind;
@@ -463,6 +463,7 @@ export interface SerializedLiveMatchState {
   splitThroughMid?: boolean;
   awaitingConfirmation?: boolean;
   pendingTimeoutTeam?: TeamSide;
+  timeoutPreviewWasPaused?: boolean;
   paused?: boolean;
   simSpeed?: SimSpeed;
   uidCounter: number;

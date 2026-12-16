@@ -4,7 +4,7 @@ import { getTeamIgl } from '../../engine/IglModifiers';
 import type { BPVetoSessionState } from '../../engine/BPEngine';
 import type { MapId, Team, TeamTacticCommand } from '../../types';
 import { commandName } from '../coach/matchday';
-import { scoutVeto } from './scouting';
+import { bpRating, scoutVeto } from './scouting';
 
 export function ScoutBrief({ veto, onChoose, onUndo, onAuto }: {
   veto: BPVetoSessionState;
@@ -47,7 +47,7 @@ export function ScoutBrief({ veto, onChoose, onUndo, onAuto }: {
           </p>
         )}
         {step?.kind === 'SIDE' && step.actor === veto.userSide && (
-          <p>我方进攻 <b>{us.attackRating}</b> 对防守 {them.defenseRating}　·　我方防守 <b>{us.defenseRating}</b> 对进攻 {them.attackRating}</p>
+          <p>我方进攻 <b>{bpRating(us.attackRating)}</b> 对防守 {bpRating(them.defenseRating)}　·　我方防守 <b>{bpRating(us.defenseRating)}</b> 对进攻 {bpRating(them.attackRating)}</p>
         )}
       </div>
       <div className="mdm-scout-actions">
@@ -74,13 +74,13 @@ export function OpponentFile({ us, them, historical, hasFixture }: {
     <details className="mdm-opponent" data-testid="bp-opponent-file">
       <summary>
         <span><ScanSearch size={15} />{them.shortName} 对手档案</span>
-        <span>进攻 <b>{them.attackRating}</b>　防守 <b>{them.defenseRating}</b></span>
+        <span>进攻 <b>{bpRating(them.attackRating)}</b>　防守 <b>{bpRating(them.defenseRating)}</b></span>
         <ChevronDown size={16} />
       </summary>
       <div className="mdm-opponent-body">
         <div className="mdm-rating-grid">
-          <div><b>{us.shortName}</b><span>进攻 {us.attackRating}</span><span>防守 {us.defenseRating}</span></div>
-          <div><b>{them.shortName}</b><span>进攻 {them.attackRating}</span><span>防守 {them.defenseRating}</span></div>
+          <div><b>{us.shortName}</b><span>进攻 {bpRating(us.attackRating)}</span><span>防守 {bpRating(us.defenseRating)}</span></div>
+          <div><b>{them.shortName}</b><span>进攻 {bpRating(them.attackRating)}</span><span>防守 {bpRating(them.defenseRating)}</span></div>
         </div>
         <ul>
           {them.roster.map(player => (

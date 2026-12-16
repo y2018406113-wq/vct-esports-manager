@@ -1,4 +1,6 @@
-import { MAX_BENCH, registrationSummary } from '../../store/transferEngine';
+import { MAX_BENCH, homegrownWage, registrationSummary } from '../../store/transferEngine';
+import { playerKey } from '../../store/playerRegions';
+import { TRAINING_FEE, TRAINING_FOCUS, type TrainingFocus } from '../../store/secondTeam';
 import { ageStage } from '../../store/playerDevelopment';
 import { useState } from 'react';
 import { GraduationCap, Radar, TrendingUp } from 'lucide-react';
@@ -8,7 +10,7 @@ import { playerResidency } from '../../data/residency';
 import { getTeamIgl } from '../../engine/IglModifiers';
 import { liveMatchScope, useCareerStore } from '../../store';
 import {
-  ACADEMY_CAPACITY, SCOUT_FEE, academyBid, academyPlayers, isYouth, trainingCost,
+  ACADEMY_CAPACITY, SCOUT_FEE, academyBid, academyMentor, academyPlayers, isYouth, secondTeamCandidates, trainingCost,
   type AcademyAction, type YouthPlayer,
 } from '../../store/youthAcademy';
 import type { Player, RegionId, Team } from '../../types';
@@ -65,7 +67,9 @@ function Talent({ p, year, starter }: { p: YouthPlayer; year: number; starter?: 
     <p><span className="mr-2 rounded-sm bg-good/10 px-2 py-1 font-semibold text-good">
       {p.traits.map(id => id === 'operator_ace' ? '大狙胚子' : TRAIT_DEFINITIONS[id]?.name).join(' · ')}
     </span>{p.agentPool.map(id => AGENT_META_BY_ID[id]?.nameZh).join(' / ')}</p>
-    <p className="text-muted">{y.birthplace} 发掘 · 国籍归属 {playerResidency(p) ?? '待核实'} · 津贴 {amount(y.salary)}/场</p>
+    {y.prodigy && <p className="text-good">偏科天才 · 枪法／反应 {p.aim} · 意识 {p.gameSense} · 残局 {p.clutch} · 道具 {p.utility}</p>}
+    <p className="text-muted">{y.birthplace} 发掘 · 国籍归属 {playerResidency(p) ?? '待核实'} · 津贴 {amount(y.salary)}/场
+      {homegrownWage(p) && ' · 母队默认年薪减 28%'}</p>
     <div>
       <div className="mb-1 flex flex-wrap items-center justify-between gap-1">
         <span className="flex items-center gap-1"><TrendingUp size={14}/> 累计成长 {gain > 0 ? '+' : ''}{gain}</span>
@@ -79,6 +83,32 @@ function Talent({ p, year, starter }: { p: YouthPlayer; year: number; starter?: 
   </>;
 }
 
+function SecondaryCard({ player, team, run }: { player: Player; team: Team; run: Run }) {
+  const plan = useCareerStore(s=>s.youthAcademy.secondTeam?.[playerKey(player)]);
+  const year = useCareerStore(s=>s.seasonYear);
+  const balance = useCareerStore(s=>s.clubFinance.balance);
+  const [focus, choose] = useState<TrainingFocus>('reads');
+  const mentor=academyMentor(team,player,year);
+  return <article className="min-w-0 space-y-2 rounded-board border border-rule bg-panel p-3"
+    data-testid={'secondary-player-' + playerKey(player)}>
+    <h4 className="break-words font-bold text-ink">{player.handle} · {roles[player.role]}</h4>
+    <p>{plan?.active ? '已派往二队历练' : plan ? '已召回，保留历练记录' : '可派往二队'}</p>
+    <p className="text-muted">二队 {plan?.fixtures.length ?? 0} 场 · {plan?.wins ?? 0} 胜 · 估算 ACS {plan?.rounds ? (plan.points/plan.rounds).toFixed(1) : '—'}</p>
+    <p className="text-muted">{mentor ? '同位置老将带教：' + mentor.handle : '暂无同位置资深导师'}</p>
+    <button type="button" className={button} onClick={() => run({kind:plan?.active?'recallSecondTeam':'secondTeam',id:player.id})}>
+      {plan?.active?'召回青训／替补':'一键派往二队历练'}
+    </button>
+    {plan?.active && (plan.focus ? <p className="text-good">专项已付：{TRAINING_FOCUS[plan.focus]}</p> :
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="min-w-0">专项内容<select className={select} value={focus}
+          onChange={e=>choose(e.target.value as TrainingFocus)}>{Object.entries(TRAINING_FOCUS).map(([k,label])=>
+            <option key={k} value={k}>{label}</option>)}</select></label>
+        <button type="button" className={button} disabled={balance<TRAINING_FEE}
+          onClick={()=>run({kind:'specialize',id:player.id,focus})}>专项特训 · {amount(TRAINING_FEE)}</button>
+      </div>)}
+  </article>;
+}
+
 function Academy({ team }: { team: Team }) {
   const state = useCareerStore();
   const { youthAcademy: a, seasonYear, clubFinance } = state;
@@ -87,6 +117,7 @@ function Academy({ team }: { team: Team }) {
   const run: Run = action => setNotice(useCareerStore.getState().academyAction(action).message);
   const own = academyPlayers(a, team.id);
   const graduates = team.roster.filter(isYouth);
+  const second = secondTeamCandidates(a,team,seasonYear);
   const {bench:reserves} = registrationSummary(state,team);
   const used = own.length + graduates.length + reserves.filter(isYouth).length;
   const sold = a.players.filter(p => p.teamId !== team.id);
@@ -116,7 +147,7 @@ function Academy({ team }: { team: Team }) {
       <p className="leading-6 text-muted">
           每次发掘 1 名 16–18 岁新秀。培养中不占外援名额；注册为首发或替补时按国籍归属计算。每完成一场我队正赛，球探归队，在训及替补 +30 XP、首发 +40 XP。
         实况 ACS 达 200 / 240 再加 20 / 60 XP，快算不加成。成长期每 100 XP 提升 1 OVR。
-        季内在训最多 +1、首发最多 +2；季末按出赛和表现补足，全年最多 +5，不超过 POT。
+        普通青训季内在训最多 +1、首发最多 +2；赛季末按出场与表现兑现，均不超过 POT。球探约 1/12 概率发掘枪法过人、短板鲜明的偏科天才。
       </p>
       {team.roster.length<5&&<p className="text-warn">
         首发 {team.roster.length}/5。可将已有青训或替补补入空位。<button type="button" className="circuit-link min-h-11 ml-2"
@@ -149,6 +180,13 @@ function Academy({ team }: { team: Team }) {
           </article>;
         })}
       </div>}
+      <section aria-label="二队与次级联赛" className="min-w-0 space-y-2 border-t border-line pt-3">
+        <h3 className="font-semibold text-ink">二队／次级联赛历练</h3>
+        <p className="leading-6 text-muted">未满 20 岁的本队青训和替补可参加。一队推进赛程时后台增加二队场次，不计入一队成绩或 ACS。跑满赛季可成长 4–8 OVR；潜力余量、出席场次、特训和同位置老将带教决定涨幅，绝不超过 POT。</p>
+        {second.length ? <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {second.map(player=><SecondaryCard key={player.id} player={player} team={team} run={run}/>)}
+        </div> : <p className="text-muted">暂无符合条件的青训或替补选手。</p>}
+      </section>
       {graduates.length > 0 && <>
         <h3 className="font-semibold text-ink">一队 · 青训出品</h3>
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">

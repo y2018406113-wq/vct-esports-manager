@@ -1,4 +1,5 @@
 import { createSeededRng } from '../engine/SeededRng';
+import { missingCoreRole, missingRoleCount, roleFit } from './rosterRoleBalance';
 import { localSimulationNationality, withPlayerResidency } from '../data/residency';
 import type { Player, Team } from '../types';
 import type { CareerState } from './useCareerStore';
@@ -18,11 +19,19 @@ function lineGap(team:Team, leaving:Player) {
   const total = (key:Strength) => others.reduce((n,p) => n + p[key],0);
   return strengths.reduce((weak,key) => total(key) < total(weak) ? key : weak);
 }
-function need(slot: Slot, player: Player) {
+function need(slot: Slot, player: Player, offseason: boolean) {
   const { team, player: outgoing, rate } = slot;
+  let roleRepair = 0;
+  if (offseason) {
+    const remain = team.roster.filter(p => p !== outgoing);
+    const next = [...remain,player];
+    if (missingRoleCount(next)>missingRoleCount(team.roster) ||
+        (player.role==='Duelist' && outgoing.role!=='Duelist' && remain.filter(p=>p.role==='Duelist').length>=2)) return -Infinity;
+    roleRepair=missingRoleCount(team.roster)-missingRoleCount(next);
+  }
   const newRole = !team.roster.some(p => p.role === player.role);
   const gain = .7 * (player.rating - outgoing.rating) + .3 * (player[slot.gap] - outgoing[slot.gap]);
-  return gain * (1.18 - .36 * rate) + (player.role === outgoing.role ? 0
+  return gain * (1.18 - .36 * rate) + 10 * roleRepair + (player.role === outgoing.role ? 0
     : (newRole ? 7 : 0) - slot.loss) - (outgoing.id === team.designatedIglId ? 5 : 0);
 }
 function afford(team: Team, expense: number) {
@@ -33,6 +42,7 @@ function afford(team: Team, expense: number) {
 export function runLeagueWindow(s: CareerState, key: string): Partial<CareerState> {
   if (!s.activeSlotId || !s.userTeamId || s.activeLiveMatch || s.preparation || !transferWindow(s).open) return {};
   const window = (s.transferMarket.window ?? 0) + 1;
+  const offseason = transferWindow(s).offseason;
   let book = { ...s.transferMarket, window };
   const blocked = new Set([s.userTeamId, book.loan?.partnerId, book.talk?.sellerId, ...book.inbox.map(b => b.buyerId)]);
   const cooling = (book.news ?? []).filter(n => window - n.window <= 2);
@@ -59,7 +69,7 @@ export function runLeagueWindow(s: CareerState, key: string): Partial<CareerStat
     for (let k = 0; k < i; k++) {
       const b = slots[k]!;
       if (a.team === b.team) continue;
-      const left = need(a,b.player), right = need(b,a.player);
+      const left = need(a,b.player,offseason), right = need(b,a.player,offseason);
       if (left < .5 || right < .5) continue;
       const cash = Math.round((b.value - a.value) * .7 / 100) * 100; // positive: A pays B
       if (!afford(a.team, b.salary + Math.max(0, cash)) || !afford(b.team, a.salary + Math.max(0,-cash))) continue;
@@ -87,7 +97,7 @@ export function runLeagueWindow(s: CareerState, key: string): Partial<CareerStat
     const salary = defaultContract(incoming,false).salary;
     for (const slot of slots) {
       if (blocked.has(slot.team.id) || !afford(slot.team,salary)) continue;
-      const gain = need(slot,incoming);
+      const gain = need(slot,incoming,offseason);
       if (gain < 2 || registrationError(s,replace(slot.team,slot.player,incoming))) continue;
       const score = gain + 3*(1-slot.rate) + roll() - salary/slot.team.budget*10;
       if (!pick || pick.score < score) pick = { slot,incoming,score };
@@ -123,12 +133,16 @@ export function completeAiRosters(s:CareerState): Partial<CareerState> {
     const add:string[]=[];
     while(team.roster.length<5) {
       const promote = (p: Player) => ({ ...team, roster: [...team.roster, p], reserves: reserves(team).filter(q => q.id !== p.id) });
-      const bench = reserves(team).find(p => !registrationError(s, promote(p)));
-      if (bench) { team = promote(bench); add.push(bench.handle); continue; }
-      const fallback=freeAgents.filter(p=>!p.customRelease&&p.id!==book.talk?.targetId&&marketRegion(p)&&
+      const need=missingCoreRole(team.roster);
+      const useful=(p:Player)=>!need || !team.roster.some(q=>q.role===p.role) && p.role!=='Flex';
+      const compare=(a:Player,b:Player)=>roleFit(team.roster,b.role)-roleFit(team.roster,a.role)||b.rating-a.rating;
+      const bench = reserves(team).filter(p=>useful(p)&&!registrationError(s,promote(p))).sort(compare)[0];
+      const fallback=freeAgents.filter(p=>useful(p)&&!p.customRelease&&p.id!==book.talk?.targetId&&marketRegion(p)&&
         !registrationError(s,moveRoster(team,[],[p])))
-        .sort((a,b)=>Number(!team.roster.some(p=>p.role===b.role))-Number(!team.roster.some(p=>p.role===a.role))||b.rating-a.rating)
-        .find(p=>afford(team,defaultContract(p,false).salary));
+        .sort(compare).find(p=>afford(team,defaultContract(p,false).salary));
+      if (bench && (!fallback || compare(bench,fallback)<=0 || bench.role===fallback.role)) {
+        team = promote(bench); add.push(bench.handle); continue;
+      }
       if(fallback) {
         const terms={...defaultContract(fallback,false),years:1};
         team={...moveRoster(team,[],[fallback]),budget:team.budget-terms.salary};
@@ -138,8 +152,7 @@ export function completeAiRosters(s:CareerState): Partial<CareerState> {
       }
       // No solvency or availability gamble: a free, local academy emergency
       // call-up is fictional, cannot be transferred, and costs no club cash.
-      const role:Player['role']=(['Initiator','Controller','Sentinel','Duelist','Flex'] as const)
-        .find(r=>!team.roster.some(p=>p.role===r))??'Flex';
+      const role:Player['role']=need??'Flex';
       const roleAgent={Initiator:'sova',Controller:'omen',Sentinel:'killjoy',Duelist:'jett',Flex:'sage'};
       const used=new Set([...Object.values(teams).flatMap(clubPlayers),...team.roster,...freeAgents].map(playerKey));
       let number=1, key='emergency-'+clubKey(team.id)+'-'+s.seasonYear+'-';

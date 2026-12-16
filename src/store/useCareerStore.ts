@@ -34,7 +34,8 @@ import { settleDevelopment, type SeasonReview } from './playerDevelopment';
 import { readOrInitializeHonors, retireHonoredPlayers, settleMatchHonors } from './playerHonors';
 import { customAcademyAfterPractice, customAcademyAfterSeries } from './customAcademyProgress';
 import { allMatchReports, readMatchReports, reportKey, withMatchReport } from './matchReports';
-import { settleClubFinance } from './clubFinance';
+import { settleClubFinance, settleHistoricalBoundary } from './clubFinance';
+import { calibrateOpeningTeam, calibrateOpeningProspect, migrateOpeningProspect, prospectStableId } from '../data/prospectCalibration';
 import { academyAfterSeries, emptyAcademy, manageAcademy, restoreAcademy, type AcademyAction, type YouthAcademyState } from './youthAcademy';
 import {
   carryCustomMarket, planCustomEdit, planRegistration, settleCustomMarket,
@@ -288,7 +289,7 @@ function buildScrimQuota(saved?: ScrimQuotaState): ScrimQuotaState {
   };
 }
 
-function createInitialState(): CareerState {
+export function createInitialState(): CareerState {
   return {
     seasonReview: undefined,
     playerHonors: undefined,
@@ -338,7 +339,7 @@ function createInitialState(): CareerState {
   };
 }
 
-function createSnapshotFromState(state: CareerState): CareerSaveSnapshot | null {
+export function createSnapshotFromState(state: CareerState): CareerSaveSnapshot | null {
   if (!state.activeSlotId) return null;
   return {
     version: state.historical ? 4 : 3,
@@ -371,7 +372,7 @@ function createSnapshotFromState(state: CareerState): CareerSaveSnapshot | null 
     championshipHistory: state.championshipHistory,
     transferMarket: state.transferMarket,
     clubFinance: state.clubFinance,
-    ...(state.youthAcademy.serial ? { youthAcademy: state.youthAcademy } : {}),
+    ...(state.youthAcademy.serial || state.youthAcademy.secondTeam ? { youthAcademy: state.youthAcademy } : {}),
     scrimQuota: state.scrimQuota,
     customPlaybooks: state.customPlaybooks,
     matchHeatmaps: state.matchHeatmaps,
@@ -1336,7 +1337,7 @@ function isValidV3Snapshot(snapshot: CareerSaveSnapshot): boolean {
   return REGION_IDS.every((r) => isKickoff12Bracket(snapshot.kickoffBrackets![r] ?? []));
 }
 
-function migrateLoadedSnapshot(snapshot: CareerSaveSnapshot): Partial<CareerState> {
+export function migrateLoadedSnapshot(snapshot: CareerSaveSnapshot): Partial<CareerState> {
   const mergedTeams = mergeTeamsWithDefaults(snapshot.teams, snapshot.transferMarket?.rosterFormat === 'flexible-v1');
   const resolvedUserTeamId =
     snapshot.userTeamId && mergedTeams[snapshot.userTeamId]
@@ -1527,7 +1528,7 @@ function canReplaceLive(current: SerializedLiveMatchState | null, next: Serializ
       (next.awaitingConfirmation && sameResults(current.mapScoreRecords, next.mapScoreRecords)));
 }
 
-function checkpointFitsMatch(state: CareerState, live: SerializedLiveMatchState): boolean {
+export function checkpointFitsMatch(state: CareerState, live: SerializedLiveMatchState): boolean {
   if (live.version !== 1 || typeof live.matchId !== 'string' || typeof live.isCareerMatch !== 'boolean' ||
       !Number.isFinite(Date.parse(live.updatedAt)) || !live.teamAId || !live.teamBId ||
       live.teamA?.id !== live.teamAId || live.teamB?.id !== live.teamBId ||
@@ -1608,7 +1609,7 @@ function hasRecordedSeoulField(champions: ChampionsTournamentState, teams: Recor
     });
 }
 
-function restoreHistorical(snapshot: CareerSaveSnapshot): CareerState | null {
+export function restoreHistorical(snapshot: CareerSaveSnapshot): CareerState | null {
   const history = snapshot.historical;
   if (!history || snapshot.version !== 4 || snapshot.seasonYear !== history.year
     || parseHistoricalYear(snapshot.slotId) !== dynastyOpeningYear(history) || !REGION_IDS.includes(history.region)
@@ -1981,7 +1982,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         if (slotId && parseHistoricalYear(slotId) !== year) throw new Error('跨年份存档槽不能覆盖');
         const id = slotId ?? `${teamId}:career:${careerId}`;
         const defaults = createInitialState();
-        const roster = applyLibrary({ teams: cloneTeamsMap(source.teams), freeAgents: [] }, globalPlayerPatches);
+        const roster = applyLibrary({ teams: cloneTeamsMap(source.teams.map(t => calibrateOpeningTeam(t,year))), freeAgents: [] }, globalPlayerPatches);
         const { teams } = roster;
         const kickoff = year===2024 ? kickoff2024(teams) : historicalKickoff(year, teams);
         set({
@@ -2001,7 +2002,8 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       }
       if (slotId && parseHistoricalYear(slotId)) throw new Error('经典模式不能覆盖历史槽');
       const roster = applyLibrary({
-        teams: cloneTeamsMap(TEAMS_2026), freeAgents: cloneFreeAgents(FREE_AGENTS_2026),
+        teams: cloneTeamsMap(TEAMS_2026.map(t => calibrateOpeningTeam(t,2026))),
+        freeAgents: cloneFreeAgents(FREE_AGENTS_2026.map(p => calibrateOpeningProspect(p,2026))),
       }, globalPlayerPatches);
       const freshTeams = roster.teams;
       const selectedTeam = freshTeams[teamId];
@@ -2057,7 +2059,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       if (!state.historical || isCircuit2024(state.historical) || state.phase !== 'STAGE_1_PLAYOFFS'
         || !state.stage1Playoffs || !regionalPlayoffsComplete(state.stage1Playoffs)) return false;
       const mastersLondon = mastersFromRegionalResults(state, 'MASTERS_LONDON', state.stage1Playoffs);
-      set({phase:'MASTERS_LONDON', mastersLondon, playoffsBracket:[], activeLiveMatch:null, scrimQuota:refreshScrimQuota(state.scrimQuota)});
+      set({phase:'MASTERS_LONDON', mastersLondon, clubFinance:settleHistoricalBoundary(state,'MASTERS_LONDON'), playoffsBracket:[], activeLiveMatch:null, scrimQuota:refreshScrimQuota(state.scrimQuota)});
       triggerAutoSave();
       return true;
     },
@@ -2068,7 +2070,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         || !regionalPlayoffsComplete(state.stage2Playoffs)) return false;
       const champions = championsForCareer(state, state.stage2Playoffs);
       if (!champions) return false;
-      set({phase:'CHAMPIONS_SHANGHAI', championsShanghai:champions, playoffsBracket:[], activeLiveMatch:null, scrimQuota:refreshScrimQuota(state.scrimQuota)});
+      set({phase:'CHAMPIONS_SHANGHAI', championsShanghai:champions, clubFinance:settleHistoricalBoundary(state,'CHAMPIONS_SHANGHAI'), playoffsBracket:[], activeLiveMatch:null, scrimQuota:refreshScrimQuota(state.scrimQuota)});
       triggerAutoSave();
       return true;
     },
@@ -2097,7 +2099,8 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const unavailable = new Set([
         ...growth.seasonReview.retiredKeys, ...growth.youthAcademy.reserves.map(s => playerKey(s.player)),
       ]);
-      const inherited = carryDynastyRosters(previous.teams, cloneTeamsMap(source.teams), userTeamId, unavailable,
+      const inherited = carryDynastyRosters(previous.teams,
+        cloneTeamsMap(source.teams.map(t => calibrateOpeningTeam(t,source.meta.year))), userTeamId, unavailable,
         growth.youthAcademy.reserves.map(s => s.player));
       const roster = carryEdits({
         teams: inherited,
@@ -2783,6 +2786,17 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       migrated.youthAcademy.players = migrated.youthAcademy.players.map(withPlayerResidency);
       migrated.youthAcademy.reserves = migrated.youthAcademy.reserves
         .map(slot => ({ ...slot, player: restoreIdentity(slot.player) }));
+      if (migrated.seasonYear === 2026) {
+        const source = migrated.historical && migrated.userTeamId ? historicalStartData(migrated.userTeamId)?.teams : TEAMS_2026;
+        const initial = new Map([...(source ?? []).flatMap(t => [...t.roster, ...(t.reserves ?? [])]), ...FREE_AGENTS_2026]
+          .map(p => [prospectStableId(p),p]));
+        const calibrate = (p: Player) => migrateOpeningProspect(p,initial.get(prospectStableId(p)),2026);
+        migrated.teams = Object.fromEntries(Object.entries(migrated.teams).map(([id,team]) => [id, {
+          ...team, roster: team.roster.map(calibrate), ...(team.reserves ? { reserves: team.reserves.map(calibrate) } : {}),
+        }]));
+        migrated.freeAgents = migrated.freeAgents.map(calibrate);
+        migrated.youthAcademy.reserves = migrated.youthAcademy.reserves.map(slot => ({ ...slot, player:calibrate(slot.player) }));
+      }
       let badOverlay = false;
       if (snapshot.playerPatches) {
         try {

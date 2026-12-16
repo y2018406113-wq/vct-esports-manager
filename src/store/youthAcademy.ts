@@ -10,6 +10,10 @@ import { carryEdits, type PlayerEdit } from './playerEditor';
 import { contractOf, registrationError, teamSales } from './transferEngine';
 import { importCount, MAX_IMPORTS, playerKey } from './playerRegions';
 import type { CareerState } from './useCareerStore';
+import { createSeededRng } from '../engine/SeededRng';
+import { profile } from './playerDevelopment';
+import { TRAINING_FOCUS, TRAINING_FEE, recordSecondTeamGame, secondTeamStart, validSecondTeam,
+  type SecondTeamAssignment, type TrainingFocus } from './secondTeam';
 
 // The five starters remain the only match inputs. A graduate carries this
 // contract through the same roster moves as any other player.
@@ -20,6 +24,8 @@ export interface YouthPlayer extends Player {
     potential: number;
     salary: number;
     initialRating: number;
+    homegrownClub?: string;
+    prodigy?: true;
     xp: number;
     lastBonus: number;
     lastAcs?: number;
@@ -35,11 +41,14 @@ export interface YouthAcademyState {
   // Includes sold players under the purchasing club's id, never a sixth starter.
   players: YouthPlayer[];
   listed: string[];
+  secondTeam?: Record<string, SecondTeamAssignment>;
   reserves: { player: Player; edit?: PlayerEdit }[];
 }
 
 export type AcademyAction =
   | { kind: 'callup' }
+  | { kind: 'secondTeam' | 'recallSecondTeam'; id: string }
+  | { kind: 'specialize'; id: string; focus: TrainingFocus }
   | { kind: 'scout'; region: RegionId }
   | { kind: 'bench'; id: string }
   | { kind: 'promote' | 'restore'; id: string; outgoing: string; keepRegistered?: boolean }
@@ -57,6 +66,7 @@ const locations = {
 };
 const names = ['Flux', 'Beryl', 'Mica', 'Taro', 'Echo', 'Rune', 'Onyx', 'Nori', 'Tide', 'Mizu', 'Prism', 'Nyx'];
 const talents = ['operator_ace', 'big_game', 'clutch_master', 'refrag_specialist', 'entry_aggro'] as const;
+export const PRODIGY_RATE = 1 / 12;
 const roles = ['Duelist', 'Controller', 'Initiator', 'Sentinel'] as const;
 
 export function isYouth(p: Player): p is YouthPlayer {
@@ -84,14 +94,27 @@ function discover(state: CareerState, team: Team, region: RegionId, serial: numb
   const baseline = 65 + roll(10);
   // Even spreads keep the five-weight OVR off half-point rounding ties at every level.
   const stat = () => baseline + roll(3) * 2 - 2;
-  const skills = {
+  let skills = {
     aim: trait === 'operator_ace' ? baseline + 4 : stat(),
     gameSense: stat(), utility: stat(),
     clutch: trait === 'clutch_master' ? baseline + 4 : stat(),
     composure: trait === 'big_game' ? baseline + 4 : stat(),
   };
+  // Independent prospect stream: existing standard scout outcomes retain the same seed/cursor.
+  const special = createSeededRng(JSON.stringify(['prodigy', state.careerId, team.id, state.seasonYear, serial, region]));
+  const prodigy = special() < PRODIGY_RATE;
+  if (prodigy) {
+    const span = (lo: number, hi: number) => lo + Math.floor(special() * (hi - lo + 1));
+    skills = { aim: 90, gameSense: 65, clutch: 66, utility: 66, composure: 86 };
+    for (let i = 0; i < 12; i++) {
+      const next = { aim: span(86,93), gameSense: span(58,68), clutch: span(58,68), utility: span(58,68), composure: span(79,94) };
+      const ovr = computeLegacyPlayerRating(next);
+      if (ovr >= 74 && ovr <= 78) { skills = next; break; }
+    }
+  }
   const rating = computeLegacyPlayerRating(skills);
-  const potential = Math.min(94, 80 + roll(12) + roll(5));
+  const ordinaryPotential = Math.min(94, 80 + roll(12) + roll(5));
+  const potential = prodigy ? Math.max(ordinaryPotential, 89 + Math.floor(special() * 7)) : ordinaryPotential;
   const handle = pick(names) + String(serial).padStart(2, '0');
   return withPlayerResidency<YouthPlayer>({
     id: team.id + ':p:academy-' + clubKey(team.id) + '-' + serial, handle, name: handle,
@@ -100,11 +123,12 @@ function discover(state: CareerState, team: Team, region: RegionId, serial: numb
     youth: {
       birthplace: region, birthYear: state.seasonYear - (16 + roll(3)), potential,
       salary: 250 + roll(6) * 50, initialRating: rating, xp: 0, lastBonus: 0,
+      homegrownClub: clubKey(team.id), ...(prodigy ? { prodigy: true } : {}),
     },
   });
 }
 
-function finance(state: CareerState, amount: number, note: string, category: 'UPKEEP' | 'TRANSFER',
+function finance(state: CareerState, amount: number, note: string, category: 'UPKEEP' | 'TRANSFER' | 'SCRIM',
   kind?: 'salary'|'sale'): ClubFinanceState {
   const f = state.clubFinance;
   return { ...f, balance: f.balance + amount, ledger: [...f.ledger, {
@@ -114,6 +138,25 @@ function finance(state: CareerState, amount: number, note: string, category: 'UP
 
 export function academyPlayers(a: YouthAcademyState, teamId: string) {
   return a.players.filter(p => p.teamId === teamId);
+}
+
+export function secondTeamCandidates(a: YouthAcademyState, team: Team, year: number) {
+  const rosterKeys = new Set(team.roster.map(playerKey));
+  const offered = a.listed.map(id => id.split(':p:').at(-1)!);
+  const seen = new Set<string>();
+  return [...academyPlayers(a,team.id), ...team.reserves ?? [], ...a.reserves.map(slot => slot.player)]
+    .filter(p => {
+      const key = playerKey(p);
+      const age=profile(p,year).age;
+      if (seen.has(key) || rosterKeys.has(key) || p.teamId !== team.id || offered.includes(key) ||
+          p.emergencyCallUp || !Number.isInteger(age) || age < 16 || age >= 20) return false;
+      seen.add(key);
+      return true;
+    });
+}
+export function academyMentor(team: Team, pupil: Player, year: number) {
+  return team.roster.filter(p => p.role === pupil.role && profile(p,year).age >= 25)
+    .sort((a,b) => b.gameSense - a.gameSense || b.rating - a.rating)[0];
 }
 
 export function trainingCost(team: Team, a: YouthAcademyState) {
@@ -140,8 +183,13 @@ function train(p: YouthPlayer, season?: number, report?: MatchReport): YouthPlay
   const bonus = acs === undefined ? 0 : acs >= 240 ? 60 : acs >= 200 ? 20 : 0;
   const xp = y.xp + (report ? 40 : 30) + bonus;
   const step = xp >= 100 && p.rating < y.potential ? 1 : 0;
-  const next = { ...p, aim: Math.min(99, p.aim + step), gameSense: Math.min(99, p.gameSense + step),
-    utility: Math.min(99, p.utility + step), clutch: Math.min(99, p.clutch + step), composure: Math.min(99, p.composure + step) };
+  const weak = y.prodigy && step ? 2 : step;
+  let next = { ...p, aim: Math.min(99, p.aim + step), gameSense: Math.min(99, p.gameSense + weak),
+    utility: Math.min(99, p.utility + weak), clutch: Math.min(99, p.clutch + weak), composure: Math.min(99, p.composure + step) };
+  if (y.prodigy && computeLegacyPlayerRating(next) > Math.min(limit, p.rating + 1)) {
+    next = { ...p, gameSense: Math.min(99,p.gameSense + step), utility: Math.min(99,p.utility + step),
+      clutch: Math.min(99,p.clutch + step), composure: Math.min(99,p.composure + step), aim: Math.min(99,p.aim + step) };
+  }
   const rating = Math.min(y.potential, computeLegacyPlayerRating(next));
   return { ...next, rating, marketValue: rating * 1800, youth: {
     ...y, seasonStart: start, xp: rating === y.potential ? 0 : xp % 100, lastAcs: acs, lastBonus: p.rating === y.potential ? 0 : bonus,
@@ -156,11 +204,22 @@ export function academyAfterSeries(state: CareerState, report: MatchReport | und
   const played = sameTeamInReport(report, team.id);
   const cost = played ? trainingCost(team, a) : 0;
   const paid = cost > 0 && state.clubFinance.balance >= cost;
+  let secondTeam = a.secondTeam;
+  if (played && secondTeam) {
+    const next = { ...secondTeam };
+    for (const p of secondTeamCandidates(a,team,season ?? state.seasonYear)) {
+      const key = playerKey(p), plan = secondTeam[key];
+      if (plan?.club === clubKey(team.id) && plan.year === (season ?? state.seasonYear)) {
+        next[key] = recordSecondTeamGame(plan,p,report.id,!!academyMentor(team,p,plan.year));
+      }
+    }
+    secondTeam = next;
+  }
   // Sold prospects continue training with their new club, at no cost to the seller.
   const soldPlaying = (p: YouthPlayer) => p.teamId !== team.id && sameTeamInReport(report, p.teamId);
-  if (!paid && !(played && a.scouted) && !a.players.some(soldPlaying)) return {};
+  if (!paid && !(played && a.scouted) && !a.players.some(soldPlaying) && secondTeam === a.secondTeam) return {};
   const players = a.players.map(p => ((paid && p.teamId === team.id) || soldPlaying(p)) ? train(p, season) : p);
-  const youthAcademy = { ...a, scouted: a.scouted && !played, players };
+  const youthAcademy = { ...a, scouted: a.scouted && !played, players, ...(secondTeam ? { secondTeam } : {}) };
   if (!paid) return { youthAcademy };
   const roster = team.roster.map(p => isYouth(p) ? train(p, season, report) : p);
   return {
@@ -213,7 +272,7 @@ export function manageAcademy(state: CareerState, action: AcademyAction): Change
     const serial=a.serial+1;
     const p=discover(state,team,team.region,serial);
     const ratings={rating:68,aim:68,gameSense:68,utility:68,clutch:68,composure:68};
-    const recruit:YouthPlayer={...p,...ratings,emergencyCallUp:true,youth:{...p.youth,initialRating:68}};
+    const recruit:YouthPlayer={...p,...ratings,emergencyCallUp:true,youth:{...p.youth,initialRating:68,prodigy:undefined}};
     const next={...team,roster:[...team.roster,recruit]};
     return register(next,{...a,serial},recruit,recruit.handle+' 已由本队青训临时提拔，未发生转会费或签约扣费。');
   }
@@ -227,6 +286,35 @@ export function manageAcademy(state: CareerState, action: AcademyAction): Change
       youthAcademy: { ...a, serial, scouted: true, players: [...a.players, p] },
       clubFinance: finance(state, -SCOUT_FEE, '球探选材 · ' + action.region + ' · ' + p.handle, 'UPKEEP'),
     } };
+  }
+
+  if (action.kind === 'secondTeam' || action.kind === 'recallSecondTeam' || action.kind === 'specialize') {
+    const player = secondTeamCandidates(a,team,state.seasonYear).find(p => p.id === action.id);
+    if (!player) return { message: '仅未满 20 岁、未挂牌的本队替补或青训可参加二队。' };
+    const key = playerKey(player), club = clubKey(team.id);
+    const existing = a.secondTeam?.[key];
+    const plan = existing?.year === state.seasonYear && existing.club === club ? existing
+      : secondTeamStart(club,state.seasonYear);
+    const update = (assignment: SecondTeamAssignment) => ({
+      ...a, secondTeam: { ...a.secondTeam, [key]: assignment },
+    });
+    if (action.kind === 'secondTeam') {
+      if (existing?.active && existing === plan) return { message: '该选手已在二队历练。' };
+      return { message: player.handle + ' 已派往二队。不进入一队首发或战绩。', patch: { youthAcademy: update({...plan,active:true}) } };
+    }
+    if (!existing?.active || existing !== plan) return { message: '请先派往二队。' };
+    if (action.kind === 'recallSecondTeam') return {
+      message: player.handle + ' 已召回；已积累的二队场次保留。', patch: { youthAcademy: update({...plan,active:false}) },
+    };
+    if (!('focus' in action) || !Object.hasOwn(TRAINING_FOCUS,action.focus)) return { message: '未知专项。' };
+    if (plan.focus) return { message: '本赛季已安排专项，未重复扣费。' };
+    if (!Number.isSafeInteger(state.clubFinance.balance) || state.clubFinance.balance < TRAINING_FEE)
+      return { message: '俱乐部预算不足，未扣费。' };
+    const note = player.handle + ' · 二队专项：' + TRAINING_FOCUS[action.focus];
+    return {
+      message: note + '（已扣款）。', patch: { youthAcademy: update({...plan,focus:action.focus}),
+        clubFinance: finance(state,-TRAINING_FEE,note,'SCRIM') },
+    };
   }
 
   const prospect = own.find(p => p.id === action.id);
@@ -322,7 +410,13 @@ export function restoreAcademy(saved: YouthAcademyState | undefined, teams: Reco
     const player = restore(slot?.player);
     return player?.teamId === teamId ? [{ player, edit: slot.edit }] : [];
   });
+  const home = teams[teamId];
+  const retained = new Set([...(home?.roster ?? []), ...(home?.reserves ?? []), ...reserves.map(r => r.player),
+    ...players.filter(p => p.teamId === teamId)].map(playerKey));
+  const secondTeam = !newSeason && saved.secondTeam ? Object.fromEntries(Object.entries(saved.secondTeam).filter(([k,plan]) =>
+    retained.has(k) && validSecondTeam(plan) && plan.club === clubKey(teamId))) : {};
   return {
+    ...(Object.keys(secondTeam).length ? { secondTeam } : {}),
     serial: saved.serial, scouted: !newSeason && saved.scouted === true, players, reserves,
     listed: newSeason ? [] : players.filter(p => p.teamId === teamId && saved.listed.includes(p.id)).map(p => p.id),
   };

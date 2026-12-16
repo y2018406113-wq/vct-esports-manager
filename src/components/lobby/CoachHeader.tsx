@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { MAPS_BY_ID, REGIONS_BY_ID, getTeamAverageRating } from '../../data';
 import { useCareerStore } from '../../store';
 import type { Team } from '../../types';
+import { SaveTransferButton } from './SaveTransfer';
 import { ClubMark } from './ClubMark';
 import { ClubFinanceButton } from './ClubFinance';
 import { LatestMatchReportButton } from '../reports/MatchReportDialog';
@@ -85,6 +86,7 @@ export function CoachHeader({ team, stageLabel, points, onPoints, onSchedule, on
           <button type="button" className="circuit-link" onClick={handleSave} disabled={saving}>
             <Save size={16} aria-hidden="true"/>保存存档
           </button>
+          <SaveTransferButton mode="export" label="导出存档"/>
           <button type="button" className="circuit-link" onClick={lobby}>
             <ArrowLeft size={16} aria-hidden="true"/>选队大厅
           </button>

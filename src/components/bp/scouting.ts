@@ -1,9 +1,14 @@
 import type { BPVetoSessionState } from '../../engine/BPEngine';
 import type { MapId, ScheduleMatch, Team } from '../../types';
 
+// Display precision only. Keep the actual team and veto engine inputs intact.
+export function bpRating(value: number) {
+  return Math.round(value * 10) / 10;
+}
+
 export function simulationMastery(team: Team, map: MapId) {
   const value = team.mapMastery[map];
-  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+  return typeof value === 'number' && Number.isFinite(value) ? bpRating(value) : undefined;
 }
 
 // 只用本档同阶段、前轮已完成的赛果。历史资料库是年度汇总，不能代替当时的情报。
@@ -34,7 +39,7 @@ export function scoutVeto(veto: BPVetoSessionState) {
   const rows = candidates.flatMap(id => {
     const ours = simulationMastery(us, id);
     const theirs = simulationMastery(them, id);
-    return ours === undefined || theirs === undefined ? [] : [{ id, ours, theirs, gap: ours - theirs }];
+    return ours === undefined || theirs === undefined ? [] : [{ id, ours, theirs, gap: bpRating(ours - theirs) }];
   });
   const sorted = rows.sort((a, b) => banning
     ? a.gap - b.gap || b.theirs - a.theirs

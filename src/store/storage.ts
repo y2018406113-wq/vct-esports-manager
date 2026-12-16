@@ -95,7 +95,14 @@ function openDatabase(archive: boolean): Promise<IDBDatabase> {
         db.createObjectStore(STORE_NAME, { keyPath: 'slotId' });
       }
     };
-    request.onsuccess = () => resolve(request.result);
+    let blocked = false;
+    request.onblocked = () => { blocked = true; reject(new Error('请关闭其他游戏标签页后重试。')); };
+    request.onsuccess = () => {
+      const db = request.result;
+      if (blocked) { db.close(); return; }
+      db.onversionchange = () => db.close();
+      resolve(db);
+    };
     request.onerror = () => reject(request.error ?? new Error('Failed to open IndexedDB'));
   });
 }
@@ -291,4 +298,115 @@ export async function deleteCareerSaveSlot(slotId: string): Promise<void> {
   }
 
   memoryFallback.delete(slotId);
+}
+
+/** Only the preflighted slot may be restored. If it exists the backup is a
+ * normal, independently playable slot, never an opaque "undo" queue. */
+export const isRecoverySlot = (id: string) => /^(?:hist-\d{4}:)?before-import:/.test(id);
+export class RestoreConflict extends Error {}
+
+export interface RestoreTarget {
+  previous: CareerSaveSnapshot | null;
+  /** A newer, matching checkpoint may have reached localStorage before the career. */
+  checkpoint: string | null;
+}
+
+function checkpointKey(slotId: string) {
+  return archiveNamespace(slotId) ? 'vct_history_v4_live_' + slotId : 'vct2026_active_live_match_v1';
+}
+
+function checkpointFor(slotId: string) {
+  if (!hasLocalStorage()) return null;
+  return globalThis.localStorage.getItem(checkpointKey(slotId));
+}
+
+export async function readRestoreTarget(slotId: string): Promise<RestoreTarget> {
+  return { previous: await loadCareerSnapshot(slotId), checkpoint: checkpointFor(slotId) };
+}
+
+export async function commitCareerRestore(
+  snapshot: CareerSaveSnapshot,
+  expected: RestoreTarget,
+  backup?: CareerSaveSnapshot,
+): Promise<void> {
+  const {slotId} = snapshot;
+  const archive = archiveNamespace(slotId);
+  const correctNamespace = (s:CareerSaveSnapshot) => archiveNamespace(s.slotId) === archive &&
+    archive === (s.version === 4 && !!s.historical);
+  if (!correctNamespace(snapshot) || slotId === 'meta_index' ||
+      (!!expected.previous !== !!backup) || (expected.previous && expected.previous.slotId !== slotId) ||
+      (backup && (!correctNamespace(backup) || !isRecoverySlot(backup.slotId) || backup.slotId === slotId))) {
+    throw new RestoreConflict('存档槽与恢复目标不一致。');
+  }
+  const expectedJson = JSON.stringify(expected.previous);
+  function check(current: CareerSaveSnapshot | undefined) {
+    const fallback = (id:string) => hasLocalStorage() ? loadFromLocalStorage(id) : null;
+    if (JSON.stringify(current ?? fallback(slotId)) !== expectedJson || checkpointFor(slotId) !== expected.checkpoint ||
+        (backup && fallback(backup.slotId))) {
+      throw new RestoreConflict('核对期间存档发生变化，请关闭其他游戏标签页后重新校验。');
+    }
+  }
+  if (hasIndexedDB()) {
+    // No fallback on an aborted transaction: a stale mirror must never be
+    // reported as success if the primary was busy or exceeded quota.
+    const db = await openDatabase(archive);
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, 'readwrite');
+        let issue:unknown;
+        tx.onabort = () => reject(issue ?? tx.error ?? new Error('恢复事务失败'));
+        tx.oncomplete = () => resolve();
+        const store = tx.objectStore(STORE_NAME);
+        const read = store.get(slotId);
+        read.onsuccess = () => {
+          try {
+            // Compare *inside* the transaction, not when the dialog opened.
+            check(read.result);
+            if (backup) store.add(backup);
+            if (read.result) store.put(snapshot); else store.add(snapshot);
+          } catch (error) { issue = error; tx.abort(); }
+        };
+      });
+    } finally { db.close(); }
+    if (hasLocalStorage()) {
+      try { saveToLocalStorage(snapshot); if (backup) saveToLocalStorage(backup); }
+      catch { /* IndexedDB has committed both records; mirror is best effort. */ }
+    }
+  } else if (hasLocalStorage()) {
+    // Write the recovery copy first; roll back all touched keys on quota failure.
+    const storage = globalThis.localStorage;
+    const write = () => {
+      check(undefined);
+      const keys = [metadataKey(archive), savePrefix(archive) + slotId];
+      if (backup) keys.push(savePrefix(archive) + backup.slotId);
+      const before = keys.map(k => storage.getItem(k));
+      try { if (backup) saveToLocalStorage(backup); saveToLocalStorage(snapshot); }
+      catch (e) {
+        keys.forEach((key,i) => { if (before[i] === null) storage.removeItem(key); });
+        keys.forEach((key,i) => {
+          const prior = before[i];
+          if (prior != null && storage.getItem(key) !== prior) storage.setItem(key, prior);
+        });
+        throw e;
+      }
+    };
+    if (globalThis.navigator?.locks) {
+      // Never let a synchronous storage exception escape the lock callback:
+      // release first, then surface the original CAS/quota failure to the UI.
+      const failure = await navigator.locks.request(DB_NAME + ':import', async () => {
+        try { write(); return null; }
+        catch (error) { return {error}; }
+      });
+      if (failure) throw failure.error;
+    } else write();
+  } else throw new Error('此浏览器不允许持久化存储。');
+  memoryFallback.delete(slotId);
+  if (expected.checkpoint) {
+    try {
+      // Preserve all other slots and any newer sidecar from a different tab.
+      const stored = JSON.parse(expected.checkpoint);
+      if (stored.scope === JSON.stringify([slotId,snapshot.careerId,snapshot.seasonYear]) &&
+          checkpointFor(slotId) === expected.checkpoint) globalThis.localStorage.removeItem(checkpointKey(slotId));
+    } catch { /* The normal loader ignores unreadable sidecars. */ }
+  }
 }

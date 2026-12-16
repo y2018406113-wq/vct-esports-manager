@@ -9,7 +9,7 @@ import { sameTeamInReport, seasonLeaderboard } from './matchReports';
 import { crossTeamLock, transferWindow } from './transferWindow';
 import type { CareerState } from './useCareerStore';
 
-type Pool = Pick<CareerState, 'teams' | 'freeAgents'> & Partial<Pick<CareerState, 'youthAcademy'>>;
+type Pool = Pick<CareerState, 'teams' | 'freeAgents'> & Partial<Pick<CareerState, 'youthAcademy'|'clubFinance'|'seasonYear'|'phase'|'userTeamId'>>;
 type Outcome = TransferResult & { patch?: Partial<CareerState> };
 const fail = (message: string): Outcome => ({ ok: false, message });
 const ok = (message: string, transferMarket: TransferBook, patch: Partial<CareerState> = {}): Outcome =>
@@ -26,11 +26,17 @@ export const loanWages = (salary: number) => round100(salary * .15);
 
 export const marketRegion = (player: Player) => playerResidency(player) ?? undefined;
 
+export function homegrownWage(p: Player) {
+  const y = (p as Player & { youth?: { homegrownClub?: string } }).youth;
+  if (!y || p.teamId === 'free-agent') return false;
+  const source = y.homegrownClub ?? /^academy-(.+)-\d+$/.exec(playerKey(p))?.[1];
+  return source === clubKey(p.teamId);
+}
 export function defaultContract(p: Player, free: boolean): MarketContract {
   const value = p.marketValue && money(p.marketValue) ? p.marketValue : p.rating * 1800;
   return {
     value, years: free ? 0 : p.rating >= 86 ? 3 : p.rating >= 79 ? 2 : 1,
-    salary: round100(value * .12), promise: p.rating >= 88 ? 'core' : 'starter',
+    salary: round100(value * .12 * (homegrownWage(p) && !free ? .72 : 1)), promise: p.rating >= 88 ? 'core' : 'starter',
     clause: free ? 0 : round100(value * 1.55),
   };
 }
@@ -57,13 +63,35 @@ export function news(book: TransferBook, year: number, kind: TransferNews['kind'
 /** Optional v3/v4 sidecar. Never rewrite a player, a frozen fixture or an existing ledger to seed it. */
 export function transferBook(pool: Pool, saved?: TransferBook, nextYear = false): TransferBook {
   const contracts: Record<string, MarketContract> = {};
+  // v3.0 receipts included the whole salary but no expiry. Reconstruct only
+  // from an explicit full-term receipt; never infer payment from a wage alone.
+  function paidUntil(p:Player, prev:MarketContract|undefined) {
+    if (!prev) return;
+    if (Number.isSafeInteger(prev.prepaidThrough)) return prev.prepaidThrough;
+    if (!pool.clubFinance || !pool.seasonYear || pool.userTeamId!==p.teamId) return;
+    let end=pool.seasonYear+Number(pool.phase==='COMPLETED');
+    for (let i=pool.clubFinance.ledger.length-1;i>=0;i--) {
+      const row=pool.clubFinance.ledger[i]!;
+      if (row.kind==='leagueShare' && row.id.endsWith(':year:league')) { end--; continue; }
+      if (row.category!=='TRANSFER' || !Array.isArray(row.parts)) continue;
+      const wage=row.parts.find(r=>r?.kind==='salary' && r.amount<0 && r.note?.endsWith(' · 签约时预付全期薪资'));
+      if (!wage) continue;
+      const names=wage.note.split(' · ')[0]!.split('、');
+      const news=Array.isArray(saved?.news) && saved.news.find(n=>n?.kind==='sign' && n.headline?.endsWith(' · '+row.note));
+      if (news && Array.isArray(news.players) ? !news.players.slice(0,names.length).includes(playerKey(p)) : !names.includes(p.handle)) continue;
+      const years=-wage.amount/prev.salary;
+      return names.length===1 && oneToThree(years) ? end+years-1 : Math.min(end+2,pool.seasonYear+prev.years-1);
+    }
+  }
   function add(p: Player, free: boolean) {
     const key = playerKey(p), fallback = defaultContract(p, free);
     const prev = saved?.contracts?.[key];
     const value = prev?.value && money(prev.value) ? prev.value : fallback.value;
     const years = prev && oneToThree(prev.years) ? prev.years : fallback.years;
+    const prepaidThrough = paidUntil(p, prev);
     contracts[key] = {
       value, salary: prev?.salary && money(prev.salary) ? prev.salary : fallback.salary,
+      ...(prepaidThrough!==undefined ? {prepaidThrough} : {}),
       promise: prev && validRole(prev.promise) ? prev.promise : fallback.promise,
       // A starter at expiry stays on a one-season rolling deal, never silently removed from the five.
       years: free ? 0 : nextYear ? Math.max(1, years - 1) : years,
@@ -333,7 +361,8 @@ function sign(s: CareerState, t: Talk, cmd: Extract<TransferCommand, { type:'per
     const minimum=salaryRequest(s,p,terms).minimum;
     if (terms.salary<minimum) return decline(s,t,p.handle+' 希望年薪至少 '+minimum+'，可调整定位、年限或解约金。');
     payroll+=terms.salary*terms.years;
-    contracts[playerKey(p)]={value:previous.value,salary:terms.salary,years:terms.years,promise:terms.promise,clause:terms.clause};
+    contracts[playerKey(p)]={value:previous.value,salary:terms.salary,years:terms.years,promise:terms.promise,clause:terms.clause,
+      prepaidThrough:s.seasonYear+Number(s.phase==='COMPLETED')+terms.years-1};
   }
   const expense=payroll+t.cash+t.bonus;
   if (expense>s.clubFinance.balance) return fail('余额不足：含全部球员薪资及已预留奖励。');
