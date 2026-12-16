@@ -667,7 +667,8 @@ export const HAVEN_MAP: TacticalMapData = {
       site: 'A',
       nameZh: 'A 包点',
       center: { x: 355, y: 128 },
-      plantPoint: { x: 355, y: 165 },
+      // Default is tucked behind the angled crate, nearer the short-side entry.
+      plantPoint: { x: 367, y: 184 },
       plantPolygon: rectPoly(332, 90, 428, 198),
       boundsPolygon: rectPoly(295, 86, 455, 225),
       defaultPostPlantPositions: [

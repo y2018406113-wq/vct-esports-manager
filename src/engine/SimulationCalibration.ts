@@ -1,4 +1,4 @@
-import type { BuyTier, MapId } from '../types';
+import type { BuyTier, MapId, SiteId } from '../types';
 
 /**
  * Tunable simulation calibration parameters derived from 200-map telemetry.
@@ -13,6 +13,8 @@ export interface MapTacticalCalibration {
   defaultDurationBiasSec: number;
   /** Prefer deep back-site hold spots instead of exposed site-center anchors during default */
   preferBackHoldAnchor: boolean;
+  /** Default execute priorities; manual calls and mid-round reads remain unrestricted. */
+  openingSiteWeights?: Partial<Record<SiteId, number>>;
 }
 
 export const MAP_UNITS_TO_METERS = 0.085;
@@ -116,8 +118,10 @@ export const MAP_TACTICAL_CALIBRATION: Partial<Record<MapId, MapTacticalCalibrat
   haven: {
     attackerHitScale: 1.02,
     defenderHitScale: 0.98,
-    defaultDurationBiasSec: -0.8,
+    defaultDurationBiasSec: -1.0,
     preferBackHoldAnchor: false,
+    // B's two defender links favor a late information-led hit, not a blind default.
+    openingSiteWeights: { B: 0.55 },
   },
   lotus: {
     attackerHitScale: 1.005,

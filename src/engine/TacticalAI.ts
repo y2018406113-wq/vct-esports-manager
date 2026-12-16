@@ -542,8 +542,9 @@ export class TacticalAI {
     }
 
     const sites = map.sites;
+    const mapCal = getMapTacticalCalibration(map.id);
     // 断点已有完整选点，重复抽签会把后续交战随机流错开一位。
-    const siteIdx = overrideTargets ? 0 : selectAttackSite(sites, this.recentAttacks, rng());
+    const siteIdx = overrideTargets ? 0 : selectAttackSite(sites, this.recentAttacks, rng(), mapCal.openingSiteWeights);
     const targetSite = overrideTargets?.targetSite ?? sites[siteIdx] ?? 'A';
     const secondarySite =
       overrideTargets?.secondarySite ?? sites[(siteIdx + 1) % sites.length] ?? 'B';
@@ -628,7 +629,6 @@ export class TacticalAI {
       defenderAssignedSites.set(d.playerId, siteAssignments[idx % siteAssignments.length]!);
     });
 
-    const mapCal = getMapTacticalCalibration(map.id);
     const defaultDurationSec =
       overrideTargets?.defaultDurationSec ??
       Math.max(

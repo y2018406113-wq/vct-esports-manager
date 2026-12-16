@@ -54,17 +54,20 @@ export function splitGates(map: TacticalMapData, site: SiteId) {
 
 // Consume the existing seeded site draw once. History is per attacking side on
 // this map, including OT. A lost call decays faster; no third identical default.
-export function selectAttackSite(sites: SiteId[], history: RoundHistoryEntry[], roll: number) {
+export function selectAttackSite(sites: SiteId[], history: RoundHistoryEntry[], roll: number,
+  openingWeights?: Partial<Record<SiteId, number>>) {
   const last = history.at(-1);
   const weights: number[] = sites.map(site => {
+    const preference = openingWeights?.[site] ?? 1;
     if (site === last?.attackSite) {
       if (history.at(-2)?.attackSite === site) return 0;
-      return last.winnerSide === last.attackingSide ? 0.65 : 0.3;
+      return preference * (last.winnerSide === last.attackingSide ? 0.65 : 0.3);
     }
     // On three-site layouts, use the spare option instead of alternating
     // between the same two defended sites after two failed calls.
     const recent = history.filter(h => h.attackSite === site).slice(-2);
-    return sites.length > 2 && recent.length === 2 && recent.every(h => h.winnerSide !== h.attackingSide) ? 0.35 : 1;
+    return preference * (sites.length > 2 && recent.length === 2 &&
+      recent.every(h => h.winnerSide !== h.attackingSide) ? 0.35 : 1);
   });
   let cursor = roll * weights.reduce((sum, w) => sum + w, 0);
   return sites.findIndex((_, i) => (cursor -= weights[i]!) < 0);
