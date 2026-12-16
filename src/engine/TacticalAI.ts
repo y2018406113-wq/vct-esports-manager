@@ -2785,7 +2785,14 @@ export class TacticalAI {
       // a second route to stage, but this must not be reported as a dual entry.
       // An exposed scout can need support even while dodging. This is not
       // gate readiness: their own movement still disperses, and cannot open two lanes.
-      const objectiveContact = !!contact && attackers.some(p => pointInPolygon(p.position, siteZone.plantPolygon));
+      const objectiveScout = contact && attackers.find(p => pointInPolygon(p.position, siteZone.plantPolygon));
+      if (assault && objectiveScout) assault.recentObjectiveContact = { actor: objectiveScout, at: roundTimeSec };
+      const lastObjectiveContact = assault?.recentObjectiveContact;
+      // The first entrant can briefly dodge outside the site while the cover
+      // utility resolves. Their contact still warrants support, not a two-lane call.
+      const objectiveContact = !!contact && (!!objectiveScout || !!lastObjectiveContact?.actor.alive &&
+        distance(lastObjectiveContact.actor.position, siteZone.plantPoint) <= 115 &&
+        roundTimeSec - lastObjectiveContact.at <= 2);
       // If a staged lane can relieve a wing already fighting at the objective,
       // do not wait until the carrier dies. Use the team's recent real report
       // and clear local sight rather than guessing enemy positions.

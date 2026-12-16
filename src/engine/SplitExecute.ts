@@ -102,6 +102,7 @@ type Split = {
   smokeReady: number;
   mode?: 'two-lane' | 'recover';
   objectiveContact?: boolean;
+  recentObjectiveContact?: { actor: LivePlayerState; at: number };
   waitingSince?: number;
   deadline?: number;
   progress: Array<{ leaderId?: string; eta: number; at: number } | undefined>;
