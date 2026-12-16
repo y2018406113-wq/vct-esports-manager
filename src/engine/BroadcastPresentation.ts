@@ -34,12 +34,18 @@ export function canBlendPose(
 export function blendPose(
   from: LivePlayerState, to: LivePlayerState, fraction: number,
 ): Pick<LivePlayerState, 'position' | 'facingRad'> {
+  // Hermite only on starts/stops. Match the travelling endpoint's linear
+  // velocity, ease to zero at cover, and never leave the validated segment.
+  const t = fraction;
+  const travel = !!from.holdingAngle === !!to.holdingAngle ? t :
+    from.holdingAngle ? t * t * (2 - t) : t * (1 + t - t * t);
+  const turning = Math.cos(to.facingRad - from.facingRad) < 0.7 && !to.duelAgainst;
   return {
     position: {
-      x: from.position.x + (to.position.x - from.position.x) * fraction,
-      y: from.position.y + (to.position.y - from.position.y) * fraction,
+      x: from.position.x + (to.position.x - from.position.x) * travel,
+      y: from.position.y + (to.position.y - from.position.y) * travel,
     },
-    facingRad: shortestAngle(from.facingRad, to.facingRad, fraction),
+    facingRad: shortestAngle(from.facingRad, to.facingRad, turning ? t * t * (3 - 2 * t) : t),
   };
 }
 

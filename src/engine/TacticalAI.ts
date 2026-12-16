@@ -9,6 +9,7 @@ import { OPENING_HOLD_SEC } from './CoachControl';
 import { chooseGuard, DEFUSE_DURATION_SEC, DEFUSE_RADIUS, DefuseDuel, isolateAngle } from './PostPlant';
 import { MAP_UNITS_TO_METERS } from './CombatResolver';
 import { smokeEdgeHold } from './SmokePhysics';
+import { respondToPlant, type PlantResponse } from './PlantResponse';
 import { spikeWalk } from './SpikeObjectives';
 import { holdRange, weaponHold } from './WeaponIdentity';
 import {
@@ -391,6 +392,8 @@ export class TacticalAI {
   private whiteboardPlayers = new Map<string, BoardExecution>();
   private whiteboardStarted = false;
   private spikePlantProgress = 0;
+  private plantResponse?: PlantResponse;
+  private nextPlantCheck = 0;
   private plantingPlayerId: string | null = null;
   private plantingSite?: SiteId;
   private spikeTrips: Partial<Record<'plant' | 'recover' | 'defuse', SpikeTrip>> = {};
@@ -1052,6 +1055,8 @@ export class TacticalAI {
   }
 
   private cancelPlant() {
+    this.plantResponse = undefined;
+    this.nextPlantCheck = 0;
     this.plantingPlayerId = null;
     this.plantingSite = undefined;
     this.spikePlantProgress = 0;
@@ -2167,8 +2172,9 @@ export class TacticalAI {
           redirected(p) || this.isPlayerBusyWithSpike(p.playerId))) this.releaseWhiteboard(p, utilities);
     }
     const hasPaintedOrders = this.whiteboardPlayers.size > 0;
-    // Preserve the existing handoff of an interrupted attempt; only a live operator's explicit order cancels here.
-    if (this.plantingPlayerId && attackers.some(p => p.playerId === this.plantingPlayerId && redirected(p))) {
+    // The channel belongs to one living operator. A pickup cannot inherit its progress.
+    if (this.plantingPlayerId && !attackers.some(p =>
+      p.playerId === this.plantingPlayerId && p.hasSpike && !redirected(p))) {
       this.cancelPlant();
     }
     const retakers = spikePosition ? defenders.filter(d => !redirected(d)) : undefined;
@@ -3011,8 +3017,10 @@ export class TacticalAI {
     const plantThreat = (actor: LivePlayerState) => defenders.some(d => {
       if ((d.blindTimer ?? 0) > 0) return false;
       const gap = distance(d.position, actor.position);
-      return gap < 45 || (gap < 112 &&
-        checkLineOfSight(map, actor.position, d.position, utilities.activeUtilities) === 'clear');
+      if (gap >= 112) return false;
+      // A guard behind a solid wall or on the far side of a smoke cannot
+      // cancel the channel. Same-smoke contact is already handled by sight.
+      return checkLineOfSight(map, actor.position, d.position, utilities.activeUtilities) === 'clear';
     });
     const attackThreat = (actor: LivePlayerState, objective: Point2D) => defenders.some(d => {
       if ((d.blindTimer ?? 0) > 0) return false;
@@ -3339,9 +3347,7 @@ export class TacticalAI {
               this.advancePlant(atk, activeTargetSite, siteZone.plantPoint, map, dt, output);
               continue;
             } else if (this.plantingPlayerId === atk.playerId) {
-              this.plantingPlayerId = null;
-              this.plantingSite = undefined;
-              this.spikePlantProgress = Math.max(0, this.spikePlantProgress - dt * 1.5);
+              this.cancelPlant();
             }
           }
 
@@ -3544,6 +3550,27 @@ export class TacticalAI {
       else { probeSecond = d; break; }
     }
 
+    // Use an actual, live channel, not the attack plan. Do not broadcast coordinates
+    // to distant teammates or repeat the same throw throughout the four-second bar.
+    const channelSite = !spikePlanted && this.plantingSite;
+    const channel = channelSite && this.plantingPlayerId &&
+      attackers.some(p => p.playerId === this.plantingPlayerId && p.hasSpike && p.aiState === 'PLANTING');
+    if (!channel) {
+      this.plantResponse = undefined;
+      this.nextPlantCheck = 0;
+    } else if (!this.plantResponse && this.spikePlantProgress >= 0.25 && roundTimeSec >= this.nextPlantCheck) {
+      this.nextPlantCheck = roundTimeSec + 0.35;
+      this.plantResponse = respondToPlant(map, getSiteZone(map, channelSite).plantPoint, defenders, utilities,
+        p => canChoose(p) && !p.blindTimer && !p.duelAgainst && !this.movements.get(p.playerId)?.evacuation &&
+          roundTimeSec >= (this.withdrawUntil.get(p.playerId) ?? 0) &&
+          roundTimeSec >= (this.nextPersonalCast.get(p.playerId) ?? 0) &&
+          !utilities.pendingCasts.some(c => c.ownerPlayerId === p.playerId),
+        PLANT_DURATION_SEC - this.spikePlantProgress, BASE_MOVE_SPEED);
+    }
+    const cue = this.plantResponse;
+    // A higher-priority dodge may preempt a cast. Never save it to fire later
+    // through a newly built wall or after the actor has moved out of range.
+    if (cue?.cast) this.plantResponse = undefined;
     let aSlots = 0, bSlots = 0, cSlots = 0, midSlots = 0;
     for (let dIdx = 0; dIdx < defenders.length; dIdx++) {
       const def = defenders[dIdx]!;
@@ -3634,6 +3661,43 @@ export class TacticalAI {
       }
 
       if (!spikePlanted) {
+        if (cue?.actor === def && canChoose(def) && !def.blindTimer && !def.duelAgainst) {
+          const { anchor, peek, cast } = cue;
+          if (cast && utilities.queueAbilityCast({ caster: def, slot: cast.slot, targetPos: anchor })) {
+            this.nextPlantCheck = roundTimeSec + PLANT_DURATION_SEC;
+            this.nextPersonalCast.set(def.playerId, roundTimeSec + 1.2);
+            def.intentLabel = '抓下包 · 道具打断 ' + cast.nameZh;
+            output.commentaryMessages.push({ text: def.handle + ' 听到下包，交出' + cast.nameZh + '抢断读条',
+              category: 'UTILITY', importance: 'normal' });
+            const move = this.movements.get(def.playerId)!;
+            move.isMoving = false;
+            def.facingRad = Math.atan2(anchor.y - def.position.y, anchor.x - def.position.x);
+            continue;
+          }
+          if (peek && isSegmentWalkable(map, def.position, peek, 1) &&
+              checkLineOfSight(map, def.position, peek, utilities.activeUtilities) === 'clear' &&
+              checkLineOfSight(map, peek, anchor, utilities.activeUtilities) === 'clear') {
+            const move = this.movements.get(def.playerId)!;
+            if (move.rawGoal !== peek) {
+              output.commentaryMessages.push({ text: def.handle + ' 听到下包，从掩体侧面探身抢 Timing',
+                category: 'TACTIC', importance: 'normal' });
+            }
+            def.aiState = 'ENTRY';
+            def.intentLabel = '抓下包 · 掩体侧身前压';
+            move.watchTarget = anchor;
+            move.rawGoal = move.goal = peek;
+            move.waypoints = [peek];
+            move.waypointIndex = distance(def.position, peek) < 1 ? 1 : 0;
+            move.speedMultiplier = 1;
+            move.repathCooldownSec = 0;
+            const contact = findClearDuelTarget(def, attackers);
+            def.facingRad = Math.atan2(anchor.y - def.position.y, anchor.x - def.position.x);
+            this.advancePlayerMovement(dt, map, def, !contact, contact);
+            // No leftover peek path when the attempt stops or the coach takes over.
+            move.waypoints.length = 0;
+            continue;
+          }
+        }
         if (detour(def, defenders, attackers)) continue;
         const assigned = this.plan.defenderAssignedSites.get(def.playerId) ?? 'A';
         const assignedSiteId: SiteId = assigned === 'Mid' ? map.sites[0]! : assigned;
