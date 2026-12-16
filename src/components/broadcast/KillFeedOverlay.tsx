@@ -1,6 +1,5 @@
-import { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ChevronDown, ChevronUp, Cloud, Crosshair, EyeOff, Flame, Repeat } from 'lucide-react';
+import { Cloud, Crosshair, EyeOff, Flame, Repeat } from 'lucide-react';
 import type { KillFeedEvent, TeamSide } from '../../types';
 import { recordedKillSource } from '../../utils/killFeedLabels';
 import { KillFeedWeaponOrAbilityIcon } from './KillFeedIcons';
@@ -17,18 +16,21 @@ interface RoundKillFeedOverlayProps extends KillFeedOverlayProps {
   roundNumber: number;
 }
 
-export function LiveKillFeedDock({ compact, ...props }: RoundKillFeedOverlayProps) {
-  const [collapsed, setCollapsed] = useState(false);
-  const Icon = collapsed ? ChevronDown : ChevronUp;
+export function LiveKillFeedDock({
+  id,
+  visible,
+  ...props
+}: Omit<RoundKillFeedOverlayProps, 'compact' | 'replay'> & { id: string; visible: boolean }) {
   return (
-    <div className="mdm-kill-dock pointer-events-none absolute top-12 right-3 z-20 max-w-[90%] xl:top-3"
-      data-holo={compact || undefined} data-collapsed={(compact && collapsed) || undefined}>
-      {compact && <button type="button" data-testid="holo-killfeed-toggle" aria-expanded={!collapsed}
-        aria-label={collapsed ? '展开击杀播报' : '收起击杀播报'} onClick={() => setCollapsed(v => !v)}>
-        击杀播报 <Icon size={14} aria-hidden="true" />
-      </button>}
-      {(!compact || !collapsed) && <RoundKillFeedOverlay {...props} compact={compact} />}
-    </div>
+    <section id={id} aria-label="击杀播报" data-testid="live-killfeed-dock"
+      className="mdm-kill-dock" hidden={!visible}>
+      {visible && (
+        <>
+          <span className="mdm-kill-label">击杀播报</span>
+          <RoundKillFeedOverlay {...props} compact />
+        </>
+      )}
+    </section>
   );
 }
 
@@ -66,7 +68,7 @@ export function KillFeedOverlay({
       <motion.div
         key={ev.id}
         data-testid={`kill-feed-item-${ev.id}`}
-        initial={replay ? false : { opacity: 0, x: 16 }}
+        initial={replay || compact ? false : { opacity: 0, x: 16 }}
         animate={{ opacity: 1, x: 0 }}
         exit={replay ? undefined : { opacity: 0, x: 12 }}
         transition={{ duration: replay ? 0 : 0.16 }}
@@ -111,7 +113,7 @@ export function KillFeedOverlay({
       className="mdm-kill-list pointer-events-none flex flex-col items-end gap-1"
       data-testid="kill-feed-overlay"
     >
-      {/* Never retain exiting rows in the fixed-height hologram strip. */}
+      {/* Live rows are replaced immediately so the dock never stacks a fourth row. */}
       {replay || compact ? rows : <AnimatePresence initial={false}>{rows}</AnimatePresence>}
     </div>
   );

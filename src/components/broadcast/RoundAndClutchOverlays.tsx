@@ -31,27 +31,30 @@ export function ClutchOverlay({ clutchState }: ClutchOverlayProps) {
             animate={{ opacity: [0.35, 0.72, 0.35] }}
             exit={{ opacity: 0 }}
             transition={{ duration: 1.5, repeat: Infinity, ease: 'easeInOut' }}
-            className="pointer-events-none fixed inset-0 z-30"
+            aria-hidden="true"
+            className="pointer-events-none fixed inset-0 z-30 motion-reduce:hidden"
             style={{
               boxShadow: 'inset 0 0 120px rgba(255, 70, 85, 0.45)',
             }}
           />
 
-          {/* Top-Center Clutch Banner */}
+          {/* Dedicated scoreboard row; never float over the clock or map. */}
           <motion.div
             key={`clutch-banner-${clutchState.playerId}-${clutchState.vsLabel}`}
-            initial={{ opacity: 0, y: -20, scale: 0.94 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -12 }}
-            className="pointer-events-none fixed top-20 left-1/2 z-40 -translate-x-1/2"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            role="status"
+            data-testid="live-clutch-status"
+            className="flex min-w-0 justify-center border-t border-key/25 bg-key/8 px-2 py-1.5"
           >
-            <div className="flex items-center gap-2.5 rounded-full border border-[#FF4655]/70 bg-[#180C12]/92 px-5 py-1.5 shadow-[0_0_24px_rgba(255,70,85,0.45)] backdrop-blur-md">
-              <HeartPulse className="h-4 w-4 animate-pulse text-[#FF4655]" />
-              <span className="font-mono text-xs font-black tracking-widest text-[#FF7A85] uppercase">
+            <div className="flex min-w-0 max-w-full items-center gap-2 rounded-full border border-key/55 bg-[#180C12] px-3 py-0.5">
+              <HeartPulse className="size-4 shrink-0 text-key motion-safe:animate-pulse" aria-hidden="true" />
+              <span className="shrink-0 font-mono text-xs font-black tracking-wider text-attack uppercase">
                 CLUTCH {clutchState.vsLabel}
               </span>
-              <span className="h-3 w-px bg-white/20" />
-              <span className="text-xs font-black text-white">
+              <span className="h-3 w-px shrink-0 bg-white/20" aria-hidden="true" />
+              <span className="min-w-0 truncate text-xs font-black text-ink" title={clutchState.playerHandle}>
                 {clutchState.playerHandle}
               </span>
             </div>

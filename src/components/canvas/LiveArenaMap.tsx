@@ -9,7 +9,6 @@ type Props = TacticalMapProps & Pick<HoloFrame,'abilityHighlights' | 'spikeTimer
   onEnableHolo?: () => void;
   following?: boolean;
   onFollowPov?: (id: string | null) => void;
-  renderKillFeed?: (hologram: boolean) => ReactNode;
 };
 const HoloMap = lazy(() => import('./holo/HoloMap').then(module => ({ default: module.HoloMap })));
 
@@ -20,14 +19,13 @@ class HoloBoundary extends Component<{ fallback: ReactNode; fail: () => void; ch
   render() { return this.state.failed ? this.props.fallback : this.props.children; }
 }
 
-function ProMapToggle({ following, onFollowPov, abilityHighlights, spikeTimerSec, onEnableHolo, renderKillFeed, ...props }: Props) {
+function ProMapToggle({ following, onFollowPov, abilityHighlights, spikeTimerSec, onEnableHolo, ...props }: Props) {
   const [preferred, setPreferred] = useState<'2d' | 'holo'>('2d');
   const [failed, setFailed] = useState(false);
   const fallback = useCallback(() => setFailed(true), []);
   const hologram = !failed && !props.pingModeEnabled && preferred === 'holo';
   const tactical = <LazyTacticalMap {...props} />;
-  return <>
-    {renderKillFeed?.(hologram)}
+  return (
     <div className="holo-wrapper" data-testid="arena-holo-view" data-map-id={props.map.id} data-mode={hologram ? 'holo' : '2d'}>
       {hologram ? (
         <HoloBoundary fallback={tactical} fail={fallback}>
@@ -44,11 +42,11 @@ function ProMapToggle({ following, onFollowPov, abilityHighlights, spikeTimerSec
       {failed && <span className="holo-unavailable" role="status">全息渲染不可用，已恢复 2D</span>}
       {props.pingModeEnabled && preferred === 'holo' && !failed && <span className="holo-unavailable" role="status">标点使用 2D</span>}
     </div>
-  </>;
+  );
 }
 
 export function LiveArenaMap(props: Props) {
   if (supportsProMap(props.map)) return <ProMapToggle key={props.map.id} {...props} />;
-  const { following, onFollowPov, renderKillFeed, abilityHighlights, spikeTimerSec, onEnableHolo, ...tactical } = props;
-  return <>{renderKillFeed?.(false)}<LazyTacticalMap {...tactical} /></>;
+  const { following, onFollowPov, abilityHighlights, spikeTimerSec, onEnableHolo, ...tactical } = props;
+  return <LazyTacticalMap {...tactical} />;
 }

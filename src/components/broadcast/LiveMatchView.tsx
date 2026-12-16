@@ -78,7 +78,6 @@ import { PostMatchSummaryModal } from './PostMatchSummaryModal';
 import { PovFocusCard } from './PovFocusCard';
 import {
   BarrierDropBannerOverlay,
-  ClutchOverlay,
   RoundBannerOverlay,
   SideSwapBannerOverlay,
 } from './RoundAndClutchOverlays';
@@ -307,6 +306,7 @@ function NativeLiveMatchView({
   const coachRef = useRef<HTMLDivElement>(null);
   const arenaRef = useRef<HTMLDivElement>(null);
   const coachId = useId();
+  const killFeedId = useId();
   const jumpToCoach = () => {
     coachRef.current?.scrollIntoView({ block: 'start' });
     coachRef.current?.focus({ preventScroll: true });
@@ -332,6 +332,7 @@ function NativeLiveMatchView({
   const [simSpeed, setSimSpeed] = useState<SimSpeed>(1);
   const [paused, setPaused] = useState(false);
   const [showCallouts, setShowCallouts] = useState(true);
+  const [showKillFeed, setShowKillFeed] = useState(true);
   const [showTelestrator, setShowTelestrator] = useState(true);
   const [cameraDirectorEnabled, setCameraDirectorEnabled] = useState(true);
   const [muted, setMuted] = useState<boolean>(sharedAudioEngine.isMuted());
@@ -1274,9 +1275,6 @@ function NativeLiveMatchView({
       className="mdm-live broadcast-grid-bg min-h-[calc(100vh-52px)] px-3 pt-2 pb-4 sm:px-5"
       onMouseDown={handleUnlockAudio}
     >
-      {/* 1vN Clutch Screen Edge Glow & Banner */}
-      <ClutchOverlay clutchState={snapshot.round.clutchState} />
-
       {/* Tactical Board Toast Notification */}
       {tacticalNotice && (
         <div
@@ -1374,6 +1372,12 @@ function NativeLiveMatchView({
           <button type="button" data-testid="jump-to-coach" onClick={jumpToCoach} aria-controls={coachId}
             className="mdm-console-jump">
             <ClipboardList size={16} />教练台
+          </button>
+          <button type="button" data-testid="live-killfeed-toggle" aria-label="击杀播报开关"
+            aria-pressed={showKillFeed} aria-controls={killFeedId}
+            onClick={() => setShowKillFeed(value => !value)}
+            className="mdm-console-jump mdm-kill-switch">
+            播报 <span>{showKillFeed ? '开' : '关'}</span>
           </button>
           {lastRecordedRound && (
             <button type="button" data-testid="open-last-round-replay" onClick={openLastRound}
@@ -1482,15 +1486,16 @@ function NativeLiveMatchView({
 
           {/* Tactical Broadcast Feed + Overlays */}
           <div className="order-1 min-w-0 lg:order-2">
-            <div className="relative">
+            <LiveKillFeedDock
+              id={killFeedId}
+              visible={showKillFeed && !activeReplayClip}
+              mapIndex={snapshot.bo3.currentMapIndex}
+              roundNumber={snapshot.round.roundNumber}
+              attackingSide={snapshot.round.attackingSide}
+              killFeed={snapshot.killFeed}
+            />
+            <div className="relative" data-testid="live-map-surface">
               {activeReplayClip ? <div className="aspect-square w-full rounded-xl bg-panel" /> : <LiveArenaMap
-                renderKillFeed={compact => <LiveKillFeedDock
-                  compact={compact}
-                  mapIndex={snapshot.bo3.currentMapIndex}
-                  roundNumber={snapshot.round.roundNumber}
-                  attackingSide={snapshot.round.attackingSide}
-                  killFeed={snapshot.killFeed}
-                />}
                 map={snapshot.map}
                 abilityHighlights={snapshot.abilityHighlights}
                 spikeTimerSec={snapshot.round.spikeTimerSec}

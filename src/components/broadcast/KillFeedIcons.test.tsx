@@ -150,23 +150,25 @@ describe('KillFeedIcons & KillFeedOverlay (Task 1 SVG Iconification)', () => {
     expect(html).not.toContain('unknown_experimental_gun');
   });
 
-  it('only the hologram renders the latest three in-round kills and a collapse control', () => {
+  it('the shared live dock shows the latest three current-round events and mounts none when off', () => {
     const killFeed: KillFeedEvent[] = [7,6,5,4,3,2,1].map(n => ({
       id: 'k' + n, roundNumber: n === 7 ? 4 : 5, timestampSec: n,
       killerId: 'p1', killerHandle: 'one', killerSide: 'A',
       victimId: 'p2', victimHandle: 'two', victimSide: 'B',
       weaponId: 'vandal', headshot: false, throughSmoke: false,
     }));
-    const render = (compact: boolean) => renderToStaticMarkup(
-      <LiveKillFeedDock compact={compact} mapIndex={0} roundNumber={5}
+    const render = (visible: boolean) => renderToStaticMarkup(
+      <LiveKillFeedDock id="live-feed" visible={visible} mapIndex={0} roundNumber={5}
         attackingSide="A" killFeed={killFeed} />,
     );
     expect(render(true).match(/kill-feed-item-k\d/g)).toEqual(
       ['kill-feed-item-k6','kill-feed-item-k5','kill-feed-item-k4'],
     );
-    expect(render(true)).toContain('收起击杀播报');
-    expect(render(false).match(/kill-feed-item-k\d/g)).toHaveLength(6);
-    expect(render(false)).not.toContain('holo-killfeed-toggle');
+    expect(render(true)).toContain('aria-label="击杀播报"');
+    expect(render(false)).toContain(' hidden=""');
+    expect(render(false)).not.toContain('kill-feed-item-');
+    expect(renderToStaticMarkup(<KillFeedOverlay replay killFeed={killFeed} attackingSide="A" />)
+      .match(/kill-feed-item-k\d/g)).toHaveLength(6);
   });
 
   it('clears a prior round at the next buy phase and filters mixed events after fast-forward', () => {
