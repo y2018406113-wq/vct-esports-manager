@@ -31,6 +31,15 @@ const root = values.checkout
   ? resolve(values.checkout)
   : resolve(dirname(fileURLToPath(import.meta.url)), '..');
 if (!existsSync(resolve(root, 'src/engine/SimulationLoop.ts'))) throw new Error('--checkout must point to this game repo');
+function sourceState() {
+  const git = (args) => {
+    const result = spawnSync('git', args, { cwd: root, encoding: 'utf8' });
+    if (result.status !== 0) throw new Error('Run the audit from a readable Git checkout.');
+    return result.stdout.trim();
+  };
+  return { commit: git(['rev-parse', 'HEAD']), worktree: git(['status', '--porcelain']) || null };
+}
+const source = sourceState();
 if (values.matches !== undefined && values.games !== undefined) throw new Error('Use --games or --matches, not both.');
 if (values.profile !== 'balance' && values.profile !== 'pro') throw new Error('--profile must be balance or pro');
 const proProfile = values.profile === 'pro';
@@ -401,8 +410,7 @@ const auditGates = proProfile ? null
   : Object.values(perMap).every(x => Object.values(x.sampleGates).every(Boolean));
 const audit = {
   schemaVersion: 1,
-  source: { commit: spawnSync('git', ['rev-parse', 'HEAD'], {cwd: root, encoding: 'utf8'}).stdout?.trim() || null,
-    worktree: spawnSync('git', ['status', '--porcelain'], {cwd: root, encoding: 'utf8'}).stdout?.trim() || null },
+  source,
   config: { profile: values.profile, maps, numMatches, hz: 1 / FIXED_DT, fullSample, maxTicks,
     fixture: proProfile ? 'Team Liquid mirror, canonical player identities and real roster skills/traits intact' : 'assertBalancedMaps/XLG mirror',
     ...(proProfile && { sourceRoster: TEAMS_BY_ID.tl.roster.map(p => ({
@@ -427,5 +435,10 @@ if (values.report) {
   writeFileSync(file, JSON.stringify(audit, null, 2) + '\n', { flag: 'wx' });
   console.log(`[pro-audit] raw JSON: ${file}`);
 }
-if (total.finishedMatches !== total.matches || (fullSample && total.rounds < 1000) ||
+const endSource = sourceState();
+if (endSource.commit !== source.commit || endSource.worktree !== source.worktree) {
+  console.error('[pro-audit] Checkout changed while the audit was running. Discard these results.');
+  process.exitCode = 2;
+} else if (total.finishedMatches !== total.matches ||
+    (fullSample && (source.worktree !== null || total.rounds < 1000 || !incumbentGates || !auditGates)) ||
     (fullProSchedule && !audit.proContactSample.within120To260Rounds)) process.exitCode = 1;
