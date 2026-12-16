@@ -1,10 +1,10 @@
 import { MAPS_BY_ID } from '../data/maps';
 import { chooseCombatAwards } from '../engine/CombatScore';
 import type {
-  CombatAwards, CombatPlayerTotals, MapReportPlayer, MapScoreRecord, MatchReport, ReportMetric, ReportPlayer, ReportSource, ReportTeam,
+  CombatAwards, CombatPlayerTotals, MapReportPlayer, MapScoreRecord, MatchReport, ReportCompetition, ReportMetric, ReportPlayer, ReportSource, ReportTeam,
   ScheduleMatch, SerializedLiveMatchState, Team, TeamSide,
 } from '../types';
-import { REPORT_METRICS } from '../types/report';
+import { REPORT_COMPETITIONS, REPORT_METRICS } from '../types/report';
 import { playerKey } from './playerRegions';
 import type { CareerState } from './useCareerStore';
 
@@ -16,6 +16,21 @@ type FrozenSeries = Pick<SerializedLiveMatchState, 'teamA' | 'teamB' | 'priorMap
 export const reportKey = (year: number, matchId: string) => year + ':' + matchId;
 export const measured = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 10_000_000;
+
+const isReportCompetition = (x: unknown): x is ReportCompetition => REPORT_COMPETITIONS.some(stage => stage === x);
+export const reportCompetition = (r: MatchReport): ReportCompetition =>
+  isReportCompetition(r.competition) ? r.competition : 'league';
+
+function fixtureCompetition({ stage, tournamentId }: ScheduleMatch): ReportCompetition | undefined {
+  if (tournamentId === 'CHAMPIONS_SHANGHAI') return 'champions';
+  if (tournamentId === 'MASTERS_SANTIAGO' || tournamentId === 'MASTERS_LONDON') return 'masters';
+  if (stage === 'CHAMPIONS_GSL' || stage === 'CHAMPIONS_PLAYOFFS') return 'champions';
+  if (stage === 'MASTERS_SWISS' || stage === 'MASTERS_PLAYOFFS') return 'masters';
+  if (stage === 'PLAYOFFS' || stage === 'STAGE_PLAYOFFS' ||
+      tournamentId === 'STAGE_1_PLAYOFFS' || tournamentId === 'STAGE_2_PLAYOFFS') return 'playoffs';
+  if (stage === 'REGULAR_SEASON' || stage === 'KICKOFF' || tournamentId === 'KICKOFF' ||
+      tournamentId === 'STAGE_1_REGULAR' || tournamentId === 'STAGE_2_REGULAR') return 'league';
+}
 
 function toTeam(id: string, team: Team | undefined): ReportTeam {
   return team ? { id, shortName: team.shortName, name: team.name, region: team.region } : { id, shortName: id, name: id };
@@ -76,7 +91,7 @@ export function createMatchReport(
       match.historicalMapPoolId === null || !Object.hasOwn(MAPS_BY_ID, m.mapId) ? null : m.mapId,
       m.teamAScore, m.teamBScore, evidence ? sourceMaps[i]?.source : undefined,
     ]),
-    players: [], scoreOnly,
+    players: [], scoreOnly, competition: fixtureCompetition(match),
   };
   // Scores and historic MVP identifiers do not imply a roster or combat events.
   if (!evidence) return report;
@@ -101,7 +116,9 @@ export function createMatchReport(
     for (const [side, team] of lineup) for (const p of team?.roster ?? []) {
       const t = frozen.priorMapsTotals.find(x => x.playerId === p.id && x.teamSide === side);
       if (!t || !Number.isInteger(t.roundsPlayed) || t.roundsPlayed <= 0 || t.roundsPlayed > rounds) continue;
-      const values = [t.kills, t.deaths, t.assists, null, null, null, t.firstKills].map(x => measured(x) ? x : null);
+      const values = REPORT_METRICS.map(key =>
+        (key === 'kills' || key === 'deaths' || key === 'assists' || key === 'firstKills' || key === 'clutchesWon') &&
+        measured(t[key]) ? t[key] : null);
       if (values.some(x => x !== null)) report.players.push([p.id, p.handle, side, t.roundsPlayed, ...values]);
     }
     if (report.players.length) report.recoveredLive = true;
@@ -135,7 +152,12 @@ export function allMatchReports(state: SourceSchedule): Record<string, MatchRepo
   for (const ms of schedules(state)) for (const match of ms) {
     if (match.status !== 'COMPLETED') continue;
     const key = reportKey(state.seasonYear, match.id);
-    if (Object.hasOwn(all, key)) continue;
+    const saved = all[key];
+    if (saved) {
+      const competition = fixtureCompetition(match);
+      if (!isReportCompetition(saved.competition) && competition) all[key] = { ...saved, competition };
+      continue;
+    }
     const report = createMatchReport(state, match);
     if (report) all[key] = report;
   }
@@ -163,9 +185,9 @@ export function readMatchReports(saved: unknown): Record<string, MatchReport> {
           (p[2] !== 'A' && p[2] !== 'B') || !Number.isInteger(p[3]) || p[3] <= 0 || p[3] > rounds) return [];
       if (ids.has(p[0])) dup.add(p[0]);
       ids.add(p[0]);
-      return [[p[0], p[1], p[2], p[3], ...p.slice(4, 13).map(v => measured(v) ? v : null)]];
+      return [[p[0], p[1], p[2], p[3], ...p.slice(4, 4 + REPORT_METRICS.length).map(v => measured(v) ? v : null)]];
     }).filter(p => !dup.has(p[0]));
-    all[reportKey(row.year, row.id)] = { ...row, at: typeof row.at === 'string' ? row.at : undefined, maps, players };
+    all[reportKey(row.year, row.id)] = { ...row, competition: isReportCompetition(row.competition) ? row.competition : undefined, at: typeof row.at === 'string' ? row.at : undefined, maps, players };
   }
   return all;
 }
@@ -207,11 +229,11 @@ export function reportCombatAwards(report: MatchReport): CombatAwards | null {
   return chooseCombatAwards(totals, report.score[0] > report.score[1] ? 'A' : 'B');
 }
 
-export interface RankedPlayer {
-  id: string;
-  handle: string;
-  team: ReportTeam;
+export interface RankedStats {
   matches: number;
+  wins: number;
+  winRate: number;
+  /** Scheduled player-rounds for a team, recorded rounds for an individual. */
   rounds: number;
   sources: Set<ReportSource>;
   acs?: number;
@@ -220,72 +242,147 @@ export interface RankedPlayer {
   k: number;
   d: number;
   fk?: number;
+  clutch?: number;
   mvp?: number;
   acsRounds: number;
   adrRounds: number;
   kdRounds: number;
   fkRounds: number;
+  clutchRounds: number;
   mvpEligible: number;
 }
 
-export type LeaderStat = 'acs' | 'kd' | 'adr' | 'fk' | 'mvp';
+export interface RankedPlayer extends RankedStats {
+  id: string;
+  handle: string;
+  team: ReportTeam;
+}
+
+export interface RankedTeam extends RankedStats {
+  id: string;
+  team: ReportTeam;
+  mapRounds: number;
+}
+
+export type LeaderStat = 'winRate' | 'acs' | 'kd' | 'adr' | 'fk' | 'clutch' | 'mvp';
+type StatTotals = Omit<RankedStats, 'acs' | 'adr' | 'kd' | 'winRate'> & { acsSum: number; adrSum: number };
+
+function emptyTotals(): StatTotals {
+  return {
+    matches: 0, wins: 0, rounds: 0, sources: new Set(), acsSum: 0, adrSum: 0, k: 0, d: 0,
+    acsRounds: 0, adrRounds: 0, kdRounds: 0, fkRounds: 0, clutchRounds: 0, mvpEligible: 0,
+  };
+}
+
+function finalizedStats<T extends StatTotals>({ acsSum, adrSum, ...row }: T) {
+  return {
+    ...row,
+    winRate: row.matches ? 100 * row.wins / row.matches : 0,
+    acs: row.acsRounds ? acsSum / row.acsRounds : undefined,
+    adr: row.adrRounds ? adrSum / row.adrRounds : undefined,
+    kd: row.kdRounds && row.d ? row.k / row.d : row.k > 0 ? Infinity : undefined,
+  };
+}
+
+function addStatSample(row: StatTotals, p: ReportPlayer) {
+  const rounds = p[3];
+  const acs = metric(p, 'acsPoints'), damage = metric(p, 'damageDealt'), first = metric(p, 'firstKills');
+  const kills = metric(p, 'kills'), deaths = metric(p, 'deaths'), clutch = metric(p, 'clutchesWon');
+  if (acs !== undefined) { row.acsSum += acs; row.acsRounds += rounds; }
+  if (damage !== undefined) { row.adrSum += damage; row.adrRounds += rounds; }
+  if (kills !== undefined && deaths !== undefined) {
+    row.k += kills; row.d += deaths; row.kdRounds += rounds;
+  }
+  if (first !== undefined) { row.fk = (row.fk ?? 0) + first; row.fkRounds += rounds; }
+  if (clutch !== undefined) { row.clutch = (row.clutch ?? 0) + clutch; row.clutchRounds += rounds; }
+}
+
+function uniqueSeasonReports(reports: readonly MatchReport[], year: number) {
+  const seen = new Set<string>();
+  // Latest first for historical affiliation, without changing/sorting the input archive.
+  return reports.filter(r => r.year === year).sort(newestReport).filter(r => {
+    if (seen.has(r.id)) return false;
+    seen.add(r.id);
+    return true;
+  });
+}
+
+function* uniqueParticipants(report: MatchReport) {
+  const seen = new Set<string>();
+  for (const p of report.players) {
+    const key = p[0].split(':p:').at(-1) ?? p[0];
+    if (seen.has(key) || !Number.isInteger(p[3]) || p[3] <= 0) continue;
+    seen.add(key);
+    yield { key, p };
+  }
+}
+
+function addSeries(row: StatTotals, win: boolean, sources: Set<ReportSource>, mvp: boolean | undefined) {
+  row.matches++;
+  row.wins += Number(win);
+  for (const source of sources) row.sources.add(source);
+  if (mvp !== undefined) {
+    row.mvp = (row.mvp ?? 0) + Number(mvp);
+    row.mvpEligible++;
+  }
+}
+
+const sideWon = (r: MatchReport, side: TeamSide) => side === 'A' ? r.score[0] > r.score[1] : r.score[1] > r.score[0];
 
 export function seasonLeaderboard(reports: readonly MatchReport[], year: number, currentTeams?: Record<string, Team>): RankedPlayer[] {
   const current = new Map(Object.values(currentTeams ?? {}).flatMap(team =>
     team.roster.map(p => [playerKey(p), { team: toTeam(team.id, team), alias: p.customProfile && p.handle }] as const)));
-  const byPlayer = new Map<string, RankedPlayer & { acsSum: number; adrSum: number }>();
-  const seen = new Set<string>();
-  // Sorting a copy leaves the archive untouched and retains latest historical affiliation.
-  for (const report of reports.filter(r => r.year === year).sort(newestReport)) {
-    const key = reportKey(report.year, report.id);
-    if (seen.has(key)) continue;
-    seen.add(key);
+  const byPlayer = new Map<string, StatTotals & Pick<RankedPlayer, 'id' | 'handle' | 'team'>>();
+  for (const report of uniqueSeasonReports(reports, year)) {
     const awards = reportCombatAwards(report);
-    const participants = new Set<string>();
     const sources = reportSources(report);
-    for (const p of report.players) {
+    for (const { key, p } of uniqueParticipants(report)) {
       const [id, handle, side, rounds] = p;
-      if (!Number.isInteger(rounds) || rounds <= 0) continue;
-      const key = id.split(':p:').at(-1) ?? id;
-      if (participants.has(key)) continue;
-      participants.add(key);
-      const registered = current.get(key);
-      const team = registered?.team ?? (side === 'A' ? report.teamA : report.teamB);
       let row = byPlayer.get(key);
       if (!row) {
+        const registered = current.get(key);
         row = {
-          id: key, handle: registered?.alias ?? handle, team, matches: 0, rounds: 0, sources: new Set(),
-          acsSum: 0, adrSum: 0, acsRounds: 0, adrRounds: 0, kdRounds: 0, fkRounds: 0,
-          mvpEligible: 0, k: 0, d: 0,
+          ...emptyTotals(),
+          id: key, handle: registered?.alias ?? handle, team: registered?.team ?? (side === 'A' ? report.teamA : report.teamB),
         };
         byPlayer.set(key, row);
       }
-      row.matches++;
+      addSeries(row, sideWon(report, side), sources, awards ? awards.mvpPlayerId === id : undefined);
       row.rounds += rounds;
-      for (const source of sources) row.sources.add(source);
-      const acs = metric(p, 'acsPoints'), damage = metric(p, 'damageDealt'), first = metric(p, 'firstKills');
-      const kills = metric(p, 'kills'), deaths = metric(p, 'deaths');
-      if (acs !== undefined) { row.acsSum += acs; row.acsRounds += rounds; }
-      if (damage !== undefined) { row.adrSum += damage; row.adrRounds += rounds; }
-      if (kills !== undefined && deaths !== undefined) {
-        row.k += kills; row.d += deaths; row.kdRounds += rounds;
-      }
-      if (first !== undefined) { row.fk = (row.fk ?? 0) + first; row.fkRounds += rounds; }
-      if (awards) {
-        row.mvp = (row.mvp ?? 0) + Number(awards.mvpPlayerId === id);
-        row.mvpEligible++;
-      }
+      addStatSample(row, p);
     }
   }
-  return [...byPlayer.values()].map(({ acsSum, adrSum, ...row }) => ({
-    ...row,
-    acs: row.acsRounds ? acsSum / row.acsRounds : undefined,
-    adr: row.adrRounds ? adrSum / row.adrRounds : undefined,
-    kd: row.kdRounds && row.d ? row.k / row.d : row.k > 0 ? Infinity : undefined,
-  }));
+  return [...byPlayer.values()].map(finalizedStats);
 }
 
-export function rankPlayers(rows: RankedPlayer[], field: LeaderStat) {
+export function seasonTeamLeaderboard(reports: readonly MatchReport[], year: number): RankedTeam[] {
+  const byTeam = new Map<string, StatTotals & Pick<RankedTeam, 'id' | 'team' | 'mapRounds'>>();
+  for (const report of uniqueSeasonReports(reports, year)) {
+    const awards = reportCombatAwards(report);
+    const sources = reportSources(report);
+    const mapRounds = report.maps.reduce((n, m) => n + m[1] + m[2], 0);
+    const rows = (['A', 'B'] as const).map(side => {
+      const team = side === 'A' ? report.teamA : report.teamB;
+      let row = byTeam.get(team.id);
+      if (!row) {
+        row = { ...emptyTotals(), id: team.id, team, mapRounds: 0 };
+        byTeam.set(team.id, row);
+      }
+      addSeries(row, sideWon(report, side), sources,
+        awards ? report.players.some(p => p[2] === side && p[0] === awards.mvpPlayerId) : undefined);
+      row.mapRounds += mapRounds;
+      row.rounds += mapRounds * 5;
+      return row;
+    });
+    for (const { p } of uniqueParticipants(report)) {
+      const row = rows[p[2] === 'A' ? 0 : 1]!;
+      addStatSample(row, p);
+    }
+  }
+  return [...byTeam.values()].map(finalizedStats);
+}
+
+export function rankPlayers<T extends RankedPlayer | RankedTeam>(rows: T[], field: LeaderStat): T[] {
   return [...rows].sort((a, b) => {
     const x = a[field] ?? -Infinity, y = b[field] ?? -Infinity;
     return (x === y ? 0 : x > y ? -1 : 1) || b.rounds - a.rounds || a.id.localeCompare(b.id);
