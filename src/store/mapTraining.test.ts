@@ -178,7 +178,16 @@ it('settles wins and losses once for both teams, identically on simulation and m
   expect(state().simulateMatch(fixture.id)).toBeNull();
   expect(state().teams).toBe(simulated);
   expect(masteryAfterSeries(seedTeams, { ...completed, historicalMapPoolId: null })).toBe(seedTeams);
-  expect(masteryAfterSeries(seedTeams, { ...completed, mapResults: completed.mapResults.concat(completed.mapResults) })).toEqual(simulated);
+  const mastery = (teams:typeof seedTeams) => Object.fromEntries(Object.entries(teams).map(([id,t])=>[id,t.mapMastery]));
+  expect(mastery(masteryAfterSeries(seedTeams, { ...completed, mapResults: completed.mapResults.concat(completed.mapResults) }))).toEqual(mastery(simulated));
+  for (const id of [a,b]) {
+    if (id === state().userTeamId) {
+      expect(simulated[id]!.aiClub).toBeUndefined();
+    } else {
+      expect(simulated[id]!.aiClub?.played).toBe(seedTeams[id]!.aiClub!.played+1);
+      expect(simulated[id]!.aiClub?.wins).toBe(seedTeams[id]!.aiClub!.wins+Number(completed.winnerId===id));
+    }
+  }
   state().startNewCareer('xlg',slot);
   expect(state().recordManualMatchResult(fixture.id, completed.mapResults)).toBeTruthy();
   expect(state().teams).toEqual(simulated);

@@ -1,7 +1,7 @@
 import {afterEach,describe,expect,it} from 'vitest';
 import type {ScheduleMatch} from '../types';
 import {fundingLines,PRIZES,settleClubFinance,SHARES} from './clubFinance';
-import {useCareerStore} from './useCareerStore';
+import {matchPoolForCareer,useCareerStore} from './useCareerStore';
 import {loadCareerSnapshot,saveCareerSnapshot} from './storage';
 
 const get=useCareerStore.getState;
@@ -70,8 +70,20 @@ describe('career club prize and income settlement',()=>{
     expect(stage.some(r=>r.kind==='regularWin')).toBe(true);
     expect(stage.some(r=>r.kind==='regionalTitle')).toBe(true);
     expect(stage.some(r=>r.kind==='mastersTitle')).toBe(true);
-    const done=get().simulateMatch(game.id);
+    // Confirm a championship score on the actual historical fixture. A change
+    // in the pool or AI roster can alter a simulated winner without changing payouts.
+    const pool=matchPoolForCareer(before,game.id);
+    expect(pool.kind).toBe('ready');
+    if (pool.kind!=='ready') throw new Error('Missing confirmed Champions map pool');
+    const rival=game.teamAId===owner?game.teamBId!:game.teamAId!;
+    const finals=pool.maps.slice(0,4).map((mapId,i)=>{
+      const winnerId=i===1?rival:owner, aWon=winnerId===game.teamAId, losing=[8,9,11,7][i]!;
+      return {mapId,winnerId,mvpPlayerId:before.teams[winnerId]!.roster[0]!.id,
+        teamAScore:aWon?13:losing,teamBScore:aWon?losing:13};
+    });
+    const done=get().recordManualMatchResult(game.id,finals);
     expect(done?.winnerId).toBe(owner);
+    expect(done?.mapResults).toEqual(finals);
     const won=get(), newRows=won.clubFinance.ledger.slice(stage.length);
     expect(won.phase).toBe('COMPLETED');
     expect(newRows.filter(r=>r.kind==='championsTitle')).toEqual([expect.objectContaining({matchId:game.id,amount:220000})]);
@@ -83,6 +95,7 @@ describe('career club prize and income settlement',()=>{
     expect(won.clubFinance.prizeMoneyEarned-before.clubFinance.prizeMoneyEarned).toBe(220000);
     expect(new Set(won.clubFinance.ledger.map(e=>e.id)).size).toBe(won.clubFinance.ledger.length);
     expect(get().simulateMatch(game.id)).toBeNull();
+    expect(get().recordManualMatchResult(game.id,finals)).toBeNull();
     await get().saveCurrentCareer();
     const stored=await loadCareerSnapshot(slot);
     expect(stored?.clubFinance).toEqual(won.clubFinance);
@@ -91,6 +104,31 @@ describe('career club prize and income settlement',()=>{
     expect(get().clubFinance).toEqual(won.clubFinance);
     expect(get().openDynastyOffseason()).toBe(true);
     expect(get().clubFinance).toEqual(won.clubFinance);
+  });
+
+  it('settles both finalist prize tiers on the real seeded quick-simulation path', {timeout:40_000},()=>{
+    startTestPrx('hist-2024:club-finance-quick-gf');
+    upToFinal();
+    const before=get(), game=pendingFinal()!, owner=before.userTeamId!;
+    expect([game.teamAId,game.teamBId]).toContain(owner);
+    const rival=game.teamAId===owner?game.teamBId!:game.teamAId!;
+    const done=get().simulateMatch(game.id);
+    expect(done?.status).toBe('COMPLETED');
+    expect([owner,rival]).toContain(done?.winnerId);
+    const after=get(), ownChampion=done!.winnerId===owner;
+    expect(after.phase).toBe('COMPLETED');
+    expect(after.championsShanghai?.championTeamId).toBe(done!.winnerId);
+    const ownPrize=PRIZES.champions[ownChampion?0:1], rivalPrize=PRIZES.champions[ownChampion?1:0];
+    const awarded=after.clubFinance.ledger.slice(before.clubFinance.ledger.length).filter(row=>row.category==='PRIZE');
+    expect(awarded).toEqual([expect.objectContaining({matchId:game.id,amount:ownPrize,
+      kind:ownChampion?'championsTitle':'placement'})]);
+    expect(after.clubFinance.prizeMoneyEarned-before.clubFinance.prizeMoneyEarned).toBe(ownPrize);
+    const oldAccount=before.teams[rival]!.aiClub!, newAccount=after.teams[rival]!.aiClub!;
+    expect(newAccount.prize-oldAccount.prize).toBe(rivalPrize);
+    expect(newAccount.played-oldAccount.played).toBe(1);
+    expect(newAccount.wins-oldAccount.wins).toBe(Number(!ownChampion));
+    expect(get().simulateMatch(game.id)).toBeNull();
+    expect(get().teams[rival]!.aiClub).toBe(newAccount);
   });
 
   it('keeps old 2024 EDG balances and archives rather than inventing prizes on upgrade; a weaker club still earns fixed shares', {timeout:35_000},async()=>{

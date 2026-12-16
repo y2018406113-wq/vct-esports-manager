@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TEAMS_2026 } from '../data/teams2026';
 import { templates } from './customPlayer';
+import { retainForTest } from './contractRenewal.fixture';
 import type { MatchReport, Player, ScrimRecord } from '../types';
 import { playerKey, importCount } from './playerRegions';
 import { useCareerStore } from './useCareerStore';
@@ -43,6 +44,9 @@ describe('career development', () => {
     const sample: number[][] = [];
     let retired = 0;
     for (let i = 0; i < 5; ++i) {
+      for (const p of [youngster, prospect, veteran]) {
+        if (home().roster.some(q => q.id === p.id)) await retainForTest(p.id);
+      }
       yearEnd();
       const year = 2026 + i;
       const count = Object.values(get().matchReports).filter(r => r.year === year).length;

@@ -6,6 +6,7 @@ import { MatchSimulator } from '../engine/SimulationLoop';
 import type { MatchPreparation, MatchReport, RegionId } from '../types';
 import { metric, reportKey, seasonLeaderboard } from './matchReports';
 import { editOf } from './playerEditor';
+import { retainForTest } from './contractRenewal.fixture';
 import { importCount, playerKey, playerRegion } from './playerRegions';
 import { loadCareerSnapshot, saveCareerSnapshot } from './storage';
 import { liveMatchScope, useCareerStore } from './useCareerStore';
@@ -240,6 +241,7 @@ describe('youth academy', () => {
     get().startNewCareer('hist-2024:edg', slot);
     const p = scout();
     promote(p.id);
+    await retainForTest(p.id);
     for (let part = 0; part < 12 && get().phase !== 'COMPLETED'; part++) get().simulateCurrentStage(seeded(part + 3));
     expect(get().openDynastyOffseason()).toBe(true);
     expect(get().seasonYear).toBe(2025);
