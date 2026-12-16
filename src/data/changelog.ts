@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v3.2.0';
+export const APP_VERSION = 'v3.2.1';
 
 export interface ChangelogRelease {
   version: string;
@@ -9,6 +9,14 @@ export interface ChangelogRelease {
 
 // Newest first. Add a release here and update APP_VERSION when publishing it.
 export const CHANGELOG: readonly ChangelogRelease[] = [
+  {
+    version: 'v3.2.1',
+    title: 'AI 首发阵容热修',
+    note: '旧存档可继续使用，玩家手动安排的首发和已开始的对局不受影响。',
+    entries: [
+      { title: '修复转会后核心选手被压在替补席', description: 'AI 球队在阵容变动、赛段切换和新比赛开始前，按选手评分与位置覆盖重排五人首发。原先排阵不合理的旧档也会在后续开赛前自动纠正。' },
+    ],
+  },
   {
     version: 'v3.2.0',
     title: '社区体验更新 · 购枪、数据与生涯',
