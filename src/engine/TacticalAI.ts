@@ -9,6 +9,12 @@ import { armedUltimate, PRO_KITS, shouldUseWeaponUlt, ultFor } from './ProAbilit
 import { OPENING_HOLD_SEC } from './CoachControl';
 import { chooseGuard, DEFUSE_DURATION_SEC, DEFUSE_RADIUS, DefuseDuel, isolateAngle } from './PostPlant';
 import { MAP_UNITS_TO_METERS } from './CombatResolver';
+import {
+  ACE_SUPPORT_START, ACE_SUPPORT_FLASH, ACE_SUPPORT_LANE,
+  PISTOL_ECO_STACK_START, PISTOL_ECO_STACK_READY, ABYSS_EDGE_ROUTE,
+  aceSupportGroup, canYieldAceShot, aceSupportLane, choosePistolEcoStack, separateEcoHold, ecoStackAtPosts,
+  canTakeAbyssEdge, findAbyssEdge, stepAbyssEdge, type AceSupport, type EcoStackHold, type AbyssEdge,
+} from './RoundSpecials';
 import { smokeEdgeHold } from './SmokePhysics';
 import { respondToPlant, type PlantResponse } from './PlantResponse';
 import { spikeWalk } from './SpikeObjectives';
@@ -43,7 +49,7 @@ import type {
   TelestratorRoute,
   WhiteboardPlan,
 } from '../types';
-import { HIGH_VALUE_WEAPONS, isChamberAgent, isKeyBuyRound } from './EconomyManager';
+import { getWeaponCost, HIGH_VALUE_WEAPONS, isChamberAgent, isKeyBuyRound } from './EconomyManager';
 import { getTacticExecutionMultiplier, type TeamIglStats } from './IglModifiers';
 import { IglRound } from './IglCalls';
 import { attackOpen, defenseOpen, leadDuties } from './ScriptPlanner';
@@ -187,6 +193,8 @@ export interface TacticalEventOutput {
   spikeDefusedNow?: { defuserId: string };
   defuseStarted?: boolean;
   fakeDefuseTriggered?: { defuserId: string; defuserHandle: string };
+  aceFireSupport?: AceSupport;
+  abyssFall?: { actorId: string };
   commentaryMessages: Array<{
     text: string;
     category: 'TACTIC' | 'UTILITY' | 'SPIKE';
@@ -422,6 +430,12 @@ export class TacticalAI {
   private roundStartKillsAll = new Map<string, number>();
   private roundStartDamageDealt = new Map<string, number>();
   readonly offAngles = new OffAngleRound();
+  private aceAnnounced = false;
+  private aceWindow?: { until: number; lane?: { actor: LivePlayerState; goal: Point2D } };
+  private pistolStack?: { site: 'A' | 'B'; posts: Map<string, EcoStackHold>; assembled: boolean };
+  private abyssSelected?: boolean;
+  private abyssRoute?: { actorId: string; edge: AbyssEdge; crossing: boolean };
+  private abyssRouteAnnounced = false;
 
   public initRound(params: {
     map: TacticalMapData;
@@ -481,6 +495,12 @@ export class TacticalAI {
     this.openingRead = false;
     this.firstBlood = undefined;
     this.counterFlashUsed = false;
+    this.aceAnnounced = false;
+    this.aceWindow = undefined;
+    this.pistolStack = undefined;
+    this.abyssSelected = undefined;
+    this.abyssRoute = undefined;
+    this.abyssRouteAnnounced = false;
     this.callers = {};
     for (const side of ['A', 'B'] as const) {
       const stats = params.captains?.[side];
@@ -2117,6 +2137,8 @@ export class TacticalAI {
     tacticalMarkers: TacticalMarker[];
     coachOverrides?: Partial<Record<TeamSide, boolean>>;
     openingOrders?: readonly CoachOrder[];
+    aceCandidateId?: string;
+    defenderLostPistol?: boolean;
     whiteboard?: WhiteboardPlan;
     controlledSide?: TeamSide;
     utilitySyncBuffTeam?: TeamSide | null;
@@ -2330,7 +2352,25 @@ export class TacticalAI {
             announce(atkCall, CALL_LABELS[call.id] + (call.decoy ? ' ' + call.decoy + ' → ' : ' · ') + call.site + ' 区');
           }
         }
-        if (freeDefense && defCall && defenders.length === 5) {
+        const stack = params.defenderLostPistol && choosePistolEcoStack({
+          round, lostPistol: true, tier: params.buyTier?.[defendingSide],
+          autonomous: defAutonomous && (!this.defenseScript || this.defenseScript.opening === 'auto'),
+          activeDefenders: defenders.length, sites: map.sites,
+        }, createSeededRng(JSON.stringify([this.callSeed, 'pistol-eco-stack', map.id, round, defendingSide])));
+        if (stack) {
+          const posts = new Map<string, EcoStackHold>();
+          const assigned: EcoStackHold[] = [];
+          for (let i = 0; i < stack.count; i++) {
+            const p = defenders[i]!;
+            const chosen = separateEcoHold(map, findDefenderHoldSpot(map, stack.site, i), assigned);
+            posts.set(p.playerId, chosen);
+            assigned.push(chosen);
+          }
+          this.pistolStack = { site: stack.site, posts, assembled: false };
+          if (defCall) defCall.message = `手枪失利 · ${stack.count} 人埋伏 ${stack.site} 区`;
+          output.commentaryMessages.push({ text: `${PISTOL_ECO_STACK_START} · ${stack.count} 人 Stack ${stack.site} 区`,
+            category: 'TACTIC', importance: 'highlight' });
+        } else if (freeDefense && defCall && defenders.length === 5) {
           const picked = chooseCall(defenseCalls(input, defCall.stats), roll(defendingSide));
           const call: RoundCall<DefenseCallId> = defScript && defScript.opening !== 'auto'
             ? { id: defenseOpen[defScript.opening], site: picked.site } : picked;
@@ -2630,7 +2670,8 @@ export class TacticalAI {
       this.plan.sentinelTrapsPlaced = true;
       for (const def of defenders) {
         if (AGENTS_BY_ID[def.agentId]?.role !== 'Sentinel' || def.agentId === 'sage') continue;
-        const assigned = this.plan.defenderAssignedSites.get(def.playerId) ?? 'A';
+        const assigned = defAutonomous && this.pistolStack?.posts.has(def.playerId) ? this.pistolStack.site :
+          this.plan.defenderAssignedSites.get(def.playerId) ?? 'A';
         const siteToTrap: SiteId = assigned === 'Mid' ? map.sites[0]! : assigned;
         const trapPos = findSiteApproachNode(map, siteToTrap, true);
         utilities.queueAbilityCast({
@@ -2928,8 +2969,6 @@ export class TacticalAI {
       }
     }
 
-    this.stepPersonalUtility(params, attackers, defenders, defendingSide, siteZone, approachChoke, redirected, output);
-
     // Helper: pick closest clear-LOS visible enemy for counter-strafe duel pause
     const findClearDuelTarget = (
       actor: LivePlayerState,
@@ -2972,6 +3011,68 @@ export class TacticalAI {
       this.evadeArea(p, allies, utilities, map, dt, roundTimeSec,
         tacticalMarkers.some(m => (m.teamSide ?? 'A') === p.teamSide &&
           (m.targetPlayerId === 'TEAM' || m.targetPlayerId === p.playerId)), urgent, canChoose(p) ? output : undefined);
+    const ace = params.aceCandidateId ? aceSupportGroup(params.aceCandidateId, attackers, defenders) : undefined;
+    if (ace && !this.aceAnnounced && canChoose(ace.lead)) {
+      this.aceAnnounced = true;
+      output.commentaryMessages.push({
+        text: `${ACE_SUPPORT_START} · ${ace.lead.handle} 单回合四杀，队友准备拉开枪线支援！`,
+        category: 'TACTIC', importance: 'highlight',
+      });
+    }
+    if (ace && canChoose(ace.lead) && ace.lead.hp >= 55 && !ace.lead.blindTimer && !ace.lead.disarmedSec &&
+        !ace.lead.damageRecoverySec && !this.isPlayerBusyWithSpike(ace.lead.playerId) &&
+        (spikePlanted ? spikeTimerSec > 16 && !this.defuse.defuserId :
+          phaseTimeRemainingSec > 15 && !this.droppedSpikePosition) &&
+        distance(ace.lead.position, ace.opponent.position) <= holdRange(ace.lead, 210) &&
+        checkLineOfSight(map, ace.lead.position, ace.opponent.position, utilities.activeUtilities) === 'clear') {
+      if (!this.aceWindow) {
+        const allies = ace.lead.teamSide === attackingSide ? attackers : defenders;
+        this.aceWindow = { until: roundTimeSec + 1.25 };
+        let flashed = false;
+        for (const helper of allies) {
+          if (!canChoose(helper) || !canYieldAceShot(helper, ace) || this.isPlayerBusyWithSpike(helper.playerId) ||
+              this.movements.get(helper.playerId)?.evacuation) continue;
+          if (!flashed && !ace.opponent.blindTimer && distance(helper.position, ace.opponent.position) <= 185 &&
+              !utilities.pendingCasts.some(c => c.ownerPlayerId === helper.playerId) &&
+              checkLineOfSight(map, helper.position, ace.opponent.position, utilities.activeUtilities) === 'clear') {
+            const slot = utilities.flashSlot(helper);
+            if (slot && utilities.queueAbilityCast({
+              caster: helper, slot, targetPos: ace.opponent.position, delaySec: 0.24, label: ACE_SUPPORT_FLASH,
+            })) {
+              this.nextPersonalCast.set(helper.playerId, roundTimeSec + 1);
+              flashed = true;
+              continue;
+            }
+          }
+          if (!this.aceWindow.lane) {
+            const goal = aceSupportLane(map, helper, ace, utilities.activeUtilities);
+            if (goal) this.aceWindow.lane = { actor: helper, goal };
+          }
+        }
+      }
+      if (roundTimeSec <= this.aceWindow.until) output.aceFireSupport = ace;
+    }
+    this.stepPersonalUtility(params, attackers, defenders, defendingSide, siteZone, approachChoke, redirected, output);
+    const moveAceSupport = output.aceFireSupport && ((p: LivePlayerState) => {
+      const support = output.aceFireSupport, lane = this.aceWindow?.lane;
+      if (!support || lane?.actor !== p || !canChoose(p) || !canYieldAceShot(p, support) ||
+          this.isPlayerBusyWithSpike(p.playerId) ||
+          checkLineOfSight(map, p.position, lane.goal, utilities.activeUtilities) === 'wall') return false;
+      const move = this.movements.get(p.playerId)!;
+      const watch = support.opponent.position;
+      move.goal = move.rawGoal = lane.goal;
+      move.watchTarget = watch;
+      move.waypoints = [lane.goal];
+      move.waypointIndex = distance(p.position, lane.goal) < 1.8 ? 1 : 0;
+      move.speedMultiplier = 0.94;
+      move.repathCooldownSec = 0;
+      p.aiState = 'TRADE';
+      p.intentLabel = ACE_SUPPORT_LANE;
+      p.facingRad = Math.atan2(watch.y - p.position.y, watch.x - p.position.x);
+      this.advancePlayerMovement(dt, map, p, true);
+      move.waypoints.length = 0;
+      return true;
+    });
     // A live reset / regroup takes precedence over a short personal side step.
     const regrouping = roundTimeSec < this.resetUntil || (!!control?.regroup && this.plan.executeStartSec === null);
     const packRoute = regrouping || (this.plan.executeStartSec === null && (fakeCall || atkStyle === 'eco' || atkStyle === 'quiet'));
@@ -3195,6 +3296,7 @@ export class TacticalAI {
       }
       if (hasWhiteboard && this.followWhiteboard(map, atk, utilities,
         whiteboardThreat(atk, defenders), dt, roundTimeSec, output)) continue;
+      if (moveAceSupport?.(atk)) continue;
 
       // Check coach marker override (personal first, then team marker for player's side)
       const personalMarker = tacticalMarkers.find(
@@ -3657,6 +3759,8 @@ export class TacticalAI {
       defCall ? defCall.defend(activeTargetSite, hasIntel && (defScript?.mid !== 'contact' ||
         knownAtTarget.length >= 2 || execElapsedPrePlant > 2), roundTimeSec) : hasIntel);
 
+    const stack = defAutonomous && !spikePlanted && roundTimeSec <= 18 &&
+      (!shouldDefendersRotatePrePlant || this.pistolStack?.site === activeTargetSite) ? this.pistolStack : undefined;
     const defPaceMult = this.plan.paceMultiplierBySide[defendingSide] ?? 1.0;
     const probeSite = defStyle === 'probe' ? this.strategyDefense?.site : undefined;
     let probeFirst: LivePlayerState | undefined, probeSecond: LivePlayerState | undefined;
@@ -3705,6 +3809,56 @@ export class TacticalAI {
       }
       if (!priorityDefuse && hasWhiteboard && this.followWhiteboard(map, def, utilities,
         whiteboardThreat(def, attackers), dt, roundTimeSec, output)) continue;
+      if (!priorityDefuse && moveAceSupport?.(def)) continue;
+      if (map.id === 'abyss' && spikePlanted && spikePosition && defenders.length === 1 && attackers.length >= 3 &&
+          params.buyTier?.[defendingSide] === 'Eco' && spikeTimerSec < this.defuse.neededSec &&
+          this.abyssSelected !== false && !def.ultimateSec && !def.duelAgainst && !def.blindTimer &&
+          !def.utilitySlow && WEAPONS_BY_ID[def.weaponId] &&
+          canTakeAbyssEdge({
+            mapId: map.id, defenderTier: 'Eco', autonomous: canChoose(def), opponents: attackers.length, allies: defenders.length,
+            hasObjective: true, defuseActive: !!this.defuse.defuserId, remaining: spikeTimerSec,
+            defuseNeeded: this.defuse.neededSec, weaponCost: getWeaponCost(def.weaponId),
+            threatened: this.abyssRoute?.actorId === def.playerId || !!findClearDuelTarget(def, attackers, 235),
+          })) {
+        if (this.abyssSelected === undefined) {
+          this.abyssSelected = createSeededRng(JSON.stringify(
+            [this.callSeed, 'abyss-eco-edge', this.plan.roundNumber, defendingSide],
+          ))() < 0.025;
+        }
+        if (this.abyssSelected) {
+          if (this.abyssRoute?.actorId !== def.playerId) {
+            const edge = findAbyssEdge(map, def.position, spikeTimerSec);
+            if (edge) this.abyssRoute = { actorId: def.playerId, edge, crossing: false };
+          }
+          const route = this.abyssRoute;
+          if (route?.actorId === def.playerId &&
+              !utilities.activeUtilities.some(u => u.utilityType === 'wall' && u.endPosition &&
+                (u.agentId === 'sage' || u.agentId === 'deadlock') &&
+                segmentToSegmentDistance(def.position, route.edge.outward, u.position, u.endPosition) <= u.radius) &&
+              (route.crossing ||
+                checkLineOfSight(map, def.position, route.edge.footing, utilities.activeUtilities) !== 'wall')) {
+            if (!this.abyssRouteAnnounced) {
+              this.abyssRouteAnnounced = true;
+              output.commentaryMessages.push({ text: ABYSS_EDGE_ROUTE + ' · ' + def.handle,
+                category: 'TACTIC', importance: 'normal' });
+            }
+            const next = stepAbyssEdge(map, route.edge, def.position, BASE_MOVE_SPEED * 0.9 * dt, route.crossing);
+            const previous = def.position;
+            def.position = next.position;
+            def.facingRad = Math.atan2(next.position.y - previous.y, next.position.x - previous.x);
+            route.crossing ||= distance(next.position, route.edge.footing) < 0.01;
+            def.aiState = 'CLUTCH';
+            def.holdingAngle = false;
+            def.intentLabel = ABYSS_EDGE_ROUTE;
+            const walk = this.movements.get(def.playerId)!;
+            walk.isMoving = true;
+            walk.waypoints.length = 0;
+            if (next.crossed) output.abyssFall = { actorId: def.playerId };
+            continue;
+          }
+        }
+      }
+      if (this.abyssRoute?.actorId === def.playerId) this.abyssRoute = undefined;
 
       const defPersonalMarker = tacticalMarkers.find(
         (m) => m.targetPlayerId === def.playerId && (m.teamSide ?? 'A') === def.teamSide,
@@ -3813,6 +3967,19 @@ export class TacticalAI {
             move.waypoints.length = 0;
             continue;
           }
+        }
+        const ecoPost = stack?.posts.get(def.playerId);
+        if (stack && ecoPost && canChoose(def)) {
+          def.aiState = 'DEFAULT';
+          def.intentLabel = `Eco 伏击 · ${stack.site} 区分角架枪`;
+          this.setGoal(map, def, ecoPost.position, ecoPost.watch, 1.01);
+          this.advancePlayerMovement(dt, map, def, false, findClearDuelTarget(def, attackers, 210));
+          if (!stack.assembled && ecoStackAtPosts(stack.posts, defenders)) {
+            stack.assembled = true;
+            output.commentaryMessages.push({ text: `${PISTOL_ECO_STACK_READY} · ${stack.site} 区 ${stack.posts.size} 人`,
+              category: 'TACTIC', importance: 'normal' });
+          }
+          continue;
         }
         if (detour(def, defenders, attackers)) continue;
         const assigned = this.plan.defenderAssignedSites.get(def.playerId) ?? 'A';

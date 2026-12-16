@@ -79,7 +79,8 @@ import {
   getWeaponCost,
   teamBuyTotals,
 } from './EconomyManager';
-import { findNearestWalkablePoint } from './Navigation';
+import { findNearestWalkablePoint, isPointWalkable } from './Navigation';
+import { ABYSS_FALL, type AceSupport } from './RoundSpecials';
 import { TacticalAI } from './TacticalAI';
 import { iglBuyOrder } from './IglCalls';
 import { adaptWhiteboardPlaybook, validateWhiteboard, type WhiteboardState } from './TacticalWhiteboard';
@@ -443,6 +444,7 @@ export class MatchSimulator {
 
   private priorMapsTotalsById: Map<string, SeriesPlayerTotals> = new Map();
   private killsInCurrentRoundByPlayer: Map<string, number> = new Map();
+  private aceCandidateId?: string;
   private firstBloodTakenInRound = false;
   private activeClutch: ClutchState | null = null;
   private clutchWasActiveInRound = false;
@@ -805,6 +807,7 @@ export class MatchSimulator {
     this.activeClutch = null;
     this.clutchWasActiveInRound = false;
     this.killsInCurrentRoundByPlayer.clear();
+    this.aceCandidateId = undefined;
     this.abilityHighlights = [];
     this.tracers = [];
     this.damagePopups = [];
@@ -1807,6 +1810,8 @@ export class MatchSimulator {
     if (firstBlood && verified) this.tacticalAI.recordFirstBlood(killer, victim, this.roundElapsedSec);
     const kills = (this.killsInCurrentRoundByPlayer.get(killer.playerId) ?? 0) + 1;
     this.killsInCurrentRoundByPlayer.set(killer.playerId, kills);
+    if (verified && kills === 4) this.aceCandidateId = killer.playerId;
+    else if (this.aceCandidateId === killer.playerId) this.aceCandidateId = undefined;
     if (firstBlood && victim.acsPoints !== undefined) victim.firstDeaths = (victim.firstDeaths ?? 0) + 1;
     if (verified) addCombatKill(killer, enemyAlive, kills);
     else this.acsRoundVerified = false;
@@ -1903,6 +1908,17 @@ export class MatchSimulator {
         });
       }
     }
+  }
+
+  private resolveAbyssFall(actorId: string): void {
+    const victim = this.players.find(p => p.playerId === actorId);
+    if (this.currentMap.id !== 'abyss' || !victim?.alive || victim.teamSide === this.attackingSide ||
+        isPointWalkable(this.currentMap, victim.position)) return;
+    // Movement crossed the authored edge. There is no killer, damage source, bounty or ACS award.
+    victim.alive = false;
+    victim.hp = 0;
+    victim.deaths += 1;
+    this.addCommentary(`${ABYSS_FALL} · ${victim.handle}（环境淘汰，无选手击杀）`, 'ROUND', 'highlight');
   }
 
   private collectAlivePlayers(): void {
@@ -2074,6 +2090,9 @@ export class MatchSimulator {
     frame.droppedWeapons = this.droppedWeapons;
     frame.tacticalMarkers = this.tacticalMarkers;
     frame.openingOrders = this.coachOpening?.plan.orders;
+    frame.aceCandidateId = this.acsRoundVerified ? this.aceCandidateId : undefined;
+    frame.defenderLostPistol = (this.roundNumber === 2 || this.roundNumber === 14) &&
+      this.lastRoundWinner === this.attackingSide;
     frame.whiteboard = this.whiteboard;
     frame.controlledSide = this.whiteboard ? this.controlledSide : undefined;
     frame.utilitySyncBuffTeam = this.timeoutBuffStateA?.buff === 'UTILITY_SYNC' ? 'A' :
@@ -2085,7 +2104,7 @@ export class MatchSimulator {
 
   public getOffAngleStats() { return { ...this.tacticalAI.offAngles.stats }; }
 
-  private stepCombatFrame(dt: number) {
+  private stepCombatFrame(dt: number, aceSupport?: AceSupport) {
     const frame: CombatStepContext = this.combatFrame ??= {
       map: this.currentMap, players: this.players, rosterById: this.rosterById,
       activeUtilities: this.utilitySystem.activeUtilities, droppedWeapons: this.droppedWeapons,
@@ -2140,6 +2159,7 @@ export class MatchSimulator {
     frame.teamBTactic = this.teamTacticB;
     frame.spikePlanted = this.spikePlanted;
     frame.internationalPressure = this.internationalPressure;
+    frame.aceSupport = aceSupport;
     return this.combatResolver.step(dt, frame, this.observeEnemy);
   }
 
@@ -2286,11 +2306,13 @@ export class MatchSimulator {
       return;
     }
 
+    if (aiOut.abyssFall) this.resolveAbyssFall(aiOut.abyssFall.actorId);
+
     // 3. Dropped Weapon Auto-Pickup
     this.pickupWeapons();
 
     // 4. Combat Resolution (strict Wall LOS, Holding Angle, Refrag, Smoke/Flash penalties, Side Bias, Mastery)
-    const combatOut = this.stepCombatFrame(dt);
+    const combatOut = this.stepCombatFrame(dt, aiOut.aceFireSupport);
     const ambushMoments = this.tacticalAI.offAngles.drain();
     if (ambushMoments) for (const m of ambushMoments) {
       this.addCommentary(m.text, m.kill ? 'KILL' : 'TACTIC', m.kill ? 'highlight' : 'normal');
@@ -3145,6 +3167,7 @@ export class MatchSimulator {
     this.activeClutch = null;
     this.clutchWasActiveInRound = false;
     this.killsInCurrentRoundByPlayer.clear();
+    this.aceCandidateId = undefined;
     this.utilitySystem.resetRound();
     this.combatResolver.resetRound();
 
