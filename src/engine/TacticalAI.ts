@@ -2167,7 +2167,8 @@ export class TacticalAI {
           redirected(p) || this.isPlayerBusyWithSpike(p.playerId))) this.releaseWhiteboard(p, utilities);
     }
     const hasPaintedOrders = this.whiteboardPlayers.size > 0;
-    if (this.plantingPlayerId && !attackers.some(p => p.playerId === this.plantingPlayerId && p.hasSpike && !redirected(p))) {
+    // Preserve the existing handoff of an interrupted attempt; only a live operator's explicit order cancels here.
+    if (this.plantingPlayerId && attackers.some(p => p.playerId === this.plantingPlayerId && redirected(p))) {
       this.cancelPlant();
     }
     const retakers = spikePosition ? defenders.filter(d => !redirected(d)) : undefined;
@@ -2223,13 +2224,11 @@ export class TacticalAI {
         }
         if (this.droppedSpikePosition) {
           const dropped = this.droppedSpikePosition;
-          const opener = this.spikeTrips.recover?.actor;
           let nearest: LivePlayerState | undefined, near = Infinity;
           for (const atk of attackers) {
             const gap = distance(atk.position, dropped);
             if (gap >= near || !canTouch(atk, dropped, SPIKE_PICKUP_RADIUS)) continue;
             nearest = atk; near = gap;
-            if (atk === opener) break;
           }
           if (nearest) {
             nearest.hasSpike = true;
@@ -3022,13 +3021,19 @@ export class TacticalAI {
         checkLineOfSight(map, actor.position, d.position, utilities.activeUtilities) === 'clear';
     });
     const dropped = !spikePlanted ? this.droppedSpikePosition : null;
-    const recover = dropped && attackers.length && phaseTimeRemainingSec > PLANT_DURATION_SEC && atkTeamTactic !== 'SAVE'
+    const nearestDrop = dropped && attackers.length ? attackers.reduce((a, b) =>
+      distance(a.position, dropped) <= distance(b.position, dropped) ? a : b) : undefined;
+    const dropMove = nearestDrop && this.movements.get(nearestDrop.playerId);
+    const pickupBlocked = dropped && nearestDrop && ((distance(nearestDrop.position, dropped) <= SPIKE_PICKUP_RADIUS &&
+      !canTouch(nearestDrop, dropped, SPIKE_PICKUP_RADIUS)) || (dropMove && distance(dropMove.rawGoal, dropped) < 2 &&
+      dropMove.waypointIndex >= dropMove.waypoints.length));
+    // Leave the ordinary carrier + cover pairing in place until the old route is actually blocked.
+    const recover = dropped && nearestDrop && (latePlant || pickupBlocked || this.whiteboardPlayers.has(nearestDrop.playerId)) &&
+      phaseTimeRemainingSec > PLANT_DURATION_SEC && atkTeamTactic !== 'SAVE'
       ? roundTimeSec < this.spikeRetry.recover ? this.spikeTrips.recover : this.planSpikeTrip('recover', map,
         attackers.filter(a => distance(a.position, dropped) <= 180 && !redirected(a) && !attackThreat(a, dropped)),
         [{ position: dropped }], SPIKE_PICKUP_RADIUS, roundTimeSec, phaseTimeRemainingSec - PLANT_DURATION_SEC, dt)
       : undefined;
-    const nearestDrop = recover && dropped && attackers.reduce((a, b) =>
-      distance(a.position, dropped) <= distance(b.position, dropped) ? a : b);
     for (const atk of attackers) {
       const hasWhiteboard = hasPaintedOrders && this.whiteboardPlayers.has(atk.playerId);
       if (!hasWhiteboard && holdingOpening(atk)) continue;
@@ -3086,15 +3091,15 @@ export class TacticalAI {
             continue;
           }
         }
-      } else if (this.plantingPlayerId === atk.playerId) {
+      } else if (this.plantingPlayerId === atk.playerId && atk.hasSpike && !ordered) {
         this.cancelPlant();
       }
       if (dropped && ordered && recover?.actor === atk && !attackThreat(atk, dropped) &&
-          (latePlant || nearestDrop !== atk || hasWhiteboard)) {
+          (latePlant || pickupBlocked || hasWhiteboard)) {
         if (hasWhiteboard) this.releaseWhiteboard(atk, utilities);
         atk.aiState = 'EXECUTE';
         atk.intentLabel = '安全窗口 · 拾取掉落爆能器';
-        if (nearestDrop === atk) {
+        if (nearestDrop === atk && !pickupBlocked) {
           this.setGoal(map, atk, dropped, siteZone.center, SPIKE_RUN_SPEED);
           this.advancePlayerMovement(dt, map, atk, false, findClearDuelTarget(atk, defenders));
         } else this.followSpikeTrip(recover, map, utilities, dt);
