@@ -3,6 +3,7 @@ import { createSeededRng } from './SeededRng';
 import { WEAPONS_BY_ID } from '../data';
 import { aimOnSide } from '../data/playerSideSkills';
 import { SmokePhysics } from './SmokePhysics';
+import { canYieldAceShot, type AceSupport } from './RoundSpecials';
 import { matchupScale, partialCoverScale, tracerless } from './WeaponIdentity';
 import { DamageAssists } from './DamageAssists';
 import { addCombatDamage } from './CombatScore';
@@ -108,6 +109,7 @@ export interface RecentDeathRecord {
 }
 
 export interface CombatStepContext {
+  aceSupport?: AceSupport;
   map: TacticalMapData;
   players: LivePlayerState[];
   rosterById: Record<string, Player>;
@@ -787,6 +789,9 @@ export class CombatResolver {
       if (!contact) continue;
       const { bestLos, bestSmokeMode, lastContact, armed, ability, equipmentId, shooterWeapon, cue } = contact;
       let { bestTarget } = contact;
+      if (ctx.aceSupport && bestTarget === ctx.aceSupport.opponent && bestLos === 'clear' &&
+          !ctx.isPlayerPlantingOrDefusing(ctx.aceSupport.lead.playerId) &&
+          canYieldAceShot(shooter, ctx.aceSupport)) continue;
       const aimPoint = cue?.area ?? lastContact ?? bestTarget!.position;
       const aimAngle = Math.atan2(aimPoint.y - shooter.position.y, aimPoint.x - shooter.position.x);
       const shooterMoving = areaAim === 'running' || ctx.isPlayerMoving(shooter.playerId);
