@@ -23,8 +23,14 @@ it('continues one EDG history save from 2024 through 2029 with playable schedule
   expect(historicalEdition(2027).playableTeams).toHaveLength(0); // Not a fabricated official opening.
   get().startNewCareer('hist-2024:edg', slot);
   expect(get().teams[get().userTeamId!]!.roster.find(p => p.handle === 'ZmjjKK')?.rating).toBe(94);
+  expect(get().signSponsor('title')).toBe(true);
   for (const year of [2025, 2026, 2027, 2028, 2029]) {
     finish();
+    if (year === 2025) {
+      expect(get().leagueNews.some(n => n.seasonYear === 2024 && n.kind === 'honor')).toBe(true);
+      expect(get().leagueNews.some(n => n.seasonYear === 2024 && (n.kind === 'sponsor-bonus' || n.kind === 'sponsor-penalty'))).toBe(true);
+    }
+    expect(get().leagueNews.length).toBeLessThanOrEqual(80);
     const trophies = [...get().championshipHistory];
     expect(get().openDynastyOffseason()).toBe(true);
     const s = get();

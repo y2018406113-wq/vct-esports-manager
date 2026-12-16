@@ -1,5 +1,6 @@
 import type { CareerSaveSnapshot, Team } from '../types';
 import { validStoredCohesion } from './lineupCohesion';
+import { validLeagueNews } from './leagueNews';
 import { isAiTransferActivity } from '../types/transfer';
 import { parseHistoricalYear, SIMULATED_DYNASTY } from '../data/eras/historicalSeasons';
 import { TRAIT_IDS } from '../data/traits';
@@ -206,6 +207,7 @@ function checkedSnapshot(value: unknown): CareerSaveSnapshot {
       !optional(s.freeAgents,v=>array(v,validPlayer)) || !optional(s.customPlaybooks,v=>array(v,p=>obj(p) &&
         identifier(p.id) && str(p.name) && hasText(p.mapId) && array(p.waypoints,point) && array(p.preferredAgents,hasText))) ||
       !optional(s.matchReports,validReports) || !optional(s.playerHonors,validPlayerHonors) ||
+      !optional(s.leagueNews,validLeagueNews) ||
       !optional(s.youthAcademy,v=>obj(v) && int(v.serial) && bool(v.scouted) &&
         optional(v.secondTeam,t=>dict(t,o=>obj(o) && !!validSecondTeam(o as unknown as SecondTeamAssignment))) && array(v.players,validPlayer) && array(v.listed,identifier) && array(v.reserves,r=>obj(r) && validPlayer(r.player))) ||
       !optional(s.championshipHistory,v=>array(v,r=>obj(r) && year(r.seasonYear) && identifier(r.championTeamId) &&

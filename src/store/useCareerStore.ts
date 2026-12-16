@@ -35,6 +35,8 @@ import { settleDevelopment, draftMarketRookies, type SeasonReview } from './play
 import { isSimulatedDynasty, simulatedDynastySeason } from './futureDynasty';
 import { reconcileCohesion, cohesionAfterSeries, cohesionAfterPractice } from './lineupCohesion';
 import { signSeasonSponsor, type SponsorId } from './seasonSponsor';
+import { addLeagueNews, normalizeLeagueNews, type LeagueNewsItem } from './leagueNews';
+import { hallNewsEvents, negotiationRumor, resultNewsEvents, sponsorNewsEvents, transferNewsEvents, youthNewsEvent } from './careerNewsEvents';
 import { readOrInitializeHonors, retireHonoredPlayers, settleMatchHonors } from './playerHonors';
 import { customAcademyAfterPractice, customAcademyAfterSeries } from './customAcademyProgress';
 import { allMatchReports, readMatchReports, reportKey, withMatchReport } from './matchReports';
@@ -131,6 +133,7 @@ import {
 } from './moraleSystem';
 
 export interface CareerState {
+  leagueNews: LeagueNewsItem[];
   seasonReview?: SeasonReview;
   playerHonors?: PlayerHonorBook;
   iglNotice?: string;
@@ -312,6 +315,7 @@ function buildScrimQuota(saved?: ScrimQuotaState): ScrimQuotaState {
 
 export function createInitialState(): CareerState {
   return {
+    leagueNews: [],
     seasonReview: undefined,
     playerHonors: undefined,
     historicalMapPools: {},
@@ -365,6 +369,7 @@ export function createSnapshotFromState(state: CareerState): CareerSaveSnapshot 
   return {
     version: state.historical ? 4 : 3,
     rosterVersion: 'v2.7',
+    ...(state.leagueNews.length ? { leagueNews: state.leagueNews } : {}),
     ...(state.seasonReview ? { seasonReview: state.seasonReview } : {}),
     ...(state.playerHonors ? {playerHonors:state.playerHonors} : {}),
     ...(state.historical
@@ -1747,7 +1752,10 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
   // Reconcile every lineup write (including sales or a demotion) before subscribers or autosave.
   // Never mutate a source roster, a save on disk, or a frozen live-match snapshot.
   const set = (patch: Partial<CareerStore> | ((s: CareerStore) => Partial<CareerStore>)) => commit(state => {
-    const next = typeof patch === 'function' ? patch(state) : patch;
+    const raw = typeof patch === 'function' ? patch(state) : patch;
+    const stories = state.activeSlotId && !('activeSlotId' in raw)
+      ? [...transferNewsEvents(state, raw), ...sponsorNewsEvents(state, raw), ...hallNewsEvents(state, raw)] : [];
+    const next = stories.length ? { ...raw, leagueNews: addLeagueNews(raw.leagueNews ?? state.leagueNews, ...stories) } : raw;
     const phaseChanged = next.phase !== undefined && next.phase !== state.phase;
     if ((!next.teams || next.teams === state.teams) && !phaseChanged) return next;
     const id = 'userTeamId' in next ? next.userTeamId : state.userTeamId;
@@ -1841,7 +1849,8 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
     const trained = { ...completed, ...training, teams: grown };
     const settled = { ...next, ...honors, ...training, teams: grown, ...advanceTransfers(trained, match) };
     const updated = { ...state, ...settled };
-    set({...settled,clubFinance:settleClubFinance(state,updated,match),...(transferWindow(state).key!==transferWindow(updated).key &&
+    const leagueNews = addLeagueNews(state.leagueNews, ...resultNewsEvents(state, settled, match, report, getActiveStageMatches(state)));
+    set({...settled,leagueNews,clubFinance:settleClubFinance(state,updated,match),...(transferWindow(state).key!==transferWindow(updated).key &&
       transferWindow(updated).open ? {transferMarket:openWindowOffers(updated)} : {})});
   };
   const hydrateCheckpoint = (legacyHistoricalSlot = false) => {
@@ -1913,7 +1922,9 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       }
       const { patch, message } = manageAcademy(state, action);
       if (patch) {
-        set(patch);
+        const prospect = action.kind === 'promote' ? state.youthAcademy.players.find(p => p.id === action.id) : undefined;
+        const story = prospect && youthNewsEvent(state, prospect);
+        set(story ? { ...patch, leagueNews: addLeagueNews(state.leagueNews, story) } : patch);
         triggerAutoSave();
       }
       return { ok: !!patch, message };
@@ -2047,7 +2058,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const resolvedSlotId = slotId ?? `slot-${teamId}-${Date.now()}`;
 
       set({
-        historicalMapPools: {}, historical: null, seasonReview: undefined,
+        historicalMapPools: {}, historical: null, seasonReview: undefined, leagueNews: [],
         activeSlotId: resolvedSlotId,
         careerId,
         seasonYear: 2026,
@@ -2220,9 +2231,12 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       if (!get().activeLiveMatch && get().activeSlotId && hydrateCheckpoint()) {
         return { ok: false, message: '已恢复未结束的直播，请先完成本场。' };
       }
-      const { ok, message, patch } = negotiate(get(), command);
+      const state = get();
+      const { ok, message, patch } = negotiate(state, command);
       if (patch) {
-        set(patch);
+        const rumor = !ok || (command.type === 'reply' && command.action === 'reject')
+          ? negotiationRumor(state, command, message) : undefined;
+        set(rumor ? { ...patch, leagueNews: addLeagueNews(state.leagueNews, rumor) } : patch);
         triggerAutoSave();
       }
       return { ok, message };
@@ -2388,7 +2402,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
 
     returnToLobby: () => {
       set({
-        phase: 'LOBBY', historical: null, activeSlotId: null, careerId: null, activeLiveMatch: null,
+        phase: 'LOBBY', historical: null, activeSlotId: null, careerId: null, activeLiveMatch: null, leagueNews: [],
         transferMarket: transferBook({ teams: {}, freeAgents: [] }),
         preparation: undefined, lastSavedAt: null, playerPatches: {}, matchReports: {}, seasonReview: undefined, playerHonors:undefined,
         youthAcademy: emptyAcademy(),
@@ -2799,6 +2813,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const migrated = restored ?? { ...createInitialState(), ...migrateLoadedSnapshot(snapshot) };
       migrated.matchReports = readMatchReports(snapshot.matchReports);
       migrated.seasonReview = snapshot.seasonReview;
+      migrated.leagueNews = normalizeLeagueNews(snapshot.leagueNews);
       if (migrated.migrationNotice && migrated.seasonYear !== snapshot.seasonYear) {
         // Older formats can advance to a new season on load. Keep only the verified legacy scorelines.
         migrated.matchReports = allMatchReports({

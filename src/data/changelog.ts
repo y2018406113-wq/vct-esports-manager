@@ -18,6 +18,7 @@ export const CHANGELOG: readonly ChangelogRelease[] = [
       { title: '五人磨合度', description: '新阵容需要时间协同，正式比赛和训练可提升磨合；实况和快算都会反映磨合差异。' },
       { title: '赛季赞助三选一', description: '在稳定收入、阶段目标和争冠对赌中选择合同，签约款与最终奖惩可查账。' },
       { title: '模拟王朝继续跨年', description: '延续阵容与荣誉至 2027 及以后；每年有新秀入市、赛事目标和轮换举办城市。' },
+      { title: 'VCT 联盟新闻与社区热议', description: '转会成败、爆冷赛果、赞助结算、青训提拔与年度荣誉会生成本地头条。可按类型与本队筛选，新闻随档保存。' },
     ],
   },
   {

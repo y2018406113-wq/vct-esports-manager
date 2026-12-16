@@ -1,4 +1,5 @@
 import type { PlayerLibrary } from '../store/playerEditor';
+import type { LeagueNewsItem } from '../store/leagueNews';
 import type { PlayerHonorBook } from './honors';
 import type { TransferBook } from './transfer';
 import type { YouthAcademyState } from '../store/youthAcademy';
@@ -545,6 +546,8 @@ export interface CareerSaveSnapshot {
   matchHeatmaps: Record<string, MatchHeatmapRecord>;
   /** Optional for existing v1–v4 saves; these reports are scoped to this career. */
   matchReports?: Record<string, MatchReport>;
+  /** Optional local news sidecar for pre-V3.3 saves. */
+  leagueNews?: LeagueNewsItem[];
   activeLiveMatch?: SerializedLiveMatchState | null;
   preparation?: MatchPreparation;
   /**

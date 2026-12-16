@@ -19,6 +19,7 @@ import { HistoricalSeasonHub } from './components/lobby/HistoricalSeasonHub';
 import { SeasonGrowthPanel } from './components/lobby/SeasonGrowthPanel';
 import { DynastyOffseason, DynastySeasonEnd } from './components/lobby/DynastyOffseason';
 import { DynastyRoadmap } from './components/lobby/DynastyRoadmap';
+import { CareerNews } from './components/lobby/CareerNews';
 import { SeasonSponsor } from './components/lobby/SeasonSponsor';
 import { isSimulatedDynasty } from './store/futureDynasty';
 import type { HeatmapKillPoint, MapScoreRecord, ScheduleMatch, Team } from './types';
@@ -191,7 +192,7 @@ export function App() {
         </div>}
       </aside>}
       {workspaceView === 'CAREER' && activeSlotId && <SeasonGrowthPanel key={scope} />}
-      {workspaceView === 'CAREER' && activeSlotId && <><SeasonSponsor key={'sponsor:' + scope} /><DynastyRoadmap /></>}
+      {workspaceView === 'CAREER' && activeSlotId && <><SeasonSponsor key={'sponsor:' + scope} /><CareerNews key={'news:' + scope} /><DynastyRoadmap /></>}
       {workspaceView === 'CAREER' && activeSlotId && <CareerAwardsNotice onOpen={()=>showWorkspace('STATS')}/>}
       {workspaceView === 'MARKET' ? (
         <Suspense fallback={<p className="p-6" role="status">正在打开转会市场…</p>}>
