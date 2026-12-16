@@ -60,6 +60,30 @@ beforeEach(() => {
 afterEach(() => get().resetStore());
 
 describe('league market', () => {
+  it('EDG 推销 Jieni7 换 BerLIN：拒绝夹带 Rossy 的残留筹码，读档签约只转出明选的一人', async () => {
+    get().startNewCareer('edg', 'v360-single-trade');
+    const edg = get().teams.edg!, jdg = get().teams.jdg!;
+    const jieni = edg.roster.find(p=>p.handle==='Jieni7')!;
+    const rossy = edg.roster.find(p=>p.handle==='Rossy')!;
+    const berlin = jdg.roster.find(p=>p.handle==='BerLIN')!;
+    const single = {type:'start',kind:'swap',sellerId:jdg.id,targetId:berlin.id,outgoingId:jieni.id} as const;
+    expect(send({...single,outgoingIds:[rossy.id,jieni.id]}).ok).toBe(false);
+    expect(book().talk).toBeNull();
+    expect(send(single).ok).toBe(true);
+    const t = book().talk!;
+    expect(t.outgoingIds).toEqual([jieni.id]);
+    expect(send({type:'club',id:t.id,cash:t.asking,bonus:0}).ok).toBe(true);
+    await reload();
+    expect(book().talk!.outgoingIds).toEqual([jieni.id]);
+    sign();
+    await reload();
+    const before = clubPlayers(edg).map(playerKey);
+    const after = clubPlayers(get().teams.edg!).map(playerKey);
+    const bought = clubPlayers(get().teams.jdg!).map(playerKey);
+    expect(before.filter(key=>!after.includes(key))).toEqual([playerKey(jieni)]);
+    expect(bought.filter(key=>before.includes(key))).toEqual([playerKey(jieni)]);
+    expect(after).toContain(playerKey(berlin));
+  });
   it('browses every other club by region and allows offers for all starters including captains', () => {
     const s = get(), clubs = Object.values(s.teams).filter(t => t.id !== home().id);
     expect(new Set(clubs.map(t => t.region)).size).toBe(4);

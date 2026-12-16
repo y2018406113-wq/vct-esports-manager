@@ -11,7 +11,7 @@ import { ClubMark } from '../ClubMark';
 import { reconcileCohesion } from '../../../store/lineupCohesion';
 import { useCoachDialog } from '../useCoachDialog';
 import { Dossier, Kit } from './Dossier';
-import { marketHelpers, marketLock, money, pickOutgoing, type DealKind, type Listing, type PromiseRole } from './market';
+import { marketHelpers, marketLock, money, type DealKind, type Listing, type PromiseRole } from './market';
 
 const kinds={swap:'选手组合互换 + 现金',cash:'纯现金买入',clause:'支付违约金',loan:'短约租借',free:'自由身免签'};
 const positions={core:'绝对核心',starter:'首发',rotation:'轮换'};
@@ -46,8 +46,10 @@ export function NegotiationRoom({listing,home,draft,onClose}:{
   const [kind,setKind]=useState<DealKind>(talk?.kind??(seller?'cash':'free'));
   const [place,setPlace]=useState(home.roster.length===5?'bench':'vacancy');
   const seat: SigningSeat = place==='bench'||place==='vacancy' ? place : {starterId:place};
-  const [targets,chooseTargets]=useState(talk?.targetIds??[player.id]);
-  const [outgoing,chooseOutgoing]=useState(talk?.outgoingIds??[talk?.outgoingId??pickOutgoing(home,player)?.id??''].filter(Boolean));
+  // A resumed negotiation reads its frozen list from talk. New deals never
+  // take the bench-rotation recommendation as consent to sell a teammate.
+  const [targets,chooseTargets]=useState([player.id]);
+  const [outgoing,chooseOutgoing]=useState<string[]>([]);
   const [counter,setCash]=useState<number|null>(saved?.counter??null);
   const [bonus,setBonus]=useState(saved?.bonus??0);
   const [terms,update]=useState<Terms>(()=>saved?.terms??dealTerms(state,player));
@@ -58,7 +60,8 @@ export function NegotiationRoom({listing,home,draft,onClose}:{
   const busy=useRef(false);
   const exchange=kind==='swap'||kind==='loan';
   const planInput={targetId:player.id,targetIds:kind==='swap'?targets:[player.id],sellerId:seller?.id??null,
-    seat:exchange?undefined:seat, outgoingIds:exchange?(kind==='loan'?outgoing.slice(0,1):outgoing):[],kind};
+    seat:exchange?undefined:seat, kind,
+    ...(exchange && outgoing.length===1 ? {outgoingId:outgoing[0]} : {outgoingIds:exchange?outgoing:[]})};
   const plan=planDeal(state,talk??planInput);
   const extraTargets=plan?.targets.slice(1)??[];
   const actualExtra=Object.fromEntries(extraTargets.map(p=>[p.id,extra[p.id]??dealTerms(state,p)]));
@@ -71,6 +74,7 @@ export function NegotiationRoom({listing,home,draft,onClose}:{
   const block=marketLock(state)||(kind==='free'?'':crossTeamLock(state))
     ||(book.loan?'短租到期前锁定阵容。':'')||(talk&&talk.targetId!==player.id?'请先继续已暂存的谈判。':'')
     ||transferCrisisError(state,kind,player)
+    ||(!talk&&exchange&&!outgoing.length?'请手动选择要送出的选手。':'')
     ||(!plan?'请选择有效选手，每方最多 3 名。':plan.error??'')
     ||(deferred&&step===1&&(terms.years!==1||terms.salary>CRISIS_SIGNING_MAX_SALARY)?crisisContractNotice:'')
     ||(talk&&!deferred&&expense>state.clubFinance.balance?'余额不足，请修改报价或合同。':'')
@@ -127,14 +131,17 @@ export function NegotiationRoom({listing,home,draft,onClose}:{
             <small>意愿需达 55 分{kind!=='loan'?'且满足年薪要求':''}。{interest.refusal==='年薪低于预期'?'当前年薪低于预期。':interest.refusal?'加薪最多提升 10 分，首发机会和战绩同样重要。':''}</small>
           </div>;
         })}
-        {!talk&&seller&&<label>转会形式<select value={kind} onChange={e=>{setKind(e.target.value as DealKind);say('');}}>
+        {!talk&&seller&&<label>转会形式<select value={kind} onChange={e=>{
+          setKind(e.target.value as DealKind); chooseOutgoing([]); chooseTargets([player.id]); say('');
+        }}>
           {(['cash','swap','clause','loan'] as const).filter(k=>k!=='loan'||!listing.bench).map(k=><option key={k} value={k}>{kinds[k]}</option>)}</select></label>}
         {!talk&&!exchange&&<label>签入位置<select aria-label="签入位置" value={place} onChange={e=>setPlace(e.target.value)}>
           <option value="bench">签至替补席 · 原首发不变</option>
           {home.roster.length<5 ? <option value="vacancy">补入空缺首发</option> :
             home.roster.map(p=><option key={p.id} value={p.id}>直接首发 · {p.handle} 转替补</option>)}
         </select></label>}
-        {!talk&&kind==='loan'&&<label>短租交换首发<select aria-label="交换选手" value={outgoing[0]??''} onChange={e=>chooseOutgoing([e.target.value])}>
+        {!talk&&kind==='loan'&&<label>短租交换首发<select aria-label="交换选手" value={outgoing[0]??''} onChange={e=>chooseOutgoing(e.target.value?[e.target.value]:[])}>
+          <option value="">请选择短租送出的首发</option>
           {home.roster.map(p=><option key={p.id} value={p.id}>{p.handle}</option>)}</select></label>}
         {!talk&&kind==='swap'&&<div className="mx-fields mx-bundle">
           <fieldset><legend>送出选手 · {outgoing.length}/3</legend>
@@ -161,7 +168,8 @@ export function NegotiationRoom({listing,home,draft,onClose}:{
           </details>)}
         </>}
         {plan&&<div className="mx-recap">
-          <strong>签入 {joined(plan.targets)}{plan.outgoing.length?' · 送出 '+joined(plan.outgoing):' · 无人离队'}</strong>
+          <strong>我方送出名单：{joined(plan.outgoing)||'无人离队'}{talk&&cash>0?' ＋ '+money(cash):''}</strong>
+          <strong>对方给出筹码：{joined(plan.targets)}{talk&&cash<0?' ＋ '+money(-cash):''}</strong>
           <span>我队首发 {home.roster.length}/5 → {plan.mine.roster.length}/5{plan.theirs&&' · 对方 '+plan.theirs.roster.length+'/5'}</span>
           {plan.mine.roster.length === 5 && <span>阵容磨合度 {home.lineupCohesion ?? 100}% → {reconcileCohesion(home,plan.mine).lineupCohesion}%</span>}
           <span>{!exchange && (plan.mine.roster.some(p=>!home.roster.some(q=>q.id===p.id))?'签入首发':'签至替补席')}{!exchange&&' · '}

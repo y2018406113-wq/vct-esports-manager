@@ -5,6 +5,7 @@ import { draftIssues, eligibility, templates } from '../../../store/customPlayer
 import { playerKey } from '../../../store/playerRegions';
 import { contractOf, salaryRequest } from '../../../store/transferEngine';
 import { MarketEntry, OfferCount, OpenMarket } from './MarketEntry';
+import { Sales } from './LeagueMarket';
 import { engineFor, listPlayers, marketLock, pendingListing, pendingOffers, pickOutgoing, releaseFor, type Talks } from './market';
 import TransferHub from './TransferHub';
 
@@ -19,6 +20,13 @@ function fixture() {
 }
 
 describe('transfer centre', () => {
+  it('requires explicit selection before a direct sale instead of proposing the next starter', () => {
+    const { home } = fixture();
+    const html = renderToStaticMarkup(<Sales home={home} disabled={false}/>);
+    expect(html).toMatch(/<option value="" selected="">请选择一名选手/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>提交推销报价/);
+    expect(html).not.toContain('确认转出');
+  });
   it('offers one global control and four pages without writing an old save', () => {
     const { s, get } = fixture();
     const html = renderToStaticMarkup(<OpenMarket.Provider value={vi.fn()}>

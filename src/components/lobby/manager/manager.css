@@ -269,6 +269,9 @@ button.mx-row:hover { background:#1b2c3d; }
 .mx-sell { display:grid; gap:1.15rem; background:linear-gradient(155deg,#17273b,var(--color-panel) 60%); }
 .mx-sell .mx-recap { background:#0b1521; }
 .mx-sell [role=status] { color:var(--color-good); }
+.mx-room.mx-sale-review { width:min(28rem,calc(100% - 2rem)); padding:var(--mx-inset); overflow-wrap:anywhere; }
+.mx-sale-review .mx-recap { margin:1rem 0; }
+.mx-sale-review .mx-line { justify-content:space-between; }
 @media(max-width:40rem) {
   .mx-sell .mx-fields { grid-template-columns:minmax(0,1fr); }
   .mx-league .mx-pills button { padding:.6rem .2rem; }

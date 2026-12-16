@@ -7,6 +7,7 @@ import { useCareerStore } from '../../../store';
 import { salePlan, teamSales } from '../../../store/transferEngine';
 import { crossTeamLock } from '../../../store/transferWindow';
 import { ClubMark } from '../ClubMark';
+import { useCoachDialog } from '../useCoachDialog';
 import { playerRoleLabel } from '../TransferMarket';
 import { Dossier } from './Dossier';
 import { marketHelpers, money } from './market';
@@ -36,27 +37,27 @@ export function Sales({home, disabled}: {home:Team; disabled:boolean}) {
   const [cash, setCash] = useState<number>();
   const [pending, review] = useState<Sale>();
   const [result, say] = useState('');
-  const player = players.find(p => p.id === playerId) ?? players[0];
-  if (!player) return <p className="mx-panel">我队暂无可推销选手。可在自由市场或青训营补位。</p>;
+  const dialog = useCoachDialog(!!pending);
+  const player = players.find(p => p.id === playerId);
+  if (!players.length && !pending) return <p className="mx-panel">我队暂无可推销选手。可在自由市场或青训营补位。</p>;
   const buyers = Object.values(state.teams).filter(t => t.id !== home.id && (region === 'ALL' || t.region === region))
     .sort((a,b) => a.shortName.localeCompare(b.shortName));
   const buyer = buyers.find(t => t.id === buyerId) ?? buyers[0];
-  const deal = buyer && salePlan(state,player.id,buyer.id);
+  const deal = buyer && player && salePlan(state,player.id,buyer.id);
   const amount = cash ?? (deal ? Math.ceil(deal.ceiling*.9) : 0);
   const blocked = crossTeamLock(state) || (book.talk ? '请先完成或放弃已暂存的谈判。' : book.loan ? '短租到期前锁定阵容。' :
-    !deal ? '对方预算、补强意愿或外援名额不足，试试其他俱乐部。' : '');
+    !player ? '请先选择一名要推销的选手。' : !deal ? '对方预算、补强意愿或外援名额不足，试试其他俱乐部。' : '');
   const current = pending && deal && pending.serial === book.serial && pending.buyerId === buyer?.id
-    && pending.playerId === player.id && pending.cash <= deal.ceiling;
+    && pending.playerId === deal.player.id && pending.cash === amount && pending.cash <= deal.ceiling;
   function reset() { review(undefined); setCash(undefined); say(''); }
   function submit() {
-    if (!deal || disabled || blocked || !Number.isSafeInteger(amount) || amount <= 0) return;
+    if (!deal || pending || disabled || blocked || !Number.isSafeInteger(amount) || amount <= 0) return;
     if (amount > deal.ceiling) return say('对方拒绝了报价，最高接受 ' + money(deal.ceiling) + '。');
-    if (!pending) {
-      review({type:'sell', buyerId:deal.buyer.id, playerId:deal.player.id, cash:amount,
-        serial:book.serial});
-      say(''); return;
-    }
-    if (!current) return;
+    review({type:'sell', buyerId:deal.buyer.id, playerId:deal.player.id, cash:amount, serial:book.serial});
+    say('');
+  }
+  function confirmSale() {
+    if (!pending || !current || disabled || blocked) return;
     const response = state.negotiateTransfer(pending);
     reset(); say(response.message);
     if (response.ok) pick('');
@@ -65,7 +66,8 @@ export function Sales({home, disabled}: {home:Team; disabled:boolean}) {
     <section className="mx-panel mx-form mx-sell">
       <h2 className="mx-line"><Megaphone size={19}/>主动推销 <small>先询价，确认后才会转出</small></h2>
       <fieldset disabled={disabled || !!pending} className="mx-fields">
-        <label>推销选手<select value={player.id} onChange={e => {pick(e.target.value);reset();}}>
+        <label>推销选手<select value={player?.id ?? ''} onChange={e => {pick(e.target.value);reset();}}>
+          <option value="">请选择一名选手</option>
           {players.map(p => <option key={p.id} value={p.id}>
             {home.roster.some(x => x.id === p.id) ? '首发' : '替补'} · {p.handle} / {playerRoleLabel[p.role]} {p.rating}
           </option>)}</select></label>
@@ -76,7 +78,7 @@ export function Sales({home, disabled}: {home:Team; disabled:boolean}) {
         <label>转会要价<input type="number" min={1} value={amount}
           onChange={e => { setCash(Number(e.target.value)); say(''); }}/></label>
       </fieldset>
-      {buyer && <div className="mx-recap">
+      {buyer && player && <div className="mx-recap">
         <div className="mx-line"><ClubMark team={home} size="sm"/>{player.handle}<ArrowRight size={15}/>
           <ClubMark team={buyer} size="sm"/>{buyer.shortName} · 预算 {money(buyer.budget)}</div>
         {deal && <>
@@ -87,16 +89,27 @@ export function Sales({home, disabled}: {home:Team; disabled:boolean}) {
         </>}
       </div>}
       {blocked && <p className="mx-tip">{blocked}</p>}
-      {pending && <p className="text-warn">{current ? buyer?.shortName + ' 接受报价，确认将 ' + player.handle + ' 以 ' + money(pending.cash) + ' 转出？' : '名单或报价已变化，请返回重新核对。'}</p>}
       {result && <p role="status">{result}</p>}
       <div className="mx-line">
-        {pending && <button className="mx-secondary" onClick={() => review(undefined)}>返回修改</button>}
-        <button className="mx-primary" disabled={disabled || !!blocked || (!!pending && !current) || !Number.isSafeInteger(amount) || amount <= 0}
-          onClick={submit}>{pending ? '确认转出' : '提交推销报价'}<ArrowRight size={16}/></button>
+        <button className="mx-primary" disabled={disabled || !!blocked || !Number.isSafeInteger(amount) || amount <= 0}
+          onClick={submit}>提交推销报价<ArrowRight size={16}/></button>
       </div>
+      {pending && <dialog ref={dialog} className="mx-room mx-sale-review" aria-label="确认转出"
+        onCancel={e => {e.preventDefault(); review(undefined);}}>
+        <h2>确认转出</h2>
+        {current && deal ? <div className="mx-recap">
+          <strong>我方送出名单：{deal.player.handle}（仅 1 人）</strong>
+          <strong>对方给出筹码：{deal.buyer.shortName} 现金 {money(pending.cash)}</strong>
+          <span>其他队员不离队，不自动补人或扣费。</span>
+        </div> : <p role="alert">名单或报价已变化，请返回重新核对。</p>}
+        <div className="mx-line">
+          <button className="mx-secondary" data-dialog-start onClick={() => review(undefined)}>返回修改</button>
+          <button className="mx-primary" disabled={disabled || !!blocked || !current} onClick={confirmSale}>确认转出</button>
+        </div>
+      </dialog>}
     </section>
-    <aside className="mx-panel">
+    {player && <aside className="mx-panel">
       <Dossier listing={{player, seller:home, value:marketHelpers.contractOf(book,player).value}} home={home}/>
-    </aside>
+    </aside>}
   </div>;
 }

@@ -615,6 +615,11 @@ export function negotiate(s: CareerState, cmd: TransferCommand): Outcome {
   if (cmd.type==='sell') return t?fail('请先结束当前谈判。'):sell(s,cmd);
   if (cmd.type==='start') {
     if(t) return fail('请先结束当前谈判。');
+    // Never let stale bundle selections override a new single-player request.
+    // Existing saved talks keep both fields for backwards compatibility.
+    if((cmd.kind==='swap'||cmd.kind==='loan') && cmd.outgoingId && cmd.outgoingIds
+      && (cmd.outgoingIds.length!==1||cmd.outgoingIds[0]!==cmd.outgoingId))
+      return fail('送出名单与所选选手不一致，请重新核对。');
     const plan=planDeal(s,cmd);
     if(!plan) return fail('请选择有效的俱乐部与选手组合（每方最多 3 名）。');
     if(plan.error) return fail(plan.error);
