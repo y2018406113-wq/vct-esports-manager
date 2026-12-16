@@ -6,10 +6,14 @@
  *   node scripts/audit-pro-vct.mjs --report ../v360-qa/pro-vct.json
  *   node scripts/audit-pro-vct.mjs --checkout ../v360-pro-vct-realism --report ../v360-qa/candidate.json
  *   node scripts/audit-pro-vct.mjs --maps abyss,bind --games 1
+ *   node scripts/audit-pro-vct.mjs --checkout ../v360-pro-vct-realism --profile pro --report ../v360-qa/pro-contact.json
  *
  * Each match uses the tracked first-map balance fixture and no coach actions.
  * The 3 incumbent seeds are retained; the next 2 use the same fixed formula.
  * Partial runs cannot stand in for the default 13-map, >=1,000-round audit.
+ * The separate pro sample mirrors unchanged Team Liquid lineups (nAts and
+ * his actual lurker trait) on predeclared Ascent, Bind, Haven and Split,
+ * twice each, with a separate seed namespace. No spawns or events are set up.
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
@@ -20,7 +24,7 @@ import { createServer } from 'vite';
 
 const { values } = parseArgs({options: {
   maps: { type: 'string' }, games: { type: 'string' }, matches: { type: 'string' }, report: { type: 'string' },
-  checkout: { type: 'string' },
+  checkout: { type: 'string' }, profile: { type: 'string', default: 'balance' },
   'skip-international': { type: 'boolean', default: false },
 }});
 const root = values.checkout
@@ -28,7 +32,9 @@ const root = values.checkout
   : resolve(dirname(fileURLToPath(import.meta.url)), '..');
 if (!existsSync(resolve(root, 'src/engine/SimulationLoop.ts'))) throw new Error('--checkout must point to this game repo');
 if (values.matches !== undefined && values.games !== undefined) throw new Error('Use --games or --matches, not both.');
-const numMatches = Number(values.games ?? values.matches ?? '5');
+if (values.profile !== 'balance' && values.profile !== 'pro') throw new Error('--profile must be balance or pro');
+const proProfile = values.profile === 'pro';
+const numMatches = Number(values.games ?? values.matches ?? (proProfile ? '2' : '5'));
 if (!Number.isSafeInteger(numMatches) || numMatches < 1 || numMatches > 30) {
   throw new Error('--games must be 1–30');
 }
@@ -48,7 +54,10 @@ try {
 } finally {
   await vite.close();
 }
-const maps = values.maps ? values.maps.split(',').map(s => s.trim()) : [...ALL_MAP_IDS];
+// Published compact/site-split, two-lane/no-mid, 3-site and narrow-connector
+// layouts, respectively. This schedule is fixed before any match is played.
+const proSchedule = ['ascent','bind','haven','split'];
+const maps = values.maps ? values.maps.split(',').map(s => s.trim()) : proProfile ? proSchedule : [...ALL_MAP_IDS];
 if (!maps.length || new Set(maps).size !== maps.length ||
     maps.some(id => !ALL_MAP_IDS.includes(id) || MAPS_BY_ID[id].scoreOnly)) {
   throw new Error('Select unique registered live layouts; no score-only fallbacks.');
@@ -57,7 +66,8 @@ if (FIXED_DT !== 1 / 60) throw new Error('Expected the live engine to step at 60
 
 // Intentionally matches src/engine/assertBalancedMaps.ts, including the
 // original match/roster IDs and order of the symmetric team's input.
-function fixture(mapId, m) {
+function fixture(mapId, m, profile = 'balance') {
+  if (profile === 'pro') return proFixture(mapId, m);
   const base = TEAMS_BY_ID.xlg;
   const team = tag => ({
     ...base, id: `${base.id}-${tag}`, shortName: `${base.shortName}${tag}`,
@@ -76,6 +86,41 @@ function fixture(mapId, m) {
       rng: seeded(seed),
     },
   };
+}
+
+function proFixture(mapId, m) {
+  const base = TEAMS_BY_ID.tl;
+  if (!base?.roster.some(p => p.id.split(':p:').at(-1) === 'tl-nats' && p.traits.includes('lurker'))) {
+    throw new Error('Expected the real Team Liquid roster with nAts registered as a lurker.');
+  }
+  const team = side => {
+    const copy = structuredClone(base);
+    copy.id = 'audit-pro-tl-' + side;
+    copy.shortName = base.shortName + '-' + side;
+    const registered = [...copy.roster, ...(copy.reserves ?? [])];
+    const ids = new Map(registered.map(p => [p.id, copy.id + ':p:' + p.id.split(':p:').at(-1)]));
+    if (copy.designatedIglId) copy.designatedIglId = ids.get(copy.designatedIglId);
+    for (const preset of Object.values(copy.mapAgentPresets ?? {})) {
+      for (const [previous, agent] of Object.entries(preset)) {
+        if (!ids.has(previous)) continue;
+        preset[ids.get(previous)] = agent;
+        delete preset[previous];
+      }
+    }
+    // Distinct runtime IDs; canonical suffix keeps real identity and its
+    // style priors. Team/player ratings, traits, roles, agents and IGL are unchanged.
+    for (const p of registered) {
+      p.id = ids.get(p.id);
+      p.teamId = copy.id;
+    }
+    return copy;
+  };
+  const seed = 20261217 + ALL_MAP_IDS.indexOf(mapId) * 1009 + m * 131;
+  return { seed, options: {
+    matchId: `pro-tl-${mapId}-${m}`, teamA: team('A'), teamB: team('B'),
+    bestOf: 3, mapOrder: [mapId, mapId, mapId], buyPhaseDurationSec: 0, roundEndDurationSec: 0.1,
+    rng: seeded(seed),
+  }};
 }
 
 function seeded(seed) {
@@ -110,8 +155,8 @@ function buyFrame(snap) {
   });
 }
 
-function runFirstMap(mapId, trialIndex, overrides = noOverrides, endAfterRounds = null) {
-  const { seed, options } = fixture(mapId, trialIndex);
+function runFirstMap(mapId, trialIndex, overrides = noOverrides, endAfterRounds = null, profile = 'balance') {
+  const { seed, options } = fixture(mapId, trialIndex, profile);
   const sim = new MatchSimulator({ ...options, ...overrides });
   const rounds = new Map();
   let phase = 'BUY_PHASE', ticks = 0, firstMapComplete = false, finished = 0;
@@ -335,10 +380,10 @@ const allTrials = [];
 const perMap = {};
 for (const mapId of maps) {
   const trials = [];
-  for (let m = 0; m < numMatches; m++) trials.push(runFirstMap(mapId, m));
+  for (let m = 0; m < numMatches; m++) trials.push(runFirstMap(mapId, m, noOverrides, null, values.profile));
   const stats = summarize(trials);
-  const incumbentWindow = trials.length >= 3 ? summarize(trials.slice(0, 3)) : null;
-  perMap[mapId] = { stats, incumbentWindow, sampleGates: legacyBalance(stats),
+  const incumbentWindow = !proProfile && trials.length >= 3 ? summarize(trials.slice(0, 3)) : null;
+  perMap[mapId] = { stats, incumbentWindow, sampleGates: proProfile ? null : legacyBalance(stats),
     legacyGates: incumbentWindow ? legacyBalance(incumbentWindow) : null, trials };
   allTrials.push(...trials);
   console.log(`[pro-audit] ${mapId}: ATK ${stats.attacks}/${stats.rounds} (${(stats.attackRate * 100).toFixed(2)}%) | ` +
@@ -347,27 +392,40 @@ for (const mapId of maps) {
 }
 
 const total = summarize(allTrials);
-const fullSample = maps.length === ALL_MAP_IDS.length && numMatches >= 5;
-const international = values['skip-international'] ? null : auditInternational();
-const incumbentGates = Object.values(perMap).every(x => x.legacyGates && Object.values(x.legacyGates).every(Boolean));
-const auditGates = Object.values(perMap).every(x => Object.values(x.sampleGates).every(Boolean));
+const fullSample = !proProfile && maps.length === ALL_MAP_IDS.length && numMatches >= 5;
+const fullProSchedule = proProfile && values.maps === undefined && numMatches === 2;
+const international = proProfile || values['skip-international'] ? null : auditInternational();
+const incumbentGates = proProfile ? null
+  : Object.values(perMap).every(x => x.legacyGates && Object.values(x.legacyGates).every(Boolean));
+const auditGates = proProfile ? null
+  : Object.values(perMap).every(x => Object.values(x.sampleGates).every(Boolean));
 const audit = {
   schemaVersion: 1,
   source: { commit: spawnSync('git', ['rev-parse', 'HEAD'], {cwd: root, encoding: 'utf8'}).stdout?.trim() || null,
     worktree: spawnSync('git', ['status', '--porcelain'], {cwd: root, encoding: 'utf8'}).stdout?.trim() || null },
-  config: { maps, numMatches, hz: 1 / FIXED_DT, fullSample, maxTicks, fixture: 'assertBalancedMaps/XLG mirror',
-    seedFormula: '1000 + trialIndex * 97 + firstMapLetterCodePoint * 13' },
+  config: { profile: values.profile, maps, numMatches, hz: 1 / FIXED_DT, fullSample, maxTicks,
+    fixture: proProfile ? 'Team Liquid mirror, canonical player identities and real roster skills/traits intact' : 'assertBalancedMaps/XLG mirror',
+    ...(proProfile && { sourceRoster: TEAMS_BY_ID.tl.roster.map(p => ({
+      id: p.id, handle: p.handle, role: p.role, agentPool: p.agentPool, traits: p.traits,
+      rating: p.rating, aim: p.aim, gameSense: p.gameSense, clutch: p.clutch, composure: p.composure, utility: p.utility,
+    })) }),
+    seedFormula: proProfile ? '20261217 + ALL_MAP_IDS.indexOf(mapId) * 1009 + trialIndex * 131'
+      : '1000 + trialIndex * 97 + firstMapLetterCodePoint * 13' },
   wallSeconds: (performance.now() - started) / 1000,
   total,
   releaseChecks: { fullSample, atLeastThousandRounds: total.rounds >= 1000, incumbentGates, auditGates },
+  proContactSample: proProfile ? { completeSchedule: fullProSchedule, within120To260Rounds: total.rounds >= 120 && total.rounds <= 260 } : null,
   mapResults: perMap,
   international,
 };
 console.log(`[pro-audit] completed ${total.finishedMatches}/${total.matches} first maps; rounds ${total.rounds}; ` +
   `plants ${total.planted}; real zero-clock explosions ${total.naturalDetonations}; defuses ${total.defused}.`);
+if (proProfile) console.log('[pro-audit] pro off-angle ' + (total.offAngleStats === null
+  ? 'telemetry unavailable on this checkout' : JSON.stringify(total.offAngleStats)));
 if (values.report) {
   const file = resolve(process.cwd(), values.report);
   writeFileSync(file, JSON.stringify(audit, null, 2) + '\n', { flag: 'wx' });
   console.log(`[pro-audit] raw JSON: ${file}`);
 }
-if (total.finishedMatches !== total.matches || (fullSample && total.rounds < 1000)) process.exitCode = 1;
+if (total.finishedMatches !== total.matches || (fullSample && total.rounds < 1000) ||
+    (fullProSchedule && !audit.proContactSample.within120To260Rounds)) process.exitCode = 1;
