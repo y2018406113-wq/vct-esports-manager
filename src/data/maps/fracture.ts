@@ -49,6 +49,7 @@ export const FRACTURE_MAP = buildExpansionMap({
     ['low', 'fracture-mid-low', 'Mid Courtyard Box', '中庭矮箱', 458, 469, 476, 487],
     ['low', 'fracture-a-lobby-low', 'A Lobby Box', 'A 大厅矮箱', 754, 444, 770, 460],
     ['low', 'fracture-b-lobby-low', 'B Lobby Box', 'B 大厅矮箱', 224, 504, 240, 520],
+    ['high', 'fracture-b-south-high', 'B South Corner', 'B 南侧转角高箱', 226, 585, 241, 603],
   ],
   navNodes: [
     ['atk-spawn-north', 504, 142, 'AttackerSpawn', 'North Attacker Spawn', '北侧进攻出生点'],
@@ -80,7 +81,7 @@ export const FRACTURE_MAP = buildExpansionMap({
     ['wp-f-1', 298, 322, 'Mid'],
     ['wp-f-2', 322, 490, 'B'],
     ['wp-f-3', 206, 586, 'B'],
-    ['wp-f-4', 338, 822, 'Mid'],
+    ['wp-f-4', 338, 822, 'Mid', 'Southwest Bend', '西南拐角'],
     ['wp-f-5', 366, 418, 'Mid'],
     ['wp-f-6', 666, 470, 'Mid'],
     ['wp-f-7', 678, 506, 'Mid'],
@@ -90,7 +91,7 @@ export const FRACTURE_MAP = buildExpansionMap({
     ['wp-f-11', 782, 510, 'A'],
     ['wp-f-12', 834, 610, 'A'],
     ['wp-f-13', 634, 782, 'Mid'],
-    ['wp-f-14', 590, 886, 'Mid'],
+    ['wp-f-14', 590, 886, 'Mid', 'Southeast Bend', '东南拐角'],
   ],
   navEdges: [
     ['atk-spawn-north', 'n-west'], ['atk-spawn-north', 'n-east'],
@@ -180,9 +181,10 @@ export const FRACTURE_MAP = buildExpansionMap({
   ],
   attackPrepSpots: [
     ['fracture-atk-prep-a1', 'A', 'A Northeast Prep', 'A 东北备战位', 692, 185, Math.PI / 2],
-    ['fracture-atk-prep-a2', 'A', 'A Southeast Prep', 'A 东南备战位', 645, 770, -Math.PI / 4],
+    // Stage behind the south barriers, not beyond the bends looking into site.
+    ['fracture-atk-prep-a2', 'A', 'A Southeast Prep', 'A 东南备战位', 615, 870, -Math.PI / 2],
     ['fracture-atk-prep-b1', 'B', 'B Northwest Prep', 'B 西北备战位', 300, 175, Math.PI / 2],
-    ['fracture-atk-prep-b2', 'B', 'B Southwest Prep', 'B 西南备战位', 309, 789, Math.PI],
+    ['fracture-atk-prep-b2', 'B', 'B Southwest Prep', 'B 西南备战位', 458, 832, Math.PI],
     ['fracture-atk-prep-m1', 'Mid', 'Mid South Prep', '中路南备战位', 495, 760, -Math.PI / 2],
   ],
   defensePrepSpots: [
