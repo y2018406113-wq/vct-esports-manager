@@ -293,10 +293,10 @@ describe('VCT 2026 Core Database Integrity', () => {
     }
   });
 
-  it('provides mastery for all 11 layouts on every team and valid 0-1000 map geometry', () => {
+  it('provides mastery for all 13 layouts on every team and valid 0-1000 map geometry', () => {
     expect(MAPS).toHaveLength(7);
-    expect(ALL_MAPS).toHaveLength(11);
-    expect(new Set(ALL_MAP_IDS).size).toBe(11);
+    expect(ALL_MAPS).toHaveLength(13);
+    expect(new Set(ALL_MAP_IDS).size).toBe(13);
     expect(MAPS.every((m) => m.activeInPool)).toBe(true);
     for (const team of TEAMS_2026) {
       for (const mapId of ALL_MAP_IDS) {

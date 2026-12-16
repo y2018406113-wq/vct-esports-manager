@@ -18,8 +18,8 @@ function banGlobalDraws() {
   vi.spyOn(Math, 'random').mockImplementation(() => { throw Error('unseeded match draw'); });
 }
 
-function play(seed: number, speed: 2 | 4) {
-  const game = new MatchSimulator({ ...fixture, seed });
+function play(seed: number, speed: 2 | 4, mapOrder = fixture.mapOrder) {
+  const game = new MatchSimulator({ ...fixture, seed, mapOrder });
   game.setSimSpeed(speed);
   game.setTeamTactic('A', 'EXECUTE_B');
   const outcomes: RoundHistoryEntry[] = [];
@@ -71,6 +71,14 @@ describe('deterministic match streams', () => {
     const c = play(20261216, 4);
     expect(c.kills).not.toEqual(a.kills);
     expect(c.acs).not.toEqual(a.acs);
+  }, 90_000);
+
+  it('replays Breeze and Icebox as live BO3 maps, including player ACS and events', () => {
+    banGlobalDraws();
+    const order: MatchSimulatorOptions['mapOrder'] = ['breeze', 'icebox', 'split'];
+    const series = play(20261215, 4, order);
+    expect(series.maps.slice(0, 2).map(m => m.mapId)).toEqual(['breeze', 'icebox']);
+    expect(play(20261215, 2, order)).toEqual(series);
   }, 90_000);
 
   it('resumes the exact cursor and event IDs; reading or advancing another game cannot steal draws', () => {

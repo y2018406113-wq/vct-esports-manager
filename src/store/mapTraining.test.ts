@@ -96,6 +96,18 @@ it('shares scouting quota, keeps legacy logs intact and caps fractional gains wi
   expect(state().scrimQuota.remainingThisWeek).toBe(4);
 });
 
+it.each([[2024, 'icebox'], [2026, 'breeze']] as const)('allows %i training on %s without inventing annual results', async (year, id) => {
+  const slot = 'hist-' + year + ':training';
+  state().startNewCareer('hist-' + year + ':edg', slot);
+  const before = own().mapMastery[id]!;
+  const annualBefore = structuredClone(getRecordedMapMastery(own().id, id));
+  expect(state().trainMaps(request(id))).toHaveLength(1);
+  await state().saveCurrentCareer();
+  expect(await state().loadCareerFromSlot(slot)).toBe(true);
+  expect(own().mapMastery[id]).toBe(before + 1);
+  expect(getRecordedMapMastery(own().id, id)).toEqual(annualBefore);
+});
+
 it.each([2024, 2025, 2026])('uses only %i active tactical maps; annual scores and their sample sizes cannot change', async year => {
   const slot = 'hist-' + year + ':training';
   state().startNewCareer('hist-' + year + ':edg', slot);
@@ -104,7 +116,7 @@ it.each([2024, 2025, 2026])('uses only %i active tactical maps; annual scores an
   const original = own().mapMastery[mapId]!;
   const display = () => getTeamMapMastery(own(), state());
   const annualBefore = display();
-  expect(state().trainMaps(request(mapId, year === 2024 ? 'icebox' : 'breeze'))).toBeNull();
+  if (year === 2025) expect(state().trainMaps(request(mapId, 'breeze'))).toBeNull();
   expect(state().trainMaps(request(mapId, 'summit'))).toBeNull();
   expect(state().scrimQuota.remainingThisWeek).toBe(3);
   expect(state().trainMaps(request(mapId))).toHaveLength(1);

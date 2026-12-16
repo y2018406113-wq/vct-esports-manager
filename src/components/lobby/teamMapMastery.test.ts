@@ -12,7 +12,7 @@ it('uses annual results for Santiago without taking the saved simulation rating'
   const mastery = getTeamMapMastery({ ...team, mapMastery: { ...team.mapMastery, breeze: 99 } }, career());
 
   expect(mastery).toMatchObject({ title: '2026 圣地亚哥大师赛 · 地图熟练度', patch: '12.03', recordedCount: 7, average: 75 });
-  expect(mastery.cards.find(card => card.map.id === 'breeze')).toMatchObject({ score: 75, samples: 2, map: { scoreOnly: true } });
+  expect(mastery.cards.find(card => card.map.id === 'breeze')).toMatchObject({ score: 75, samples: 2, map: { assetPath: '/assets/maps/breeze.png' } });
 
   career().simulateCurrentStage();
   const cnStage = getTeamMapMastery(team, career());

@@ -17,6 +17,7 @@ function fixture() {
 describe('赛前地图对比', () => {
   it('始终从执教方计算差值，排序不改图池或引擎候选，缺值不当零', () => {
     const veto = fixture();
+    delete veto.teamA.mapMastery.icebox; // Partial legacy roster.
     const original = [...veto.availableMaps];
     const pool = Object.freeze(['icebox', 'lotus', 'bind'] as const);
     expect(mapComparisons(veto, pool, 'advantage').map(row => [row.id, row.gap])).toEqual([
@@ -39,13 +40,14 @@ describe('赛前地图对比', () => {
     });
   });
 
-  it('仅比分图不冒充战术蓝图，不给等待方提供可操作的禁选入口', () => {
+  it('已接入实况地图显示真实蓝图，不给等待方提供可操作的禁选入口', () => {
     const veto = { ...fixture(), userSide: 'B' as const, availableMaps: ['icebox' as const] };
     const html = renderToStaticMarkup(<VetoBoard veto={veto} mapPool={['icebox']}
       matchId="ui-compare" games={[]} isCareerMatch={false} onChoose={() => {}} />);
-    expect(html).toContain('仅比分模拟');
-    expect(html).toContain('阵容不生效');
-    expect(html).not.toMatch(/<img|战术蓝图|包点/);
+    expect(html).not.toContain('仅比分模拟');
+    expect(html).not.toContain('阵容不生效');
+    expect(html).toContain('icebox.png');
+    expect(html).toContain('2 包点');
     expect(html).toMatch(/<button[^>]*disabled[^>]*data-testid="bp-map-action-icebox"/);
   });
 });

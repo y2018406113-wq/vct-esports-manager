@@ -1,3 +1,4 @@
+import { legacyScoreFixture } from '../../engine/legacyScoreFixture';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { TEAMS_BY_ID } from '../../data';
@@ -29,6 +30,7 @@ describe('赛前情报', () => {
       teamA: { ...teamA, mapMastery: { ...teamA.mapMastery, bind: 75, lotus: 40 } },
       teamB: { ...teamB, mapMastery: { ...teamB.mapMastery, bind: 70, lotus: 90 } },
     });
+    delete veto.teamA.mapMastery.icebox; // Partial legacy roster.
     veto.availableMaps = ['icebox', 'bind', 'lotus'];
     expect(simulationMastery(veto.teamA, 'icebox')).toBeUndefined();
     expect(scoutVeto(veto)).toMatchObject({ count: 2, banning: true, best: { id: 'lotus', gap: -50 } });
@@ -78,6 +80,7 @@ describe('临场与复盘', () => {
   });
 
   it('BO5 从仅比分地图转到实况，未出场地图不套用战术，不给比分图补造回合', () => {
+    legacyScoreFixture('breeze');
     const sim = new MatchSimulator({ ...options, bestOf: 5, mapOrder: ['breeze', 'bind', 'haven', 'lotus', 'sunset'],
       scoreOnlyMap: mapId => ({ ...score, mapId }),
     });

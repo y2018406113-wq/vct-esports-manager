@@ -1,3 +1,4 @@
+import { legacyScoreFixture } from './legacyScoreFixture';
 import { describe, expect, it, vi } from 'vitest';
 import { MAPS_BY_ID, TEAMS_BY_ID } from '../data';
 import { captureHistoricalMatchPool } from '../store/historicalMatchPool';
@@ -224,6 +225,7 @@ describe('版本、续播与跨图结算', () => {
   });
 
   it('两张实况图之间仅比分图不生成助攻，回合末恢复及终场快照只累计一次', () => {
+    legacyScoreFixture('icebox');
     const scoreOnlyMap: NonNullable<MatchSimulatorOptions['scoreOnlyMap']> = mapId => ({
       mapId, teamAScore: 5, teamBScore: 13, winnerId: TEAMS_BY_ID.nova!.id,
       mvpPlayerId: TEAMS_BY_ID.nova!.roster[0]!.id,
@@ -252,6 +254,7 @@ describe('版本、续播与跨图结算', () => {
   });
 
   it('纯比分系列直接结束时没有选手事件和系列数据', () => {
+    legacyScoreFixture('icebox', 'breeze');
     const sim = match({
       mapOrder: ['icebox', 'breeze', 'split'],
       scoreOnlyMap: mapId => ({

@@ -1,4 +1,5 @@
-// Task-3 strict gate for the three newly completed 2D maps (fracture / pearl / split).
+import { legacyScoreFixture } from './legacyScoreFixture';
+// Live layout gate for the five added 2D maps, including both authored diagrams.
 // Fast vitest coverage only: layout completeness, spawn non-visibility, path
 // reachability, BO3 entry into the live simulator, all 30 workshop agents entering
 // BP and the 2D sim per map, and career_saves old-slot + workshop-override retention.
@@ -29,7 +30,7 @@ import { quickMapRating, simulateSingleMapScore } from '../store/tournamentEngin
 import { listCareerSaveSlots, loadCareerSnapshot, saveCareerSnapshot } from '../store/storage';
 import { useCareerStore } from '../store/useCareerStore';
 
-const NEW_MAPS: MapId[] = ['fracture', 'pearl', 'split'];
+const NEW_MAPS: MapId[] = ['fracture', 'pearl', 'split', 'breeze', 'icebox'];
 const EXISTING_MAPS: MapId[] = ['abyss', 'bind', 'haven', 'lotus'];
 const AUDIT_FILLERS: MapId[] = ['abyss', 'haven', 'lotus'];
 
@@ -108,6 +109,11 @@ function assertCompleteLayout(map: TacticalMapData): void {
     checkPt(`site ${zone.site} plantPoint`, zone.plantPoint, 4);
     checkPt(`site ${zone.site} center`, zone.center, 0);
     if (!pointInPolygon(zone.plantPoint, zone.plantPolygon)) fail(`${map.id}: site ${zone.site} plantPoint outside plantPolygon`);
+    for (const { position, watch } of zone.defenseHoldPositions ?? []) {
+      checkPt('defender position', position, 4);
+      checkPt('defender line', watch, 2);
+      if (checkLineOfSight(map, position, watch) !== 'clear') fail(map.id + ': invalid defensive sightline');
+    }
     zone.defaultPostPlantPositions.forEach((p, i) => checkPt(`site ${zone.site} postPlant[${i}]`, p, 2));
   }
   for (const node of map.navNodes) checkPt(`nav ${node.id}`, node.position, 2);
@@ -368,18 +374,21 @@ describe('CompleteMaps gate — all 30 workshop agents enter BP and 2D on every 
       return [score.teamAScore, score.teamBScore];
     });
     expect(scores(team)).not.toEqual(scores(base));
+    const [first, second] = (['icebox','breeze','pearl'] as MapId[]).filter(m => m !== id);
+    const restore = legacyScoreFixture(first!, second!);
     const sim = new MatchSimulator({
       matchId: 'workshop-decider-' + id, teamA: team, teamB: other, bestOf: 3,
       mapDrafts: [
-        {mapId:'icebox', startingAttackSide:'A'}, {mapId:'breeze', startingAttackSide:'B'},
+        {mapId:first!, startingAttackSide:'A'}, {mapId:second!, startingAttackSide:'B'},
         {mapId:id, startingAttackSide:'A', teamAAgents:side},
       ],
       scoreOnlyMap: (mapId, startingAttackSide, rng) => ({
         ...simulateSingleMapScore(team, other, mapId, rng, false, {forceStartingAttackSide:startingAttackSide}),
-        teamAScore: mapId === 'icebox' ? 13 : 9, teamBScore: mapId === 'icebox' ? 9 : 13,
-        winnerId: mapId === 'icebox' ? team.id : other.id,
+        teamAScore: mapId === first ? 13 : 9, teamBScore: mapId === first ? 9 : 13,
+        winnerId: mapId === first ? team.id : other.id,
       }),
     });
+    restore();
     const restored = MatchSimulator.restore(JSON.parse(JSON.stringify(sim.exportResumeState(true)!)), () => {
       throw new Error('决胜图续播不应重算已结束的比分图');
     });

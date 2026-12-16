@@ -1,7 +1,8 @@
+import { assertBalancedMaps } from './assertBalancedMaps';
 import { describe, expect, it } from 'vitest';
 import { MAPS_BY_ID, TEAMS_BY_ID } from '../data';
 import { simulateSingleMapScore } from '../store';
-import type { LivePlayerState, MapId, Point2D, Team } from '../types';
+import type { LivePlayerState, Point2D, Team } from '../types';
 import {
   BUY_PHASE_DURATION_SEC,
   CombatResolver,
@@ -1217,115 +1218,7 @@ describe('Buy Phase Barriers, Economy Receipts & Zero Spawn-Peek Combat (All 4 M
   it(
     'achieves balanced 35%~65% attacker winrates, >=30% plant rate, and <=25% timeouts across all 7 active maps at 60fps',
     () => {
-      const baseTeam = TEAMS_BY_ID.xlg!;
-      const makeBalanced = (tag: string): Team => ({
-        ...baseTeam,
-        id: `${baseTeam.id}-${tag}`,
-        shortName: `${baseTeam.shortName}${tag}`,
-        attackRating: 82,
-        defenseRating: 82,
-        mapMastery: {
-          abyss: 82,
-          bind: 82,
-          corrode: 82,
-          haven: 82,
-          lotus: 82,
-          summit: 82,
-          sunset: 82,
-          ascent: 82,
-        },
-        roster: baseTeam.roster.map((p, idx) => ({
-          ...p,
-          id: `${p.id}-${tag}-${idx}`,
-          aim: 82,
-          gameSense: 82,
-          clutch: 82,
-          composure: 82,
-          utility: 82,
-          isIgl: false,
-          traits: ['refrag_specialist'],
-        })),
-      });
-
-      const results: Record<MapId, { rounds: number; atkWinRate: number; plantRate: number; timeoutRate: number }> =
-        {} as Record<MapId, { rounds: number; atkWinRate: number; plantRate: number; timeoutRate: number }>;
-
-      for (const mapId of ['abyss', 'bind', 'corrode', 'haven', 'lotus', 'summit', 'sunset'] as MapId[]) {
-        let rounds = 0;
-        let atkWins = 0;
-        let plants = 0;
-        let timeouts = 0;
-
-        for (let m = 0; m < 3; m++) {
-          const tA = makeBalanced(`${mapId}-m${m}A`);
-          const tB = makeBalanced(`${mapId}-m${m}B`);
-          const sim = new MatchSimulator({
-            matchId: `bal-${mapId}-${m}`,
-            teamA: tA,
-            teamB: tB,
-            bestOf: 3,
-            mapOrder: [mapId, mapId, mapId],
-            buyPhaseDurationSec: 0,
-            roundEndDurationSec: 0.1,
-            rng: createSeededRng(1000 + m * 97 + mapId.charCodeAt(0) * 13),
-          });
-
-          let seenRounds = 0;
-          let ticks = 0;
-          let plantedThisRound = false;
-          while (
-            ticks < 200000 &&
-            sim.getSnapshot().bo3.currentMapIndex === 0 &&
-            sim.getSnapshot().phase !== 'MATCH_END'
-          ) {
-            const snap = sim.getSnapshot();
-            if ((snap.phase === 'LIVE_ROUND' || snap.phase === 'POST_PLANT') && snap.round.spikePlanted) {
-              plantedThisRound = true;
-            }
-            if (snap.phase === 'LIVE_ROUND' && (snap.round.roundElapsedSec ?? 0) <= 2.0) {
-              const firstDead = snap.players.find((p) => !p.alive);
-              const k = snap.killFeed[0];
-              expect(
-                snap.players.every((p) => p.alive),
-                `${mapId} r${snap.round.roundNumber} t=${(snap.round.roundElapsedSec ?? 0).toFixed(2)}s dead=${firstDead?.handle}@(${Math.round(firstDead?.position.x ?? 0)},${Math.round(firstDead?.position.y ?? 0)}) by ${k?.killerHandle}@(${Math.round(k?.killPosition?.x ?? 0)},${Math.round(k?.killPosition?.y ?? 0)})`,
-              ).toBe(true);
-            }
-            if (snap.round.roundHistory.length > seenRounds) {
-              for (let r = seenRounds; r < snap.round.roundHistory.length; r++) {
-                const rec = snap.round.roundHistory[r]!;
-                rounds++;
-                if (rec.winnerSide === rec.attackingSide) atkWins++;
-                if (
-                  plantedThisRound ||
-                  rec.reason === 'SPIKE_DETONATED' ||
-                  rec.reason === 'SPIKE_DEFUSED'
-                ) {
-                  plants++;
-                }
-                if (rec.reason === 'TIME_EXPIRED') timeouts++;
-                plantedThisRound = false;
-              }
-              seenRounds = snap.round.roundHistory.length;
-            }
-            sim.stepFixedTick(FIXED_DT);
-            ticks++;
-          }
-        }
-
-        const atkWinRate = atkWins / Math.max(1, rounds);
-        const plantRate = plants / Math.max(1, rounds);
-        const timeoutRate = timeouts / Math.max(1, rounds);
-        results[mapId] = { rounds, atkWinRate, plantRate, timeoutRate };
-
-        expect(rounds, `${mapId} simulated rounds`).toBeGreaterThanOrEqual(45);
-        expect(
-          atkWinRate,
-          `${mapId} atkWinRate=${(atkWinRate * 100).toFixed(1)}% plantRate=${(plantRate * 100).toFixed(1)}% timeoutRate=${(timeoutRate * 100).toFixed(1)}% rounds=${rounds}`,
-        ).toBeGreaterThanOrEqual(0.35);
-        expect(atkWinRate, `${mapId} atkWinRate=${(atkWinRate * 100).toFixed(1)}%`).toBeLessThanOrEqual(0.65);
-        expect(plantRate, `${mapId} plantRate`).toBeGreaterThanOrEqual(0.3);
-        expect(timeoutRate, `${mapId} timeoutRate`).toBeLessThanOrEqual(0.25);
-      }
+      const results = assertBalancedMaps(['abyss', 'bind', 'corrode', 'haven', 'lotus', 'summit', 'sunset']);
 
       // Attack-leaning Abyss & Lotus should remain cleanly balanced in active 7-map simulation
       expect(results.abyss.atkWinRate).toBeGreaterThanOrEqual(0.35);

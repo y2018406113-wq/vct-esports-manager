@@ -18,6 +18,8 @@ const gates: Record<LayoutMapId, Partial<Record<SiteId, [string, string]>>> = {
   ascent:   { A: ['a-choke', 'a-tree'], B: ['b-lane', 'mid-market-south'] },
   fracture: { A: ['e-lobe', 'e-arm-mid'], B: ['b-south', 'b-main'] },
   pearl:    { A: ['a-lobby', 'mid-east'], B: ['b-lobby', 'mid-west'] },
+  icebox:   { A: ['a-belt', 'a-pipes'], B: ['b-main', 'b-outer'] },
+  breeze:   { A: ['a-cave', 'a-link'], B: ['b-main', 'b-tunnel'] },
   split:    { A: ['a-lobby', 'a-ct'], B: ['b-lobby', 'mid-bottom'] },
 };
 
@@ -25,18 +27,20 @@ const gates: Record<LayoutMapId, Partial<Record<SiteId, [string, string]>>> = {
 // directly into Short or Hookah, not through a made-up central connector.
 // On Abyss let them clear the deep Mid leg while the main pack holds outside.
 const approaches = {
+  breeze: { A: ['a-hall', 'mid-floor', 'a-elbow'], B: ['b-lobby', 'mid-floor', 'mid-west'] },
+  icebox: { A: ['a-bend', 'a-main', 'a-wing'], B: ['b-green', 'b-lobby', 'b-long'] },
   bind:  { A: ['a-bath', 'a-short', 'a-link'], B: ['b-long', 'b-short', 'b-link'] },
   abyss: { A: ['a-lobby', 'mid-top', 'mid-vent'], B: ['b-main', 'mid-library', 'mid-bend'] },
 } as const;
 
 export function splitSetup(map: TacticalMapData, site: SiteId) {
-  if ((map.id !== 'bind' && map.id !== 'abyss') || (site !== 'A' && site !== 'B')) return;
+  if ((map.id !== 'bind' && map.id !== 'abyss' && map.id !== 'icebox' && map.id !== 'breeze') || (site !== 'A' && site !== 'B')) return;
   const [main, wing, link] = approaches[map.id][site].map(id => map.navNodes.find(n => n.id === id));
   if (main && wing && link) return { main, wing, link };
 }
 
 export function splitGates(map: TacticalMapData, site: SiteId) {
-  if (map.scoreOnly || map.id === 'breeze' || map.id === 'icebox') return;
+  if (map.scoreOnly) return;
   const names = gates[map.id]?.[site];
   if (!names) return;
   const [a, b] = names.map(id => map.navNodes.find(n => n.id === id));

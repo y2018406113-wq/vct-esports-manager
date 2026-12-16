@@ -17,8 +17,8 @@ import type { LayoutMapId, MapId, TacticalMapData, Team } from '../../types';
  * Maps other than the three simulation maps always return 0.
  *
  * Existing numeric values for fracture/pearl/split are kept untouched,
- * ratings/economy/roster are never modified, and only those three fields
- * may be added to mapMastery. icebox/breeze are intentionally not filled.
+ * ratings/economy/roster are never modified. The two new 2D maps start at
+ * the neutral simulation fallback if an old slot has no trained value.
  * This module imports types only (no TEAMS / maps-index runtime imports),
  * so callers apply it at their chosen integration point without cycles.
  */
@@ -79,6 +79,9 @@ export function completeMapProfile(team: Team): Team {
     if (typeof given !== 'number' || !Number.isFinite(given)) {
       mastery[mapId] = simulatedMastery(team, mapId);
     }
+  }
+  for (const mapId of ['breeze', 'icebox'] as const) {
+    if (!Number.isFinite(mastery[mapId])) mastery[mapId] = FALLBACK_MEAN;
   }
   return { ...team, mapMastery: mastery };
 }

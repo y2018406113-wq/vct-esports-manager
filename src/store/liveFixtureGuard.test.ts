@@ -1,3 +1,4 @@
+import { legacyScoreFixture } from '../engine/legacyScoreFixture';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MatchSimulator } from '../engine';
 import type { ScheduleMatch } from '../types';
@@ -10,13 +11,16 @@ const rng = () => 0.5;
 function game(match: ScheduleMatch, finished: boolean) {
   const { teams } = career();
   const teamA = teams[match.teamAId!]!, teamB = teams[match.teamBId!]!;
+  const restore = finished ? legacyScoreFixture('icebox','breeze') : undefined;
   const sim = new MatchSimulator({
     matchId: match.id, bestOf: match.bestOf, teamA, teamB, rng,
     mapOrder: finished ? ['icebox', 'breeze', 'split'] : ['lotus', 'haven', 'bind'],
     scoreOnlyMap: (map, side, roll) =>
       simulateSingleMapScore(teamA, teamB, map, roll, false, { forceStartingAttackSide: side }),
   });
-  return sim.exportSessionState(true)!;
+  const snapshot = sim.exportSessionState(true)!;
+  restore?.();
+  return snapshot;
 }
 
 function setup(finished = false, regular = false) {

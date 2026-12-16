@@ -1,3 +1,4 @@
+import { legacyScoreFixture } from '../engine/legacyScoreFixture';
 import { describe, expect, it, vi } from 'vitest';
 import { resolveVctMapPool, type MapPoolResolution, type PoolScope } from '../data/eras/vctMapPools';
 import * as officialRegistry from '../data/eras/vctMapPools';
@@ -43,7 +44,7 @@ describe('fixture-bound historical map pools', () => {
     expect(scopeForHistoricalFixture(2026,{...regional,region:undefined})).toBeNull();
     expect(scopeForHistoricalFixture(2026,{...regional,tournamentId:'STAGE_2_PLAYOFFS'})).toBeNull();
   });
-  it('persists all seven official names, including Icebox as a score-only map after JSON reload', () => {
+  it('persists all seven official names, including Icebox after JSON reload', () => {
     const captured = captureHistoricalMatchPool(2024,globalFixture);
     expect(captured.official?.maps).toHaveLength(7);
     expect(captured.official?.competitionPatch).toBe('9.02');
@@ -184,6 +185,7 @@ describe('fixture-bound historical map pools', () => {
     const state = useCareerStore.getState();
     const m = state.getNextUserMatch()!;
     const teamA = state.teams[m.teamAId!]!, teamB = state.teams[m.teamBId!]!;
+    const restore = legacyScoreFixture('icebox');
     const scoreOnlyMap = (id: MapId) => simulateSingleMapScore(teamA, teamB, id, () => 0.35);
     const sim = new MatchSimulator({matchId:m.id,teamA,teamB,bestOf:3,mapOrder:['icebox','ascent','lotus'],scoreOnlyMap});
     expect(sim.getSnapshot().map.id).toBe('ascent');
@@ -194,6 +196,7 @@ describe('fixture-bound historical map pools', () => {
     expect(await state.loadCareerFromSlot(slot)).toBe(true);
     const live = useCareerStore.getState().activeLiveMatch!;
     expect(live.historicalMapPool?.official?.id).toBe('2025-cn-stage-1-v1');
+    restore();
     const restored = MatchSimulator.restore(live, scoreOnlyMap);
     expect(restored.getSnapshot().map.id).toBe('ascent');
     expect(restored.getSeriesMapResults()).toEqual(sim.getSeriesMapResults());
