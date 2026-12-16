@@ -2083,6 +2083,8 @@ export class MatchSimulator {
     return this.tacticalAI.step(frame);
   }
 
+  public getOffAngleStats() { return { ...this.tacticalAI.offAngles.stats }; }
+
   private stepCombatFrame(dt: number) {
     const frame: CombatStepContext = this.combatFrame ??= {
       map: this.currentMap, players: this.players, rosterById: this.rosterById,
@@ -2099,6 +2101,7 @@ export class MatchSimulator {
         this.markAbility(p.playerId, label);
       },
       isPlayerMoving: pid => this.tacticalAI.isPlayerMoving(pid),
+      offAngles: this.tacticalAI.offAngles,
       areaAimState: pid => this.tacticalAI.getAreaAimState(pid, this.roundElapsedSec),
       isPlayerPlantingOrDefusing: pid => this.tacticalAI.isPlayerBusyWithSpike(pid),
       isPlayerLurking: pid => this.tacticalAI.isPlayerLurking(pid),
@@ -2288,6 +2291,10 @@ export class MatchSimulator {
 
     // 4. Combat Resolution (strict Wall LOS, Holding Angle, Refrag, Smoke/Flash penalties, Side Bias, Mastery)
     const combatOut = this.stepCombatFrame(dt);
+    const ambushMoments = this.tacticalAI.offAngles.drain();
+    if (ambushMoments) for (const m of ambushMoments) {
+      this.addCommentary(m.text, m.kill ? 'KILL' : 'TACTIC', m.kill ? 'highlight' : 'normal');
+    }
 
     for (const shot of combatOut.shots) {
       this.pendingAudioCues.push({ type: 'SHOT', weaponId: shot.weaponId });

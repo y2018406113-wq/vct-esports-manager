@@ -1,4 +1,5 @@
 import type { AreaAimState } from './AreaEffects';
+import type { OffAngleRound } from './OffAngle';
 import { createSeededRng } from './SeededRng';
 import { WEAPONS_BY_ID } from '../data';
 import { aimOnSide } from '../data/playerSideSkills';
@@ -102,6 +103,7 @@ export interface CombatStepContext {
   isPlayerMoving: (playerId: string) => boolean;
   areaAimState?: (playerId: string) => AreaAimState | undefined;
   internationalPressure?: ReadonlyMap<string, {accuracyScale: number; reactionSec: number}>;
+  offAngles?: OffAngleRound;
   onShot?: (player: LivePlayerState, target: Point2D) => void;
   onFatal?: (player: LivePlayerState) => boolean;
   onKill?: (killer: LivePlayerState, victim: LivePlayerState, enemyAlive: number,
@@ -569,6 +571,9 @@ export class CombatResolver {
     let bestLos: 'clear' | 'smoke' = 'clear';
     let bestSmokeMode: SmokeMode = 'none';
     let bestScore = -Infinity;
+    let bestInCone = false;
+    let deliberatelyQuiet = false;
+    const offAngle = ctx.offAngles?.hasPlans && ctx.offAngles.ready(shooter.playerId) ? ctx.offAngles : undefined;
     let lastContact: Point2D | undefined;
     const armed = armedUltimate(shooter);
     const ability = armed ? ultFor(shooter.agentId) : undefined;
@@ -663,6 +668,11 @@ export class CombatResolver {
         if (!shooter.blindTimer) onKnownEnemy?.(shooter.teamSide, enemy.playerId, enemy.position);
       }
 
+      const clearInCone = !!offAngle && los === 'clear' && angleDiff <= Math.PI * 0.48;
+      if (offAngle && clearInCone && offAngle.ignorePassed(shooter, enemy, ctx.roundTimeSec, angleToEnemy, dist) && !isRefrag) {
+        deliberatelyQuiet = true;
+        continue;
+      }
       let score = 1000 - dist;
       if (los === 'clear') score += 500;
       else if (smokeMode === 'revealed') score += 260;
@@ -677,13 +687,14 @@ export class CombatResolver {
       if (score > bestScore) {
         bestScore = score;
         bestTarget = enemy;
+        bestInCone = clearInCone;
         bestLos = los;
         bestSmokeMode = smokeMode;
         lastContact = estimate;
       }
     }
 
-    const cue = !armed && !bestTarget ? this.smoke.hear(shooter, equipmentId, ctx) : undefined;
+    const cue = !armed && !bestTarget && !deliberatelyQuiet ? this.smoke.hear(shooter, equipmentId, ctx) : undefined;
     if (!bestTarget && !cue) {
       if (hasOpponent) this.reactionDelaySec.delete(shooter.playerId);
       return;
@@ -692,7 +703,7 @@ export class CombatResolver {
       bestSmokeMode = 'sound';
       bestLos = 'smoke';
     }
-    return { bestTarget, bestLos, bestSmokeMode, lastContact, armed, ability, equipmentId, shooterWeapon, cue };
+    return { bestTarget, bestLos, bestSmokeMode, lastContact, armed, ability, equipmentId, shooterWeapon, cue, bestInCone };
   }
 
   public step(
@@ -853,6 +864,13 @@ export class CombatResolver {
 
       // Weapon fire rate burst pacing (valorant burst cadence ~0.18s-0.35s for rifles, 1.3s for op)
       const weapon = shooterWeapon;
+      const ambush = ctx.offAngles && bestTarget && contact.bestInCone && !armed && !shooterMoving && !shooter.blindTimer &&
+        !isRefragOpp && ctx.offAngles.ready(shooter.playerId) &&
+        (!weapon?.reloadSec || ctx.roundTimeSec >= (this.magazineState.get(shooter.playerId + ':' + equipmentId)?.reloadUntil ?? 0))
+        ? ctx.offAngles.beforeShot(shooter, bestTarget, ctx.roundTimeSec, aimAngle,
+            distance(shooter.position, bestTarget.position), aliveOppSide.length)
+        : undefined;
+      if (ambush === 'wait') continue;
       let settledFirstShot = false;
       if (!armed && weapon?.reloadSec) {
         const magId = shooter.playerId + ':' + equipmentId;
@@ -897,6 +915,7 @@ export class CombatResolver {
       };
       if (concealed) shot.hideTracer = true;
       shots.push(shot);
+      if (ctx.offAngles?.hasPlans) ctx.offAngles.fired(shooter, ctx.roundTimeSec);
       if (cue) {
         shot.suppression = cue.kind;
         bestTarget = this.smoke.resolve(cue, ctx, shooter) ?? null;
@@ -1049,10 +1068,12 @@ export class CombatResolver {
       shot.headshot = isHeadshot;
       shot.damage = rawDamage;
       shot.hit = didHit;
+      if (ambush === 'rear' && didHit && rawDamage > 0) ctx.offAngles?.hit();
 
       if (didHit && bestTarget.hp <= 0 && !ctx.onFatal?.(bestTarget)) {
         bestTarget.alive = false;
         bestTarget.hp = 0;
+        ctx.offAngles?.kill(shooter, bestTarget, ambush === 'rear', ctx.roundTimeSec);
         bestTarget.deaths += 1;
         shooter.kills += 1;
         const damageAssists = this.damageAssists.settle(bestTarget, shooter, ctx.players, ctx.roundTimeSec);
