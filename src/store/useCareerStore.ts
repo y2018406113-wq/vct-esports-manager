@@ -38,6 +38,7 @@ import { reconcileCohesion, cohesionAfterSeries, cohesionAfterPractice } from '.
 import { signSeasonSponsor, type SponsorId } from './seasonSponsor';
 import { applySeasonRescue, isFinanceCrisis } from './financeCrisis';
 import { repairCrisisRoster } from './crisisRoster';
+import { cancelledRenewals, signRenewal, type RenewalRequest } from './contractRenewal';
 import { addLeagueNews, normalizeLeagueNews, type LeagueNewsItem } from './leagueNews';
 import { hallNewsEvents, negotiationRumor, resultNewsEvents, sponsorNewsEvents, transferNewsEvents, youthNewsEvent } from './careerNewsEvents';
 import { readOrInitializeHonors, retireHonoredPlayers, settleMatchHonors } from './playerHonors';
@@ -194,6 +195,7 @@ export interface CareerState {
 export interface CareerActions {
   setAiTransferActivity: (activity: AiTransferActivity) => void;
   negotiateTransfer: (command: TransferCommand) => TransferResult;
+  renewPlayerContract: (request: RenewalRequest) => Promise<TransferResult>;
   closeTransferWindow: () => TransferResult;
   prepareLeagueMatch: (matchId:string) => TransferResult;
   academyAction: (action: AcademyAction) => { ok: boolean; message: string };
@@ -1757,7 +1759,9 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
   // Reconcile every lineup write (including sales or a demotion) before subscribers or autosave.
   // Never mutate a source roster, a save on disk, or a frozen live-match snapshot.
   const set = (patch: Partial<CareerStore> | ((s: CareerStore) => Partial<CareerStore>)) => commit(state => {
-    const update = typeof patch === 'function' ? patch(state) : patch;
+    const proposed = typeof patch === 'function' ? patch(state) : patch;
+    const update = state.activeSlotId && !('activeSlotId' in proposed)
+      ? {...proposed,...cancelledRenewals(state,proposed)} : proposed;
     const enteringCrisis = update.clubFinance && isFinanceCrisis(update.clubFinance.balance) &&
       ('activeSlotId' in update || !isFinanceCrisis(state.clubFinance.balance));
     const raw = enteringCrisis ? {...update,...ensureCrisisFreeAgents({...state,...update})} : update;
@@ -2198,7 +2202,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         historical: {...source.meta, playoffHonors:history.playoffHonors, dynasty:{openingYear:dynastyOpeningYear(history), offseason:true}},
         seasonYear:source.meta.year, userTeamId, ...roster, phase:'OFFSEASON',
         clubFinance:applySeasonRescue(state.clubFinance,source.meta.year,userTeamId),
-        transferMarket: transferBook({ ...roster, youthAcademy }, state.transferMarket, true),
+        transferMarket: transferBook({ ...roster, youthAcademy, seasonYear:source.meta.year }, state.transferMarket, true),
         youthAcademy,
         seasonReview: growth.seasonReview,
         playerHonors:retireHonoredPlayers(state.playerHonors,retiredPlayers,state.seasonYear,state.teams),
@@ -2272,6 +2276,20 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         triggerAutoSave();
       }
       return { ok, message };
+    },
+
+    renewPlayerContract: async request => {
+      const state=get();
+      if (state.activeLiveMatch || state.preparation || hydrateCheckpoint())
+        return {ok:false,message:'本场备战或实况已开始，赛后可谈续约。'};
+      const {ok,message,patch}=signRenewal(state,request);
+      if (!patch) return {ok,message};
+      set(patch);
+      try {
+        const backend=await get().saveCurrentCareer();
+        if (backend && (backend!=='memory'||typeof window==='undefined')) return {ok,message};
+      } catch { /* Mutation remains valid in the current session; do not claim it is saved. */ }
+      return {ok,message:message+' 目前仅保存在此页面，请勿刷新，先重试保存。'};
     },
 
     editCustomPlayer: async (id, draft) => {
@@ -2417,7 +2435,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const userRegion = state.teams[state.userTeamId]?.region ?? 'CN';
 
       const freeAgents = [...state.freeAgents, ...draftMarketRookies(state.teams, nextSeasonYear)];
-      const transferMarket = transferBook({ ...state, freeAgents }, state.transferMarket, true);
+      const transferMarket = transferBook({ ...state, freeAgents, seasonYear:nextSeasonYear }, state.transferMarket, true);
       set({
         ...end,
         ...growth,

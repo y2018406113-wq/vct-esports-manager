@@ -12,6 +12,7 @@ import { crossTeamLock, transferWindow } from './transferWindow';
 import { sponsorReputation } from './seasonSponsor';
 import { CRISIS_SIGNING_MAX_SALARY, isFinanceCrisis } from './financeCrisis';
 import { missingCoreRole } from './rosterRoleBalance';
+import { projectRenewal } from './contractRenewal';
 import type { CareerState } from './useCareerStore';
 
 type Pool = Pick<CareerState, 'teams' | 'freeAgents'> & Partial<Pick<CareerState, 'youthAcademy'|'clubFinance'|'seasonYear'|'phase'|'userTeamId'>>;
@@ -107,7 +108,7 @@ export function transferBook(pool: Pool, saved?: TransferBook, nextYear = false)
     const value = prev?.value && money(prev.value) ? prev.value : fallback.value;
     const years = prev && oneToThree(prev.years) ? prev.years : fallback.years;
     const prepaidThrough = paidUntil(p, prev);
-    contracts[key] = {
+    const c:MarketContract = {
       value, salary: prev?.salary && money(prev.salary) ? prev.salary : fallback.salary,
       ...(prepaidThrough!==undefined ? {prepaidThrough} : {}),
       promise: prev && validRole(prev.promise) ? prev.promise : fallback.promise,
@@ -115,6 +116,9 @@ export function transferBook(pool: Pool, saved?: TransferBook, nextYear = false)
       years: free ? 0 : nextYear ? Math.max(1, years - 1) : years,
       clause: free ? 0 : prev?.clause && money(prev.clause) ? prev.clause : fallback.clause,
     };
+    // Follow the active contract while the prepaid extension is waiting for its first eligible season.
+    contracts[key]=projectRenewal({...c,...(prev?.expiresAfter!==undefined?{expiresAfter:prev.expiresAfter}:{}),
+      ...(prev?.renewal?{renewal:prev.renewal}:{})},p.teamId,pool.seasonYear);
   }
   const academy = pool.youthAcademy?.reserves.map(({player}) => player);
   for (const team of Object.values(pool.teams)) for (const p of registeredPlayers(team, academy)) add(p, false, team);
@@ -384,7 +388,9 @@ export function planDeal(s: CareerState, t: Proposal) {
     }
   }
   const theirs = seller ? moveRoster(seller,targets,outgoing) : undefined;
-  const error = registrationError(s,mine,outgoing) ?? (theirs && registrationError(s,theirs,targets));
+  const pendingLoan=t.kind==='loan' && [...targets,...outgoing].some(p=>contractOf(s.transferMarket,p).renewal);
+  const error = pendingLoan ? '已预付下季续约薪资的球员暂不参与短租。'
+    : registrationError(s,mine,outgoing) ?? (theirs && registrationError(s,theirs,targets));
   return { home, seller, targets, outgoing, mine, theirs, error };
 }
 

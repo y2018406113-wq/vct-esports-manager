@@ -8,10 +8,18 @@ export interface Terms {
   promise: PromiseRole;
   clause: number;
 }
+/** Prepaid extension starts only after the current deal's last playable season. */
+export interface ContractRenewal extends Terms {
+  startsSeason: number;
+  clubId: string;
+}
 export interface MarketContract extends Terms {
   value: number;
+  /** Last playable season; old saves without the field get a conservative expiry. */
+  expiresAfter?: number;
   /** Inclusive last season covered by wages paid in full on signing. */
   prepaidThrough?: number;
+  renewal?: ContractRenewal;
 }
 export interface IncomingBid {
   id: string;
