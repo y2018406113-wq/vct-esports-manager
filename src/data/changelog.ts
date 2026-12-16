@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v3.4.0';
+export const APP_VERSION = 'v3.4.1';
 
 export interface ChangelogRelease {
   version: string;
@@ -9,6 +9,15 @@ export interface ChangelogRelease {
 
 // Newest first. Add a release here and update APP_VERSION when publishing it.
 export const CHANGELOG: readonly ChangelogRelease[] = [
+  {
+    version: 'v3.4.1',
+    title: '真实选手年龄热修',
+    note: '旧档可直接继续。已养成的能力值、潜力和合同不变。',
+    entries: [
+      { title: '真实出生年审计', description: '按选手档案补齐历史与现役名单的公开出生年。年龄按游戏内赛季年末计算；无可靠资料时继续明确标示为模拟。' },
+      { title: '旧档年龄纠偏', description: '读档时为可核实的真实选手纠正出生年和年龄段，不改写已完成对局与历史战报。' },
+    ],
+  },
   {
     version: 'v3.4.0',
     title: '活联盟 · 从赛前剧本到全图实况',
