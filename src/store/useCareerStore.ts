@@ -37,7 +37,6 @@ import {
   challengersCheckpointFits, prepareChallengersLive, restoreChallengersLive, settleLiveChallengers,
   type ActiveChallengersMatch,
 } from './challengersLive';
-import { afterChallengersResult } from './grassroots';
 import { settleDevelopment, draftMarketRookies, type SeasonReview } from './playerDevelopment';
 import { isSimulatedDynasty, simulatedDynastySeason } from './futureDynasty';
 import { reconcileCohesion, cohesionAfterSeries, cohesionAfterPractice } from './lineupCohesion';
@@ -1975,8 +1974,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
     }
   };
 
-  const blockedByTier2 = (state:CareerState) =>
-    (state as CareerState & {activeChallengersMatch?:{fixture:ScheduleMatch}}).activeChallengersMatch;
+  const blockedByTier2 = (state:CareerState) => state.activeChallengersMatch;
   const moveTier2World = (s:CareerState) => {
     const circuit=s.challengers;
     const home=s.grassroots?.tier==='challengers' && s.teams[s.grassroots.teamId];
@@ -1984,7 +1982,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
   };
   const commitTier2 = (s:CareerState,next:ChallengersState|undefined,original:ChallengersState|undefined,message:string):TransferResult=>{
     if (!next||next===original) return {ok:false,message:'所选次级赛程尚未就绪，或本轮已结算。'};
-    set(afterChallengersResult(s,next));
+    set({...awardAcademyChallengers(s,next),...afterChallengersResult(s,next)});
     triggerAutoSave();
     return {ok:true,message};
   };

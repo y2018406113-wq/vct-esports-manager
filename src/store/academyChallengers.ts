@@ -1,4 +1,3 @@
-import { ACTIVE_MAP_IDS } from '../data';
 import { playerResidency } from '../data/residency';
 import type { Player, Team } from '../types';
 import type { ChallengersEntry, ChallengersState } from '../types/challengers';
@@ -48,7 +47,7 @@ export function academyChallengersEntry(state: CareerState): ChallengersEntry | 
     id, name: home.name + ' · 青训二队', shortName: home.shortName + '.A',
     region: home.region, group: home.group, primaryColor: home.primaryColor, secondaryColor: home.secondaryColor,
     budget: 0, attackRating: 68, defenseRating: 68, roster,
-    mapMastery: current?.mapMastery ?? Object.fromEntries(ACTIVE_MAP_IDS.map(map => [map, 68])),
+    mapMastery: current?.mapMastery ?? {abyss:68,ascent:68,bind:68,corrode:68,haven:68,lotus:68,summit:68,sunset:68},
   };
   // Keep generated reserves consistently identified per club/season, without
   // charging the club, exposing them in the market, or cloning any starter.
