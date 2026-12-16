@@ -38,6 +38,12 @@ import { reconcileCohesion, cohesionAfterSeries, cohesionAfterPractice } from '.
 import { signSeasonSponsor, type SponsorId } from './seasonSponsor';
 import { applySeasonRescue, isFinanceCrisis } from './financeCrisis';
 import { repairCrisisRoster } from './crisisRoster';
+import { admitGrassroots, afterChallengersResult, buildGrassrootsSquad, buildRetention, demoteGrassroots,
+  finishRetention, grassrootsEntry, grassrootsNameError, grassrootsPremierDecision, GRASSROOTS_OPENING_FUNDS,
+  recordGrassrootsEvent, settleGrassrootsFinance, type GrassrootsCareer, type GrassrootsStartInput } from './grassroots';
+import { canEnterAscension, challengersStandings, createChallengers, getChallengersFixture, putChallengersEntry,
+  simulateChallengersFixture as simulateTier2, simulateChallengersRound, validChallengersState } from './challengers';
+import type { ChallengersState } from '../types/challengers';
 import { cancelledRenewals, signRenewal, type RenewalRequest } from './contractRenewal';
 import { addLeagueNews, normalizeLeagueNews, type LeagueNewsItem } from './leagueNews';
 import { hallNewsEvents, negotiationRumor, resultNewsEvents, sponsorNewsEvents, transferNewsEvents, youthNewsEvent } from './careerNewsEvents';
@@ -139,6 +145,8 @@ import {
 } from './moraleSystem';
 
 export interface CareerState {
+  challengers?: ChallengersState;
+  grassroots?: GrassrootsCareer;
   leagueNews: LeagueNewsItem[];
   seasonReview?: SeasonReview;
   playerHonors?: PlayerHonorBook;
@@ -195,6 +203,11 @@ export interface CareerState {
 }
 
 export interface CareerActions {
+  startGrassrootsCareer: (config:GrassrootsStartInput)=>TransferResult;
+  advanceGrassrootsSeason: ()=>TransferResult;
+  simulateGrassrootsRetention: ()=>TransferResult;
+  simulateChallengersFixture: (fixtureId:string)=>TransferResult;
+  advanceChallengersRound: (region:RegionId)=>TransferResult;
   setAiTransferActivity: (activity: AiTransferActivity) => void;
   negotiateTransfer: (command: TransferCommand) => TransferResult;
   renewPlayerContract: (request: RenewalRequest) => Promise<TransferResult>;
@@ -324,6 +337,8 @@ function buildScrimQuota(saved?: ScrimQuotaState): ScrimQuotaState {
 
 export function createInitialState(): CareerState {
   return {
+    grassroots: undefined,
+    challengers: undefined,
     leagueNews: [],
     seasonReview: undefined,
     playerHonors: undefined,
@@ -378,6 +393,8 @@ export function createSnapshotFromState(state: CareerState): CareerSaveSnapshot 
   return {
     version: state.historical ? 4 : 3,
     rosterVersion: 'v2.7',
+    ...(state.grassroots ? {grassroots:state.grassroots} : {}),
+    ...(state.challengers ? {challengers:state.challengers} : {}),
     ...(state.leagueNews.length ? { leagueNews: state.leagueNews } : {}),
     ...(state.seasonReview ? { seasonReview: state.seasonReview } : {}),
     ...(state.playerHonors ? {playerHonors:state.playerHonors} : {}),
@@ -1371,7 +1388,11 @@ function isValidV3Snapshot(snapshot: CareerSaveSnapshot): boolean {
 }
 
 export function migrateLoadedSnapshot(snapshot: CareerSaveSnapshot): Partial<CareerState> {
-  const mergedTeams = mergeTeamsWithDefaults(snapshot.teams, snapshot.transferMarket?.rosterFormat === 'flexible-v1');
+  const grassroots = snapshot.grassroots?.teamId===snapshot.userTeamId && snapshot.teams[snapshot.grassroots.teamId]
+    ? snapshot.grassroots : undefined;
+  // A fictional active field deliberately removes one existing club. Never merge those saved
+  // standings against a base table, or a promoted career would load 13 top-flight clubs.
+  const mergedTeams = grassroots ? snapshot.teams : mergeTeamsWithDefaults(snapshot.teams, snapshot.transferMarket?.rosterFormat === 'flexible-v1');
   const resolvedUserTeamId =
     snapshot.userTeamId && mergedTeams[snapshot.userTeamId]
       ? snapshot.userTeamId
@@ -1407,12 +1428,12 @@ export function migrateLoadedSnapshot(snapshot: CareerSaveSnapshot): Partial<Car
     isDoubleEliminationBracket(snapshot.playoffsBracket) ||
     (snapshot.phase === 'KICKOFF' && isKickoff12Bracket(snapshot.playoffsBracket));
 
-  const needsMigration =
+  const needsMigration = !grassroots && (
     snapshot.version === 1 ||
     snapshot.version === 2 ||
     !isValidV3Snapshot(snapshot) ||
     savedTeamCount < 48 ||
-    !activeBracketValid;
+    !activeBracketValid);
 
   if (needsMigration) {
     const nextYear =
@@ -1460,6 +1481,7 @@ export function migrateLoadedSnapshot(snapshot: CareerSaveSnapshot): Partial<Car
 
   return {
     activeSlotId: snapshot.slotId,
+    grassroots,
     seasonYear: snapshot.seasonYear,
     phase: snapshot.phase === 'LOBBY' ? 'KICKOFF' : snapshot.phase,
     userTeamId: resolvedUserTeamId,
@@ -1929,8 +1951,134 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
     }
   };
 
+  const blockedByTier2 = (state:CareerState) =>
+    (state as CareerState & {activeChallengersMatch?:{fixture:ScheduleMatch}}).activeChallengersMatch;
+  const moveTier2World = (s:CareerState) => {
+    const circuit=s.challengers;
+    const home=s.grassroots?.tier==='challengers' && s.teams[s.grassroots.teamId];
+    return circuit && home ? putChallengersEntry(circuit,grassrootsEntry(home)) : circuit;
+  };
+  const commitTier2 = (s:CareerState,next:ChallengersState|undefined,original:ChallengersState|undefined,message:string):TransferResult=>{
+    if (!next||next===original) return {ok:false,message:'所选次级赛程尚未就绪，或本轮已结算。'};
+    set(afterChallengersResult(s,next));
+    triggerAutoSave();
+    return {ok:true,message};
+  };
+  const finishGrassrootsYear = (s:CareerState, target:'lower'|'promotion'|'relegation',reason=''):TransferResult => {
+    const g=s.grassroots, user=s.userTeamId;
+    if (!g||!user||s.seasonYear>=9999 || s.activeLiveMatch || s.preparation || blockedByTier2(s)||hydrateCheckpoint())
+      return {ok:false,message:'当前不能结算下一赛季，请先结束正在进行的比赛。'};
+    const nextYear=s.seasonYear+1, lower=target!=='relegation';
+    const league=s.challengers?.regions[g.region];
+    const end=advanceTransfers(s);
+    const normalized={...s,...end};
+    const evidence=lower&&league?{...normalized,matchReports:{...s.matchReports,...league.reports}}:normalized;
+    const {retiredPlayers,...growth}=settleDevelopment(evidence);
+    const aged={...normalized,...growth};
+    const released=lower?expireSeasonContracts({...aged,phase:'COMPLETED'}):{};
+    const settled={...aged,...released};
+    const field=target==='promotion'?admitGrassroots(g,settled.teams,nextYear):target==='relegation'
+      ?demoteGrassroots(g,settled.teams,nextYear,reason):{teams:settled.teams,grassroots:g};
+    if (!field || !playableFive(field.teams[user])) return {ok:false,message:'首发或联赛名额不完整，暂不能跨年。'};
+    const {teams,grassroots}=field;
+    const home=teams[user]!, region=home.region;
+    const freeAgents=[...settled.freeAgents,...draftMarketRookies(teams,nextYear)];
+    const clubFinance=lower?settleGrassrootsFinance({...normalized,clubFinance:settled.clubFinance}):settled.clubFinance;
+    const top=grassroots.tier==='vct';
+    const kickoffBrackets=top?generateAllKickoffBrackets(teams):null;
+    const phase=top?'KICKOFF' as const:'CHALLENGERS' as const;
+    set({
+      ...end,...growth,...released,teams,freeAgents,grassroots,seasonYear:nextYear,phase,currentWeek:1,
+      challengers:createChallengers(nextYear,top?[]:[grassrootsEntry(home)],s.challengers),
+      clubFinance:applySeasonRescue(clubFinance,nextYear,user),transferMarket:transferBook(
+        {...settled,teams,freeAgents,seasonYear:nextYear,phase},settled.transferMarket,true),
+      kickoffBrackets,mastersSantiago:null,stage1Regular:[],stage1Playoffs:null,mastersLondon:null,
+      stage2Regular:[],stage2Playoffs:null,stage2TeamsGroupOverrides:{},championsShanghai:null,
+      regularSchedule:[],playoffsBracket:kickoffBrackets?.[region]??[],championTeamId:null,migrationNotice:null,
+      activeLiveMatch:null,preparation:undefined,matchHeatmaps:{},historicalMapPools:{},
+      playerHonors:retireHonoredPlayers(s.playerHonors,retiredPlayers,s.seasonYear,s.teams),matchReports:allMatchReports(s),
+      scrimQuota:refreshScrimQuota(s.scrimQuota),clubhouse:resetClubhouseForNewSeason(s.clubhouse),
+    });
+    triggerAutoSave();
+    return {ok:true,message:target==='promotion'?'晋升赛冠军。已进入 '+nextYear+' 年 VCT 启点赛，临时席位有效期两年。':
+      target==='relegation'?'已进入 '+nextYear+' 年次级联赛，保留俱乐部与阵容。':'次级赛季已结算，继续冲击下一年晋升赛。'};
+  };
+
   return {
     ...createInitialState(),
+
+    startGrassrootsCareer:config=>{
+      const state=get();
+      if (state.phase!=='LOBBY'||state.activeLiveMatch||state.preparation||blockedByTier2(state))
+        return {ok:false,message:'请从选队大厅创建新的草根存档。'};
+      const problem=grassrootsNameError(config);
+      if (problem) return {ok:false,message:problem};
+      const year=2026, found=buildGrassrootsSquad(config,year)!;
+      const home=found.team,defaults=createInitialState(),careerId=newRecordId();
+      const roster=applyLibrary({teams:cloneTeamsMap(TEAMS_2026.map(t=>calibrateOpeningTeam(t,year))),
+        freeAgents:cloneFreeAgents(FREE_AGENTS_2026)},state.globalPlayerPatches);
+      const teams={...roster.teams,[home.id]:home};
+      const transferMarket=dateContracts({...defaults,...roster,teams,seasonYear:year,phase:'CHALLENGERS',userTeamId:home.id,
+        transferMarket:transferBook({...roster,teams,seasonYear:year})});
+      for (const [i,p] of home.roster.entries()) {
+        const key=playerKey(p), terms=contractOf(transferMarket,p);
+        transferMarket.contracts[key]={...terms,salary:found.wages[i]!,years:2,prepaidThrough:0,expiresAfter:year+1};
+      }
+      set({...defaults,...roster,teams,careerId,activeSlotId:home.id+':career:'+careerId,seasonYear:year,
+        phase:'CHALLENGERS',userTeamId:home.id,globalPlayerPatches:state.globalPlayerPatches,saveSlots:state.saveSlots,
+        grassroots:{teamId:home.id,region:home.region,tier:'challengers',foundedYear:year,history:[]},
+        challengers:createChallengers(year,[grassrootsEntry(home)]),
+        transferMarket:{...transferMarket,aiActivity:state.transferMarket.aiActivity},
+        clubFinance:buildInitialClubFinance(GRASSROOTS_OPENING_FUNDS,year),
+        clubhouse:createClubhouseForRoster(home.id,buildMoraleRoster(home))});
+      triggerAutoSave();
+      return {ok:true,message:home.shortName+' 已注册 5 名本土选手，从次级联赛开始征程。'};
+    },
+
+    simulateChallengersFixture:fixtureId=>{
+      const s=get();
+      const circuit=moveTier2World(s);
+      const frozen=blockedByTier2(s)?.fixture;
+      const match=circuit&&getChallengersFixture(circuit,fixtureId)?.fixture;
+      if (frozen&&match&&[frozen.teamAId,frozen.teamBId].some(id=>!!id && (match.teamAId===id||match.teamBId===id)))
+        return {ok:false,message:'这支次级队伍还有已冻结的比赛或备战，请先结束。'};
+      return commitTier2(s,circuit&&simulateTier2(circuit,fixtureId),circuit,'次级比赛及选手战报已结算。');
+    },
+    advanceChallengersRound:region=>{
+      const s=get();
+      if (blockedByTier2(s)?.fixture.region===region)
+        return {ok:false,message:'该赛区有比赛或备战待确认，请先结束。'};
+      const circuit=moveTier2World(s);
+      return commitTier2(s,circuit&&simulateChallengersRound(circuit,region),circuit,'已完成次级赛程当前轮次。');
+    },
+    advanceGrassrootsSeason:()=>{
+      const s=get(), g=s.grassroots;
+      if (!g||!s.activeSlotId) return {ok:false,message:'当前存档不是草根模式。'};
+      if (s.activeLiveMatch||s.preparation||blockedByTier2(s))
+        return {ok:false,message:'先确认本场比赛，再结算赛季。'};
+      if (g.tier==='challengers') {
+        const league=s.challengers?.regions[g.region];
+        if (league?.phase!=='complete') return {ok:false,message:'先完成本赛区次级赛程与晋升赛。'};
+        return finishGrassrootsYear(s,league.ascensionWinnerId===g.teamId?'promotion':'lower');
+      }
+      if (s.phase!=='COMPLETED') return {ok:false,message:'请先完成当前 VCT 赛季。'};
+      if (g.retention?.fixture.status==='PENDING') return {ok:false,message:'先结算保级 BO3。'};
+      get().startNextSeason();
+      const now=get();
+      return now.seasonYear!==s.seasonYear || now.grassroots?.retention!==g.retention
+        ? {ok:true,message:now.seasonYear!==s.seasonYear?'席位考核已结算，进入下一赛季。':'保级 BO3 就绪，请先完成这场系列赛。'}
+        : {ok:false,message:'当前无法推进，检查参赛阵容或联赛赛程。'};
+    },
+    simulateGrassrootsRetention:()=>{
+      const s=get(),g=s.grassroots,home=g&&s.teams[g.teamId];
+      if (!g||!home||s.phase!=='COMPLETED'||s.activeLiveMatch||s.preparation||blockedByTier2(s)||!playableFive(home))
+        return {ok:false,message:'目前无法开始保级赛，请检查阵容与待确认比赛。'};
+      const played=finishRetention(g,home,s.seasonYear);
+      if (!played) return {ok:false,message:'没有可结算的保级赛。'};
+      set({grassroots:played});
+      triggerAutoSave();
+      return {ok:true,message:played.retention!.fixture.winnerId===home.id?'保级赛赢下，席位保留。':'保级赛落败，下赛季返回次级联赛。'};
+    },
 
     academyAction: action => {
       const state = get();
@@ -2070,6 +2218,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         const kickoff = year===2024 ? kickoff2024(teams) : historicalKickoff(year, teams);
         set({
           ...defaults, ...roster, globalPlayerPatches, saveSlots:get().saveSlots,
+          challengers:createChallengers(year),
           transferMarket: { ...transferBook(roster), ...marketPreference },
           historical:year===2024?{...source.meta,editionVersion:source.meta.editionVersion+':circuit-v1'}:source.meta,
           activeSlotId:id, careerId, seasonYear:year, phase:kickoff?'KICKOFF':'STAGE_1_REGULAR',
@@ -2099,6 +2248,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
 
       set({
         historicalMapPools: {}, historical: null, seasonReview: undefined, leagueNews: [],
+        grassroots:undefined,challengers:createChallengers(2026),
         activeSlotId: resolvedSlotId,
         careerId,
         seasonYear: 2026,
@@ -2211,6 +2361,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       set({
         historicalMapPools: {},
         historical: {...source.meta, playoffHonors:history.playoffHonors, dynasty:{openingYear:dynastyOpeningYear(history), offseason:true}},
+        challengers:createChallengers(source.meta.year,[],state.challengers),
         seasonYear:source.meta.year, userTeamId, ...roster, phase:'OFFSEASON',
         clubFinance:applySeasonRescue(state.clubFinance,source.meta.year,userTeamId),
         transferMarket: transferBook({ ...roster, youthAcademy, seasonYear:source.meta.year }, state.transferMarket, true),
@@ -2430,6 +2581,36 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
     startNextSeason: () => {
       const snapshot = get();
       if (snapshot.historical || !snapshot.userTeamId) return;
+      if (snapshot.grassroots?.tier==='challengers') {get().advanceGrassrootsSeason();return;}
+      const g=snapshot.grassroots;
+      let seat=g;
+      if (g?.tier==='vct') {
+        if (snapshot.phase!=='COMPLETED'||snapshot.activeLiveMatch||snapshot.preparation||blockedByTier2(snapshot)||hydrateCheckpoint()) return;
+        const decision=grassrootsPremierDecision(snapshot);
+        if (!decision) return;
+        if (decision.type==='retention') {
+          if (g.retention) return;
+          let circuit=snapshot.challengers??createChallengers(snapshot.seasonYear);
+          // The opponent must come from actual regional Tier 2 results. If its
+          // season wasn't watched, advance that region now, not the VCT slate.
+          for (let n=0;n<24&&circuit.regions[g.region].phase!=='complete';n++) {
+            const progressed=simulateChallengersRound(circuit,g.region);
+            if (progressed===circuit) break;
+            circuit=progressed;
+          }
+          const league=circuit.regions[g.region], winner=league.entries[league.ascensionWinnerId??''];
+          const challenger=(canEnterAscension(winner)?winner:challengersStandings(league)
+            .map(row=>league.entries[row.teamId]).find(canEnterAscension))?.team;
+          const home=snapshot.teams[g.teamId];
+          if (!challenger||!home||league.phase!=='complete') return;
+          set({challengers:circuit,grassroots:{...g,retention:buildRetention(snapshot.seasonYear,home,challenger)}});
+          triggerAutoSave();
+          return;
+        }
+        if (decision.type==='demote') {finishGrassrootsYear(snapshot,'relegation',decision.reason);return;}
+        seat=recordGrassrootsEvent({...g,seat:{...g.seat!,expiresAfter:decision.expiresAfter},retention:undefined},
+          {year:snapshot.seasonYear,kind:decision.type==='extend'?'extended':'retained',detail:decision.reason});
+      }
       const repair = lineupNotice(snapshot) ? (snapshot.phase === 'COMPLETED' ? repairCrisisRoster(snapshot) : null) : {};
       if (!repair) return;
       const filled = {...snapshot,...repair};
@@ -2454,6 +2635,8 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         ...(current.phase==='COMPLETED' ? {clubFinance:applySeasonRescue(state.clubFinance,nextSeasonYear,state.userTeamId)} : {}),
         transferMarket:current.phase==='COMPLETED'?{...transferMarket,closedWindow:nextSeasonYear+':KICKOFF'}:transferMarket,
         seasonYear: nextSeasonYear,
+        grassroots:seat,
+        challengers:createChallengers(nextSeasonYear,[],state.challengers),
         playerHonors:retireHonoredPlayers(current.playerHonors,retiredPlayers,current.seasonYear,current.teams),
         matchReports: allMatchReports(state),
         phase: 'KICKOFF',
@@ -2484,6 +2667,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
     returnToLobby: () => {
       set({
         phase: 'LOBBY', historical: null, activeSlotId: null, careerId: null, activeLiveMatch: null, leagueNews: [],
+        grassroots:undefined,challengers:undefined,
         transferMarket: transferBook({ teams: {}, freeAgents: [] }),
         preparation: undefined, lastSavedAt: null, playerPatches: {}, matchReports: {}, seasonReview: undefined, playerHonors:undefined,
         youthAcademy: emptyAcademy(),
@@ -2892,6 +3076,11 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const restored = isHistory ? restoreHistorical(snapshot) : null;
       if (isHistory && !restored) return false;
       const migrated = restored ?? { ...createInitialState(), ...migrateLoadedSnapshot(snapshot) };
+      const circuit=validChallengersState(snapshot.challengers)?snapshot.challengers:undefined;
+      const founded=migrated.grassroots?.tier==='challengers'&&migrated.teams[migrated.grassroots.teamId];
+      migrated.challengers=circuit?.year===migrated.seasonYear?circuit
+        : createChallengers(migrated.seasonYear,founded?[grassrootsEntry(founded)]:[],
+          circuit && circuit.year<migrated.seasonYear ? circuit : undefined);
       migrated.matchReports = readMatchReports(snapshot.matchReports);
       migrated.seasonReview = snapshot.seasonReview;
       migrated.leagueNews = normalizeLeagueNews(snapshot.leagueNews);

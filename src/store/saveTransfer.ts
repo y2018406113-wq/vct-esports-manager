@@ -2,6 +2,7 @@ import { validScript } from '../data/tacticScripts';
 import type { CareerSaveSnapshot, Team } from '../types';
 import { validStoredCohesion } from './lineupCohesion';
 import { validContractRenewal } from './contractRenewal';
+import { validChallengersState } from './challengers';
 import { validLeagueNews } from './leagueNews';
 import { REPORT_COMPETITIONS } from '../types/report';
 import { isAiTransferActivity } from '../types/transfer';
@@ -23,7 +24,7 @@ const ENCODED_LIMIT = Math.ceil(MAX_TRANSFER_BYTES / 3) * 4 + PREFIX.length;
 const encoder = new TextEncoder();
 const bannedKeys = new Set([...Object.getOwnPropertyNames(Object.prototype), 'prototype']);
 const regions = REGION_IDS;
-const phases = ['KICKOFF','MASTERS_SANTIAGO','STAGE_1_REGULAR','STAGE_1_PLAYOFFS','MASTERS_LONDON',
+const phases = ['CHALLENGERS','KICKOFF','MASTERS_SANTIAGO','STAGE_1_REGULAR','STAGE_1_PLAYOFFS','MASTERS_LONDON',
   'STAGE_2_REGULAR','STAGE_2_PLAYOFFS','CHAMPIONS_SHANGHAI','COMPLETED','OFFSEASON','REGULAR_SEASON','INTERNATIONAL_PLAYOFFS'];
 
 type Row = Record<string, unknown>;
@@ -119,6 +120,30 @@ function validFixture(v: unknown) {
     nullable(v.winnerId,identifier) && int(v.teamAMapsWon,0,5) && int(v.teamBMapsWon,0,5) && array(v.mapResults,validScore) &&
     optional(v.originalFixture,f=>obj(f) && str(f.sourceId) && str(f.sourceUrl,2000) && f.sourceUrl.startsWith('https://'));
 }
+function validGrassroots(v:unknown,s:Row) {
+  if (!obj(v)||s.version!==3||!identifier(v.teamId)||!v.teamId.startsWith('grassroots-')||
+      v.teamId!==s.userTeamId||!enumOf(v.region,regions)||!year(v.foundedYear)||!year(s.seasonYear)||v.foundedYear>s.seasonYear||
+      !Array.isArray(v.history)||v.history.length>24||!v.history.every(h=>obj(h)&&year(h.year)&&h.year<=Number(s.seasonYear)&&
+        enumOf(h.kind,['ascended','extended','retained','relegated'])&&str(h.detail,360))||!obj(s.teams)) return false;
+  const home=s.teams[v.teamId];
+  if (!validTeam(home)||home.region!==v.region) return false;
+  const fieldCount=Object.values(s.teams).filter(t=>obj(t)&&t.region===v.region).length;
+  if (v.tier==='challengers') return s.phase==='CHALLENGERS'&&fieldCount===13&&v.seat===undefined&&v.retention===undefined;
+  const seat=v.seat;
+  if (v.tier!=='vct'||s.phase==='CHALLENGERS'||fieldCount!==12||!obj(seat)||!year(seat.enteredYear)||!year(seat.expiresAfter)||
+      seat.enteredYear>s.seasonYear||seat.enteredYear<=v.foundedYear||seat.expiresAfter<seat.enteredYear+1||
+      !validTeam(seat.displacedTeam)||seat.displacedTeam.region!==v.region||seat.displacedTeam.isPartner===true||
+      typeof seat.displacedTeam.id!=='string'||Object.hasOwn(s.teams,seat.displacedTeam.id)) return false;
+  if (v.retention===undefined) return true;
+  const r=v.retention;
+  if (s.phase!=='COMPLETED'||!obj(r)||!validTeam(r.rival)||r.rival.region!==v.region||r.rival.id===v.teamId||
+      !obj(r.fixture)||!validFixture(r.fixture)||r.fixture.bestOf!==3||
+      r.fixture.teamAId!==v.teamId||r.fixture.teamBId!==r.rival.id) return false;
+  const fixture=r.fixture;
+  return fixture.status==='PENDING' ? fixture.winnerId===null && fixture.teamAMapsWon===0&&fixture.teamBMapsWon===0 :
+    fixture.winnerId===v.teamId && fixture.teamAMapsWon===2 && Number(fixture.teamBMapsWon)<2 ||
+    fixture.winnerId===r.rival.id && fixture.teamBMapsWon===2 && Number(fixture.teamAMapsWon)<2;
+}
 const fixtures = (v: unknown) => array(v,validFixture);
 const point = (v: unknown) => obj(v) && num(v.x,-100_000,100_000) && num(v.y,-100_000,100_000);
 const matchTeams = (v: Row) => validTeam(v.teamA) && v.teamA.id === v.teamAId &&
@@ -186,6 +211,9 @@ function checkedSnapshot(value: unknown): CareerSaveSnapshot {
       !fixtures(s.regularSchedule) || !fixtures(s.playoffsBracket))
     return fail('存档的赛季、队伍或赛程结构不正确。');
   const checked = s as unknown as CareerSaveSnapshot;
+  if (!optional(s.grassroots,v=>validGrassroots(v,s)) || !optional(s.challengers,c=>validChallengersState(c,validTeam) && c.year===s.seasonYear) ||
+      (s.phase==='CHALLENGERS' && (!checked.grassroots||!checked.challengers?.regions[checked.grassroots.region].entries[checked.grassroots.teamId])))
+    return fail('次级联赛或模拟席位存档结构不正确。');
   const flexible = obj(s.transferMarket) && s.transferMarket.rosterFormat==='flexible-v1';
   for (const t of Object.values(checked.teams)) {
     const players = [...t.roster, ...(t.reserves ?? [])];
@@ -252,7 +280,10 @@ function checkedSnapshot(value: unknown): CareerSaveSnapshot {
       !optional(s.clubhouse,c=>obj(c) && c.version===1 && dict(c.players,obj) && dict(c.teams,obj) &&
         nullable(c.lastReport,r=>obj(r) && array(r.changes,obj))) || !optional(s.playerPatches,obj))
     return fail('存档内容或扩展字段不完整，未导入任何数据。');
-  if (checked.version === 3 && (Object.keys(checked.teams).length !== 48 ||
+  if (checked.version === 3 && checked.phase==='CHALLENGERS' && (Object.keys(checked.teams).length!==49 ||
+      !!checked.kickoffBrackets || checked.regularSchedule.length>0 || checked.playoffsBracket.length>0))
+    return fail('草根次级存档不能混用 VCT 赛程。');
+  if (checked.version === 3 && checked.phase!=='CHALLENGERS' && (Object.keys(checked.teams).length !== 48 ||
       !regions.every(r=>isKickoff12Bracket(checked.kickoffBrackets?.[r] ?? []))))
     return fail('经典赛季缺少球队或完整启点赛赛程。');
   const restored = checked.version === 4

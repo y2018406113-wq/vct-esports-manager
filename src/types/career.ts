@@ -1,4 +1,6 @@
 import type { PlayerLibrary } from '../store/playerEditor';
+import type { GrassrootsCareer } from '../store/grassroots';
+import type { ChallengersState } from './challengers';
 import type { LeagueNewsItem } from '../store/leagueNews';
 import type { PlayerHonorBook } from './honors';
 import type { TransferBook } from './transfer';
@@ -52,6 +54,7 @@ export interface HistoricalCareerMeta {
 
 export type CareerPhase =
   | 'LOBBY'
+  | 'CHALLENGERS'
   | 'KICKOFF'
   | 'MASTERS_SANTIAGO'
   | 'STAGE_1_REGULAR'
@@ -505,6 +508,8 @@ export interface MatchPreparation {
 }
 
 export interface CareerSaveSnapshot {
+  grassroots?: GrassrootsCareer;
+  challengers?: ChallengersState;
   seasonReview?: import('../store/playerDevelopment').SeasonReview;
   playerHonors?: PlayerHonorBook;
   transferMarket?: TransferBook;

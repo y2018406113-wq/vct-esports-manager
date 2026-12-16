@@ -2,6 +2,7 @@ import type { CareerPhase, ScheduleMatch, Team } from '../types';
 import type { CareerState } from './useCareerStore';
 
 const stages: Partial<Record<CareerPhase, readonly [string, string]>> = {
+  CHALLENGERS: ['次级赛季开赛前', '下一次级赛季开赛前'],
   KICKOFF: ['启点赛前', '启点赛结束后'],
   MASTERS_SANTIAGO: ['启点赛结束 · 首届大师赛前', '首届大师赛结束后'],
   STAGE_1_REGULAR: ['第一赛段前', '第一赛段季后赛结束后'],
@@ -15,6 +16,7 @@ const stages: Partial<Record<CareerPhase, readonly [string, string]>> = {
 };
 const inStage = (s: CareerState): ScheduleMatch[] => {
   switch (s.phase) {
+    case 'CHALLENGERS': return s.grassroots ? s.challengers?.regions[s.grassroots.region].fixtures??[] : [];
     case 'KICKOFF': return Object.values(s.kickoffBrackets ?? {}).flat();
     case 'MASTERS_SANTIAGO': return s.mastersSantiago ? [...s.mastersSantiago.swissMatches, ...s.mastersSantiago.playoffMatches] : [];
     case 'MASTERS_LONDON': return s.mastersLondon ? [...s.mastersLondon.swissMatches, ...s.mastersLondon.playoffMatches] : [];
