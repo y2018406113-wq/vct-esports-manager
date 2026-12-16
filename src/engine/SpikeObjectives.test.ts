@@ -87,7 +87,7 @@ describe('爆能器实现的残局优先级', () => {
     open.hasSpike = false;
     original.hasSpike = true; original.alive = false;
     step(80, 20);
-    expect(open.intentLabel).toContain('安全窗口');
+    expect(open.intentLabel).toContain('拾取掉落爆能器');
     for (let t = 1; t < 50 && !open.hasSpike; t++) step(80 + t * FIXED_DT, 20 - t * FIXED_DT);
     expect(open.hasSpike).toBe(true);
     expect(distance(open.position, spike)).toBeLessThanOrEqual(28);
