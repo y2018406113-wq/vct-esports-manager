@@ -66,10 +66,20 @@ function scenario(eligible = true) {
     ctx.roundTimeSec = next();
     return combat.step(FIXED_DT, ctx, (side,id,point) => ai.recordKnownEnemy(side, id, point, now));
   };
-  return { ai, guard, front, rear, ctx, spot, players, utilities, init, tactical, shoot };
+  const jumpTo = (second: number) => { ticks = Math.round((second - 1) / FIXED_DT) - 1; };
+  return { ai, guard, front, rear, ctx, spot, players, utilities, init, tactical, shoot, jumpTo };
 }
 
 describe('非常规点位与开火纪律', () => {
+  it('keeps an uncleared defensive off-angle for a late opening contact', () => {
+    const { ai, guard, front, rear, jumpTo, tactical } = scenario();
+    front.position = pos(840, 740);
+    rear.position = pos(840, 790);
+    expect(ai.offAngles.ready(guard.playerId)).toBe(true);
+    jumpTo(13);
+    tactical();
+    expect(ai.offAngles.ready(guard.playerId)).toBe(true);
+  });
   it('路线必须离开原枪线、可走且贴实体掩体；没有掩体不消费机会', () => {
     const hold = offAngleHold(map, { position: anchor, watch }, 1)!;
     expect(hold.position).not.toEqual(anchor);

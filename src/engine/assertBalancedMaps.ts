@@ -2,7 +2,6 @@ import { expect } from 'vitest';
 import { TEAMS_BY_ID } from '../data';
 import type { MapId, Team } from '../types';
 import { FIXED_DT, MatchSimulator } from './index';
-import { DEFUSE_RADIUS } from './PostPlant';
 
 function createSeededRng(seed: number): () => number {
   let state = seed >>> 0;
@@ -55,9 +54,6 @@ export function assertBalancedMaps(ids: MapId[]) {
     let atkWins = 0;
     let plants = 0;
     let timeouts = 0;
-    let detonations = 0;
-    let defuses = 0;
-    const arrival: number[] = [], firstTap: number[] = [], completed: number[] = [];
 
     for (let m = 0; m < 3; m++) {
       const tA = makeBalanced(`${mapId}-m${m}A`);
@@ -76,8 +72,6 @@ export function assertBalancedMaps(ids: MapId[]) {
       let seenRounds = 0;
       let ticks = 0;
       let plantedThisRound = false;
-      let plantAt = 0;
-      let reached = false, tapped = false;
       while (
         ticks < 200000 &&
         sim.getSnapshot().bo3.currentMapIndex === 0 &&
@@ -85,18 +79,7 @@ export function assertBalancedMaps(ids: MapId[]) {
       ) {
         const snap = sim.getSnapshot();
         if ((snap.phase === 'LIVE_ROUND' || snap.phase === 'POST_PLANT') && snap.round.spikePlanted) {
-          const now = snap.round.roundElapsedSec ?? 0;
-          if (!plantedThisRound) { plantedThisRound = true; plantAt = now; }
-          const point = snap.round.spikePosition;
-          if (!reached && point && snap.players.some(p => p.alive && p.teamSide !== snap.round.attackingSide &&
-              (p.position.x - point.x) ** 2 + (p.position.y - point.y) ** 2 <= DEFUSE_RADIUS ** 2)) {
-            arrival.push(now - plantAt);
-            reached = true;
-          }
-          if (!tapped && snap.round.defusingPlayerId) {
-            firstTap.push(now - plantAt);
-            tapped = true;
-          }
+          plantedThisRound = true;
         }
         if (snap.phase === 'LIVE_ROUND' && (snap.round.roundElapsedSec ?? 0) <= 2.0) {
           const firstDead = snap.players.find((p) => !p.alive);
@@ -119,13 +102,6 @@ export function assertBalancedMaps(ids: MapId[]) {
               plants++;
             }
             if (rec.reason === 'TIME_EXPIRED') timeouts++;
-            if (rec.reason === 'SPIKE_DETONATED' && snap.round.spikeTimerSec === 0) detonations++;
-            if (rec.reason === 'SPIKE_DEFUSED') {
-              defuses++;
-              completed.push((snap.round.roundElapsedSec ?? plantAt) - plantAt);
-            }
-            reached = false;
-            tapped = false;
             plantedThisRound = false;
           }
           seenRounds = snap.round.roundHistory.length;
@@ -141,7 +117,6 @@ export function assertBalancedMaps(ids: MapId[]) {
     results[mapId] = { rounds, atkWinRate, plantRate, timeoutRate };
 
     console.info(`[balance] ${mapId}: ${atkWins}/${rounds} (${(100 * atkWinRate).toFixed(2)}%); plants ${plants}, timeouts ${timeouts}`);
-    console.info('[postplant] ' + JSON.stringify({ mapId, rounds, atkWins, plants, detonations, defuses, arrival, firstTap, completed }));
     expect(rounds, `${mapId} simulated rounds`).toBeGreaterThanOrEqual(45);
     expect(
       atkWinRate,

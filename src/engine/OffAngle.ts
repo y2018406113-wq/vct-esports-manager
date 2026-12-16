@@ -100,7 +100,8 @@ export class OffAngleRound {
     const rng = createSeededRng(this.seed + ':' + actor.playerId);
     const spot = offAngleHold(map, base, rng() < 0.5 ? 1 : -1);
     if (!spot) return;
-    const plan: Setup = { ...spot, actor, postPlant, deadline: now + (postPlant ? 5.5 : 9.5),
+    // Pre-plant defenders can be in position well before an execute reaches them.
+    const plan: Setup = { ...spot, actor, postPlant, deadline: now + (postPlant ? 5.5 : 18),
       wait: rng() < 0.61, armed: false, arrived: false, used: true, kills: 0 };
     this.plans.set(actor.playerId, plan);
     this.attempted[actor.teamSide] = true;
@@ -136,6 +137,7 @@ export class OffAngleRound {
   }
 
   ready(playerId: string) { return this.plans.get(playerId)?.armed ?? false; }
+  hasSetup(playerId: string) { return this.plans.has(playerId); }
   get hasPlans() { return this.plans.size > 0; }
 
   private cancel(plan: Setup, now: number, why: 'scanned' | 'cleared') {

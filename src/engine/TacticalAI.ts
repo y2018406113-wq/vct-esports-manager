@@ -4074,7 +4074,9 @@ export class TacticalAI {
             assigned === 'C' ? cSlots++ : midSlots++;
           const hold = findDefenderHoldSpot(map, assigned, siteSlotIdx);
           if (this.offAngles.maySetUp(def, false) && roundTimeSec >= 1 && roundTimeSec <= 20 &&
-              phaseTimeRemainingSec > 15 && !shouldDefendersRotatePrePlant && defStyle !== 'retake' &&
+              phaseTimeRemainingSec > 15 && defStyle !== 'retake' &&
+              (!shouldDefendersRotatePrePlant ||
+                (assigned === activeTargetSite && this.offAngles.hasSetup(def.playerId))) &&
               !def.duelAgainst && !armedUltimate(def) && canChoose(def) &&
               (hasTrait(this.rosterCacheById[def.playerId], 'lurker') || duty === 'lurk' ||
                 (defStyle === 'ambush' && assigned === this.strategyDefense?.site)) &&
