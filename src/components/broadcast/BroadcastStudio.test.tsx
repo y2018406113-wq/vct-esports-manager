@@ -8,6 +8,7 @@ import type { KillFeedEvent, LivePlayerState, TacticalMapData } from '../../type
 import { durationRatio, impactKind, tracerStyle } from '../canvas/BroadcastEffects';
 import { BroadcastTrendPanel, addTrendPoint, type TrendPoint } from './BroadcastTrendPanel';
 import { KillFeedOverlay } from './KillFeedOverlay';
+import { BroadcastHeader } from './BroadcastHeader';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -33,6 +34,22 @@ function pose(x: number, radians: number, alive = true): LivePlayerState {
 }
 
 describe('V2 姿态和真实视觉事件', () => {
+  it('places an active clutch after MAP / ROUND inside the live scoreboard', () => {
+    const snap = fixture().getSnapshot();
+    const hero = snap.players[0]!;
+    const render = (active: boolean) => renderToStaticMarkup(<BroadcastHeader
+      teamA={snap.teamA} teamB={snap.teamB} map={snap.map} bo3={snap.bo3}
+      teamARounds={0} teamBRounds={0} round={{ ...snap.round, clutchState: {
+        active, playerId: hero.playerId, playerHandle: hero.handle,
+        teamSide: hero.teamSide, enemyCount: 3, vsLabel: '1V3',
+      } }} />);
+    const html = render(true);
+    expect(html).toContain('CLUTCH 1V3');
+    expect(html.indexOf('data-testid="live-clutch-status"')).toBeGreaterThan(html.indexOf('data-testid="round-badge"'));
+    expect(html.indexOf('data-testid="live-clutch-status"')).toBeLessThan(html.indexOf('mdm-odds'));
+    expect(render(false)).not.toContain('data-testid="live-clutch-status"');
+  });
+
   it('角度绕 ±π 的最短弧，拒绝墙内补帧、瞬移、死亡与复活过渡', () => {
     const from = pose(496, Math.PI - 0.1);
     const to = pose(504, -Math.PI + 0.1);

@@ -140,53 +140,22 @@
   .mdm-live *, .mdm-live *::before, .mdm-live *::after { animation: none; transition-duration: 0s; }
 }
 
-/* A fixed two-row dock stays in document flow. New eliminations never move or cover the map. */
-@media (width < 768px) {
-  .mdm-kill-dock {
-    position: static; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center;
-    gap: .5rem; max-width: none; height: 3.25rem; margin-bottom: .35rem; overflow: hidden;
-    background: linear-gradient(90deg, #17232f, #0e151f); border: var(--border-board);
-  }
-  .mdm-kill-dock::before {
-    content: "击杀播报"; width: 2.25rem; padding-left: .5rem; line-height: 1.15; text-align: center;
-    font-size: .6875rem; font-weight: 800; letter-spacing: .09em; color: var(--color-muted);
-  }
-  .mdm-kill-dock .mdm-kill-list { min-width: 0; gap: 2px; padding-right: 2px; }
-  .mdm-kill-dock .mdm-kill-list:empty::before {
-    content: "等待交火"; color: var(--color-muted); font-size: .75rem; padding-right: .65rem;
-  }
-  .mdm-kill-dock .mdm-kill-row {
-    width: 100%; height: 1.375rem; padding: 0 .35rem; font-size: .75rem; gap: .3rem;
-    box-shadow: none; justify-content: center;
-  }
-  .mdm-kill-dock .mdm-kill-row:nth-child(n + 3) { display: none; }
+/* One in-flow rail for both map modes. Reserve three rows so new events never move the map. */
+.mdm-kill-switch { white-space: nowrap; }
+.mdm-kill-switch[aria-pressed="true"] { color: var(--color-good); }
+.mdm-kill-dock:not([hidden]) {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center;
+  height: 4.25rem; gap: .4rem; padding: .2rem .3rem; margin-bottom: .35rem;
+  border: var(--border-board); border-radius: 6px; background: #0c1722e0;
 }
-
-/* Outside the WebGL surface at every zoom. Reserve space even before the first event. */
-.mdm-kill-dock[data-holo] {
-  position: static; display: grid; grid-template-columns: auto minmax(0, 1fr);
-  align-items: center; max-width: none; gap: .4rem; padding: .2rem; height: 4.75rem;
-  margin-bottom: .35rem; background: #0c1722e0; border: var(--border-board);
-  border-radius: 6px; overflow: hidden;
+.mdm-kill-label {
+  padding-inline: .25rem; color: var(--color-copy); font-size: .6875rem; font-weight: 800;
 }
-.mdm-kill-dock[data-holo]::before { content: none; }
-.mdm-kill-dock[data-holo] button {
-  pointer-events: auto; display: flex; gap: .25rem; align-items: center; justify-content: center;
-  padding: .35rem; min-height: 2.25rem; color: #a6e5de; border-radius: 4px;
-  font-size: .72rem; font-weight: 750; background: #14313a;
+.mdm-kill-dock .mdm-kill-list { min-width: 0; gap: 2px; }
+.mdm-kill-dock .mdm-kill-list:empty::before {
+  content: '等待交火'; color: var(--color-muted); font-size: .75rem; padding-right: .4rem;
 }
-.mdm-kill-dock[data-holo] button:is(:hover, :focus-visible) { background: #204751; color: #defffa; }
-.mdm-kill-dock[data-holo] .mdm-kill-list { min-width: 0; gap: 2px; }
-.mdm-kill-dock[data-holo] .mdm-kill-list:empty::before {
-  content: '等待交火'; font-size: .75rem; color: var(--color-muted); padding-right: .65rem;
-}
-.mdm-kill-dock[data-holo] .mdm-kill-row {
-  width: 100%; height: 1.3rem; padding: 0 .3rem; gap: .3rem; font-size: .72rem;
+.mdm-kill-dock .mdm-kill-row {
+  width: 100%; height: 1.2rem; padding: 0 .35rem; gap: .3rem; font-size: .72rem;
   justify-content: center; box-shadow: none; background: #23334385;
 }
-@media (width < 768px) {
-  .mdm-kill-dock[data-holo] { height: 3.25rem; }
-  .mdm-kill-dock[data-holo] button { width: 3.1rem; line-height: 1.2; gap: 0; padding: .15rem; }
-  .mdm-kill-dock[data-holo] button svg { flex-shrink: 0; }
-}
-.mdm-kill-dock[data-collapsed] { height: auto; }

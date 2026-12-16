@@ -14,6 +14,7 @@ import type {
 import { TeamBadge } from '../lobby/TeamBadge';
 import { simulationMastery } from '../bp/scouting';
 import { reasonName } from '../coach/matchday';
+import { ClutchOverlay } from './RoundAndClutchOverlays';
 
 interface BroadcastHeaderProps {
   teamA: Team;
@@ -213,7 +214,7 @@ export function BroadcastHeader({
 
           {/* Center Clock, Spike & Map Indicator */}
           <div className="score-clock flex flex-col items-center justify-center">
-            <div className="flex flex-wrap items-center justify-center gap-1 text-[11px] font-bold uppercase">
+            <div data-testid="live-map-round" className="flex flex-wrap items-center justify-center gap-1 text-[11px] font-bold uppercase">
               <span className="font-mono text-copy">
                 MAP {bo3.currentMapIndex + 1}/{bo3.bestOf} · {map.nameZh}
               </span>
@@ -398,6 +399,7 @@ export function BroadcastHeader({
           </div>
         </div>
 
+        <ClutchOverlay clutchState={settled ? null : round.clutchState} />
         {iglCall && !settled && (
           <div data-testid="igl-call" className="border-t border-amber-300/20 bg-gradient-to-r from-transparent via-amber-400/10 to-transparent px-3 py-1 text-center text-xs font-bold tracking-wide text-amber-200">
             {iglCall}
