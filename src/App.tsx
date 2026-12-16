@@ -4,7 +4,7 @@ import { isCircuit2024 } from './store/format2024';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { MarketEntry, OpenMarket } from './components/lobby/manager/MarketEntry';
 import { canLeaveDraft } from './components/bp';
-import { BarChart3, Map, Radio, Trophy } from 'lucide-react';
+import { BarChart3, GraduationCap, Map, Radio, Trophy } from 'lucide-react';
 import { LiveMatchView } from './components/broadcast/LiveMatchView';
 import { MapLabView } from './components/canvas/MapLabView';
 import { SeasonHub, TeamRosterModal, TeamSelectLobby } from './components/lobby';
@@ -22,12 +22,13 @@ import { DynastyOffseason, DynastySeasonEnd } from './components/lobby/DynastyOf
 import { DynastyRoadmap } from './components/lobby/DynastyRoadmap';
 import { CareerNews } from './components/lobby/CareerNews';
 import { SeasonSponsor } from './components/lobby/SeasonSponsor';
+import { ChallengersHub, GrassrootsSeatPanel } from './components/lobby/challengers/ChallengersHub';
 import { isSimulatedDynasty } from './store/futureDynasty';
 import type { HeatmapKillPoint, MapScoreRecord, ScheduleMatch, Team } from './types';
 import { lineupNotice } from './store/transferWindow';
 
 const TransferHub = lazy(() => import('./components/lobby/manager/TransferHub'));
-type AppWorkspaceView = 'CAREER' | 'LIVE_MATCH' | 'MAP_LAB' | 'STATS' | 'MARKET';
+type AppWorkspaceView = 'CAREER' | 'LIVE_MATCH' | 'MAP_LAB' | 'STATS' | 'MARKET' | 'CHALLENGERS' | 'CHALLENGERS_LIVE';
 type AppWorkspace = { scope: string; view: AppWorkspaceView; match: ScheduleMatch | null; customId?: string; marketFocus?:'free'|'youth'|'sell' };
 
 export function App() {
@@ -38,6 +39,8 @@ export function App() {
   const scope = useCareerStore(liveMatchScope);
   const userTeamId = useCareerStore((s) => s.userTeamId);
   const activeLiveMatch = useCareerStore((s) => s.activeLiveMatch);
+  const activeChallengersMatch = useCareerStore((s) => s.activeChallengersMatch);
+  const grassroots = useCareerStore((s) => s.grassroots);
   const shortLineup=useCareerStore(lineupNotice);
   const [matchNotice,setMatchNotice] = useState('');
   const preparedMatch = useCareerStore(s => s.preparation?.scope === scope && s.activeSlotId
@@ -58,6 +61,8 @@ export function App() {
   const workspaceView = workspace.scope === scope ? workspace.view : 'CAREER';
   const watchedMatch = workspace.scope === scope ? workspace.match : null;
   const activeMatchId = activeLiveMatch?.isCareerMatch ? activeLiveMatch.matchId : null;
+  const lowerDesk = workspaceView === 'CHALLENGERS' || workspaceView === 'CHALLENGERS_LIVE' ||
+    (workspaceView === 'CAREER' && phase === 'CHALLENGERS');
   const showWorkspace = (view: AppWorkspaceView, match: ScheduleMatch | null = null) => setWorkspace({ scope, view, match });
 
   useEffect(() => {
@@ -65,7 +70,7 @@ export function App() {
   }, [hydrateActiveLiveMatch]);
   useEffect(() => {
     if (workspace.scope !== scope) setWorkspace({ scope, view: 'CAREER', match: null });
-    if (workspaceView !== 'LIVE_MATCH') useMatchStore.getState().resetMatchSession();
+    if (workspaceView !== 'LIVE_MATCH' && workspaceView !== 'CHALLENGERS_LIVE') useMatchStore.getState().resetMatchSession();
   }, [scope, workspace.scope, workspaceView]);
 
   const handleWatchMatch = (match: ScheduleMatch | null) => {
@@ -80,14 +85,15 @@ export function App() {
     showWorkspace('LIVE_MATCH', checkpoint?.isCareerMatch ? null : match);
   };
 
-  const handleResumeLiveMatch = () => handleWatchMatch(null);
+  const handleResumeLiveMatch = () => { if (canLeaveDraft(draftDirty.current)) handleWatchMatch(null); };
 
   const handleLiveTab = () => {
-    if (workspaceView === 'LIVE_MATCH') return;
+    if (workspaceView === 'LIVE_MATCH' || !canLeaveDraft(draftDirty.current)) return;
     handleWatchMatch(preparedMatch ?? (historical ? useCareerStore.getState().getNextUserMatch() : null));
   };
 
   const handleExitToCareer = () => {
+    setMatchNotice('');
     showWorkspace('CAREER');
   };
 
@@ -107,6 +113,28 @@ export function App() {
     if (!recordManualMatchResult(matchId, mapResults, heatmapPoints, source)) return false;
     clearActiveLiveMatch(matchId, scope);
     handleExitToCareer();
+    return true;
+  };
+
+  const openChallengers = () => {
+    if (!canLeaveDraft(draftDirty.current)) return;
+    setMatchNotice('');
+    showWorkspace('CHALLENGERS');
+    window.scrollTo(0,0);
+  };
+  const handleWatchChallengers = (fixtureId: string) => {
+    if (!canLeaveDraft(draftDirty.current)) return;
+    const result = useCareerStore.getState().prepareChallengersMatch(fixtureId);
+    if (!result.ok) { setMatchNotice(result.message); return; }
+    setMatchNotice('');
+    showWorkspace('CHALLENGERS_LIVE');
+    window.scrollTo(0,0);
+  };
+  const finishChallengers = (fixtureId: string, scores: MapScoreRecord[]) => {
+    const pending = activeChallengersMatch, state = useCareerStore.getState();
+    if (!pending || fixtureId !== pending.fixture.id || liveMatchScope(state) !== scope ||
+        !state.confirmChallengersResult(pending.scope,scores)) return false;
+    openChallengers();
     return true;
   };
 
@@ -136,6 +164,10 @@ export function App() {
               <span>生涯大厅</span>
             </button>
             <MarketEntry current={workspaceView === 'MARKET'} />
+            {activeSlotId && <button type="button" className="circuit-link" onClick={openChallengers}
+              data-testid="nav-challengers-tab" aria-current={lowerDesk ? 'page' : undefined}>
+              <GraduationCap className="h-4 w-4" aria-hidden="true"/><span>次级联赛</span>
+            </button>}
 
             {activeLiveMatch && workspaceView !== 'LIVE_MATCH' ? (
               <button
@@ -188,10 +220,10 @@ export function App() {
         onAcademy={()=>setWorkspace({scope,view:'MARKET',match:null,marketFocus:'youth'})}
         onSell={()=>setWorkspace({scope,view:'MARKET',match:null,marketFocus:'sell'})}/>
 
-      {activeSlotId && workspaceView!=='MARKET' && (shortLineup||matchNotice) && <aside className="circuit-panel mx-auto my-3 max-w-7xl space-y-2 p-4"
+      {activeSlotId && workspaceView!=='MARKET' && ((!lowerDesk && shortLineup)||matchNotice) && <aside className="circuit-panel mx-auto my-3 max-w-7xl space-y-2 p-4"
         role="status" aria-label="开赛阵容检查">
-        <p className="text-warn">{shortLineup||matchNotice}</p>
-        {shortLineup&&<div className="flex flex-wrap gap-2">
+        <p className="text-warn">{(!lowerDesk && shortLineup)||matchNotice}</p>
+        {!lowerDesk&&shortLineup&&<div className="flex flex-wrap gap-2">
           <button className="circuit-cta min-h-11 px-3" onClick={()=>setWorkspace({scope,view:'MARKET',match:null,marketFocus:'free'})}>去自由市场补人</button>
           <button className="circuit-link min-h-11 px-3" onClick={()=>setWorkspace({scope,view:'MARKET',match:null,marketFocus:'youth'})}>去青训营补位</button>
         </div>}
@@ -199,10 +231,17 @@ export function App() {
       {workspaceView === 'CAREER' && activeSlotId && <SeasonGrowthPanel key={scope} />}
       {workspaceView === 'CAREER' && activeSlotId && <><SeasonSponsor key={'sponsor:' + scope} /><CareerNews key={'news:' + scope} /><DynastyRoadmap /></>}
       {workspaceView === 'CAREER' && activeSlotId && <CareerAwardsNotice onOpen={()=>showWorkspace('STATS')}/>}
+      {workspaceView === 'CAREER' && activeSlotId && grassroots?.tier === 'vct' && <GrassrootsSeatPanel/>}
       {workspaceView === 'MARKET' ? (
         <Suspense fallback={<p className="p-6" role="status">正在打开转会市场…</p>}>
-          <TransferHub key={scope+':'+(workspace.marketFocus??'home')} onExit={handleExitToCareer} initialCustomId={workspace.customId} focus={workspace.marketFocus} />
+          <TransferHub key={scope+':'+(workspace.marketFocus??'home')} onExit={handleExitToCareer} initialCustomId={workspace.customId}
+            focus={workspace.marketFocus} onOpenChallengers={openChallengers} />
         </Suspense>
+      ) : lowerDesk ? (
+        workspaceView === 'CHALLENGERS_LIVE' && activeChallengersMatch
+          ? <LiveMatchView key={activeChallengersMatch.scope} challengers={activeChallengersMatch}
+              onDraftChange={onDraftChange} onExitToCareer={openChallengers} onFinishCareerMatch={finishChallengers}/>
+          : <ChallengersHub key={scope} initialView={grassroots ? 'grassroots' : 'academy'} onWatchMatch={handleWatchChallengers}/>
       ) : workspaceView === 'STATS' && activeSlotId ? (
         <SeasonStats key={scope} />
       ) : workspaceView === 'MAP_LAB' ? (
@@ -252,7 +291,7 @@ export function App() {
         </>
       )}
 
-      {(workspaceView === 'CAREER' || workspaceView === 'MARKET') && (
+      {(workspaceView === 'CAREER' || workspaceView === 'MARKET' || workspaceView === 'CHALLENGERS') && (
         <footer aria-label="电竞经理">
           <FooterFanDisclaimer />
         </footer>

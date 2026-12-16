@@ -1,6 +1,7 @@
 import { fixtureSeed } from '../../engine/SeededRng';
 import { broadcastPool, checkpointMatchesFixture, findMatchById, liveMatchScope, matchPoolForCareer } from '../../store/useCareerStore';
 import { scopeForHistoricalFixture } from '../../store/historicalMatchPool';
+import type { ActiveChallengersMatch } from '../../store/challengersLive';
 import { resolveVctMapPool } from '../../data/eras/vctMapPools';
 import type { ReactNode } from 'react';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -43,6 +44,7 @@ import type {
   CoachMapNote,
   HeatmapKillPoint,
   MapId,
+  MatchPreparation,
   MapScoreRecord,
   MatchMapDraftConfig,
   MicroCommandType,
@@ -84,6 +86,7 @@ import { TeamRosterSidebar } from './TeamRosterSidebar';
 
 export interface LiveMatchViewProps {
   scheduleMatch?: ScheduleMatch | null;
+  challengers?: ActiveChallengersMatch;
   onDraftChange?: (dirty: boolean) => void;
   onFinishCareerMatch?: (
     matchId: string,
@@ -113,6 +116,20 @@ const SIM_SPEEDS: SimSpeed[] = [0.5, 1, 2, 4];
 type SkipMode = 'map' | 'round' | 'takeover' | null;
 
 export function LiveMatchView(props: LiveMatchViewProps) {
+  const sidecar = props.challengers;
+  if (sidecar) return (
+    <div data-testid="challengers-live-desk">
+      <div className="mx-auto flex max-w-[1440px] flex-wrap gap-2 px-4 pt-4 text-sm text-muted">
+        <strong className="text-info">次级联赛实况 · {sidecar.fixture.region}</strong>
+        <span>可返回次级联赛，局内续赛从当前回合准备阶段恢复。</span>
+      </div>
+      <NativeLiveMatchView key={sidecar.scope} {...props} scheduleMatch={sidecar.fixture} mapPool={sidecar.mapPool} />
+    </div>
+  );
+  return <CareerLiveMatchView {...props} />;
+}
+
+function CareerLiveMatchView(props: LiveMatchViewProps) {
   const checkpointId = useCareerStore(s => s.activeLiveMatch?.matchId);
   const matchId = props.scheduleMatch?.id ?? checkpointId;
   const binding = useCareerStore(s => matchId ? s.historicalMapPools[matchId] : undefined);
@@ -169,6 +186,7 @@ export function LiveMatchView(props: LiveMatchViewProps) {
 
 function NativeLiveMatchView({
   scheduleMatch = null,
+  challengers,
   onDraftChange,
   onFinishCareerMatch,
   onExitToCareer,
@@ -194,12 +212,19 @@ function NativeLiveMatchView({
   const [confirmError, setConfirmError] = useState(false);
   const persistLive = useCareerStore((s) => s.saveActiveLiveMatch);
   const removeLive = useCareerStore((s) => s.clearActiveLiveMatch);
+  const persistChallengers = useCareerStore((s) => s.saveChallengersCheckpoint);
+  const saveChallengersPreparation = useCareerStore((s) => s.saveChallengersPreparation);
+  const challengerScope = challengers?.scope;
+  const separatePreparation = useCallback((id: string, draft?: MatchPreparation) =>
+    saveChallengersPreparation(id,draft), [saveChallengersPreparation]);
   const saveActiveLiveMatch = useCallback((live: SerializedLiveMatchState) => {
-    persistLive({ ...live, coachNotes: [...notebook.current.notes] }, scope);
-  }, [scope, persistLive]);
+    const snapshot = { ...live, coachNotes: [...notebook.current.notes] };
+    if (challengerScope) persistChallengers(challengerScope, snapshot);
+    else persistLive(snapshot, scope);
+  }, [scope, persistLive, challengerScope, persistChallengers]);
   const clearActiveLiveMatch = useCallback((id: string) => {
-    removeLive(id, scope);
-  }, [scope, removeLive]);
+    if (!challengerScope) removeLive(id, scope);
+  }, [scope, removeLive, challengerScope]);
   const allTeams = Object.keys(careerTeams).length > 0 ? careerTeams : TEAMS_BY_ID;
 
   useEffect(() => {
@@ -227,6 +252,15 @@ function NativeLiveMatchView({
 
   const [activeMatchConfig, setActiveMatchConfig] =
     useState<ActiveMatchConfig | null>(() => {
+      if (challengers) {
+        const saved = challengers.checkpoint;
+        return {
+          matchId: challengers.fixture.id, teamA: saved?.teamA ?? challengers.teamA, teamB: saved?.teamB ?? challengers.teamB,
+          bestOf: challengers.fixture.bestOf, isCareerMatch: true, userSide: challengers.controlledSide,
+          upperBracketAdvantageTeamA: !!challengers.fixture.upperBracketAdvantage, bpCompleted: !!saved,
+          mapOrder: saved?.bo3.mapOrder, mapDrafts: saved?.mapDrafts, restoreState: saved,
+        };
+      }
       const state = useCareerStore.getState();
       const savedLive = state.activeLiveMatch;
       if (savedLive?.scope === scope && (!scheduleMatch || checkpointMatchesFixture(savedLive, scheduleMatch))) {
@@ -342,7 +376,7 @@ function NativeLiveMatchView({
             seed: cfg.isCareerMatch
               ? fixtureSeed(useCareerStore.getState().seasonYear, cfg.matchId, cfg.teamA.id, cfg.teamB.id)
               : JSON.stringify(['exhibition', cfg.teamA.id, cfg.teamB.id, cfg.bestOf]),
-            historicalMapPool: broadcastPool(useCareerStore.getState(), cfg.matchId, cfg.isCareerMatch),
+            historicalMapPool: challengerScope ? undefined : broadcastPool(useCareerStore.getState(), cfg.matchId, cfg.isCareerMatch),
             teamA: cfg.teamA,
             teamB: cfg.teamB,
             bestOf: cfg.bestOf,
@@ -391,7 +425,7 @@ function NativeLiveMatchView({
         saveActiveLiveMatch(resumePayload);
       }
     },
-    [applyTickSnapshot, initMatchSession, saveActiveLiveMatch, changeSkip],
+    [applyTickSnapshot, initMatchSession, saveActiveLiveMatch, changeSkip, challengerScope],
   );
 
   useEffect(() => {
@@ -945,6 +979,12 @@ function NativeLiveMatchView({
     if (!sim || !activeMatchConfig) return;
     if (activeMatchConfig.isCareerMatch && onFinishCareerMatch) {
       const snap = sim.getSnapshot();
+      // Confirm from authoritative frozen combat data even if this review was
+      // reached in the same accelerated slice as the handoff.
+      if (challengerScope) {
+        const report = sim.exportSessionState(true);
+        if (report) saveActiveLiveMatch(report);
+      }
       const ok = onFinishCareerMatch(
         activeMatchConfig.matchId,
         withNotes(sim.getSeriesMapResults(), notebook.current.notes),
@@ -1013,7 +1053,9 @@ function NativeLiveMatchView({
         key={activeMatchConfig.matchId + ':' + (mapPool?.join(',') ?? 'preview')}
         mapPool={mapPool}
         matchId={activeMatchConfig.matchId}
-        isCareerMatch={activeMatchConfig.isCareerMatch}
+        isCareerMatch={activeMatchConfig.isCareerMatch && !challengers}
+        preparationSlot={challengers ? { scope: challengers.scope, fixture: challengers.fixture,
+          draft: challengers.preparation, save: separatePreparation } : undefined}
         onDraftChange={onDraftChange}
         onLineupChange={team => setActiveMatchConfig(cfg => cfg && !cfg.bpCompleted ?
           {...cfg,[cfg.userSide==='A'?'teamA':'teamB']:team} : cfg)}

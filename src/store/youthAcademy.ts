@@ -2,7 +2,7 @@ import { AGENT_CATALOG, canonicalAgentPool } from '../data/agentCatalog';
 import { REGION_IDS } from '../data/regions';
 import { playerResidency, withPlayerResidency } from '../data/residency';
 import { computeLegacyPlayerRating, contractedPlayers } from '../data/teams2026';
-import type { ClubFinanceState, MatchReport, Player, RegionId, Team } from '../types';
+import type { ClubFinanceState, MatchReport, Player, RegionId, ReportPlayer, Team } from '../types';
 import { clubKey, moveDynastyPlayer } from './dynasty';
 import { metric, sameTeamInReport } from './matchReports';
 import { getPlayerMorale, getTeamMorale, recomputeTeamChemistry } from './moraleSystem';
@@ -42,6 +42,7 @@ export interface YouthAcademyState {
   players: YouthPlayer[];
   listed: string[];
   secondTeam?: Record<string, SecondTeamAssignment>;
+  realLeagueYear?: number;
   reserves: { player: Player; edit?: PlayerEdit }[];
 }
 
@@ -164,7 +165,7 @@ export function trainingCost(team: Team, a: YouthAcademyState) {
     .reduce((sum, p) => sum + p.youth.salary, 0);
 }
 
-function train(p: YouthPlayer, season?: number, report?: MatchReport): YouthPlayer {
+function train(p: YouthPlayer, season?: number, report?: MatchReport, academyRow?: ReportPlayer): YouthPlayer {
   const y = p.youth;
   if (season != null && season - y.birthYear > 21) return p;
   const { rating: opening, aim, utility, gameSense, clutch, composure } = p;
@@ -172,16 +173,16 @@ function train(p: YouthPlayer, season?: number, report?: MatchReport): YouthPlay
     : { year: season, rating: opening, aim, utility, gameSense, clutch, composure };
   // Keep one in-season advance in the academy, two for graduates. More is
   // awarded at rollover using verified appearances, not number of team games.
-  const limit = start ? Math.min(y.potential, start.rating + (report ? 2 : 1)) : y.potential;
+  const limit = start ? Math.min(y.potential, start.rating + (report && !academyRow ? 2 : 1)) : y.potential;
   if (p.rating >= limit) return p;
   // Quick simulations are estimates; partial and pre-ACS saves earn no performance XP.
-  const row = report?.players.find(r => r[0] === p.id);
+  const row = academyRow ?? report?.players.find(r => r[0] === p.id);
   const points = row && metric(row, 'acsPoints');
   const acs = report && row && points != null && row[3] > 0 &&
     report.maps.every(m => m[3] === 'live') && report.maps.reduce((sum, m) => sum + m[1] + m[2], 0) === row[3]
     ? points / row[3] : undefined;
   const bonus = acs === undefined ? 0 : acs >= 240 ? 60 : acs >= 200 ? 20 : 0;
-  const xp = y.xp + (report ? 40 : 30) + bonus;
+  const xp = y.xp + (report && !academyRow ? 40 : 30) + bonus;
   const step = xp >= 100 && p.rating < y.potential ? 1 : 0;
   const weak = y.prodigy && step ? 2 : step;
   let next = { ...p, aim: Math.min(99, p.aim + step), gameSense: Math.min(99, p.gameSense + weak),
@@ -196,6 +197,10 @@ function train(p: YouthPlayer, season?: number, report?: MatchReport): YouthPlay
   } };
 }
 
+export function trainFromChallengers(p: YouthPlayer, report: MatchReport, row: ReportPlayer) {
+  return train(p, report.year, report, row);
+}
+
 /** Called once by the career result commit, not by views, playback or save hydration. */
 export function academyAfterSeries(state: CareerState, report: MatchReport | undefined, season?: number): Partial<CareerState> {
   if (!report || !state.userTeamId) return {};
@@ -205,7 +210,7 @@ export function academyAfterSeries(state: CareerState, report: MatchReport | und
   const cost = played ? trainingCost(team, a) : 0;
   const paid = cost > 0 && state.clubFinance.balance >= cost;
   let secondTeam = a.secondTeam;
-  if (played && secondTeam) {
+  if (played && secondTeam && a.realLeagueYear !== (season ?? state.seasonYear)) {
     const next = { ...secondTeam };
     for (const p of secondTeamCandidates(a,team,season ?? state.seasonYear)) {
       const key = playerKey(p), plan = secondTeam[key];
@@ -235,7 +240,11 @@ export function academyAfterSeries(state: CareerState, report: MatchReport | und
 export function academyBid(state: CareerState, p: YouthPlayer) {
   if (p.teamId !== state.userTeamId || !state.youthAcademy.listed.includes(p.id)) return;
   const y = p.youth;
-  const base = 4500 + 300 * (y.potential - 80) + 2000 * (p.rating - y.initialRating);
+  const program = state.youthAcademy.secondTeam?.[playerKey(p)];
+  const performance = program?.source === 'challengers' && program.year === state.seasonYear &&
+    program.fixtures.length >= 2 && program.rounds > 0
+    ? Math.min(8_000, 300 * program.wins + 30 * Math.max(0, Math.floor(program.points / program.rounds) - 155)) : 0;
+  const base = 4500 + 300 * (y.potential - 80) + 2000 * (p.rating - y.initialRating) + performance;
   return Object.values(state.teams).flatMap(team => {
     if (team.id === p.teamId || team.region !== playerResidency(p) ||
         importCount(team, state.youthAcademy.reserves.map(s => s.player)) > MAX_IMPORTS) return [];
@@ -417,6 +426,7 @@ export function restoreAcademy(saved: YouthAcademyState | undefined, teams: Reco
     retained.has(k) && validSecondTeam(plan) && plan.club === clubKey(teamId))) : {};
   return {
     ...(Object.keys(secondTeam).length ? { secondTeam } : {}),
+    ...(!newSeason && Number.isSafeInteger(saved.realLeagueYear) ? { realLeagueYear: saved.realLeagueYear } : {}),
     serial: saved.serial, scouted: !newSeason && saved.scouted === true, players, reserves,
     listed: newSeason ? [] : players.filter(p => p.teamId === teamId && saved.listed.includes(p.id)).map(p => p.id),
   };

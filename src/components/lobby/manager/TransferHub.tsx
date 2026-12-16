@@ -32,7 +32,9 @@ const tabs = [
 ] as const;
 type Tab = typeof tabs[number][0];
 
-export default function TransferHub({ onExit, initialCustomId, focus }: { onExit: () => void; initialCustomId?: string; focus?:'free'|'youth'|'sell' }) {
+export default function TransferHub({ onExit, initialCustomId, focus, onOpenChallengers }: {
+  onExit: () => void; initialCustomId?: string; focus?:'free'|'youth'|'sell'; onOpenChallengers?: () => void;
+}) {
   const state = useCareerStore();
   const home = state.activeSlotId && state.userTeamId ? state.teams[state.userTeamId] : undefined;
   const count = pendingOffers(state).length;
@@ -112,7 +114,7 @@ export default function TransferHub({ onExit, initialCustomId, focus }: { onExit
             : <Directory home={home} disabled={!available} onTalk={setDeal} resume={resume} initialClub={focus==='free'?'FREE':undefined}/>}
         </>}
         {tab === 'offers' && <IncomingOffers home={home} disabled={!available||!window.open}/>}
-        {tab === 'youth' && (available ? <YouthAcademy /> :
+        {tab === 'youth' && (available ? <YouthAcademy onOpenChallengers={onOpenChallengers} /> :
           <div className="mx-empty"><Sprout size={38}/><h2>青训营</h2><p>{lock}</p></div>)}
         {tab === 'custom' && <PlayerDraft disabled={!available} customId={customId} onSelect={setCustomId}/> }
       </section>
