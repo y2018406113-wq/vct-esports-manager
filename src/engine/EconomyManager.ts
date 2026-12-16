@@ -8,6 +8,7 @@ import type {
   BuyTagLabel,
   BuyTier,
   CoachBuyOrder,
+  CounterBuyRecord,
   LivePlayerState,
   MapId,
   Player,
@@ -485,7 +486,16 @@ export function resolveAgentBuyHook(
   return hook ? hook(player, ctx) : null;
 }
 
+interface PublicOpponentOpening {
+  /** Average available credits from the previous settlement, before either side buys. */
+  averageCredits: number;
+  wonPistolAndConversion: boolean;
+  /** Side-local, independent of the normal buy and combat streams. */
+  roll: number;
+}
+
 export interface ExecuteBuyPhaseParams {
+  publicOpponentOpening?: PublicOpponentOpening;
   players: LivePlayerState[];
   rosterById: Record<string, Player>;
   side: TeamSide;
@@ -523,6 +533,39 @@ function sniperFit(p: LivePlayerState, profile: Player | undefined) {
   // for replacing somebody's saved weapon. Their ordinary buy preference still applies.
   const qualified = trait || (aim >= PRIMARY_SNIPER_AIM && (specialist || AGENTS_BY_ID[agent]?.role === 'Duelist'));
   return { p, aim, specialist, trait, qualified, elite: aim >= ELITE_SNIPER_AIM && (trait || specialist) };
+}
+
+/** At most one deliberate counter purchase; leave saved primaries and the coach's choice alone. */
+function counterBuy(params: ExecuteBuyPhaseParams, stock: readonly LivePlayerState[], strategy: BuyStrategy,
+  floor: number, automaticOperator?: string): { opportunity: CounterBuyRecord; selected?: string } | undefined {
+  const read = params.publicOpponentOpening;
+  if (!read || !Number.isFinite(read.averageCredits) || isKeyBuyRound(params) ||
+      strategy === 'ECO' || strategy === 'PISTOL' || strategy === 'OVERTIME') return;
+  const round = params.roundNumber, long = !!params.mapId && LONG_BUY_MAPS.has(params.mapId);
+  const pistol = (round === 2 || round === 14) && params.wonPreviousRound && read.averageCredits <= 2800;
+  const bonus = (round === 3 || round === 15) && read.wonPistolAndConversion &&
+    read.averageCredits >= 2200 && read.averageCredits < 4300;
+  const marginal = round > 2 && round !== 13 && round !== 14 &&
+    read.averageCredits >= 2050 && read.averageCredits < 3550;
+  const window = pistol ? 'pistol' : bonus ? 'bonus' : marginal ? 'light-armor' : undefined;
+  if (!window) return;
+  const weaponId = window === 'pistol' ? 'marshal' : 'outlaw';
+  // A retained sniper already covers this role. Do not burn a second slot, or weaken an OP buy.
+  if (automaticOperator || stock.some(p => p.weaponId === weaponId || p.weaponId === 'operator')) return;
+  const cost = getWeaponCost(weaponId);
+  const candidate = stock.map(p => sniperFit(p, params.rosterById[p.playerId]))
+    .filter(({p, aim, specialist, qualified}) => !readyWeaponUlt(p) &&
+      (qualified || specialist || p.playerId === params.preferredSniper || (pistol && aim >= 82)) &&
+      (SIDEARM_WEAPON_IDS.has(p.weaponId) || (!HIGH_VALUE_WEAPONS.has(p.weaponId) &&
+        (WEAPON_TIER_ORDER[p.weaponId] ?? 0) < WEAPON_TIER_ORDER[weaponId]!)) &&
+      p.credits - floor >= cost + (p.armor < 25 ? LIGHT_ARMOR_COST : 0))
+    .sort((a,b) => Number(b.p.playerId === params.preferredSniper) - Number(a.p.playerId === params.preferredSniper) ||
+      Number(b.trait)-Number(a.trait) || Number(b.specialist)-Number(a.specialist) || b.aim-a.aim ||
+      a.p.playerId.localeCompare(b.p.playerId))[0]?.p.playerId;
+  if (!candidate) return;
+  const chance = window === 'pistol' ? (long ? .38 : .26)
+    : window === 'bonus' ? (long ? .29 : .21) : (long ? .18 : .12);
+  return { opportunity:{window,weaponId}, selected:read.roll < chance ? candidate : undefined };
 }
 
 /** Regular AI gets at most one real Operator. Existing/manual inventory isn't erased. */
@@ -698,6 +741,10 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
   const full = strategy === 'FULL_BUY' || strategy === 'OVERTIME';
   const op = full ? selectAutomaticOperator(prepared,rosterById,params.preferredSniper) : undefined;
   const automaticOperator = op && rng() < (attacking ? OP_BUY_CHANCE.attack : OP_BUY_CHANCE.defense) ? op : undefined;
+  const counterMode = overrideOrder === 'AUTO' && !!params.publicOpponentOpening;
+  const counter = counterMode ? counterBuy(params, prepared, strategy, reserveFloor, automaticOperator) : undefined;
+  const autoPostPistol = counterMode && wonPreviousRound && (roundNumber === 2 || roundNumber === 14);
+  const legacyOutlaw = !counterMode;
 
   const buyPlayer = (p: typeof prepared[number], gift?: string, wantOperator = false, rifleRoll?: number) => {
     const profile = rosterById[p.playerId];
@@ -719,6 +766,7 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
     let weaponSpent = 0;
     let armorSpent = 0;
     let utilitySpent = 0;
+    let chosenCounter: CounterBuyRecord['window'] | undefined;
     const agent = AGENTS_BY_ID[p.agentId];
 
     const canSpend = (cost: number, ignoreReserve = false): boolean => {
@@ -789,6 +837,12 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
       // 已有免费主战技能；仍保留教练 ECO 的下回合底线和下方技能计费。
       if (armor < 45 && canSpend(HEAVY_ARMOR_COST)) buyArmor(50, HEAVY_ARMOR_COST);
       else if (armor < 25 && canSpend(LIGHT_ARMOR_COST)) buyArmor(25, LIGHT_ARMOR_COST);
+    } else if (!gift && counter?.selected === p.playerId) {
+      buyCatalogWeapon(counter.opportunity.weaponId);
+      chosenCounter = counter.opportunity.window;
+      const topUp = strategy === 'FULL_BUY' || strategy === 'FORCE_BUY';
+      if (topUp && armor < 45 && canSpend(HEAVY_ARMOR_COST)) buyArmor(50, HEAVY_ARMOR_COST);
+      else if (armor < 25 && canSpend(LIGHT_ARMOR_COST)) buyArmor(25, LIGHT_ARMOR_COST);
     } else if (strategy === 'PISTOL') {
       const aggressivePistol =
         overrideOrder === 'FULL_BUY' || overrideOrder === 'FORCE_BUY';
@@ -822,7 +876,7 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
         } else if (credits >= 2900) {
           buyCatalogWeapon(selectPrimaryRifleForPlayer(role,mapId,attacking,rifleRoll!,credits,
             sniper || p.agentId === 'jett' || isChamberAgent(p.agentId)));
-        } else if (sniper && credits >= getWeaponCost('outlaw') + LIGHT_ARMOR_COST && currentTier < 6) {
+        } else if (legacyOutlaw && sniper && credits >= getWeaponCost('outlaw') + LIGHT_ARMOR_COST && currentTier < 6) {
           buyCatalogWeapon('outlaw');
         } else if (credits >= 2250 && currentTier < 6) {
           buyWeapon('guardian', 2250);
@@ -844,9 +898,9 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
       if (currentTier < 4) {
         if (credits >= 2900 + LIGHT_ARMOR_COST && (!antiEcoBoost || overrideOrder === 'FORCE_BUY')) {
           buyCatalogWeapon(selectPrimaryRifleForPlayer(role,mapId,attacking,rng()));
-        } else if (sniper && credits >= getWeaponCost('outlaw') + LIGHT_ARMOR_COST && (antiEcoBoost || rng()<.76)) {
+        } else if (legacyOutlaw && sniper && credits >= getWeaponCost('outlaw') + LIGHT_ARMOR_COST && (antiEcoBoost || rng()<.76)) {
           buyCatalogWeapon('outlaw');
-        } else if (sniper && credits >= getWeaponCost('marshal') + LIGHT_ARMOR_COST &&
+        } else if (!autoPostPistol && sniper && credits >= getWeaponCost('marshal') + LIGHT_ARMOR_COST &&
           (credits<2050 + LIGHT_ARMOR_COST || antiEcoBoost) && rng()<.62) {
           buyCatalogWeapon('marshal');
         } else if (credits >= 2050 + LIGHT_ARMOR_COST) {
@@ -871,11 +925,11 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
     } else if (strategy === 'BONUS' || strategy === 'HALF_BUY') {
       const currentTier = WEAPON_TIER_ORDER[weaponId] ?? 0;
       if (currentTier < 3 && !hookPlan?.signatureBullets) {
-        if (sniper && canSpend(getWeaponCost('outlaw') + LIGHT_ARMOR_COST)) {
+        if (legacyOutlaw && sniper && canSpend(getWeaponCost('outlaw') + LIGHT_ARMOR_COST)) {
           buyCatalogWeapon('outlaw');
         } else if (canSpend(2050 + LIGHT_ARMOR_COST)) {
           buyWeapon('bulldog', 2050);
-        } else if (sniper && canSpend(getWeaponCost('marshal') + LIGHT_ARMOR_COST) && rng()<.60) {
+        } else if (!autoPostPistol && sniper && canSpend(getWeaponCost('marshal') + LIGHT_ARMOR_COST) && rng()<.60) {
           buyCatalogWeapon('marshal');
         } else if (canSpend(1600)) {
           buyCatalogWeapon(supportPrimary);
@@ -936,6 +990,7 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
     const primaryWeaponId = SIDEARM_WEAPON_IDS.has(weaponId) ? null : weaponId;
 
     const buyDetail: PlayerBuyDetail = {
+      ...(chosenCounter ? {counterBuy:chosenCounter} : {}),
       startingCredits,
       primaryWeaponId,
       sidearmId,
@@ -1002,6 +1057,9 @@ export function executeTeamBuyPhase(params: ExecuteBuyPhaseParams): {
     economy: {
       side,
       ...teamBuyTotals(boughtPlayers),
+      ...(counter ? { counterBuy: {...counter.opportunity,
+        purchased:boughtPlayers.find(p => p.buyDetail.counterBuy === counter.opportunity.window)?.playerId,
+      } } : {}),
       buyStrategy: strategy,
       buyLabel,
       buyTier,

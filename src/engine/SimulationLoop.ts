@@ -71,6 +71,7 @@ import {
   executeTeamBuyPhase,
   type ExecuteBuyPhaseParams,
   getPlayerLoadoutValue,
+  getRoundStartCredits,
   getWeaponCost,
   teamBuyTotals,
 } from './EconomyManager';
@@ -809,8 +810,21 @@ export class MatchSimulator {
   private executeBuy(params: ExecuteBuyPhaseParams) {
     const script = this.script(params.side);
     const stats = params.side === 'A' ? this.teamAIglStats : this.teamBIglStats;
+    // Both baselines are frozen before either team buys; do not expose opponent guns,
+    // armor, quotes or purchase outcomes. The coach's explicit order wins.
+    const opponent = params.side === 'A' ? 'B' : 'A';
+    const opening = opponent === 'A' ? this.preBuyBaselineA : this.preBuyBaselineB;
+    const round = params.roundNumber;
+    const seed = params.side === 'A' ? this.pistolSeedA : this.pistolSeedB;
+    const publicOpponentOpening = (params.overrideOrder ?? 'AUTO') === 'AUTO' && opening.length
+      ? {
+        averageCredits: opening.reduce((sum,p)=>sum+getRoundStartCredits(round,p.credits),0)/opening.length,
+        wonPistolAndConversion: (round===3 || round===15) && this.lastRoundWinner===opponent &&
+          this.roundHistory.some(r=>r.roundNumber===round-2 && r.winnerSide===opponent),
+        roll: roundBuyRng(seed ^ 0x503d214b,round)(),
+      } : undefined;
     return executeTeamBuyPhase({ ...params, mapId:this.currentMap.id, attacking:params.side===this.attackingSide,
-      preferredSniper: script?.sniper, overrideOrder: iglBuyOrder(stats, params, script?.risk) });
+      preferredSniper: script?.sniper, overrideOrder: iglBuyOrder(stats, params, script?.risk), publicOpponentOpening });
   }
 
   // Manual plans belong to this round only; queued timeout orders activate at the next setup.
@@ -1127,6 +1141,7 @@ export class MatchSimulator {
       this.phase = 'LIVE_ROUND';
       this.buyPhaseTotalSec = 0;
       this.phaseTimerSec = 0;
+      this.announceCounterBuys();
     }
     this.captureRoundStartCheckpoint();
   }
@@ -1631,7 +1646,24 @@ export class MatchSimulator {
     }
   }
 
+  private announceCounterBuys(): void {
+    for (const economy of [this.teamAEconomy,this.teamBEconomy]) {
+      const buy = economy.counterBuy;
+      if (!buy) continue;
+      const actual = this.players.find(p => p.teamSide === economy.side && p.weaponId === buy.weaponId &&
+        p.buyDetail?.counterBuy === buy.window);
+      // A final coaching purchase can replace an earlier automatic quote.
+      economy.counterBuy = {...buy,purchased:actual?.playerId};
+      if (!actual) continue;
+      this.addCommentary(`[经济反制] ${actual.handle} ${buy.weaponId==='marshal'
+        ? '手枪局获胜后起飞将，卡无甲远点。'
+        : buy.window==='bonus' ? '预判对手奖励局，起莽侠压半甲。'
+        : '根据开局经济预判轻甲，起莽侠压制。'}`, 'TACTIC', 'highlight');
+    }
+  }
+
   private finishBuyPhase(): void {
+    this.announceCounterBuys();
     this.phase = 'LIVE_ROUND';
     this.phaseTimerSec = 0;
     this.barrierDropBanner = {
@@ -3036,6 +3068,7 @@ export class MatchSimulator {
       this.phase = 'LIVE_ROUND';
       this.buyPhaseTotalSec = 0;
       this.phaseTimerSec = 0;
+      this.announceCounterBuys();
     }
     this.captureRoundStartCheckpoint();
   }
