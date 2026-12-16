@@ -18,7 +18,7 @@ const gates: Record<LayoutMapId, Partial<Record<SiteId, [string, string]>>> = {
   ascent:   { A: ['a-choke', 'a-tree'], B: ['b-lane', 'mid-market-south'] },
   fracture: { A: ['e-lobe', 'a-main'], B: ['sw-arm', 'w-arm-top'] },
   pearl:    { A: ['a-lobby', 'mid-east'], B: ['b-lobby', 'mid-west'] },
-  icebox:   { A: ['a-belt', 'a-pipes'], B: ['b-main', 'b-outer'] },
+  icebox:   { A: ['a-belt', 'a-pipes'], B: ['b-entry', 'kitchen'] },
   breeze:   { A: ['a-cave', 'a-link'], B: ['b-main', 'b-tunnel'] },
   split:    { A: ['a-lobby', 'a-ct'], B: ['b-lobby', 'mid-bottom'] },
 };
@@ -28,7 +28,7 @@ const gates: Record<LayoutMapId, Partial<Record<SiteId, [string, string]>>> = {
 // On Abyss let them clear the deep Mid leg while the main pack holds outside.
 const approaches: Partial<Record<TacticalMapData['id'], Record<'A' | 'B', [string, string, string]>>> = {
   breeze: { A: ['a-hall', 'mid-floor', 'a-elbow'], B: ['b-lobby', 'mid-floor', 'mid-west'] },
-  icebox: { A: ['a-bend', 'a-main', 'a-wing'], B: ['b-green', 'b-lobby', 'b-long'] },
+  icebox: { A: ['a-bend', 'a-main', 'a-wing'], B: ['b-green', 'tube-bottom', 'mid-bottom'] },
   bind:  { A: ['a-bath', 'a-short', 'a-link'], B: ['b-long', 'b-short', 'b-link'] },
   abyss: { A: ['a-lobby', 'mid-top', 'mid-vent'], B: ['b-main', 'mid-library', 'mid-bend'] },
   // Stage outside Main while the wing crosses Catwalk to Tree or Bottom to Market.

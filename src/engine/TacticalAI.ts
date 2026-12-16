@@ -1013,11 +1013,16 @@ export class TacticalAI {
     }
     this.sentinelLurkPhases.set(lurker.playerId, phase);
 
+    // Icebox's high opposite wing is separated from Tube by a full defended
+    // site. Stage the forward screen on the authored second approach rather
+    // than asking a single sentinel to cut a route across the open site.
+    const iceboxWing = map.id === 'icebox' && !spikePlanted
+      ? interceptZone.attackApproaches?.[1] : undefined;
     if (phase === 'A_CONTROL') {
       // A段只控边路前置区（lobby），不直插深咽喉：避免开局穿中路直视lane与出生点对枪
       return {
         phase,
-        goal: findSiteApproachNode(map, secondarySite, false),
+        goal: iceboxWing?.lobby ?? findSiteApproachNode(map, secondarySite, false),
         watch: secondaryZone.center,
         speed: 0.88,
         label: `单摸A·静步控边架枪(${secondarySite})`,
@@ -1030,7 +1035,7 @@ export class TacticalAI {
       )[0];
       return {
         phase,
-        goal: nearestEntry?.entryPosition ?? deepStaging?.stagingPosition ?? findSiteApproachNode(map, interceptSite, true),
+        goal: iceboxWing?.choke ?? nearestEntry?.entryPosition ?? deepStaging?.stagingPosition ?? findSiteApproachNode(map, interceptSite, true),
         watch: spikePosition ?? interceptZone.center,
         speed: 1.1,
         label: `单摸B·主动推进拦截回防(${interceptSite})`,
