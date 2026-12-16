@@ -60,7 +60,8 @@
 .tier2-feedback[data-ok="true"] { border-color: var(--color-good); color: var(--color-good); }
 .tier2-actions, .tier2-chips, .tier2-pages { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
 .tier2-actions :is(button,a), .tier2-chips button, .tier2-pages button, .tier2-panel-head button {
-  min-height: 2.75rem; padding-inline: .63rem; font-size: .81rem; display: inline-flex; justify-content: center;
+  min-height: 2.75rem; padding-inline: .63rem; font-size: .81rem; display: inline-flex;
+  align-items: center; justify-content: center; gap: .3rem;
 }
 .tier2-create > .tier2-actions { justify-content: flex-end; }
 .tier2-rules { color: var(--color-muted); font-size: .75rem; line-height: 1.55; }
