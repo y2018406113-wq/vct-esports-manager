@@ -107,7 +107,8 @@ describe('career development', () => {
 
   it('uses recorded evidence, stable identity after a move, weighted ACS, training and diminishing POT', () => {
     get().startNewCareer('xlg', 'life-input');
-    const p = home().roster[0]!;
+    // Exercise several fictional birth years without spoofing a documented professional.
+    const p = { ...home().roster[0]!, id: 'fixture-development-player' };
     function project(age: number, games: number, acs: number, wins: number, scrims = 0, potential = 98) {
       const prospect: Player = { ...p, rating: 70, development: { birthYear: 2026 - age, potential, simulatedAge: false } };
       const roster = [prospect, ...home().roster.slice(1)];
@@ -160,8 +161,10 @@ describe('career development', () => {
   it('ages contracted reserves and unsigned veterans without awarding unplayed starts or losing deals', async () => {
     get().startNewCareer('xlg', 'life-bench');
     const empty = get().freeAgents[0]!;
-    const reserve = { ...empty, teamId: 'xlg', development: { birthYear: 2007, potential: 98, simulatedAge: false } };
-    const free = { ...get().freeAgents[1]!, development: { birthYear: 1996, potential: 97, simulatedAge: false } };
+    const reserve = { ...empty, id: 'fixture-developed-reserve', teamId: 'xlg',
+      development: { birthYear: 2007, potential: 98, simulatedAge: false } };
+    const free = { ...get().freeAgents[1]!, id: 'fixture-unsigned-veteran',
+      development: { birthYear: 1996, potential: 97, simulatedAge: false } };
     const state = get();
     useCareerStore.setState({ teams: { ...state.teams, xlg: { ...home(), reserves: [reserve] } },
       freeAgents: [free, ...state.freeAgents.slice(2)] });

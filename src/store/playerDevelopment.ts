@@ -1,7 +1,9 @@
 import { createSeededRng } from '../engine/SeededRng';
 import { AGENT_CATALOG } from '../data/agentCatalog';
+import { parseHistoricalYear } from '../data/eras/historicalSeasons';
 import { publishedBirth } from '../data/playerBiographies';
 import { localSimulationNationality, playerResidency, withPlayerResidency } from '../data/residency';
+import { CONTRACTED_PLAYERS_2026, FREE_AGENTS_2026 } from '../data/teams2026';
 import { awardCustomAcademy } from './customAcademyProgress';
 import type { Player, PlayerAttributes, Team } from '../types';
 import { metric } from './matchReports';
@@ -32,27 +34,40 @@ export interface SeasonReview {
 
 // Preserve the existing full peak through 26; age 27 is the first mechanical decline.
 export const ageStage = (age: number) => age <= 21 ? '成长期' : age <= 26 ? '巅峰期' : '衰退期';
+const classicProfessionals = new Set([...CONTRACTED_PLAYERS_2026, ...FREE_AGENTS_2026].map(playerKey));
+
+export function rosterAgeYear(state: Pick<CareerState, 'activeSlotId' | 'seasonYear' | 'teams'>, teamId: string): number {
+  // A registered club uses the active season; standalone archive previews use their edition.
+  return state.activeSlotId && Object.hasOwn(state.teams, teamId)
+    ? state.seasonYear : parseHistoricalYear(teamId) ?? state.seasonYear;
+}
+
+export function restorePublishedBirth(p: Player): Player {
+  // Roster saves hold progression, not a second authoritative biography.
+  if (!p.development || isYouth(p)) return p;
+  const birth = publishedBirth(p);
+  if (!birth || (p.development.birthYear === birth.year && !p.development.simulatedAge)) return p;
+  return { ...p, development: { ...p.development, birthYear: birth.year, simulatedAge: false } };
+}
 
 // Use the career’s season year (age at season-year end), not the machine date.
 // Missing public years remain explicitly simulated, seeded by registration rather than club.
 export function profile(p: Player, year: number) {
   const youth = isYouth(p) ? p.youth : undefined;
-  const rng = createSeededRng('profile/' + playerKey(p));
+  const key = playerKey(p);
+  const rng = createSeededRng('profile/' + key);
   const publicBirth = publishedBirth(p);
   const stored = p.development;
-  const previousAge = stored?.birthYear;
   const birthYear = p.customProfile?.birthYear ?? youth?.birthYear ??
-    (stored?.simulatedAge === false ? previousAge : publicBirth?.year ?? previousAge) ??
+    publicBirth?.year ?? stored?.birthYear ??
     year - (18 + Math.floor(rng() * 12));
   const age = year - birthYear;
   const inferredPotential = () => Math.min(99, p.rating + (age <= 21 ? 8 + Math.floor(rng() * 9) : age <= 26 ? 3 : 0));
-  const replacedEstimation = publicBirth && stored?.simulatedAge && previousAge !== birthYear;
-  // Recalculate age-based upside once for a corrected estimate, never erase earned POT/progression.
   const customPotential = p.customProfile?.academy?.potential;
-  const potential = customPotential ?? youth?.potential ?? (replacedEstimation
-    ? Math.max(stored.potential, inferredPotential())
-    : stored?.potential ?? inferredPotential());
-  const simulatedAge = !publicBirth && (stored?.simulatedAge ?? (!p.customProfile && !youth));
+  const potential = customPotential ?? youth?.potential ?? stored?.potential ?? inferredPotential();
+  // A legacy flag isn't evidence. Game-created players have their own fictional chronology.
+  const simulatedAge = !publicBirth && !p.customProfile && !youth &&
+    (key.startsWith('vlr-') || classicProfessionals.has(key) || (stored?.simulatedAge ?? true));
   return { age, birthYear, potential: customPotential ?? Math.max(p.rating, potential), simulatedAge };
 }
 

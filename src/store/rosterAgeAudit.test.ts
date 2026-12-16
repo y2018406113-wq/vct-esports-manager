@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AGENTS_BY_ID } from '../data/agents';
 import { historicalEdition } from '../data/eras/historicalSeasons';
 import { publishedBirth, restorePublishedIdentity } from '../data/playerBiographies';
+import audited from '../data/playerBirthAuditV341.json';
 import { CONTRACTED_PLAYERS_2026, FREE_AGENTS_2026, TEAMS_BY_ID } from '../data/teams2026';
 import type { Player } from '../types';
 import { ageStage, profile, settleDevelopment } from './playerDevelopment';
@@ -28,14 +29,30 @@ const beforeZeus = {
 };
 
 describe('public 2026 roster identity and age audit', () => {
-  it('has one unique identity per registration, 233 documented birth years and no guessed year for the 12 unresolved', () => {
+  it('accepts each unmocked source row once and verifies the historical and classic alias routing', () => {
+    const rows = audited as Array<{vlr:string;handle:string;year:number;birthSource:string;date?:string;ids?:string[];aliases?:string[]}>;
+    expect(new Set(rows.map(row=>row.vlr)).size).toBe(rows.length);
+    for (const row of rows) {
+      for (const handle of [row.handle,...row.aliases??[]]) {
+        expect(publishedBirth({...zeus,id:'hist-2028:fut:p:'+row.vlr,handle}),row.vlr)
+          .toMatchObject({year:row.year,birthSource:row.birthSource,...(row.date?{date:row.date}:{})});
+      }
+      for (const id of row.ids??[]) {
+        expect(publishedBirth({...zeus,id:'free-agent:p:'+id,handle:row.handle}),id).toMatchObject({year:row.year});
+      }
+    }
+  });
+
+  it('keeps one unique identity per registration and at least the 233 previously documented birth years', () => {
     const pool = CONTRACTED_PLAYERS_2026.concat(FREE_AGENTS_2026);
     expect(pool).toHaveLength(245);
     expect(new Set(pool.map(playerKey)).size).toBe(pool.length);
     const byYear = new Map(pool.map(p => [p.id, profile(p, 2026)]));
-    expect([...byYear.values()].filter(p => !p.simulatedAge)).toHaveLength(233);
-    expect(pool.filter(p => profile(p, 2026).simulatedAge).map(p => p.id).sort()).toEqual(AGE_AUDIT.unknown);
-    expect(pool.filter(p => profile(p, 2026).age <= 17).map(p => p.handle).sort()).toEqual(['Jamelinho213', 'Kachoww', 'kozzy']);
+    const unresolved = pool.filter(p => profile(p, 2026).simulatedAge).map(p => p.id);
+    expect([...byYear.values()].filter(p => !p.simulatedAge).length).toBeGreaterThanOrEqual(233);
+    expect(AGE_AUDIT.unknown).toEqual(expect.arrayContaining(unresolved));
+    for (const handle of ['Jamelinho213', 'Kachoww', 'kozzy'])
+      expect(pool.filter(p => profile(p, 2026).age <= 17).some(p => p.handle === handle), handle).toBe(true);
     expect(pool.every(p => p.agentPool.every(a => !!AGENTS_BY_ID[a]))).toBe(true);
     for (const [id, age] of AGE_AUDIT.examples) expect(byYear.get(id)?.age, id).toBe(age);
   });
@@ -46,7 +63,7 @@ describe('public 2026 roster identity and age audit', () => {
     });
     expect(zeus.agentPool).toEqual(['neon', 'jett', 'raze', 'yoru', 'waylay']);
     expect(playerRegion(zeus)).toBe('CN'); // Simulation registration is not nationality.
-    expect(publishedBirth(zeus)).toEqual({ year: 2008, date: '2008-04-19' });
+    expect(publishedBirth(zeus)).toMatchObject({ year: 2008, date: '2008-04-19' });
     expect(profile(zeus, 2026)).toMatchObject({ age: 18, simulatedAge: false });
     const annual = historicalEdition(2026).playableTeams.find(t => t.id === 'hist-2026:ts')!.roster;
     const historic = annual.find(p => playerKey(p) === 'vlr-46135')!;

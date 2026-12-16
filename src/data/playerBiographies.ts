@@ -1,28 +1,62 @@
 import type { Player, PlayerRole } from '../types';
+import { playerKey } from '../utils/playerKey';
 import { sameDraft } from './roleCalibration';
 import verified from './playerBirthYears2026.json';
+import audited from './playerBirthAuditV341.json';
 
 // Generated from the Dec 15 roster audit; every birth year is tied to a
 // distinct VALORANT VLR player ID + Liquipedia profile, never display names alone.
 // Physical date is needed only for the requested Zeus correction. Liquipedia
 // and bo3.gg list April 19; the March 27 VLR article says April 18 (same 2008).
-const birthByClassic = new Map(verified.map(row => [row.id, row]));
-const birthByVlr = new Map(verified.map(row => [row.vlr, row]));
+type PublicBirth = { year: number; date?: string; birthSource?: string };
+type AuditRow = PublicBirth & { vlr: string; handle: string; birthSource: string; ids?: string[]; aliases?: string[] };
+const vlrId = /^vlr-[1-9]\d*$/;
+const classicIds = new Map(verified.map(row => [row.id, row.vlr]));
+const legacy = new Map(verified.map(row => [row.vlr, row]));
+// The archive records his earlier match handle, before his spikeziN rename.
+const aliases = new Map([['vlr-21661', 'spike']]);
+const additions = new Map<string, AuditRow>();
 const zeusBirthDate = '2008-04-19';
 
-function identityKey(player: Player) { return player.id.split(':p:').at(-1) ?? player.id; }
-const matchHandle = (a: string, b: string) => a.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase() ===
-  b.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
+function validRow(row: AuditRow): boolean {
+  if (!vlrId.test(row.vlr) || !row.handle?.trim() || !Number.isInteger(row.year) || row.year < 1900 || row.year > 2010)
+    return false;
+  try {
+    const source = new URL(row.birthSource);
+    if (source.protocol !== 'https:' || source.username || source.password) return false;
+    if (!row.date) return true;
+    return /^\d{4}-\d\d-\d\d$/.test(row.date) && row.date.startsWith(String(row.year) + '-') &&
+      new Date(row.date).toISOString().slice(0, 10) === row.date;
+  } catch {
+    return false;
+  }
+}
 
-export function publishedBirth(player: Player): { year: number; date?: string } | undefined {
-  if (player.customProfile) return;
-  const id = identityKey(player);
-  // Edition JSON binds historical players to VLR numerical IDs, including
-  // documented aliases and transfers carrying a different current handle.
-  const archived = /^hist-20\d{2}:/.test(player.id);
-  const source = archived ? birthByVlr.get(id) : birthByClassic.get(id);
-  if (!source || (!archived && (typeof player.handle !== 'string' || !matchHandle(player.handle, source.handle)))) return;
-  return { year: source.year, ...(source.vlr === 'vlr-46135' ? { date: zeusBirthDate } : {}) };
+for (const row of audited as AuditRow[]) {
+  if (!validRow(row) || additions.has(row.vlr)) continue;
+  additions.set(row.vlr, row);
+  for (const id of row.ids ?? []) {
+    if (/^[a-z0-9][a-z0-9_-]*$/i.test(id) && !classicIds.has(id)) classicIds.set(id, row.vlr);
+  }
+}
+
+const normalizeHandle = (handle: string) => handle.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
+const matchHandle = (a: string, b: string) => normalizeHandle(a) === normalizeHandle(b);
+
+export function publishedBirth(player: Player): PublicBirth | undefined {
+  if (player.customProfile || typeof player.handle !== 'string') return;
+  const id = playerKey(player);
+  const vlr = vlrId.test(id) ? id : classicIds.get(id);
+  if (!vlr) return;
+  const supplement = additions.get(vlr), previous = legacy.get(vlr);
+  const source = supplement ?? previous;
+  if (!source) return;
+  // An exact source ID is necessary but not sufficient for aliases or an imported roster.
+  if (!matchHandle(player.handle, source.handle) && !(previous && matchHandle(player.handle, previous.handle)) &&
+      !(supplement?.aliases ?? []).some(handle => matchHandle(player.handle, handle)) &&
+      aliases.get(vlr) !== normalizeHandle(player.handle)) return;
+  const date = supplement?.date ?? (vlr === 'vlr-46135' && source.year === 2008 ? zeusBirthDate : undefined);
+  return { year: source.year, ...(date ? { date } : {}), ...(supplement ? { birthSource: supplement.birthSource } : {}) };
 }
 
 type Change = readonly [before: string, after: string] | null;
@@ -65,7 +99,7 @@ const checked: Readonly<Record<string, IdentityChange>> = {
 
 export function restorePublishedIdentity(player: Player): Player {
   if (player.customProfile) return player;
-  const id = identityKey(player);
+  const id = playerKey(player);
   const change = Object.hasOwn(checked, id) ? checked[id] : undefined;
   if (!change || typeof player.handle !== 'string' || !matchHandle(player.handle, change[0])) return player;
   const [, name, nation, currentDraft] = change;

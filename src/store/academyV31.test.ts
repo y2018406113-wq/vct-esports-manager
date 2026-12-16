@@ -83,7 +83,7 @@ describe('V3.1 playable youth audit and separate 2nd team',()=>{
     const state=get(),scouted=candidates(state,80).find(p=>p.youth.prodigy)!;
     expect(scouted).toBeDefined();
     const club=state.teams.xlg!;
-    const mentor:Player={...club.roster[0]!,role:scouted.role,
+    const mentor:Player={...club.roster[0]!,id:'fixture-academy-mentor',role:scouted.role,
       development:{birthYear:1996,potential:90,simulatedAge:false}};
     const testClub={...club,roster:[mentor,...club.roster.slice(1)]};
     useCareerStore.setState({teams:{...state.teams,xlg:testClub},
