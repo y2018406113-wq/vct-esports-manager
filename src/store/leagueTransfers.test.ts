@@ -127,7 +127,7 @@ describe('league market', () => {
     expect(get().freeAgents).toEqual(before.freeAgents);
     expect(get().clubFinance.balance).toBe(before.clubFinance.balance+command.cash);
     expect(get().teams.edg!.budget).toBe(buyer.budget-command.cash-deal.salary);
-    expect(get().teams.edg!.reserves?.some(p=>playerKey(p)===playerKey(player))).toBe(true);
+    expect(clubPlayers(get().teams.edg!).some(p=>playerKey(p)===playerKey(player))).toBe(true);
     expect(book().news?.[0]?.kind).toBe('sale');
   });
   it('actively markets a substitute after a youth promotion without changing the five', async () => {
@@ -148,7 +148,7 @@ describe('league market', () => {
     await reload();
     expect(home().roster).toEqual(starters);
     expect(get().youthAcademy.reserves).toHaveLength(0);
-    expect(get().teams.edg!.reserves?.some(p=>playerKey(p)===playerKey(player))).toBe(true);
+    expect(clubPlayers(get().teams.edg!).some(p=>playerKey(p)===playerKey(player))).toBe(true);
     expect(league()).toEqual(ids);
   });
   it('retains pre-market historical free agents and return options but not classic free-agent seeds', async () => {

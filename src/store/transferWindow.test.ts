@@ -85,7 +85,8 @@ describe('real career market boundaries',()=>{
     expect(all()).toEqual(preserved);
     expect(home().roster).toHaveLength(4);
     expect(get().freeAgents).toEqual(initial.freeAgents);
-    expect(get().teams.edg!.roster).toEqual(initial.teams.edg!.roster);
+    expect(get().teams.edg!.roster).toHaveLength(5);
+    expect(ids(clubPlayers(get().teams.edg!)).sort()).toEqual([...ids(clubPlayers(initial.teams.edg!)), playerKey(player)].sort());
     expect(lineupNotice(get())).toContain('首发仅 4/5');
     expect(get().closeTransferWindow().message).toContain('自由市场');
     expect(get().prepareLeagueMatch(f.id).message).toContain('青训营');

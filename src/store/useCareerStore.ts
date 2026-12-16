@@ -28,6 +28,7 @@ import { playerKey, restorePlayerRegions } from './playerRegions';
 import { rotatePreparation, type RotationSession } from './benchRotation';
 import { advanceTransfers, contractOf, negotiate, openWindowOffers, registrationError, transferBook } from './transferEngine';
 import { completeAiRosters, runLeagueWindow } from './leagueTransfers';
+import { optimizeAiLineup } from './rosterRoleBalance';
 import { crossTeamLock, lineupNotice, playableFive, transferWindow } from './transferWindow';
 import { isAiTransferActivity, type AiTransferActivity, type TransferBook, type TransferCommand, type TransferResult } from '../types/transfer';
 import { settleDevelopment, type SeasonReview } from './playerDevelopment';
@@ -1739,16 +1740,19 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
   // Never mutate a source roster, a save on disk, or a frozen live-match snapshot.
   const set = (patch: Partial<CareerStore> | ((s: CareerStore) => Partial<CareerStore>)) => commit(state => {
     const next = typeof patch === 'function' ? patch(state) : patch;
-    if (!next.teams || next.teams === state.teams) return next;
+    const phaseChanged = next.phase !== undefined && next.phase !== state.phase;
+    if ((!next.teams || next.teams === state.teams) && !phaseChanged) return next;
     const id = 'userTeamId' in next ? next.userTeamId : state.userTeamId;
     if (!id || next.activeSlotId === null) return { ...next, iglNotice: undefined };
-    const teams = { ...next.teams };
+    const teams = { ...(next.teams ?? state.teams) };
     const sameSave = !('activeSlotId' in next);
     let iglNotice = sameSave ? state.iglNotice : undefined;
     for (const [key, team] of Object.entries(teams)) {
       const previous = sameSave ? state.teams[key] : undefined;
-      const priorId = team.designatedIglId ?? previous?.designatedIglId;
-      const pinned = pinTeamIgl(priorId && !team.designatedIglId ? { ...team, designatedIglId: priorId } : team);
+      const lineup = sameSave && key !== id && (phaseChanged || team.roster !== previous?.roster || team.reserves !== previous?.reserves)
+        ? optimizeAiLineup(team) : team;
+      const priorId = lineup.designatedIglId ?? previous?.designatedIglId;
+      const pinned = pinTeamIgl(priorId && !lineup.designatedIglId ? { ...lineup, designatedIglId: priorId } : lineup);
       teams[key] = pinned;
       if (key === id && priorId && priorId !== pinned.designatedIglId) {
         const prior = previous?.roster.find(p => p.id === priorId);
@@ -2177,10 +2181,20 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         return {ok:false,message:'请先完成当前直播。'};
       if (matchPoolForCareer(state,matchId).kind==='blocked')
         return {ok:false,message:'历史图池未核实或地图未实现，暂不能开赛。'};
-      const patch=closeWindow(state), teams=patch.teams??state.teams;
+      const patch=closeWindow(state);
+      const teams = {...(patch.teams ?? state.teams)};
+      let reseated = false;
+      // A resumed broadcast or saved BP has its own frozen five; the next fresh fixture is re-evaluated.
+      if (!state.activeLiveMatch && state.preparation?.matchId !== matchId) {
+        for (const [id, team] of Object.entries(teams)) {
+          if (id === state.userTeamId) continue;
+          teams[id] = optimizeAiLineup(team);
+          reseated ||= teams[id] !== team;
+        }
+      }
       if (!playableFive(teams[fixture.teamAId])||!playableFive(teams[fixture.teamBId]))
         return {ok:false,message:'参赛队伍尚未完成五人注册。'};
-      if (patch.transferMarket) { set(patch); triggerAutoSave(); }
+      if (patch.transferMarket || reseated) { set({...patch, teams}); triggerAutoSave(); }
       return {ok:true,message:''};
     },
 
@@ -2412,7 +2426,15 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const live=liveFixture(state);
       if(live){
         if(live.matchId===matchId||target.teamAId===state.userTeamId||target.teamBId===state.userTeamId||
-          lineupNotice(state)||!playableFive(state.teams[target.teamAId])||!playableFive(state.teams[target.teamBId])) return null;
+          lineupNotice(state)) return null;
+        const a = state.teams[target.teamAId], b = state.teams[target.teamBId];
+        if (!a || !b) return null;
+        const nextA = optimizeAiLineup(a), nextB = optimizeAiLineup(b);
+        if (!playableFive(nextA) || !playableFive(nextB)) return null;
+        if (a !== nextA || b !== nextB) {
+          set({teams:{...state.teams, [a.id]:nextA, [b.id]:nextB}});
+          state = get();
+        }
       } else {
         if (!get().prepareLeagueMatch(matchId).ok) return null;
         state=get();
