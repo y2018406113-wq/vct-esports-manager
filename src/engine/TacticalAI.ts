@@ -2,6 +2,7 @@ import { AREA_AIM_SETTLE_SEC, escapeLane, nearbyHazards, objectiveCovered, openL
   type AreaAimState } from './AreaEffects';
 import { PlayerMicro, type DetourInput, type PaceInput } from './PlayerMicro';
 import { createSeededRng } from './SeededRng';
+import { OffAngleRound } from './OffAngle';
 import { AGENTS_BY_ID, WEAPONS_BY_ID } from '../data';
 import { EXTENDED_PLANS } from '../data/extendedAgents';
 import { armedUltimate, PRO_KITS, shouldUseWeaponUlt, ultFor } from './ProAbilities';
@@ -420,6 +421,7 @@ export class TacticalAI {
   private sentinelLurkTrapDone = new Set<string>();
   private roundStartKillsAll = new Map<string, number>();
   private roundStartDamageDealt = new Map<string, number>();
+  readonly offAngles = new OffAngleRound();
 
   public initRound(params: {
     map: TacticalMapData;
@@ -464,6 +466,7 @@ export class TacticalAI {
     this.control = undefined;
     this.recentAttacks = params.recentAttacks ?? [];
     this.callSeed = params.callSeed ?? 'tactics';
+    this.offAngles.resetRound(this.callSeed, map, roundNumber);
     this.attackScript = params.attackScript;
     this.defenseScript = params.defenseScript;
     this.strategyAttack = undefined;
@@ -1458,6 +1461,17 @@ export class TacticalAI {
     return true;
   }
 
+  private holdOffAngle(map: TacticalMapData, p: LivePlayerState, position: Point2D, watch: Point2D,
+    now: number, dt: number, postPlant = false): boolean {
+    const plan = this.offAngles.place(map, p, { position, watch }, now, postPlant);
+    if (!plan) return false;
+    p.intentLabel = '非常规点位 · 掩体侧翼静候';
+    this.setGoal(map, p, plan.position, plan.watch, 0.94);
+    this.advancePlayerMovement(dt, map, p);
+    if (!this.isPlayerMoving(p.playerId)) this.offAngles.arm(p);
+    return true;
+  }
+
   private setGoal(
     map: TacticalMapData,
     player: LivePlayerState,
@@ -2170,6 +2184,9 @@ export class TacticalAI {
       if (openingOrders) for (const o of openingOrders) if (o.playerId === p.playerId && o.pose) return false;
       return true;
     };
+    if (this.offAngles.hasPlans) this.offAngles.refresh(roundTimeSec, spikePlanted,
+      p => canChoose(p) && !p.hasSpike && !p.duelAgainst && !this.isPlayerBusyWithSpike(p.playerId),
+      (side, id) => this.isEnemyKnownRecently(side, id, roundTimeSec));
     if (whiteboard && !this.whiteboardStarted) {
       this.whiteboardStarted = true;
       if (controlledSide && whiteboard.mapId === map.id && whiteboard.roundNumber === this.plan.roundNumber &&
@@ -3538,6 +3555,9 @@ export class TacticalAI {
         } else if (atk === guardFlank ||
             (atkScript?.post === 'hunt' && attackers.length >= 2 && atk === (entry ?? attackers[0]))) {
           const lane = atk === guardFlank ? routes.far[activeTargetSite] : routes.nearby[activeTargetSite][0];
+          if (atk === guardFlank && this.offAngles.maySetUp(atk, true) && !alert.active && spikeTimerSec > minDefTimeNeeded + 10 &&
+              !atk.duelAgainst && !armedUltimate(atk) && canChoose(atk) && lane &&
+              this.holdOffAngle(map, atk, lane.entryPosition, lane.stagingPosition, roundTimeSec, dt, true)) continue;
           atk.intentLabel = atk === guardFlank ? '外围单摸 · 断回防' : '主动抓回防';
           this.setGoal(map, atk, lane?.entryPosition ?? approachChoke, lane?.stagingPosition ?? map.defenderSpawn,
             atk === guardFlank ? .88 : 1.06);
@@ -3550,6 +3570,10 @@ export class TacticalAI {
           const d = this.resolveSentinelLurk({
             map, lurker: atk, attackers, attackingSide, spikePlanted, spikeSite, spikePosition, spikeTimerSec, roundTimeSec,
           });
+          if (attackers.length >= 2 && this.offAngles.maySetUp(atk, true) && !alert.active &&
+              spikeTimerSec > minDefTimeNeeded + 10 && !atk.duelAgainst && !armedUltimate(atk) && canChoose(atk) &&
+              hasTrait(this.rosterCacheById[atk.playerId], 'lurker') &&
+              this.holdOffAngle(map, atk, d.goal, d.watch, roundTimeSec, dt, true)) continue;
           atk.intentLabel = d.label;
           this.setGoal(map, atk, d.goal, d.watch, d.speed);
         } else {
@@ -3871,6 +3895,12 @@ export class TacticalAI {
           const siteSlotIdx = assigned === 'A' ? aSlots++ : assigned === 'B' ? bSlots++ :
             assigned === 'C' ? cSlots++ : midSlots++;
           const hold = findDefenderHoldSpot(map, assigned, siteSlotIdx);
+          if (this.offAngles.maySetUp(def, false) && roundTimeSec >= 1 && roundTimeSec <= 20 &&
+              phaseTimeRemainingSec > 15 && !shouldDefendersRotatePrePlant && defStyle !== 'retake' &&
+              !def.duelAgainst && !armedUltimate(def) && canChoose(def) &&
+              (hasTrait(this.rosterCacheById[def.playerId], 'lurker') || duty === 'lurk' ||
+                (defStyle === 'ambush' && assigned === this.strategyDefense?.site)) &&
+              this.holdOffAngle(map, def, hold.position, hold.watch, roundTimeSec, dt)) continue;
           def.intentLabel =
             assigned === 'Mid' ? '中路架点控信息' : `防守 ${assigned} 区关键点位`;
           let anchor = hold.position;
