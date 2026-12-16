@@ -7,6 +7,7 @@ import { AGENTS, AGENTS_BY_ID, MAPS_BY_ID, MAP_IDS, WEAPONS_BY_ID } from '../dat
 import { completeMapProfile, mapForTeams } from '../data/maps/simulationProfiles';
 import { playerStyle } from '../data/playerStyle';
 import { getKillFeedDisplayLabelZh } from '../utils/killFeedLabels';
+import { internationalPressureForRound, LAN_OPENING_ROUNDS, validInternationalExperience, type OpeningPressure } from './InternationalPressure';
 import type { BroadcastPresentation } from './BroadcastPresentation';
 import type { ReplayObservation } from './HighlightRecorder';
 import type {
@@ -21,6 +22,7 @@ import type {
   CommentaryEntry,
   DroppedWeapon,
   HeatmapKillPoint,
+  InternationalExperience,
   KillFeedEvent,
   LivePlayerState,
   LiveRoundState,
@@ -139,6 +141,7 @@ export interface MatchSimulatorOptions {
   rng?: () => number;
   restoreState?: SerializedLiveMatchState;
   historicalMapPool?: SerializedLiveMatchState['historicalMapPool'];
+  internationalExperience?: InternationalExperience;
   scoreOnlyMap?: ScoreOnlyMap;
 }
 
@@ -182,6 +185,7 @@ export interface SimulationSnapshot {
   droppedWeapons: DroppedWeapon[];
   killFeed: KillFeedEvent[];
   commentaryFeed: CommentaryEntry[];
+  internationalPressure?: readonly OpeningPressure[];
   abilityHighlights?: { playerId: string; label: string }[];
   tracers: WeaponTracerEvent[];
   damagePopups: DamagePopupEvent[];
@@ -462,6 +466,9 @@ export class MatchSimulator {
   private teamBIglStats!: TeamIglStats;
   private roundStartCheckpoint: SerializedLiveMatchState | null = null;
   private isCareerMatchFlag = false;
+  private readonly internationalExperience?: InternationalExperience;
+  private internationalPressure?: ReadonlyMap<string,OpeningPressure>;
+  private internationalPressureRows?: readonly OpeningPressure[];
 
   constructor(options: MatchSimulatorOptions) {
     this.matchId = options.matchId;
@@ -476,6 +483,10 @@ export class MatchSimulator {
     this.teamA = matchTeam(options.teamA);
     this.teamB = matchTeam(options.teamB);
     const saved = options.restoreState;
+    const experience = saved ? saved.internationalExperience : options.internationalExperience;
+    if (experience && validInternationalExperience(experience,[...this.teamA.roster,...this.teamB.roster])) {
+      this.internationalExperience = { event:experience.event, appearances:{...experience.appearances} };
+    }
     if (options.seed !== undefined && options.rng) throw new Error('Provide seed or rng, not both');
     const owned = options.rng && 'state' in options.rng && typeof options.rng.state === 'function'
       ? options.rng.state() as number : undefined;
@@ -836,8 +847,27 @@ export class MatchSimulator {
     return call + (strategy === 'FORCE_BUY' ? ' · 本局强起' : strategy === 'HALF_BUY' ? ' · 经济半起' : '');
   }
 
+  private refreshInternationalPressure(): void {
+    if (!this.internationalExperience) return;
+    const rows = internationalPressureForRound(this.internationalExperience,[...this.teamA.roster,...this.teamB.roster],
+      this.bo3.currentMapIndex,this.roundNumber);
+    this.internationalPressureRows = rows.length ? rows : undefined;
+    this.internationalPressure = rows.length ? new Map(rows.map(row=>[row.playerId,row])) : undefined;
+  }
+
   private setupRound(roundNumber: number): void {
     this.resetRoundState(roundNumber);
+    this.refreshInternationalPressure();
+    if (roundNumber === 1 && this.internationalPressureRows) {
+      const label = this.internationalExperience?.event === 'masters' ? '大师赛' : '全球冠军赛';
+      const names = (kind:OpeningPressure['kind']) => this.internationalPressureRows!
+        .filter(row=>row.kind === kind).map(row=>row.handle).join('、');
+      const nervous = names('nerves'), composed = names('composed');
+      if (nervous) this.addCommentary(label + '新人紧张 · ' + nervous +
+        '，首图前 ' + LAN_OPENING_ROUNDS + ' 回合瞄准与接敌反应略受影响，随后恢复。','TACTIC','highlight');
+      if (composed) this.addCommentary(label + '大场面稳住 · ' + composed +
+        '，开局接敌稍快，不受新人紧张影响。','TACTIC');
+    }
     this.coachBuyOrderA = this.nextRoundBuyOrderA;
     this.coachBuyOrderB = this.nextRoundBuyOrderB;
     this.nextRoundBuyOrderA = 'AUTO';
@@ -2069,6 +2099,7 @@ export class MatchSimulator {
     frame.teamATactic = this.teamTacticA;
     frame.teamBTactic = this.teamTacticB;
     frame.spikePlanted = this.spikePlanted;
+    frame.internationalPressure = this.internationalPressure;
     return this.combatResolver.step(dt, frame, this.observeEnemy);
   }
 
@@ -2743,6 +2774,7 @@ export class MatchSimulator {
       version: 1,
       matchId: this.matchId,
       ...(this.historicalMapPool && { historicalMapPool: this.historicalMapPool }),
+      ...(this.internationalExperience && { internationalExperience: this.internationalExperience }),
       isCareerMatch,
       teamAId: this.teamA.id,
       teamBId: this.teamB.id,
@@ -2884,6 +2916,7 @@ export class MatchSimulator {
     this.isCareerMatchFlag = saved.isCareerMatch;
     this.initialAttackingSide = saved.initialAttackingSide;
     this.roundNumber = saved.roundNumber;
+    this.refreshInternationalPressure();
     this.teamARounds = saved.teamARounds;
     this.teamBRounds = saved.teamBRounds;
     this.attackingSide = saved.attackingSide;
@@ -3159,6 +3192,8 @@ export class MatchSimulator {
       nextRoundBuyOrder: controlledNextBuyOrder,
       teamTactic: controlledTactic,
       iglCall: aiSnap ? this.currentIglCall() : undefined,
+      ...(aiSnap && this.phase !== 'MATCH_END' && this.internationalPressureRows
+        ? { internationalPressure: this.internationalPressureRows } : {}),
       timeout: {
         teamATimeoutsLeft: this.timeoutsLeftA,
         teamBTimeoutsLeft: this.timeoutsLeftB,

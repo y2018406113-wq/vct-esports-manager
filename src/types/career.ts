@@ -400,12 +400,19 @@ export interface MatchHeatmapRecord {
   points: HeatmapKillPoint[];
 }
 
+/** A frozen read of completed international appearances for this lineup. */
+export interface InternationalExperience {
+  event: 'masters' | 'champions';
+  appearances: Readonly<Record<string, number>>;
+}
+
 export interface SerializedLiveMatchState {
   version: 1;
   /** Persistence scope for the career and season, or for a standalone preview. */
   scope?: string;
   matchId: string;
   historicalMapPool?: HistoricalMatchPoolSnapshot;
+  internationalExperience?: InternationalExperience;
   isCareerMatch: boolean;
   teamAId: string;
   teamBId: string;
