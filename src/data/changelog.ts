@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v3.1.0';
+export const APP_VERSION = 'v3.2.0';
 
 export interface ChangelogRelease {
   version: string;
@@ -9,6 +9,19 @@ export interface ChangelogRelease {
 
 // Newest first. Add a release here and update APP_VERSION when publishing it.
 export const CHANGELOG: readonly ChangelogRelease[] = [
+  {
+    version: 'v3.2.0',
+    title: '社区体验更新 · 购枪、数据与生涯',
+    note: '旧存档可继续使用；已发生的比赛与历史战报保留。',
+    entries: [
+      { title: '职业选手与自创选手使用同一套购枪规则', description: '长枪局优先幻影与狂徒。位置、地图与攻防边影响选枪：主狙守方更倾向购买冥驹，自动采购每队每回合最多新买一把；保枪和教练手动配装不受影响。' },
+      { title: '快速模拟战报的 ACS 更贴近选手定位', description: '校准快模表现数据，区分明星、普通与支援位置。实况 ACS 的计算规则、比赛胜负和已保存战报不变。' },
+      { title: '历史选手评分复核', description: '修正 2025 年 Flex1n（福乐星）、nephh 与 2024 年 s0m 的开局评分；已培养或手动编辑的旧档数据保留。' },
+      { title: '2027 年起国际赛事轮换举办城市', description: '后续赛季的大师赛与全球冠军赛按游戏赛历轮换城市；2024–2026 年沿用原有真实赛历。' },
+      { title: '可调 AI 转会活跃度', description: '开档、转会市场和生涯设置可选保守、标准、活跃。默认标准，预算、名单与外援限制继续生效。' },
+      { title: '首页新增玩家交流群入口', description: '点击「加入玩家交流群」可查看微信二维码；手机上可长按二维码。欢迎反馈建议、获取更新。' },
+    ],
+  },
   {
     version: 'v3.1.0',
     title: '青训 2.0 · 生涯账本与迁档',
