@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v3.4.0';
+export const APP_VERSION = 'v3.5.0';
 
 export interface ChangelogRelease {
   version: string;
@@ -9,6 +9,17 @@ export interface ChangelogRelease {
 
 // Newest first. Add a release here and update APP_VERSION when publishing it.
 export const CHANGELOG: readonly ChangelogRelease[] = [
+  {
+    version: 'v3.5.0',
+    title: '从次级联赛走向 VCT',
+    note: '草根晋升和两年临时席位采用游戏模拟规则，原历史赛历不变。',
+    entries: [
+      { title: '四赛区次级联赛', description: '查看常规赛、积分榜、季后赛和每场战报。战报注明快算或实况数据来源。' },
+      { title: '亲自执教俱乐部二队', description: '教练可切换到旗下二队，在完整次级联赛中选角、指挥并培养新人。二队可以争次级冠军，不能再占一个顶级席位。' },
+      { title: '自建草根与晋升赛', description: '自选赛区、名称、简称和队色，由自由人与青训出发，争夺晋升赛和 VCT 临时席位。' },
+      { title: '席位考核与升降级', description: '草根队晋升后迎来两年考核，成绩好可续期，成绩不达标须保级或降回次级再争晋升。' },
+    ],
+  },
   {
     version: 'v3.4.0',
     title: '活联盟 · 从赛前剧本到全图实况',
