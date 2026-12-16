@@ -137,7 +137,7 @@ function Academy({ team, onOpenChallengers }: { team: Team; onOpenChallengers?: 
     </header>
     {onOpenChallengers && state.challengers && !state.grassroots && (
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-info/30 bg-info/10 p-3">
-        <p>二队参加次级联赛。赛果和选手成长独立记录，不占一队首发名额。</p>
+        <p>二队参加次级联赛。不满五人时由免费后备补位；赛果与成长独立记录，不占一队首发名额。</p>
         <button type="button" className="circuit-cta min-h-11 px-3" data-testid="academy-challengers-entry"
           onClick={onOpenChallengers}>查看二队赛程 / 亲自执教</button>
       </div>

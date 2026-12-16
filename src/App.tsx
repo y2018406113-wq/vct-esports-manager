@@ -241,7 +241,8 @@ export function App() {
         workspaceView === 'CHALLENGERS_LIVE' && activeChallengersMatch
           ? <LiveMatchView key={activeChallengersMatch.scope} challengers={activeChallengersMatch}
               onDraftChange={onDraftChange} onExitToCareer={openChallengers} onFinishCareerMatch={finishChallengers}/>
-          : <ChallengersHub key={scope} initialView={grassroots ? 'grassroots' : 'academy'} onWatchMatch={handleWatchChallengers}/>
+          : <ChallengersHub key={scope} initialView={grassroots?.tier === 'challengers' ? 'grassroots' : grassroots ? 'league' : 'academy'}
+              onWatchMatch={handleWatchChallengers}/>
       ) : workspaceView === 'STATS' && activeSlotId ? (
         <SeasonStats key={scope} />
       ) : workspaceView === 'MAP_LAB' ? (

@@ -45,7 +45,7 @@ export function recordSecondTeamResult(plan: SecondTeamAssignment, fixture: stri
       !Number.isSafeInteger(rounds) || rounds <= 0 || rounds > 2500 ||
       !Number.isFinite(points) || points < 0 || points > 2000 * rounds) return base;
   return { ...base, fixtures: [...base.fixtures, fixture], wins: base.wins + Number(won),
-    rounds: base.rounds + rounds, points: base.points + Math.round(points), mentored: base.mentored + Number(mentored) };
+    rounds: base.rounds + rounds, points: base.points + points, mentored: base.mentored + Number(mentored) };
 }
 
 export function secondTeamAnnualTarget(plan: SecondTeamAssignment | undefined, openingRating: number, pot: number): number {
@@ -60,7 +60,8 @@ export function validSecondTeam(plan: SecondTeamAssignment | undefined) {
     (plan.source === undefined || plan.source === 'challengers') &&
     Array.isArray(plan.fixtures) && plan.fixtures.length <= (plan.source ? 100 : SECOND_TEAM_GAMES) &&
     plan.fixtures.every(id => typeof id === 'string' && id.length > 0 && id.length <= 200) &&
-    new Set(plan.fixtures).size === plan.fixtures.length && [plan.wins,plan.rounds,plan.points,plan.mentored].every(n=>Number.isSafeInteger(n)&&n>=0) &&
+    new Set(plan.fixtures).size === plan.fixtures.length && [plan.wins,plan.rounds,plan.mentored].every(n=>Number.isSafeInteger(n)&&n>=0) &&
+    (plan.source ? Number.isFinite(plan.points) : Number.isSafeInteger(plan.points)) && plan.points >= 0 &&
     plan.wins <= plan.fixtures.length && plan.mentored <= plan.fixtures.length &&
     plan.rounds >= (plan.source ? 1 : 16) * plan.fixtures.length &&
     plan.rounds <= (plan.source ? 2500 : 24) * plan.fixtures.length &&
