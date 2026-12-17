@@ -36,6 +36,18 @@ describe('Bind / Icebox / Breeze / Abyss miniature hand-detailing',()=>{
     for(const o of g.children)o.geometry.dispose();
     m.dispose();
   });
+  it('preserves the Icebox height hierarchy across the named original routes',()=>{
+    const art=mapArt.icebox;
+    if(!art?.heightAt)throw new Error('Missing Icebox relief');
+    const h=art.heightAt;
+    const map=MAPS_BY_ID.icebox, node=new Map(map.navNodes.map(n=>[n.id,n.position]));
+    const at=(id:string)=>{const p=node.get(id)!;expect(isPointWalkable(map,p),id).toBe(true);return h(p.x,p.y)};
+    expect(at('tube')-at('mid-street')).toBeGreaterThan(17);
+    expect(at('kitchen')-at('mid-street')).toBeGreaterThan(8);
+    expect(at('mid-top')-at('mid-street')).toBeGreaterThan(10);
+    expect(at('a-back')-at('a-belt')).toBeGreaterThan(12);
+    expect(at('b-entry')).toBeLessThan(at('a-back'));
+  });
   it('leaves the Abyss undercroft uncapped',()=>{
     const art=mapArt.abyss;
     if(!art)throw new Error("Missing Abyss art");

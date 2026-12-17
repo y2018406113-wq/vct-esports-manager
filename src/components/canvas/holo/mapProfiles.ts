@@ -19,7 +19,7 @@ const normalProfiles: Partial<Record<MapId, ProMapProfile>> = {
   bind: { overviewYaw: -.25, siteZoom: { A: 2.30, B: 2.32 } },
   breeze: { overviewYaw: -.30, siteZoom: { A: 2.22, B: 2.24 } },
   fracture: { overviewYaw: .25, siteZoom: { A: 2.3, B: 2.3 } },
-  icebox: { overviewYaw: -.27, siteZoom: { A: 2.23, B: 2.26 } },
+  icebox: { overviewYaw: -.34, overviewPitch: 55*Math.PI/180, overviewZoom: .945, focusInward: .82, siteZoom: { A: 2.24, B: 2.08 } },
   pearl: { overviewYaw: .28, siteZoom: { A: 2.36, B: 2.34 } },
   split: { overviewYaw: -.32, siteZoom: { A: 2.45, B: 2.52 } },
   haven: { overviewYaw: -.32, siteZoom: { A: 2.45, B: 2.45, C: 2.45 } },
