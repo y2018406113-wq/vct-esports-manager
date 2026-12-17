@@ -5,6 +5,8 @@ import { themes, modelBlock } from './diorama.mjs';
 import { ascentHeight, ascentIslandOutline } from './ascentLayout.mjs';
 import { ascentBlock, ascentIsland } from './ascentArchitecture.mjs';
 import { ascentMaterial, mappedUv, paintAscentStreet, paintIslandBed, rand, tex } from './ascentTexture.mjs';
+import { artBlock, artLandscape } from './mapArtGeometry.mjs';
+import { mapArt } from './mapArtRegistry.mjs';
 
 export const MINT = '#65eed4';
 export const CORAL = '#ff787e';
@@ -85,6 +87,51 @@ function islandBed(space,shadows,edges) {
   return texturePlane(space+pad*2,-17.9,c.canvas);
 }
 
+function miniatureBackdrop(p,space,art) {
+  const c=surface(640,space*4),r=space*2,radial=c.createRadialGradient(r*.95,r*.82,10,r,r,space*1.06);
+  radial.addColorStop(0,art.sun?.sky??p.sky);
+  radial.addColorStop(.42,p.voids);
+  radial.addColorStop(.79,p.shadow);
+  radial.addColorStop(1,INK);
+  c.fillStyle=radial;c.fillRect(0,0,r*2,r*2);
+  c.fillStyle='#15253553';c.fillRect(0,0,r*2,r*2);
+  c.fillStyle='#101e2e56';c.shadowColor='#132435b0';c.shadowBlur=26;
+  c.beginPath();c.ellipse(r+space*.095,r+space*.135,space*.45,space*.37,.08,0,Math.PI*2);c.fill();
+  return texturePlane(space*4,-245,c.canvas);
+}
+
+function miniatureBed(space,p,art,shadows,edges) {
+  const base=art.base;
+  if(!base?.outline?.length || base.capY===null || base.capY===undefined)return null;
+  const pad=32,c=surface(1152,space+pad*2);
+  c.translate(pad,pad);
+  const path=new Path2D(),rnd=rand(10903);
+  base.outline.forEach(([x,z],i)=>i===0?path.moveTo(x,z):path.lineTo(x,z));
+  path.closePath();
+  c.save();c.clip(path);
+  const tint=base.color??p.voids, g=c.createLinearGradient(48,70,space,space);
+  g.addColorStop(0,tint);g.addColorStop(.63,tint);g.addColorStop(1,p.shadow);
+  c.fillStyle=g;c.fillRect(-pad,-pad,space+2*pad,space+2*pad);
+  for(let i=0;i<24;i++){
+    const x=rnd()*space,z=rnd()*space,r=36+rnd()*105,lens=c.createRadialGradient(x,z,1,x,z,r);
+    lens.addColorStop(0,i%2?'#ffffff22':'#2026373b');lens.addColorStop(1,'#ffffff00');
+    c.fillStyle=lens;c.fillRect(x-r,z-r,2*r,2*r);
+  }
+  c.strokeStyle='#fff5d82a';c.lineWidth=3;
+  for(let j=0;j<270;j++){
+    const x=rnd()*space,z=rnd()*space,q=rnd()*16+4;
+    c.beginPath();c.moveTo(x,z);c.lineTo(x+q,z+q*.12);c.stroke();
+  }
+  for(let i=0;i<4000;i++){
+    c.fillStyle=i%3?'#11121c17':'#ffeace22';
+    c.fillRect(rnd()*space,rnd()*space,.8+rnd()*2.65,.5+rnd()*2.5);
+  }
+  c.fillStyle=p.shadow+'29';c.shadowColor=p.shadow+'a1';c.shadowBlur=14;c.fill(shadows);
+  c.fillStyle=p.shadow+'5a';c.shadowBlur=10;c.fill(edges);
+  c.restore();
+  return texturePlane(space+pad*2,base.capY+.08,c.canvas);
+}
+
 function platform(map,p) {
   const s=map.coordinateSpace;
   const g=new T.Group();
@@ -127,13 +174,13 @@ function paving(c,map,p){
   c.fillStyle=light;c.fillRect(0,0,s,s);
 }
 
-function plantMark(c,map,p,site,markers,heightAt){
+function plantMark(c,map,p,site,markers,heightAt,art){
   const step=map.coordinateSpace/map.walkableGrid.resolution;
   const surface=clipSiteSurface(map,site);
   if(!surface.tiles.length)throw new Error('No valid original plant surface for '+map.id+'/'+site.site);
   const mask=new Path2D();
   for(const tile of surface.tiles)mask.rect(tile.x,tile.y,tile.length,step);
-  const paint=heightAt?(site.site==='A'?'#a3452f':'#176257'):p.paint;
+  const paint=art?(art.sitePaint?.[site.site]??p.paint):heightAt?(site.site==='A'?'#a3452f':'#176257'):p.paint;
   c.fillStyle=paint;c.globalAlpha=heightAt?.75:.9;c.fill(mask);c.globalAlpha=1;
   if(heightAt){
     c.save();c.clip(mask);
@@ -165,13 +212,14 @@ function plantMark(c,map,p,site,markers,heightAt){
   c.restore();
 }
 
-function street(map,p,shadows,edges,markers,heightAt,wallMaterial){
+function street(map,p,shadows,edges,markers,heightAt,wallMaterial,art){
   const s=map.coordinateSpace,n=map.walkableGrid.resolution, step=s/n;
   const mask=floorMask(map.walkableGrid);
   const c=surface(n*Math.max(1,Math.floor(2048/n)),s);
-  if(heightAt)paintAscentStreet(c,s);
+  if(art?.ground)art.ground(c,s,p,map);
+  else if(heightAt && !art)paintAscentStreet(c,s);
   else paving(c,map,p);
-  for(const site of map.siteZones)plantMark(c,map,p,site,markers,heightAt);
+  for(const site of map.siteZones)plantMark(c,map,p,site,markers,heightAt,art);
   c.save();
   c.fillStyle=p.shadow+(heightAt?'37':'48');
   c.shadowColor=p.shadow+(heightAt?'83':'db');c.shadowBlur=heightAt?13:7;
@@ -186,7 +234,7 @@ function street(map,p,shadows,edges,markers,heightAt,wallMaterial){
   function edge(x,z,u,v){
     const a=(x-n/2)*step, b=(z-n/2)*step, r=(u-n/2)*step, t=(v-n/2)*step;
     const y=heightAt?.(x*step,z*step)??0,h=heightAt?.(u*step,v*step)??0;
-    const bottom=heightAt?-18:-10;
+    const bottom=art?(art.base?.capY??-20):heightAt?-18:-10;
     skirt.push(a,y,b,r,h,t,r,bottom,t,a,y,b,r,bottom,t,a,bottom,b);
     if(heightAt){
       const first=(x===u?z:x)*step, last=(x===u?v:u)*step;
@@ -232,8 +280,9 @@ function street(map,p,shadows,edges,markers,heightAt,wallMaterial){
 export function addStageGeometry(scene,map,displaySolids=map.collisionPolygons) {
   const s=map.coordinateSpace,p=themes[map.id];
   const rich=map.id==='ascent';
-  const heightAt=rich?ascentHeight:undefined;
-  const material=rich?ascentMaterial():new T.MeshLambertMaterial({vertexColors:true});
+  const art=rich?undefined:mapArt[map.id];
+  const heightAt=rich?ascentHeight:art?(art.heightAt??(()=>0)):undefined;
+  const material=rich||art?ascentMaterial():new T.MeshLambertMaterial({vertexColors:true});
   const shadows=new Path2D(),edges=new Path2D(),markers=[];
   const projectShadow=(x,z,w,d,h,points)=>{
     const dx=h*SUN_X,dz=h*SUN_Z;
@@ -256,12 +305,17 @@ export function addStageGeometry(scene,map,displaySolids=map.collisionPolygons) 
     scene.add(loftBackdrop(p,s),ascentIsland(s,material));
     for(const poly of displaySolids)scene.add(ascentBlock(map,poly,material,projectShadow));
     scene.add(islandBed(s,shadows,edges));
+  }else if(art){
+    scene.add(miniatureBackdrop(p,s,art),artLandscape(map,material,p,art));
+    displaySolids.forEach((poly,i)=>scene.add(artBlock(map,poly,i,material,p,art,projectShadow)));
+    const bed=miniatureBed(s,p,art,shadows,edges);
+    if(bed)scene.add(bed);
   }else{
     scene.add(backdrop(p,s),platform(map,p));
     displaySolids.forEach((poly,i)=>scene.add(modelBlock(map,poly,i,material,projectShadow)));
   }
-  scene.add(...street(map,p,shadows,edges,markers,heightAt,rich?material:undefined));
-  const sun=new T.DirectionalLight(rich?'#fff0d2':'#fff1d7',rich?2.18:2.61);
+  scene.add(...street(map,p,shadows,edges,markers,heightAt,rich||art?material:undefined,art));
+  const sun=new T.DirectionalLight(art?.sun?.color??(rich?'#fff0d2':'#fff1d7'),art?.sun?.intensity??(rich?2.18:2.61));
   sun.position.set(-SUN_X,1,-SUN_Z).multiplyScalar(900);
   sun.castShadow=true;
   sun.shadow.mapSize.set(2048,2048);
@@ -269,7 +323,8 @@ export function addStageGeometry(scene,map,displaySolids=map.collisionPolygons) 
   sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.normalBias=.7;
   sun.shadow.radius=2.2;
-  scene.add(sun,new T.HemisphereLight(p.sky,rich?'#957b79':'#927c84',rich?1.52:1.72));
+  scene.add(sun,new T.HemisphereLight(art?.sun?.sky??p.sky,art?.sun?.ground??(rich?'#957b79':'#927c84'),
+    art?.sun?.ambient??(rich?1.52:1.72)));
   return {markers,heightAt};
 }
 
