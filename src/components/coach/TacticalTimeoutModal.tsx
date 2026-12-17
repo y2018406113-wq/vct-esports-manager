@@ -1,3 +1,4 @@
+import { showModalCompat } from '../../utils/showModalCompat';
 import { Flame, HeartPulse, ShieldCheck, Sparkles, Timer, X, Zap } from 'lucide-react';
 import { useId, useLayoutEffect, useRef } from 'react';
 import type { Team, TeamSide, TimeoutBuffType } from '../../types';
@@ -69,8 +70,8 @@ export function TacticalTimeoutModal({
   const titleId = useId();
   useLayoutEffect(() => {
     const dialog = dialogRef.current!;
-    dialog.showModal();
-    return () => dialog.close();
+    const close = showModalCompat(dialog);
+    return close;
   }, []);
 
   const halfLabel =

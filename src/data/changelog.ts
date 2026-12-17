@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v4.0.1';
+export const APP_VERSION = 'v4.0.2';
 
 export interface ChangelogRelease {
   version: string;
@@ -9,6 +9,14 @@ export interface ChangelogRelease {
 
 // Newest first. Add a release here and update APP_VERSION when publishing it.
 export const CHANGELOG: readonly ChangelogRelease[] = [
+  {
+    version:'v4.0.2',title:'旧版 iPhone 启动热修',
+    entries:[
+      {title:'兼容 iOS 14',description:'更新首屏与按需组件的兼容构建，旧 WebKit 也可进入大厅。沙盘仍按需加载。'},
+      {title:'发版缓存自动恢复',description:'遇到旧版本资源加载失败自动尝试刷新一次，避免反复重载。'},
+      {title:'异常时可安全导出存档',description:'启动或运行异常时会显示原因、刷新入口与本地存档导出，不会覆盖或清空原存档。'},
+    ],
+  },
   {
     version:'v4.0.1',title:'青训续约 · 跨年防漏',
     entries:[

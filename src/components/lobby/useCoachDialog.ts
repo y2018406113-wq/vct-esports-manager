@@ -1,3 +1,4 @@
+import { showModalCompat } from '../../utils/showModalCompat';
 import { useLayoutEffect, useRef } from 'react';
 
 /** Keep both ends inside the native top layer; browsers otherwise tab into
@@ -27,13 +28,13 @@ export function useCoachDialog(open = true) {
     const element = dialog.current;
     if (!open || !element) return;
     const trigger = document.activeElement;
-    element.showModal();
+    const close = showModalCompat(element);
     element.addEventListener('keydown', cycleFocus);
     element.querySelector<HTMLElement>('[data-dialog-start]')?.focus({ preventScroll: true });
     element.scrollTop = 0;
     return () => {
       element.removeEventListener('keydown', cycleFocus);
-      element.close();
+      close();
       if (trigger instanceof HTMLElement && trigger !== document.body && trigger.isConnected) {
         trigger.focus({ preventScroll: true });
         // Resizing an open sheet can move its trigger behind the sticky bar or off screen.

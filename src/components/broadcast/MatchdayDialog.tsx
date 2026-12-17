@@ -1,3 +1,4 @@
+import { showModalCompat } from '../../utils/showModalCompat';
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import './MatchdayDialog.css';
 
@@ -13,9 +14,9 @@ export function MatchdayDialog({ label, replay = false, testId, onDismiss, child
   const ref = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     const dialog = ref.current!;
-    dialog.showModal();
+    const close = showModalCompat(dialog);
     dialog.querySelector<HTMLElement>('[data-initial-focus]')?.focus({ preventScroll: true });
-    return () => dialog.close();
+    return close;
   }, []);
 
   return (

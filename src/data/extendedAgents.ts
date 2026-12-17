@@ -110,7 +110,7 @@ export const EXTENDED_AGENTS: Agent[] = Object.entries(EXTENDED_PLANS).map(([id,
   const abilities = (['C', 'Q', 'E', 'X'] as const).map((slot): AgentAbility => {
     const [name, nameZh, utilityType, durationSec, charges, cost, ultPoints] = plan.kit[slot];
     return {
-      id: id + '-' + name.toLowerCase().replaceAll(' ', '-'), name, nameZh, slot, utilityType, durationSec, charges, cost,
+      id: id + '-' + name.toLowerCase().replace(/ /g, '-'), name, nameZh, slot, utilityType, durationSec, charges, cost,
       ...(ultPoints ? { ultPoints } : {}), radiusMeters: radius[utilityType] ?? 3, rangeMeters: 35, castTimeSec: 0.25,
       description: '经理模式简化效果：' + nameZh + '。参数仅用于本作模拟。',
     };

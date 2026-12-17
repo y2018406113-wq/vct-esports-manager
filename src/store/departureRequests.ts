@@ -97,7 +97,7 @@ export function afterSeriesRequests(s: CareerState, match: ScheduleMatch): Parti
     const club = clubKey(team.id), previous = pressure[club];
     if (previous?.lastFixture === match.id) continue;
     const results = ((previous?.results ?? '') + (match.winnerId === team.id ? 'W':'L')).slice(-6);
-    const slump = results.length === 6 && results.replaceAll('W','').length >= 5;
+    const slump = results.length === 6 && results.replace(/W/g,'').length >= 5;
     const bench: Record<string,number> = {};
     pressure[club] = {lastFixture:match.id,results,bench};
     const roster = registeredPlayers(team,reserves);

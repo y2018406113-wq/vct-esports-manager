@@ -12,6 +12,20 @@
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230B0F14'/%3E%3Cpath d='M8 17h4v7H8zm6-5h4v12h-4zm6-5h4v17h-4z' fill='%23FF4655'/%3E%3C/svg%3E"
     />
     <title>电竞经理</title>
+    <style>
+      html,body{margin:0;background:#0b0f14;color:#ece8e1;font-family:system-ui,-apple-system,sans-serif}
+      #startup-recovery[hidden],#startup-recovery [hidden]{display:none}
+      #startup-recovery{box-sizing:border-box;max-width:38rem;margin:12vh auto 3rem;padding:1.35rem;border:1px solid #435565;border-radius:10px;background:#101924;overflow-wrap:anywhere}
+      @media(max-width:640px){#startup-recovery{margin:8vh 1rem 2rem}}
+      #startup-recovery h1{margin:0 0 .6rem;font-size:1.55rem;font-weight:750}
+      #startup-recovery a,#startup-recovery button,#startup-recovery select{display:inline-block;box-sizing:border-box;max-width:100%;min-height:44px;margin:.35rem .4rem .3rem 0;padding:.55rem .7rem;border:1px solid #71849b;border-radius:5px;background:#192633;color:#fff;font:inherit;line-height:1.5;text-decoration:none}
+      #startup-recovery button:disabled{opacity:.55}#startup-recovery output{display:block;color:#ffd080;margin-top:.45rem}
+      #startup-recovery p{margin:.6rem 0}#startup-recovery details{margin:0 0 .65rem}
+      .vct-legacy-dialog-shade{position:fixed;inset:0;z-index:2147480000;background:rgba(4,9,15,.72)}
+      dialog.vct-legacy-modal[open]{position:fixed;inset:0;z-index:2147480001;box-sizing:border-box;max-height:90vh;margin:auto;overflow:auto}
+      dialog:not([open]){display:none}
+    </style>
+    <script src="%BASE_URL%compat-bootstrap.js?v=402"></script>
     <script>
       // 本机预览使用独立域名计数，第三方服务异常时不影响游戏加载。
       if (location.protocol === 'https:' || ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
@@ -42,6 +56,21 @@
   </head>
   <body class="bg-[#0B0F14] text-[#ECE8E1] antialiased selection:bg-[#FF4655] selection:text-white">
     <div id="root"></div>
+    <main id="startup-recovery" aria-labelledby="startup-title">
+      <p>《电竞经理》</p>
+      <h1 id="startup-title">正在启动游戏…</h1>
+      <p id="startup-message">通常只需几秒。若一直停留在这里，可以刷新，或先导出此浏览器的旧档。</p>
+      <details id="startup-detail" hidden><summary>查看错误详情</summary><p id="startup-error"></p></details>
+      <a id="startup-refresh" href="">强制刷新恢复</a>
+      <button id="startup-export" type="button">安全导出旧档</button>
+      <div id="startup-slot-picker" hidden>
+        <label for="startup-slot">选择要导出的存档</label><br>
+        <select id="startup-slot"></select>
+        <button id="startup-download" type="button">下载存档 JSON</button>
+      </div>
+      <output id="startup-status" aria-live="polite"></output>
+      <noscript>此浏览器未启用 JavaScript。原存档没有被改动；启用 JavaScript 后可尝试导出。</noscript>
+    </main>
     <div
       id="visit-counter"
       style="visibility:hidden;max-width:80rem;margin:0 auto;padding:0 1rem 0.625rem;pointer-events:none;font-size:11px;line-height:1.5;color:rgba(236,232,225,0.45);font-family:inherit;text-align:right;"
