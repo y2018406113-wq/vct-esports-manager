@@ -1,3 +1,4 @@
+import { SeasonRenewalGate } from '../SeasonRenewalGate';
 import { PlayerRenewal } from '../ContractDesk';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Activity, Flag, Play, Radio, Shield, Trophy, Users } from 'lucide-react';
@@ -66,7 +67,7 @@ export function GrassrootsSeatPanel() {
     {phase === 'COMPLETED' && <div className="tier2-actions">
       {retention?.fixture.status === 'PENDING'
         ? <TierTwoAction run={run} action={simulateRetention} disabled={busy || live} primary>快算保级赛</TierTwoAction>
-        : <TierTwoAction run={run} action={nextSeason} disabled={busy || live} primary>结算席位并跨年</TierTwoAction>}
+        : <SeasonRenewalGate onAdvance={()=>void run(nextSeason)} disabled={busy||live} className="circuit-cta">结算席位并跨年</SeasonRenewalGate>}
     </div>}
   </aside>;
 }
@@ -248,8 +249,8 @@ export function ChallengersHub({ onWatchMatch, initialView }: {
             <Play size={16} aria-hidden="true" /> 快算我队下一场</TierTwoAction>}
           {league.phase!=='complete' && <TierTwoAction run={run} action={() => advanceRound(region)} disabled={!canAdvance}>
             快算赛区本轮{roundIncludesUs && ' · 含我队'}</TierTwoAction>}
-          {canEndLower && <TierTwoAction run={run} action={nextSeason} disabled={busy} primary>
-            {league.ascensionWinnerId===grassroots.teamId ? '领取临时席位并进入 VCT' : '结算并开启次级新赛季'}</TierTwoAction>}
+          {canEndLower && <SeasonRenewalGate onAdvance={()=>void run(nextSeason)} disabled={busy} className="circuit-cta">
+            {league.ascensionWinnerId===grassroots.teamId ? '领取临时席位并进入 VCT' : '结算并开启次级新赛季'}</SeasonRenewalGate>}
         </div>
       </section>
       <div className="tier2-tables">

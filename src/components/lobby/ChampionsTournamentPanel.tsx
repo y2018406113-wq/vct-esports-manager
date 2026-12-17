@@ -5,6 +5,7 @@ import { internationalVenue, internationalAwardLabel } from '../../data/eras/int
 import { GSL_GROUPS, useCareerStore } from '../../store';
 import type { ChampionsTournamentState, ScheduleMatch, Team } from '../../types';
 import { BracketMatchCard, DoubleElim8View } from './BracketMatchCard';
+import { SeasonRenewalGate } from './SeasonRenewalGate';
 import { TeamBadge } from './TeamBadge';
 
 interface ChampionsTournamentPanelProps {
@@ -160,9 +161,8 @@ export function ChampionsTournamentPanel({
                 >
                   查看冠军阵容
                 </button>
-                {!historicalYear && <button
-                  type="button"
-                  onClick={() => {
+                {!historicalYear && <SeasonRenewalGate
+                  onAdvance={() => {
                     startNextSeason();
                     onStartNextSeason?.();
                   }}
@@ -170,7 +170,7 @@ export function ChampionsTournamentPanel({
                 >
                   <ArrowRightCircle className="h-4 w-4" />
                   <span>开启下一赛季（{seasonYear + 1} 赛季）</span>
-                </button>}
+                </SeasonRenewalGate>}
               </div>
             )}
           </div>

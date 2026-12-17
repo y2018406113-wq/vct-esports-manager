@@ -1,7 +1,7 @@
 import { FileCheck2, X } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { contractYearsLeft, renewalBlock, renewalQuote, renewalRoster } from '../../store/contractRenewal';
+import { academyRenewalPlayer, contractYearsLeft, expiringAcademy, renewalBlock, renewalQuote, renewalRoster } from '../../store/contractRenewal';
 import { playerKey } from '../../store/playerRegions';
 import { contractOf } from '../../store/transferEngine';
 import { useCareerStore } from '../../store';
@@ -76,48 +76,53 @@ function RenewalDialog({playerId,close}:{playerId:string;close:()=>void}) {
 }
 
 /** Synthetic second-team rows resolve back to the contract with the real parent. */
-export function PlayerRenewal({playerId}:{playerId:string}) {
+export function PlayerRenewal({playerId,prominent=false}:{playerId:string;prominent?:boolean}) {
   const state=useCareerStore();
   const [open,setOpen]=useState(false);
   const own=state.userTeamId ? state.teams[state.userTeamId] : undefined;
   const p=own && renewalRoster(state,own).find(p=>playerKey(p)===playerId.split(':p:').at(-1));
   if (!own || !p || !state.activeSlotId || p.emergencyCallUp) return null;
   const c=contractOf(state.transferMarket,p);
-  const final=c.expiresAfter===state.seasonYear;
+  const final=!c.renewal && c.expiresAfter!==undefined && c.expiresAfter<=state.seasonYear;
   const reason=renewalBlock(state,own,p,c);
-  return <div className="min-w-0 text-xs text-muted">
-    <span>合同：{c.expiresAfter ?? '待初始化'}{c.expiresAfter && ' 赛季末到期'}{c.renewal && ' · 已续约'}</span>
-    {final && !reason && <button type="button" className="circuit-link ml-2 min-h-11" aria-haspopup="dialog"
-      aria-label={p.handle+' 续约谈判'} onClick={()=>setOpen(true)}>谈续约</button>}
-    {final && reason && <p>{reason}</p>}
+  return <div className="flex min-w-0 flex-wrap items-center justify-between gap-1 text-xs text-muted">
+    <span className="wrap-anywhere">合同：{c.expiresAfter ?? '待初始化'}{c.expiresAfter && ' 赛季末到期'}{c.renewal && ' · 已续约'}</span>
+    {final && <button type="button" className={prominent?'circuit-cta min-h-11 shrink-0 px-3':'circuit-link min-h-11'}
+      disabled={!!reason} aria-haspopup="dialog" aria-label={p.handle+' 续约谈判'} onClick={()=>setOpen(true)}>
+      {prominent?'续约':'谈续约'}</button>}
+    {final && reason && <p className="basis-full">{reason}</p>}
     {open && createPortal(<RenewalDialog key={p.id} playerId={p.id} close={()=>setOpen(false)}/>,document.body)}
   </div>;
 }
 
-export function ContractDesk({team}:{team:Team}) {
+export function ContractDesk({team,review=false}:{team:Team;review?:boolean}) {
   const state=useCareerStore();
   const [selected,select]=useState<string>();
   if (!state.activeSlotId||state.userTeamId!==team.id) return null;
+  const expiry=new Set(expiringAcademy(state,team).map(p=>p.id));
   const players=renewalRoster(state,team);
+  if(review)players.sort((a,b)=>Number(expiry.has(b.id))-Number(expiry.has(a.id)));
   return <section className="circuit-panel min-w-0 space-y-2 p-3 text-sm text-copy" aria-label="俱乐部合同管理">
     <h3 className="flex items-center gap-2 font-bold text-ink"><FileCheck2 size={17} aria-hidden="true"/> 合同管理</h3>
-    <p className="text-xs text-muted">合同最后一年可续约。未续约的选手在本季结算后进入自由市场。</p>
+    <p className="text-xs text-muted">合同最后一年可续约。未续约的一线选手在本季结算后进入自由市场；青训可在跨年前最后确认。</p>
     <ul className="grid min-w-0 gap-2 lg:grid-cols-2">
       {players.map(p=>{
         const contract=contractOf(state.transferMarket,p);
         const block=renewalBlock(state,team,p,contract);
-        const expiring=!contract.renewal && contract.expiresAfter===state.seasonYear && !p.emergencyCallUp;
+        const academy=academyRenewalPlayer(state,team,p);
+        const expiring=expiry.has(p.id) || !contract.renewal && contract.expiresAfter===state.seasonYear && !p.emergencyCallUp;
         const status=p.emergencyCallUp?'临时补位':contract.expiresAfter===undefined?'未载到期季':
           `${contract.expiresAfter} 赛季末到期 · 剩 ${contractYearsLeft(contract,state.seasonYear)} 季（含本季）`;
         return <li key={p.id} className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-control border border-rule bg-raised p-2.5">
           <div className="min-w-0 flex-1 basis-36 wrap-anywhere">
             <strong className="text-ink">{p.handle}</strong>
+            {academy && <span className="ml-2 rounded bg-info/15 px-1.5 text-xs text-info">青训</span>}
             {expiring && <span className="ml-2 rounded bg-warn/15 px-1.5 text-xs text-warn">本季到期</span>}
             <p className="text-xs text-muted">{status}</p>
             {!p.emergencyCallUp && <p className="text-xs text-muted">当前年薪 {money(contract.salary)}
               {contract.renewal && <span className="text-good"> · 已续约，{contract.renewal.startsSeason} 起年薪 {money(contract.renewal.salary)}</span>}</p>}
           </div>
-          {!block ? <button type="button" className="circuit-link min-h-11" aria-haspopup="dialog"
+          {!block ? <button type="button" className={review&&expiring?'circuit-cta min-h-11 px-3':'circuit-link min-h-11'} aria-haspopup="dialog"
             aria-label={p.handle+' 续约谈判'} onClick={()=>select(p.id)}>谈续约</button> :
             expiring && <span className="basis-full text-xs text-warn">{block}</span>}
         </li>;

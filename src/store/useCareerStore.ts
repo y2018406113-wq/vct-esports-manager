@@ -52,7 +52,7 @@ import { admitGrassroots, afterChallengersResult, buildGrassrootsSquad, buildRet
 import { canEnterAscension, challengersStandings, createChallengers, getChallengersFixture, putChallengersEntry,
   simulateChallengersFixture as simulateTier2, simulateChallengersRound, validChallengersState } from './challengers';
 import type { ChallengersState } from '../types/challengers';
-import { cancelledRenewals, signRenewal, type RenewalRequest } from './contractRenewal';
+import { cancelledRenewals, signAcademyRenewals, signRenewal, type RenewalRequest } from './contractRenewal';
 import { addLeagueNews, normalizeLeagueNews, type LeagueNewsItem } from './leagueNews';
 import { afterSeriesRequests, grassrootsRequests } from './departureRequests';
 import { departureNewsEvents, hallNewsEvents, negotiationRumor, reconcileFinalsNews, resultNewsEvents, sponsorNewsEvents, transferNewsEvents, youthNewsEvent } from './careerNewsEvents';
@@ -221,6 +221,7 @@ export interface CareerActions {
   setAiTransferActivity: (activity: AiTransferActivity) => void;
   negotiateTransfer: (command: TransferCommand) => TransferResult;
   renewPlayerContract: (request: RenewalRequest) => Promise<TransferResult>;
+  renewAcademyContracts: (requests: RenewalRequest[]) => Promise<TransferResult>;
   closeTransferWindow: () => TransferResult;
   prepareLeagueMatch: (matchId:string) => TransferResult;
   academyAction: (action: AcademyAction) => { ok: boolean; message: string };
@@ -1849,7 +1850,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
     if (!('activeSlotId' in raw) && raw.phase && raw.phase!==state.phase && state.activeSlotId) {
       const advancing = {...state,...raw};
       const teams = settleAiPeriod(state,advancing);
-      raw = {...raw,teams,...(raw.phase==='COMPLETED' ? expireSeasonContracts({...advancing,teams}) : {})};
+      raw = {...raw,teams,...(raw.phase==='COMPLETED' ? expireSeasonContracts({...advancing,teams},'final-whistle') : {})};
     }
     if (state.activeSlotId && raw.challengers && !('activeSlotId' in raw))
       raw = {...raw,...grassrootsRequests(state,raw)};
@@ -2033,6 +2034,20 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
     triggerAutoSave();
     return {ok:true,message};
   };
+  const commitRenewal = async (perform:(s:CareerState)=>ReturnType<typeof signRenewal>):Promise<TransferResult> => {
+    const state=get();
+    if (state.activeLiveMatch || state.preparation || state.activeChallengersMatch || hydrateCheckpoint())
+      return {ok:false,message:'本场备战或实况已开始，赛后可谈续约。'};
+    const {ok,message,patch}=perform(state);
+    if (!patch) return {ok,message};
+    set(patch);
+    try {
+      const backend=await get().saveCurrentCareer();
+      if (backend && (backend!=='memory'||typeof window==='undefined')) return {ok,message};
+    } catch { /* Mutation remains valid in the current session; do not claim it is saved. */ }
+    return {ok,message:message+' 目前仅保存在此页面，请勿刷新，先重试保存。'};
+  };
+
   const finishGrassrootsYear = (s:CareerState, target:'lower'|'promotion'|'relegation',reason=''):TransferResult => {
     const g=s.grassroots, user=s.userTeamId;
     if (!g||!user||s.seasonYear>=9999 || s.activeLiveMatch || s.preparation || blockedByTier2(s)||hydrateCheckpoint())
@@ -2044,7 +2059,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
     const evidence=lower&&league?{...normalized,matchReports:{...s.matchReports,...league.reports}}:normalized;
     const {retiredPlayers,...growth}=settleDevelopment(evidence);
     const aged={...normalized,...growth};
-    const released=lower?expireSeasonContracts({...aged,phase:'COMPLETED'}):{};
+    const released=expireSeasonContracts({...aged,phase:'COMPLETED'},lower?'all':'academy-rollover');
     const settled={...aged,...released};
     const field=target==='promotion'?admitGrassroots(g,settled.teams,nextYear):target==='relegation'
       ?demoteGrassroots(g,settled.teams,nextYear,reason):{teams:settled.teams,grassroots:g};
@@ -2409,6 +2424,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         if (!repair) return false;
         state = { ...state, ...repair };
       }
+      state={...state,...expireSeasonContracts(state,'academy-rollover')};
       const windowPatch=closeWindow(state);
       state = {...state,...windowPatch};
       const {retiredPlayers,...growth} = settleDevelopment(state);
@@ -2516,19 +2532,8 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       return { ok, message };
     },
 
-    renewPlayerContract: async request => {
-      const state=get();
-      if (state.activeLiveMatch || state.preparation || state.activeChallengersMatch || hydrateCheckpoint())
-        return {ok:false,message:'本场备战或实况已开始，赛后可谈续约。'};
-      const {ok,message,patch}=signRenewal(state,request);
-      if (!patch) return {ok,message};
-      set(patch);
-      try {
-        const backend=await get().saveCurrentCareer();
-        if (backend && (backend!=='memory'||typeof window==='undefined')) return {ok,message};
-      } catch { /* Mutation remains valid in the current session; do not claim it is saved. */ }
-      return {ok,message:message+' 目前仅保存在此页面，请勿刷新，先重试保存。'};
-    },
+    renewPlayerContract: request => commitRenewal(s=>signRenewal(s,request)),
+    renewAcademyContracts: requests => commitRenewal(s=>signAcademyRenewals(s,requests)),
 
     editCustomPlayer: async (id, draft) => {
       // Edits change player data, never lineup IDs, a prepared BP sheet or a frozen live snapshot.
@@ -2691,7 +2696,8 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const repair = lineupNotice(snapshot) ? (snapshot.phase === 'COMPLETED' ? repairCrisisRoster(snapshot) : null) : {};
       if (!repair) return;
       const filled = {...snapshot,...repair};
-      const current = filled.phase==='COMPLETED' ? {...filled,...closeWindow(filled)} : filled;
+      const released=filled.phase==='COMPLETED' ? {...filled,...expireSeasonContracts(filled,'academy-rollover')} : filled;
+      const current = released.phase==='COMPLETED' ? {...released,...closeWindow(released)} : released;
       // Ignore a duplicate click on a just-opened season. Keep the legacy
       // programmatic first-season transition available to existing saves.
       if (current.seasonReview?.year === current.seasonYear - 1 && current.phase !== 'COMPLETED') return;

@@ -175,7 +175,7 @@ function Academy({ team, onOpenChallengers }: { team: Team; onOpenChallengers?: 
           const listed = a.listed.includes(p.id);
           return <article key={p.id} className="grid min-w-0 content-start gap-3 rounded-board border border-rule bg-raised p-4">
             <Talent p={p} year={seasonYear}/>
-            <PlayerRenewal playerId={p.id}/>
+            <PlayerRenewal playerId={p.id} prominent/>
             {listed ? <>
               {bid ? <>
                 <p>本赛区青训报价 · {bid.team.shortName} <strong className="text-good">+{amount(bid.price)}</strong></p>
@@ -214,6 +214,7 @@ function Academy({ team, onOpenChallengers }: { team: Team; onOpenChallengers?: 
           {reserves.map(player => <div className="space-y-2 rounded-board border border-rule p-3" key={player.id}>
             {isYouth(player) ? <Talent p={player} year={seasonYear}/> :
               <strong>{player.handle} · {roles[player.role]} · {player.rating}</strong>}
+            <PlayerRenewal playerId={player.id} prominent/>
             <Substitution incoming={player} team={team} run={run} restore loanLocked={loanLocked}/>
           </div>)}
         </div>

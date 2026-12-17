@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v4.0.0';
+export const APP_VERSION = 'v4.0.1';
 
 export interface ChangelogRelease {
   version: string;
@@ -9,6 +9,13 @@ export interface ChangelogRelease {
 
 // Newest first. Add a release here and update APP_VERSION when publishing it.
 export const CHANGELOG: readonly ChangelogRelease[] = [
+  {
+    version:'v4.0.1',title:'青训续约 · 跨年防漏',
+    entries:[
+      {title:'青训名单直接续约',description:'最后一年可从青训卡片直接续约，无需打开选手档案。'},
+      {title:'跨年前确认青训合同',description:'赛季结束先保留青训合同决策；支持逐个或批量续约，确认仍未续约的人数后才跨年。'},
+    ],
+  },
   {
     version:'v4.0.0',title:'职业赛分图体系 · 大招现场',
     entries:[

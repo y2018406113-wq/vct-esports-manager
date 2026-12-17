@@ -15,6 +15,23 @@ export function renewalRoster(state:CareerState, team:Team) {
   ]);
 }
 
+/** Academy contracts are reviewed at rollover rather than released at the final whistle. */
+export function academyRenewalPlayer(s:CareerState, team:Team, p:Player) {
+  const key=playerKey(p);
+  return team.id===s.userTeamId && p.teamId===team.id &&
+    !team.roster.some(q=>playerKey(q)===key) && !(team.reserves??[]).some(q=>playerKey(q)===key) &&
+    (s.youthAcademy.players.some(q=>q.teamId===team.id&&playerKey(q)===key) ||
+     s.youthAcademy.reserves.some(({player:q})=>q.teamId===team.id&&playerKey(q)===key));
+}
+
+export function expiringAcademy(s:CareerState, team:Team) {
+  return renewalRoster(s,team).filter(p=>{
+    const c=contractOf(s.transferMarket,p);
+    return !p.emergencyCallUp && academyRenewalPlayer(s,team,p) && !c.renewal &&
+      c.expiresAfter!==undefined && c.expiresAfter<=s.seasonYear;
+  });
+}
+
 export function developmentContract(s:CareerState, team:Team, p:Player) {
   return (s.grassroots?.tier==='challengers' && s.grassroots.teamId===team.id) ||
     (!team.roster.some(q=>playerKey(q)===playerKey(p)) && renewalRoster(s,team).some(q=>playerKey(q)===playerKey(p)) &&
@@ -64,7 +81,8 @@ export function renewalBlock(s:CareerState, team:Team, p:Player, c:MarketContrac
       .some(id=>id?.split(':p:').at(-1)===playerKey(p))) return '短租尚未结束，不能续约。';
   if (c.renewal) return '已确认续约，新合同在旧合同届满后生效。';
   if (c.expiresAfter===undefined) return '合同期限待旧档完成初始化。';
-  if (c.expiresAfter<s.seasonYear || s.phase==='COMPLETED' && c.expiresAfter===s.seasonYear) return '合同已到期，可在自由市场重新谈判。';
+  if (!academyRenewalPlayer(s,team,p) && (c.expiresAfter<s.seasonYear ||
+      s.phase==='COMPLETED' && c.expiresAfter===s.seasonYear)) return '合同已到期，可在自由市场重新谈判。';
   if (c.expiresAfter>s.seasonYear) return '进入合同最后一个赛季后可续约。';
   if (requestFor(s.transferMarket,p)?.reason==='expiry') return '选手已申请离队，拒绝续约。请在转会市场挂牌出售。';
   if (isFinanceCrisis(s.clubFinance.balance)) return '财政预警：请先恢复正余额，再提交预付续约。';
@@ -72,7 +90,7 @@ export function renewalBlock(s:CareerState, team:Team, p:Player, c:MarketContrac
 }
 
 export function expiringCount(s:CareerState, team:Team) {
-  return s.phase==='COMPLETED' ? 0 : roster(s,team).filter(p=>
+  return s.phase==='COMPLETED' ? expiringAcademy(s,team).length : roster(s,team).filter(p=>
     !p.emergencyCallUp && contractOf(s.transferMarket,p).expiresAfter===s.seasonYear).length;
 }
 
@@ -82,7 +100,7 @@ export function renewalQuote(s:CareerState, playerId:string, years=1, promise:Pr
   if (!team || !p || !term(years) || !validPromise(promise)) return;
   const c=contractOf(s.transferMarket,p);
   const blocked=renewalBlock(s,team,p,c);
-  const start=(c.expiresAfter??s.seasonYear)+1, end=start+years-1;
+  const start=Math.max(c.expiresAfter??s.seasonYear,s.seasonYear)+1, end=start+years-1;
   const development=developmentContract(s,team,p);
   const academyId='academy-'+clubKey(team.id);
   const withAcademy=development && s.grassroots?.tier!=='challengers';
@@ -157,6 +175,27 @@ export function signRenewal(s:CareerState, request:RenewalRequest): Outcome {
   },s.seasonYear,'sign',[team],[p],team.shortName+' · '+message);
   return {ok:true,message,patch:{transferMarket:book,
     clubFinance:{...s.clubFinance,balance:s.clubFinance.balance-total,ledger:[...s.clubFinance.ledger,entry]}}};
+}
+
+/** Atomic preflight: only displayed, signable academy offers may be accepted.
+ * Quotes and balances are rechecked against the current career before committing. */
+export function signAcademyRenewals(s:CareerState, requests:RenewalRequest[]):Outcome {
+  const team=s.userTeamId ? s.teams[s.userTeamId] : undefined;
+  if (!team || !requests.length) return fail('没有可续约的到期青训。');
+  const eligible=new Set(expiringAcademy(s,team).map(p=>p.id));
+  const seen=new Set<string>();
+  let state=s;
+  for (const request of requests) {
+    if (!eligible.has(request.playerId) || seen.has(request.playerId))
+      return fail('青训名单或合同已变化，请重新核对。');
+    seen.add(request.playerId);
+    const result=signRenewal(state,request);
+    if (!result.ok || !result.patch) return fail(result.message);
+    state={...state,...result.patch};
+  }
+  return {ok:true,message:'已续约 '+seen.size+' 名青训选手。',patch:{
+    transferMarket:state.transferMarket,clubFinance:state.clubFinance,
+  }};
 }
 
 /** A permanent departure before activation cancels the unused future deal.

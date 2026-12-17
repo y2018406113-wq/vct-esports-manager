@@ -7,7 +7,7 @@ import { playerKey, playerRegion } from './playerRegions';
 import { carryEdits } from './playerEditor';
 import { contractOf, defaultContract, marketRegion, news, openWindowOffers, registrationError, replace, teamSales } from './transferEngine';
 import type { CareerState } from './useCareerStore';
-import { developmentContract, renewalRoster } from './contractRenewal';
+import { academyRenewalPlayer, developmentContract, renewalRoster } from './contractRenewal';
 
 const round = (n:number) => Math.round(n/100)*100;
 const windows = {conservative:1, standard:2, active:4};
@@ -67,9 +67,12 @@ function bidding(s:CareerState,teams:Record<string,Team>,origin:string,p:Player)
 /** Pay the final fixture first, then release out-of-contract professionals.
  * No automatic user renewal, no fee for emergency cover, no executed AI bid
  * until the coach has finished the offseason. */
-export function expireSeasonContracts(s:CareerState):Partial<CareerState> {
+export function expireSeasonContracts(s:CareerState, timing:'all'|'final-whistle'|'academy-rollover'='all'):Partial<CareerState> {
   if (!s.userTeamId || s.phase!=='COMPLETED' || s.activeLiveMatch || s.preparation) return {};
   const year = s.seasonYear;
+  const home=s.teams[s.userTeamId];
+  if (timing==='academy-rollover' && (!home || !renewalRoster(s,home).some(p=>
+      academyRenewalPlayer(s,home,p) && (contractOf(s.transferMarket,p).expiresAfter??Infinity)<=year))) return {};
   const teams = {...s.teams};
   const freeAgents = [...s.freeAgents];
   let book:TransferBook = {...s.transferMarket,contracts:{...s.transferMarket.contracts},inbox:[]};
@@ -80,7 +83,11 @@ export function expireSeasonContracts(s:CareerState):Partial<CareerState> {
   let cuts = 0;
   for (const original of Object.values(teams)) {
     const managed = original.id===s.userTeamId;
-    const pending = renewalRoster(s,original).filter(p=>(contractOf(book,p).expiresAfter??Infinity)<=year);
+    const pending = renewalRoster(s,original).filter(p=>{
+      if ((contractOf(book,p).expiresAfter??Infinity)>year) return false;
+      const academy=academyRenewalPlayer(s,original,p);
+      return timing==='all' || (timing==='final-whistle' ? !academy : academy);
+    });
     if (!pending.length) continue;
     const board = original.aiClub?.recap;
     const top = Math.max(...original.roster.map(p=>p.rating));
@@ -133,7 +140,7 @@ export function expireSeasonContracts(s:CareerState):Partial<CareerState> {
         const reserve = bench.filter(q=>!pending.includes(q)).sort((a,b)=>
           Number(b.role===p.role)-Number(a.role===p.role) || b.rating-a.rating)[0];
         const graduate = academy.players.filter(q=>q.teamId===team.id && marketRegion(q)===team.region &&
-          !academy.listed.includes(q.id) && !pending.includes(q) && !contractOf(book,q).renewal).sort((a,b)=>Number(b.role===p.role)-Number(a.role===p.role) || b.rating-a.rating)[0];
+          !academy.listed.includes(q.id) && (contractOf(book,q).expiresAfter??Infinity)>year && !contractOf(book,q).renewal).sort((a,b)=>Number(b.role===p.role)-Number(a.role===p.role) || b.rating-a.rating)[0];
         const incoming = reserve ?? graduate ?? rookie(team,p.role,year+1,60+i);
         if (reserve) bench.splice(bench.indexOf(reserve),1);
         else {
@@ -152,7 +159,8 @@ export function expireSeasonContracts(s:CareerState):Partial<CareerState> {
     }
     teams[team.id]=team;
   }
-  book.freeAuctions = released.map(({origin,p})=>bidding(s,teams,origin,p));
+  book.freeAuctions = [...(timing==='academy-rollover'?s.transferMarket.freeAuctions??[]:[]),
+    ...released.map(({origin,p})=>bidding(s,teams,origin,p))];
   const roster = carryEdits({teams,freeAgents},patches);
   // Final-whistle offers would otherwise target players who have just left.
   const transferMarket = openWindowOffers({...s,...roster,transferMarket:book,youthAcademy:academy});
