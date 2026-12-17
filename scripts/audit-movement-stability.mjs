@@ -13,7 +13,7 @@ import { parseArgs } from 'node:util';
 import { createServer } from 'vite';
 
 const { values } = parseArgs({ options: {
-  checkout: { type: 'string' }, report: { type: 'string' }, maps: { type: 'string' }, games: { type: 'string' },
+  checkout: { type: 'string' }, report: { type: 'string' }, maps: { type: 'string' }, games: { type: 'string' }, captains: { type:'boolean' },
 } });
 const root = values.checkout ? resolve(values.checkout) : resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const games = Number(values.games ?? 3);
@@ -49,13 +49,14 @@ const NET_SQ = 25 ** 2;
 const stats = () => ({
   rounds: 0, attackWins: 0, raw: 0, directed: 0, displaced: 0, settled: 0, ended: 0, sustained: 0, timeouts: 0,
 });
-const totals = stats(), result = {}, samples = [];
+const totals = stats(), result = {}, samples = [], rotations=[];
 const base = TEAMS_BY_ID.xlg;
-const team = (tag, map) => ({
+const team = (tag, map, grade) => ({
   ...base, id: base.id + '-' + tag, shortName: base.shortName + tag, attackRating: 82, defenseRating: 82,
   mapMastery: { abyss: 82, bind: 82, corrode: 82, haven: 82, lotus: 82, summit: 82, sunset: 82, ascent: 82, [map]: 82 },
   roster: base.roster.map((p, i) => ({
-    ...p, id: p.id + '-' + tag + '-' + i, aim: 82, gameSense: 82, clutch: 82, composure: 82, utility: 82, isIgl: false,
+    ...p, id: p.id + '-' + tag + '-' + i, aim: 82, gameSense: 82, clutch: 82, composure: 82, utility: 82, isIgl: grade!==undefined && i===0,
+    ...(grade!==undefined && i===0 ? {iglCalling:grade,iglReading:grade} : {}),
     traits: ['refrag_specialist'],
   })),
 });
@@ -77,20 +78,40 @@ for (const map of maps) {
   const metric = stats();
   for (let m = 0; m < games; m++) {
     const seed = 1000 + m * 97 + map.charCodeAt(0) * 13;
+    const grades=values.captains ? (m%2 ? [58,98] : [98,58]) : [];
     const sim = new MatchSimulator({
-      matchId: 'bal-' + map + '-' + m, teamA: team(map + '-m' + m + 'A', map), teamB: team(map + '-m' + m + 'B', map),
+      matchId: 'bal-' + map + '-' + m, teamA: team(map + '-m' + m + 'A', map, grades[0]), teamB: team(map + '-m' + m + 'B', map, grades[1]),
       bestOf: 3, mapOrder: [map, map, map], buyPhaseDurationSec: 0, roundEndDurationSec: 0.1, rng: seeded(seed),
     });
     // TypeScript's private fields are read-only diagnostics here. Direct references
     // avoid constructing or rounding an entire HUD/replay snapshot on every tick.
     const actors = new Map();
     let ticks = 0, seen = 0, round = 0;
+    const pivots = new Map();
     while (sim.bo3.currentMapIndex === 0 && sim.phase !== 'MATCH_END') {
       if (++ticks >= 200_000) throw new Error(map + '/' + m + ' exceeded first-map bound');
       sim.stepFixedTick(FIXED_DT);
       if (sim.currentMap.id !== map) throw new Error(map + ' fell back to another map');
+      const action=sim.tacticalAI.midRotate;
+      if(action && !pivots.has(sim.roundNumber)){
+        const report={map,m,seed,round:sim.roundNumber,from:action.from,to:action.to,at:+action.at.toFixed(3),
+          grade:grades[sim.attackingSide==='A'?0:1],guard:Boolean(action.guard),
+          carrierReached:false,plantSite:null,won:null};
+        pivots.set(sim.roundNumber,report);
+        rotations.push(report);
+      }
+      const changed=pivots.get(sim.roundNumber);
+      if(changed){
+        if(sim.spikeSite) changed.plantSite=sim.spikeSite;
+        const dest=sim.currentMap.siteZones.find(z=>z.site===changed.to)?.plantPoint;
+        const carrier=sim.players.find(p=>p.alive&&p.hasSpike);
+        if(dest && carrier && Math.hypot(carrier.position.x-dest.x,carrier.position.y-dest.y)<92)
+          changed.carrierReached=true;
+      }
       for (; seen < sim.roundHistory.length; seen++) {
         const played = sim.roundHistory[seen];
+        const event=pivots.get(played.roundNumber);
+        if(event) event.won=played.winnerSide===played.attackingSide;
         metric.rounds++;
         if (played.winnerSide === played.attackingSide) metric.attackWins++;
         if (played.reason === 'TIME_EXPIRED') metric.timeouts++;
@@ -177,4 +198,7 @@ for (const map of maps) {
 }
 if (maps.length === 13 && games >= 3 && totals.rounds < 500) throw new Error('Full sample did not reach 500 rounds');
 console.log('TOTAL', JSON.stringify(totals));
-if (values.report) writeFileSync(values.report, JSON.stringify({ source, games, result, totals, samples }, null, 2));
+console.log('ROTATIONS',JSON.stringify({total:rotations.length,reach:rotations.filter(r=>r.carrierReached).length,
+  plantedThere:rotations.filter(r=>r.plantSite===r.to).length,strong:rotations.filter(r=>r.grade===98).length,
+  weak:rotations.filter(r=>r.grade===58).length}));
+if (values.report) writeFileSync(values.report, JSON.stringify({ source,games,captains:!!values.captains,result,totals,rotations,samples }, null, 2));
