@@ -13,6 +13,8 @@ export const CHANGELOG: readonly ChangelogRelease[] = [
     version: 'v3.7.0',
     title: '次级联赛焕新 · 转会挂牌市场',
     entries: [
+      { title: '实况走位与转会体验', description: '防止选手在狭窄通道持续来回折返；双同定位首发不再误扣加盟意愿。' },
+      { title: '年度颁奖修正', description: '兼顾手打、快算与草根俱乐部的有效出场，年度最佳和一阵纳入冠军、FMVP 与胜率，已颁发的旧荣誉不重写。' },
       { title: '次级联赛与晋升赛', description: '四区可查队伍与选手档案；完整展示常规赛、双败季后赛、晋升名额、MVP/SVP 战报和可执教场次的实况入口。' },
       { title: '赛季成长战报修复', description: '同赛季只展示一份战报，旧档重复记录自动整理，六维变化可正常展开。' },
       { title: '主动离队与挂牌', description: '久坐替补、长期战绩低迷或续约意愿不足可引发离队申请；挂牌市场和联盟新闻同步反映动态。' },
