@@ -21,7 +21,7 @@ export const canonicalCoachClub=(id:string)=>id.replace(/^hist-\d{4}:/,'');
 export function defaultHeadCoach(team:Pick<Team,'id'|'shortName'>):HeadCoach {
  const key=canonicalCoachClub(team.id), n=seedWord(key);
  return {id:'coach-default:'+key,name:team.shortName+' 教练组',style:style[n%4]!,source:'default',fee:0,
-  skills:skills([70+n%6,70+(n>>>6)%6,70+(n>>>12)%6,70+(n>>>18)%6])};
+  skills:skills([72,72,72,72])};
 }
 export function normalizeHeadCoach(raw:unknown):HeadCoach|undefined {
  if(!raw||typeof raw!=='object')return;
@@ -39,7 +39,7 @@ export function coachFor(team:Team):HeadCoach|null {
 export function coachSkill(team:Team,skill:CoachSkill){
  // Existing/AI-club staff preserve the established competitive baseline until a negotiated upgrade.
  const coach=coachFor(team);
- return !coach||coach.source==='default'?72:coach.skills[skill];
+ return coach?.skills[skill]??72;
 }
 export function coachVctUtility(team:Team,edge:number){
  const skill=coachSkill(team,'bp');

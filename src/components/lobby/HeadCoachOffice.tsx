@@ -121,7 +121,7 @@ export function ClubSecretary({onGo}:{onGo:(to:SecretaryTarget)=>boolean}){
  const tasks=secretaryTasks(state);
  if(office.hidden||!tasks.length)return null;
  const step=office.guide!==3?guide[office.guide]:null;
- return <aside className="club-secretary" aria-label="俱乐部秘书">
+ return <aside className="club-secretary" data-open={open} aria-label="俱乐部秘书">
   {open&&<section id="club-secretary-sheet" className="club-secretary-sheet" data-testid="secretary-sheet">
    <header><div><p className="circuit-eyebrow">CLUB SECRETARY · 本地存档</p><h2>今天先处理这些</h2></div>
     <button type="button" className="circuit-link min-h-11" onClick={()=>setOpen(false)}>折叠</button></header>
@@ -141,6 +141,6 @@ export function ClubSecretary({onGo}:{onGo:(to:SecretaryTarget)=>boolean}){
    <button type="button" className="circuit-link min-h-11" onClick={()=>state.setSecretary('hide')}>隐藏秘书</button>
   </section>}
   <button type="button" className="secretary-trigger" aria-expanded={open} aria-controls={open?'club-secretary-sheet':undefined}
-    data-testid="secretary-trigger" onClick={()=>setOpen(!open)}><Bell size={18} aria-hidden="true"/>俱乐部秘书<span>{tasks.length}</span></button>
+    hidden={open} data-testid="secretary-trigger" onClick={()=>setOpen(!open)}><Bell size={18} aria-hidden="true"/>俱乐部秘书<span>{tasks.length}</span></button>
  </aside>;
 }

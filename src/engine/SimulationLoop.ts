@@ -1732,7 +1732,7 @@ export class MatchSimulator {
 
     const team = side === 'A' ? this.teamA : this.teamB;
     this.addCommentary(
-      `🔥 ${team.shortName} 战术暂停布置完成：【${buffLabels[buff]}】，未来 2 回合强力生效！`,
+      `🔥 ${team.shortName} 战术暂停布置完成：【${buffLabels[buff]}】，未来 ${buffObj.remainingRounds} 回合强力生效！`,
       'TACTIC',
       'highlight',
     );

@@ -3,6 +3,7 @@ import { createSeededRng } from '../engine/SeededRng';
 import { parseHistoricalYear } from '../data/eras/historicalSeasons';
 import { hasTacticalLayout, MAP_IDS } from '../data/maps';
 import type { MapId, ScheduleMatch, ScrimQuotaState, ScrimRecord, Team } from '../types';
+import type { ChallengersLeague } from '../types/challengers';
 import type { MatchPoolCheck } from './historicalMatchPool';
 import { simulateSingleMapScore } from './tournamentEngine';
 import type { CareerState } from './useCareerStore';
@@ -63,11 +64,11 @@ export function refreshScrimQuota(quota: ScrimQuotaState): ScrimQuotaState {
 }
 
 export function prepareScrim(
-  state: CareerState, fixture?: ScheduleMatch, pool?: MatchPoolCheck,
+  state: CareerState, fixture?: ScheduleMatch, pool?: MatchPoolCheck, lowerLeague?: ChallengersLeague,
 ): ScrimPlan | { reason: string } {
   if (state.historical?.dynasty?.offseason) return { reason: '休赛期暂停约练，新赛季开打后恢复。' };
   if (state.phase === 'COMPLETED') return { reason: '本赛季已结束，训练记录可回看。' };
-  if (state.activeLiveMatch) return { reason: '有比赛正在进行，结束后再约练。' };
+  if (state.activeLiveMatch || state.activeChallengersMatch) return { reason: '有比赛正在进行，结束后再约练。' };
   if (!state.activeSlotId || !state.userTeamId || !fixture) return { reason: '本阶段暂无我队待赛场次，推进赛程后再查看。' };
   if (fixture.mapResults.length || fixture.teamAMapsWon || fixture.teamBMapsWon) return { reason: '本场比赛已开始，暂不能约练。' };
 
@@ -77,13 +78,14 @@ export function prepareScrim(
     && team.mapMastery && Number.isFinite(team.attackRating) && Number.isFinite(team.defenseRating);
   const team = state.teams[state.userTeamId];
   if (!team || !eligible(team) || (year && year !== state.seasonYear)) return { reason: '当季首发资料不完整，无法约练。' };
-  if (parseHistoricalYear(fixture.id) !== year) return { reason: '对阵年份与当前赛季不符，无法约练。' };
+  if (!lowerLeague && parseHistoricalYear(fixture.id) !== year) return { reason: '对阵年份与当前赛季不符，无法约练。' };
   const opponentId = fixture.teamAId === team.id ? fixture.teamBId : fixture.teamAId;
-  const opponent = opponentId ? state.teams[opponentId] : undefined;
+  const opponent = opponentId ? (lowerLeague?.entries[opponentId]?.team ?? state.teams[opponentId]) : undefined;
   if (opponentId && (!eligible(opponent) || opponentId === team.id)) return { reason: '下一场对阵资料有缺失，暂不能约练。' };
-  const maps = !year ? MAP_IDS : pool?.kind === 'ready' ? pool.maps : null;
+  const maps = lowerLeague?.mapPool ?? (!year ? MAP_IDS : pool?.kind === 'ready' ? pool.maps : null);
   if (!maps) return { reason: '下一场的历史图池尚未核实，暂不开放训练。' };
-  const partners = Object.values(state.teams).filter(t => t.id !== team.id && eligible(t));
+  const peers=lowerLeague?Object.values(lowerLeague.entries).map(entry=>entry.team):Object.values(state.teams);
+  const partners = peers.filter(t => t.id !== team.id && eligible(t));
   if (!partners.length) return { reason: '本赛季暂无首发齐全的陪练队。' };
 
   // Bind the pending confirmation to the actual career, lineup and unused slot.

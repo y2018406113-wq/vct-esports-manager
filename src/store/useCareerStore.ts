@@ -1570,6 +1570,12 @@ export function matchPoolForCareer(state: CareerState, matchId: string): MatchPo
 }
 
 export function getScrimPlan(state: CareerState) {
+  if (state.grassroots?.tier==='challengers') {
+    const league=state.challengers?.regions[state.grassroots.region];
+    const fixture=league?.fixtures.find(m=>m.status==='PENDING' &&
+      (m.teamAId===state.userTeamId || m.teamBId===state.userTeamId));
+    return prepareScrim(state,fixture,undefined,league);
+  }
   // A bye still has a fixture and a pool, even before both teams are known.
   const fixture = getActiveStageMatches(state)
     .filter(m => m.status === 'PENDING' && (m.teamAId === state.userTeamId || m.teamBId === state.userTeamId))

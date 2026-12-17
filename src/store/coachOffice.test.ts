@@ -1,0 +1,119 @@
+import { afterEach, expect, it } from 'vitest';
+import { TEAMS_BY_ID } from '../data';
+import { coachMapLineup } from '../engine/BPEngine';
+import { coachSkill, COACH_MARKET, coachVctUtility, retiredCoach } from '../engine/HeadCoach';
+import { legalMapLineup } from '../engine/MapLineups';
+import { MatchSimulator } from '../engine/SimulationLoop';
+import type { RoundHistoryEntry } from '../types';
+import { secretaryTasks } from '../components/lobby/HeadCoachOffice';
+import { addRetiredCoaches, availableCoaches } from './coachOffice';
+import { playerKey } from '../utils/playerKey';
+import { domesticTestRoster } from './residency.fixture';
+import { loadCareerSnapshot, saveCareerSnapshot } from './storage';
+import { getScrimPlan, useCareerStore } from './useCareerStore';
+
+const get=useCareerStore.getState, set=useCareerStore.setState;
+const own=()=>get().teams[get().userTeamId!]!;
+afterEach(()=>get().resetStore());
+
+it('initializes a genuine legacy schema without changing its career and allows paid hiring, retirement conversion and vacancy',async()=>{
+ const slot='hist-2024:coach-migration';
+ get().startNewCareer('hist-2024:edg',slot);
+ await get().saveCurrentCareer();
+ const legacy=structuredClone((await loadCareerSnapshot(slot))!);
+ delete legacy.coachOffice;
+ for(const t of Object.values(legacy.teams))delete t.headCoach;
+ await saveCareerSnapshot(legacy);
+ get().returnToLobby();
+ expect(await get().loadCareerFromSlot(slot)).toBe(true);
+ expect(Object.values(get().teams).every(t=>t.headCoach?.source==='default')).toBe(true);
+ expect(get().coachOffice.enabled).toEqual({bp:false,training:false,academy:false,timeout:false});
+ expect(get().coachOffice.guide).toBe(3);
+ expect(own().roster.map(p=>p.id)).toEqual(legacy.teams[own().id]!.roster.map(p=>p.id));
+ const balance=get().clubFinance.balance;
+ const player={...own().roster[0]!,isIgl:true};
+ set({coachOffice:addRetiredCoaches(get().coachOffice,[player])});
+ const converted=retiredCoach(player);
+ expect(availableCoaches(get())).toContainEqual(converted);
+ expect(get().hireHeadCoach(converted.id).ok).toBe(true);
+ expect(own().headCoach).toEqual(converted);
+ expect(get().clubFinance.balance).toBe(balance-converted.fee);
+ expect(get().clubFinance.ledger.at(-1)).toMatchObject({amount:-converted.fee,note:expect.stringContaining('主教练签约')});
+ expect(get().fireHeadCoach().ok).toBe(true);
+ expect(own().headCoach).toBeNull();
+ expect(get().clubFinance.balance).toBe(balance-converted.fee);
+ await get().saveCurrentCareer();
+ get().returnToLobby();
+ expect(await get().loadCareerFromSlot(slot)).toBe(true);
+ expect(own().headCoach).toBeNull();
+});
+
+it('runs genuine club training only once, assigns a youth to the second team, and keeps renewal decisions manual',()=>{
+ get().startNewCareer('xlg','coach-delegation');
+ const academy=get().academyAction({kind:'scout',region:'CN'});
+ expect(academy.ok).toBe(true);
+ const youth=get().youthAcademy.players.at(-1)!;
+ const terms=structuredClone(get().transferMarket.contracts);
+ expect(get().hireHeadCoach(COACH_MARKET[2]!.id).ok).toBe(true);
+ const quota=get().scrimQuota.remainingThisWeek, before=get().scrimQuota.history.length;
+ get().setCoachDuty('training',true);
+ const [newScrim]=get().scrimQuota.history.slice(before);
+ expect(newScrim?.report?.teamId).toBe('xlg');
+ expect(newScrim!.masteryGain).toBeGreaterThan(1);
+ expect(get().scrimQuota.remainingThisWeek).toBe(quota-1);
+ expect(get().coachOffice.enabled.academy).toBe(false);
+ get().setCoachDuty('academy',true);
+ expect(get().youthAcademy.secondTeam?.[playerKey(youth)]?.active).toBe(true);
+ expect(get().transferMarket.contracts).toEqual(terms);
+ get().setCoachDuty('all',true);
+ expect(Object.values(get().coachOffice.enabled).every(Boolean)).toBe(true);
+ expect(get().scrimQuota.history).toHaveLength(before+1);
+ expect(new Set(secretaryTasks(get()).map(t=>t.id)).size).toBeGreaterThanOrEqual(2);
+ get().setSecretary('hide');
+ expect(get().coachOffice.hidden).toBe(true);
+ get().setSecretary('show');
+ get().setSecretary('skip');
+ expect(get().coachOffice).toMatchObject({hidden:false,guide:3});
+});
+
+it('delegated training can use a grassroots next fixture and authentic Challengers opponents',()=>{
+ expect(get().startGrassrootsCareer({name:'Tide Gaming',shortName:'TIDE',region:'CN',primaryColor:'#39cbb5',secondaryColor:'#a5e5fa'}).ok).toBe(true);
+ const plan=getScrimPlan(get());
+ expect(plan).not.toHaveProperty('reason');
+ if('reason' in plan)throw Error(plan.reason);
+ expect(plan.fixture).toHaveProperty('tierStage','regular');
+ expect(plan.partners.every(p=>!!get().challengers!.regions.CN.entries[p.id])).toBe(true);
+ get().setCoachDuty('training',true);
+ expect(get().scrimQuota.history.at(-1)?.report?.fixtureId).toBe(plan.fixture.id);
+});
+
+it('delegated map BP can use the legal sixth player and current coaching really modifies tactics',()=>{
+ const home=domesticTestRoster(TEAMS_BY_ID.edg!);
+ const old=home.roster.find(p=>p.id!==home.designatedIglId)!;
+ const bench={...old,id:'bench:map-specialist',handle:'specialist',rating:99};
+ const team={...home,headCoach:COACH_MARKET[0]!,reserves:[bench]};
+ const draft=coachMapLineup(team,'ascent');
+ expect(draft.ids).toContain(bench.id);
+ expect(legalMapLineup(team,draft.ids!)).toHaveLength(5);
+ expect(Object.keys(draft.agents).sort()).toEqual([...draft.ids!].sort());
+ expect(coachSkill(team,'bp')).toBe(86);
+ expect(coachVctUtility(team,4)).toBeGreaterThan(coachVctUtility(home,4));
+});
+
+it('uses one real timeout on a fresh three-round losing streak and applies the rated buff',()=>{
+ const sim=new MatchSimulator({teamA:{...TEAMS_BY_ID.edg!,headCoach:COACH_MARKET[1]!},teamB:TEAMS_BY_ID.xlg!,
+   matchId:'coach-timeout',bestOf:3,mapOrder:['ascent','bind','haven'],controlledSide:'A'});
+ const losses=[{winnerSide:'B'},{winnerSide:'B'},{winnerSide:'B'}] as RoundHistoryEntry[];
+ sim['roundHistory']=losses;
+ const left=sim['timeoutsLeftA'];
+ sim['coachTimeoutAfterLosses']();
+ expect(sim['timeoutsLeftA']).toBe(left);
+ sim.setAutoCoachTimeout(true);
+ sim['coachTimeoutAfterLosses']();
+ expect(sim['timeoutsLeftA']).toBe(left-1);
+ expect(sim['timeoutBuffStateA']).toMatchObject({remainingRounds:3,buff:'PISTOL_EXECUTE_BOOST'});
+ expect(sim.getSnapshot().commentaryFeed.some(x=>x.text.includes('自动暂停'))).toBe(true);
+ sim['roundHistory']=[...losses,{winnerSide:'B'} as RoundHistoryEntry];
+ sim['coachTimeoutAfterLosses']();
+ expect(sim['timeoutsLeftA']).toBe(left-1);
+});
