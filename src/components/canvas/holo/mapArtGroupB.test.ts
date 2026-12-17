@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { MAPS_BY_ID } from '../../../data';
 // @ts-expect-error The retained vendored Three.js module has no declarations.
 import * as T from './vendor/three.module.js';
-// @ts-expect-error These are static JavaScript mesh recipes shared with WebGL.
 import { artBlock, artLandscape } from './mapArtGeometry.mjs';
 // @ts-expect-error The four art recipes intentionally export plain JS objects.
 import { artGroupB } from './mapArtGroupB.mjs';
