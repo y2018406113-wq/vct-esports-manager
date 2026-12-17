@@ -94,7 +94,7 @@ for (const map of maps) {
       if (sim.currentMap.id !== map) throw new Error(map + ' fell back to another map');
       const action=sim.tacticalAI.midRotate;
       if(action && !pivots.has(sim.roundNumber)){
-        const report={map,m,seed,round:sim.roundNumber,from:action.from,to:action.to,at:+action.at.toFixed(3),
+        const report={map,m,seed,round:sim.roundNumber,from:action.from,to:action.to,reason:action.reason,at:+action.at.toFixed(3),
           grade:grades[sim.attackingSide==='A'?0:1],guard:Boolean(action.guard),
           carrierReached:false,plantSite:null,won:null};
         pivots.set(sim.roundNumber,report);

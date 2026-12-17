@@ -404,7 +404,7 @@ export class TacticalAI {
   private rotateLosses: { side: TeamSide; point: Point2D; at: number }[] = [];
   private rotateReadAt: number | undefined;
   private rotateSampleAt = 0;
-  private midRotate?: { from:SiteId; to:SiteId; at:number; guard?:string; hold?:Point2D; route:Point2D; depart:Set<string> };
+  private midRotate?: { from:SiteId; to:SiteId; at:number; reason:'重防'|'烟墙堵点'|'受阻掉人'; guard?:string; hold?:Point2D; route:Point2D; depart:Set<string>; released?:boolean };
   private coverUntil = 0;
   private nextRead = 0;
   private roundReads: Partial<Record<TeamSide, TacticalRead>> = {};
@@ -2652,31 +2652,45 @@ export class TacticalAI {
         r.at>=this.plan.executeStartSec!-3 &&
         (distance(r.point,target.center)<215 || distance(r.point,approach)<135)).length;
       const near = attackers.some(a=>distance(a.position,approach)<150 || distance(a.position,target.center)<215);
+      const clearing = carrier && pointInPolygon(carrier.position,target.plantPolygon) && pressure===0 && losses===0 && smoked<2;
       const confidence = pressure>=3 || smoked>=2 || losses>=2 || (losses===1 && (pressure>=2 || smoked>0));
       const safe = carrier && carrier.hp>24 && !carrier.duelAgainst && !carrier.blindTimer &&
         !this.getAreaAimState(carrier.playerId,roundTimeSec) && !this.movements.get(carrier.playerId)?.evacuation;
-      if (near && confidence && safe) {
+      if (near && confidence && safe && !clearing) {
         this.rotateReadAt ??= roundTimeSec;
         const delay = 0.52 + atkCall.reactionDelay + Math.max(0,1.1-0.95*atkCall.read);
         if (roundTimeSec-this.rotateReadAt>=delay) {
-          const to = weakSide(map,defenders,known,roundTimeSec,this.plan.secondarySite,undefined,from,fresh);
-          const zone = getSiteZone(map,to);
-          const onto = [...known.values()].filter(i=>roundTimeSec-i.lastSeenRoundSec<fresh &&
-            defenders.some(d=>d.playerId===i.playerId) && distance(i.position,zone.center)<160).length;
-          const staging = findSiteApproachNode(map,to,false);
+          const contacts = [...known.values()].filter(i=>roundTimeSec-i.lastSeenRoundSec<fresh &&
+            defenders.some(d=>d.playerId===i.playerId));
           // If pushed into the old entry, pull the pack through its lobby first
           // rather than pathfinding straight through the defenders' anchor.
           const depart = new Set(attackers.filter(a=>distance(a.position,approach)<115 &&
             distance(a.position,target.center)<distance(a.position,fallback)).map(a=>a.playerId));
           const pivotStart = depart.has(carrier.playerId) ? fallback : carrier.position;
-          const route = findPath(map,pivotStart,staging,{margin:1,snapToWalkable:true});
-          let travel = distance(carrier.position,pivotStart) + distance(staging,zone.plantPoint);
-          for (let i=1;i<route.length;i++) travel += distance(route[i-1]!,route[i]!);
-          if (onto<2 && route.length>=2 && travel/(BASE_MOVE_SPEED*.83)+7<phaseTimeRemainingSec) {
+          const choice = map.siteZones.filter(zone=>zone.site!==from).flatMap(zone=>{
+            const staging=findSiteApproachNode(map,zone.site,false);
+            const onto=contacts.filter(i=>distance(i.position,zone.center)<170).length;
+            if(onto>=2) return [];
+            const route=findPath(map,pivotStart,staging,{margin:1,snapToWalkable:true});
+            if(route.length<2 && distance(staging,pivotStart)>24) return [];
+            let travel=distance(carrier.position,pivotStart)+distance(staging,zone.plantPoint);
+            for(let i=1;i<route.length;i++) travel+=distance(route[i-1]!,route[i]!);
+            const eta=travel/(BASE_MOVE_SPEED*.89);
+            // Unknown central sites on three-site maps are exposed to both
+            // retake lanes; look for an outside execute unless a scout owns mid.
+            if (map.sites.length===3 && zone.site===map.sites[1] &&
+                !attackers.some(a=>a!==carrier && distance(a.position,zone.center)<112 && !a.duelAgainst)) return [];
+            if(eta>16 || eta+7>=phaseTimeRemainingSec) return [];
+            return [{to:zone.site,staging,score:eta + 7*onto -
+              (zone.site===this.plan.secondarySite ? 1.1 : 0)}];
+          }).sort((a,b)=>a.score-b.score)[0];
+          if (choice) {
+            const {to,staging}=choice;
             const guard = attackers.length===5 && phaseTimeRemainingSec>=37 && pressure>=3
               ? attackers.find(a=>a!==carrier && this.plan.attackerRoles.get(a.playerId)==='LURK' &&
                 !a.duelAgainst && distance(a.position,fallback)<95) : undefined;
-            this.midRotate = {from,to,at:roundTimeSec,route:staging,depart,
+            const reason = pressure>=3 ? '重防' : smoked>=2 ? '烟墙堵点' : '受阻掉人';
+            this.midRotate = {from,to,at:roundTimeSec,reason,route:staging,depart,
               ...(guard ? {guard:guard.playerId,hold:{...guard.position}} : {})};
             this.plan.targetSite = to;
             this.plan.secondarySite = from;
@@ -2693,7 +2707,7 @@ export class TacticalAI {
             this.plan.executeTradeLaunched = false;
             output.commentaryMessages.push({
               text: atkCall.stats.iglPlayer!.handle+' 呼叫 · 临场转点 '+from+' → '+to+' 区 · '+
-                (pressure>=3 ? '重防' : smoked>=2 ? '烟墙堵点' : '受阻掉人')+(guard?' · 留一人短暂断后':''),
+                reason+(guard?' · 留一人短暂断后':''),
               category:'TACTIC',importance:'highlight',
             });
           }
@@ -2701,8 +2715,17 @@ export class TacticalAI {
         }
       } else this.rotateReadAt = undefined;
     }
-    const rotate = autonomous && !spikePlanted && this.midRotate &&
-      roundTimeSec-this.midRotate.at<9 && phaseTimeRemainingSec>=15 ? this.midRotate : undefined;
+    const committed = autonomous && !spikePlanted ? this.midRotate : undefined;
+    if (committed && !committed.released) {
+      const carrier=attackers.find(p=>p.hasSpike);
+      const ready=carrier && distance(carrier.position,committed.route)<72 &&
+        attackers.some(p=>p!==carrier && distance(p.position,committed.route)<125);
+      if (ready || roundTimeSec-committed.at>=8 || phaseTimeRemainingSec<15) {
+        committed.released=true;
+        this.plan.executeStartSec=roundTimeSec;
+      }
+    }
+    const rotate = committed && !committed.released ? committed : undefined;
 
     if (!spikePlanted) {
       const atkTactic = this.plan.teamTactics[attackingSide];

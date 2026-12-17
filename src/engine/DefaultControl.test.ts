@@ -242,6 +242,8 @@ describe('V3.9 late calls that change the actual movement order', () => {
       p.hasSpike=i===0;
       p.duelAgainst=undefined;
     }
+    // A genuine scout, not an unresolved dark middle, makes B a viable alternate.
+    if(from!=='B') d.allies[3]!.position={...d.map.siteZones.find(z=>z.site==='B')!.center};
     d.ai.syncPositionsToCurrent(d.allies);
     for (const p of d.opponents.slice(0,kind==='stack'?3:kind==='loss'?2:0))
       d.ai.recordKnownEnemy('A',p.playerId,zone.center,15);
