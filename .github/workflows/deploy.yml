@@ -20,7 +20,7 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
-      - run: npm test -- src/data/countryRegion.test.ts
+      - run: npm test -- src/data/countryRegion.test.ts src/store/coachOffice.test.ts
       - run: npm run build -- --base=/vct-esports-manager/
       - uses: actions/upload-pages-artifact@v3
         with:

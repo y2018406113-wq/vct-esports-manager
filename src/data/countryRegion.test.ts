@@ -7,6 +7,7 @@ import { createChallengers } from '../store/challengers';
 import { loadCareerSnapshot, saveCareerSnapshot } from '../store/storage';
 import { useCareerStore } from '../store/useCareerStore';
 import { FREE_AGENTS_2026, TEAMS_2026 } from './index';
+import coaches from './vct-head-coaches.json';
 import { COUNTRY_REGION_LABEL, countryRegionLabel, nationalityResidency } from './residency';
 
 const src=fileURLToPath(new URL('../',import.meta.url));
@@ -39,12 +40,15 @@ it('gates all player and coach country/region paths, including the real legacy l
  const scan=(row:unknown)=>{
    if(!row||typeof row!=='object')return;
    if('nationality' in row&&typeof row.nationality==='string')mapped.push(countryRegionLabel(row.nationality));
+   if('country' in row&&typeof row.country==='string')mapped.push(countryRegionLabel(row.country));
    for(const child of Object.values(row))scan(child);
  };
  historical.forEach(path=>scan(JSON.parse(readFileSync(path,'utf8'))));
  scan(all);
  scan(Object.values(createChallengers(2026).regions).flatMap(league=>Object.values(league.entries).map(e=>e.team)));
  scan(COACH_MARKET);
+ scan(coaches.profiles);
+ expect(Object.values(coaches.profiles).some(p=>p.country==='中国台湾')).toBe(true);
  expect(mapped.length).toBeGreaterThan(900);
  for(const value of mapped)expect(value).not.toMatch(/(?:^|\s\/\s)(?:台湾|台灣|臺灣|香港|澳门|澳門|Taiwan|Macao|Macau|Hong Kong|TW|HK|MO)(?:$|\s\/\s)/i);
  for(const file of scope){
