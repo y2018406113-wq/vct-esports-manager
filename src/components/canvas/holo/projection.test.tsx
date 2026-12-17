@@ -7,7 +7,7 @@ import { clipSiteSurface } from './siteSurface';
 import { isPointWalkable, pointInPolygon } from '../../../engine/Navigation';
 import { floorMask, fraction, mapToStage, orbitView, shortestTurn, smoothTo } from './projection';
 
-describe('原八图 Pro 只读投影', () => {
+describe('全十三图微缩沙盘只读投影', () => {
   it('保持官方坐标、网格方向、开口和三包点，不重写数据', () => {
     const haven = MAPS_BY_ID.haven;
     const original = JSON.stringify(haven);
@@ -46,8 +46,9 @@ describe('原八图 Pro 只读投影', () => {
     expect(fraction(0, 0)).toBe(0);
   });
 
-  it('只对原八图提供入口，默认和战术标点只用原 2D', () => {
+  it('全部 13 张实况图提供入口，默认和战术标点只用原 2D', () => {
     const ids=Object.keys(MAPS_BY_ID).filter(id=>supportsProMap(MAPS_BY_ID[id as keyof typeof MAPS_BY_ID]));
+    expect(ids).toHaveLength(13);
     expect(ids.sort()).toEqual(PRO_MAP_IDS);
     for (const map of Object.values(MAPS_BY_ID)) {
       const html = renderToStaticMarkup(<LiveArenaMap map={map} players={[]} />);

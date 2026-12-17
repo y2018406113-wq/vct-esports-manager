@@ -78,11 +78,11 @@ export function clipSiteSurface(map: TacticalMapData, site: SiteZone): SiteSurfa
     if(!active(x+1,y)) edge(v, x0+x+1, y0+y);
   }
 
-  const ideal = { x: regions[0]!.x + 32, y: regions[0]!.y + 20 };
+  const ideal = site.center;
   const distance = (p: Point2D) => (p.x - ideal.x)**2 + (p.y - ideal.y)**2;
   choices.sort((a,b) => distance(a)-distance(b));
   let decal: SiteSurface['decal'] = null;
-  for(const [dw,dh] of [[55,27],[42,21],[29,14],[19,10]] as const) {
+  for(const [dw,dh] of [[54,64],[47,56],[40,48],[34,40],[27,32],[20,24],[14,16],[9,10]] as const) {
     const center = choices.find(p => {
       const xs = Math.floor((p.x-dw/2)/step) - x0, xe = Math.floor((p.x+dw/2)/step) - x0;
       const ys = Math.floor((p.y-dh/2)/step) - y0, ye = Math.floor((p.y+dh/2)/step) - y0;
@@ -92,4 +92,12 @@ export function clipSiteSurface(map: TacticalMapData, site: SiteZone): SiteSurfa
     if(center){decal={center,width:dw,height:dh};break}
   }
   return { tiles, outline: [...joinEdges(h,true,step), ...joinEdges(v,false,step)], decal };
+}
+
+/** The plant colour is always exact; its larger stencil may need adjacent
+ * walkable paving (e.g. the container occupies nearly all of Bind B). */
+export function siteStencil(map: TacticalMapData, site: SiteZone, surface: SiteSurface) {
+  if (surface.decal && surface.decal.height >= 56) return surface.decal;
+  const alternate = clipSiteSurface(map, { ...site, plantPolygon: site.boundsPolygon }).decal;
+  return alternate && alternate.height > (surface.decal?.height ?? 0) ? alternate : surface.decal;
 }

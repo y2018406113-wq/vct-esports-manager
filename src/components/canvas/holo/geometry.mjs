@@ -1,347 +1,205 @@
 import * as T from './vendor/three.module.js';
 import { floorMask, mapToStage } from './projection';
-import { clipSiteSurface } from './siteSurface';
+import { clipSiteSurface, siteStencil } from './siteSurface';
+import { themes, modelBlock } from './diorama.mjs';
 
 export const MINT = '#65eed4';
 export const CORAL = '#ff787e';
 export const GOLD = '#eed497';
-export const INK = '#07101a';
+export const INK = '#101a28';
 
-const uvVertex = /* glsl */`
-varying vec2 vUV;
-void main(){
-  vUV=uv;
-  gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
-}`;
+// Shadows are baked once in map space rather than rendering a shadow map per frame.
+const SUN_X=1.16, SUN_Z=.82;
 
-const landscape = /* glsl */`
-varying vec2 vUV;
-void main(){
-  vec2 p=(vUV-.5)*vec2(1.,.93);
-  float radial=exp(-dot(p,p)*31.);
-  float rim=exp(-abs(length(p)-.26)*41.);
-  vec3 c=vec3(.002,.005,.010)+vec3(.006,.017,.038)*radial+vec3(.002,.004,.009)*rim;
-  gl_FragColor=vec4(c,1.);
-  #include <colorspace_fragment>
-}`;
-
-const deckLevel = /* glsl */`
-varying vec2 vUV;
-float ink(vec2 q) {
-  vec2 a=abs(fract(q-.5)-.5)/max(fwidth(q),vec2(.004));
-  return 1.-min(min(a.x,a.y),1.);
-}
-void main(){
-  float g=ink(vUV*25.)*.12+ink(vUV*10.)*.23;
-  vec2 p=vUV-.5;
-  float light=exp(-dot(p,p)*12.);
-  vec3 col=vec3(.004,.009,.016)+light*vec3(.006,.015,.023)+g*vec3(.02,.037,.058);
-  gl_FragColor=vec4(col,1.);
-  #include <colorspace_fragment>
-}`;
-
-const floorFragment = /* glsl */`
-uniform sampler2D floorBits;
-uniform float texel;
-uniform vec2 aSite;
-uniform vec2 bSite;
-uniform vec2 cSite;
-varying vec2 vUV;
-float grid(vec2 p,float scale) {
-  vec2 g=abs(fract(p*scale - 0.5)-0.5)/max(fwidth(p*scale), vec2(.003));
-  return 1.-min(min(g.x,g.y),1.);
-}
-float nearestVoid(vec2 uv,float stepSize) {
-  vec2 n=vec2(stepSize,0.);
-  return min(min(texture2D(floorBits,uv+n).r,texture2D(floorBits,uv-n).r),
-             min(texture2D(floorBits,uv+n.yx).r,texture2D(floorBits,uv-n.yx).r));
-}
-float lamp(vec2 p,vec2 pos){return exp(-dot(p-pos,p-pos)*175.);}
-void main(){
-  vec2 uv=vec2(vUV.x,1.-vUV.y);
-  if(texture2D(floorBits,uv).r<.5) discard;
-  float closeEdge=1.-nearestVoid(uv,texel);
-  float fadeEdge=1.-nearestVoid(uv,texel*3.);
-  float mainGlow=exp(-dot(uv-vec2(.46,.36),uv-vec2(.46,.36))*7.);
-  float warm=max(lamp(uv,aSite),max(lamp(uv,bSite),lamp(uv,cSite)));
-  vec3 deck=vec3(.022,.043,.058)+mainGlow*vec3(.017,.032,.047);
-  deck*=1.-fadeEdge*.39;
-  deck+=(grid(uv,40.)*.18+grid(uv,10.)*.6)*vec3(.034,.057,.067);
-  deck+=closeEdge*vec3(.017,.037,.047)+warm*vec3(.056,.024,.005);
-  gl_FragColor=vec4(deck,1.);
-  #include <colorspace_fragment>
-}`;
-
-const shapeOf=(points,space)=>new T.Shape(points.map(point=>{
-  const [x,,z]=mapToStage(point,space);
-  return new T.Vector2(x,-z);
-}));
-const outline=(half,cut)=>[
-  [-half+cut,-half],[half-cut,-half],[half,-half+cut],[half,half-cut],
-  [half-cut,half],[-half+cut,half],[-half,half-cut],[-half,-half+cut],
-].map(([x,y])=>({x,y}));
-const line = (pts, height, color, opacity, loop=false) => {
-  const geometry=new T.BufferGeometry().setFromPoints(pts.map(p=>new T.Vector3(p.x,height,p.y)));
-  const material=new T.LineBasicMaterial({color,transparent:opacity<1,opacity,depthWrite:false});
-  return loop ? new T.LineLoop(geometry,material) : new T.LineSegments(geometry,material);
-};
-const flat = (shape,material,height) => {
-  const plane=new T.Mesh(new T.ShapeGeometry(shape),material);
-  plane.rotation.x=-Math.PI*.5;
-  plane.position.y=height;
-  return plane;
-};
-const top = (poly,space)=>poly.map(p=>({x:p.x-space/2,y:p.y-space/2}));
-function plate(half,cut,height,baseY,color,roughness){
-  const shape=shapeOf(outline(half,cut),0);
-  const geometry=new T.ExtrudeGeometry(shape,{depth:height,bevelEnabled:false,steps:1});
-  geometry.rotateX(-Math.PI*.5);
-  const slab=new T.Mesh(geometry,new T.MeshStandardMaterial({color,roughness,metalness:.43}));
-  slab.position.y=baseY;
-  return slab;
-}
-
-function floorSkirt(data,size,space) {
-  const tall=12, min=-space/2, stride=space/size;
-  const faces=[];
-  function edge(ax,az,bx,bz) {
-    const x=min+ax*stride, z=min+az*stride, u=min+bx*stride, v=min+bz*stride;
-    faces.push(x,0,z,u,0,v,u,-tall,v,x,0,z,u,-tall,v,x,-tall,z);
-  }
-  for(let z=0;z<size;z++) for(let x=0;x<size;x++){
-    const i=z*size+x;
-    if(!data[i]) continue;
-    if(!x || !data[i-1]) edge(x,z+1,x,z);
-    if(x===size-1 || !data[i+1]) edge(x+1,z,x+1,z+1);
-    if(!z || !data[i-size]) edge(x,z,x+1,z);
-    if(z===size-1 || !data[i+size]) edge(x+1,z+1,x,z+1);
-  }
-  const geometry=new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(faces,3));
-  return new T.Mesh(geometry,new T.MeshBasicMaterial({color:'#192e3c',side:T.DoubleSide}));
-}
-
-const isVoidWall=poly=>poly.kind==='wall'&&poly.id.includes('-void-');
-
-function shadowEdges(polys,space,bits){
-  const position=[], weights=[];
-  for(const p of polys){
-    const pts=top(p.points,space);
-    const orientation=Math.sign(pts.reduce((area,b,i)=>{
-      const a=pts[(i+pts.length-1)%pts.length];
-      return area+a.x*b.y-b.x*a.y;
-    },0));
-    const range=isVoidWall(p) ? 17 : 10;
-    pts.forEach((a,i)=>{
-      const b=pts[(i+1)%pts.length], dx=b.x-a.x, dz=b.y-a.y, k=range/Math.max(.1,Math.hypot(dx,dz));
-      const u=dz*orientation*k, v=-dx*orientation*k;
-      position.push(a.x,.35,a.y,b.x,.35,b.y,b.x+u,.35,b.y+v,a.x,.35,a.y,b.x+u,.35,b.y+v,a.x+u,.35,a.y+v);
-      weights.push(1,1,0,1,0,0);
-    });
-  }
-  const geo=new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(position,3))
-    .setAttribute('edgeWeight',new T.Float32BufferAttribute(weights,1));
-  const mat=new T.ShaderMaterial({
-    uniforms:{ floorBits:{value:bits}, space:{value:space} },
-    vertexShader:`uniform float space;attribute float edgeWeight; varying vec3 o;
-      void main(){o=vec3(position.xz/space+vec2(.5),edgeWeight);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-    fragmentShader:`uniform sampler2D floorBits;varying vec3 o;
-      void main(){if(texture2D(floorBits,o.xy).r<.5)discard;gl_FragColor=vec4(.008,.016,.029,pow(o.z,2.1)*.66);}`,
-    transparent:true, depthWrite:false, side:T.DoubleSide,
-  });
-  const mesh=new T.Mesh(geo,mat);
-  mesh.renderOrder=1;
-  return mesh;
-}
-
-function wallMesh(poly,space) {
-  const chamber=isVoidWall(poly);
-  const tall=chamber ? 19.5 : poly.kind==='box' ? 11.5 : 23;
-  const shape=shapeOf(poly.points,space);
-  const geo=new T.ExtrudeGeometry(shape,{
-    depth:chamber ? tall : tall-2.25, bevelEnabled:!chamber,
-    bevelSize:-1.6,bevelOffset:0,bevelThickness:1.12,bevelSegments:1, steps:1,
-  });
-  geo.rotateX(-Math.PI*.5);
-  const upper=new T.MeshStandardMaterial({
-    color:chamber ? '#19354a' : '#796f61',roughness:chamber ? .88 : .57,metalness:chamber ? .18 : .45,
-  });
-  const side=new T.MeshStandardMaterial({
-    color:chamber ? '#0e2236' : '#4e4541',roughness:chamber ? .95 : .76,metalness:chamber ? .10 : .40,
-  });
-  const block=new T.Mesh(geo,[upper,side]);
-  block.userData.holoSolid=true;
-  if(!chamber)block.position.y=1.12;
-  const g=new T.Group();
-  g.add(block);
-  if(chamber){
-    g.add(line(top(poly.points,space),tall+.13,'#7ad9eb',.53,true));
-  }else{
-    const wire=new T.LineSegments(new T.EdgesGeometry(geo,28),new T.LineBasicMaterial({
-      color:'#d4bd93',transparent:true,opacity:.35,depthWrite:false,
-    }));
-    wire.position.y=block.position.y;
-    g.add(wire);
-  }
-  return g;
-}
-
-function siteGlass(site,space,step,surface) {
-  const pts=top(site.plantPolygon,space);
-  const segments=surface ? surface.outline.map(edge=>top(edge,space))
-    : pts.map((a,i)=>[a,pts[(i+1)%pts.length]]);
-  const position=[],params=[];
-  const height=7;
-  segments.forEach(([a,b])=>{
-    const length=Math.hypot(b.x-a.x,b.y-a.y);
-    position.push(a.x,1,a.y,b.x,1,b.y,b.x,height,b.y,a.x,1,a.y,b.x,height,b.y,a.x,height,a.y);
-    params.push(0,0,length,0,length,1,0,0,length,1,0,1);
-  });
-  const geo=new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(position,3))
-    .setAttribute('scanUv',new T.Float32BufferAttribute(params,2));
-  const glass=new T.Mesh(geo,new T.ShaderMaterial({
-    vertexShader:`attribute vec2 scanUv;varying vec2 scan;void main(){scan=scanUv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-    fragmentShader:`varying vec2 scan;void main(){
-      float scanline=smoothstep(.76,.94,fract(scan.x*.23+scan.y*1.45));
-      float rim=pow(scan.y,6.);
-      gl_FragColor=vec4(.91,.34,.055,(.10+scanline*.09+rim*.27)*(1.-scan.y*.19));
-      #include <colorspace_fragment>
-    }`,
-    transparent:true,depthWrite:false,side:T.DoubleSide,blending:T.AdditiveBlending,
-  }));
-  glass.renderOrder=2;
-  const rim=line(surface ? segments.flat():pts,height+.12,'#ffcf83',.65,!surface);
-  const corners=[];
-  const along=(a,b)=>({x:a.x+(b.x-a.x)*.17,y:a.y+(b.y-a.y)*.17});
-  if(surface){
-    // Only a few long, valid contour segments contribute a soft accent.
-    const metric=([a,b])=>Math.hypot(a.x-b.x,a.y-b.y);
-    const longest=segments.filter(edge=>metric(edge)>=18).sort((a,b)=>metric(b)-metric(a)).slice(0,4);
-    for(const [a,b] of longest)corners.push(a,along(a,b),b,along(b,a));
-  }else for(let i=0;i<pts.length;i++){
-    const a=pts[i], b=pts[(i+1)%pts.length], c=pts[(i+pts.length-1)%pts.length];
-    corners.push(a,along(a,b),a,along(a,c));
-  }
-  const beacons=line(corners,height+.42,'#ffe1aa',.94);
-  beacons.layers.enable(1);
-  const g=new T.Group();
-  const tint=new T.MeshBasicMaterial({color:'#a66c2d',transparent:true,opacity:.18,depthWrite:false});
-  if(surface){
-    const cells=[];
-    for(const tile of surface.tiles){
-      const [x,,z]=mapToStage(tile,space), r=x+tile.length, near=z+step, h=.71;
-      cells.push(x,h,z,r,h,near,r,h,z, x,h,z,x,h,near,r,h,near);
-    }
-    const geo=new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(cells,3));
-    g.add(new T.Mesh(geo,tint));
-  }else{
-    g.add(flat(shapeOf(site.plantPolygon,space),tint,.71),line(top(site.boundsPolygon,space),.6,'#ad8956',.5,true));
-  }
-  g.add(glass,rim,beacons);
-  return g;
-}
-
-function siteDecal(site,space,surface) {
-  if(surface && !surface.decal)return null;
-  const canvas=document.createElement('canvas');
-  canvas.width=256;canvas.height=126;
-  const ctx=canvas.getContext('2d');
-  ctx.lineWidth=3;ctx.strokeStyle='#D7AE71';ctx.strokeRect(5,7,246,110);
-  ctx.fillStyle='#241807';ctx.fillRect(7,9,242,106);
-  ctx.fillStyle='#FFF0C4';ctx.font='bold 80px Consolas,monospace';
-  ctx.fillText(site.site,20,94);
-  ctx.strokeStyle='#D7AE71';ctx.beginPath();ctx.moveTo(89,26);ctx.lineTo(89,102);ctx.stroke();
-  ctx.fillStyle='#EACCA0';ctx.font='bold 26px Consolas,monospace';
-  ctx.fillText('PLANT',107,62);ctx.font='17px Consolas,monospace';ctx.fillText('SECTOR '+site.site,107,87);
+function texturePlane(size,height,canvas){
   const texture=new T.CanvasTexture(canvas);
   texture.colorSpace=T.SRGBColorSpace;
-  const mesh=new T.Mesh(new T.PlaneGeometry(surface?.decal?.width??55,surface?.decal?.height??27),new T.MeshBasicMaterial({
-    map:texture,transparent:true,opacity:.94,depthWrite:false,
-  }));
-  mesh.material.userData.holoStaticDecal=true;
+  texture.anisotropy=2;
+  const material=new T.MeshBasicMaterial({map:texture,alphaTest:.48});
+  material.userData.holoStaticDecal=true;
+  const mesh=new T.Mesh(new T.PlaneGeometry(size,size),material);
   mesh.rotation.x=-Math.PI*.5;
-  const lo=site.plantPolygon[0];
-  mesh.position.set(...mapToStage(surface?.decal?.center??{x:lo.x+32,y:lo.y+20},space,.92));
+  mesh.position.y=height;
   return mesh;
+}
+
+function surface(size,space){
+  const canvas=document.createElement('canvas');
+  canvas.width=canvas.height=size;
+  const c=canvas.getContext('2d');
+  c.scale(size/space,size/space);
+  return c;
+}
+
+function backdrop(p,space) {
+  const c=surface(512,space*4),r=space*2;
+  const sky=c.createRadialGradient(r,r,0,r,r,space*1.02);
+  sky.addColorStop(0,p.voids);
+  sky.addColorStop(.66,'#2d4056');
+  sky.addColorStop(1,INK);
+  c.fillStyle=sky;c.fillRect(0,0,r*2,r*2);
+  c.fillStyle='#101d2a89';c.fillRect(0,0,r*2,r*2);
+  c.fillStyle='#070f1b';c.shadowColor='#040a10de';c.shadowBlur=14;
+  c.fillRect(r-space*.47,r-space*.46,space,space);
+  return texturePlane(space*4,-66,c.canvas);
+}
+
+function platform(map,p) {
+  const s=map.coordinateSpace;
+  const g=new T.Group();
+  for(const [size,y,h,color] of [[s+11,-35,12,'#263444'],[s+14,-23,3,p.accent],[s+12,-20,10,'#455665']]){
+    const slab=new T.Mesh(new T.BoxGeometry(size,h,size),new T.MeshLambertMaterial({color}));
+    slab.position.y=y+h/2;
+    g.add(slab);
+  }
+  const c=surface(768,s);
+  c.fillStyle=p.voids;c.fillRect(0,0,s,s);
+  const water=['ascent','pearl','breeze','icebox'].includes(map.id);
+  for(let i=0;i<1250;i++){
+    const x=(i*113.7)%s,z=(i*391.1)%s;
+    c.fillStyle=i%2?'#ecfffa30':'#14325721';
+    c.fillRect(x,z,water?8+i%35:6+i%12,water?2+i%3:4+i%9);
+  }
+  g.add(texturePlane(s,-9.7,c.canvas));
+  return g;
+}
+
+function paving(c,map,p){
+  const s=map.coordinateSpace;
+  c.fillStyle=p.floor;c.fillRect(0,0,s,s);
+  const tile=map.id==='split'?38:26;
+  for(let j=0;j*tile<s;j++){
+    for(let i=-1;i*tile<s;i++){
+      const x=(i+(map.id==='split'?0:j%2*.5))*tile, z=j*tile;
+      const variant=(j*17+i*11+(i*j)%13)%9;
+      c.fillStyle=variant%2?'#ffeee5':'#58413f';
+      c.globalAlpha=.022+.009*(variant%5);
+      c.fillRect(x,z,tile,tile);
+      c.globalAlpha=.09;
+      c.strokeStyle=p.shadow;c.lineWidth=.8;
+      c.strokeRect(x,z,tile,tile);
+    }
+  }
+  c.globalAlpha=1;
+  const light=c.createLinearGradient(0,0,s,s);
+  light.addColorStop(0,'#fff9c32b');light.addColorStop(.49,'#ffffff00');light.addColorStop(1,p.shadow+'27');
+  c.fillStyle=light;c.fillRect(0,0,s,s);
+}
+
+function plantMark(c,map,p,site,markers){
+  const step=map.coordinateSpace/map.walkableGrid.resolution;
+  const surface=clipSiteSurface(map,site);
+  if(!surface.tiles.length)throw new Error('No valid original plant surface for '+map.id+'/'+site.site);
+  const mask=new Path2D();
+  for(const tile of surface.tiles)mask.rect(tile.x,tile.y,tile.length,step);
+  c.fillStyle=p.paint;c.globalAlpha=.9;c.fill(mask);c.globalAlpha=1;
+  c.beginPath();
+  for(const [a,b] of surface.outline){c.moveTo(a.x,a.y);c.lineTo(b.x,b.y)}
+  c.strokeStyle='#fff8de';c.lineWidth=2.6;c.stroke();
+  const decal=siteStencil(map,site,surface);
+  if(!decal)return;
+  const {center,width,height}=decal;
+  markers.push({point:new T.Vector3(...mapToStage(center,map.coordinateSpace,.15)),radius:height*.42});
+  c.save();
+  c.translate(center.x,center.y);
+  c.font='900 '+height*1.17+'px Arial, sans-serif';
+  c.textAlign='center';
+  c.textBaseline='alphabetic';
+  c.lineJoin='round';
+  c.lineWidth=Math.max(2,height*.094);
+  c.strokeStyle=p.paint;c.fillStyle='#ffffff';
+  c.strokeText(site.site,0,height*.42,width*.96);
+  c.fillText(site.site,0,height*.42,width*.96);
+  c.restore();
+}
+
+function street(map,p,shadows,edges,markers){
+  const s=map.coordinateSpace,n=map.walkableGrid.resolution, step=s/n;
+  const mask=floorMask(map.walkableGrid);
+  const c=surface(n*Math.max(1,Math.floor(2048/n)),s);
+  paving(c,map,p);
+  for(const site of map.siteZones)plantMark(c,map,p,site,markers);
+  c.save();
+  c.fillStyle=p.shadow+'48';c.shadowColor=p.shadow+'db';c.shadowBlur=7;
+  c.fill(shadows);
+  c.fillStyle=p.shadow+'aa';c.shadowBlur=14;
+  c.fill(edges);
+  c.restore();
+
+  // The source bitset is authoritative even for narrow alleys and Abyss holes.
+  // Keep the edges at an integer number of texels and join horizontal runs.
+  const path=new Path2D(), skirt=[];
+  function edge(x,z,u,v){
+    const a=(x-n/2)*step, b=(z-n/2)*step, r=(u-n/2)*step, t=(v-n/2)*step;
+    skirt.push(a,0,b,r,0,t,r,-10,t,a,0,b,r,-10,t,a,-10,b);
+  }
+  for(let z=0;z<n;z++){
+    let run=-1;
+    for(let x=0;x<=n;x++){
+      const i=z*n+x;
+      if(x<n && mask[i]){
+        if(run<0)run=x;
+        if(!x||!mask[i-1])edge(x,z+1,x,z);
+        if(x===n-1||!mask[i+1])edge(x+1,z,x+1,z+1);
+        if(!z||!mask[i-n])edge(x,z,x+1,z);
+        if(z===n-1||!mask[i+n])edge(x+1,z+1,x,z+1);
+      }else if(run>=0){
+        path.rect(run*step,z*step,(x-run)*step,step);run=-1;
+      }
+    }
+  }
+  c.globalCompositeOperation='destination-in';c.fillStyle='#fff';c.fill(path);
+  const geometry=new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(skirt,3));
+  const sides=new T.Mesh(geometry,new T.MeshBasicMaterial({color:p.trim,side:T.DoubleSide}));
+  return [texturePlane(s,0,c.canvas),sides];
 }
 
 export function addStageGeometry(scene,map,displaySolids=map.collisionPolygons) {
-  const sceneBuilt=new T.Group();
-  scene.add(sceneBuilt);
-  const space=map.coordinateSpace, half=space/2, size=map.walkableGrid.resolution;
-  const data=floorMask(map.walkableGrid);
-  const bits=new T.DataTexture(data,size,size,T.RedFormat);
-  bits.magFilter=T.NearestFilter;
-  bits.needsUpdate=true;
-  const ambientGround=new T.Mesh(new T.PlaneGeometry(space*4,space*4),
-    new T.ShaderMaterial({vertexShader:uvVertex,fragmentShader:landscape}));
-  ambientGround.rotation.x=-Math.PI*.5;
-  ambientGround.position.y=-126;
-  sceneBuilt.add(ambientGround);
-  sceneBuilt.add(
-    plate(half+8,23,7,-64,'#0b1c30',.72),
-    plate(half-12,21,13,-47,'#122438',.73),
-    plate(half+10,21,21,-33.5,'#223941',.68),
-  );
-  const glassBackdrop=new T.Mesh(new T.PlaneGeometry(space,space),
-    new T.ShaderMaterial({vertexShader:uvVertex,fragmentShader:deckLevel}));
-  glassBackdrop.rotation.x=-Math.PI*.5;
-  glassBackdrop.position.y=-12.3;
-  sceneBuilt.add(glassBackdrop);
-  const upper=outline(half+10,21), under=outline(half+8,23);
-  sceneBuilt.add(line(upper,-11.8,'#6ab4d4',.63,true),line(under,-56.85,'#489ad8',.53,true));
-  const rails=[];
-  for(let edge=0;edge<4;edge++){
-    for(let tick=-10;tick<=10;tick++){
-      const i=tick*space/22, inset=half+3, length=(tick===0 || tick%5===0)?10:4;
-      const a=edge===0?{x:i,y:-inset}:edge===1?{x:inset,y:i}:edge===2?{x:i,y:inset}:{x:-inset,y:i};
-      const b={x:a.x+(edge===1?-length:edge===3?length:0),y:a.y+(edge===0?length:edge===2?-length:0)};
-      rails.push(a,b);
+  const s=map.coordinateSpace,p=themes[map.id];
+  const material=new T.MeshLambertMaterial({vertexColors:true});
+  const shadows=new Path2D(),edges=new Path2D(),markers=[];
+  const projectShadow=(x,z,w,d,h,points)=>{
+    const dx=h*SUN_X,dz=h*SUN_Z;
+    if(points){
+      edges.moveTo(points[0].x,points[0].y);
+      for(let i=0;i<points.length;i++){
+        const a=points[i],b=points[(i+1)%points.length];
+        edges.lineTo(b.x,b.y);
+        shadows.moveTo(a.x,a.y);shadows.lineTo(b.x,b.y);
+        shadows.lineTo(b.x+dx,b.y+dz);shadows.lineTo(a.x+dx,a.y+dz);shadows.closePath();
+      }
+      return;
     }
-  }
-  sceneBuilt.add(line(rails,-11.1,'#73bfce',.51));
-  const edgeLeds=[];
-  upper.forEach((a,i)=>{
-    if(i%2!==0)return;
-    const b=upper[(i+1)%upper.length];
-    const at=t=>({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t});
-    edgeLeds.push(at(.09),at(.19),at(.81),at(.91));
-  });
-  const led=line(edgeLeds,-11.15,'#97ddf7',.83);
-  led.layers.enable(1);
-  sceneBuilt.add(led);
-  const sitePos=id=>{
-    const p=map.siteZones.find(site=>site.site===id)?.center;
-    return p ? new T.Vector2(p.x/space,p.y/space) : new T.Vector2(-16,-16);
+    edges.rect(x,z,w,d);
+    shadows.moveTo(x,z);shadows.lineTo(x+w,z);shadows.lineTo(x+w+dx,z+dz);
+    shadows.lineTo(x+w+dx,z+d+dz);shadows.lineTo(x+dx,z+d+dz);shadows.lineTo(x,z+d);
+    shadows.closePath();
   };
-  const floorMaterial=new T.ShaderMaterial({
-    uniforms:{floorBits:{value:bits},texel:{value:1/size},aSite:{value:sitePos('A')},bSite:{value:sitePos('B')},cSite:{value:sitePos('C')}},
-    vertexShader:uvVertex,fragmentShader:floorFragment});
-  const board=new T.Mesh(new T.PlaneGeometry(space,space),floorMaterial);
-  board.rotation.x=-Math.PI*.5;
-  sceneBuilt.add(board,floorSkirt(data,size,space),shadowEdges(displaySolids,space,bits));
-  for(const poly of displaySolids)sceneBuilt.add(wallMesh(poly,space));
-  for(const site of map.siteZones){
-    // Leave the accepted Haven look intact; the seven new layouts use valid source-grid plate contours.
-    const surface=map.id==='haven' ? null : clipSiteSurface(map,site);
-    if(surface && !surface.tiles.length)throw new Error('No valid original plant surface for '+map.id+'/'+site.site);
-    const decal=siteDecal(site,space,surface);
-    sceneBuilt.add(siteGlass(site,space,space/size,surface));
-    if(decal)sceneBuilt.add(decal);
-    const accent=new T.PointLight('#ffc98b',9200,182,2);
-    accent.position.set(...mapToStage(site.center,space,51));
-    sceneBuilt.add(accent);
-  }
-  scene.add(new T.AmbientLight('#9fb9d9',1.04));
-  const key=new T.DirectionalLight('#a4d8ff',2.01);
-  key.position.set(-370,820,-600);
-  scene.add(key);
-  return bits;
+  scene.add(backdrop(p,s),platform(map,p));
+  displaySolids.forEach((poly,i)=>scene.add(modelBlock(map,poly,i,material,projectShadow)));
+  scene.add(...street(map,p,shadows,edges,markers));
+  const sun=new T.DirectionalLight('#fff1d7',2.61);
+  sun.position.set(-SUN_X,1,-SUN_Z).multiplyScalar(900);
+  sun.castShadow=true;
+  sun.shadow.mapSize.set(2048,2048);
+  Object.assign(sun.shadow.camera,{left:-720,right:720,top:540,bottom:-540,near:600,far:2400});
+  sun.shadow.camera.updateProjectionMatrix();
+  sun.shadow.normalBias=.7;
+  sun.shadow.radius=2.2;
+  scene.add(sun,new T.HemisphereLight(p.sky,'#927c84',1.72));
+  return {markers};
 }
 
 export function disposeTree(object) {
+  const materials=new Set();
   object.traverse(node=>{
     node.geometry?.dispose();
+    node.shadow?.dispose();
     const list=Array.isArray(node.material)?node.material:node.material?[node.material]:[];
-    list.forEach(mat=>{if(mat.userData.holoStaticDecal)mat.map?.dispose();mat.dispose()});
+    list.forEach(mat=>materials.add(mat));
   });
+  for(const mat of materials){
+    if(mat.userData.holoStaticDecal)mat.map?.dispose();
+    mat.dispose();
+  }
 }

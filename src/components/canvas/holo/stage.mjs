@@ -8,13 +8,13 @@ import { extraProfiles } from './edgeProfiles.mjs';
 import { visualCollisionPolygons } from './overlap.mjs';
 import { createFramePump, PixelBudget } from './framePacing';
 import { followPose } from './pov';
-const PITCH0=Math.PI/4;
+const PITCH0=56*Math.PI/180;
 const frameKeys=['yaw','pitch','zoom'];
 const v=()=>new T.Vector3();
 
 export function createHoloStage(host,labels,map,onUnavailable,onFocusChange) {
   const profile=proMapProfile(map.id,extraProfiles), yaw0=profile.overviewYaw??-.32;
-  let renderer, geometryMask, bloom, dynamics, ro, observer;
+  let renderer, terrain, bloom, dynamics, ro, observer;
   let disposed=false;
   const pump=createFramePump(draw);
   const pixels=new PixelBudget();
@@ -25,7 +25,6 @@ export function createHoloStage(host,labels,map,onUnavailable,onFocusChange) {
   const subject=v(), forward=v();
   const cutaway=new Set();
   let camera=aerial, pose;
-  const sites=[];
   const bearing=document.createElement('span');
   bearing.className='holo-bearing';
   bearing.hidden=true;
@@ -64,7 +63,6 @@ export function createHoloStage(host,labels,map,onUnavailable,onFocusChange) {
     cleanups.forEach(clean=>clean());
     dynamics?.dispose();
     disposeTree(scene);
-    geometryMask?.dispose();
     bloom?.dispose();
     if(renderer){
       renderer.dispose();
@@ -76,7 +74,8 @@ export function createHoloStage(host,labels,map,onUnavailable,onFocusChange) {
   function fallback(){dispose();onUnavailable();}
   function goalFor(id){
     const site=map.siteZones.find(z=>z.site===id);
-    return new T.Vector3(...(site ? mapToStage(site.center,map.coordinateSpace) : [0,0,0]));
+    // Keep the approach visible even when the site touches the north/south edge.
+    return site ? new T.Vector3(...mapToStage(site.center,map.coordinateSpace)).multiplyScalar(.77) : v();
   }
   function setFocus(id){
     const overview=id==='overview';
@@ -102,20 +101,17 @@ export function createHoloStage(host,labels,map,onUnavailable,onFocusChange) {
     return occluderRay.intersectObjects(obstructions,false,rayHits).length>0;
   }
   function positionSites() {
-    const reserved=[{left:5,top:4,right:pose?168:130,bottom:78},
+    const reserved=[{left:5,top:4,right:pose?168:140,bottom:88},
       {left:0,top:height-70,right:width,bottom:height}];
     if(pose){
       // Reserve the instrument and the pawn, not just the text controls.
       reserved.push({left:width-104,top:4,right:width,bottom:55},
         {left:width*.37,top:height*.51,right:width*.63,bottom:height*.79});
     }
-    for (const s of sites) {
-      const xy=project(s.at), el=s.el;
-      el.hidden=xy.x<24||xy.y<27||xy.x>width-24||xy.y>height-24 ||
-        reserved.some(b=>xy.x+12>b.left && xy.x-12<b.right && xy.y>b.top && xy.y-20<b.bottom);
-      if(el.hidden)continue;
-      el.style.transform='translate('+xy.x.toFixed(1)+'px,'+xy.y.toFixed(1)+'px) translate(-50%,-100%)';
-      reserved.push({left:xy.x-12,right:xy.x+12,top:xy.y-20,bottom:xy.y});
+    for(const site of terrain.markers){
+      const {x,y}=project(site.point);
+      const radius=site.radius*(pose?3.7:orbit.zoom)*width/map.coordinateSpace;
+      reserved.push({left:x-radius,right:x+radius,top:y-radius,bottom:y+radius});
     }
     return reserved;
   }
@@ -133,7 +129,7 @@ export function createHoloStage(host,labels,map,onUnavailable,onFocusChange) {
     const planar=Math.cos(orbit.pitch)*1800;
     camera.position.set(focusPoint.x+Math.sin(orbit.yaw)*planar,Math.sin(orbit.pitch)*1800,focusPoint.z+Math.cos(orbit.yaw)*planar);
     camera.lookAt(focusPoint);
-    const view=orbitView(orbit.zoom,width/height,orbit.yaw,map.coordinateSpace);
+    const view=orbitView(orbit.zoom,width/height,orbit.yaw,map.coordinateSpace,orbit.pitch);
     camera.left=-view.halfWidth;
     camera.right=view.halfWidth;
     camera.top=view.halfHeight;
@@ -226,24 +222,22 @@ export function createHoloStage(host,labels,map,onUnavailable,onFocusChange) {
     }
   }
   try {
-    renderer=new T.WebGLRenderer({antialias:true,alpha:false,powerPreference:'low-power'});
-    const canvas=renderer.domElement;
+    const canvas=document.createElement('canvas');
+    const options={antialias:true,alpha:false,powerPreference:'high-performance'};
+    const context=canvas.getContext('webgl2',options);
+    if(!context)throw new Error('WebGL 2 unavailable');
+    renderer=new T.WebGLRenderer({...options,canvas,context});
     if(renderer.getContext().isContextLost() || renderer.capabilities.maxTextureSize<1024)throw new Error('WebGL resource limit');
-    renderer.debug.onShaderError=()=>{throw new Error('Haven WebGL shader compilation failed')};
+    renderer.shadowMap.enabled=true;
+    renderer.shadowMap.type=T.PCFShadowMap;
+    renderer.shadowMap.autoUpdate=false;
+    renderer.shadowMap.needsUpdate=true;
+    renderer.debug.onShaderError=()=>{throw new Error('Diorama WebGL shader compilation failed')};
     renderer.setClearColor(INK);
     canvas.dataset.testid='holo-webgl';
     canvas.tabIndex=0;
     canvas.setAttribute('aria-label',map.nameZh+'全息沙盘，只读观赛，拖动旋转，滚轮或正负键缩放');
-    for(const site of map.siteZones){
-      const el=document.createElement('span');
-      el.className='holo-site';
-      el.textContent=site.site;
-      labels.append(el);
-      const p=site.boundsPolygon[0];
-      const corner={x:p.x+9,y:p.y+11};
-      sites.push({el,at:new T.Vector3(...mapToStage(corner,map.coordinateSpace,8))});
-    }
-    geometryMask=addStageGeometry(scene,map,visualCollisionPolygons(map));
+    terrain=addStageGeometry(scene,map,visualCollisionPolygons(map));
     scene.traverse(o=>{if(o.isMesh&&o.userData.holoSolid)obstructions.push(o)});
     scene.updateMatrixWorld(true);
     bloom=createAccentBloom(renderer,scene,INK);
@@ -276,7 +270,7 @@ export function createHoloStage(host,labels,map,onUnavailable,onFocusChange) {
       pump.wake();
       if(flight){target.zoom=orbit.zoom;flight=null}
       target.yaw=clamp(target.yaw-(event.clientX-activePointer.x)*.0066,-.78,.78);
-      target.pitch=clamp(target.pitch+(event.clientY-activePointer.y)*.0019,.65,.96);
+      target.pitch=clamp(target.pitch+(event.clientY-activePointer.y)*.0019,.82,1.23);
       activePointer={x:event.clientX,y:event.clientY};
     });
     listen(canvas,'pointerleave',()=>{hover=null;dynamics.hover(null)});

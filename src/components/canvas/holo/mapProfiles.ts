@@ -1,6 +1,9 @@
 import type { MapId, SiteId, TacticalMapData } from '../../../types';
 
-export const PRO_MAP_IDS = ['abyss', 'ascent', 'bind', 'corrode', 'haven', 'lotus', 'summit', 'sunset'] as const;
+export const PRO_MAP_IDS = [
+  'abyss', 'ascent', 'bind', 'breeze', 'corrode', 'fracture', 'haven', 'icebox',
+  'lotus', 'pearl', 'split', 'summit', 'sunset',
+] as const;
 
 export interface ProMapProfile {
   overviewYaw?: number;
@@ -9,8 +12,13 @@ export interface ProMapProfile {
 
 const normalProfiles: Partial<Record<MapId, ProMapProfile>> = {
   abyss: { overviewYaw: -.22, siteZoom: { A: 2.22, B: 2.22 } },
-  ascent: { overviewYaw: -.39, siteZoom: { A: 2.27, B: 2.24 } },
+  ascent: { overviewYaw: -.31, siteZoom: { A: 2.27, B: 2.24 } },
   bind: { overviewYaw: -.25, siteZoom: { A: 2.30, B: 2.32 } },
+  breeze: { overviewYaw: -.30, siteZoom: { A: 2.22, B: 2.24 } },
+  fracture: { overviewYaw: .25, siteZoom: { A: 2.3, B: 2.3 } },
+  icebox: { overviewYaw: -.27, siteZoom: { A: 2.23, B: 2.26 } },
+  pearl: { overviewYaw: .28, siteZoom: { A: 2.36, B: 2.34 } },
+  split: { overviewYaw: -.32, siteZoom: { A: 2.45, B: 2.52 } },
   haven: { overviewYaw: -.32, siteZoom: { A: 2.45, B: 2.45, C: 2.45 } },
   lotus: { overviewYaw: .34, siteZoom: { A: 2.30, B: 2.42, C: 2.30 } },
 };

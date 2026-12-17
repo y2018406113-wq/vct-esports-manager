@@ -27,9 +27,10 @@ export const fraction = (remaining: number, duration: number) =>
 
 export const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
 
-export function orbitView(zoom: number, aspect: number, yaw: number, space: number) {
-  const width = (Math.abs(Math.cos(yaw)) + Math.abs(Math.sin(yaw)) + 0.19) * space;
-  const height = Math.max(width / aspect, space * 1.11) / zoom;
+export function orbitView(zoom: number, aspect: number, yaw: number, space: number, pitch = Math.PI / 3) {
+  // Project the diagonal of the whole model, including its base, before applying site zoom.
+  const span = (Math.abs(Math.cos(yaw)) + Math.abs(Math.sin(yaw))) * space;
+  const height = Math.max((span + space * .08) / aspect, span * Math.sin(pitch) + space * .13) / zoom;
   return { halfWidth: height * aspect / 2, halfHeight: height / 2 };
 }
 
