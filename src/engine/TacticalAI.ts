@@ -64,6 +64,7 @@ import {
   distance,
   findNearestWalkablePoint,
   findPath,
+  getLedgeJump,
   routeThrough,
   isPointWalkable,
   isSegmentWalkable,
@@ -1683,6 +1684,31 @@ export class TacticalAI {
     }
   }
 
+  /** A committed jump is not steered midair. Combat and utility effects still use the live position. */
+  private advanceLedgeJump(dt: number, p: LivePlayerState): boolean {
+    const leap = p.ledgeJump;
+    if (!leap) return false;
+    const progress = Math.min(1, leap.progress + dt / leap.durationSec);
+    const landed = progress >= 1 - 1e-9;
+    const move = this.movements.get(p.playerId);
+    if (move) {
+      move.isMoving = true;
+      if (landed) {
+        move.waypointIndex += 1;
+        move.repathCooldownSec = 0;
+      }
+    }
+    p.holdingAngle = false;
+    p.intentLabel = 'B Danger · 跃过断台';
+    p.facingRad = Math.atan2(leap.to.y - leap.from.y, leap.to.x - leap.from.x);
+    p.position = landed ? { ...leap.to } : {
+      x: leap.from.x + (leap.to.x - leap.from.x) * progress,
+      y: leap.from.y + (leap.to.y - leap.from.y) * progress,
+    };
+    p.ledgeJump = landed ? undefined : { ...leap, progress };
+    return true;
+  }
+
   private advancePlayerMovement(
     dt: number,
     map: TacticalMapData,
@@ -1737,6 +1763,12 @@ export class TacticalAI {
     }
 
     const wp = move.waypoints[move.waypointIndex]!;
+    const leap = map.ledgeJumps && getLedgeJump(map, player.position, wp);
+    if (leap) {
+      player.ledgeJump = { ...leap, progress: 0 };
+      this.advanceLedgeJump(dt, player);
+      return;
+    }
     const dx = wp.x - player.position.x;
     const dy = wp.y - player.position.y;
     const dist = Math.hypot(dx, dy);
@@ -3415,6 +3447,7 @@ export class TacticalAI {
         [{ position: dropped }], SPIKE_PICKUP_RADIUS, roundTimeSec, phaseTimeRemainingSec - PLANT_DURATION_SEC, dt)
       : undefined;
     for (const atk of attackers) {
+      if (atk.ledgeJump && this.advanceLedgeJump(dt, atk)) continue;
       const hasWhiteboard = hasPaintedOrders && this.whiteboardPlayers.has(atk.playerId);
       if (openingOrders && !hasWhiteboard && holdingOpening(atk)) continue;
       if (dodge?.(atk, attackers, atk.hasSpike && phaseTimeRemainingSec <= PLANT_DURATION_SEC + 0.85)) continue;
@@ -4005,6 +4038,7 @@ export class TacticalAI {
     let aSlots = 0, bSlots = 0, cSlots = 0, midSlots = 0;
     for (let dIdx = 0; dIdx < defenders.length; dIdx++) {
       const def = defenders[dIdx]!;
+      if (def.ledgeJump && this.advanceLedgeJump(dt, def)) continue;
       const hasWhiteboard = hasPaintedOrders && this.whiteboardPlayers.has(def.playerId);
       if (openingOrders && !hasWhiteboard && holdingOpening(def)) continue;
       if (dodge?.(def, defenders, def === point && spikePlanted && spikeTimerSec <= this.defuse.neededSec + 0.85)) continue;

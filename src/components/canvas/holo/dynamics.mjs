@@ -359,12 +359,16 @@ export function createHoloDynamics({scene,map,labelLayer,project,heightAt}) {
       pos.lerp(node.target,mix);
       // Sample the same baked display elevation as the ramps after planar
       // interpolation, so no token dives into an elevated landing.
-      if (ground!==flatHeight) pos.y=ground(pos.x+half,pos.z+half);
+      const leap=node.player.ledgeJump;
+      if(leap){
+        const t=leap.progress;
+        pos.y=ground(leap.from.x,leap.from.y)*(1-t)+ground(leap.to.x,leap.to.y)*t+34*t*(1-t);
+      } else if (ground!==flatHeight) pos.y=ground(pos.x+half,pos.z+half);
     }
     for(const node of rows) {
       const {player:p, shape, vision, label}=node;
       const alive=p.alive===true;
-      vision.root.visible=alive && !(p.blindTimer>0) && visualCombat(frame.roundPhase);
+      vision.root.visible=alive && !p.ledgeJump && !(p.blindTimer>0) && visualCombat(frame.roundPhase);
       node.pin=undefined;
       if(!alive) { label.hidden=true; continue; }
       const radius=shape.radius??19;

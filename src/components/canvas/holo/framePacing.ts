@@ -8,7 +8,7 @@ export function visualKey(f: HoloFrame): string {
     f.povPlayerId, f.following, f.attackingSide, f.spikePlanted, f.spikePosition, f.spikeTimerSec,
     f.players.map(p => [
       p.playerId, p.handle, p.teamSide, p.position.x, p.position.y, p.facingRad, p.alive, p.deaths,
-      p.hp, p.ultPoints, p.maxUltPoints, p.hasSpike, p.blindTimer, f.positionCuts?.[p.playerId],
+      p.hp, p.ultPoints, p.maxUltPoints, p.hasSpike, p.blindTimer, f.positionCuts?.[p.playerId], p.ledgeJump?.progress,
     ]),
     f.activeUtilities?.map(u => [u.id, u.utilityType, u.position, u.endPosition, u.radius, u.remainingSec, u.totalSec]),
     f.tracers, f.damagePopups,

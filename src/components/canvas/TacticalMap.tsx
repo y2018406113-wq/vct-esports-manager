@@ -9,6 +9,7 @@ import {
 } from 'pixi.js';
 import { isHandheldTactics, surfacePoint, tacticalDpr, useMapPointer } from './mapPointer';
 import { AGENTS_BY_ID } from '../../data';
+import { ABYSS_DANGER_FLOOR } from '../../data/maps/abyssDanger';
 import { blendPose, canBlendPose, effectAgeMs } from '../../engine/BroadcastPresentation';
 import { drawBlindBadge, drawFlash, drawHazard, drawPowerEdge, drawSmoke, drawTracer, durationRatio } from './BroadcastEffects';
 import {
@@ -444,6 +445,20 @@ function drawStaticBlueprint(
         .rect(feat.position.x - 4, feat.position.y - 24, 8, 48)
         .fill({ color: 0x38bdf8, alpha: 0.25 })
         .stroke({ width: 1.5, color: 0x38bdf8, alpha: 0.8 });
+    }
+  }
+
+  if (map.id === 'abyss' && map.ledgeJumps) {
+    for (const [x0, y0, x1, y1] of ABYSS_DANGER_FLOOR) {
+      featuresGfx.rect(x0, y0, x1 - x0, y1 - y0)
+        .fill({ color: 0x47596a }).stroke({ width: 1.4, color: 0xa5b6c5 });
+    }
+    for (const { from, to } of map.ledgeJumps) {
+      drawDashedLine(featuresGfx, from, to, 3, 4);
+      featuresGfx.stroke({ width: 1.7, color: 0xf4c776 });
+      for (const p of [from, to]) {
+        featuresGfx.circle(p.x, p.y, 2.4).fill({ color: 0xffd889 });
+      }
     }
   }
 

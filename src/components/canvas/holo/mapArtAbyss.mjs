@@ -1,9 +1,10 @@
+import { ABYSS_DANGER_FLOOR } from '../../../data/maps/abyssDanger';
 import { deck, edgeTape, kit, label, lines, lotIndex, relief, ribbedBox, rock, roofPanel, tread, wash } from './mapArtACommon.mjs';
 
 const basalt='#4e616d',slate='#576e7e',bluegray='#718594',dark='#344761',cyan='#78bdd4',light='#b9ccd4',oxide='#9f6e50';
 const heightAt=(x,z)=>2+relief(x,z,475,237,139,119,23)+relief(x,z,525,448,172,94,17)
   +relief(x,z,297,815,102,158,27)+relief(x,z,251,114,127,119,12)
-  -relief(x,z,810,769,154,166,11);
+  -relief(x,z,810,769,154,166,11)-relief(x,z,556,944,38,43,4);
 function ground(c,s){
   deck(c,s,{light:'#b6c4cd',dark:'#6b798b',grout:'#415b70',weather:'#2137583d',seed:4950,rows:18,cols:27,metal:true,amount:.16});
   for(const [x,z,w,d] of [[404,24,75,70],[533,449,141,75],[543,840,81,104],[308,812,75,142]])
@@ -14,7 +15,17 @@ function ground(c,s){
   lines(c,[[529,437],[573,434],[624,433],[663,420]],'#53b5bfb0',2.4);
   lines(c,[[559,858],[585,866],[642,861],[692,854]],'#78d0c68e',1.7);
   label(c,536,440,'中桥',dark,16);label(c,452,529,'档案室',dark,17);
-  label(c,528,875,'B 危险边缘',dark,15);label(c,466,240,'A 塔台',dark,16);
+  label(c,528,875,'B 悬桥',dark,15);label(c,466,240,'A 塔台',dark,16);
+  for(const [x0,z0,x1,z1] of ABYSS_DANGER_FLOOR){
+    c.fillStyle='#7e8995';c.fillRect(x0,z0,x1-x0,z1-z0);
+    c.strokeStyle='#c4ced3';c.lineWidth=1.25;c.strokeRect(x0+.65,z0+.65,x1-x0-1.3,z1-z0-1.3);
+  }
+  lines(c,[[537,922],[547,926],[545,935],[557,942],[553,947],[566,952]],'#3c4a5bcb',1.6);
+  lines(c,[[537,923],[547,927],[546,936],[558,943]],'#c3c3c290',1);
+  lines(c,[[580,925],[573,931],[579,937]],'#4d586792',1.2);
+  for(const [x,z,w,d] of [[525,936,6,21],[581,936,6,21],[497,938,8,17],[604,938,8,17]])
+    edgeTape(c,x,z,w,d,'#d3af73');
+  label(c,556,957,'B DANGER',dark,8);
 }
 function reactor(m,x,z,y,r,h){
   m.round(x,z,y,r*1.06,r*.96,4.1,dark,'metal',bluegray,'metal',8);
@@ -56,6 +67,7 @@ function lot(m,ctx){
     shadow(x,z,w,d,h);
     return true;
   }
+  if(poly.id.startsWith('abyss-void-14-cut-'))return true;
   const n=lotIndex(poly);
   if([0,1,2,3,4,5,11,13,14,15,20,21,23].includes(n)){
     const r0=Math.min(w,d)*.215;
@@ -113,6 +125,13 @@ export const abyssArt={
   // Dark atmosphere beyond existing bridge edges. A/Mid/B drop columns have
   // no artificial lid; even the closest rock spires stay over 26 units down.
   scenery(m,{s}){
+    // Tapered fractured face below the added floor, not in either crossing lane.
+    const lip=[[533,917],[575,916],[585,929],[584,963],[574,972],[534,968],[528,942]];
+    const upper=lip.map(([x,z])=>[x,heightAt(x,z)-2.2,z]);
+    const lower=lip.map(([x,z],i)=>[556+(x-556)*.53,-48-(i%3)*4,944+(z-944)*.53]);
+    m.shell(lower,upper,basalt,'cliff',bluegray,'stone');
+    rock(m,552,946,-86,17,38,4950,dark,basalt,1.1);
+    rock(m,562,956,-83,11,34,4951,slate,basalt,.94);
     const pillars=[[132,758,59,124],[434,554,44,80],[604,641,47,96],[709,588,41,100],[642,231,40,103],
       [247,552,49,100],[820,849,41,103],[838,117,62,104],[111,144,58,101],[93,874,54,111],[673,948,22,89],
       [349,325,29,79],[728,127,34,86],[925,692,44,105],[536,749,32,89]];

@@ -411,6 +411,8 @@ export interface LivePlayerState extends CombatCounters {
   firstKills?: number;
   clutchesWon?: number;
   holdingAngle?: boolean;
+  /** Live Abyss only. The actor's position is the current horizontal point on this sanctioned jump. */
+  ledgeJump?: { from: Point2D; to: Point2D; durationSec: number; progress: number };
 }
 
 export interface ActiveUtilityInstance {

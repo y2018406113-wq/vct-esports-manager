@@ -1,4 +1,5 @@
-import type { CollisionPolygon, NavEdge, NavNode, Point2D, TacticalMapData } from '../types';
+import type { CollisionPolygon, LedgeJumpLink, NavEdge, NavNode, Point2D, TacticalMapData } from '../types';
+import { inAbyssDangerAir, onAbyssDanger } from '../data/maps/abyssDanger';
 import { MAP_UNITS_TO_METERS, SMOKE_COMBAT_CALIBRATION } from './SimulationCalibration';
 
 export type LineOfSightResult = 'clear' | 'smoke' | 'wall';
@@ -24,6 +25,7 @@ const EPS = 1e-9;
 type FloorGrid = {
   res: number;
   data: Uint8Array;
+  sightGap?: (x: number, y: number) => boolean;
   blockedPrefix?: Uint32Array;
   rayMemo?: Float64Array;
 };
@@ -53,7 +55,11 @@ function getFloorGrid(map: TacticalMapData): FloorGrid | null {
     for (let i = 0; i < total; i++) {
       data[i] = (bytes[i >> 3]! >> (i & 7)) & 1;
     }
-    cached = { res: wg.resolution, data };
+    cached = {
+      res: wg.resolution,
+      data,
+      sightGap: map.id === 'abyss' && map.ledgeJumps ? inAbyssDangerAir : undefined,
+    };
     floorGridCache.set(map, cached);
   }
   return cached;
@@ -70,6 +76,10 @@ function isFloorCell(grid: FloorGrid, x: number, y: number): boolean {
 
 function isGridPointFloor(grid: FloorGrid, coordSpace: number, x: number, y: number): boolean {
   return isFloorCell(grid, cell(x, coordSpace, grid.res), cell(y, coordSpace, grid.res));
+}
+
+function isGridPointSight(grid: FloorGrid, space: number, x: number, y: number): boolean {
+  return isGridPointFloor(grid, space, x, y) || grid.sightGap?.(x, y) === true;
 }
 
 // A certificate only: a single non-floor cell (or an invalid bound) means the
@@ -152,7 +162,7 @@ function sampleGridRay(
   if (sight) {
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
-      if (!isGridPointFloor(grid, space, x0 + dx * t, y0 + dy * t)) return false;
+      if (!isGridPointSight(grid, space, x0 + dx * t, y0 + dy * t)) return false;
     }
   } else {
     for (let i = 0; i <= steps; i++) {
@@ -719,11 +729,53 @@ function smoothPath(
   return smoothed;
 }
 
+export function getLedgeJump(map: TacticalMapData, from: Point2D, to: Point2D): LedgeJumpLink | undefined {
+  if (!map.ledgeJumps) return undefined;
+  const same = (a: Point2D, b: Point2D) => Math.abs(a.x - b.x) < 0.01 && Math.abs(a.y - b.y) < 0.01;
+  for (const link of map.ledgeJumps) {
+    if (same(from, link.from) && same(to, link.to)) return link;
+    if (same(from, link.to) && same(to, link.from)) return { from: link.to, to: link.from, durationSec: link.durationSec };
+  }
+  return undefined;
+}
+
 export function findPath(
   map: TacticalMapData,
   start: Point2D,
   goal: Point2D,
   options: FindPathOptions = {},
+): Point2D[] {
+  // Only an explicit Danger landing/departure opts into a leap. Ordinary
+  // B routes still use the main bridge, so a normal move never cuts the void.
+  if (map.id !== 'abyss' || !map.ledgeJumps || onAbyssDanger(start) === onAbyssDanger(goal))
+    return walkPath(map, start, goal, options);
+  const leaving = onAbyssDanger(start);
+  const margin = options.margin ?? 0;
+  let best: Point2D[] = [];
+  let bestLength = Infinity;
+  for (const link of map.ledgeJumps) {
+    const [takeoff, landing] = leaving ? [link.to, link.from] : [link.from, link.to];
+    if (!isPointWalkable(map, takeoff, margin) || !isPointWalkable(map, landing, margin) ||
+        checkLineOfSight(map, takeoff, landing) === 'wall') continue;
+    const approach = walkPath(map, start, takeoff, options);
+    if (!approach.length) continue;
+    const exit = walkPath(map, landing, goal, options);
+    if (!exit.length) continue;
+    const route = [...approach, ...exit];
+    const length = getPathLength(route);
+    if (length < bestLength) {
+      best = route;
+      bestLength = length;
+    }
+  }
+  return best;
+}
+
+function walkPath(
+  map: TacticalMapData,
+  start: Point2D,
+  goal: Point2D,
+  options: FindPathOptions,
 ): Point2D[] {
   const margin = options.margin ?? 0;
   const shouldSmooth = options.smooth ?? true;
@@ -954,15 +1006,15 @@ export function raycastWalls(
   let minT = maxRange;
 
   const grid = getFloorGrid(map);
-  if (grid && isGridPointFloor(grid, map.coordinateSpace, origin.x, origin.y)) {
+  if (grid && isGridPointSight(grid, map.coordinateSpace, origin.x, origin.y)) {
     const step = 2.5;
     for (let t = step; t <= maxRange; t += step) {
-      if (!isGridPointFloor(grid, map.coordinateSpace, origin.x + dirX * t, origin.y + dirY * t)) {
+      if (!isGridPointSight(grid, map.coordinateSpace, origin.x + dirX * t, origin.y + dirY * t)) {
         let lo = t - step;
         let hi = t;
         for (let k = 0; k < 4; k++) {
           const mid = (lo + hi) * 0.5;
-          if (isGridPointFloor(grid, map.coordinateSpace, origin.x + dirX * mid, origin.y + dirY * mid)) {
+          if (isGridPointSight(grid, map.coordinateSpace, origin.x + dirX * mid, origin.y + dirY * mid)) {
             lo = mid;
           } else {
             hi = mid;

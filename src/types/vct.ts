@@ -282,6 +282,13 @@ export interface MapWalkableGrid {
   floorBitsBase64: string;
 }
 
+/** Authored takeoff/landing pair, traversable both ways, but never ordinary floor. */
+export interface LedgeJumpLink {
+  from: Point2D;
+  to: Point2D;
+  durationSec: number;
+}
+
 export interface TacticalMapData {
   id: MapId;
   name: string;
@@ -307,6 +314,7 @@ export interface TacticalMapData {
   collisionPolygons: CollisionPolygon[];
   navNodes: NavNode[];
   navEdges: NavEdge[];
+  ledgeJumps?: readonly LedgeJumpLink[];
   siteZones: SiteZone[];
   smokeSpots: SmokeSpot[];
   retakeNodes: RetakeNode[];

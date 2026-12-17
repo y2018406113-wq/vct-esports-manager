@@ -845,6 +845,7 @@ export class MatchSimulator {
     this.positionCuts = {};
     this.utilitySystem.resetRound();
     this.combatResolver.resetRound();
+    if (this.currentMap.ledgeJumps) for (const p of this.players) delete p.ledgeJump;
 
     this.coachOverrides = {};
     this.teamTacticA = 'DEFAULT';
@@ -2605,6 +2606,12 @@ export class MatchSimulator {
     onInstantRoundEnd?: (observation: ReplayObservation) => void,
   ): void {
     this.combatResolver.damageAssists.clear();
+    // Land survivors on the nearest of the two legal lips before the post-round recovery/checkpoint.
+    if (this.currentMap.ledgeJumps) for (const p of this.players) {
+      if (!p.alive || !p.ledgeJump) continue;
+      p.position = { ...(p.ledgeJump.progress < 0.5 ? p.ledgeJump.from : p.ledgeJump.to) };
+      delete p.ledgeJump;
+    }
     if (winnerSide === 'A') {
       this.teamARounds += 1;
       this.lossStreakA = 0;

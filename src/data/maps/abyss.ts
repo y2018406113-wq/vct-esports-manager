@@ -9,6 +9,7 @@ import {
   rectPoly,
 } from './helpers';
 import { ABYSS_VOID_WALLS, ABYSS_WALKABLE_GRID } from './officialGrids';
+import { ABYSS_DANGER_JUMPS, addAbyssDangerFloor, cutAbyssDangerVoids } from './abyssDanger';
 
 const { navNodes, navEdges } = buildNavGraph(
   [
@@ -196,8 +197,8 @@ const { navNodes, navEdges } = buildNavGraph(
     },
     {
       id: 'b-danger',
-      callout: 'B Danger',
-      calloutZh: 'B 危险区',
+      callout: 'B Bridge',
+      calloutZh: 'B 悬桥',
       zone: 'B',
       position: { x: 545, y: 860 },
     },
@@ -519,7 +520,8 @@ export const ABYSS_MAP: TacticalMapData = {
   assetPath: '/assets/maps/abyss.png',
   attackerSpawn: { x: 895, y: 420 },
   defenderSpawn: { x: 85, y: 435 },
-  walkableGrid: ABYSS_WALKABLE_GRID,
+  walkableGrid: addAbyssDangerFloor(ABYSS_WALKABLE_GRID),
+  ledgeJumps: ABYSS_DANGER_JUMPS,
   spawnZones: {
     attack: {
       side: 'Attack',
@@ -545,7 +547,7 @@ export const ABYSS_MAP: TacticalMapData = {
     },
   },
   collisionPolygons: [
-    ...ABYSS_VOID_WALLS,
+    ...cutAbyssDangerVoids(ABYSS_VOID_WALLS),
     highBox('abyss-a-box', 'A Site Crate', 'A 包点高箱', 382, 92, 398, 112),
     lowBox('abyss-mid-box', 'Mid Library Crate', '图书馆矮箱', 442, 548, 460, 564),
     lowBox('abyss-b-box', 'B Site Crate', 'B 包点矮箱', 386, 804, 404, 822),
@@ -668,8 +670,8 @@ export const ABYSS_MAP: TacticalMapData = {
     {
       id: 'abyss-pp-b-choke',
       site: 'B',
-      callout: 'B Danger Hold',
-      calloutZh: 'B 危险区架包位',
+      callout: 'B Bridge Hold',
+      calloutZh: 'B 悬桥架包位',
       position: { x: 545, y: 860 },
       watchPoint: { x: 368, y: 886 },
       role: 'crossfire',
@@ -741,6 +743,7 @@ export const ABYSS_MAP: TacticalMapData = {
     { id: 'lbl-abyss-mid-cat', text: 'CATWALK', textZh: '中路天桥', position: { x: 535, y: 452 }, zone: 'Mid' },
     { id: 'lbl-abyss-b', text: 'B SITE', textZh: 'B 包点', position: { x: 375, y: 895 }, zone: 'B' },
     { id: 'lbl-abyss-b-main', text: 'B MAIN', textZh: 'B 大道', position: { x: 630, y: 855 }, zone: 'B' },
+    { id: 'lbl-abyss-b-danger', text: 'B DANGER', textZh: 'B 危险断台', position: { x: 556, y: 960 }, zone: 'B' },
     { id: 'lbl-abyss-b-tower', text: 'B TOWER', textZh: 'B 塔楼', position: { x: 295, y: 800 }, zone: 'B' },
   ],
   mapFeatures: [
