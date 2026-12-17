@@ -14,6 +14,8 @@ const v=()=>new T.Vector3();
 
 export function createHoloStage(host,labels,map,onUnavailable,onFocusChange) {
   const profile=proMapProfile(map.id,extraProfiles), yaw0=profile.overviewYaw??-.32;
+  const pitch0=profile.overviewPitch??PITCH0, zoom0=profile.overviewZoom??1;
+  const groundAt=(x,z)=>terrain?.heightAt?.(x,z)??0;
   let renderer, terrain, bloom, dynamics, ro, observer;
   let disposed=false;
   const pump=createFramePump(draw);
@@ -34,7 +36,7 @@ export function createHoloStage(host,labels,map,onUnavailable,onFocusChange) {
   const rayHits=[];
   const mouse=new T.Vector2();
   const focusPoint=v();
-  const orbit={yaw:yaw0,pitch:PITCH0,zoom:1};
+  const orbit={yaw:yaw0,pitch:pitch0,zoom:zoom0};
   const target={...orbit};
   const mark=v();
   let flight=null, hover=null, activePointer=null, activeFocus='overview';
@@ -75,13 +77,15 @@ export function createHoloStage(host,labels,map,onUnavailable,onFocusChange) {
   function goalFor(id){
     const site=map.siteZones.find(z=>z.site===id);
     // Keep the approach visible even when the site touches the north/south edge.
-    return site ? new T.Vector3(...mapToStage(site.center,map.coordinateSpace)).multiplyScalar(.77) : v();
+    if(!site)return v();
+    const p=new T.Vector3(...mapToStage(site.center,map.coordinateSpace)).multiplyScalar(profile.focusInward??.77);
+    return p.setY(groundAt(p.x+map.coordinateSpace*.5,p.z+map.coordinateSpace*.5));
   }
   function setFocus(id){
     const overview=id==='overview';
     if(!overview && !map.siteZones.some(zone=>zone.site===id))return;
-    if(overview){target.yaw=yaw0;target.pitch=PITCH0}
-    target.zoom=overview?1:(profile.siteZoom?.[id]??2.32);
+    if(overview){target.yaw=yaw0;target.pitch=pitch0}
+    target.zoom=overview?zoom0:(profile.siteZoom?.[id]??2.32);
     flight={start:performance.now(),point0:focusPoint.clone(),point1:goalFor(id),zoom0:orbit.zoom,id};
     onFocusChange?.(id);
     pump.wake();
@@ -143,10 +147,11 @@ export function createHoloStage(host,labels,map,onUnavailable,onFocusChange) {
     // Map +y is stage +z. Keep the pawn below the centreline, looking down
     // the same heading as the clipped vision fan, not the movement vector.
     const half=map.coordinateSpace/2;
-    subject.set(pose.x-half,0,pose.y-half);
+    const h=groundAt(pose.x,pose.y);
+    subject.set(pose.x-half,h,pose.y-half);
     forward.set(Math.cos(pose.heading),0,Math.sin(pose.heading));
-    camera.position.copy(subject).addScaledVector(forward,-158).setY(81);
-    camera.lookAt(mark.copy(subject).addScaledVector(forward,73).setY(5));
+    camera.position.copy(subject).addScaledVector(forward,-158).setY(81+h);
+    camera.lookAt(mark.copy(subject).addScaledVector(forward,73).setY(5+h));
     const degrees=((Math.round(pose.heading*180/Math.PI)+90)%360+360)%360;
     const compass=['北','东北','东','东南','南','西南','西','西北'][Math.round(degrees/45)%8];
     const heading=compass+' · '+String(degrees).padStart(3,'0')+'°';
@@ -163,7 +168,7 @@ export function createHoloStage(host,labels,map,onUnavailable,onFocusChange) {
     }
     cutaway.clear();
     if(camera!==chase)return;
-    mark.copy(subject).setY(3).sub(camera.position);
+    mark.copy(subject).setY(subject.y+3).sub(camera.position);
     occluderRay.far=mark.length();
     occluderRay.set(camera.position,mark.normalize());
     rayHits.length=0;
@@ -241,7 +246,7 @@ export function createHoloStage(host,labels,map,onUnavailable,onFocusChange) {
     scene.traverse(o=>{if(o.isMesh&&o.userData.holoSolid)obstructions.push(o)});
     scene.updateMatrixWorld(true);
     bloom=createAccentBloom(renderer,scene,INK);
-    dynamics=createHoloDynamics({scene,map,labelLayer:labels,project});
+    dynamics=createHoloDynamics({scene,map,labelLayer:labels,project,heightAt:terrain.heightAt});
     host.append(canvas);
     listen(canvas,'webglcontextlost',event=>{event.preventDefault();fallback()});
     listen(canvas,'wheel',event=>{

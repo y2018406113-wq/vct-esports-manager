@@ -2,6 +2,9 @@ import * as T from './vendor/three.module.js';
 import { floorMask, mapToStage } from './projection';
 import { clipSiteSurface, siteStencil } from './siteSurface';
 import { themes, modelBlock } from './diorama.mjs';
+import { ascentHeight } from './ascentLayout.mjs';
+import { ascentBlock, ascentIsland } from './ascentArchitecture.mjs';
+import { ascentMaterial, paintAscentStreet, rand } from './ascentTexture.mjs';
 
 export const MINT = '#65eed4';
 export const CORAL = '#ff787e';
@@ -11,14 +14,23 @@ export const INK = '#101a28';
 // Shadows are baked once in map space rather than rendering a shadow map per frame.
 const SUN_X=1.16, SUN_Z=.82;
 
-function texturePlane(size,height,canvas){
+function texturePlane(size,height,canvas,heightAt){
   const texture=new T.CanvasTexture(canvas);
   texture.colorSpace=T.SRGBColorSpace;
   texture.anisotropy=2;
   const material=new T.MeshBasicMaterial({map:texture,alphaTest:.48});
   material.userData.holoStaticDecal=true;
-  const mesh=new T.Mesh(new T.PlaneGeometry(size,size),material);
-  mesh.rotation.x=-Math.PI*.5;
+  // The Ascent relief has enough grid samples for the short ramps while its
+  // opacity and path edges still come from the exact original floor cells.
+  const parts=heightAt?Math.ceil(size/7):1;
+  const geometry=new T.PlaneGeometry(size,size,parts,parts);
+  geometry.rotateX(-Math.PI*.5);
+  if(heightAt){
+    const p=geometry.attributes.position;
+    for(let i=0;i<p.count;i++)p.setY(i,heightAt(p.getX(i)+size/2,p.getZ(i)+size/2));
+    geometry.computeBoundingSphere();
+  }
+  const mesh=new T.Mesh(geometry,material);
   mesh.position.y=height;
   return mesh;
 }
@@ -42,6 +54,25 @@ function backdrop(p,space) {
   c.fillStyle='#070f1b';c.shadowColor='#040a10de';c.shadowBlur=14;
   c.fillRect(r-space*.47,r-space*.46,space,space);
   return texturePlane(space*4,-66,c.canvas);
+}
+
+function loftBackdrop(p,space) {
+  const c=surface(768,space*4),r=space*2;
+  const light=c.createRadialGradient(r*.86,r*.72,space*.05,r,r,space*1.09);
+  light.addColorStop(0,'#71848b');light.addColorStop(.45,'#42596e');
+  light.addColorStop(.77,'#23394f');light.addColorStop(1,'#101b29');
+  c.fillStyle=light;c.fillRect(0,0,r*2,r*2);
+  const next=rand(371852);
+  for(let j=0;j<21;j++){
+    const x=r+(next()-.52)*space*1.8,z=r+(next()-.49)*space*[2.4,1.7][j%2];
+    const rr=space*(.19+next()*.25);
+    const w=c.createRadialGradient(x,z,0,x,z,rr);
+    w.addColorStop(0,j%4?'#d9c9b529':'#92b6b62d');w.addColorStop(.45,'#bdc3bb12');
+    w.addColorStop(1,'#5d8b9a00');c.fillStyle=w;c.fillRect(x-rr,z-rr,rr*2,rr*2);
+  }
+  c.fillStyle='#172a3d5e';c.shadowColor='#122133';c.shadowBlur=30;
+  c.beginPath();c.ellipse(r+space*.12,r+space*.13,space*.46,space*.39,.16,0,Math.PI*2);c.fill();
+  return texturePlane(space*4,-246,c.canvas);
 }
 
 function platform(map,p) {
@@ -86,20 +117,31 @@ function paving(c,map,p){
   c.fillStyle=light;c.fillRect(0,0,s,s);
 }
 
-function plantMark(c,map,p,site,markers){
+function plantMark(c,map,p,site,markers,heightAt){
   const step=map.coordinateSpace/map.walkableGrid.resolution;
   const surface=clipSiteSurface(map,site);
   if(!surface.tiles.length)throw new Error('No valid original plant surface for '+map.id+'/'+site.site);
   const mask=new Path2D();
   for(const tile of surface.tiles)mask.rect(tile.x,tile.y,tile.length,step);
-  c.fillStyle=p.paint;c.globalAlpha=.9;c.fill(mask);c.globalAlpha=1;
+  const paint=heightAt?(site.site==='A'?'#a3452f':'#176257'):p.paint;
+  c.fillStyle=paint;c.globalAlpha=heightAt?.75:.9;c.fill(mask);c.globalAlpha=1;
+  if(heightAt){
+    c.save();c.clip(mask);
+    const seed=rand(site.site==='A'?1176:2141),a=site.center;
+    for(let i=0;i<450;i++){
+      c.fillStyle=i%3?'#f7dfab52':'#452d3570';
+      c.fillRect(a.x+(seed()-.5)*210,a.y+(seed()-.41)*200,.55+seed()*1.6,.45+seed());
+    }
+    c.restore();
+  }
   c.beginPath();
   for(const [a,b] of surface.outline){c.moveTo(a.x,a.y);c.lineTo(b.x,b.y)}
-  c.strokeStyle='#fff8de';c.lineWidth=2.6;c.stroke();
+  if(heightAt){c.strokeStyle='#44271eaa';c.lineWidth=4.25;c.stroke()}
+  c.strokeStyle='#fff8de';c.lineWidth=heightAt?2.15:2.6;c.stroke();
   const decal=siteStencil(map,site,surface);
   if(!decal)return;
   const {center,width,height}=decal;
-  markers.push({point:new T.Vector3(...mapToStage(center,map.coordinateSpace,.15)),radius:height*.42});
+  markers.push({point:new T.Vector3(...mapToStage(center,map.coordinateSpace,(heightAt?.(center.x,center.y)??0)+.15)),radius:height*.42});
   c.save();
   c.translate(center.x,center.y);
   c.font='900 '+height*1.17+'px Arial, sans-serif';
@@ -107,22 +149,24 @@ function plantMark(c,map,p,site,markers){
   c.textBaseline='alphabetic';
   c.lineJoin='round';
   c.lineWidth=Math.max(2,height*.094);
-  c.strokeStyle=p.paint;c.fillStyle='#ffffff';
+  c.strokeStyle=heightAt?'#442925':paint;c.fillStyle='#ffffff';
   c.strokeText(site.site,0,height*.42,width*.96);
   c.fillText(site.site,0,height*.42,width*.96);
   c.restore();
 }
 
-function street(map,p,shadows,edges,markers){
+function street(map,p,shadows,edges,markers,heightAt){
   const s=map.coordinateSpace,n=map.walkableGrid.resolution, step=s/n;
   const mask=floorMask(map.walkableGrid);
   const c=surface(n*Math.max(1,Math.floor(2048/n)),s);
-  paving(c,map,p);
-  for(const site of map.siteZones)plantMark(c,map,p,site,markers);
+  if(heightAt)paintAscentStreet(c,s);
+  else paving(c,map,p);
+  for(const site of map.siteZones)plantMark(c,map,p,site,markers,heightAt);
   c.save();
-  c.fillStyle=p.shadow+'48';c.shadowColor=p.shadow+'db';c.shadowBlur=7;
+  c.fillStyle=p.shadow+(heightAt?'37':'48');
+  c.shadowColor=p.shadow+(heightAt?'83':'db');c.shadowBlur=heightAt?13:7;
   c.fill(shadows);
-  c.fillStyle=p.shadow+'aa';c.shadowBlur=14;
+  c.fillStyle=p.shadow+'aa';c.shadowBlur=heightAt?16:14;
   c.fill(edges);
   c.restore();
 
@@ -131,7 +175,9 @@ function street(map,p,shadows,edges,markers){
   const path=new Path2D(), skirt=[];
   function edge(x,z,u,v){
     const a=(x-n/2)*step, b=(z-n/2)*step, r=(u-n/2)*step, t=(v-n/2)*step;
-    skirt.push(a,0,b,r,0,t,r,-10,t,a,0,b,r,-10,t,a,-10,b);
+    const y=heightAt?.(x*step,z*step)??0,h=heightAt?.(u*step,v*step)??0;
+    const bottom=heightAt?-18:-10;
+    skirt.push(a,y,b,r,h,t,r,bottom,t,a,y,b,r,bottom,t,a,bottom,b);
   }
   for(let z=0;z<n;z++){
     let run=-1;
@@ -151,12 +197,14 @@ function street(map,p,shadows,edges,markers){
   c.globalCompositeOperation='destination-in';c.fillStyle='#fff';c.fill(path);
   const geometry=new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(skirt,3));
   const sides=new T.Mesh(geometry,new T.MeshBasicMaterial({color:p.trim,side:T.DoubleSide}));
-  return [texturePlane(s,0,c.canvas),sides];
+  return [texturePlane(s,0,c.canvas,heightAt),sides];
 }
 
 export function addStageGeometry(scene,map,displaySolids=map.collisionPolygons) {
   const s=map.coordinateSpace,p=themes[map.id];
-  const material=new T.MeshLambertMaterial({vertexColors:true});
+  const rich=map.id==='ascent';
+  const heightAt=rich?ascentHeight:undefined;
+  const material=rich?ascentMaterial():new T.MeshLambertMaterial({vertexColors:true});
   const shadows=new Path2D(),edges=new Path2D(),markers=[];
   const projectShadow=(x,z,w,d,h,points)=>{
     const dx=h*SUN_X,dz=h*SUN_Z;
@@ -175,10 +223,15 @@ export function addStageGeometry(scene,map,displaySolids=map.collisionPolygons) 
     shadows.lineTo(x+w+dx,z+d+dz);shadows.lineTo(x+dx,z+d+dz);shadows.lineTo(x,z+d);
     shadows.closePath();
   };
-  scene.add(backdrop(p,s),platform(map,p));
-  displaySolids.forEach((poly,i)=>scene.add(modelBlock(map,poly,i,material,projectShadow)));
-  scene.add(...street(map,p,shadows,edges,markers));
-  const sun=new T.DirectionalLight('#fff1d7',2.61);
+  if(rich){
+    scene.add(loftBackdrop(p,s),ascentIsland(s,material));
+    for(const poly of displaySolids)scene.add(ascentBlock(map,poly,material,projectShadow));
+  }else{
+    scene.add(backdrop(p,s),platform(map,p));
+    displaySolids.forEach((poly,i)=>scene.add(modelBlock(map,poly,i,material,projectShadow)));
+  }
+  scene.add(...street(map,p,shadows,edges,markers,heightAt));
+  const sun=new T.DirectionalLight(rich?'#fff0d2':'#fff1d7',rich?2.18:2.61);
   sun.position.set(-SUN_X,1,-SUN_Z).multiplyScalar(900);
   sun.castShadow=true;
   sun.shadow.mapSize.set(2048,2048);
@@ -186,8 +239,8 @@ export function addStageGeometry(scene,map,displaySolids=map.collisionPolygons) 
   sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.normalBias=.7;
   sun.shadow.radius=2.2;
-  scene.add(sun,new T.HemisphereLight(p.sky,'#927c84',1.72));
-  return {markers};
+  scene.add(sun,new T.HemisphereLight(p.sky,rich?'#957b79':'#927c84',rich?1.52:1.72));
+  return {markers,heightAt};
 }
 
 export function disposeTree(object) {
