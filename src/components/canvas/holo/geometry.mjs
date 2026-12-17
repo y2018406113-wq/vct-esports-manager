@@ -324,7 +324,7 @@ export function addStageGeometry(scene,map,displaySolids=map.collisionPolygons) 
   sun.shadow.normalBias=.7;
   sun.shadow.radius=2.2;
   scene.add(sun,new T.HemisphereLight(art?.sun?.sky??p.sky,art?.sun?.ground??(rich?'#957b79':'#927c84'),
-    art?.sun?.ambient??(rich?1.52:1.72)));
+    Number.isFinite(art?.sun?.ambient)?art.sun.ambient:rich?1.52:1.72));
   return {markers,heightAt};
 }
 
