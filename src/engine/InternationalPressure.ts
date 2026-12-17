@@ -19,7 +19,7 @@ export function validInternationalExperience(raw: unknown, lineup?: readonly Pla
   if ((event !== 'masters' && event !== 'champions') || !appearances ||
       typeof appearances !== 'object' || Array.isArray(appearances)) return false;
   const entries = Object.entries(appearances);
-  return entries.length > 0 && entries.length <= 10 &&
+  return entries.length > 0 && entries.length <= 14 &&
     entries.every(([id,count])=>/^[\w.:-]{1,240}$/.test(id) && !Object.hasOwn(Object.prototype,id) &&
       Number.isSafeInteger(count) && count >= 0) &&
     (!lineup || (entries.length === lineup.length && lineup.every(p=>Object.hasOwn(appearances,p.id))));

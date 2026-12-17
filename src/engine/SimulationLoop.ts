@@ -5,6 +5,7 @@ import { CORE_AGENT_ROLES, practicedCoreCoverage } from './AgentRoleCoverage';
 import { draftAgentsForMap, draftWithMapAgentPreset } from './BPEngine';
 import { presetPoolConflicts } from '../data/mapAgentPresets';
 import { AGENTS, AGENTS_BY_ID, MAPS_BY_ID, MAP_IDS, WEAPONS_BY_ID } from '../data';
+import { defaultFive, hasMapRotation, mapParticipants, resolveMapTeam, sameParticipants, selectedMapPlayers, validMapRotation } from './MapLineups';
 import { completeMapProfile, mapForTeams } from '../data/maps/simulationProfiles';
 import { playerStyle } from '../data/playerStyle';
 import { getKillFeedDisplayLabelZh } from '../utils/killFeedLabels';
@@ -114,7 +115,7 @@ export const ROUND_TIME_SEC = 100;
 export const SPIKE_DURATION_SEC = POST_PLANT_CALIBRATION.fuseSec;
 export const BUY_PHASE_DURATION_SEC = 10.0;
 
-type ScoreOnlyMap = (mapId: MapId, side: TeamSide, rng: () => number) => MapScoreRecord;
+type ScoreOnlyMap = (mapId: MapId, side: TeamSide, rng: () => number, teamA:Team, teamB:Team) => MapScoreRecord;
 
 function cloneMapScore(score: MapScoreRecord): MapScoreRecord {
   return {
@@ -122,6 +123,7 @@ function cloneMapScore(score: MapScoreRecord): MapScoreRecord {
     half1Score: score.half1Score ? { ...score.half1Score } : undefined,
     half2Score: score.half2Score ? { ...score.half2Score } : undefined,
     overtimeScore: score.overtimeScore ? { ...score.overtimeScore } : undefined,
+    ...(score.participants ? {participants:{A:[...score.participants.A],B:[...score.participants.B]}} : {}),
     ...(score.playerTotals ? { playerTotals: score.playerTotals.map(p => ({ ...p })) } : {}),
     ...(score.combatAwards ? { combatAwards: { ...score.combatAwards,
       teamMvpPlayerIds: { ...score.combatAwards.teamMvpPlayerIds },
@@ -349,8 +351,12 @@ function roundTeamPower(players: readonly LivePlayerState[]): number {
 
 export class MatchSimulator {
   public readonly matchId: string;
-  public readonly teamA: Team;
-  public readonly teamB: Team;
+  private readonly baseTeamA: Team;
+  private readonly baseTeamB: Team;
+  private mapTeamA: Team;
+  private mapTeamB: Team;
+  public get teamA() { return this.mapTeamA; }
+  public get teamB() { return this.mapTeamB; }
   private readonly seedKey: string;
   private readonly readPrngState: () => number;
   private readonly rng: () => number;
@@ -488,11 +494,16 @@ export class MatchSimulator {
     const matchTeam = (team: Team) => completeMapProfile(
       getTeamIgl(team) || team.designatedIglId || options.restoreState?.isCareerMatch ? pinTeamIgl(team) : team,
     );
-    this.teamA = matchTeam(options.teamA);
-    this.teamB = matchTeam(options.teamB);
+    this.mapTeamA = this.baseTeamA = matchTeam(options.teamA);
+    this.mapTeamB = this.baseTeamB = matchTeam(options.teamB);
+    this.mapDrafts = canonicalSavedAgents(options.mapDrafts);
+    if (this.mapDrafts?.some(row=>hasMapRotation(row) && !validMapRotation(this.baseTeamA,this.baseTeamB,row)))
+      throw new Error('Invalid registered map lineup');
     const saved = options.restoreState;
+    const drafted = this.mapDrafts?.some(hasMapRotation);
+    const allPlayers = selectedMapPlayers(this.baseTeamA,this.baseTeamB,this.mapDrafts);
     const experience = saved ? saved.internationalExperience : options.internationalExperience;
-    if (experience && validInternationalExperience(experience,[...this.teamA.roster,...this.teamB.roster])) {
+    if (experience && validInternationalExperience(experience,allPlayers)) {
       this.internationalExperience = { event:experience.event, appearances:{...experience.appearances} };
     }
     if (options.seed !== undefined && options.rng) throw new Error('Provide seed or rng, not both');
@@ -513,7 +524,6 @@ export class MatchSimulator {
     this.utilityTickContext = { roster: this.rosterById, rng: this.rng };
     this.buyPhaseDurationSec = options.buyPhaseDurationSec ?? BUY_PHASE_DURATION_SEC;
     this.roundEndDurationSec = options.roundEndDurationSec ?? 3.0;
-    this.mapDrafts = canonicalSavedAgents(options.mapDrafts);
     this.scoreOnlyMap = options.scoreOnlyMap;
     this.controlledSide = options.controlledSide ?? 'A';
     this.isHighStakesMatch = Boolean(options.isHighStakesMatch);
@@ -521,13 +531,14 @@ export class MatchSimulator {
     this.teamBIglStats = getTeamIglStats(this.teamB);
 
     for (const team of [options.teamA, options.teamB]) {
+      const participants = drafted ? allPlayers.filter(p=>p.teamId===team.id) : team.roster;
       // 士气 / 状态 / 化学反应只作用于本场运行时副本，绝不写回 Player 基础属性
       const modifiers = resolveTeamMoraleModifiers({
         matchId: options.matchId,
         teamId: team.id,
-        playerIds: team.roster.map((p) => p.id),
+        playerIds: participants.map((p) => p.id),
       });
-      for (const p of team.roster) {
+      for (const p of participants) {
         const effective = applyMoraleModifiersToPlayer(p, modifiers[p.id]);
         this.rosterById[p.id] = effective;
         this.matchStyles.set(p.id, playerStyle(effective));
@@ -543,6 +554,11 @@ export class MatchSimulator {
       const curMapId =
         this.bo3.mapOrder[this.bo3.currentMapIndex] ?? 'abyss';
       this.validateMapOrder(this.bo3.mapOrder);
+      this.selectMapLineups();
+      if (drafted && saved?.players.length && !sameParticipants(mapParticipants(this.teamA,this.teamB),{
+        A:saved.players.filter(p=>p.teamSide==='A').map(p=>p.playerId),
+        B:saved.players.filter(p=>p.teamSide==='B').map(p=>p.playerId),
+      })) throw new Error('Saved live players do not match the registered map lineup');
       this.currentMap = mapForTeams(MAPS_BY_ID[curMapId], this.teamA, this.teamB);
       // 旧档已打完的比分图不重开，也不生成虚假的场上数据。
       if (options.restoreState.awaitingConfirmation && options.restoreState.players.length === 0) {
@@ -589,6 +605,7 @@ export class MatchSimulator {
       })),
     };
 
+    this.selectMapLineups();
     this.currentMap = mapForTeams(MAPS_BY_ID[mapOrder[0] ?? 'abyss'], this.teamA, this.teamB);
     this.teamARounds = options.initialScore?.teamARounds ?? 0;
     this.teamBRounds = options.initialScore?.teamBRounds ?? 0;
@@ -619,6 +636,20 @@ export class MatchSimulator {
     }
   }
 
+  private selectMapLineups(): void {
+    const draft = this.mapDrafts?.[this.bo3.currentMapIndex];
+    const a = resolveMapTeam(this.baseTeamA,draft?.teamALineup);
+    const b = resolveMapTeam(this.baseTeamB,draft?.teamBLineup);
+    if (a!==this.mapTeamA) {
+      this.mapTeamA=a;
+      this.teamAIglStats=getTeamIglStats(a);
+    }
+    if (b!==this.mapTeamB) {
+      this.mapTeamB=b;
+      this.teamBIglStats=getTeamIglStats(b);
+    }
+  }
+
   private startMap(roundNumber: number): void {
     this.initialAttackingSide = this.mapDrafts?.[this.bo3.currentMapIndex]?.startingAttackSide ?? 'A';
     this.timeoutsLeftA = 2;
@@ -629,7 +660,7 @@ export class MatchSimulator {
     this.timeoutBuffStateB = null;
 
     if (this.currentMap.scoreOnly && this.scoreOnlyMap) {
-      const score = this.scoreOnlyMap(this.currentMap.id, this.initialAttackingSide, this.rng);
+      const score = this.scoreOnlyMap(this.currentMap.id, this.initialAttackingSide, this.rng,this.teamA,this.teamB);
       this.teamARounds = score.teamAScore;
       this.teamBRounds = score.teamBScore;
       // 比分图可能直接结束系列赛。保留已累计的实况统计，不沿用上一图的场上状态。
@@ -2843,7 +2874,11 @@ export class MatchSimulator {
     }
     this.bo3.teamAMapsWon += Number(winner === 'A');
     this.bo3.teamBMapsWon += Number(winner === 'B');
-    this.mapScoreRecords.push(score);
+    const planned=this.mapDrafts?.[this.bo3.currentMapIndex];
+    const changed = hasMapRotation(planned) && (defaultFive(this.teamA).some((id,i)=>id!==this.baseTeamA.roster[i]?.id)
+      || defaultFive(this.teamB).some((id,i)=>id!==this.baseTeamB.roster[i]?.id));
+    this.mapScoreRecords.push(changed
+      ? {...score,participants:mapParticipants(this.teamA,this.teamB)} : score);
   }
 
   private advanceSeries(): void {
@@ -2866,6 +2901,7 @@ export class MatchSimulator {
 
     // Advance to next map in series
     this.bo3.currentMapIndex += 1;
+    this.selectMapLineups();
     const nextMapId = this.bo3.mapOrder[this.bo3.currentMapIndex] ?? 'abyss';
     this.currentMap = mapForTeams(MAPS_BY_ID[nextMapId], this.teamA, this.teamB);
     this.teamARounds = 0;
@@ -2911,8 +2947,9 @@ export class MatchSimulator {
       isCareerMatch,
       teamAId: this.teamA.id,
       teamBId: this.teamB.id,
-      teamA: this.teamA,
-      teamB: this.teamB,
+      // Keep the series registration, not whichever five played the current map.
+      teamA: this.baseTeamA,
+      teamB: this.baseTeamB,
       bestOf: this.bo3.bestOf,
       controlledSide: this.controlledSide,
       isHighStakesMatch: this.isHighStakesMatch,

@@ -5,9 +5,10 @@ import { HONOR_KINDS, type AwardPosition, type HonorKind, type HonorPerson, type
   type MapScoreRecord, type Player, type PlayerHonor, type PlayerHonorBook, type PlayerRole, type RegionId,
   type ReportTeam, type ScheduleMatch, type Team } from '../types';
 import { clubKey } from './dynasty';
-import { metric, newestReport, reportCombatAwards, reportKey } from './matchReports';
+import { registerForMaps } from '../engine/MapLineups';
+import { metric, newestReport, reportCombatAwards, reportKey, reportParticipation } from './matchReports';
 import { profile } from './playerDevelopment';
-import { playerKey } from './playerRegions';
+import { playerKey, seriesTeam } from './playerRegions';
 import type { CareerState } from './useCareerStore';
 
 const positions = ['Duelist','Initiator','Controller','Sentinel'] as const;
@@ -31,7 +32,7 @@ const region = (v:unknown): v is RegionId => REGION_IDS.includes(v as RegionId);
 const reportClub = (v:unknown) => object(v) && str(v.id) && str(v.shortName) && str(v.name) && (v.region === undefined || region(v.region));
 
 export function validAwardRoles(v: unknown): v is NonNullable<MatchReport['awardRoles']> {
-  return Array.isArray(v) && v.length <= 10 && new Set(v.map(r=>Array.isArray(r) ? r[0] : null)).size === v.length &&
+  return Array.isArray(v) && v.length <= 14 && new Set(v.map(r=>Array.isArray(r) ? r[0] : null)).size === v.length &&
     v.every(r=>Array.isArray(r) && r.length===3 && str(r[0]) && roles.includes(r[1]) && typeof r[2]==='boolean');
 }
 
@@ -159,13 +160,17 @@ function countBallots(reports:readonly MatchReport[], seasonTeams?:CareerState['
     // Event MVP keeps the all-players evidence rule. A season ballot uses a
     // player's own complete series, even when opponents' counters are missing.
     if (!seasonTeams && !reportCombatAwards(r)) continue;
+    const coverage=reportParticipation(r);
+    if (r.mapParticipants && !coverage) continue;
     const snapshot=new Map((validAwardRoles(r.awardRoles)?r.awardRoles:[]).map(h=>[h[0],h]));
     const sightings=new Map<string,number>();
     for (const [id] of r.players) sightings.set(keyOf(id),(sightings.get(keyOf(id))??0)+1);
     for (const line of r.players) {
       const [id,handle,side,rounds]=line, key=keyOf(id), rawClub=liveClub(r,side);
       const acs=metric(line,'acsPoints');
-      if (rounds!==fullRounds || acs===undefined || sightings.get(key)!==1 || !knownKey(key)) continue;
+      const expected = coverage?.get(id);
+      if ((coverage ? expected?.rounds!==rounds || expected.side!==side : rounds!==fullRounds) ||
+          acs===undefined || sightings.get(key)!==1 || !knownKey(key)) continue;
       const ballotRegion = rawClub.region ?? seasonTeams?.[rawClub.id]?.region;
       if (seasonTeams && !region(ballotRegion)) continue;
       const club = rawClub.region===ballotRegion ? rawClub : {...rawClub,region:ballotRegion};
@@ -274,7 +279,10 @@ export function settleMatchHonors(
   const report:MatchReport={...original,awardRoles:[]};
   const performance=new Map(original.players.map(p=>[p[0],p] as const));
   const entrants=new Map<string,{ref:Identity;row:HonorPerson}>();
-  for (const [side,t] of sides) for (const p of t?.roster??[]) {
+  const played = reportParticipation(report);
+  const bench = played ? previous.youthAcademy.reserves.map(r=>r.player) : [];
+  for (const [side,t] of sides) for (const p of t ? played ? registerForMaps(seriesTeam(t,bench)) : t.roster : []) {
+    if (played && played.get(p.id)?.side!==side) continue;
     const ref={id:p.id,handle:p.handle,club:liveClub(report,side)};
     if (entrants.has(p.id) || !knownKey(playerKey(p))) continue;
     const bio=profile(p,year);

@@ -1,5 +1,6 @@
+import { roundsByParticipant, validCheckpointRotations } from '../engine/MapLineups';
 import { validScript } from '../data/tacticScripts';
-import type { CareerSaveSnapshot, Team } from '../types';
+import type { CareerSaveSnapshot, MapParticipants, SerializedLiveMatchState, Team } from '../types';
 import { validStoredCohesion } from './lineupCohesion';
 import { validContractRenewal } from './contractRenewal';
 import { validChallengersState } from './challengers';
@@ -112,9 +113,16 @@ function validTeam(v: unknown): v is Row {
       ([side, script]) => (side === 'attack' || side === 'defense') && validScript(script)))) &&
     optional(v.designatedIglId,identifier);
 }
+const validFiveIds = (v:unknown) => Array.isArray(v) && v.length===5 && new Set(v).size===5 && v.every(identifier);
+const validParticipants = (v:unknown):v is MapParticipants => obj(v) && validFiveIds(v.A) && validFiveIds(v.B)
+  && new Set([...(v.A as string[]),...(v.B as string[])]).size===10;
+const validDraftLineups = (row:unknown) => obj(row) &&
+  optional(row.teamALineup,validFiveIds) && optional(row.teamBLineup,validFiveIds);
+
 function validScore(v: unknown) {
   return obj(v) && hasText(v.mapId) && int(v.teamAScore,0,500) && int(v.teamBScore,0,500) &&
-    nullable(v.winnerId,identifier) && optional(v.playerTotals,rows=>array(rows,obj));
+    nullable(v.winnerId,identifier) && optional(v.playerTotals,rows=>array(rows,obj)) &&
+    optional(v.participants,validParticipants);
 }
 function validFixture(v: unknown) {
   return obj(v) && identifier(v.id) && int(v.round,0,500) && (v.bestOf === 3 || v.bestOf === 5) &&
@@ -188,7 +196,9 @@ function validLive(v: unknown) {
     optional(v.timeoutPreviewWasPaused,paused=>bool(paused) && side(v.pendingTimeoutTeam) &&
       int(v.pendingTimeoutTeam === 'A' ? v.timeoutsLeftA : v.timeoutsLeftB,1,500)) &&
     optional(v.weaponRecovery, r => v.pendingAdvanceAfterRoundEnd === true && validWeaponRecovery(r, v.roundNumber)) &&
-    optional(v.scope, s=>str(s,2000));
+    optional(v.scope, s=>str(s,2000)) &&
+    optional(v.mapDrafts,rows=>Array.isArray(rows) && rows.length===v.bestOf && rows.every(validDraftLineups)) &&
+    validCheckpointRotations(v as unknown as SerializedLiveMatchState);
 }
 
 function validFinance(v: unknown) {
@@ -209,6 +219,8 @@ function validReports(v: unknown) {
   return dict(v,r=>obj(r) && identifier(r.id) && year(r.year) && Array.isArray(r.score) &&
     r.score.length === 2 && r.score.every(n=>int(n,0,5)) && team(r.teamA) && team(r.teamB) &&
     array(r.maps,m=>Array.isArray(m) && m.length >= 3 && nullable(m[0],hasText) && int(m[1],0,500) && int(m[2],0,500)) &&
+    optional(r.mapParticipants,rows=>Array.isArray(rows) && rows.every(validParticipants) &&
+      !!roundsByParticipant(rows,(r.maps as Array<[unknown,number,number]>).map(m=>m[1]+m[2]))) &&
     optional(r.competition,n=>enumOf(n,REPORT_COMPETITIONS)) && optional(r.awardRoles,validAwardRoles) && array(r.players,p=>Array.isArray(p) && p.length >= 4 && identifier(p[0]) && str(p[1]) && side(p[2]) &&
       int(p[3],0,2500) && p.slice(4).every(n=>nullable(n,num))));
 }
@@ -295,7 +307,7 @@ function checkedSnapshot(value: unknown): CareerSaveSnapshot {
         optional(v.news,items=>array(items,n=>obj(n) && year(n.year) && str(n.headline) &&
           array(n.clubs,hasText) && array(n.players,hasText))) && dict(v.cooldowns,int) && dict(v.declinedBuyers,int) && dict(v.bonusClaims,num)) ||
       !optional(s.preparation,v=>obj(v) && str(v.scope,2000) && identifier(v.matchId) && str(v.signature,4000) &&
-        array(v.actions,obj) && array(v.undoSteps,int) && int(v.activeMap,0,4) && dict(v.drafts,obj) && obj(v.openings)) ||
+        array(v.actions,obj) && array(v.undoSteps,int) && int(v.activeMap,0,4) && dict(v.drafts,validDraftLineups) && obj(v.openings)) ||
       !optional(s.matchHeatmaps,v=>dict(v,h=>obj(h) && identifier(h.matchId) && array(h.points,obj))) ||
       !optional(s.historicalMapPools,v=>dict(v,p=>obj(p) && p.schema===1 && identifier(p.fixtureId) &&
         nullable(p.scope,obj) && nullable(p.official,entry=>obj(entry) && str(entry.id) && array(entry.maps,hasText)))) ||

@@ -1,5 +1,5 @@
 import type { MapId, PlayerRole, RegionId } from './vct';
-import type { TeamSide } from './match';
+import type { MapParticipants, TeamSide } from './match';
 
 export type ReportSource = 'live' | 'quick';
 export const REPORT_COMPETITIONS = ['league', 'playoffs', 'masters', 'champions'] as const;
@@ -48,6 +48,8 @@ export interface MatchReport {
   /** Map id is null for an anonymous historical score. */
   maps: Array<[map: MapId | null, a: number, b: number, source?: ReportSource]>;
   players: ReportPlayer[];
+  /** Only present when the recorded series used different registered lineups. */
+  mapParticipants?: MapParticipants[];
   /** Recorded with the fixture, never read from a player's later roster. */
   awardRoles?: Array<[playerId: string, role: PlayerRole, rookieAge: boolean]>;
 }

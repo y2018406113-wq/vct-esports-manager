@@ -83,6 +83,8 @@ export interface MoraleMatchPerformance {
   playerId: string;
   kills: number;
   deaths: number;
+  /** Own observed rounds for a short series stint; fixed-five matches use the series total. */
+  rounds?: number;
 }
 
 export interface MoraleMatchInput {
@@ -444,7 +446,7 @@ export function applyMoraleAfterMatch(
 
       const perf = perfById.get(member.id);
       if (perf) {
-        const score = computeMatchPerformance(perf.kills, perf.deaths, input.rounds);
+        const score = computeMatchPerformance(perf.kills, perf.deaths, perf.rounds ?? input.rounds);
         const baseline =
           prev.seasonAppearances > 0 ? prev.seasonPerfSum / prev.seasonAppearances : null;
 

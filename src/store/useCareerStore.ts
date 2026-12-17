@@ -1,3 +1,6 @@
+import { createInitialBPVetoState } from '../engine/BPEngine';
+import { equalRotationDrafts, registerForMaps, validCheckpointRotations } from '../engine/MapLineups';
+import { hasRotationDraft, mapPlans, preparationKey, restorePreparation } from './matchPreparation';
 import { fixtureSeed } from '../engine/SeededRng';
 import { captureHistoricalMatchPool, fitsStrictMapOrder, periodPool2024, readHistoricalMatchPool, type HistoricalMatchPoolSnapshot, type MatchPoolCheck } from './historicalMatchPool';
 import { advance2024FourTeamBracket, advanceKickoff2024, isCircuit2024, kickoff2024, make2024Playoffs, makeEightTeamMasters, standings2024 } from './format2024';
@@ -25,7 +28,7 @@ import { restorePublishedIdentity } from '../data/playerBiographies';
 import { withPlayerResidency } from '../data/residency';
 import { internationalVenue, mastersEventName } from '../data/eras/internationalVenues';
 import { carryDynastyRosters, clubKey, dynastyOpeningYear, nextDynastySeason, planStarterTrade } from './dynasty';
-import { playerKey, restorePlayerRegions } from './playerRegions';
+import { playerKey, registeredPlayers, restorePlayerRegions, seriesTeam } from './playerRegions';
 import { rotatePreparation, type RotationSession } from './benchRotation';
 import { advanceTransfers, contractOf, ensureCrisisFreeAgents, negotiate, openWindowOffers, registrationError, transferBook } from './transferEngine';
 import { completeAiRosters, runLeagueWindow } from './leagueTransfers';
@@ -55,7 +58,7 @@ import { afterSeriesRequests, grassrootsRequests } from './departureRequests';
 import { departureNewsEvents, hallNewsEvents, negotiationRumor, reconcileFinalsNews, resultNewsEvents, sponsorNewsEvents, transferNewsEvents, youthNewsEvent } from './careerNewsEvents';
 import { readOrInitializeHonors, retireHonoredPlayers, settleMatchHonors } from './playerHonors';
 import { customAcademyAfterPractice, customAcademyAfterSeries } from './customAcademyProgress';
-import { allMatchReports, readMatchReports, reportKey, withMatchReport } from './matchReports';
+import { allMatchReports, metric, readMatchReports, reportKey, reportParticipation, withMatchReport } from './matchReports';
 import { settleClubFinance, settleHistoricalBoundary } from './clubFinance';
 import { payAiFixture, settleAiPeriod, withAiClub } from './aiClubFinance';
 import { dateContracts, expireSeasonContracts } from './contractMarket';
@@ -248,7 +251,7 @@ export interface CareerActions {
   proceedHistoricalChampions: () => boolean;
   returnToLobby: () => void;
   dismissMigrationNotice: () => void;
-  simulateMatch: (matchId: string, rng?: RandomFn) => ScheduleMatch | null;
+  simulateMatch: (matchId: string, rng?: RandomFn, prepared?: MatchPreparation) => ScheduleMatch | null;
   recordManualMatchResult: (
     matchId: string,
     mapResults: MapScoreRecord[],
@@ -596,8 +599,8 @@ function updateMatchInArray(
   return { list, updatedMatch };
 }
 
-function buildMoraleRoster(team: Team): MoraleRosterMember[] {
-  return team.roster.map((player) => ({
+function buildMoraleRoster(team: Team, includeBench=false): MoraleRosterMember[] {
+  return (includeBench?registerForMaps(team):team.roster).map((player) => ({
     id: player.id,
     handle: player.handle,
     rating: player.rating,
@@ -669,6 +672,7 @@ function applyClubhouseAfterMatch(
   updatedMatch: ScheduleMatch,
   mapResults: MapScoreRecord[],
   performances: MoraleMatchPerformance[],
+  report?:MatchReport,
 ): ClubhouseState {
   const userTeamId = state.userTeamId;
   if (!userTeamId) return state.clubhouse;
@@ -678,12 +682,16 @@ function applyClubhouseAfterMatch(
   const team = state.teams[userTeamId];
   if (!team) return state.clubhouse;
 
+  const played = report && reportParticipation(report);
+  if (played && report) performances = report.players.flatMap(row=>{
+    const [playerId,,,rounds] = row, kills = metric(row,'kills'), deaths = metric(row,'deaths');
+    return kills!==undefined && deaths!==undefined ? [{playerId,kills,deaths,rounds}] : [];
+  });
   const { clubhouse } = applyMoraleAfterMatch(state.clubhouse, {
     matchId: updatedMatch.id,
     teamId: userTeamId,
-    roster: buildMoraleRoster(team),
-    // 引擎以整队名单构建 LivePlayerState，因此注册名单全员出场
-    playedPlayerIds: team.roster.map((p) => p.id),
+    roster: buildMoraleRoster(played?seriesTeam(team,state.youthAcademy.reserves.map(r=>r.player)):team,!!played),
+    playedPlayerIds: played ? [...played.keys()] : team.roster.map(p=>p.id),
     won: updatedMatch.winnerId === userTeamId,
     isPlayoffOrInternational: isPlayoffOrInternationalMatch(updatedMatch),
     wentToDecider: mapResults.length >= updatedMatch.bestOf,
@@ -1567,6 +1575,23 @@ export function broadcastPool(state: CareerState, matchId: string, isCareerMatch
   return binding.official ? binding : undefined;
 }
 
+function replayMatchPreparation(state:CareerState,fixture:ScheduleMatch,draft:MatchPreparation) {
+  const a = state.teams[fixture.teamAId??''], b=state.teams[fixture.teamBId??''];
+  if (!a || !b || (state.userTeamId!==a.id && state.userTeamId!==b.id)) return;
+  const academy=state.youthAcademy.reserves.map(r=>r.player);
+  const teamA=seriesTeam(a,academy), teamB=seriesTeam(b,academy);
+  const own=state.userTeamId===a.id?a:b;
+  if (hasRotationDraft(draft) && registeredPlayers(own,academy).length>7) return;
+  const pool=matchPoolForCareer(state,fixture.id);
+  if (pool.kind==='blocked') return;
+  const flag=!!fixture.upperBracketAdvantage;
+  const initial=createInitialBPVetoState({teamA,teamB,bestOf:fixture.bestOf,
+    userSide:state.userTeamId===teamA.id?'A':'B', mapPool:pool.kind==='ready'?pool.maps:undefined,
+    upperBracketAdvantageTeamA:fixture.bestOf===5?hasUpperFinalist(fixture,getActiveStageMatches(state)):flag});
+  return restorePreparation(initial,liveMatchScope(state),fixture.id,
+    preparationKey({...initial,upperBracketAdvantageTeamA:flag},state.phase,state.currentWeek),draft,flag);
+}
+
 function historicalMapResult(pool: MatchPoolCheck): ScheduleMatch['historicalMapPoolId'] {
   if (pool.kind === 'ready') return pool.poolId;
   return pool.kind === 'unverified' || pool.kind === 'legacy-live' ? null : undefined;
@@ -1593,7 +1618,7 @@ function sameResults(saved: MapScoreRecord[], submitted: MapScoreRecord[]) {
 
 function canReplaceLive(current: SerializedLiveMatchState | null, next: SerializedLiveMatchState) {
   if (!current?.isCareerMatch) return true;
-  return next.isCareerMatch && current.matchId === next.matchId &&
+  return next.isCareerMatch && current.matchId === next.matchId && equalRotationDrafts(current.mapDrafts,next.mapDrafts) &&
     (!current.awaitingConfirmation ||
       (next.awaitingConfirmation && sameResults(current.mapScoreRecords, next.mapScoreRecords)));
 }
@@ -1634,8 +1659,16 @@ export function checkpointFitsMatch(state: CareerState, live: SerializedLiveMatc
   }
   const pool = matchPoolForCareer(state, live.matchId);
   if (pool.kind === 'unverified' || !fitsStrictMapOrder(pool, order, live.bestOf, true)) return false;
-  return (!live.mapDrafts || (Array.isArray(live.mapDrafts) && live.mapDrafts.length === order.length && live.mapDrafts.every((draft,i) => draft?.mapId === order[i]))) &&
-    [live.mapScoreRecords, live.bo3.mapScores].every(scores => Array.isArray(scores) && scores.length <= order.length && scores.every((score,i) => score?.mapId === order[i]));
+  if ((live.mapDrafts && (!Array.isArray(live.mapDrafts) || live.mapDrafts.length!==order.length ||
+       !live.mapDrafts.every((draft,i)=>draft?.mapId===order[i]))) ||
+      ![live.mapScoreRecords,live.bo3.mapScores].every(scores=>Array.isArray(scores) &&
+        scores.length<=order.length && scores.every((score,i)=>score?.mapId===order[i]))) return false;
+  if (!live.mapDrafts?.some(d=>d.teamALineup!==undefined || d.teamBLineup!==undefined)) return validCheckpointRotations(live);
+  const a=state.teams[live.teamAId], b=state.teams[live.teamBId];
+  if (!a || !b || !live.isCareerMatch || (live.controlledSide==='A'?a.id:b.id)!==state.userTeamId || !Array.isArray(live.players)) return false;
+  const bench=state.youthAcademy.reserves.map(r=>r.player);
+  if (registeredPlayers(live.controlledSide==='A'?a:b,bench).length>7) return false;
+  return validCheckpointRotations(live,{a:seriesTeam(a,bench),b:seriesTeam(b,bench)});
 }
 
 export function liveMatchScope(state: Pick<CareerState, 'activeSlotId' | 'careerId' | 'seasonYear'>): string {
@@ -2142,6 +2175,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       if (!state.activeSlotId || !home || state.activeLiveMatch || state.activeChallengersMatch || hydrateCheckpoint())
         return fail('比赛或复盘中不能轮换。');
       if (state.transferMarket.loan) return fail('短租到期前锁定阵容。');
+      if (hasRotationDraft(state.preparation)) return fail('已设置本场分图轮换，恢复各图默认五人后才能调整俱乐部首发。');
       if (!outgoingId || !playableFive(home)) return fail('请先补齐五名首发。');
       if (session) {
         const fixture = getActiveStageMatches(state).find(m => m.id === session.matchId);
@@ -2750,7 +2784,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       return record;
     },
 
-    simulateMatch: (matchId, rng) => {
+    simulateMatch: (matchId, rng, prepared) => {
       let state = get();
       if (liveFixture(state)?.matchId === matchId) return null;
       if(state.historical?.dynasty?.offseason) return null;
@@ -2784,10 +2818,17 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
 
       const pool = matchPoolForCareer(state, matchId);
       if (pool.kind === 'blocked') return null;
+      const draft=prepared ?? (state.preparation?.matchId===matchId ? state.preparation : undefined);
+      const replay=draft && (prepared || hasRotationDraft(draft)) ? replayMatchPreparation(state,target,draft) : undefined;
+      const plans=replay && mapPlans(replay.veto,replay.drafts);
+      if ((prepared || hasRotationDraft(draft)) && !plans) return null;
       const seed = fixtureSeed(state.seasonYear, target.id, teamA.id, teamB.id);
-      const simResult = simulateSeriesResult(teamA, teamB, target.bestOf, rng, {
+      const bench=plans ? state.youthAcademy.reserves.map(r=>r.player) : [];
+      const a=seriesTeam(teamA,bench), b=seriesTeam(teamB,bench);
+      const simResult = simulateSeriesResult(a, b, target.bestOf, rng, {
         seed,
-        mapPool: pool.kind === 'ready' ? pool.maps : state.historical?.year === 2024 ? periodPool2024(target) : undefined,
+        mapPool: pool.kind === 'ready' ? pool.maps : state.historical?.year === 2024 && !plans ? periodPool2024(target) : undefined,
+        ...(plans ? {mapDrafts:plans} : {}),
         upperBracketAdvantageTeamA: Boolean(target.upperBracketAdvantage),
         doubleBan: target.bracketSlot === 'GF' && hasUpperFinalist(target, getActiveStageMatches(state)),
         reportSeed: seed,
@@ -2798,7 +2839,8 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         { ...simResult, historicalMapPoolId: historicalMapResult(pool) },
       );
 
-      const matchReports = withMatchReport(state, updatedMatch, simResult.mapResults);
+      const teams = a===teamA && b===teamB ? state.teams : {...state.teams,[a.id]:a,[b.id]:b};
+      const matchReports = withMatchReport({...state,teams}, updatedMatch, simResult.mapResults);
       finishSeries(state, updatedMatch, {
         ...nextState,
         matchReports,
@@ -2809,6 +2851,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
           updatedMatch,
           simResult.mapResults,
           [],
+          matchReports[reportKey(state.seasonYear,matchId)],
         ),
         preparation: state.preparation?.matchId === matchId ? undefined : state.preparation,
         activeLiveMatch:
@@ -2894,6 +2937,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
           updatedMatch,
           mapResults,
           derivePerformancesFromHeatmap(heatmapPoints ?? []),
+          matchReports[reportKey(state.seasonYear,matchId)],
         ),
         preparation: state.preparation?.matchId === matchId ? undefined : state.preparation,
         activeLiveMatch:
@@ -3330,6 +3374,10 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
           !getActiveStageMatches(state).some(game => game.status === 'PENDING' && game.id === matchId)) return false;
       if (!draft && state.preparation?.matchId !== matchId) return true;
       if (draft && !get().prepareLeagueMatch(matchId).ok) return false;
+      if (draft && hasRotationDraft(draft)) {
+        const current=get(), fixture=findMatchById(current,matchId);
+        if (!fixture || !replayMatchPreparation(current,fixture,draft)?.veto.completed) return false;
+      }
       set({ preparation: draft });
       const backend = await get().saveCurrentCareer();
       return backend === 'indexeddb' || backend === 'localstorage';

@@ -1,4 +1,5 @@
-import type { InternationalExperience, ScheduleMatch, Team } from '../types';
+import { selectedMapPlayers } from '../engine/MapLineups';
+import type { InternationalExperience, MatchMapDraftConfig, ScheduleMatch, Team } from '../types';
 import { playerKey } from '../utils/playerKey';
 import { allMatchReports } from './matchReports';
 import type { CareerState } from './useCareerStore';
@@ -10,13 +11,13 @@ function internationalEvent(match: Pick<ScheduleMatch, 'stage'>): InternationalE
 
 /** Freeze experience at entry, from confirmed series with player-level rounds, not scorelines or team membership. */
 export function careerInternationalExperience(
-  state: CareerState, match: ScheduleMatch | undefined, teamA: Team, teamB: Team,
+  state: CareerState, match: ScheduleMatch | undefined, teamA: Team, teamB: Team, drafts?:readonly MatchMapDraftConfig[],
 ): InternationalExperience | undefined {
   if (!state.activeSlotId || !match || match.status !== 'PENDING' ||
       teamA.id !== match.teamAId || teamB.id !== match.teamBId) return;
   const event = internationalEvent(match);
   if (!event) return;
-  const roster = [...teamA.roster, ...teamB.roster];
+  const roster = selectedMapPlayers(teamA,teamB,drafts);
   const registered = new Map(roster.map(p => [playerKey(p), p.id]));
   const appearances: Record<string, number> = Object.fromEntries(roster.map(p => [p.id, 0]));
   const seen = new Set<string>();

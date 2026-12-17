@@ -20,7 +20,7 @@ import type {
   CommentaryEntry,
   KillFeedEvent,
   LivePlayerState,
-  MatchMapDraftConfig,
+  MatchMapDraftConfig, MapLineupOverrides, MapParticipants,
   MicroCommandType,
   RoundHistoryEntry,
   RoundRecoveryCheckpoint,
@@ -140,6 +140,8 @@ export interface CoachMapNote {
 export interface MapScoreRecord {
   /** One map's unrounded player totals, present only when recorded by a simulator. */
   reportStats?: MapReportStats;
+  /** Only simulators pin this; plans for unplayed maps are not evidence. */
+  participants?: MapParticipants;
   mapId: MapId;
   teamAScore: number;
   teamBScore: number;
@@ -512,7 +514,7 @@ export interface MatchPreparation {
   actions: { mapId?: MapId; stance?: TacticalStance }[];
   undoSteps: number[];
   activeMap: number;
-  drafts: Record<number, { teamAAgents: Record<string, string>; teamBAgents: Record<string, string> }>;
+  drafts: Record<number, MapLineupOverrides & { teamAAgents: Record<string, string>; teamBAgents: Record<string, string> }>;
   openings: Partial<Record<MapId, TeamTacticCommand>>;
 }
 

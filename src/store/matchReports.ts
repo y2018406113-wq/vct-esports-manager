@@ -1,3 +1,4 @@
+import { playedMapParticipants, registerForMaps, roundsByParticipant } from '../engine/MapLineups';
 import { MAPS_BY_ID } from '../data/maps';
 import { chooseCombatAwards } from '../engine/CombatScore';
 import type {
@@ -95,9 +96,13 @@ export function createMatchReport(
   };
   // Scores and historic MVP identifiers do not imply a roster or combat events.
   if (!evidence) return report;
+  const participation = teamA && teamB ? playedMapParticipants(evidence,teamA,teamB) : undefined;
+  if (evidence.some(m=>m.participants) && !participation) return report;
+  if (participation) report.mapParticipants = participation;
   const lineup = [['A', teamA], ['B', teamB]] as const;
-  for (const [side, team] of lineup) for (const p of team?.roster ?? []) {
-    const samples = sourceMaps.flatMap(map => {
+  for (const [side, team] of lineup) for (const p of team ? participation ? registerForMaps(team) : team.roster : []) {
+    const samples = sourceMaps.flatMap((map,i) => {
+      if (participation && !participation[i]?.[side].includes(p.id)) return [];
       const row = map.row(p.id, side);
       return row ? [row] : [];
     });
@@ -210,18 +215,24 @@ export const metric = (player: ReportPlayer, key: ReportMetric): number | undefi
   return measured(v) ? v : undefined;
 };
 
+export const reportParticipation = (r:MatchReport) => r.mapParticipants
+  ? roundsByParticipant(r.mapParticipants,r.maps.map(m=>m[1]+m[2])) : undefined;
+
 export function reportCombatAwards(report: MatchReport): CombatAwards | null {
   const rounds = report.maps.reduce((n, m) => n + m[1] + m[2], 0);
+  const participation = reportParticipation(report);
   if (!rounds || report.maps.some(m => !m[3]) || report.score[0] === report.score[1] ||
-      report.players.filter(p => p[2] === 'A').length !== 5 ||
-      report.players.filter(p => p[2] === 'B').length !== 5 ||
+      (report.mapParticipants ? participation?.size !== report.players.length
+        : report.players.filter(p => p[2] === 'A').length !== 5 || report.players.filter(p => p[2] === 'B').length !== 5) ||
       new Set(report.players.map(p => p[0])).size !== report.players.length) return null;
   const totals: CombatPlayerTotals[] = [];
   for (const row of report.players) {
     const [playerId, handle, teamSide, roundsPlayed] = row;
     const acsPoints = metric(row, 'acsPoints'), kills = metric(row, 'kills'), deaths = metric(row, 'deaths');
     const damageDealt = metric(row, 'damageDealt'), firstKills = metric(row, 'firstKills');
-    if (roundsPlayed !== rounds || acsPoints === undefined || kills === undefined ||
+    const expected = participation?.get(playerId);
+    if ((participation ? expected?.rounds!==roundsPlayed || expected.side!==teamSide : roundsPlayed!==rounds) ||
+        acsPoints === undefined || kills === undefined ||
         deaths === undefined || damageDealt === undefined || firstKills === undefined) return null;
     totals.push({ playerId, handle, teamSide, roundsPlayed, acsRounds: roundsPlayed, acsPoints, kills,
       deaths, damageDealt, firstKills, agentId: '', assists: 0, clutchesWon: 0 });

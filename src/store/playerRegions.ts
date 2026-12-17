@@ -66,6 +66,15 @@ export function registeredPlayers(team: Team, academy: readonly Player[] = []) {
   });
 }
 
+/** Registered legacy academy substitutes remain eligible; unsigned prospects never enter a map. */
+export function seriesTeam(team:Team, academy:readonly Player[] = []):Team {
+  const current=team.reserves??[];
+  if (!academy.some(p=>p.teamId===team.id)) return team;
+  const bench=registeredPlayers(team,academy).slice(team.roster.length);
+  return bench.length<=2 && (bench.length!==current.length || bench.some((p,i)=>p!==current[i]))
+    ? {...team,reserves:bench} : team;
+}
+
 export function importCount(team: Team, academy?: readonly Player[]) {
   return registeredPlayers(team, academy).filter(player => isImport(player, team)).length;
 }

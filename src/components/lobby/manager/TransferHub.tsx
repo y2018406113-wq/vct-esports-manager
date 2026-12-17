@@ -153,7 +153,7 @@ function OurRequests({home, disabled}: {home:Team; disabled:boolean}) {
   if (!applicants.length) return null;
   return <section className="mx-applicants mx-panel" aria-label="我队转会申请">
     <strong>我队转会申请 · {applicants.length}</strong>
-    <p>未挂牌期间，球员每场正式系列赛后额外损失 5 点士气。挂牌只开放报价，不会自动卖人。</p>
+    <p>未挂牌期间，球员每场正式系列赛后额外损失 5 点士气；因替补申请离队的球员，本场上场可免这次扣减。挂牌只开放报价，不会自动卖人。</p>
     {applicants.map(p=>{
       const request = requestFor(state.transferMarket,p)!;
       return <div key={p.id}>

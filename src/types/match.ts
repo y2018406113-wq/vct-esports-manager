@@ -65,7 +65,15 @@ export type TeamTacticCommand =
   | 'AGGRO_INFO'
   | 'SAVE';
 
-export interface MatchMapDraftConfig {
+export interface MapLineupOverrides {
+  /** Ordered first-team seats chosen for this map. Absent means the default five. */
+  teamALineup?: string[];
+  teamBLineup?: string[];
+}
+
+export type MapParticipants = Record<TeamSide, readonly string[]>;
+
+export interface MatchMapDraftConfig extends MapLineupOverrides {
   mapId: MapId;
   startingAttackSide: TeamSide;
   teamAAgents?: Record<string, string>;

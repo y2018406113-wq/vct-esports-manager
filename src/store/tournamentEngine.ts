@@ -1,3 +1,4 @@
+import { hasMapRotation, mapParticipants, resolveMapTeam, validMapRotation } from '../engine/MapLineups';
 import { quickScript, scriptRoundEdge } from '../engine/ScriptPlanner';
 import { createSeededRng } from '../engine/SeededRng';
 import { autoCompleteBPVeto, createInitialBPVetoState, draftAgentsForMap, simulationAgentFit } from '../engine/BPEngine';
@@ -24,7 +25,7 @@ import type {
   ChampionshipPointsRow,
   HistoricalYear,
   MapId,
-  MapScoreRecord,
+  MapScoreRecord, MatchMapDraftConfig,
   MastersTournamentState,
   MatchStageKind,
   RegionId,
@@ -720,7 +721,7 @@ export function simulateSeriesResult(
   teamB: Team,
   bestOf: 3 | 5,
   rng?: RandomFn,
-  options?: { seed?: number | string; upperBracketAdvantageTeamA?: boolean; doubleBan?: boolean; mapPool?: readonly MapId[]; mapDrafts?: readonly {mapId:MapId; startingAttackSide:'A'|'B'}[]; reportSeed?: string },
+  options?: { seed?: number | string; upperBracketAdvantageTeamA?: boolean; doubleBan?: boolean; mapPool?: readonly MapId[]; mapDrafts?: readonly MatchMapDraftConfig[]; reportSeed?: string },
 ): {
   teamAMapsWon: number;
   teamBMapsWon: number;
@@ -749,14 +750,15 @@ export function simulateSeriesResult(
     if (teamAMapsWon >= mapsToWin || teamBMapsWon >= mapsToWin) break;
     const mapId = mapPool[i];
     if (!mapId) throw new Error('Series veto did not produce enough maps');
-    const result = simulateSingleMapScore(
-      teamA,
-      teamB,
-      mapId,
-      stream,
-      upperBracketAdvantageTeamA,
+    const selected=options?.mapDrafts?.[i];
+    if (selected && hasMapRotation(selected) && !validMapRotation(teamA,teamB,selected))
+      throw new Error('Invalid registered map lineup');
+    const a=resolveMapTeam(teamA,selected?.teamALineup), b=resolveMapTeam(teamB,selected?.teamBLineup);
+    const score = simulateSingleMapScore(
+      a, b, mapId, stream, upperBracketAdvantageTeamA,
       { forceStartingAttackSide: drafts?.[i]?.startingAttackSide ?? undefined, reportSeed: options?.reportSeed },
     );
+    const result = a!==teamA || b!==teamB ? {...score,participants:mapParticipants(a,b)} : score;
     mapResults.push(result);
     if (result.winnerId === teamA.id) {
       teamAMapsWon += 1;

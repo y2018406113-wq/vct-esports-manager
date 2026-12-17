@@ -5,6 +5,7 @@ import { clubKey } from './dynasty';
 import { createDefaultTeamMorale, getPlayerMorale, recomputeTeamChemistry } from './moraleSystem';
 import { playerKey, registeredPlayers } from './playerRegions';
 import { transferWindow } from './transferWindow';
+import { reportKey, reportParticipation } from './matchReports';
 import type { CareerState } from './useCareerStore';
 
 export const departureReasons = {
@@ -88,6 +89,8 @@ export function afterSeriesRequests(s: CareerState, match: ScheduleMatch): Parti
   let clubhouse = s.clubhouse;
   const reserves = s.youthAcademy.reserves.map(r=>r.player);
   const loaned = [book.loan?.outgoingId,book.loan?.targetId].map(id=>id?.split(':p:').at(-1));
+  const report=s.matchReports[reportKey(s.seasonYear,match.id)];
+  const played=report && reportParticipation(report);
   for (const teamId of [match.teamAId,match.teamBId]) {
     const team = teamId && s.teams[teamId];
     if (!team) continue;
@@ -103,7 +106,8 @@ export function afterSeriesRequests(s: CareerState, match: ScheduleMatch): Parti
     for (const p of roster) {
       const key = playerKey(p), contract = book.contracts[key];
       if (!contract || contract.renewal || p.emergencyCallUp || loaned.includes(key)) continue;
-      const gamesOut = team.roster.some(q=>q.id===p.id) ? 0 : Math.min(12,(previous?.bench[key] ?? 0)+1);
+      const tookPart = played ? played.has(p.id) : team.roster.some(q=>q.id===p.id);
+      const gamesOut = tookPart ? 0 : Math.min(12,(previous?.bench[key] ?? 0)+1);
       if (gamesOut) bench[key] = gamesOut;
       const rng = createSeededRng(['departure',s.seasonYear,club,key,match.id].join(':'));
       const old = requestFor(book,p);
@@ -119,8 +123,9 @@ export function afterSeriesRequests(s: CareerState, match: ScheduleMatch): Parti
         vacancy = false;
       }
       const listed = team.id !== s.userTeamId && rng() < (old ? .24 : .65);
-      if (old && !listed) clubhouse = withPenalty(clubhouse,team,p,match);
-      else requests = {...requests,[key]:{club,reason,listed,year:old?.year ?? s.seasonYear}};
+      if (old && !listed) {
+        if (!(played && tookPart && old.reason==='bench')) clubhouse = withPenalty(clubhouse,team,p,match);
+      } else requests = {...requests,[key]:{club,reason,listed,year:old?.year ?? s.seasonYear}};
     }
   }
   return {transferMarket:{...book,pressure,requests},clubhouse};

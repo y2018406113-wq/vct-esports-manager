@@ -48,8 +48,11 @@ import type {
   TeamTacticCommand,
 } from '../../types';
 import { hasUpperFinalist } from '../../store/tournamentEngine';
+import { registeredPlayers } from '../../store/playerRegions';
 import { presetPoolConflicts } from '../../data/mapAgentPresets';
 import { getActiveStageMatches, liveMatchScope, useCareerStore } from '../../store/useCareerStore';
+import { defaultFive, hasMapRotation, legalMapLineup, lineupField, resolveMapTeam, validDraftAgents } from '../../engine/MapLineups';
+import { MapRosterEditor } from './MapRosterEditor';
 import { packPreparation, preparationKey, restorePreparation } from './preparation';
 import { BenchRotation } from '../lobby/BenchRotation';
 import { LineupCohesion } from '../lobby/LineupCohesion';
@@ -75,6 +78,7 @@ export interface PreMatchBPStageProps {
   mapPool?: readonly MapId[];
   upperBracketAdvantageTeamA?: boolean;
   onComplete: (result: PreMatchBPResult) => void;
+  onQuickPrepared?: (draft:MatchPreparation)=>boolean;
   onCancel?: () => void;
   onDraftChange?: (dirty: boolean) => void;
   onLineupChange?: (team: Team) => void;
@@ -114,6 +118,7 @@ export function PreMatchBPStage({
   mapPool,
   upperBracketAdvantageTeamA = false,
   onComplete,
+  onQuickPrepared,
   onCancel,
   onDraftChange,
   onLineupChange,
@@ -144,11 +149,10 @@ export function PreMatchBPStage({
   const [veto, setVeto] = useState(session.restored?.veto ?? session.initial);
 
   const [stageMode, setStageMode] = useState<'VETO' | 'AGENT_DRAFT'>(veto.completed ? 'AGENT_DRAFT' : 'VETO');
-  const [draftsByMapIndex, setDraftsByMapIndex] = useState<
-    Record<number, { teamAAgents: Record<string, string>; teamBAgents: Record<string, string> }>
-  >(session.restored?.drafts ?? {});
+  const [draftsByMapIndex, setDraftsByMapIndex] = useState<MatchPreparation['drafts']>(session.restored?.drafts ?? {});
   const [activeDraftMapIdx, setActiveDraftMapIdx] = useState(session.restored?.activeMap ?? 0);
   const [selectedSlotIdx, setSelectedSlotIdx] = useState(0);
+  const [quickError,setQuickError] = useState(false);
   const [roleFilter, setRoleFilter] = useState<AgentRole | 'ALL'>('ALL');
   const [presetStatus, setPresetStatus] = useState<{ map: MapId; text: string; pending?: boolean; error?: boolean }>();
   const [trail, setTrail] = useState<BPVetoSessionState[]>(session.restored?.trail ?? []);
@@ -209,10 +213,7 @@ export function PreMatchBPStage({
     if (!veto.completed) return;
     setDraftsByMapIndex((prev) => {
       if (Object.keys(prev).length === veto.pickedMaps.length) return prev;
-      const seeded: Record<
-        number,
-        { teamAAgents: Record<string, string>; teamBAgents: Record<string, string> }
-      > = {};
+      const seeded: MatchPreparation['drafts'] = {};
       veto.pickedMaps.forEach((entry, idx) => {
         seeded[idx] = {
           teamAAgents: draftMapLineup(teamA, entry.mapId),
@@ -231,8 +232,9 @@ export function PreMatchBPStage({
     }));
 
   function confirmTemporaryAgents(maps: MatchMapDraftConfig[]) {
-    const team = userSide === 'A' ? teamA : teamB;
+    const original = userSide === 'A' ? teamA : teamB;
     const conflicts = maps.flatMap(row => {
+      const team=resolveMapTeam(original,row[lineupField(userSide)]);
       const players = presetPoolConflicts(team, row.mapId, (userSide === 'A' ? row.teamAAgents : row.teamBAgents) ?? {});
       return players.length ? [MAPS_BY_ID[row.mapId].nameZh + '：' + players.map(p => p.handle).join('、')] : [];
     });
@@ -275,7 +277,7 @@ export function PreMatchBPStage({
     setVeto(applyBPVetoAction(veto, { stance }));
   };
 
-  const userTeam = userSide === 'A' ? teamA : teamB;
+  const baseUserTeam = userSide === 'A' ? teamA : teamB;
   const aiTeam = userSide === 'A' ? teamB : teamA;
 
   // Keep undo/restart and quick-launch on the same five as the live match.
@@ -293,17 +295,46 @@ export function PreMatchBPStage({
 
   const activeDraftEntry = veto.pickedMaps[activeDraftMapIdx];
   const activeDraftMapId: MapId = activeDraftEntry?.mapId ?? 'abyss';
-  const activeDraftRow = draftsByMapIndex[activeDraftMapIdx] ?? {
+  const activeDraftRow: MatchPreparation['drafts'][number] = draftsByMapIndex[activeDraftMapIdx] ?? {
     teamAAgents: draftMapLineup(teamA, activeDraftMapId),
     teamBAgents: draftMapLineup(teamB, activeDraftMapId),
   };
+  const userTeam=resolveMapTeam(baseUserTeam,activeDraftRow[lineupField(userSide)]);
+  const rotation=Object.values(draftsByMapIndex).some(hasMapRotation);
   const userAgentMap =
     userSide === 'A' ? activeDraftRow.teamAAgents : activeDraftRow.teamBAgents;
   const aiAgentMap =
     userSide === 'A' ? activeDraftRow.teamBAgents : activeDraftRow.teamAAgents;
 
-  const managed = useCareerStore(s => !separateFixture && s.userTeamId === userTeam.id ? s.teams[userTeam.id] : undefined);
-  const savedForMap = stageMode === 'AGENT_DRAFT' && managed
+  const managed = useCareerStore(s => !separateFixture && s.userTeamId === baseUserTeam.id ? s.teams[baseUserTeam.id] : undefined);
+  const rosterLocked = useCareerStore(s=>!!s.transferMarket.loan || !!s.activeLiveMatch ||
+    registeredPlayers(baseUserTeam,s.youthAcademy.reserves.map(r=>r.player)).length>7);
+  const canRotate = canSave && isCareerMatch && !separateFixture && !rosterLocked && !!managed;
+  function changeMapRoster(ids?:string[]) {
+    if (!canRotate || !activeDraftEntry || (ids && !legalMapLineup(baseUserTeam,ids))) return;
+    const field=lineupField(userSide);
+    const agentField=userSide==='A'?'teamAAgents':'teamBAgents';
+    setDraftsByMapIndex(prev=>{
+      const next={...(prev[activeDraftMapIdx]??activeDraftRow)};
+      const mapTeam=resolveMapTeam(baseUserTeam,ids);
+      if (mapTeam===baseUserTeam) delete next[field];
+      else next[field]=ids;
+      const recommended=draftMapLineup(mapTeam,activeDraftMapId);
+      const previous=next[agentField];
+      const agents:Record<string,string>={};
+      if (ids) for (const p of mapTeam.roster) if (previous[p.id]) agents[p.id]=previous[p.id]!;
+      const taken=new Set(Object.values(agents));
+      for (const p of mapTeam.roster) if (!agents[p.id]) {
+        const best=[recommended[p.id],...p.agentPool,...AGENTS.map(agent=>agent.id)]
+          .find(id=>id && Object.hasOwn(AGENTS_BY_ID,id) && !taken.has(id));
+        if (!best) return prev;
+        agents[p.id]=best;
+        taken.add(best);
+      }
+      return validDraftAgents(mapTeam,agents) ? {...prev,[activeDraftMapIdx]:{...next,[agentField]:agents}} : prev;
+    });
+  }
+  const savedForMap = stageMode === 'AGENT_DRAFT' && managed && userTeam===baseUserTeam
     ? draftWithMapAgentPreset(managed, activeDraftMapId) : undefined;
   const unmet = savedForMap && managed ? presetPoolConflicts(managed, activeDraftMapId, userAgentMap) : [];
   const presetApplied = !!savedForMap && userTeam.roster.every(p => savedForMap[p.id] === userAgentMap[p.id]);
@@ -348,6 +379,7 @@ export function PreMatchBPStage({
       return {
         ...prev,
         [activeDraftMapIdx]: {
+          ...curRow,
           teamAAgents: userSide === 'A' ? curMap : curRow.teamAAgents,
           teamBAgents: userSide === 'B' ? curMap : curRow.teamBAgents,
         },
@@ -362,6 +394,7 @@ export function PreMatchBPStage({
       return {
         ...prev,
         [activeDraftMapIdx]: {
+          ...curRow,
           teamAAgents: userSide === 'A' ? rec : curRow.teamAAgents,
           teamBAgents: userSide === 'B' ? rec : curRow.teamBAgents,
         },
@@ -378,8 +411,7 @@ export function PreMatchBPStage({
       return {
         mapId: entry.mapId,
         startingAttackSide: entry.startingAttackSide ?? 'A',
-        teamAAgents: row.teamAAgents,
-        teamBAgents: row.teamBAgents,
+        ...row,
       };
     });
     if (!confirmTemporaryAgents(mapDrafts)) return;
@@ -548,8 +580,8 @@ export function PreMatchBPStage({
             </p>
           )}
         </div>
-        {canSave && <LineupCohesion team={userTeam} />}
-        {canSave && onLineupChange && <BenchRotation team={userTeam} pending={unsaved} onChange={syncRotation}
+        {canSave && <LineupCohesion team={baseUserTeam} />}
+        {canSave && onLineupChange && !rotation && <BenchRotation team={baseUserTeam} pending={unsaved} onChange={syncRotation}
           session={{scope:session.scope,matchId,initial:{...session.initial,upperBracketAdvantageTeamA},
             maps:veto.completed?veto.pickedMaps.map(p=>p.mapId):[]}}/>}
         {/* ================================================================ */}
@@ -711,6 +743,7 @@ export function PreMatchBPStage({
                         <strong>{map.nameZh}</strong>
                         <small className={isUserAtk ? 'text-attack' : 'text-good'}>{isUserAtk ? '我方先攻' : '我方先守'}</small>
                         {map.scoreOnly ? <small className="text-warn">仅比分</small> : openings[map.id] && <small className="text-good">已部署</small>}
+                        {hasMapRotation(draftsByMapIndex[idx]) && <small className="text-good">已轮换</small>}
                         {entry.pickedBy === 'DECIDER' && <small>决胜图</small>}
                       </button>
                     </div>
@@ -735,6 +768,8 @@ export function PreMatchBPStage({
               )}
             </div>
 
+            {canRotate && !MAPS_BY_ID[activeDraftMapId].scoreOnly && <MapRosterEditor
+              team={baseUserTeam} ids={activeDraftRow[lineupField(userSide)]??defaultFive(baseUserTeam)} onChange={changeMapRoster}/>}
             {MAPS_BY_ID[activeDraftMapId].scoreOnly ? (
               <p className="circuit-panel p-5 text-sm text-copy">
                 {MAPS_BY_ID[activeDraftMapId].nameZh}保留双方选边，仅模拟比分。无需配阵，可切换到有战术画面的地图部署。
@@ -1065,7 +1100,11 @@ export function PreMatchBPStage({
               </div>
             </div>
             </>}
+            {quickError && <p role="alert" className="text-warn">未完成快算：请核对赛程和本图五人名单。</p>}
             <div className="mdm-launch">
+                {onQuickPrepared && draft && rotation && !scoreOnlyDraft && <button type="button"
+                  className="mdm-secondary min-h-11" data-testid="quick-prepared-series"
+                  onClick={()=>setQuickError(!onQuickPrepared(draft))}>按本套配阵快算</button>}
                 <span>{scoreOnlyDraft ? '本系列仅模拟比分，配阵与战术均不生效' : `首回合已部署 ${veto.pickedMaps.filter(entry => openings[entry.mapId] && !MAPS_BY_ID[entry.mapId].scoreOnly).length} / ${veto.pickedMaps.filter(entry => !MAPS_BY_ID[entry.mapId].scoreOnly).length} 图 · 未部署的沿用默认安排`}</span>
                 <button
                   type="button"

@@ -1,5 +1,6 @@
 import { fixtureSeed } from '../../engine/SeededRng';
 import { broadcastPool, checkpointMatchesFixture, findMatchById, getActiveStageMatches, liveMatchScope, matchPoolForCareer } from '../../store/useCareerStore';
+import { seriesTeam } from '../../store/playerRegions';
 import { careerInternationalExperience } from '../../store/internationalExperience';
 import { scopeForHistoricalFixture } from '../../store/historicalMatchPool';
 import type { ActiveChallengersMatch } from '../../store/challengersLive';
@@ -280,9 +281,10 @@ function NativeLiveMatchView({
         };
       }
       if (!scheduleMatch?.teamAId || !scheduleMatch.teamBId) return null;
-      const teamA = allTeams[scheduleMatch.teamAId];
-      const teamB = allTeams[scheduleMatch.teamBId];
-      if (!teamA || !teamB) return null;
+      const a = allTeams[scheduleMatch.teamAId], b=allTeams[scheduleMatch.teamBId];
+      if (!a || !b) return null;
+      const bench=state.youthAcademy.reserves.map(r=>r.player);
+      const teamA=seriesTeam(a,bench), teamB=seriesTeam(b,bench);
       return {
         matchId: scheduleMatch.id,
         teamA,
@@ -369,11 +371,11 @@ function NativeLiveMatchView({
       setActiveReplayClip(null);
       setLastRecordedRound(null);
 
-      const scoreOnlyMap = cfg.isCareerMatch ? (mapId: MapId, side: TeamSide, rng: () => number) =>
-        simulateSingleMapScore(cfg.teamA, cfg.teamB, mapId, rng, cfg.upperBracketAdvantageTeamA, {forceStartingAttackSide: side}) : undefined;
+      const scoreOnlyMap = cfg.isCareerMatch ? (mapId: MapId, side: TeamSide, rng: () => number, a:Team, b:Team) =>
+        simulateSingleMapScore(a, b, mapId, rng, cfg.upperBracketAdvantageTeamA, {forceStartingAttackSide: side}) : undefined;
       const career = useCareerStore.getState();
       const internationalExperience = cfg.isCareerMatch && !challengerScope && !cfg.restoreState
-        ? careerInternationalExperience(career, getActiveStageMatches(career).find(m => m.id === cfg.matchId), cfg.teamA, cfg.teamB)
+        ? careerInternationalExperience(career, getActiveStageMatches(career).find(m => m.id === cfg.matchId), cfg.teamA, cfg.teamB,cfg.mapDrafts)
         : undefined;
       const sim = cfg.restoreState
         ? MatchSimulator.restore(cfg.restoreState, scoreOnlyMap)
@@ -1065,7 +1067,7 @@ function NativeLiveMatchView({
           draft: challengers.preparation, save: separatePreparation } : undefined}
         onDraftChange={onDraftChange}
         onLineupChange={team => setActiveMatchConfig(cfg => cfg && !cfg.bpCompleted ?
-          {...cfg,[cfg.userSide==='A'?'teamA':'teamB']:team} : cfg)}
+          {...cfg,[cfg.userSide==='A'?'teamA':'teamB']:seriesTeam(team,useCareerStore.getState().youthAcademy.reserves.map(r=>r.player))} : cfg)}
         teamA={activeMatchConfig.teamA}
         teamB={activeMatchConfig.teamB}
         bestOf={activeMatchConfig.bestOf}
@@ -1074,6 +1076,11 @@ function NativeLiveMatchView({
           activeMatchConfig.upperBracketAdvantageTeamA
         }
         onComplete={handleCompleteBP}
+        onQuickPrepared={activeMatchConfig.isCareerMatch && !challengers ? draft=>{
+          const result = useCareerStore.getState().simulateMatch(activeMatchConfig.matchId,undefined,draft);
+          if (result) onExitToCareer?.();
+          return !!result;
+        } : undefined}
         onCancel={() => {
           if (activeMatchConfig.isCareerMatch && onExitToCareer) {
             onExitToCareer();
