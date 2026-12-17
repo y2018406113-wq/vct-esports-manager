@@ -1,3 +1,4 @@
+import { HeadCoachOffice, ClubSecretary, type SecretaryTarget } from './components/lobby/HeadCoachOffice';
 import { WorkshopButton } from './components/lobby/PlayerWorkshop';
 import { isArchivedSeasonYear, type CoachingEdition } from './data/eras/historicalSeasons';
 import { isCircuit2024 } from './store/format2024';
@@ -14,7 +15,7 @@ import { DisplayDensity } from './components/lobby/DisplayDensity';
 import { MatchReportProvider } from './components/reports/MatchReportDialog';
 import { SeasonStats } from './components/reports/SeasonStats';
 import { CareerAwardsNotice } from './components/reports/PlayerHonors';
-import { FinanceNotice } from './components/lobby/ClubFinance';
+import { FinanceDialog, FinanceNotice } from './components/lobby/ClubFinance';
 import { FinanceCrisisNotice } from './components/lobby/FinanceCrisisNotice';
 import { getActiveStageMatches, liveMatchScope, useCareerStore, useMatchStore } from './store';
 import { HistoricalSeasonHub } from './components/lobby/HistoricalSeasonHub';
@@ -29,7 +30,7 @@ import type { HeatmapKillPoint, MapScoreRecord, ScheduleMatch, Team } from './ty
 import { lineupNotice } from './store/transferWindow';
 
 const TransferHub = lazy(() => import('./components/lobby/manager/TransferHub'));
-type AppWorkspaceView = 'CAREER' | 'LIVE_MATCH' | 'MAP_LAB' | 'STATS' | 'MARKET' | 'CHALLENGERS' | 'CHALLENGERS_LIVE';
+type AppWorkspaceView = 'CAREER' | 'LIVE_MATCH' | 'MAP_LAB' | 'STATS' | 'MARKET' | 'CHALLENGERS' | 'CHALLENGERS_LIVE' | 'COACH';
 type AppWorkspace = { scope: string; view: AppWorkspaceView; match: ScheduleMatch | null; customId?: string; marketFocus?:'free'|'youth'|'sell' };
 
 export function App() {
@@ -44,6 +45,7 @@ export function App() {
   const grassroots = useCareerStore((s) => s.grassroots);
   const shortLineup=useCareerStore(lineupNotice);
   const [matchNotice,setMatchNotice] = useState('');
+  const [secretaryFinance,setSecretaryFinance]=useState<string>();
   const preparedMatch = useCareerStore(s => s.preparation?.scope === scope && s.activeSlotId
     ? getActiveStageMatches(s).find(m => m.id === s.preparation?.matchId && m.status === 'PENDING')
     : undefined);
@@ -123,6 +125,29 @@ export function App() {
     showWorkspace('CHALLENGERS');
     window.scrollTo(0,0);
   };
+  const navigateSecretary = (to:SecretaryTarget) => {
+    if(!canLeaveDraft(draftDirty.current))return false;
+    const s=useCareerStore.getState();
+    if(!s.userTeamId||!s.activeSlotId)return false;
+    if(to==='lineup')setInspectedTeam(s.teams[s.userTeamId]??null);
+    else if(to==='finance')setSecretaryFinance(scope);
+    else if(to==='sponsor'){
+      showWorkspace('CAREER');
+      requestAnimationFrame(()=>requestAnimationFrame(()=>{
+        const sponsor=document.querySelector<HTMLElement>('[aria-label="赛季赞助"]');
+        if(sponsor){sponsor.scrollIntoView({block:'center'});sponsor.querySelector('button')?.focus({preventScroll:true});}
+        else setSecretaryFinance(scope);
+      }));
+    }else if(to==='academy'){
+      setWorkspace({scope,view:'MARKET',match:null,marketFocus:'youth'});window.scrollTo(0,0);
+    }else if(to==='market')openMarket();
+    else{
+      showWorkspace('COACH');
+      if(to==='contracts')requestAnimationFrame(()=>requestAnimationFrame(()=>document.getElementById('coach-contract-desk')?.scrollIntoView({block:'start'})));
+      else window.scrollTo(0,0);
+    }
+    return true;
+  };
   const handleWatchChallengers = (fixtureId: string) => {
     if (!canLeaveDraft(draftDirty.current)) return;
     const result = useCareerStore.getState().prepareChallengersMatch(fixtureId);
@@ -165,6 +190,8 @@ export function App() {
               <span>生涯大厅</span>
             </button>
             <MarketEntry current={workspaceView === 'MARKET'} />
+            {activeSlotId&&<button type="button" className="circuit-link" data-testid="nav-coach-office"
+              aria-current={workspaceView==='COACH'?'page':undefined} onClick={()=>navigateSecretary('coach')}>教练组</button>}
             {activeSlotId && <button type="button" className="circuit-link" onClick={openChallengers}
               data-testid="nav-challengers-tab" aria-current={lowerDesk ? 'page' : undefined}>
               <GraduationCap className="h-4 w-4" aria-hidden="true"/><span>次级联赛</span>
@@ -236,7 +263,7 @@ export function App() {
       {workspaceView === 'CAREER' && activeSlotId && <><SeasonSponsor key={'sponsor:' + scope} /><CareerNews key={'news:' + scope} /><DynastyRoadmap /></>}
       {workspaceView === 'CAREER' && activeSlotId && <CareerAwardsNotice onOpen={()=>showWorkspace('STATS')}/>}
       {workspaceView === 'CAREER' && activeSlotId && grassroots?.tier === 'vct' && <GrassrootsSeatPanel/>}
-      {workspaceView === 'MARKET' ? (
+      {workspaceView==='COACH' ? <HeadCoachOffice key={'coach:'+scope}/> : workspaceView === 'MARKET' ? (
         <Suspense fallback={<p className="p-6" role="status">正在打开转会市场…</p>}>
           <TransferHub key={scope+':'+(workspace.marketFocus??'home')} onExit={handleExitToCareer} initialCustomId={workspace.customId}
             focus={workspace.marketFocus} onOpenChallengers={openChallengers} />
@@ -321,6 +348,9 @@ export function App() {
             : undefined
         }
       />
+      {activeSlotId&&workspaceView!=='LIVE_MATCH'&&workspaceView!=='CHALLENGERS_LIVE'&&workspaceView!=='MAP_LAB'&&
+        <ClubSecretary key={'secretary:'+scope} onGo={navigateSecretary}/>}
+      {secretaryFinance===scope&&<FinanceDialog close={()=>setSecretaryFinance(undefined)}/>}
       <FirstVisitFanNotice onReady={readyAfterDisclaimer} />
     </div>
     </OpenMarket.Provider>

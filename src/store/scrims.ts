@@ -1,3 +1,4 @@
+import { coachSkill } from '../engine/HeadCoach';
 import { createSeededRng } from '../engine/SeededRng';
 import { parseHistoricalYear } from '../data/eras/historicalSeasons';
 import { hasTacticalLayout, MAP_IDS } from '../data/maps';
@@ -132,7 +133,7 @@ export function simulateMapTraining(state: CareerState, plan: ScrimPlan, request
   for (const mapId of request.mapIds) {
     const game = simulateScrim(state, plan, { token, partnerId, start, mapId }, records.length);
     if (!game) return null;
-    const masteryGain = trainingGain(team, mapId);
+    const masteryGain = Math.min(100-mapMastery[mapId]!,Number((trainingGain(team,mapId)*(1+Math.max(0,coachSkill(team,'training')-72)*.012)).toFixed(2)));
     mapMastery[mapId] = Math.min(100, team.mapMastery[mapId]! + masteryGain);
     records.push({ ...game, masteryGain });
   }

@@ -424,6 +424,8 @@ export interface AiClubSeason {
 }
 
 export interface Team {
+  /** Missing in an old immutable match: resolve the neutral staff without changing the fixture. */
+  headCoach?: import('../engine/HeadCoach').HeadCoach | null;
   /** Mean familiarity of the active five. Pre-v3.3 teams are at full cohesion. */
   lineupCohesion?: number;
   /** Practice units still needed by unfamiliar pairs, including registered substitutes. */

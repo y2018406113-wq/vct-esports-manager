@@ -1,0 +1,28 @@
+
+.coach-office{max-width:75rem;margin:0 auto;padding:1.25rem var(--spacing-gutter,1rem) 5rem;display:grid;gap:1rem}
+.coach-office-header,.coach-office-box{padding:clamp(.875rem,3vw,1.5rem);display:grid;gap:1rem;min-width:0}
+.coach-office-header{grid-template-columns:1fr minmax(18rem,1fr);align-items:start}
+.coach-office h1{font-size:clamp(1.55rem,4vw,2.6rem);color:var(--color-ink)}
+.coach-office h2,.club-secretary h2{font-size:1.175rem;font-weight:800;display:flex;align-items:center;gap:.5rem}
+.coach-office h3{font-weight:760}.coach-office p,.club-secretary p{color:var(--color-copy);font-size:.855rem;line-height:1.55}
+.coach-office-status,.coach-market-row,.coach-duty{border:1px solid var(--color-rule);background:var(--color-raised);padding:.8rem;border-radius:.55rem;min-width:0}
+.coach-office-status>strong,.secretary-guide>strong{display:flex;gap:.5rem;align-items:center;color:var(--color-good)}
+.coach-office-status small,.coach-market-row small{color:var(--color-muted);font-size:.72rem}
+.coach-office-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.35rem;margin:.65rem 0}
+.coach-office-stats>div{padding:.45rem .25rem;background:var(--color-panel);border-radius:.3rem;text-align:center}
+.coach-office-stats dt{color:var(--color-muted);font-size:.68rem}.coach-office-stats dd{color:var(--color-ink);font-weight:850;font-size:1.15rem;font-variant-numeric:tabular-nums}
+.coach-office-subhead,.coach-office-actions{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;justify-content:space-between}
+.coach-duty-grid,.coach-market-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem}
+.coach-duty{display:flex;gap:.7rem;align-items:center;justify-content:space-between}
+.coach-duty button{white-space:nowrap;flex:none}.coach-duty button[aria-checked=true]{color:var(--color-good);border-color:var(--color-good)}
+.coach-office details li{font-size:.8rem;margin-block:.3rem;color:var(--color-copy)}
+.club-secretary{position:fixed;z-index:43;right:max(.65rem,env(safe-area-inset-right));bottom:max(.65rem,env(safe-area-inset-bottom));display:grid;justify-items:end;gap:.45rem;pointer-events:none}
+.club-secretary>*{pointer-events:auto}
+.secretary-trigger{display:flex;align-items:center;gap:.5rem;padding:.55rem .65rem;min-height:44px;background:#12242c;border:1px solid #4b8b87;color:#d8fffa;border-radius:1.75rem;font-weight:800;box-shadow:0 .45rem 1.2rem #0009}
+.secretary-trigger span{background:#e94859;color:white;padding:.16rem .41rem;border-radius:100px;font-size:.75rem;min-width:1.25rem;text-align:center}
+.club-secretary-sheet{width:min(23rem,calc(100vw - 1.3rem));max-height:min(36rem,calc(100dvh - 7.5rem));overflow-y:auto;overscroll-behavior:contain;padding:.85rem;display:grid;gap:.65rem;background:#101b25;border:1px solid #3b5a64;border-radius:.7rem;box-shadow:0 .8rem 2rem #000a}
+.club-secretary-sheet header,.club-secretary-sheet li{display:flex;align-items:start;justify-content:space-between;gap:.55rem}
+.club-secretary-sheet li,.secretary-guide{padding:.6rem;border-radius:.45rem;border:1px solid #304650;background:#12222a;margin:.35rem 0}
+.club-secretary-sheet li[data-urgent=true]{border-color:#755d39}
+.club-secretary-sheet li>button{flex:none}
+@media(max-width:767px){.coach-office-header,.coach-duty-grid,.coach-market-grid{grid-template-columns:1fr}.coach-office-header .coach-office-status{width:100%}}

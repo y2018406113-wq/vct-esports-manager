@@ -1,3 +1,4 @@
+import { managedByCoach } from '../../store/coachOffice';
 import { VCT_MAP_META, vctComposition } from '../../data/vctMapMeta';
 import { adaptVctLineup } from '../../engine/BPEngine';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -243,9 +244,11 @@ export function PreMatchBPStage({
     return !conflicts.length || window.confirm(conflicts.join('；') + ' 的熟练英雄已被队友占用。确认临时补位进场？取消可手动改选，预设不变。');
   }
 
+  const delegated=useCareerStore(s=>isCareerMatch&&managedByCoach(s,'bp'));
+  const [manualOverride,setManualOverride]=useState(false);
   const handleQuickAutoBP = () => {
     const completedVeto = autoCompleteBPVeto(veto);
-    const mapDrafts = buildAutoMatchDrafts(completedVeto);
+    const mapDrafts = buildAutoMatchDrafts(completedVeto,delegated&&!manualOverride&&!separateFixture&&!useCareerStore.getState().transferMarket.loan?userSide:undefined);
     if (!confirmTemporaryAgents(mapDrafts)) {
       setTrail([...trail, veto]);
       setVeto(completedVeto);
@@ -258,6 +261,14 @@ export function PreMatchBPStage({
       coachNotes: notesFor(completedVeto),
     });
   };
+
+  useEffect(()=>{
+    if(!delegated||manualOverride||session.restored||trail.length||veto.completed)return;
+    // Brief review window so the manager can take over before a fresh draft starts.
+    const timer=window.setTimeout(handleQuickAutoBP,900);
+    return ()=>window.clearTimeout(timer);
+    // handleQuickAutoBP intentionally tracks the current veto and explicit override.
+  },[delegated,manualOverride,session.restored,trail.length,veto,teamA,teamB]);
 
   const handleSelectMapAction = (mapId: MapId) => {
     if (!currentStep || !isUserTurn) return;
@@ -512,6 +523,9 @@ export function PreMatchBPStage({
               </button>
             </div>
           </div>
+          {delegated&&!manualOverride&&!session.restored&&<p className="flex flex-wrap items-center gap-2 px-3 text-sm text-good" role="status">
+            主教练正在接管选图与特工配阵。<button type="button" className="circuit-link min-h-11" onClick={()=>setManualOverride(true)}>本场手动</button>
+          </p>}
           {upperFinal && (
             <div className="mdm-final-veto" data-testid="bp-ub-advantage-badge">
               <strong><Crown size={15} />{teamA.shortName} · {twoBans ? '胜者组 2 Ban 优势' : '旧档 · 沿用已提交的禁图'}</strong>

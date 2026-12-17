@@ -1,3 +1,5 @@
+import { legalMapLineup, resolveMapTeam } from './MapLineups';
+import { coachSkill } from './HeadCoach';
 import { vctComposition } from '../data/vctMapMeta';
 import { extendedMapFit } from '../data/extendedAgents';
 import { knownPresetAgent, mapPresetLocks } from '../data/mapAgentPresets';
@@ -789,13 +791,40 @@ export function diagnoseTeamComposition(
   };
 }
 
+/** One measured reserve rotation at a time. Preserve user-authored map presets,
+ * residency, player identity and the actual rookie/bench weapon data. */
+export function coachMapLineup(team:Team,map:MapId){
+  const anchor=draftMapLineup(team,map);
+  if(team.mapAgentPresets?.[map]||team.roster.length!==5)return {agents:anchor,ids:undefined};
+  const base=team.roster.map(p=>p.id), coach=coachSkill(team,'bp');
+  const rate=(t:Team,agents:Record<string,string>)=>vctComposition(Object.values(agents),map).score*.54+
+    t.roster.reduce((sum,p)=>sum+p.rating*.18+(p.agentPool.includes(agents[p.id]??'')?3.2:0),0);
+  const pick=(t:Team)=>adaptVctLineup(t,map,draftMapLineup(t,map),true);
+  let agents=pick(team), choice:string[]|undefined;
+  let best=rate(team,agents)+Math.max(1,4-(coach-70)*.15);
+  for(const player of team.reserves??[]){
+    for(const [i,outgoing] of team.roster.entries()){
+      if(outgoing.id===team.designatedIglId||player.rating<outgoing.rating-8)continue;
+      const ids=[...base]; ids[i]=player.id;
+      if(!legalMapLineup(team,ids))continue;
+      const t=resolveMapTeam(team,ids), draft=pick(t);
+      const score=rate(t,draft);
+      if(score>best+1e-6){best=score;choice=ids; agents=draft;}
+    }
+  }
+  return {agents,ids:choice};
+}
 export function buildAutoMatchDrafts(
-  vetoState: BPVetoSessionState,
+  vetoState: BPVetoSessionState, delegatedSide?:TeamSide,
 ): MatchMapDraftConfig[] {
-  return vetoState.pickedMaps.map((entry) => ({
-    mapId: entry.mapId,
-    startingAttackSide: entry.startingAttackSide ?? 'A',
-    teamAAgents: draftMapLineup(vetoState.teamA, entry.mapId),
-    teamBAgents: draftMapLineup(vetoState.teamB, entry.mapId),
-  }));
+  return vetoState.pickedMaps.map((entry) => {
+    const a=delegatedSide==='A'?coachMapLineup(vetoState.teamA,entry.mapId):undefined;
+    const b=delegatedSide==='B'?coachMapLineup(vetoState.teamB,entry.mapId):undefined;
+    return {
+      mapId:entry.mapId,startingAttackSide:entry.startingAttackSide??'A',
+      teamAAgents:a?.agents??draftMapLineup(vetoState.teamA,entry.mapId),
+      teamBAgents:b?.agents??draftMapLineup(vetoState.teamB,entry.mapId),
+      ...(a?.ids?{teamALineup:a.ids}:{}),...(b?.ids?{teamBLineup:b.ids}:{}),
+    };
+  });
 }

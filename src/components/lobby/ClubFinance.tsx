@@ -46,7 +46,7 @@ function FinanceRules({upkeep}:{upkeep:number}) {
   </details>;
 }
 
-function FinanceDialog({close}:{close:()=>void}) {
+export function FinanceDialog({close}:{close:()=>void}) {
   const ref=useCoachDialog();
   const summary=useCareerStore(s=>s.clubFinance);
   const [filter,setFilter]=useState<'all'|'in'|'out'|'partner'>('all');

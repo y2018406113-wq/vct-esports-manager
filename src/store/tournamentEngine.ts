@@ -1,3 +1,6 @@
+import type { TeamSide } from '../types';
+import { coachMapLineup } from '../engine/BPEngine';
+import { coachVctUtility } from '../engine/HeadCoach';
 import { vctTeamUtility } from '../data/vctMapMeta';
 import { draftMapLineup } from '../engine/BPEngine';
 import { hasMapRotation, mapParticipants, resolveMapTeam, validMapRotation } from '../engine/MapLineups';
@@ -531,12 +534,12 @@ export function quickMapRating(team: Team, mapId: MapId) {
 
 const quickVctCache=new WeakMap<Team['roster'],Map<MapId,number>>();
 function quickVctUtility(team:Team,map:MapId,explicit?:Record<string,string>){
-  if(explicit || team.mapAgentPresets) return vctTeamUtility(Object.values(explicit??draftMapLineup(team,map)),map);
+  if(explicit || team.mapAgentPresets) return coachVctUtility(team,vctTeamUtility(Object.values(explicit??draftMapLineup(team,map)),map));
   let scores=quickVctCache.get(team.roster);
   if(!scores){scores=new Map();quickVctCache.set(team.roster,scores);}
   let result=scores.get(map);
   if(result===undefined){result=vctTeamUtility(Object.values(draftMapLineup(team,map)),map);scores.set(map,result);}
-  return result;
+  return coachVctUtility(team,result);
 }
 
 export function simulateSingleMapScore(
@@ -740,7 +743,7 @@ export function simulateSeriesResult(
   teamB: Team,
   bestOf: 3 | 5,
   rng?: RandomFn,
-  options?: { seed?: number | string; upperBracketAdvantageTeamA?: boolean; doubleBan?: boolean; mapPool?: readonly MapId[]; mapDrafts?: readonly MatchMapDraftConfig[]; reportSeed?: string },
+  options?: { seed?: number | string; upperBracketAdvantageTeamA?: boolean; doubleBan?: boolean; mapPool?: readonly MapId[]; mapDrafts?: readonly MatchMapDraftConfig[]; reportSeed?: string; coachManagedSide?: TeamSide },
 ): {
   teamAMapsWon: number;
   teamBMapsWon: number;
@@ -769,7 +772,13 @@ export function simulateSeriesResult(
     if (teamAMapsWon >= mapsToWin || teamBMapsWon >= mapsToWin) break;
     const mapId = mapPool[i];
     if (!mapId) throw new Error('Series veto did not produce enough maps');
-    const selected=options?.mapDrafts?.[i];
+    const delegated=options?.coachManagedSide;
+    const recommendation=delegated&&!options?.mapDrafts ? coachMapLineup(delegated==='A'?teamA:teamB,mapId) : undefined;
+    const selected=options?.mapDrafts?.[i] ?? (recommendation ? {
+      mapId,startingAttackSide:drafts?.[i]?.startingAttackSide??'A',
+      ...(delegated==='A'?{teamAAgents:recommendation.agents,teamALineup:recommendation.ids}:
+        {teamBAgents:recommendation.agents,teamBLineup:recommendation.ids}),
+    }:undefined);
     if (selected && hasMapRotation(selected) && !validMapRotation(teamA,teamB,selected))
       throw new Error('Invalid registered map lineup');
     const a=resolveMapTeam(teamA,selected?.teamALineup), b=resolveMapTeam(teamB,selected?.teamBLineup);

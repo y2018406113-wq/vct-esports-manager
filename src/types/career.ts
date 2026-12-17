@@ -519,6 +519,7 @@ export interface MatchPreparation {
 }
 
 export interface CareerSaveSnapshot {
+  coachOffice?: import('../store/coachOffice').CoachOffice;
   grassroots?: GrassrootsCareer;
   challengers?: ChallengersState;
   seasonReview?: import('../store/playerDevelopment').SeasonReview;

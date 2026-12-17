@@ -1,3 +1,4 @@
+import { coachFor, coachSkill, coachVctUtility } from './HeadCoach';
 import type { UltimateCastEvent } from '../types';
 import { vctTeamUtility } from '../data/vctMapMeta';
 import { POST_PLANT_CALIBRATION } from './SimulationCalibration';
@@ -494,6 +495,7 @@ export class MatchSimulator {
   // Boolean (including false) = unspent preview. Older pending saves already reserved a timeout.
   private timeoutPreviewWasPaused?: boolean;
   private lastSelectedBuff: TimeoutBuffType | null = null;
+  private autoCoachTimeout=false;
   private timeoutBuffStateA: ActiveTimeoutBuffState | null = null;
   private timeoutBuffStateB: ActiveTimeoutBuffState | null = null;
   private isHighStakesMatch = false;
@@ -735,7 +737,8 @@ export class MatchSimulator {
     const agentsA = presetA ?? { ...selectTeamAgents(this.teamA, this.currentMap.id), ...draft?.teamAAgents };
     const agentsB = presetB ?? { ...selectTeamAgents(this.teamB, this.currentMap.id), ...draft?.teamBAgents };
 
-    this.mapUtility={A:vctTeamUtility(Object.values(agentsA),this.currentMap.id),B:vctTeamUtility(Object.values(agentsB),this.currentMap.id)};
+    this.mapUtility={A:coachVctUtility(this.teamA,vctTeamUtility(Object.values(agentsA),this.currentMap.id)),
+      B:coachVctUtility(this.teamB,vctTeamUtility(Object.values(agentsB),this.currentMap.id))};
     this.updateCompositionRelay();
     this.playerAgentFitBonus = {};
     this.streakyStates = {};
@@ -1628,6 +1631,22 @@ export class MatchSimulator {
   }
 
   /** Preview freezes the same phase as a timeout, without spending or announcing it. */
+  public setAutoCoachTimeout(enabled:boolean) { this.autoCoachTimeout=enabled; }
+  private coachTimeoutAfterLosses() {
+    if(!this.autoCoachTimeout||this.roundHistory.length<3)return;
+    const side=this.controlledSide, team=side==='A'?this.teamA:this.teamB;
+    const coach=coachFor(team);
+    const opponent=side==='A'?'B':'A';
+    // A fresh three-round loss streak, not every subsequent loss in the same run.
+    const recent=this.roundHistory.slice(-4);
+    if(!coach||!recent.slice(-3).every(r=>r.winnerSide===opponent)||(recent.length===4&&recent[0]?.winnerSide===opponent))return;
+    const active=side==='A'?this.timeoutBuffStateA:this.timeoutBuffStateB;
+    if(active||!this.requestTacticalTimeout(side))return;
+    const buff=coach.style==='体系'?'UTILITY_SYNC':coach.style==='应变'?'PISTOL_EXECUTE_BOOST':'CLUTCH_COMPOSURE';
+    this.applyTimeoutBuff(side,buff);
+    this.addCommentary('主教练 '+coach.name+' · 连丢三分，自动暂停调整。','TACTIC','highlight');
+  }
+
   public previewTacticalTimeout(side: TeamSide): boolean {
     if (this.phase === 'MATCH_END' || this.phase === 'TACTICAL_TIMEOUT') {
       return false;
@@ -1696,7 +1715,7 @@ export class MatchSimulator {
     }
     const buffObj: ActiveTimeoutBuffState = {
       buff,
-      remainingRounds: 2,
+      remainingRounds: coachSkill(side==='A'?this.teamA:this.teamB,'timeout')>=84?3:2,
       skipNextRoundDecrement:
         this.phaseBeforeTimeout !== 'BUY_PHASE' &&
         this.phaseBeforeTimeout !== 'ROUND_END' &&
@@ -2857,6 +2876,7 @@ export class MatchSimulator {
     if (!mapWinner) {
       this.decrementTimeoutBuffsAtRoundEnd();
       this.setupRound(this.roundNumber + 1);
+      this.coachTimeoutAfterLosses();
       return;
     }
 
@@ -3209,8 +3229,8 @@ export class MatchSimulator {
     this.streakyStates = { ...saved.streakyStates };
     this.playerAgentFitBonus = { ...saved.playerAgentFitBonus };
     const active = this.players;
-    this.mapUtility={A:vctTeamUtility(active.filter(p=>p.teamSide==='A').map(p=>p.agentId),this.currentMap.id),
-      B:vctTeamUtility(active.filter(p=>p.teamSide==='B').map(p=>p.agentId),this.currentMap.id)};
+    this.mapUtility={A:coachVctUtility(this.teamA,vctTeamUtility(active.filter(p=>p.teamSide==='A').map(p=>p.agentId),this.currentMap.id)),
+      B:coachVctUtility(this.teamB,vctTeamUtility(active.filter(p=>p.teamSide==='B').map(p=>p.agentId),this.currentMap.id))};
     this.updateCompositionRelay();
     this.pistolSeedA = saved.pistolSeedA;
     this.pistolSeedB = saved.pistolSeedB;

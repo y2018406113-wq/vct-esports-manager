@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v4.0.2';
+export const APP_VERSION = 'v4.1.0';
 
 export interface ChangelogRelease {
   version: string;
@@ -9,6 +9,14 @@ export interface ChangelogRelease {
 
 // Newest first. Add a release here and update APP_VERSION when publishing it.
 export const CHANGELOG: readonly ChangelogRelease[] = [
+  {
+    version:'v4.1.0',title:'主教练 · 俱乐部秘书',
+    entries:[
+      {title:'主教练席位',description:'签约职业教练或邀请退役选手执教。BP、临场暂停、赛训与更衣室四项能力各司其职。'},
+      {title:'职责可分项委派',description:'教练按图选人与轮换、优先安排薄弱图训练、管理青训历练，并在连续失分时叫暂停。合同和手动指令仍由经理拍板。'},
+      {title:'俱乐部秘书',description:'待办从本地存档生成，可直达合同、阵容、转会或财务。新档可跳过三步引导，秘书也可隐藏。'},
+    ],
+  },
   {
     version:'v4.0.2',title:'旧版 iPhone 启动热修',
     entries:[

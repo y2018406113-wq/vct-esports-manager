@@ -1,3 +1,6 @@
+import { COACH_DUTIES, coachFor, coachSkill, defaultHeadCoach, normalizeHeadCoach, type CoachDuty } from '../engine/HeadCoach';
+import { addRetiredCoaches, availableCoaches, coachOfficeDefaults, managedByCoach, normalizeCoachOffice, officeLog, staffEligible, type CoachOffice } from './coachOffice';
+import { secondTeamCandidates } from './youthAcademy';
 import { createInitialBPVetoState } from '../engine/BPEngine';
 import { equalRotationDrafts, registerForMaps, validCheckpointRotations } from '../engine/MapLineups';
 import { hasRotationDraft, mapPlans, preparationKey, restorePreparation } from './matchPreparation';
@@ -17,7 +20,7 @@ import {
   masteryAfterSeries, prepareScrim, refreshScrimQuota, simulateMapTraining, simulateScrim,
   type MapTrainingRequest, type ScrimRequest,
 } from './scrims';
-import { hasTacticalLayout, MAP_IDS } from '../data/maps';
+import { hasTacticalLayout, MAP_IDS, MAPS_BY_ID } from '../data/maps';
 import { isPlayableMapId } from '../data/maps/seriesPool';
 import { completeMapProfile } from '../data/maps/simulationProfiles';
 import { historicalStartData, parseHistoricalYear, SIMULATED_DYNASTY } from '../data/eras/historicalSeasons';
@@ -154,6 +157,7 @@ import {
 } from './moraleSystem';
 
 export interface CareerState {
+  coachOffice:CoachOffice;
   challengers?: ChallengersState;
   grassroots?: GrassrootsCareer;
   leagueNews: LeagueNewsItem[];
@@ -213,6 +217,11 @@ export interface CareerState {
 }
 
 export interface CareerActions {
+  hireHeadCoach:(id:string)=>TransferResult;
+  fireHeadCoach:()=>TransferResult;
+  setCoachDuty:(duty:CoachDuty|'all',enabled:boolean)=>void;
+  setSecretary:(action:'hide'|'show'|'step'|'skip')=>void;
+
   startGrassrootsCareer: (config:GrassrootsStartInput)=>TransferResult;
   advanceGrassrootsSeason: ()=>TransferResult;
   simulateGrassrootsRetention: ()=>TransferResult;
@@ -352,6 +361,7 @@ function buildScrimQuota(saved?: ScrimQuotaState): ScrimQuotaState {
 
 export function createInitialState(): CareerState {
   return {
+    coachOffice:coachOfficeDefaults(),
     grassroots: undefined,
     challengers: undefined,
     leagueNews: [],
@@ -409,6 +419,7 @@ export function createSnapshotFromState(state: CareerState): CareerSaveSnapshot 
   return {
     version: state.historical ? 4 : 3,
     rosterVersion: 'v2.7',
+    coachOffice:state.coachOffice,
     ...(state.grassroots ? {grassroots:state.grassroots} : {}),
     ...(state.challengers ? {challengers:state.challengers} : {}),
     ...(state.leagueNews.length ? { leagueNews: state.leagueNews } : {}),
@@ -1876,7 +1887,8 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const priorId = lineup.designatedIglId ?? previous?.designatedIglId;
       const pinned = pinTeamIgl(priorId && !lineup.designatedIglId ? { ...lineup, designatedIglId: priorId } : lineup);
       const bonded = reconcileCohesion(previous, pinned);
-      teams[key] = key===id ? bonded : withAiClub(bonded,year);
+      const staffed=bonded.headCoach===undefined ? {...bonded,headCoach:defaultHeadCoach(bonded)} : bonded;
+      teams[key] = key===id ? staffed : withAiClub(staffed,year);
       if (key === id && priorId && priorId !== pinned.designatedIglId) {
         const prior = previous?.roster.find(p => p.id === priorId);
         iglNotice = (prior?.handle ?? '原指挥') + ' 已离开首发，' +
@@ -1919,7 +1931,47 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       if (--automaticBatchDepth === 0) flushAutoSaves();
     }
   };
+  function runCoachDuties() {
+    const s=get(),team=s.userTeamId?s.teams[s.userTeamId]:undefined;
+    if(!staffEligible(s,team)||!team||!coachFor(team)||s.phase==='LOBBY'||s.phase==='COMPLETED')return;
+    let draft=s;
+    let office=s.coachOffice;
+    if(managedByCoach(s,'academy')){
+      const prospects=secondTeamCandidates(s.youthAcademy,team,s.seasonYear)
+        .filter(p=>!s.youthAcademy.secondTeam?.[playerKey(p)]?.active&&!s.youthAcademy.listed.includes(p.id))
+        .sort((a,b)=>(b.development?.potential??b.rating)-(a.development?.potential??a.rating)||a.id.localeCompare(b.id)).slice(0,5);
+      for(const p of prospects){
+        const plan=manageAcademy(draft,{kind:'secondTeam',id:p.id});
+        if(plan.patch)draft={...draft,...plan.patch};
+      }
+      if(draft.youthAcademy!==s.youthAcademy)office=officeLog(office,'青训：已为合资格新人安排二队历练。');
+    }
+    const trainingKey=[s.seasonYear,s.phase,s.currentWeek,team.id].join(':');
+    if(managedByCoach(s,'training')&&office.lastTraining!==trainingKey){
+      const plan=getScrimPlan(draft);
+      if(!('reason' in plan)){
+        const map=[...plan.maps].filter(id=>(plan.team.mapMastery[id]??100)<100)
+          .sort((a,b)=>(plan.team.mapMastery[a]??100)-(plan.team.mapMastery[b]??100)||a.localeCompare(b))[0];
+        const partner=plan.partners.find(p=>p.id!==plan.opponent?.id)??plan.partners[0];
+        const game=map&&partner&&simulateMapTraining(draft,plan,{teamId:team.id,token:plan.token,partnerId:partner.id,mapIds:[map],start:'attack'});
+        if(game){
+          const coached=cohesionAfterPractice(customAcademyAfterPractice(game.team,s.seasonYear,game.records),
+            coachSkill(team,'locker')>=83?2:1);
+          const quota=draft.scrimQuota;
+          draft={...draft,teams:{...draft.teams,[team.id]:coached},
+            scrimQuota:{...quota,remainingThisWeek:quota.remainingThisWeek-1,history:[...quota.history,...game.records]}};
+          office=officeLog({...office,lastTraining:trainingKey},'赛训：已完成薄弱地图 '+MAPS_BY_ID[map].nameZh+' 的专项训练。');
+        }
+      }
+    }
+    if(draft!==s||office!==s.coachOffice)set({
+      ...(draft.youthAcademy!==s.youthAcademy?{youthAcademy:draft.youthAcademy}:{}),
+      ...(draft.teams!==s.teams?{teams:draft.teams}:{}),
+      ...(draft.scrimQuota!==s.scrimQuota?{scrimQuota:draft.scrimQuota}:{}),coachOffice:office,
+    });
+  }
   const triggerAutoSave = () => {
+    runCoachDuties();
     const snapshot = createSnapshotFromState(get());
     if (!snapshot) return;
     if (!snapshot.historical && !automaticBatchDepth) { persistAutoSave(snapshot); return; }
@@ -2080,7 +2132,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       stage2Regular:[],stage2Playoffs:null,stage2TeamsGroupOverrides:{},championsShanghai:null,
       regularSchedule:[],playoffsBracket:kickoffBrackets?.[region]??[],championTeamId:null,migrationNotice:null,
       activeLiveMatch:null,preparation:undefined,matchHeatmaps:{},historicalMapPools:{},
-      playerHonors:retireHonoredPlayers(s.playerHonors,retiredPlayers,s.seasonYear,s.teams),matchReports:allMatchReports(s),
+      playerHonors:retireHonoredPlayers(s.playerHonors,retiredPlayers,s.seasonYear,s.teams),coachOffice:addRetiredCoaches(s.coachOffice,retiredPlayers),matchReports:allMatchReports(s),
       scrimQuota:refreshScrimQuota(s.scrimQuota),clubhouse:resetClubhouseForNewSeason(s.clubhouse),
     });
     triggerAutoSave();
@@ -2090,6 +2142,40 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
 
   return {
     ...createInitialState(),
+
+    hireHeadCoach:id=>{
+      const s=get(),team=s.userTeamId?s.teams[s.userTeamId]:undefined;
+      const coach=availableCoaches(s).find(x=>x.id===id);
+      if(!staffEligible(s,team)||!team||!coach)return {ok:false,message:'教练不可签约，或正在备战/比赛中。'};
+      if(s.clubFinance.balance<coach.fee||s.clubFinance.balance<=0)return {ok:false,message:'预算不足，不能签约。'};
+      const receipt={id:'coach:'+team.id+':'+newRecordId(),category:'TRANSFER' as const,kind:'salary' as const,
+        date:new Date().toISOString(),seasonYear:s.seasonYear,amount:-coach.fee,note:'主教练签约 · '+coach.name};
+      set({teams:{...s.teams,[team.id]:{...team,headCoach:coach}},
+        clubFinance:{...s.clubFinance,balance:s.clubFinance.balance-coach.fee,ledger:[...s.clubFinance.ledger,receipt]},
+        coachOffice:officeLog(s.coachOffice,'主教练 '+coach.name+' 已签约。')});
+      triggerAutoSave();return {ok:true,message:coach.name+' 已签约。'};
+    },
+    fireHeadCoach:()=>{
+      const s=get(),team=s.userTeamId?s.teams[s.userTeamId]:undefined;
+      if(!staffEligible(s,team)||!team||!coachFor(team))return {ok:false,message:'没有可解雇的主教练，或正在备战。'};
+      set({teams:{...s.teams,[team.id]:{...team,headCoach:null}},coachOffice:officeLog(s.coachOffice,'主教练席位已空缺；托管暂缓。')});
+      triggerAutoSave();return {ok:true,message:'已解雇主教练。'};
+    },
+    setCoachDuty:(duty,enabled)=>{
+      const s=get();if(!s.activeSlotId||typeof enabled!=='boolean'||(duty!=='all'&&!COACH_DUTIES.includes(duty)))return;
+      const office=s.coachOffice;
+      const map={...office.enabled};
+      for(const key of duty==='all'?COACH_DUTIES:[duty])map[key]=enabled;
+      set({coachOffice:{...office,enabled:map}});
+      triggerAutoSave();
+    },
+    setSecretary:action=>{
+      const s=get();if(!s.activeSlotId)return;
+      const office=s.coachOffice;
+      set({coachOffice:action==='hide'||action==='show'?{...office,hidden:action==='hide'}:
+        {...office,guide:(action==='skip'?3:Math.min(3,office.guide+1)) as CoachOffice['guide']}});
+      triggerAutoSave();
+    },
 
     startGrassrootsCareer:config=>{
       const state=get();
@@ -2110,6 +2196,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       }
       set({...defaults,...roster,teams,careerId,activeSlotId:home.id+':career:'+careerId,seasonYear:year,
         phase:'CHALLENGERS',userTeamId:home.id,globalPlayerPatches:state.globalPlayerPatches,saveSlots:state.saveSlots,
+        coachOffice:coachOfficeDefaults(0),
         grassroots:{teamId:home.id,region:home.region,tier:'challengers',foundedYear:year,history:[]},
         challengers:createChallengers(year,[grassrootsEntry(home)]),
         transferMarket:{...transferMarket,aiActivity:state.transferMarket.aiActivity},
@@ -2307,7 +2394,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         const { teams } = roster;
         const kickoff = year===2024 ? kickoff2024(teams) : historicalKickoff(year, teams);
         set({
-          ...defaults, ...roster, globalPlayerPatches, saveSlots:get().saveSlots,
+          ...defaults, ...roster, coachOffice:coachOfficeDefaults(0),globalPlayerPatches, saveSlots:get().saveSlots,
           challengers:createChallengers(year),
           transferMarket: { ...transferBook(roster), ...marketPreference },
           historical:year===2024?{...source.meta,editionVersion:source.meta.editionVersion+':circuit-v1'}:source.meta,
@@ -2337,7 +2424,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const resolvedSlotId = slotId ?? `slot-${teamId}-${Date.now()}`;
 
       set({
-        historicalMapPools: {}, historical: null, seasonReview: undefined, leagueNews: [],
+        coachOffice:coachOfficeDefaults(0),historicalMapPools: {}, historical: null, seasonReview: undefined, leagueNews: [],
         grassroots:undefined,challengers:createChallengers(2026),
         activeSlotId: resolvedSlotId,
         careerId,
@@ -2461,7 +2548,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         transferMarket: transferBook({ ...roster, youthAcademy, seasonYear:source.meta.year }, settled.transferMarket, true),
         youthAcademy,
         seasonReview: growth.seasonReview,
-        playerHonors:retireHonoredPlayers(state.playerHonors,retiredPlayers,state.seasonYear,state.teams),
+        playerHonors:retireHonoredPlayers(state.playerHonors,retiredPlayers,state.seasonYear,state.teams),coachOffice:addRetiredCoaches(state.coachOffice,retiredPlayers),
         currentWeek:deriveCurrentWeek(source.stage1), stage1Regular:source.stage1,
         stage2Regular:source.stage2, stage2TeamsGroupOverrides:source.stage2Groups,
         regularSchedule:source.stage1, playoffsBracket:[], kickoffBrackets, mastersSantiago:null,
@@ -2724,7 +2811,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         seasonYear: nextSeasonYear,
         grassroots:seat,
         challengers:createChallengers(nextSeasonYear,[],state.challengers),
-        playerHonors:retireHonoredPlayers(current.playerHonors,retiredPlayers,current.seasonYear,current.teams),
+        playerHonors:retireHonoredPlayers(current.playerHonors,retiredPlayers,current.seasonYear,current.teams),coachOffice:addRetiredCoaches(current.coachOffice,retiredPlayers),
         matchReports: allMatchReports(state),
         phase: 'KICKOFF',
         currentWeek: 1,
@@ -2753,7 +2840,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
 
     returnToLobby: () => {
       set({
-        phase: 'LOBBY', historical: null, activeSlotId: null, careerId: null, activeLiveMatch: null, leagueNews: [],
+        coachOffice:coachOfficeDefaults(),phase: 'LOBBY', historical: null, activeSlotId: null, careerId: null, activeLiveMatch: null, leagueNews: [],
         grassroots:undefined,challengers:undefined,
         transferMarket: transferBook({ teams: {}, freeAgents: [] }),
         preparation: undefined, lastSavedAt: null, playerPatches: {}, matchReports: {}, seasonReview: undefined, playerHonors:undefined,
@@ -2776,7 +2863,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const { team, records } = result;
       const quota = state.scrimQuota;
       set({
-        teams: { ...state.teams, [team.id]: cohesionAfterPractice(customAcademyAfterPractice(team, state.seasonYear, records), records.length) },
+        teams: { ...state.teams, [team.id]: cohesionAfterPractice(customAcademyAfterPractice(team, state.seasonYear, records), records.length*(coachSkill(team,'locker')>=83?2:1)) },
         scrimQuota: { ...quota, remainingThisWeek: quota.remainingThisWeek - records.length, history: [...quota.history, ...records] },
       });
       triggerAutoSave();
@@ -2790,7 +2877,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const record = simulateScrim(state, plan, request);
       if (!record) return null;
       const quota = state.scrimQuota;
-      const team = cohesionAfterPractice(customAcademyAfterPractice(plan.team, state.seasonYear, [record]), 1);
+      const team = cohesionAfterPractice(customAcademyAfterPractice(plan.team, state.seasonYear, [record]), coachSkill(plan.team,'locker')>=83?2:1);
       set({ ...(team !== plan.team ? { teams: { ...state.teams, [team.id]: team } } : {}), scrimQuota: {
         ...quota, remainingThisWeek: quota.remainingThisWeek - 1, history: [...quota.history, record],
       } });
@@ -2837,12 +2924,14 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const plans=replay && mapPlans(replay.veto,replay.drafts);
       if ((prepared || hasRotationDraft(draft)) && !plans) return null;
       const seed = fixtureSeed(state.seasonYear, target.id, teamA.id, teamB.id);
-      const bench=plans ? state.youthAcademy.reserves.map(r=>r.player) : [];
+      const delegate=managedByCoach(state,'bp')&&!state.transferMarket.loan&&!plans;
+      const bench=plans||delegate ? state.youthAcademy.reserves.map(r=>r.player) : [];
       const a=seriesTeam(teamA,bench), b=seriesTeam(teamB,bench);
       const simResult = simulateSeriesResult(a, b, target.bestOf, rng, {
         seed,
         mapPool: pool.kind === 'ready' ? pool.maps : state.historical?.year === 2024 && !plans ? periodPool2024(target) : undefined,
         ...(plans ? {mapDrafts:plans} : {}),
+        ...(delegate?{coachManagedSide:a.id===state.userTeamId?'A' as const:'B' as const}:{}),
         upperBracketAdvantageTeamA: Boolean(target.upperBracketAdvantage),
         doubleBan: target.bracketSlot === 'GF' && hasUpperFinalist(target, getActiveStageMatches(state)),
         reportSeed: seed,
@@ -3288,6 +3377,9 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         migrated.activeLiveMatch = readCheckpoint(migrated, archived, isHistory || managedTeam === migrated.userTeamId);
       }
 
+      migrated.coachOffice=normalizeCoachOffice(snapshot.coachOffice);
+      migrated.teams=Object.fromEntries(Object.entries(migrated.teams).map(([id,t])=>[id,
+        {...t,headCoach:t.headCoach===null?null:normalizeHeadCoach(t.headCoach)??defaultHeadCoach(t)}]));
       migrated.transferMarket = transferBook(migrated, snapshot.transferMarket);
       if (migrated.grassroots?.tier==='challengers') migrated.clubFinance=settleGrassrootsFinance(migrated);
       if (migrated.userTeamId && snapshot.phase === 'COMPLETED' && migrated.seasonYear > snapshot.seasonYear) {

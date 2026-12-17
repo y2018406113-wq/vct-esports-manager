@@ -1,0 +1,146 @@
+import { useState } from 'react';
+import { Bell, ClipboardCheck, GraduationCap, UserCog } from 'lucide-react';
+import { COACH_DUTIES, COACH_SKILLS, coachFor, type CoachDuty } from '../../engine/HeadCoach';
+import { availableCoaches, staffEligible } from '../../store/coachOffice';
+import { expiringAcademy, expiringGrassroots, expiringCount } from '../../store/contractRenewal';
+import { lineupNotice, transferWindow } from '../../store/transferWindow';
+import { useCareerStore } from '../../store';
+import { ContractDesk } from './ContractDesk';
+import './coach-office.css';
+
+const labels={bp:'BP 体系',timeout:'临场暂停',training:'赛训培养',locker:'更衣室管理'};
+const money=(n:number)=>n.toLocaleString('zh-CN');
+const instructions:Record<CoachDuty,[string,string]>={
+ bp:['赛前 BP 与逐图选人','按实际图池选图；用熟练英雄配体系，若合法替补更适合该图才替换一人。'],
+ training:['日常赛训','在有配额且下场赛程已知时，每周优先练一张薄弱地图。'],
+ academy:['青训队管理','安排符合条件的青年选手参加二队；续约仍由经理确认。'],
+ timeout:['临场战术暂停','一张地图首次连丢三分时，若有次数且没有生效中的战术卡，由教练暂停并复盘。'],
+};
+
+function Ratings({skills}:{skills:NonNullable<ReturnType<typeof coachFor>>['skills']}){
+ return <dl className="coach-office-stats">
+  {COACH_SKILLS.map(k=><div key={k}><dt>{labels[k]}</dt><dd>{skills[k]}</dd></div>)}
+ </dl>;
+}
+
+export function HeadCoachOffice(){
+ const state=useCareerStore();
+ const [message,say]=useState('');
+ const [market,showMarket]=useState(false);
+ const team=state.userTeamId?state.teams[state.userTeamId]:undefined;
+ if(!team||!state.activeSlotId)return null;
+ const coach=coachFor(team), canStaff=staffEligible(state,team);
+ const office=state.coachOffice;
+ const roster=availableCoaches(state);
+ return <main className="coach-office" aria-label="主教练办公室">
+  <section className="coach-office-header circuit-panel" data-testid="head-coach-office">
+   <div>
+    <p className="circuit-eyebrow">HEAD COACH · {team.shortName}</p><h1 className="vct-display">主教练办公室</h1>
+    <p>你决定方向，教练负责执行。每项职权可以单独收回。</p>
+   </div>
+   <div className="coach-office-status">
+    <strong><UserCog size={18} aria-hidden="true"/>{coach?.name??'主教练席位空缺'}</strong>
+    {coach&&<><small>{coach.style}型 · {coach.source==='retired'?'退役转型':coach.source==='default'?'俱乐部默认席位':'教练市场签约'}</small>
+      <Ratings skills={coach.skills}/></>}
+    <div className="coach-office-actions">
+     <button type="button" className="circuit-link min-h-11" onClick={()=>showMarket(!market)}>{market?'收起教练市场':'打开教练市场'}</button>
+     {coach&&<button type="button" disabled={!canStaff} className="circuit-link min-h-11 text-warn"
+       onClick={()=>{if(window.confirm('解雇 '+coach.name+'？原签约费用不退；席位空缺期间托管暂停。'))say(state.fireHeadCoach().message);}}>解雇主教练</button>}
+    </div>
+    {message&&<p role="status" data-testid="head-coach-receipt">{message}</p>}
+   </div>
+  </section>
+  {market&&<section className="circuit-panel coach-office-box" aria-label="教练市场">
+   <h2>教练市场</h2><p>当前可用预算 {money(state.clubFinance.balance)}。签约一次扣费，不向任何外部服务付款。备战和实况期间不能换教练。</p>
+   <div className="coach-market-grid">
+    {roster.map(candidate=><article className="coach-market-row" key={candidate.id}>
+     <h3>{candidate.name} <small>{candidate.style}型 · {candidate.source==='retired'?'退役转型':'职业教练'}</small></h3>
+     <Ratings skills={candidate.skills}/>
+     <button type="button" className="circuit-cta min-h-11 px-3" disabled={!canStaff||candidate.fee>state.clubFinance.balance}
+      onClick={()=>{if(window.confirm('花费 '+money(candidate.fee)+' 游戏币签约 '+candidate.name+'？'+(coach?'将替换当前主教练。':'')))
+       say(state.hireHeadCoach(candidate.id).message);}}>签约 · {money(candidate.fee)}</button>
+    </article>)}
+   </div>
+  </section>}
+  <section className="circuit-panel coach-office-box" aria-label="教练委派" data-testid="coach-delegation">
+   <div className="coach-office-subhead">
+    <div><h2><ClipboardCheck size={21} aria-hidden="true"/>职责委派</h2><p>{coach?'四项托管彼此独立。手动战术、已保存 BP 和经理的续约决定仍优先。':'席位空缺。可以预设开关，签约教练后托管才会执行。'}</p></div>
+    <div className="coach-office-actions">
+     <button type="button" className="circuit-cta min-h-11 px-3" onClick={()=>state.setCoachDuty('all',true)}>一键开启助理教练托管</button>
+     <button type="button" className="circuit-link min-h-11" onClick={()=>state.setCoachDuty('all',false)}>全部手动</button>
+    </div>
+   </div>
+   <div className="coach-duty-grid">
+    {COACH_DUTIES.map(k=><article key={k} className="coach-duty">
+     <div><h3>{instructions[k][0]}</h3><p>{instructions[k][1]}</p></div>
+     <button type="button" role="switch" aria-checked={office.enabled[k]} aria-label={instructions[k][0]}
+      data-testid={'coach-duty-'+k} className="circuit-link min-h-11" onClick={()=>state.setCoachDuty(k,!office.enabled[k])}>
+      {office.enabled[k]?'已委派':'手动'}</button>
+    </article>)}
+   </div>
+   <div className="coach-office-actions">
+    <button type="button" className="circuit-link min-h-11" onClick={()=>state.setSecretary(office.hidden?'show':'hide')}>
+      {office.hidden?'恢复俱乐部秘书':'隐藏俱乐部秘书'}</button>
+   </div>
+   {!!office.log.length&&<details open><summary>最近执行</summary><ul>{office.log.slice(0,6).map((log,i)=><li key={i}>{log}</li>)}</ul></details>}
+  </section>
+  <div id="coach-contract-desk"><ContractDesk team={team} review/></div>
+ </main>;
+}
+
+export type SecretaryTarget='contracts'|'lineup'|'market'|'finance'|'sponsor'|'coach'|'academy';
+interface Task {id:SecretaryTarget; title:string; reason:string; urgent?:boolean}
+export function secretaryTasks(state:ReturnType<typeof useCareerStore.getState>):Task[]{
+ const team=state.userTeamId?state.teams[state.userTeamId]:undefined;
+ if(!team||!state.activeSlotId)return [];
+ const list:Task[]=[];
+ const n=Math.max(expiringCount(state,team),expiringAcademy(state,team).length+expiringGrassroots(state,team).length);
+ const lineup=lineupNotice(state);
+ if(lineup)list.push({id:'lineup',title:'先补齐首发',reason:lineup,urgent:true});
+ if(state.clubFinance.balance<=30000)list.push({id:'finance',title:state.clubFinance.balance<=0?'俱乐部财政预警':'留出续约和运营预算',reason:'当前余额 '+money(state.clubFinance.balance)+'，先核对现金流。',urgent:true});
+ if(n)list.push({id:'contracts',title:n+' 份合同待处理',reason:'检查一线、替补与到期青训，跨年前由你确认。',urgent:true});
+ const missing=(['Controller','Initiator','Sentinel','Duelist'] as const).filter(role=>!team.roster.some(p=>p.role===role));
+ if(!lineup&&missing.length)list.push({id:'lineup',title:'首发体系有位置缺口',reason:'缺 '+missing.map(r=>({Controller:'控场',Initiator:'先锋',Sentinel:'哨位',Duelist:'决斗'}[r])).join('、')+'；赛前可核查配阵。'});
+ if(transferWindow(state).open)list.push({id:'market',title:'转会窗口开放',reason:'可在名单锁定前完成引援与交易。'});
+ if(!state.clubFinance.ledger.some(row=>row.seasonYear===state.seasonYear&&row.kind==='sponsorBase'))
+   list.push({id:'sponsor',title:'核查本季赞助',reason:'赛季初可选择方案，查看分成与年度目标。'});
+ if(!coachFor(team)||!Object.values(state.coachOffice.enabled).some(Boolean))
+   list.push({id:'coach',title:'设置教练职责',reason:'可保留手动，也可随时单项委派。'});
+ if(list.length<2&&!list.some(t=>t.id==='academy'))list.push({id:'academy',title:'查看青训名单',reason:'确认二队历练与下一份合同。'});
+ if(list.length<2)list.push({id:'coach',title:'检查赛前安排',reason:'查看教练执行记录和剩余职责。'});
+ return list.slice(0,4);
+}
+const guide=[['认识管理中心','先看合同、名单和资金。不知道先做什么，就从高亮待办开始。','contracts'],
+ ['安排教练职责','四项职权可单独委派；赛前留一拍，可切回手动。','coach'],
+ ['看青训与续约','青训可以代管比赛，但签约与跨年放人始终由你决定。','academy']] as const;
+
+export function ClubSecretary({onGo}:{onGo:(to:SecretaryTarget)=>boolean}){
+ const state=useCareerStore();
+ const [open,setOpen]=useState(false);
+ const office=state.coachOffice;
+ const tasks=secretaryTasks(state);
+ if(office.hidden||!tasks.length)return null;
+ const step=office.guide!==3?guide[office.guide]:null;
+ return <aside className="club-secretary" aria-label="俱乐部秘书">
+  {open&&<section id="club-secretary-sheet" className="club-secretary-sheet" data-testid="secretary-sheet">
+   <header><div><p className="circuit-eyebrow">CLUB SECRETARY · 本地存档</p><h2>今天先处理这些</h2></div>
+    <button type="button" className="circuit-link min-h-11" onClick={()=>setOpen(false)}>折叠</button></header>
+   {step&&<section className="secretary-guide" aria-label="新手三步引导">
+    <strong><GraduationCap size={17} aria-hidden="true"/> 第 {office.guide+1}/3 步 · {step[0]}</strong>
+    <p>{step[1]}</p><div className="coach-office-actions">
+     <button type="button" className="circuit-link min-h-11" onClick={()=>{if(onGo(step[2])){state.setSecretary('step');setOpen(false);}}}>前往查看</button>
+     <button type="button" className="circuit-link min-h-11" onClick={()=>state.setSecretary('step')}>下一步</button>
+     <button type="button" className="circuit-link min-h-11" onClick={()=>state.setSecretary('skip')}>跳过引导</button>
+    </div>
+   </section>}
+   <ul>{tasks.map((task,i)=><li key={task.id+':'+i} data-urgent={task.urgent===true}>
+    <div><strong>{task.title}</strong><p>{task.reason}</p></div>
+    <button type="button" className="circuit-link min-h-11" aria-label={'直达：'+task.title}
+      onClick={()=>{if(onGo(task.id))setOpen(false);}}>直达</button>
+   </li>)}</ul>
+   <button type="button" className="circuit-link min-h-11" onClick={()=>state.setSecretary('hide')}>隐藏秘书</button>
+  </section>}
+  <button type="button" className="secretary-trigger" aria-expanded={open} aria-controls={open?'club-secretary-sheet':undefined}
+    data-testid="secretary-trigger" onClick={()=>setOpen(!open)}><Bell size={18} aria-hidden="true"/>俱乐部秘书<span>{tasks.length}</span></button>
+ </aside>;
+}

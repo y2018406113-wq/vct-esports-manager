@@ -1,3 +1,4 @@
+import { managedByCoach } from '../../store/coachOffice';
 import { fixtureSeed } from '../../engine/SeededRng';
 import { broadcastPool, checkpointMatchesFixture, findMatchById, getActiveStageMatches, liveMatchScope, matchPoolForCareer } from '../../store/useCareerStore';
 import { seriesTeam } from '../../store/playerRegions';
@@ -397,6 +398,7 @@ function NativeLiveMatchView({
             roundEndDurationSec: 2.8,
           });
       sim.setCareerMatchFlag(cfg.isCareerMatch);
+      sim.setAutoCoachTimeout(cfg.isCareerMatch&&managedByCoach(career,'timeout'));
       simRef.current = sim;
       notebook.current = new MatchNotebook(cfg.coachNotes, cfg.restoreState);
       const snap = notebook.current.read(sim);
