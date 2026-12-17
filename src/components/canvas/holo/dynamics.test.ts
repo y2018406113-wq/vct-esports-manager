@@ -183,10 +183,10 @@ describe('Haven Pro 动态沙盘：仅消费已有状态', () => {
     f.module.dispose();
   });
 
-  it('Ascent uses compact alloy counters, a pitched floor projection and readable health; other maps stay on the original deck', () => {
+  it('Ascent uses compact alloy counters, a pitched floor projection and readable health; unrefined maps keep the original deck', () => {
     const height=(x:number,y:number)=>.15*x+.08*y-74;
     const f=fixture({ ...fixtureMap,id:'ascent' },height);
-    const g=fixture(fixtureMap,height);
+    const g=fixture();
     const p=player({hp:42,position:{x:415,y:485}});
     const f0=frame({players:[p]});
     const unchanged=JSON.stringify(f0);
@@ -218,6 +218,19 @@ describe('Haven Pro 动态沙盘：仅消费已有状态', () => {
     f.module.dispose();
     expect(disposed).toHaveBeenCalledTimes(1);
     g.module.dispose();
+  });
+
+  it('an existing refined map can opt in to the same readability without writing back elevation', () => {
+    const height=(x:number,z:number)=>x*.02+z*.01;
+    const f=fixture(fixtureMap,height);
+    const p=player({hp:67});
+    const snapshot=frame({players:[p]});
+    const before=JSON.stringify(snapshot);
+    f.module.update(snapshot,f.view);
+    expect(f.scene.getObjectByName('holo-pro-actor').position.y).toBe(height(p.position.x,p.position.y));
+    expect(f.labelLayer.children[0]!.dataset).toMatchObject({skin:'engraved',hp:'67'});
+    expect(JSON.stringify(snapshot)).toBe(before);
+    f.module.dispose();
   });
 
   it('Ascent raises smoke and real shot transforms to the same visual floor; freeze does not rewrite coordinates', () => {

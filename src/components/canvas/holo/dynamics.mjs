@@ -165,10 +165,14 @@ export function createHoloDynamics({scene,map,labelLayer,project,heightAt}) {
   const actors=new Map(), utilities=new Map(), effects=new Map(), seen=new Map();
   const half=map.coordinateSpace/2;
   const point=new T.Vector3();
-  const ascent=map.id==='ascent' ? ascentPuckKit() : null;
-  const ground=ascent && heightAt ? heightAt : flatHeight;
-  const textProbe=ascent ? labelLayer.ownerDocument.createElement('canvas').getContext?.('2d') : null;
-  const measureName=ascent ? (handle,em) => [10,12].map(px=>{
+  // A populated terrain sampler opts a polished map into the engraved deck.
+  // The approved Ascent path is identical, including fixture previews that
+  // don't supply a sampler. Untouched maps keep the older counters.
+  const skin=map.id==='ascent' ? 'ascent' : heightAt ? 'engraved' : null;
+  const deck=skin ? ascentPuckKit() : null;
+  const ground=heightAt ?? flatHeight;
+  const textProbe=deck ? labelLayer.ownerDocument.createElement('canvas').getContext?.('2d') : null;
+  const measureName=deck ? (handle,em) => [10,12].map(px=>{
     if (!textProbe) return Math.ceil(em*px*1.13)+2;
     textProbe.font='750 '+px+'px "Segoe UI Variable", "Segoe UI", "Microsoft YaHei", sans-serif';
     // The 1.5% letter spacing in the nameplate isn't included in TextMetrics.
@@ -233,13 +237,13 @@ export function createHoloDynamics({scene,map,labelLayer,project,heightAt}) {
       present.add(p.playerId);
       let node=actors.get(p.playerId);
       if (!node) {
-        const shape=ascent ? ascent.shape(MINT) : actorShape(MINT);
-        const vision=ascent ? ascentVision(MINT,ground) : visionMesh(MINT);
+        const shape=deck ? deck.shape(MINT) : actorShape(MINT);
+        const vision=deck ? ascentVision(MINT,ground) : visionMesh(MINT);
         const label=createLabel(labelLayer,'holo-pro-name');
-        if (ascent) label.dataset.skin='ascent';
+        if (skin) label.dataset.skin=skin;
         const name=labelLayer.ownerDocument.createElement('span');
         label.append(name);
-        node={shape,vision,label,name,hero:!!ascent,placed:false,target:new T.Vector3(),heading:p.facingRad};
+        node={shape,vision,label,name,hero:!!deck,placed:false,target:new T.Vector3(),heading:p.facingRad};
         actors.set(p.playerId,node);
         group.add(shape.root,vision.root);
       }
@@ -288,7 +292,7 @@ export function createHoloDynamics({scene,map,labelLayer,project,heightAt}) {
       const life=clamp((shot.durationMs??220)/1000,.045,.46);
       const age=recordedEffectAge(shot,frame.roundElapsedSec,now);
       if (age>=life) continue;
-      addFx('shot:'+shot.id,'shot',time,age,()=>tracer(newPlace(shot.from,ascent?9.6:14),newPlace(shot.to,ascent?8.9:10),shot.color??'#9dc9de',life));
+      addFx('shot:'+shot.id,'shot',time,age,()=>tracer(newPlace(shot.from,deck?9.6:14),newPlace(shot.to,deck?8.9:10),shot.color??'#9dc9de',life));
     }
     for(const hit of frame.damagePopups??[]) {
       if (!asPoint(hit.position) || !Number.isFinite(hit.amount) || hit.amount<=0) continue;
@@ -447,7 +451,7 @@ export function createHoloDynamics({scene,map,labelLayer,project,heightAt}) {
     seen.clear();
     group.removeFromParent();
     disposeTree(group);
-    ascent?.dispose();
+    deck?.dispose();
     group.clear();
     smokeView=undefined;
   }};

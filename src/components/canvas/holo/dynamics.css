@@ -69,9 +69,9 @@
 .holo-pro-name[hidden],
 .holo-pro-smoke-label[hidden] { display: none; }
 
-/* Ascent master: etched dark face, restrained warm metal edge, independent
+/* Engraved diorama deck: etched dark face, restrained warm metal edge, independent
    numeric HP and a legible health rail in both overview and site shots. */
-.holo-pro-name[data-skin="ascent"] {
+.holo-pro-name:is([data-skin="ascent"],[data-skin="engraved"]) {
   justify-content: space-between;
   gap: 5px;
   height: 22px;
@@ -89,16 +89,16 @@
   font-weight: 750;
   letter-spacing: .015em;
 }
-.holo-pro-name[data-skin="ascent"]::after {
+.holo-pro-name:is([data-skin="ascent"],[data-skin="engraved"])::after {
   content: attr(data-hp);
   color: var(--ascent-hp);
   font: 700 9px/1 Consolas, monospace;
   font-variant-numeric: tabular-nums;
 }
-.holo-pro-name[data-skin="ascent"][data-detail="true"] {
+.holo-pro-name:is([data-skin="ascent"],[data-skin="engraved"])[data-detail="true"] {
   height: 25px;
   padding-inline: 7px 5px;
   font-size: 12px;
 }
-.holo-pro-name[data-skin="ascent"][data-detail="true"]::after { font-size: 10px; }
-.holo-pro-name[data-skin="ascent"][data-ult-full="true"] > span { color: #ffe099; }
+.holo-pro-name:is([data-skin="ascent"],[data-skin="engraved"])[data-detail="true"]::after { font-size: 10px; }
+.holo-pro-name:is([data-skin="ascent"],[data-skin="engraved"])[data-ult-full="true"] > span { color: #ffe099; }

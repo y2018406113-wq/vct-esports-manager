@@ -48,7 +48,7 @@ export function createHoloDynamics(options: {
   labelLayer: HTMLDivElement;
   map: TacticalMapData;
   project: (world: WorldPoint) => ScreenPoint;
-  /** Visual elevation only, in unshifted map coordinates; Ascent uses it for its raised lanes. */
+  /** Render-only map elevation in unshifted coordinates. Opts a refined deck into engraved actors. */
   heightAt?: (x: number, y: number) => number;
 }): {
   update(frame: HoloDynamicsFrame, view: HoloDynamicsView): { smokes: number; shots: number; impacts: number; waves: number; recentEffects: number };
