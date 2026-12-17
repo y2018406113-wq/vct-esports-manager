@@ -101,6 +101,7 @@ export class UtilitySystem {
   constructor(
     private readonly onDamage?: (owner: LivePlayerState, victim: LivePlayerState, damage: number) => void,
     private readonly matchEventId?: (prefix: string) => string,
+    private readonly onUltimate?: (player:LivePlayerState, name:string) => void,
   ) {}
 
   public activeUtilities: ActiveUtilityInstance[] = [];
@@ -258,6 +259,7 @@ export class UtilitySystem {
       if (effect === 'arm') {
         caster.ultimateSec = ability.durationSec;
         caster.ultimateAmmo = ability.charges;
+        this.onUltimate?.(caster,ability.nameZh);
         return true;
       }
     } else {
@@ -312,6 +314,7 @@ export class UtilitySystem {
       isUltimate: slot === 'X',
       label: utilType === 'molly' ? ability.nameZh : params.label ?? ability.nameZh,
     });
+    if(slot==='X') this.onUltimate?.(caster,ability.nameZh);
 
     return true;
   }

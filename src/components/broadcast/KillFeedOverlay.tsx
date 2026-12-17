@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { Cloud, Crosshair, EyeOff, Flame, Repeat } from 'lucide-react';
-import type { KillFeedEvent, TeamSide } from '../../types';
+import type { KillFeedEvent, TeamSide, UltimateCastEvent } from '../../types';
 import { recordedKillSource } from '../../utils/killFeedLabels';
 import { KillFeedWeaponOrAbilityIcon } from './KillFeedIcons';
 
@@ -18,16 +18,20 @@ interface RoundKillFeedOverlayProps extends KillFeedOverlayProps {
 
 export function LiveKillFeedDock({
   id,
-  visible,
+  visible,ultimateCasts,
   ...props
-}: Omit<RoundKillFeedOverlayProps, 'compact' | 'replay'> & { id: string; visible: boolean }) {
+}: Omit<RoundKillFeedOverlayProps, 'compact' | 'replay'> & { id: string; visible: boolean; ultimateCasts?: readonly UltimateCastEvent[] }) {
   return (
     <section id={id} aria-label="击杀播报" data-testid="live-killfeed-dock"
       className="mdm-kill-dock" hidden={!visible}>
       {visible && (
         <>
           <span className="mdm-kill-label">击杀播报</span>
-          <RoundKillFeedOverlay {...props} compact />
+          <div className="min-w-0">
+            {ultimateCasts?.slice(-1).map(e=><span key={e.id} data-testid="live-ultimate-feed"
+              className="vct-ult-chip" style={{opacity:Math.min(1,e.remainingSec/.42)}}>{e.handle} · 释放【{e.name}】</span>)}
+            <RoundKillFeedOverlay {...props} compact />
+          </div>
         </>
       )}
     </section>

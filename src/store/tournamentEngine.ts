@@ -1,3 +1,5 @@
+import { vctTeamUtility } from '../data/vctMapMeta';
+import { draftMapLineup } from '../engine/BPEngine';
 import { hasMapRotation, mapParticipants, resolveMapTeam, validMapRotation } from '../engine/MapLineups';
 import { quickScript, scriptRoundEdge } from '../engine/ScriptPlanner';
 import { createSeededRng } from '../engine/SeededRng';
@@ -527,17 +529,29 @@ export function quickMapRating(team: Team, mapId: MapId) {
   return rating + delta / team.roster.length;
 }
 
+const quickVctCache=new WeakMap<Team['roster'],Map<MapId,number>>();
+function quickVctUtility(team:Team,map:MapId,explicit?:Record<string,string>){
+  if(explicit || team.mapAgentPresets) return vctTeamUtility(Object.values(explicit??draftMapLineup(team,map)),map);
+  let scores=quickVctCache.get(team.roster);
+  if(!scores){scores=new Map();quickVctCache.set(team.roster,scores);}
+  let result=scores.get(map);
+  if(result===undefined){result=vctTeamUtility(Object.values(draftMapLineup(team,map)),map);scores.set(map,result);}
+  return result;
+}
+
 export function simulateSingleMapScore(
   teamA: Team,
   teamB: Team,
   mapId: MapId,
   rng: RandomFn = createSeededRng(JSON.stringify([teamA.id, teamB.id, mapId])),
   upperBracketAdvantageTeamA = false,
-  options?: { forceStartingAttackSide?: 'A' | 'B'; reportSeed?: string },
+  options?: { forceStartingAttackSide?: 'A' | 'B'; reportSeed?: string; teamAAgents?:Record<string,string>; teamBAgents?:Record<string,string> },
 ): MapScoreRecord {
   const mapData = mapForTeams(MAPS_BY_ID[mapId], teamA, teamB);
   const attackA = quickScript(teamA, mapId, 'attack'), defenseA = quickScript(teamA, mapId, 'defense');
   const attackB = quickScript(teamB, mapId, 'attack'), defenseB = quickScript(teamB, mapId, 'defense');
+  const utilityA = quickVctUtility(teamA,mapId,options?.teamAAgents);
+  const utilityB = quickVctUtility(teamB,mapId,options?.teamBAgents);
   const ratingA = quickMapRating(teamA, mapId);
   const ratingB = quickMapRating(teamB, mapId);
   const masteryA = teamA.mapMastery[mapId] ?? 75;
@@ -649,7 +663,7 @@ export function simulateSingleMapScore(
         scriptRoundEdge(atkIsA ? defenseB : attackB, round, lossStreakB, scoreB, scoreA)
       ) / 15 +
       momentumLogit +
-      (atkIglEdge - defIglEdge) * 2.4;
+      (atkIglEdge - defIglEdge) * 2.4 + (atkIsA?1:-1)*(utilityA-utilityB)*.054;
     const atkWinProb = clamp(1 / (1 + Math.exp(-logit)), 0.12, 0.88);
     const atkWon = rng() < atkWinProb;
 
@@ -756,7 +770,7 @@ export function simulateSeriesResult(
     const a=resolveMapTeam(teamA,selected?.teamALineup), b=resolveMapTeam(teamB,selected?.teamBLineup);
     const score = simulateSingleMapScore(
       a, b, mapId, stream, upperBracketAdvantageTeamA,
-      { forceStartingAttackSide: drafts?.[i]?.startingAttackSide ?? undefined, reportSeed: options?.reportSeed },
+      { forceStartingAttackSide: drafts?.[i]?.startingAttackSide ?? undefined, reportSeed: options?.reportSeed, teamAAgents:selected?.teamAAgents, teamBAgents:selected?.teamBAgents },
     );
     const result = a!==teamA || b!==teamB ? {...score,participants:mapParticipants(a,b)} : score;
     mapResults.push(result);

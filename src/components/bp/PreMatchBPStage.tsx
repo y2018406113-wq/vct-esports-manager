@@ -1,3 +1,5 @@
+import { VCT_MAP_META, vctComposition } from '../../data/vctMapMeta';
+import { adaptVctLineup } from '../../engine/BPEngine';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -388,7 +390,7 @@ export function PreMatchBPStage({
   };
 
   const handleResetRecommendedAgents = () => {
-    const rec = recommendMapAgents(userTeam, activeDraftMapId);
+    const rec = adaptVctLineup(userTeam, activeDraftMapId, recommendMapAgents(userTeam, activeDraftMapId), true);
     setDraftsByMapIndex((prev) => {
       const curRow = prev[activeDraftMapIdx] ?? activeDraftRow;
       return {
@@ -430,6 +432,9 @@ export function PreMatchBPStage({
     () => diagnoseTeamComposition(userSelectedAgentIds, activeDraftMapId),
     [userSelectedAgentIds, activeDraftMapId],
   );
+
+  const proMeta = vctComposition(userSelectedAgentIds, activeDraftMapId);
+  const proSetups = VCT_MAP_META[activeDraftMapId].setups;
 
   const filteredAgents = useMemo(
     () =>
@@ -753,7 +758,7 @@ export function PreMatchBPStage({
               {!MAPS_BY_ID[activeDraftMapId].scoreOnly && (
                 <div className="flex flex-wrap items-center gap-2">
                   <button type="button" onClick={handleResetRecommendedAgents} className="mdm-low">
-                    <Sparkles size={15} className="text-warn" />本图一键绝活推荐
+                    <Sparkles size={15} className="text-warn" />按本图 VCT 体系一键推荐
                   </button>
                   {canSavePreset && <button type="button" className="mdm-secondary"
                     disabled={!!presetStatus?.pending} onClick={saveDraftAsPreset}>设为该图默认阵容</button>}
@@ -775,6 +780,22 @@ export function PreMatchBPStage({
                 {MAPS_BY_ID[activeDraftMapId].nameZh}保留双方选边，仅模拟比分。无需配阵，可切换到有战术画面的地图部署。
               </p>
             ) : <>
+            <section data-testid="vct-meta-draft" aria-label="本图 VCT 体系" className="circuit-panel mb-3 min-w-0 space-y-1.5 p-3">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <p className="text-sm font-bold text-ink">{MAPS_BY_ID[activeDraftMapId].nameZh} · {proMeta.setup}</p>
+                <p className="font-mono text-sm font-bold text-good" aria-live="polite">体系契合度 {proMeta.score}/100</p>
+              </div>
+              <p className="break-words text-xs text-copy">{proMeta.tip}</p>
+              {proMeta.missing.length > 0 && <p className="text-xs text-warn">缺少：{proMeta.missing.map(r=>({
+                Controller:'控场烟位',Duelist:'突破位',Initiator:'信息先锋',Sentinel:'后点哨位'
+              })[r]).join('、')}</p>}
+              {!proMeta.anchorOk && proMeta.anchor && <p className="text-xs text-warn">本图长墙参考：{AGENTS_BY_ID[proMeta.anchor]?.nameZh ?? proMeta.anchor}</p>}
+              <div className="grid gap-1 text-xs text-muted sm:grid-cols-2">
+                {proSetups.map(s=><p key={s.name} className="break-words"><b className="text-copy">{s.name}</b>{' · '}
+                  {s.agents.map(id=>AGENTS_BY_ID[id]?.nameZh ?? id).join(' / ')}</p>)}
+              </div>
+              <p className="text-xs text-muted">职业赛场参考阵；推荐优先使用选手已有英雄池，非强制阵容。</p>
+            </section>
             <OpeningPlan mapId={activeDraftMapId} attacking={activeDraftEntry?.startingAttackSide === userSide}
               selected={openings[activeDraftMapId]}
               onSelect={command => setOpenings({ ...openings, [activeDraftMapId]: command })} />

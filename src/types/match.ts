@@ -432,6 +432,17 @@ export interface ActiveUtilityInstance {
   label?: string;
 }
 
+export interface UltimateCastEvent {
+  id: string;
+  playerId: string;
+  handle: string;
+  side: TeamSide;
+  name: string;
+  position: Point2D;
+  /** Time in simulated seconds; advances only when the match advances. */
+  remainingSec: number;
+}
+
 export interface KillFeedEvent {
   id: string;
   roundNumber: number;

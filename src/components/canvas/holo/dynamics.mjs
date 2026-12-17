@@ -286,6 +286,12 @@ export function createHoloDynamics({scene,map,labelLayer,project,heightAt}) {
     if(beacon.root.visible) beacon.root.position.copy(newPlace(frame.spikePosition));
     if(!visualCombat(frame.roundPhase))return;
 
+    for(const event of frame.ultimateCasts??[]){
+      const age=2.8-event.remainingSec;
+      if (age<-.001 || age>=.68 || !asPoint(event.position)) continue;
+      addFx('ult:'+event.id,'wave',time,Math.max(0,age),()=>pulse(newPlace(event.position),
+        event.side===frame.attackingSide?'#ffc964':'#69f0dc'));
+    }
     const now=Date.now();
     for(const shot of frame.tracers??[]) {
       if (!asPoint(shot.from) || !asPoint(shot.to)) continue;
@@ -419,7 +425,7 @@ export function createHoloDynamics({scene,map,labelLayer,project,heightAt}) {
       if (node.pin) nameplate(node,ctx,busy,detail);
     }
 
-    let smokes=0,shots=0,impacts=0,waves=beacon.root.visible ? 1 : 0;
+    let smokes=0,shots=0,impacts=0,ultimatePulses=0,waves=beacon.root.visible ? 1 : 0;
     for (const item of utilities.values()) {
       item.update(item.src,time);
       if (item.label) smokes++;
@@ -438,10 +444,10 @@ export function createHoloDynamics({scene,map,labelLayer,project,heightAt}) {
       fx.update(clamp(k,0,1));
       if (fx.kind==='shot') shots++;
       else if(fx.kind==='impact') impacts++;
-      else waves++;
+      else {waves++;if(id.startsWith('ult:'))ultimatePulses++;}
     }
     if (beacon.root.visible) beacon.update(time,frame.spikeTimerSec);
-    return {smokes,shots,impacts,waves,recentEffects:seen.size};
+    return {smokes,shots,impacts,waves,ultimatePulses,recentEffects:seen.size};
   }
 
   return { update, hover:layoutSmoke, dispose() {

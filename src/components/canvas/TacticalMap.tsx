@@ -1,3 +1,4 @@
+import type { UltimateCastEvent } from '../../types';
 import { useEffect, useRef, useState } from 'react';
 import {
   Application,
@@ -73,6 +74,7 @@ export interface TacticalMapProps {
   tacticalMarkers?: TacticalMarker[];
   tracers?: WeaponTracerEvent[];
   damagePopups?: DamagePopupEvent[];
+  ultimateCasts?: readonly UltimateCastEvent[];
   povPlayerId?: string | null;
   attackingSide?: TeamSide;
   teamAColor?: string;
@@ -718,6 +720,7 @@ export function TacticalMap({
   tacticalMarkers = [],
   tracers = [],
   damagePopups = [],
+  ultimateCasts,
   povPlayerId = null,
   attackingSide = 'A',
   teamAColor = '#FF4655',
@@ -766,7 +769,7 @@ export function TacticalMap({
     droppedWeapons,
     tacticalMarkers,
     tracers,
-    damagePopups,
+    damagePopups,ultimateCasts,
     povPlayerId,
     attackingSide,
     teamAColor,
@@ -808,7 +811,7 @@ export function TacticalMap({
     droppedWeapons,
     tacticalMarkers,
     tracers,
-    damagePopups,
+    damagePopups,ultimateCasts,
     povPlayerId,
     attackingSide,
     teamAColor,
@@ -1567,6 +1570,15 @@ export function TacticalMap({
           }
         }
 
+        let ultPulses=0;
+        for(const e of state.ultimateCasts ?? []){
+          const age=2.8-e.remainingSec;
+          if(age < -.001 || age >= .78)continue;
+          ultPulses++;
+          const k=Math.max(0,age/.78), {x,y}=e.position;
+          utilityLayer.circle(x,y,17+47*k).stroke({width:2.5,color:e.side===state.attackingSide?0xfacc65:0x65e4d3,alpha:(1-k)*.9});
+        }
+        setDrawProbe('ultimatePulses',String(ultPulses));
         // 3. Spike Planted Pulse & Defuse Ring
         if (state.spikePlanted && state.spikePosition) {
           const sp = state.spikePosition;

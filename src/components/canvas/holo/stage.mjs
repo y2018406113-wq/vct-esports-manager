@@ -59,21 +59,24 @@ export function createHoloStage(host,labels,map,onUnavailable,onFocusChange) {
   function dispose(){
     if(disposed)return;
     disposed=true;
-    pump.dispose();
-    ro?.disconnect();
-    observer?.disconnect();
-    cleanups.forEach(clean=>clean());
-    dynamics?.dispose();
-    disposeTree(scene);
-    bloom?.dispose();
+    // Lost contexts may throw during GPU cleanup. Still release all other
+    // resources and detach the broken canvas so React can present 2D immediately.
+    const safe = (step) => { try {step()} catch { /* best-effort GPU shutdown */ } };
+    safe(()=>pump.dispose());
+    safe(()=>ro?.disconnect());
+    safe(()=>observer?.disconnect());
+    cleanups.splice(0).forEach(safe);
+    safe(()=>dynamics?.dispose());
+    safe(()=>bloom?.dispose());
+    safe(()=>disposeTree(scene));
     if(renderer){
-      renderer.dispose();
-      if(!renderer.getContext().isContextLost())renderer.forceContextLoss();
-      renderer.domElement.remove();
+      safe(()=>renderer.dispose());
+      safe(()=>{if(!renderer.getContext().isContextLost())renderer.forceContextLoss()});
+      safe(()=>renderer.domElement.remove());
     }
     labels.replaceChildren();
   }
-  function fallback(){dispose();onUnavailable();}
+  function fallback(){if(disposed)return;try{dispose()}finally{onUnavailable()}}
   function goalFor(id){
     const site=map.siteZones.find(z=>z.site===id);
     // Keep the approach visible even when the site touches the north/south edge.
@@ -182,6 +185,7 @@ export function createHoloStage(host,labels,map,onUnavailable,onFocusChange) {
   function draw(now,frame,changed){
     if(disposed || document.hidden)return false;
     try {
+      if(renderer.getContext().isContextLost()){fallback();return false}
       const elapsed=last==null ? 0 : now-last;
       const dt=clamp(elapsed/1000,0,.071);
       last=now;

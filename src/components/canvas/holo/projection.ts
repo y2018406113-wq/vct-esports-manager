@@ -3,7 +3,7 @@ import type { TacticalMapProps } from '../TacticalMap';
 
 export type HoloFocus = SiteId | 'overview';
 export type HoloFrame = Pick<TacticalMapProps,
-  'positionCuts' | 'replayRevision' | 'simSpeed' | 'map' | 'players' | 'activeUtilities' | 'tracers' | 'damagePopups' | 'killFeed' |
+  'positionCuts' | 'replayRevision' | 'simSpeed' | 'map' | 'players' | 'activeUtilities' | 'tracers' | 'damagePopups' | 'ultimateCasts' | 'killFeed' |
   'povPlayerId' | 'attackingSide' | 'spikePlanted' | 'spikePosition' | 'roundNumber' | 'roundPhase' | 'roundElapsedSec' | 'paused' | 'renderSuspended'
 > & { following?: boolean; abilityHighlights?: readonly { playerId: string; label: string }[]; spikeTimerSec?: number };
 

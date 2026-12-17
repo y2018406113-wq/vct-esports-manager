@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v3.9.0';
+export const APP_VERSION = 'v4.0.0';
 
 export interface ChangelogRelease {
   version: string;
@@ -9,6 +9,14 @@ export interface ChangelogRelease {
 
 // Newest first. Add a release here and update APP_VERSION when publishing it.
 export const CHANGELOG: readonly ChangelogRelease[] = [
+  {
+    version:'v4.0.0',title:'职业赛分图体系 · 大招现场',
+    entries:[
+      {title:'13 图职业赛阵容参考',description:'每张图有不同的体系与推荐。根据选手英雄池自动换阵，选人实时显示契合分；控场、侦察、突破与后点职责会影响实况和快算。'},
+      {title:'实况大招高亮',description:'释放终极技能时选手行短暂亮起，并同步显示地图提示圈和播报。'},
+      {title:'实况稳定性加固',description:'修正异常回合时钟的收尾，并在沙盘失去 WebGL 时自动切回 2D 继续比赛。'},
+    ],
+  },
   {
     version: 'v3.9.0',
     title: '临场转点 · 青训续约',

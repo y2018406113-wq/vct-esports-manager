@@ -1,3 +1,4 @@
+import { vctComposition } from '../data/vctMapMeta';
 import { extendedMapFit } from '../data/extendedAgents';
 import { knownPresetAgent, mapPresetLocks } from '../data/mapAgentPresets';
 import { CORE_AGENT_ROLES, practicedCoreCoverage, practicedMapController } from './AgentRoleCoverage';
@@ -519,6 +520,47 @@ export function simulationAgentFit(player: Player, agentId: string, mapId: MapId
   return fit.isSignature ? 0.025 : fit.inPool ? 0 : -0.06;
 }
 
+/** Improve only legal practiced choices. A player never changes club role/pool,
+ * manual drafts or saved map locks. Local one/two-seat changes keep drafts stable. */
+export function adaptVctLineup(team:Team,map:MapId, initial:Record<string,string>, eager=false) {
+  if(team.roster.length!==5)return initial;
+  let best={...initial};
+  const score=(row:Record<string,string>)=>{
+    const ids=team.roster.map(p=>row[p.id]??'');
+    const familiarity=team.roster.reduce((sum,p,i)=>{
+      const rank=p.agentPool.indexOf(ids[i]!);
+      return sum+(rank<0?-13:rank===0?4:Math.max(0,3-rank))+
+        Number(AGENTS_BY_ID[ids[i]!]?.role===p.role)*2.4;
+    },0);
+    return familiarity+vctComposition(ids,map).score*(eager?.68:.28);
+  };
+  const required=new Set(Object.values(best).map(id=>AGENTS_BY_ID[id]?.role));
+  let value=score(best);
+  for(let pass=0;pass<(eager?2:1);pass++){
+    let next=best, peak=value+.06;
+    for(const p of team.roster) for(const id of new Set(p.agentPool)){
+      if(!AGENTS_BY_ID[id]||id===best[p.id])continue;
+      const holder=team.roster.find(q=>q!==p && best[q.id]===id);
+      const original=best[p.id];
+      if(holder&&(!original||!holder.agentPool.includes(original)))continue;
+      const row={...best,[p.id]:id,...holder&&{[holder.id]:original!}};
+      const roles=new Set(Object.values(row).map(id=>AGENTS_BY_ID[id]?.role));
+      if([...required].some(role=>!roles.has(role)))continue;
+      // Lone Viper is natural on a wall map, not an automatic replacement for
+      // the only point-smoke controller on Split/Lotus/Bind.
+      const nextIds=Object.values(row),prevIds=Object.values(best);
+      if(['split','lotus','bind'].includes(map)&&nextIds.includes('viper')&&!prevIds.includes('viper')&&
+          nextIds.filter(a=>AGENTS_BY_ID[a]?.role==='Controller').length<2)continue;
+      if(!eager && vctComposition(nextIds,map).score <= vctComposition(prevIds,map).score)continue;
+      const n=score(row);
+      if(n>peak){next=row;peak=n;}
+    }
+    if(next===best)break;
+    best=next;value=peak;
+  }
+  return best;
+}
+
 export function draftAgentsForMap(team: Team, mapId: MapId): Record<string, string> {
   const metaList = MAP_META_AGENTS[mapId] ?? [];
   const usedAgents = new Set<string>();
@@ -565,7 +607,7 @@ export function draftAgentsForMap(team: Team, mapId: MapId): Record<string, stri
     result[player.id] = pickBestAgent(player);
   }
 
-  return result;
+  return adaptVctLineup(team,mapId,result);
 }
 
 // Match players to distinct practiced agents before assigning any non-pool fallback.

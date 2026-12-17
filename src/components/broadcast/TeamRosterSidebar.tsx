@@ -1,8 +1,9 @@
+import './ultimate-cast.css';
 import { activeWeaponLabel } from '../../engine/ProAbilities';
 import { Bomb, Crown, Crosshair, Eye, Shield, Sliders, Sparkles, VolumeX, Zap } from 'lucide-react';
 import { AGENTS_BY_ID, TRAIT_DEFINITIONS, WEAPONS_BY_ID } from '../../data';
 import { getPlayerTraits, getTeamIglStats } from '../../engine';
-import type { LivePlayerState, MicroCommandType, Team, TeamSide } from '../../types';
+import type { LivePlayerState, MicroCommandType, Team, TeamSide, UltimateCastEvent } from '../../types';
 
 const MICRO_BADGE_MAP: Record<MicroCommandType, { label: string; cls: string }> = {
   AUTO: { label: '', cls: '' },
@@ -17,6 +18,7 @@ interface TeamRosterSidebarProps {
   team: Team;
   side: TeamSide;
   players: LivePlayerState[];
+  ultimateCasts?: readonly UltimateCastEvent[];
   attackingSide: TeamSide;
   povPlayerId: string | null;
   manualPovOverride?: boolean;
@@ -31,7 +33,7 @@ interface TeamRosterSidebarProps {
 export function TeamRosterSidebar({
   team,
   side,
-  players,
+  players,ultimateCasts,
   attackingSide,
   povPlayerId,
   manualPovOverride = false,
@@ -86,6 +88,7 @@ export function TeamRosterSidebar({
       {/* 5 Player Cards */}
       <div className="divide-y divide-line">
         {players.map((p) => {
+          const ult = ultimateCasts?.find(e=>e.playerId===p.playerId && e.remainingSec>0);
           const agent = AGENTS_BY_ID[p.agentId];
           const weapon = WEAPONS_BY_ID[p.weaponId];
           const rosterProfile = team.roster.find((r) => r.id === p.playerId);
@@ -105,6 +108,7 @@ export function TeamRosterSidebar({
               type="button"
               data-testid={`roster-player-${p.playerId}`}
               data-igl={isIgl}
+              data-ult-emphasis={ult ? (ult.side===attackingSide?'gold':'mint') : undefined}
               data-weapon-id={p.weaponId}
               data-armor={Math.round(p.armor)}
               data-credits={p.credits}
@@ -180,10 +184,11 @@ export function TeamRosterSidebar({
                       )}
                     </div>
                     <div className="flex flex-wrap items-center gap-1 text-[11px] text-muted">
-                      <span>
-                        {agent?.nameZh ?? p.agentId} · {p.kills}/{p.deaths}/{p.assists}
-                      </span>
-                      {playerTraits.map((tid) => {
+                      {ult ? <span key={ult.id} data-testid="live-ultimate-player"
+                        className="vct-ult-chip" title={'释放【'+ult.name+'】'}
+                        style={{opacity:Math.min(1,ult.remainingSec/.42)}}>⚡ 释放【{ult.name}】</span>
+                        : <span>{agent?.nameZh ?? p.agentId} · {p.kills}/{p.deaths}/{p.assists}</span>}
+                      {!ult && playerTraits.map((tid) => {
                         const def = TRAIT_DEFINITIONS[tid];
                         return (
                           <span

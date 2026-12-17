@@ -1485,6 +1485,7 @@ function NativeLiveMatchView({
               team={snapshot.teamA}
               side="A"
               players={teamAPlayers}
+              ultimateCasts={snapshot.ultimateCasts}
               attackingSide={snapshot.round.attackingSide}
               povPlayerId={povId}
               manualPovOverride={Boolean(followed) || snapshot.manualPovOverride}
@@ -1502,15 +1503,18 @@ function NativeLiveMatchView({
             <LiveKillFeedDock
               id={killFeedId}
               visible={showKillFeed && !activeReplayClip}
+              ultimateCasts={snapshot.ultimateCasts}
               mapIndex={snapshot.bo3.currentMapIndex}
               roundNumber={snapshot.round.roundNumber}
               attackingSide={snapshot.round.attackingSide}
               killFeed={snapshot.killFeed}
             />
             <div className="relative" data-testid="live-map-surface">
-              {activeReplayClip ? <div className="aspect-square w-full rounded-xl bg-panel" /> : <LiveArenaMap
+              {activeReplayClip || snapshot.phase === 'MATCH_END' ? <div className="aspect-square w-full rounded-xl bg-panel" /> : <LiveArenaMap
+                key={snapshot.bo3.currentMapIndex}
                 map={snapshot.map}
                 abilityHighlights={snapshot.abilityHighlights}
+                ultimateCasts={snapshot.ultimateCasts}
                 spikeTimerSec={snapshot.round.spikeTimerSec}
                 onEnableHolo={() => setPingModeEnabled(false)}
                 following={Boolean(followed)}
@@ -1579,6 +1583,7 @@ function NativeLiveMatchView({
               team={snapshot.teamB}
               side="B"
               players={teamBPlayers}
+              ultimateCasts={snapshot.ultimateCasts}
               attackingSide={snapshot.round.attackingSide}
               povPlayerId={povId}
               manualPovOverride={Boolean(followed) || snapshot.manualPovOverride}

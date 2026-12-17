@@ -1,8 +1,10 @@
+import type { UltimateCastEvent } from '../types';
+import { vctTeamUtility } from '../data/vctMapMeta';
 import { POST_PLANT_CALIBRATION } from './SimulationCalibration';
 import { scriptFor } from '../data/tacticScripts';
 import { createSeededRng, roundBuyRng, seedWord, type MatchSeed } from './SeededRng';
 import { CORE_AGENT_ROLES, practicedCoreCoverage } from './AgentRoleCoverage';
-import { draftAgentsForMap, draftWithMapAgentPreset } from './BPEngine';
+import { adaptVctLineup, draftAgentsForMap, draftWithMapAgentPreset } from './BPEngine';
 import { presetPoolConflicts } from '../data/mapAgentPresets';
 import { AGENTS, AGENTS_BY_ID, MAPS_BY_ID, MAP_IDS, WEAPONS_BY_ID } from '../data';
 import { defaultFive, hasMapRotation, mapParticipants, resolveMapTeam, sameParticipants, selectedMapPlayers, validMapRotation } from './MapLineups';
@@ -195,6 +197,7 @@ export interface SimulationSnapshot {
   commentaryFeed: CommentaryEntry[];
   internationalPressure?: readonly OpeningPressure[];
   abilityHighlights?: { playerId: string; label: string }[];
+  ultimateCasts?: UltimateCastEvent[];
   tracers: WeaponTracerEvent[];
   damagePopups: DamagePopupEvent[];
   presentation?: BroadcastPresentation;
@@ -264,7 +267,7 @@ export function selectTeamAgents(team: Team, mapId?: MapId): Record<string, stri
     result[player.id] = pickForPlayer(player);
   }
 
-  return result;
+  return mapId ? adaptVctLineup(team,mapId,result) : result;
 }
 
 export function pickSeriesMaps(
@@ -373,7 +376,19 @@ export class MatchSimulator {
     victim.damageRecoverySec = 1;
     if (owner.teamSide !== victim.teamSide) addCombatDamage(owner, damage);
     this.combatResolver.damageAssists.record(owner, victim, damage, this.roundElapsedSec);
-  }, prefix => this.nextId(prefix));
+  }, prefix => this.nextId(prefix), (p,name) => {
+    const event={id:'ult-'+ ++this.ultBadgeSequence,playerId:p.playerId,handle:p.handle,
+      side:p.teamSide,name,position:{...p.position},expiresAt:this.totalClockSec+2.8};
+    this.ultBadges=[...this.ultBadges.slice(-9),event];
+  });
+  private ultBadgeSequence=0;
+  private ultBadges:(Omit<UltimateCastEvent,'remainingSec'>&{expiresAt:number})[]=[];
+  private get activeUltBadges():UltimateCastEvent[]|undefined {
+    if(!this.ultBadges.length)return;
+    const now=this.totalClockSec;
+    if(this.ultBadges[0]!.expiresAt<=now) this.ultBadges=this.ultBadges.filter(e=>e.expiresAt>now);
+    if(this.ultBadges.length) return this.ultBadges.map(({expiresAt,...e})=>({...e,remainingSec:expiresAt-now}));
+  }
   private readonly combatResolver: CombatResolver;
   private readonly tacticalAI = new TacticalAI();
   private tacticalFrame?: Parameters<TacticalAI['step']>[0];
@@ -435,6 +450,7 @@ export class MatchSimulator {
   private readonly aliveA: LivePlayerState[] = [];
   private readonly aliveB: LivePlayerState[] = [];
   private playerAgentFitBonus: Record<string, number> = {};
+  private mapUtility:Record<TeamSide,number>={A:0,B:0};
   private droppedWeapons: DroppedWeapon[] = [];
   private readonly teamRecoveries = new Map<string, string>();
   private weaponRecovery?: Omit<RoundRecoveryCheckpoint, 'drops' | 'roundSec'>;
@@ -713,6 +729,7 @@ export class MatchSimulator {
     const agentsA = presetA ?? { ...selectTeamAgents(this.teamA, this.currentMap.id), ...draft?.teamAAgents };
     const agentsB = presetB ?? { ...selectTeamAgents(this.teamB, this.currentMap.id), ...draft?.teamBAgents };
 
+    this.mapUtility={A:vctTeamUtility(Object.values(agentsA),this.currentMap.id),B:vctTeamUtility(Object.values(agentsB),this.currentMap.id)};
     this.playerAgentFitBonus = {};
     this.streakyStates = {};
 
@@ -840,6 +857,7 @@ export class MatchSimulator {
     this.killsInCurrentRoundByPlayer.clear();
     this.aceCandidateId = undefined;
     this.abilityHighlights = [];
+    this.ultBadges = [];
     this.tracers = [];
     this.damagePopups = [];
     this.positionCuts = {};
@@ -1078,8 +1096,8 @@ export class MatchSimulator {
       defendingMastery: defTeam.mapMastery[this.currentMap.id] ?? 80,
       attackScript: scriptFor(atkTeam, this.currentMap.id, 'attack'),
       defenseScript: scriptFor(defTeam, this.currentMap.id, 'defense'),
-      attackingStyleRating: atkTeam.attackRating,
-      defendingStyleRating: defTeam.defenseRating,
+      attackingStyleRating: atkTeam.attackRating + this.mapUtility[this.attackingSide] - this.mapUtility[this.attackingSide==='A'?'B':'A'],
+      defendingStyleRating: defTeam.defenseRating + this.mapUtility[this.attackingSide==='A'?'B':'A'] - this.mapUtility[this.attackingSide],
       recentAttacks: this.roundHistory.filter(r => r.attackingSide === this.attackingSide),
       captains: { A: this.teamAIglStats, B: this.teamBIglStats },
       callSeed: this.seedKey,
@@ -1790,9 +1808,12 @@ export class MatchSimulator {
     if (!this.canAdvance()) return;
     const start = performance.now();
     const phase = this.phase;
-    do {
+    const budget=Math.max(0,Math.min(24,Number.isFinite(budgetMs)?budgetMs:8));
+    // Keep yielding even if the wall clock stalls. Never change the fixed dt.
+    for(let steps=0;steps<240;steps++){
       this.stepFixedTick(FIXED_DT);
-    } while (this.phase === phase && performance.now() - start < budgetMs);
+      if(this.phase!==phase || performance.now()-start>=budget)break;
+    }
   }
 
   public fastForwardRound(): void {
@@ -2219,7 +2240,11 @@ export class MatchSimulator {
   }
 
   public stepFixedTick(dt = FIXED_DT, onInstantRoundEnd?: (observation: ReplayObservation) => void): void {
-    if (!this.canAdvance()) return;
+    if (!this.canAdvance() || !Number.isFinite(dt) || dt<=0) return;
+    // A bad imported or live clock must not pin a phase forever. Resolve it
+    // exactly once through the ordinary deadline/settlement paths.
+    if(!Number.isFinite(this.roundElapsedSec)) this.roundElapsedSec=0;
+    if(!Number.isFinite(this.totalClockSec)) this.totalClockSec=0;
     this.totalClockSec += dt;
 
     // Prune visual tracers & popups
@@ -2236,7 +2261,7 @@ export class MatchSimulator {
     }
 
     if (this.phase === 'BUY_PHASE') {
-      this.phaseTimerSec = Math.max(0, this.phaseTimerSec - dt);
+      this.phaseTimerSec = Number.isFinite(this.phaseTimerSec) ? Math.max(0, this.phaseTimerSec - dt) : 0;
       if (this.phaseTimerSec <= 0) {
         this.finishBuyPhase();
       }
@@ -2244,6 +2269,8 @@ export class MatchSimulator {
     }
 
     if (this.phase === 'ROUND_END') {
+      if(this.weaponRecovery && !Number.isFinite(this.weaponRecovery.remainingSec)) this.weaponRecovery=undefined;
+      if(!Number.isFinite(this.phaseTimerSec)) this.phaseTimerSec=0;
       const walkSec = Math.min(dt, this.weaponRecovery?.remainingSec ?? 0);
       this.roundElapsedSec += walkSec;
       if (walkSec > 0) this.stepWeaponRecovery(walkSec);
@@ -2267,13 +2294,13 @@ export class MatchSimulator {
     }
 
     if (this.spikePlanted) {
-      this.spikeTimerSec = Math.max(0, this.spikeTimerSec - dt);
+      this.spikeTimerSec = Number.isFinite(this.spikeTimerSec) ? Math.max(0, this.spikeTimerSec - dt) : 0;
       if (this.spikeTimerSec <= 0) {
         this.finishRound(this.attackingSide, 'SPIKE_DETONATED', onInstantRoundEnd);
         return;
       }
     } else {
-      this.phaseTimeRemainingSec = Math.max(0, this.phaseTimeRemainingSec - dt);
+      this.phaseTimeRemainingSec = Number.isFinite(this.phaseTimeRemainingSec) ? Math.max(0, this.phaseTimeRemainingSec - dt) : 0;
       if (this.phaseTimeRemainingSec <= 0) {
         const defendingSide: TeamSide = this.attackingSide === 'A' ? 'B' : 'A';
         this.finishRound(defendingSide, 'TIME_EXPIRED', onInstantRoundEnd);
@@ -3173,6 +3200,9 @@ export class MatchSimulator {
       : null;
     this.streakyStates = { ...saved.streakyStates };
     this.playerAgentFitBonus = { ...saved.playerAgentFitBonus };
+    const active = this.players;
+    this.mapUtility={A:vctTeamUtility(active.filter(p=>p.teamSide==='A').map(p=>p.agentId),this.currentMap.id),
+      B:vctTeamUtility(active.filter(p=>p.teamSide==='B').map(p=>p.agentId),this.currentMap.id)};
     this.pistolSeedA = saved.pistolSeedA;
     this.pistolSeedB = saved.pistolSeedB;
     this.uidCounter = saved.uidCounter;
@@ -3253,8 +3283,8 @@ export class MatchSimulator {
       defendingMastery: defTeam.mapMastery[this.currentMap.id] ?? 80,
       attackScript: scriptFor(atkTeam, this.currentMap.id, 'attack'),
       defenseScript: scriptFor(defTeam, this.currentMap.id, 'defense'),
-      attackingStyleRating: atkTeam.attackRating,
-      defendingStyleRating: defTeam.defenseRating,
+      attackingStyleRating: atkTeam.attackRating + this.mapUtility[this.attackingSide] - this.mapUtility[this.attackingSide==='A'?'B':'A'],
+      defendingStyleRating: defTeam.defenseRating + this.mapUtility[this.attackingSide==='A'?'B':'A'] - this.mapUtility[this.attackingSide],
       recentAttacks: this.roundHistory.filter(r => r.attackingSide === this.attackingSide),
       captains: { A: this.teamAIglStats, B: this.teamBIglStats },
       callSeed: this.seedKey,
@@ -3500,6 +3530,7 @@ export class MatchSimulator {
       killFeed: [...this.killFeed],
       commentaryFeed: [...this.commentaryFeed],
       abilityHighlights: this.abilityHighlights.map(e => ({ ...e })),
+      ultimateCasts: this.activeUltBadges,
       tracers: [...this.tracers],
       damagePopups: [...this.damagePopups],
       presentation: this.readPresentation(),
