@@ -1,7 +1,7 @@
 import {afterEach,describe,expect,it} from 'vitest';
-import type { CareerSaveSnapshot, MapScoreRecord, MatchReport, PlayerHonorBook,
+import type { CareerSaveSnapshot, CombatPlayerTotals, MapScoreRecord, MatchReport, PlayerHonorBook,
   ReportPlayer, ScheduleMatch, Team } from '../types';
-import { createMatchReport, reportCombatAwards, reportKey } from './matchReports';
+import { createMatchReport, reportCombatAwards, reportKey, seasonLeaderboard } from './matchReports';
 import { clubKey } from './dynasty';
 import { reconcileFinalsNews, resultNewsEvents } from './careerNewsEvents';
 import { addLeagueNews } from './leagueNews';
@@ -93,6 +93,94 @@ describe('career player honors',()=>{
     expect(stale.find(article=>article.title.includes('总决赛 FMVP'))?.teamIds).toEqual([b.id]);
     expect(fixedNews.filter(article=>article.title.includes('总决赛 FMVP'))).toMatchObject([{teamIds:[a.id]}]);
     expect(fixedNews.find(article=>article.title.includes('赛事 MVP'))?.teamIds).toEqual([b.id]);
+  });
+
+  it('counts one player’s full 2:0 series across live and quick when another player’s evidence is missing',()=>{
+    expect(get().startGrassrootsCareer({region:'CN',name:'荣誉测试队',shortName:'AWD',
+      primaryColor:'#194073',secondaryColor:'#E4A54D'}).ok).toBe(true);
+    const initial=get(), a=initial.teams[initial.userTeamId!]!, b=initial.teams.edg!;
+    const core = a.roster.find(p=>p.role==='Duelist')!;
+    const bench = {...core,id:a.id+':p:never-played',handle:'Bench999',rating:99};
+    let current:CareerState={...initial,phase:'STAGE_2_REGULAR',teams:{...initial.teams,[a.id]:{...a,reserves:[bench]}}};
+    for (let i=0;i<3;i++) {
+      const sideA=i===0?a:b, sideB=i===0?b:a;
+      const winner=i===0?'A':'B';
+      const match:ScheduleMatch={...finalFixture(sideA,sideB,'short-'+i,'REGULAR_SEASON','STAGE_2_REGULAR'),
+        bracketSlot:undefined,bestOf:3,teamAMapsWon:winner==='A'?2:0,teamBMapsWon:winner==='B'?2:0,
+        winnerId:a.id,loserId:b.id,mapResults:(['haven','lotus'] as const).map(mapId=>{
+          const players=[...sideA.roster,...sideB.roster].map((p,index)=>({
+            playerId:p.id,handle:p.handle,agentId:p.agentPool[0]!,teamSide:index<5?'A' as const:'B' as const,
+            roundsPlayed:13,acsRounds:13,acsPoints:(p.id===core.id?235:p.teamId===a.id?174:181)*13,
+            kills:p.teamId===a.id?9:4,deaths:p.teamId===a.id?4:9,assists:2,clutchesWon:0,
+            damageDealt:1000,firstKills:1,
+          }));
+          const omitted=winner==='A'?9:4;
+          // One opponent’s first-kill counter is absent, not the home core's ACS.
+          const rows=players.map((p,index)=>index===omitted?{...p,firstKills:undefined}:p);
+          return {mapId,teamAScore:winner==='A'?13:0,teamBScore:winner==='B'?13:0,winnerId:a.id,
+            mvpPlayerId:'',...(i===0?{reportStats:{source:'quick' as const,players:rows}}
+              :{playerTotals:rows as CombatPlayerTotals[]})};
+        })};
+      const report=createMatchReport(current,match,match.mapResults)!;
+      expect(reportCombatAwards(report)).toBeNull();
+      expect(report.maps.every(m=>m[3]===(i===0?'quick':'live'))).toBe(true);
+      expect(report.players.find(p=>p[0]===core.id)?.[3]).toBe(26);
+      expect(report.score).toEqual(i===0?[2,0]:[0,2]);
+      // Legacy team metadata can omit region, but the club is still registered.
+      if(i===1) report.teamB={...report.teamB,region:undefined};
+      const settled=settleMatchHonors(current,{...current,phase:i===2?'COMPLETED':'STAGE_2_REGULAR',
+        matchReports:{...current.matchReports,[reportKey(current.seasonYear,match.id)]:report}},match);
+      current={...current,...settled};
+    }
+    const result=current.playerHonors!, person=result.players[playerKey(core)]!;
+    expect(person.awards).toContainEqual(expect.objectContaining({kind:'regionMvp',acs:235,club:{...person.lastClub}}));
+    expect(person.awards).toContainEqual(expect.objectContaining({kind:'firstTeam',position:'Duelist',acs:235}));
+    expect(result.closedYears).toEqual([initial.seasonYear]);
+    expect(result.players[playerKey(bench)]).toBeUndefined();
+  });
+
+  it('includes the champion core in annual honors even when their opponents have higher raw ACS',()=>{
+    get().startNewCareer('xlg','awards-sweep-harness');
+    let current:CareerState=get();
+    const home=current.teams.xlg!, rival=current.teams.edg!, core=home.roster[0]!;
+    const blank:NonNullable<CareerState['kickoffBrackets']>={CN:[],Pacific:[],Americas:[],EMEA:[]};
+    const events = [
+      ['kickoff','KICKOFF','KICKOFF'],['regional1','STAGE_PLAYOFFS','STAGE_1_PLAYOFFS'],
+      ['masters1','MASTERS_PLAYOFFS','MASTERS_SANTIAGO'],['regional2','STAGE_PLAYOFFS','STAGE_2_PLAYOFFS'],
+      ['masters2','MASTERS_PLAYOFFS','MASTERS_LONDON'],['worlds','CHAMPIONS_PLAYOFFS','CHAMPIONS_SHANGHAI'],
+    ] as const;
+    for (const [id,stage,tournamentId] of events) {
+      const baseline=finalFixture(home,rival,id,stage,tournamentId);
+      const match:ScheduleMatch={...baseline,region:'CN',mapResults:baseline.mapResults.map(map=>({
+        ...map,reportStats:{...map.reportStats!,players:map.reportStats!.players.map((p,i)=>({
+          ...p,acsPoints:(i===0?205:i<5?165:265)*p.roundsPlayed,
+        }))},
+      }))};
+      const report=createMatchReport(current,match,match.mapResults)!;
+      const masters=(id:'MASTERS_SANTIAGO'|'MASTERS_LONDON')=>({id,nameZh:'大师赛',topSeeds:[],
+        swissRecords:{},swissMatches:[],playoffMatches:[match],championTeamId:home.id});
+      const calendar:Partial<CareerState> = tournamentId==='KICKOFF'?{kickoffBrackets:{...blank,CN:[match]}}
+        : tournamentId==='STAGE_1_PLAYOFFS'?{stage1Playoffs:{...blank,CN:[match]}}
+        : tournamentId==='STAGE_2_PLAYOFFS'?{stage2Playoffs:{...blank,CN:[match]}}
+        : tournamentId==='MASTERS_SANTIAGO'?{mastersSantiago:masters(tournamentId)}
+        : tournamentId==='MASTERS_LONDON'?{mastersLondon:masters(tournamentId)}
+        : {phase:'COMPLETED',championsShanghai:{qualifiers:[],gslGroups:{A:[],B:[],C:[],D:[]},
+          gslMatches:[],playoffMatches:[match],championTeamId:home.id}};
+      const end={...current,...calendar,matchReports:{...current.matchReports,[reportKey(current.seasonYear,id)]:report}};
+      current={...end,...settleMatchHonors(current,end,match)};
+    }
+    const book=current.playerHonors!, earned=book.players[playerKey(core)]!.awards;
+    expect(earned.filter(a=>a.kind==='regional')).toHaveLength(3);
+    expect(earned.filter(a=>a.kind==='masters')).toHaveLength(2);
+    expect(earned.filter(a=>a.kind==='champions')).toHaveLength(1);
+    expect(earned.filter(a=>a.kind==='fmvp')).toHaveLength(6);
+    const stats=seasonLeaderboard(Object.values(current.matchReports),current.seasonYear);
+    expect(stats.find(p=>p.id===playerKey(core))).toMatchObject({wins:6,winRate:100,acs:205});
+    expect(stats.find(p=>p.team.id===rival.id)?.acs).toBe(265);
+    expect(awardRows(book,'regionMvp')).toMatchObject([{handle:core.handle,club:{id:home.id},acs:205}]);
+    expect(earned).toContainEqual(expect.objectContaining({kind:'firstTeam',position:core.role,acs:205}));
+    expect(new Set(awardRows(book,'firstTeam').filter(a=>a.club.id===home.id).map(a=>a.position)))
+      .toEqual(new Set(home.roster.map(p=>p.role).filter(role=>role!=='Flex')));
   });
 
   it('initializes career milestones from verifiable old rows, never inventing old champions or map kills',()=>{

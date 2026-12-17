@@ -149,26 +149,37 @@ export function matchCompetition(s:StageState,m:ScheduleMatch):Competition|undef
   }
 }
 
-type Ballot = Identity & { key:string; rounds:number; matches:number; acs:number; diff:number; damage:number;
-  first:number; roles:Partial<Record<PlayerRole,number>>; rookie:boolean };
-function countBallots(reports:readonly MatchReport[], splitRegion=false):Ballot[] {
+type Ballot = Identity & { key:string; rounds:number; matches:number; wins:number; acs:number; diff:number; damage:number;
+  first:number; completeTiebreaks:boolean; roles:Partial<Record<PlayerRole,number>>; rookie:boolean };
+function countBallots(reports:readonly MatchReport[], seasonTeams?:CareerState['teams']):Ballot[] {
   const tally=new Map<string,Ballot>();
   for (const r of [...reports].sort((a,b)=>-newestReport(a,b))) {
-    // All maps and all ten players must have full ACS. No single recorded map
-    // can stand in for an entire mixed/legacy series.
-    if (!reportCombatAwards(r)) continue;
+    const fullRounds = r.maps.reduce((n,m)=>n+m[1]+m[2],0);
+    if (!fullRounds || r.maps.some(m=>m[3]!=='live' && m[3]!=='quick') || r.score[0]===r.score[1]) continue;
+    // Event MVP keeps the all-players evidence rule. A season ballot uses a
+    // player's own complete series, even when opponents' counters are missing.
+    if (!seasonTeams && !reportCombatAwards(r)) continue;
     const snapshot=new Map((validAwardRoles(r.awardRoles)?r.awardRoles:[]).map(h=>[h[0],h]));
+    const sightings=new Map<string,number>();
+    for (const [id] of r.players) sightings.set(keyOf(id),(sightings.get(keyOf(id))??0)+1);
     for (const line of r.players) {
-      const [id,handle,side,rounds]=line, club=liveClub(r,side), key=keyOf(id);
-      if (splitRegion && !club.region) continue;
-      const entry=JSON.stringify([key,splitRegion?club.region:null]);
-      const old=tally.get(entry);
-      const v:Ballot=old??{id,handle,key,club,rounds:0,matches:0,acs:0,diff:0,damage:0,first:0,roles:{},rookie:false};
+      const [id,handle,side,rounds]=line, key=keyOf(id), rawClub=liveClub(r,side);
+      const acs=metric(line,'acsPoints');
+      if (rounds!==fullRounds || acs===undefined || sightings.get(key)!==1 || !knownKey(key)) continue;
+      const ballotRegion = rawClub.region ?? seasonTeams?.[rawClub.id]?.region;
+      if (seasonTeams && !region(ballotRegion)) continue;
+      const club = rawClub.region===ballotRegion ? rawClub : {...rawClub,region:ballotRegion};
+      const entry=JSON.stringify([key,seasonTeams?ballotRegion:null]);
+      const v:Ballot=tally.get(entry)??{id,handle,key,club,rounds:0,matches:0,wins:0,acs:0,diff:0,damage:0,first:0,
+        completeTiebreaks:true,roles:{},rookie:false};
       const roleHint=snapshot.get(id);
       v.id=id;v.handle=handle;v.club=club;
-      v.rounds+=rounds;v.matches++;v.acs+=metric(line,'acsPoints')!;
-      v.diff+=metric(line,'kills')!-metric(line,'deaths')!;
-      v.damage+=metric(line,'damageDealt')!;v.first+=metric(line,'firstKills')!;
+      v.rounds+=rounds;v.matches++;v.acs+=acs;
+      v.wins+=Number(side==='A' ? r.score[0]>r.score[1] : r.score[1]>r.score[0]);
+      const kills=metric(line,'kills'), deaths=metric(line,'deaths'), damage=metric(line,'damageDealt'), first=metric(line,'firstKills');
+      if (kills!==undefined && deaths!==undefined && damage!==undefined && first!==undefined) {
+        v.diff+=kills-deaths;v.damage+=damage;v.first+=first;
+      } else v.completeTiebreaks=false;
       if (roleHint) {
         v.roles[roleHint[1]]=(v.roles[roleHint[1]]??0)+rounds;
         v.rookie ||= roleHint[2];
@@ -180,8 +191,26 @@ function countBallots(reports:readonly MatchReport[], splitRegion=false):Ballot[
 }
 
 function order(a:Ballot,b:Ballot) {
-  return b.acs/b.rounds-a.acs/a.rounds || b.diff-a.diff || b.damage/b.rounds-a.damage/a.rounds ||
-    b.first-a.first || a.key.localeCompare(b.key);
+  return b.acs/b.rounds-a.acs/a.rounds || Number(b.completeTiebreaks)-Number(a.completeTiebreaks)
+    || (a.completeTiebreaks ? b.diff-a.diff || b.damage/b.rounds-a.damage/a.rounds || b.first-a.first : 0)
+    || a.key.localeCompare(b.key);
+}
+
+const ANNUAL_BONUS = {
+  champions:{points:24,limit:1}, masters:{points:16,limit:2},
+  regional:{points:10,limit:3}, fmvp:{points:6,limit:3},
+} as const;
+
+function annualScore(p:Ballot,book:PlayerHonorBook,year:number) {
+  const awards = book.players[p.key]?.awards ?? [];
+  let score = p.acs / p.rounds + 20 * p.wins / p.matches;
+  // Use trophies actually earned in this region and season, never a team's
+  // active roster, imported champion history, or a player's current employer.
+  for (const [kind,rule] of Object.entries(ANNUAL_BONUS)) {
+    const titles = new Set(awards.filter(a=>a.year===year && a.kind===kind && a.club.region===p.club.region).map(a=>a.id));
+    score += Math.min(titles.size,rule.limit)*rule.points;
+  }
+  return score;
 }
 
 function withIdentity(book:PlayerHonorBook,p:Identity,year:number) {
@@ -195,18 +224,24 @@ function withIdentity(book:PlayerHonorBook,p:Identity,year:number) {
 function annualAwards(state:CareerState,book:PlayerHonorBook) {
   const year=state.seasonYear;
   if (book.closedYears.includes(year)) return book;
-  const data=countBallots(Object.values(state.matchReports).filter(report=>report.year===year),true);
+  // A promoted custom club participates through the same VCT reports as every
+  // other team. The independent Challengers/academy archive is not a VCT ballot.
+  const data=countBallots(Object.values(state.matchReports).filter(report=>report.year===year),state.teams);
   const primary=new Map<string,Ballot>();
-  for (const p of data.sort((a,b)=>b.rounds-a.rounds || order(a,b))) if(!primary.has(p.key)) primary.set(p.key,p);
+  for (const p of data.filter(p=>p.matches>=3 && p.rounds>=60).sort((a,b)=>b.rounds-a.rounds || order(a,b))) {
+    if (!primary.has(p.key)) primary.set(p.key,p);
+  }
   for (const region of REGION_IDS) {
-    const eligible=[...primary.values()].filter(p=>p.club.region===region && p.matches>=3 && p.rounds>=60).sort(order);
+    const eligible=[...primary.values()].filter(p=>p.club.region===region)
+      .map(p=>({p,score:annualScore(p,book,year)}))
+      .sort((a,b)=>b.score-a.score || order(a.p,b.p)).map(row=>row.p);
     const title=region+' 年度颁奖';
     function give(p:Ballot|undefined,kind:HonorKind,position?:AwardPosition) {
       if (!p) return;
       award(withIdentity(book,p,year),p,year,kind,region,title,{region,position,acs:p.acs/p.rounds});
     }
     give(eligible[0],'regionMvp');
-    give(eligible.find(p=>p.rookie && book.players[p.key]?.firstYear===year),'rookie');
+    give(eligible.filter(p=>p.rookie && book.players[p.key]?.firstYear===year).sort(order)[0],'rookie');
     for (const pos of positions) {
       give(eligible.find(p=>[...roles].sort((a,b)=>(p.roles[b]??0)-(p.roles[a]??0))[0]===pos && (p.roles[pos]??0)>0),
         'firstTeam',pos);

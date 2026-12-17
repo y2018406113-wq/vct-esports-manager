@@ -155,7 +155,7 @@ export function LeagueHonors() {
           <strong>{a.acs?.toFixed(1)} <small>ACS</small></strong>
         </button>
       </li>)}</ol>:<p className="honor-empty">{years.length?'该赛区没有足够的完整战报，不补发奖项。':'赛季结束后自动颁发赛区 MVP、四位置一阵与最佳新秀。'}</p>}
-      <p className="honor-footnote">至少 3 场、60 回合全场数据；ACS 按回合加权。一阵按最常出场位置评选，新秀须档内首次登场且不超过 21 岁。</p>
+      <p className="honor-footnote">至少 3 场、60 回合有效数据，手打与快算均计入。年度 MVP 与一阵综合每回合 ACS、胜率、赛区冠军、大师赛、全球冠军及 FMVP；一阵按最常出场位置评选。新秀须档内首次登场且不超过 21 岁。</p>
     </div>}
     {selection && <HonorDialog handle={selection.handle} person={selection} onClose={()=>select(undefined)}/>}
   </section>;
