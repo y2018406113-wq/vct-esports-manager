@@ -62,7 +62,6 @@ function Review({close,onAdvance}:{close:()=>void;onAdvance:()=>void}) {
       {pending.length>0 ? <p data-testid="academy-expiry-warning" className="rounded-control border border-warn/30 bg-warn/10 p-3 text-sm text-warn">
         还有 <strong>{pending.length} 名青训</strong>未续约；直接推进，他们将离队进入自由市场。
       </p>:<p className="text-good">青训合同已全部处理，可以继续。</p>}
-      {!draft&&<ContractDesk team={team} review/>}
       {draft&&<section className="space-y-2" aria-label="一键续约报价">
         <p>以下 {draft.length} 名青训按各自的最低接受年薪续约 1 年，下赛季起生效：</p>
         <ul className="space-y-1">{draft.map(x=><li key={x.request.playerId} className="wrap-anywhere">{x.handle} · {x.request.salary.toLocaleString('zh-CN')}</li>)}</ul>
@@ -82,6 +81,7 @@ function Review({close,onAdvance}:{close:()=>void;onAdvance:()=>void}) {
             {pending.length?'不续约，确认推进':'确认推进新赛季'}</button>
         </>}
       </div>
+      {!draft&&<ContractDesk team={team} review/>}
     </div>
   </dialog>;
 }
