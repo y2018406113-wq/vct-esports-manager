@@ -41,6 +41,23 @@ describe('V3.3 marquee transfer negotiations',()=>{
     expect(contractOf(book,p).clause).toBe(220000);
   });
 
+  it('welcomes a second starter in any role and only penalizes a third or a real bench seat',()=>{
+    const s=get(), p=target(), club=home();
+    const terms={...dealTerms(s,p), salary:80_000, promise:'starter'} as const;
+    const altRole=p.role==='Controller'?'Initiator':'Controller';
+    const rest=club.roster.slice(1).map(player=>({...player,role:altRole as Player['role']}));
+    const sameRole=(count:number)=>rest.map((player,i)=>i<count?{...player,role:p.role,rating:78+i}:player);
+    const first=starInterest(s,p,{...club,roster:[p,...sameRole(0)]},terms)!;
+    const second=starInterest(s,p,{...club,roster:[p,...sameRole(1)]},terms)!;
+    const third=starInterest(s,p,{...club,roster:[p,...sameRole(2)]},terms)!;
+    const bench=starInterest(s,p,{...club,roster:[{...club.roster[0]!,role:altRole},...sameRole(1)],reserves:[p]},terms)!;
+    expect(second).toEqual(first);
+    expect(third.score).toBe(second.score-31);
+    expect(third.reasons).toContain('队内同位置竞争激烈');
+    expect(bench.score).toBeLessThan(second.score);
+    expect(bench.reasons).toContain('替补席');
+  });
+
   it('does not let a release payment and huge wages buy a move onto a blocked bench',()=>{
     const s=get(), p=target();
     expect(send({...proposal(),kind:'clause'}).ok).toBe(true);

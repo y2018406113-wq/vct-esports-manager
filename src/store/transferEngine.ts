@@ -276,9 +276,9 @@ export function starInterest(s: CareerState, target: Player, projected: Team, te
   if (!opportunity && target.rating < 88 && !(seller && marqueeRate(seller,target))) return;
   const key = playerKey(target);
   const starting = projected.roster.some(p => playerKey(p) === key);
-  const rival = (!opportunity || target.rating>=88) && projected.roster
-    .filter(p => playerKey(p) !== key && p.role === target.role && p.rating >= 87)
-    .sort((a,b) => b.rating-a.rating)[0];
+  // Count the other players in the post-deal five; a double-role lineup is normal.
+  const sameRole = projected.roster.filter(p => playerKey(p) !== key && p.role === target.role);
+  const rival = (sameRole.length >= 2 || !starting) && sameRole.sort((a,b) => b.rating-a.rating)[0];
   const playsHere = (id?: string | null) => !!id && clubKey(id) === clubKey(projected.id);
   const recent = Object.values(s.matchReports)
     .filter(r => r.year >= s.seasonYear-1 && r.year <= s.seasonYear && r.score[0] !== r.score[1]
