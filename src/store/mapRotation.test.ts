@@ -106,8 +106,8 @@ describe('per-map registered six-man rotation',()=>{
     expect(defaultFive(base)).toEqual(defaultIds);
     expect(checkpointFitsMatch(get(),frozen)).toBe(true);
     const forged=structuredClone(frozen);
-    forged.players.find((p:{teamSide:TeamSide})=>p.teamSide===side).playerId=own.roster[0]!.id;
-    if (own.roster[0]!.id!==changed[0]) expect(checkpointFitsMatch(get(),forged)).toBe(false);
+    forged.players.find((p:{playerId:string})=>p.playerId===reserve.id).playerId=defaultIds[targetIdx]!;
+    expect(checkpointFitsMatch(get(),forged)).toBe(false);
     get().saveActiveLiveMatch(frozen,liveMatchScope(get()));
     expect(get().activeLiveMatch?.bo3.currentMapIndex).toBe(1);
     const restored=MatchSimulator.restore(frozen);

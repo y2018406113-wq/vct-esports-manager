@@ -169,6 +169,17 @@ function validWeaponRecovery(v: unknown, round: unknown) {
       d.droppedAtRound === round && optional(d.ownerSide, side)) &&
     new Set(v.drops.map(d => d.id)).size === v.drops.length;
 }
+function validLiveRotations(v: Row) {
+  const drafts=v.mapDrafts;
+  if (!Array.isArray(drafts) || !drafts.some(d=>obj(d) &&
+      (d.teamALineup!==undefined || d.teamBLineup!==undefined))) {
+    // Do not tighten the legacy agent-only format; the fixture check still
+    // validates its map order. New participation evidence requires a plan.
+    return (v.mapScoreRecords as Row[]).every(m=>m.participants===undefined);
+  }
+  return drafts.length===v.bestOf && drafts.every(validDraftLineups) &&
+    validCheckpointRotations(v as unknown as SerializedLiveMatchState);
+}
 function validLive(v: unknown) {
   return obj(v) && v.version === 1 && v.isCareerMatch === true && identifier(v.matchId) && matchTeams(v) &&
     optional(v.internationalExperience,validInternationalExperience) &&
@@ -196,9 +207,7 @@ function validLive(v: unknown) {
     optional(v.timeoutPreviewWasPaused,paused=>bool(paused) && side(v.pendingTimeoutTeam) &&
       int(v.pendingTimeoutTeam === 'A' ? v.timeoutsLeftA : v.timeoutsLeftB,1,500)) &&
     optional(v.weaponRecovery, r => v.pendingAdvanceAfterRoundEnd === true && validWeaponRecovery(r, v.roundNumber)) &&
-    optional(v.scope, s=>str(s,2000)) &&
-    optional(v.mapDrafts,rows=>Array.isArray(rows) && rows.length===v.bestOf && rows.every(validDraftLineups)) &&
-    validCheckpointRotations(v as unknown as SerializedLiveMatchState);
+    optional(v.scope, s=>str(s,2000)) && validLiveRotations(v);
 }
 
 function validFinance(v: unknown) {

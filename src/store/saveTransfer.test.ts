@@ -173,6 +173,13 @@ describe('portable career backups',()=>{
     await get().saveCurrentCareer();
     const original=createSnapshotFromState(get())!;
     expect(original.activeLiveMatch?.roundNumber).toBe(2);
+    const noDraft={...original,activeLiveMatch:{...original.activeLiveMatch,mapDrafts:null}};
+    expect((await parseSaveTransfer(JSON.stringify(noDraft))).activeLiveMatch?.roundNumber).toBe(2);
+    const partialRotation={...original,activeLiveMatch:{...original.activeLiveMatch,mapDrafts:[{
+      mapId: original.activeLiveMatch!.bo3.mapOrder[0], startingAttackSide:'A',
+      teamALineup:original.activeLiveMatch!.teamA.roster.map(p=>p.id),
+    }]}};
+    await expect(parseSaveTransfer(JSON.stringify(partialRotation))).rejects.toThrow(/断点/);
     // Legacy live saves already paid for a pending timeout. New previews haven't.
     const withTimeout=(time:number, preview?:boolean)=>JSON.stringify({...original,activeLiveMatch:{
       ...original.activeLiveMatch,pendingTimeoutTeam:'A',timeoutsLeftA:time,timeoutPreviewWasPaused:preview,
