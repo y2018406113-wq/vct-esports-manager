@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v3.7.0';
+export const APP_VERSION = 'v3.8.0';
 
 export interface ChangelogRelease {
   version: string;
@@ -9,6 +9,14 @@ export interface ChangelogRelease {
 
 // Newest first. Add a release here and update APP_VERSION when publishing it.
 export const CHANGELOG: readonly ChangelogRelease[] = [
+  {
+    version: 'v3.8.0',
+    title: '微缩实景沙盘 · 逐图轮换',
+    entries: [
+      { title: '13 张地图微缩重绘', description: '保留亚海悬城样板，逐图加入程序化材质、地标、高低差、包点字标与贴地棋子。2D 实况和对局规则不变。' },
+      { title: 'BO3 与 BO5 逐图轮换', description: '赛前可为每张图安排注册替补，实况和快算都使用该图的出战五人，不改俱乐部默认首发。未开打的地图不计出场。' },
+    ],
+  },
   {
     version: 'v3.7.0',
     title: '次级联赛焕新 · 转会挂牌市场',
