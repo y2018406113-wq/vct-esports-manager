@@ -15,7 +15,7 @@ export interface ProMapProfile {
 
 const normalProfiles: Partial<Record<MapId, ProMapProfile>> = {
   abyss: { overviewYaw: -.22, siteZoom: { A: 2.22, B: 2.22 } },
-  ascent: { overviewYaw: -.28, overviewPitch: 59*Math.PI/180, overviewZoom: .94, focusInward: .86, siteZoom: { A: 2.27, B: 2.12 } },
+  ascent: { overviewYaw: -.28, overviewPitch: 56*Math.PI/180, overviewZoom: .965, focusInward: .86, siteZoom: { A: 2.27, B: 2.12 } },
   bind: { overviewYaw: -.25, siteZoom: { A: 2.30, B: 2.32 } },
   breeze: { overviewYaw: -.30, siteZoom: { A: 2.22, B: 2.24 } },
   fracture: { overviewYaw: .25, siteZoom: { A: 2.3, B: 2.3 } },

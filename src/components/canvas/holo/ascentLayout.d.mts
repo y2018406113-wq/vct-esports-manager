@@ -3,3 +3,5 @@ export function projectAscentCallout(point: readonly [number, number, number], s
 export function ascentHeight(x: number,z: number): number;
 export const ascentDistricts: readonly string[];
 export const ascentProps: Readonly<Record<string,string>>;
+
+export const ascentIslandOutline: readonly (readonly [number, number])[];

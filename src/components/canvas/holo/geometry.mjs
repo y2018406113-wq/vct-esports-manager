@@ -2,9 +2,9 @@ import * as T from './vendor/three.module.js';
 import { floorMask, mapToStage } from './projection';
 import { clipSiteSurface, siteStencil } from './siteSurface';
 import { themes, modelBlock } from './diorama.mjs';
-import { ascentHeight } from './ascentLayout.mjs';
+import { ascentHeight, ascentIslandOutline } from './ascentLayout.mjs';
 import { ascentBlock, ascentIsland } from './ascentArchitecture.mjs';
-import { ascentMaterial, paintAscentStreet, rand } from './ascentTexture.mjs';
+import { ascentMaterial, mappedUv, paintAscentStreet, paintIslandBed, rand, tex } from './ascentTexture.mjs';
 
 export const MINT = '#65eed4';
 export const CORAL = '#ff787e';
@@ -24,13 +24,14 @@ function texturePlane(size,height,canvas,heightAt){
   // opacity and path edges still come from the exact original floor cells.
   const parts=heightAt?Math.ceil(size/7):1;
   const geometry=new T.PlaneGeometry(size,size,parts,parts);
-  geometry.rotateX(-Math.PI*.5);
   if(heightAt){
+    geometry.rotateX(-Math.PI*.5);
     const p=geometry.attributes.position;
     for(let i=0;i<p.count;i++)p.setY(i,heightAt(p.getX(i)+size/2,p.getZ(i)+size/2));
     geometry.computeBoundingSphere();
   }
   const mesh=new T.Mesh(geometry,material);
+  if(!heightAt)mesh.rotation.x=-Math.PI*.5;
   mesh.position.y=height;
   return mesh;
 }
@@ -73,6 +74,15 @@ function loftBackdrop(p,space) {
   c.fillStyle='#172a3d5e';c.shadowColor='#122133';c.shadowBlur=30;
   c.beginPath();c.ellipse(r+space*.12,r+space*.13,space*.46,space*.39,.16,0,Math.PI*2);c.fill();
   return texturePlane(space*4,-246,c.canvas);
+}
+
+function islandBed(space,shadows,edges) {
+  // Include the irregular cliff tips. The mask is decorative and entirely
+  // below any B canal surface, separate from the original playable bitmap.
+  const pad=64,c=surface(1536,space+pad*2);
+  c.translate(pad,pad);
+  paintIslandBed(c,space,ascentIslandOutline,shadows,edges);
+  return texturePlane(space+pad*2,-17.9,c.canvas);
 }
 
 function platform(map,p) {
@@ -155,7 +165,7 @@ function plantMark(c,map,p,site,markers,heightAt){
   c.restore();
 }
 
-function street(map,p,shadows,edges,markers,heightAt){
+function street(map,p,shadows,edges,markers,heightAt,wallMaterial){
   const s=map.coordinateSpace,n=map.walkableGrid.resolution, step=s/n;
   const mask=floorMask(map.walkableGrid);
   const c=surface(n*Math.max(1,Math.floor(2048/n)),s);
@@ -172,12 +182,22 @@ function street(map,p,shadows,edges,markers,heightAt){
 
   // The source bitset is authoritative even for narrow alleys and Abyss holes.
   // Keep the edges at an integer number of texels and join horizontal runs.
-  const path=new Path2D(), skirt=[];
+  const path=new Path2D(), border=new Path2D(), skirt=[], uv=[], colors=[];
   function edge(x,z,u,v){
     const a=(x-n/2)*step, b=(z-n/2)*step, r=(u-n/2)*step, t=(v-n/2)*step;
     const y=heightAt?.(x*step,z*step)??0,h=heightAt?.(u*step,v*step)??0;
     const bottom=heightAt?-18:-10;
     skirt.push(a,y,b,r,h,t,r,bottom,t,a,y,b,r,bottom,t,a,bottom,b);
+    if(heightAt){
+      const first=(x===u?z:x)*step, last=(x===u?v:u)*step;
+      const seed=Math.floor(Math.min(first,last)/64)*64;
+      for(const [u0,v0] of [[first,y],[last,h],[last,bottom],[first,y],[last,bottom],[first,bottom]]){
+        uv.push(...mappedUv(tex.stone,(u0-seed)/64,Math.max(.02,Math.min(.98,(v0-bottom+17)/70))));
+        const shade=v0===bottom ? .63 : .93;
+        colors.push(shade*.87,shade*.80,shade*.68);
+      }
+      border.moveTo(x*step,z*step);border.lineTo(u*step,v*step);
+    }
   }
   for(let z=0;z<n;z++){
     let run=-1;
@@ -194,9 +214,18 @@ function street(map,p,shadows,edges,markers,heightAt){
       }
     }
   }
+  if(heightAt){
+    c.strokeStyle='#5f504753';c.lineWidth=1.7;c.stroke(border);
+  }
   c.globalCompositeOperation='destination-in';c.fillStyle='#fff';c.fill(path);
   const geometry=new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(skirt,3));
-  const sides=new T.Mesh(geometry,new T.MeshBasicMaterial({color:p.trim,side:T.DoubleSide}));
+  if(heightAt){
+    geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+    geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+    geometry.computeVertexNormals();
+  }
+  const sides=new T.Mesh(geometry,wallMaterial??new T.MeshBasicMaterial({color:p.trim,side:T.DoubleSide}));
+  sides.receiveShadow=!!heightAt;
   return [texturePlane(s,0,c.canvas,heightAt),sides];
 }
 
@@ -226,11 +255,12 @@ export function addStageGeometry(scene,map,displaySolids=map.collisionPolygons) 
   if(rich){
     scene.add(loftBackdrop(p,s),ascentIsland(s,material));
     for(const poly of displaySolids)scene.add(ascentBlock(map,poly,material,projectShadow));
+    scene.add(islandBed(s,shadows,edges));
   }else{
     scene.add(backdrop(p,s),platform(map,p));
     displaySolids.forEach((poly,i)=>scene.add(modelBlock(map,poly,i,material,projectShadow)));
   }
-  scene.add(...street(map,p,shadows,edges,markers,heightAt));
+  scene.add(...street(map,p,shadows,edges,markers,heightAt,rich?material:undefined));
   const sun=new T.DirectionalLight(rich?'#fff0d2':'#fff1d7',rich?2.18:2.61);
   sun.position.set(-SUN_X,1,-SUN_Z).multiplyScalar(900);
   sun.castShadow=true;

@@ -152,15 +152,19 @@ export function ascentMaterial() {
 // One bake in original x,z coordinates, no runtime asset, fetch or shader dependency.
 export function paintAscentStreet(c, s) {
   const rnd=rand(91681);
-  c.fillStyle='#b8a089';c.fillRect(0,0,s,s);
+  c.fillStyle='#b6a58d';c.fillRect(0,0,s,s);
   let z=0,j=0;
   while(z<s){
     const dz=8.2+rnd()*5.7;
     let x=-18*(j++%2);
     while(x<s) {
-      const dx=13+rnd()*20, warm=31+rnd()*9, l=65+rnd()*13;
-      crisp(c,x,z,dx+.2,dz+.3,'#ffedcf','#b3a28a','hsl('+warm+' 27% '+l+'%)');
-      if(rnd()<.20){
+      const dx=13+rnd()*20, warm=31+rnd()*9, l=68+rnd()*10;
+      c.fillStyle='hsl('+warm+' 24% '+l+'%)';
+      c.fillRect(x+.54,z+.49,dx-.59,dz-.65);
+      c.fillStyle='#e7d5b68c';
+      c.fillRect(x+.9,z+.7,dx-1,.60);
+      c.fillRect(x+.74,z+.88,.57,dz-1.46);
+      if(rnd()<.30){
         c.strokeStyle='#6b53463d';c.lineWidth=.72;
         c.beginPath();c.moveTo(x+dx*.72,z+dz);c.lineTo(x+dx*.78,z+dz*.62);
         c.lineTo(x+dx*.71,z+dz*.52);c.stroke();
@@ -170,7 +174,7 @@ export function paintAscentStreet(c, s) {
     z+=dz;
   }
   const warm=c.createLinearGradient(220,80,754,910);
-  warm.addColorStop(0,'#ffeab462');warm.addColorStop(.44,'#fff1d326');warm.addColorStop(1,'#314c634a');
+  warm.addColorStop(0,'#ead2a83f');warm.addColorStop(.44,'#eadaaf15');warm.addColorStop(1,'#364f6151');
   c.fillStyle=warm;c.fillRect(0,0,s,s);
 
   // Worn stone riser nosing paired with the corresponding continuous height
@@ -205,8 +209,58 @@ export function paintAscentStreet(c, s) {
   };
   plaza(487,484,50,'#9766413c');plaza(298,500,23,'#8a4b2f77');
   plaza(127,441,33,'#95674757');plaza(811,562,26,'#8a687037');
+  // The original Market/Door and Main approaches remain open. The metal
+  // threshold and flanking control cable are only stamped into the paving.
+  c.fillStyle='#6572689e';c.fillRect(272,567,69,5.1);
+  c.fillStyle='#3a453eaa';c.fillRect(272,569.6,69,1.45);
+  c.fillStyle='#e6bc687a';
+  for(let i=0;i<17;i++)c.fillRect(274+i*3.8,567.6,1.3,1.35);
+  c.fillStyle='#947a5c76';c.fillRect(325,693,54,2.15);
   for(let i=0;i<11000;i++){
     c.fillStyle=i%2?'#fdeccc31':'#4b37261d';
     c.fillRect(rnd()*s,rnd()*s,.75+rnd()*2.5,.5+rnd());
   }
+}
+
+export function paintIslandBed(c,space,outline,shadows,edges) {
+  const rnd=rand(19482),shape=new Path2D();
+  for(let i=0;i<outline.length;i++){
+    const [x,z]=outline[i];
+    if(i===0)shape.moveTo(x,z);
+    else shape.lineTo(x,z);
+  }
+  shape.closePath();
+  c.save();c.clip(shape);
+  const clay=c.createLinearGradient(20,0,space,space);
+  clay.addColorStop(0,'#aca18a');clay.addColorStop(.46,'#968f7b');clay.addColorStop(1,'#707c75');
+  c.fillStyle=clay;c.fillRect(-50,-50,space+100,space+100);
+  for(let i=0;i<185;i++){
+    const x=rnd()*space,z=rnd()*space,r=6+rnd()*35;
+    const g=c.createRadialGradient(x,z,0,x,z,r);
+    g.addColorStop(0,['#6b724e6d','#b9a78664','#5c645858','#755f5034'][i%4]);g.addColorStop(1,'#796f4f00');
+    c.fillStyle=g;c.fillRect(x-r,z-r,r*2,r*2);
+  }
+  for(let i=0;i<980;i++){
+    const x=rnd()*space,z=rnd()*space,r=2+rnd()*7;
+    c.fillStyle=i%4?'#5a514430':'#dbd1b463';
+    c.beginPath();c.moveTo(x-r,z-1);c.lineTo(x,z-r*.53);
+    c.lineTo(x+r,z-r*.24);c.lineTo(x+r*.43,z+r*.63);c.closePath();c.fill();
+  }
+  for(let i=0;i<80;i++){
+    const x=rnd()*space,z=rnd()*space,d=5+rnd()*17;
+    c.strokeStyle='#4d514d55';c.lineWidth=.37+rnd();
+    c.beginPath();c.moveTo(x,z);c.lineTo(x+d*.39,z+d*.16);
+    c.lineTo(x+d*.63,z+d*.12);c.lineTo(x+d,z+d*.38);c.stroke();
+  }
+  for(let i=0;i<6600;i++){
+    c.fillStyle=i%3?'#64554220':'#eee0bc40';
+    c.fillRect(rnd()*space,rnd()*space,.6+rnd()*1.9,.6+rnd()*2.4);
+  }
+  c.save();
+  c.fillStyle='#2c384934';c.shadowColor='#25313e72';c.shadowBlur=17;c.fill(shadows);
+  c.fillStyle='#3b302756';c.shadowColor='#352c455a';c.shadowBlur=12;c.fill(edges);
+  c.restore();
+  c.strokeStyle='#4c494c6c';c.lineWidth=6.5;c.stroke(shape);
+  c.strokeStyle='#f3daac70';c.lineWidth=2.25;c.stroke(shape);
+  c.restore();
 }

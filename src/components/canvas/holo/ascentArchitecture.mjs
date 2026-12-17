@@ -1,5 +1,5 @@
 import * as T from './vendor/three.module.js';
-import { ascentDistricts, ascentHeight, ascentProps } from './ascentLayout.mjs';
+import { ascentDistricts, ascentHeight, ascentIslandOutline, ascentProps } from './ascentLayout.mjs';
 import { mappedUv, rand, tex } from './ascentTexture.mjs';
 
 const tau=Math.PI*2;
@@ -214,8 +214,24 @@ function palazzo(m,x,z,w,d,y,opts={},shadow=()=>{}){
   m.box(a,b,W,D,y+2.4,h,tone,tex.plaster);
   const top=y+h+2.4;
   m.box(x+.4,z+.4,w-.8,d-.8,top-3.2,1.8,brick,tex.stone,chalk);
-  const roofH=Math.min(opts.roofH??d*.19,w*.29,19);
-  roof(m,x+.45,z+.45,w-.90,d-.90,top,roofH,roofTone,opts.axis,opts.hip??.15);
+  let roofH=Math.min(opts.roofH??d*.19,w*.29,19);
+  if(opts.terrace){
+    roofH=7;
+    m.box(x+.5,z+.5,w-1,d-1,top,2.8,pale,tex.stone,'#b0a691',tex.stone);
+    rail(m,x+2,z+d-4,w-4,2.0,top+2.8,'stone');
+    const awning=Math.min(w*.45,24);
+    canopy(m,x+w*.19,z+d*.19,awning,Math.min(d*.40,19),top+2.8);
+    flowerBox(m,x+2.5,z+2.8,w-5,2.9,top+3.1,Math.round(x));
+  }else if(opts.shed){
+    roofH=6.3;
+    const [a,b,c,e]=foot(x+.55,z+.55,w-1.1,d-1.1,top);
+    const p=[a[0],top+roofH,a[2]],q=[e[0],top+roofH,e[2]];
+    m.face(p,b,c,q,roofTone,tex.metal,.86);
+    m.face(a,b,p,null,tone,tex.plaster);
+    m.face(c,e,q,null,tone,tex.plaster);
+    m.face(e,a,p,q,tone,tex.plaster);
+    m.box(x+1,z+.8,w-2,2,top+roofH,1.1,lead,tex.bronze);
+  }else roof(m,x+.45,z+.45,w-.90,d-.90,top,roofH,roofTone,opts.axis,opts.hip??.15);
   const front=opts.front??'south';
   if(front==='north'){
     facade(m,a+W,b,'north',W,y+2.4,h,opts);
@@ -225,7 +241,7 @@ function palazzo(m,x,z,w,d,y,opts={},shadow=()=>{}){
     facade(m,a,b,'west',D,y+2.4,h,opts);
   }else facade(m,a,b+D,'south',W,y+2.4,h,opts);
   if(front!=='east')facade(m,a+W,b+D,'east',D,y+2.4,h,{...opts,sign:undefined,balcony:false});
-  if(opts.chimney!==false&&w>=26&&d>=27){
+  if(!opts.terrace&&!opts.shed&&opts.chimney!==false&&w>=26&&d>=27){
     m.box(a+W*.28,b+D*.27,6.2,6.2,top+h*.12,Math.min(roofH+4,h*.55),tone,tex.plaster);
     m.box(a+W*.28-.5,b+D*.27-.5,7.2,7.2,top+h*.12+Math.min(roofH+4,h*.55),1.8,lead,tex.stone);
   }
@@ -292,6 +308,30 @@ function dock(m,x,z,w,d,y, withBoat=false){
   }
 }
 
+function boat(m,x,z,y,r){
+  m.ring(x,z,y,r*.55,r,2.75,'#665949',tex.wood,'#bd9a73',tex.wood,10,2.9);
+  m.ring(x,z,y+2.75,r*.71,r*.71,.26,'#a88a69',tex.wood,'#605c49',tex.wood,10,2.4);
+  for(let i=0;i<3;i++)m.box(x-r*.53,z-r*.68+i*r*.68,r*1.06,r*.27,y+3.01,.74,'#ba9b70',tex.wood);
+  m.box(x-r*.13,z-r*2.55,r*.26,r*.55,y+3.47,2.1,oak,tex.wood);
+}
+function boathouse(m,x,z,w,d,y,shadow){
+  m.box(x,z,w,d,y,1.9,'#87796b',tex.stone);
+  // Broad vaulted timber doors and shallow pilotis, explicitly inside the
+  // existing don’t-walk block beside B Back. Not a roof over a fake room.
+  m.box(x+5,z+4,w-10,d-8,y+1.9,23,'#c8baa5',tex.plaster);
+  m.box(x+4.3,z+4.1,w-8.6,d-8.5,y+22,2.9,'#8e8275',tex.stone);
+  roof(m,x+4,z+3.5,w-8,d-7,y+24.8,13,'#9b786a','x',.07);
+  const at=(u,v,n)=>facadePoint(x+5,z+d-4,'south',u,v,n);
+  for(let i=0;i<3;i++){
+    const u=w*(.09+.275*i), v=y+2.2;
+    arcade(m,at,u,v,w*.21,18.2,pale,'#5f5349');
+    panel(m,at,u+w*.095,u+w*.109,v+.5,12,'#9c832e',tex.bronze,1);
+  }
+  panel(m,at,w*.31,w*.61,y+20.5,5.8,'#f0e0cb',tex.darsena,1.15);
+  m.box(x+w*.50,z+d-3.3,w*.12,2.45,y+1.9,2.1,'#976b55',tex.wood);
+  m.solid(x+5,z+4,w-10,d-8,y,24);
+  shadow(x,z,w,d,Math.max(7,y+34));
+}
 function lots(m,poly,r,shadow) {
   const {x,z,w,d}=r,index=Number(poly.id.slice('ascent-void-'.length));
   const get=(u,v,a,b)=>[x+u*w,z+v*d,a*w,b*d];
@@ -308,10 +348,15 @@ function lots(m,poly,r,shadow) {
   // front of the landmarks. Every lot uses its own measured set of details.
   switch(index){
     case 0: // Low dry canal and quay, not water over a play lane.
-      stone(.02,.055,.45,.58,-13,3,'#a9a294');
-      port(.015,.07,.30,.116,-9,true);port(.19,.22,.095,.32,-10,false);
-      stone(.025,.188,.177,.207,-14,1.2,'#527977');
-      stone(.29,.223,.15,.239,-14,1.0,'#557a78');
+      stone(.018,.055,.51,.59,-18,2.65,'#8a8e81');
+      m.box(...get(.021,.176,.466,.42),-15.25,1.35,'#5a746e',tex.stone,'#618f8b',tex.bronze);
+      port(.015,.074,.33,.110,-9,false);port(.19,.20,.095,.24,-10,false);
+      boat(m,x+w*.132,z+d*.325,-13.7,5.3);boat(m,x+w*.313,z+d*.438,-13.8,4.4);
+      const ripples=rand(1821);
+      for(let i=0;i<33;i++){
+        const x0=x+w*(.03+.43*ripples()),z0=z+d*(.199+.379*ripples());
+        m.box(x0,z0,3.4+9*ripples(),.48,-13.89,.04,i%2?'#87aaa1':'#91b3a5',tex.bronze);
+      }
       house(.308,.09,.198,.21,-8,{h:23,sign:tex.darsena,axis:'x',roof:'#976b58',front:'east'});
       park(.435,.36,.16,.28,-9,1);
       tree(.476,.266,-6,9,'cypress');tree(.498,.28,-6,7,'olive');
@@ -321,12 +366,12 @@ function lots(m,poly,r,shadow) {
       stone(.02,.05,.62,.77,-8,10,'#baa58a');
       house(.012,.145,.111,.34,5,{h:24,tone:'#cdac94',front:'south',roof:'#934f41',sign:tex.vino,balcony:true});
       porch(.022,.492,.081,.08,6);lamp(.131,.50,5,18);
-      house(.153,.20,.108,.36,1,{h:28,roof:'#b77961',axis:'z',hip:0});
+      house(.153,.20,.108,.36,1,{h:25,tone:'#dab893',terrace:true});
       house(.265,.105,.121,.396,1,{h:45,tone:'#e3b790',front:'south',roofH:13,balcony:true});
       park(.295,.542,.13,.205,1,1);
-      house(.441,.260,.125,.42,1,{h:27,tone:'#ead2b8',axis:'x'});
+      house(.441,.260,.125,.42,1,{h:27,tone:'#ead2b8',axis:'x',roof:'#976f65',balcony:true});
       house(.587,.215,.115,.448,-6,{h:32,tone:'#d5bd91',axis:'z',roof:'#945b49'});
-      house(.717,.376,.10,.317,-10,{h:21,tone:'#d4c3a2',axis:'z'});
+      house(.717,.376,.10,.317,-10,{h:21,tone:'#d4c3a2',roof:'#67887f',shed:true});
       tree(.579,.61,0,12,'olive');
       break;
     case 2:
@@ -347,7 +392,7 @@ function lots(m,poly,r,shadow) {
       break;
     case 4:
       stone(.040,.18,.658,.67,-9,3.5,'#b7a188');
-      house(.11,.239,.65,.187,-4,{h:22,tone:'#ccb59a',axis:'z',roof:'#a27a64',balcony:true});
+      house(.11,.239,.65,.187,-4,{h:20,tone:'#ccb59a',axis:'z',roof:'#988375',shed:true});
       house(.074,.451,.48,.285,0,{h:34,tone:'#dcb796',axis:'x',hip:.12});
       park(.42,.759,.46,.20,-9);
       break;
@@ -391,11 +436,10 @@ function lots(m,poly,r,shadow) {
       porch(.165,.689,.496,.258,2);lamp(.862,.806,3);
       break;
     case 11:
-      stone(.065,.092,.868,.82,-15,4,'#928677');
-      port(.09,.045,.828,.236,-10,true);
-      house(.156,.325,.679,.51,-10,{h:32,roofH:11,tone:'#cbbca6',roof:'#8b7165',
-        sign:tex.darsena,front:'south',axis:'x',hip:0});
-      flower(.33,.277,.26,.048,-8);
+      stone(.065,.063,.868,.861,-18,7,'#928677');
+      port(.090,.052,.828,.222,-10,false);
+      boathouse(m,...get(.112,.302,.776,.576),-10,shadow);
+      flower(.33,.258,.26,.048,-8);
       break;
     case 12:
       stone(.035,.068,.92,.841,-2,2.5,'#b7a58a');
@@ -414,15 +458,17 @@ function lots(m,poly,r,shadow) {
       break;
     case 15:
       stone(.032,.063,.92,.87,-3,2.9,'#b69675');
-      house(.10,.092,.66,.57,0,{h:27,tone:'#d1b69c',roof:'#976151',sign:tex.mercato,front:'west',chimney:false});
+      house(.10,.092,.66,.57,0,{h:24,tone:'#d1b69c',roof:'#976151',sign:tex.mercato,front:'west',terrace:true});
       porch(.093,.674,.68,.266,0);flower(.828,.10,.091,.28,0);lamp(.89,.75,0,14);
       break;
     case 16:
       stone(.046,.05,.91,.90,-1,2,'#b0a089');
       house(.083,.085,.817,.65,1,{h:27,sign:tex.forno,front:'east',axis:'z',hip:0,chimney:false});
       const a=(u,v,n)=>facadePoint(x+w-.82,z+d*.884,'east',u,v,n*.29);
-      arcade(m,a,.9,1,Math.min(19,d*.27),18,pale,'#355a54');
-      panel(m,a,.5,4.4,3,8,'#9d8767',tex.bronze,.63);
+      const gateWidth=Math.min(19,d*.27);
+      arcade(m,a,.9,1,gateWidth,18,pale,'#355a54');
+      panel(m,a,1.15,gateWidth+.65,1.35,12.4,'#788476',tex.metal,.71);
+      panel(m,a,.5,4.4,3,8,'#b79b54',tex.bronze,.75);
       lamp(.314,.825,1,13);flower(.484,.79,.29,.115,1);
       break;
     case 17:
@@ -434,7 +480,7 @@ function lots(m,poly,r,shadow) {
       tree(.60,.25,-1,9,'cypress');tree(.54,.67,-1,11,'cypress');
       break;
     case 19:
-      house(.106,.17,.80,.644,-3,{h:20,front:'east',tone:'#cebba2',roof:'#ab755b',axis:'z'});
+      house(.106,.17,.80,.644,-3,{h:17,front:'east',tone:'#cab8a2',roof:'#938877',shed:true});
       lamp(.57,.879,-1,14);
       break;
     case 20:
@@ -492,16 +538,9 @@ export function ascentBlock(map,poly,material,shadow=()=>{}){
 // No geometry from this group exists at walking height.
 export function ascentIsland(space,material) {
   const m=craft(space,material);
-  const outline=[
-    [20,384],[15,494],[54,569],[105,580],[116,688],[119,785],[168,873],
-    [182,924],[230,958],[325,963],[404,917],[533,894],[627,845],[728,816],
-    [797,772],[886,752],[934,709],[943,644],[1006,624],[1023,582],[1000,546],
-    [954,520],[941,446],[933,320],[904,263],[899,194],[866,123],[777,98],
-    [735,44],[642,27],[521,34],[485,30],[426,32],[359,27],[250,18],
-    [123,38],[62,78],[36,135],[21,209],[31,296],
-  ];
+  const outline=ascentIslandOutline;
   const rnd=rand(3858);
-  const build=(outline,cx,cz,levels)=>{
+  const build=(outline,cx,cz,levels,cap=true)=>{
     const rings=levels.map(([shrink,y],j)=>outline.map(([x,z],i)=>[
       cx+(x-cx)*shrink+(j>0?(rnd()-.5)*14:0),
       y+(j>0?(rnd()-.5)*(j+1)*12:0),
@@ -509,7 +548,7 @@ export function ascentIsland(space,material) {
     ]));
     // Triangulate the concave top; a fan would fill the gaps around the island.
     const top=rings[0], top2=top.map(([x,,z])=>new T.Vector2(x,z));
-    for(const [i,j,k] of T.ShapeUtils.triangulateShape(top2,[])){
+    for(const [i,j,k] of cap?T.ShapeUtils.triangulateShape(top2,[]):[]){
       const a=top[i],b=top[j],c=top[k];
       const normal=(b[2]-a[2])*(c[0]-a[0])-(b[0]-a[0])*(c[2]-a[2]);
       m.face(a,normal>0?b:c,normal>0?c:b,null,'#a0977c',tex.stone);
@@ -525,7 +564,7 @@ export function ascentIsland(space,material) {
       }
     }
   };
-  build(outline,490,500,[[1,-18],[.999,-26],[.971,-60],[.92,-96],[.82,-138],[.68,-172],[.52,-188]]);
+  build(outline,490,500,[[1,-18],[.998,-30],[.991,-65],[.970,-102],[.925,-145],[.851,-181],[.719,-218]],false);
   for(const [x,z,w,h] of [[66,813,26,40],[735,909,42,35],[88,69,16,29],[964,796,27,41],[440,969,19,27]]){
     const points=Array.from({length:6},(_,i)=>{
       const a=i*tau/6,r=w*(.73+rnd()*.33);
