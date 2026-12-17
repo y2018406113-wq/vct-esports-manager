@@ -5,7 +5,7 @@ const heightAt=(x,z)=>4+relief(x,z,796,271,155,153,28)+relief(x,z,412,467,106,24
   +relief(x,z,800,661,128,160,11)+relief(x,z,282,246,155,133,8)
   -relief(x,z,247,823,154,99,8);
 function ground(c,s){
-  deck(c,s,{light:'#d2dfe1',dark:'#7a92a7',grout:'#56768a',weather:'#f2faff5c',seed:14418,rows:17,cols:26,metal:true});
+  deck(c,s,{light:'#d2dfe1',dark:'#7a92a7',grout:'#56768a',weather:'#f2faff5c',seed:14418,rows:17,cols:26,metal:true,amount:.098});
   for(const [x,z,w,d] of [[160,227,95,60],[294,138,84,41],[90,551,49,98],[825,139,84,51],[523,920,110,66]]){
     wash(c,x,z,w,d,'#fbffffa6','#e5fbff00');
   }
@@ -125,6 +125,14 @@ function lot(m,ctx){
     if(poly.blocksSight)m.solid(x,z,w,d,y,h);
     shadow(x,z,w,d,h+1.6);return true;
   }
+  if(n===0||n===40){
+    // Break the edge into ice shelves and isolated piers; no artificial
+    // metal rail across the whole top or bottom of the map.
+    const k=n===0?[.19,.29,.65,.77]:[.18,.34,.65,.82];
+    for(let i=0;i<k.length;i++)
+      rock(m,x+w*k[i],z+d*(.47+i%2*.09),-19,Math.min(16,d*.42),10+i%2*3,n+i,ice,snow,.83);
+    return true;
+  }
   if(n===17){
     freighter(m,x+2,z+8,w-4,d-16,y-3,shadow);
     return true;
@@ -164,7 +172,7 @@ export const iceboxArt={
     for(const [x,z,r,h,i] of [[67,112,50,32,1],[95,130,27,24,2],[872,62,54,29,3],[899,879,58,32,4],[204,917,50,30,5],[29,779,31,39,6]])
       rock(m,x*s/1000,z*s/1000,-57,r,h,249+i,'#779db8','#c7e7ec',1.08);
   },
-  base:{color:'#5c849b',depth:57,capY:-16,outline:[[12,416],[52,279],[101,212],[143,129],[212,105],[406,74],[462,13],[615,11],[673,61],[786,64],[870,102],[938,204],[977,283],[997,457],[982,627],[936,764],[842,859],[694,887],[659,990],[528,1004],[408,957],[305,908],[225,854],[116,790],[38,688],[19,514]]},
+  base:{color:'#638a9c',depth:66,capY:-16,outline:[[12,416],[10,284],[86,199],[128,132],[215,64],[406,60],[451,13],[620,11],[676,50],[795,55],[875,78],[949,176],[988,267],[1002,447],[989,633],[972,765],[921,856],[817,904],[698,920],[657,996],[528,1004],[408,975],[292,935],[211,868],[112,843],[44,774],[13,691],[7,487]]},
   sun:{color:'#e7f3ff',intensity:2.06,sky:'#c2e4f8',ambient:1.55,ground:'#7b98b0'},
   sitePaint:{A:'#386e83',B:'#8c6d39'},
 };

@@ -1,6 +1,6 @@
 import { deck, edgeTape, frieze, kit, label, lines, lotIndex, pillar, relief, ribbedBox, rock, tread, wash } from './mapArtACommon.mjs';
 
-const clay='#ba7a58',sand='#dfb488',plaster='#ddbd98',deep='#77584d',green='#547d70', door='#71948b';
+const clay='#bb8465',sand='#edd0a1',plaster='#f1cb9d',deep='#896454',green='#659183', door='#7ea497';
 const heightAt=(x,z)=>3+
   relief(x,z,727,202,138,149,22)+relief(x,z,330,443,124,111,15)+
   relief(x,z,260,242,134,125,10)+relief(x,z,592,816,177,182,7);
@@ -18,6 +18,15 @@ function ground(c,s,p,map){
     c.fillRect(i*9-4,j*8.5-4,8.25,7.4);
   }
   c.restore();
+  // The open fountain court keeps its original unobstructed graph; a worn
+  // zellige rosette and thin trace of water evoke it without adding a basin.
+  c.save();c.translate(259,629);
+  for(let i=0;i<12;i++){
+    c.rotate(Math.PI/6);c.fillStyle=i%2?'#6c9d8b87':'#a99b777a';
+    c.beginPath();c.moveTo(7,-2);c.lineTo(24,-4);c.lineTo(34,0);c.lineTo(24,4);c.lineTo(7,2);c.closePath();c.fill();
+  }
+  c.strokeStyle='#8d8673a0';c.lineWidth=1.85;c.beginPath();c.arc(0,0,36,0,Math.PI*2);c.stroke();
+  c.restore();
   tread(c,303,419,37,29);tread(c,698,214,43,29);tread(c,214,426,28,16);
   for(const portal of map.mapFeatures??[]){
     const {x,y:z}=portal.position,k=portal.id.includes('a-to-b')?'A→B':'B→A',col=k==='A→B'?'#68b6ab':'#73a7cf';
@@ -34,7 +43,18 @@ function sandHouse(m,x,z,w,d,y,h,color=plaster,arch=true){
   m.crate(x,z,w,d,y,2.35,deep,'stone');
   m.box(x+1,z+1,w-2,d-2,y+2.3,h,color,'plaster');
   m.box(x+.5,z+.5,w-1,d-1,y+h-1,3.1,clay,'stone',sand,'stone');
-  m.box(x+3.1,z+3.1,w-6.2,d-6.2,y+h+2.1,.6,'#ac8b71','stone');
+  m.box(x+3.1,z+3.1,w-6.2,d-6.2,y+h+2.1,.6,'#cba780','stone');
+  if(w>49&&d>41){
+    const awning=(Math.floor(x*.07+z*.11)%3===1);
+    if(awning){
+      m.box(x+w*.14,z+d*.225,w*.61,d*.24,y+h+2.8,3.45,'#a58765','wood');
+      m.box(x+w*.15,z+d*.224,w*.59,d*.33,y+h+6.25,1.55,'#a1aea0','cloth');
+      m.box(x+w*.70,z+d*.088,w*.12,d*.13,y+h+2.8,3.55,'#a08968','plaster',sand);
+    }else{
+      m.bevel(x+w*.19,z+d*.18,w*.51,d*.38,y+h+2.8,3.6,1.1,'#caa785','plaster',sand,'stone');
+      m.box(x+w*.16,z+d*.647,w*.67,d*.085,y+h+2.8,1.4,'#99694c','wood');
+    }
+  }
   const n=Math.max(2,Math.floor(w/14));
   for(let i=0;i<n;i++)m.box(x+w*(.09+i*.85/n),z+d-2.4,w*.51/n,2.05,y+h+2.6,3.9,sand,'stone');
   if(arch)m.arch(x+w*.22,z+d*.67,y+2.2,h*.66,w*.56,d*.33-.33,'south',sand,'#685347');
@@ -73,7 +93,7 @@ function lot(m,ctx){
       m.box(x+.3,z+1,w-.6,d-2,y+1,3.8,'#545452','metal');
       m.box(x+w*.06,z+d*.1,w*.22,d*.8,y+4.8,9,'#bec1ab','metal');
       m.box(x+w*.07,z+d*.14,w*.18,d*.72,y+11.2,2.3,'#586f70','bronze');
-      ribbedBox(m,x+w*.31,z+d*.07,w*.66,d*.86,y+4.8,10.7,'#768475');
+      ribbedBox(m,x+w*.31,z+d*.07,w*.66,d*.86,y+4.8,10.7,'#b78757');
       for(const u of [.16,.42,.84])for(const v of [.21,.79])
         m.round(x+w*u,z+d*v,y,r0,r0,3.5,'#525453','metal');
     }else if(poly.id==='bind-b-tube'){
@@ -150,7 +170,7 @@ export const bindArt={
     for(const [x,z,r,h] of [[102,741,49,27],[212,913,50,29],[785,939,39,24],[888,818,56,33],[82,205,29,21],[930,119,25,22]])
       rock(m,x*s/1000,z*s/1000,-47,r,h,x+z,'#926b59','#ba997d');
   },
-  base:{color:'#bb8a6b',depth:56,capY:-14,outline:[[53,383],[75,204],[136,131],[254,113],[460,125],[474,40],[511,7],[575,20],[594,97],[748,100],[852,158],[933,290],[971,433],[981,553],[934,671],[890,811],[789,891],[734,940],[645,959],[593,996],[531,981],[419,889],[291,850],[222,809],[138,741],[73,619],[48,516]]},
-  sun:{color:'#ffe8bd',intensity:2,sky:'#ded9c5',ambient:1.37},
+  base:{color:'#b79670',depth:67,capY:-14,outline:[[9,376],[9,244],[14,99],[52,43],[147,53],[257,98],[460,106],[475,40],[511,7],[575,20],[598,53],[762,53],[875,33],[979,47],[991,188],[995,343],[987,428],[1008,548],[955,656],[985,727],[975,881],[913,968],[747,952],[645,971],[593,1003],[530,984],[434,920],[300,925],[195,921],[71,922],[20,861],[8,720],[17,647],[16,510]]},
+  sun:{color:'#ffedce',intensity:2.17,sky:'#e1d3ba',ambient:1.53,ground:'#a58c85'},
   sitePaint:{A:'#a15a40',B:'#397a70'},
 };
