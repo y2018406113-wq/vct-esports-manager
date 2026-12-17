@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { Activity, CalendarDays, ChevronRight, Flag, Play, Radio, Shield, Trophy, Users } from 'lucide-react';
+import { Activity, Flag, Play, Radio, Shield, Trophy, Users } from 'lucide-react';
 import { REGION_IDS, REGIONS_BY_ID } from '../../../data/regions';
 import { useCareerStore } from '../../../store';
 import { CHALLENGERS_RULES, challengersPlayerStats, challengersStandings, nextChallengersFixture } from '../../../store/challengers';
@@ -7,21 +7,19 @@ import { clubKey } from '../../../store/dynasty';
 import { reportSources, sameTeamInReport } from '../../../store/matchReports';
 import { playerKey } from '../../../store/playerRegions';
 import { isYouth } from '../../../store/youthAcademy';
-import type { RegionId, MatchReport, Team } from '../../../types';
-import type { ChallengersFixture, ChallengersLeague } from '../../../types/challengers';
+import type { RegionId, Team } from '../../../types';
+import type { ChallengersLeague } from '../../../types/challengers';
 import type { TransferResult } from '../../../types/transfer';
 import { fixed, sourceLabel, useOpenReport } from '../../reports/MatchReportDialog';
 import { ClubMark } from '../ClubMark';
+import { ChallengersClub } from './ChallengersClub';
+import { ChallengersSchedule, clubName, STAGE_LABELS } from './ChallengersSchedule';
 import { ChallengersRules, STARTUP_RULES, TIER2_ROLES } from './GrassrootsEntry';
 import './challengers.css';
 
-type Stage = ChallengersFixture['tierStage'];
-const STAGE_LABELS = { regular:'常规赛', playoffs:'季后赛', ascension:'晋升赛' } satisfies Record<Stage, string>;
-const STAGES = ['regular','playoffs','ascension'] as const;
 type View = 'academy'|'grassroots'|'league';
 type Operation = () => TransferResult | Promise<TransferResult>;
 const signed = (n: number) => Number.isFinite(n) ? (n > 0 ? '+' : '') + n : '—';
-const clubName = (league: ChallengersLeague, id?: string | null) => id ? league.entries[id]?.team.shortName ?? '未登记' : '待定';
 
 function TierTwoAction({ run, action, children, disabled = false, primary = false }: {
   run: (op: Operation) => void; action: Operation; children: ReactNode; disabled?: boolean; primary?: boolean;
@@ -98,11 +96,11 @@ function Standings({ league, controlledId, selectedId, onSelect }: {
         })}</tbody>
       </table>
     </div>
-    <p className="tier2-footnote">{CHALLENGERS_RULES} 点击队名查看首发和数据。</p>
+    <p className="tier2-footnote">{CHALLENGERS_RULES} 点击队名查看全部选手与本季数据。</p>
   </section>;
 }
 
-function LineupStats({ team, league }: { team: Team; league: ChallengersLeague }) {
+function LineupStats({ team, league, inspect }: { team: Team; league: ChallengersLeague; inspect: (id:string) => void }) {
   const open = useOpenReport();
   const [mode, setMode] = useState<'all'|'live'|'quick'>('all');
   const { data, latest } = useMemo(() => {
@@ -111,16 +109,14 @@ function LineupStats({ team, league }: { team: Team; league: ChallengersLeague }
       const sources = reportSources(r);
       return sources.size === 1 && sources.has(mode);
     });
-    const selectedReports = Object.fromEntries(matches.map((r: MatchReport) => [r.id, {
-      ...r, players: r.players.filter(p => p[2] === (r.teamA.id === team.id ? 'A' : 'B')),
-    }]));
+    const selectedReports = Object.fromEntries(matches.map(r => [r.id,r]));
     const rows = challengersPlayerStats({ ...league, reports:selectedReports });
     return { data: new Map(rows.map(p => [p.id,p])), latest: onlyThisTeam.at(-1) };
   }, [league, team.id, mode]);
   return <section className="circuit-panel tier2-panel" aria-label="当前首发与战绩">
     <header className="tier2-panel-head tier2-roster-head">
       <ClubMark team={team} size="sm" />
-      <div><h2>{team.shortName} · 首发阵容</h2><span>{team.name}</span></div>
+      <div><h2>{team.shortName} · 注册阵容</h2><span>{team.name}</span></div>
       {latest && open && <button type="button" className="circuit-link" onClick={() => open(latest)}>最近战报</button>}
     </header>
     <div className="tier2-chips" role="group" aria-label="首发统计来源">
@@ -130,10 +126,13 @@ function LineupStats({ team, league }: { team: Team; league: ChallengersLeague }
     <div tabIndex={0} role="region" aria-label={team.shortName + ' 选手数据'} className="tier2-scroll">
       <table className="tier2-table">
         <thead><tr><th scope="col">选手</th><th scope="col">总评</th><th scope="col">场</th><th scope="col">ACS</th><th scope="col">K/D</th><th scope="col" title="由 ACS 与每回合击杀、死亡算出的游戏表现指数，不是官方评分">表现分</th><th scope="col">残局</th></tr></thead>
-        <tbody>{team.roster.map(p => {
+        <tbody>{[...team.roster,...team.reserves ?? []].map((p,index) => {
           const stats = data.get(playerKey(p));
           return <tr key={p.id}>
-            <th scope="row"><strong>{p.handle}</strong><small>{TIER2_ROLES[p.role]}{isYouth(p) && ' · 青训'}</small></th>
+            <th scope="row"><button type="button" className="tier2-player-btn" onClick={() => inspect(p.id)}
+              aria-label={'查看 '+p.handle+' 选手详情'}><strong>{p.handle}</strong>
+              <small>{index>=team.roster.length && '替补 · '}{TIER2_ROLES[p.role]}{isYouth(p) && ' · 青训'}</small>
+            </button></th>
             <td>{p.rating}</td><td>{stats?.matches ?? 0}</td>
             <td title={stats ? sourceLabel(stats.sources) : undefined}>{fixed(stats?.acs,0)}</td>
             <td>{stats?.kd===Infinity ? '∞' : fixed(stats?.kd,2)}</td>
@@ -145,71 +144,8 @@ function LineupStats({ team, league }: { team: Team; league: ChallengersLeague }
         })}</tbody>
       </table>
     </div>
-    <p className="tier2-footnote">总评是阵容 OVR，表现分是游戏指数。快算数据为估算；实况按已记录回合计算。
+    <p className="tier2-footnote">点击选手查看六维能力、年龄、特工池与特质。快算数据为估算；实况按已记录回合计算。
       单看实况／快算只计同一来源的战报。残局 —＝未记录，*＝部分回合有记录。</p>
-  </section>;
-}
-
-function FixtureCard({ fixture, league, managedId }: {
-  fixture: ChallengersFixture; league: ChallengersLeague; managedId?: string;
-}) {
-  const open = useOpenReport();
-  const finished = fixture.status === 'COMPLETED';
-  const report = league.reports[fixture.id];
-  const own = managedId && (fixture.teamAId===managedId || fixture.teamBId===managedId);
-  return <li className="tier2-fixture" data-own={!!own}>
-    <div className="tier2-fixture-meta">
-      <small>{fixture.tierSlot==='GF' ? '总决赛' : `第 ${fixture.round} 轮`} · BO{fixture.bestOf}</small>
-      <span>{report ? sourceLabel(reportSources(report)) : finished ? '已完赛' : fixture.teamAId && fixture.teamBId ? '待开赛' : '等待出线'}</span>
-    </div>
-    <div className="tier2-result">
-      <strong data-win={finished && fixture.winnerId===fixture.teamAId}>{fixture.teamAId
-        ? clubName(league,fixture.teamAId) : fixture.teamASeedLabel ?? '待定'}</strong>
-      <b>{finished ? `${fixture.teamAMapsWon} : ${fixture.teamBMapsWon}` : 'VS'}</b>
-      <strong data-win={finished && fixture.winnerId===fixture.teamBId}>{fixture.teamBId
-        ? clubName(league,fixture.teamBId) : fixture.teamBSeedLabel ?? '待定'}</strong>
-    </div>
-    {finished && open && report && <button type="button" className="circuit-link" onClick={() => open(report)}
-      aria-label={`查看 ${clubName(league,fixture.teamAId)} 对 ${clubName(league,fixture.teamBId)} 战报`}>查看战报 <ChevronRight size={15} aria-hidden="true" /></button>}
-  </li>;
-}
-
-function Fixtures({ league, managedId, selectedId }: {
-  league: ChallengersLeague; managedId?: string; selectedId?: string;
-}) {
-  const [picked, pick] = useState<Stage>();
-  const stage = picked ?? (league.phase === 'complete' ? 'ascension' : league.phase);
-  const [onlyTeam, setOnlyTeam] = useState(false);
-  const [page, setPage] = useState<number>();
-  const fixtures = league.fixtures.filter(f => f.tierStage===stage &&
-    (!onlyTeam || stage!=='regular' || f.teamAId===selectedId || f.teamBId===selectedId));
-  const starts = stage==='regular' ? Math.max(0, fixtures.findIndex(f=>f.status==='PENDING')) : 0;
-  const pageCount = Math.max(1, Math.ceil(fixtures.length / 9));
-  const current = Math.min(page ?? Math.floor(starts/9), pageCount-1);
-  const rounds = stage==='regular' ? [fixtures.slice(current*9,(current+1)*9)] :
-    [...new Set(fixtures.map(f => f.round))].sort((a,b)=>a-b).map(round=>fixtures.filter(f=>f.round===round));
-  return <section className="circuit-panel tier2-panel" aria-labelledby="tier2-fixtures-heading">
-    <header className="tier2-panel-head"><h2 id="tier2-fixtures-heading"><CalendarDays size={17} aria-hidden="true" />赛程与签表</h2>
-      <span>{fixtures.length} 场</span></header>
-    <div role="group" aria-label="查看次级赛程阶段" className="tier2-chips">
-      {STAGES.map(phase => <button key={phase} type="button" className="circuit-link" aria-pressed={stage===phase}
-        onClick={() => {pick(phase);setPage(0);}}>{STAGE_LABELS[phase]}</button>)}
-      {stage==='regular' && selectedId && <button type="button" className="circuit-link" aria-pressed={onlyTeam}
-        onClick={() => {setOnlyTeam(v=>!v);setPage(0);}}>仅 {clubName(league,selectedId)}</button>}
-    </div>
-    {!fixtures.length ? <p className="tier2-footnote">{stage==='regular' ? '暂无赛程记录。'
-      : '赛程尚未排定，完成前一阶段后查看。'}</p>
-      : <div className={stage==='regular' ? 'tier2-fixture-rounds' : 'tier2-fixture-rounds tier2-bracket'}>
-        {rounds.map((round,i) => <div key={round[0]?.id ?? i}>
-          {stage!=='regular' && <h3>{round.some(f=>f.tierSlot==='GF') ? '总决赛' : '半决赛'}</h3>}
-          <ol className="tier2-fixtures">{round.map(fixture => <FixtureCard key={fixture.id} fixture={fixture} league={league} managedId={managedId} />)}</ol>
-        </div>)}
-      </div>}
-    {stage==='regular' && pageCount>1 && <nav className="tier2-pages" aria-label="次级赛程分页">
-      <button type="button" className="circuit-link" disabled={current===0} onClick={() => setPage(current-1)}>上一页</button>
-      <span>{current+1} / {pageCount}</span>
-      <button type="button" className="circuit-link" disabled={current+1===pageCount} onClick={() => setPage(current+1)}>下一页</button>
-    </nav>}
   </section>;
 }
 
@@ -231,6 +167,8 @@ export function ChallengersHub({ onWatchMatch, initialView }: {
   const initial = initialView === 'grassroots' && grassroots?.tier !== 'challengers' ? 'league' : initialView;
   const [view, setView] = useState<View>(initial ?? (grassroots?.tier==='challengers' ? 'grassroots' : grassroots ? 'league' : 'academy'));
   const [selected, select] = useState<string>();
+  const [detail, setDetail] = useState<{ playerId?:string }>();
+  const inspectClub = (id:string) => { select(id); setDetail({}); };
   const [notice, setNotice] = useState<{ok:boolean;message:string}>();
   const [busy, setBusy] = useState(false);
   const league = challengers?.regions[region];
@@ -242,11 +180,12 @@ export function ChallengersHub({ onWatchMatch, initialView }: {
   const inHome = region === homeRegion && !!managedId;
   const focused = league?.entries[selected ?? '']?.team ?? (inHome ? league?.entries[managedId ?? '']?.team : undefined)
     ?? (league ? Object.values(league.entries)[0]?.team : undefined);
-  const next = challengers && inHome && managedId ? nextChallengersFixture(challengers, managedId) : undefined;
+  const homeId = region===homeRegion ? grassroots?.tier==='challengers' ? grassroots.teamId : academy?.team.id : undefined;
+  const homeNext = challengers && homeId ? nextChallengersFixture(challengers, homeId) : undefined;
+  const next = inHome ? homeNext : undefined;
   const activeId = inHome ? onDeck?.fixture.id : undefined;
   const matchId = activeId ?? next?.id;
   const canAdvance = !!league && league.phase !== 'complete' && onDeck?.fixture.region !== region && !busy;
-  const homeId = region===homeRegion ? grassroots?.tier==='challengers' ? grassroots.teamId : academy?.team.id : undefined;
   const nextRound = league?.fixtures.find(f => f.status==='PENDING')?.round;
   const roundIncludesUs = homeId && league?.fixtures.some(f => f.status==='PENDING' && f.round===nextRound &&
     (f.teamAId===homeId || f.teamBId===homeId));
@@ -296,6 +235,8 @@ export function ChallengersHub({ onWatchMatch, initialView }: {
           {notice && <p className="tier2-feedback" data-ok={notice.ok} role="status">{notice.message}</p>}
         </div>
         <div className="tier2-actions">
+          {homeId && <button type="button" className="circuit-link" onClick={() => inspectClub(homeId)}>
+            <Users size={16} aria-hidden="true" /> 我队详情</button>}
           {matchId && onWatchMatch && <button type="button" className="circuit-cta" disabled={busy}
             data-testid="tier2-watch-match" onClick={() => onWatchMatch(matchId)}><Radio size={16} aria-hidden="true" />
             {onDeck?.checkpoint?.awaitingConfirmation ? '确认次级战报' : onDeck?.checkpoint ? '继续指挥'
@@ -309,10 +250,12 @@ export function ChallengersHub({ onWatchMatch, initialView }: {
         </div>
       </section>
       <div className="tier2-tables">
-        <Standings league={league} controlledId={inHome ? managedId : undefined} selectedId={focused?.id} onSelect={select} />
-        {focused && <LineupStats key={focused.id} team={focused} league={league} />}
+        <Standings league={league} controlledId={homeId} selectedId={focused?.id} onSelect={inspectClub} />
+        {focused && <LineupStats key={focused.id} team={focused} league={league} inspect={playerId=>setDetail({ playerId })} />}
       </div>
-      <Fixtures key={region} league={league} managedId={inHome ? managedId : undefined} selectedId={focused?.id} />
+      <ChallengersSchedule key={region+league.year} league={league} managedId={homeId} selectedId={focused?.id}
+        onClub={inspectClub} liveId={onDeck?.fixture.id ?? homeNext?.id} watch={busy ? undefined : onWatchMatch} />
+      {detail && focused && <ChallengersClub team={focused} league={league} initialId={detail.playerId} close={()=>setDetail(undefined)} />}
     </> : <p className="circuit-panel tier2-feedback" role="status">当前存档尚无次级联赛赛程。</p>}
     <footer className="circuit-panel tier2-rules-wrap">
       <span className="tier2-kicker"><Users size={15} aria-hidden="true" /> {STARTUP_RULES}</span>

@@ -16,7 +16,8 @@ export interface ChallengersFixture extends ScheduleMatch {
   year: number;
   region: RegionId;
   tierStage: ChallengersStage;
-  tierSlot?: 'SF1' | 'SF2' | 'GF';
+  /** SF1/SF2 are retained for V3.5–3.6 saves with a single-elimination bracket in flight. */
+  tierSlot?: 'SF1' | 'SF2' | 'U1' | 'U2' | 'UF' | 'L1' | 'LF' | 'GF';
 }
 
 export interface ChallengersStanding {

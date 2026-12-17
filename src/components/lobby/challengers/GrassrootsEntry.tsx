@@ -15,7 +15,8 @@ export const STARTUP_RULES = '游戏采用历史灵感的两年临时席位；�
 export function ChallengersRules() {
   return <details className="tier2-rules">
     <summary>赛制说明</summary>
-    <p>常规赛与季后赛之后，合资格队伍可进晋升赛。晋升赛冠军将获得游戏内的 VCT 两年临时席位；二队可以争次级冠军，但不能占用主队赛区的 VCT 席位。</p>
+    <p>单循环 BO3 前四晋级季后赛，新赛季季后赛和晋升赛均为四队双败。败者组决赛、总决赛为 BO5，总决赛不重置。已在旧版排定的淘汰赛沿用原签表。</p>
+    <p>各赛区按季后赛排名产生四个晋升赛种子，晋升赛冠军获 VCT 两年临时席位。二队能争次级冠军但不参与晋升，名额由常规赛排名靠前的合资格队伍递补。</p>
     <p>这是历史灵感的游戏规则。现实 VCT 2026 改为挑战者直争第二赛段季后赛资格，2027 主要通过开放预选和杯赛晋级。</p>
     <a href="https://valorantesports.com/en-US/news/vct-2026-season-start-eyntk" target="_blank" rel="noreferrer">Riot · 2026 规则</a>{' '}
     <a href="https://valorantesports.com/en-US/news/the-full-2027-vct-season-format" target="_blank" rel="noreferrer">Riot · 2027 规则</a>

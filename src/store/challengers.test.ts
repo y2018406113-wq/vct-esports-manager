@@ -9,7 +9,7 @@ import {
   createChallengers, getChallengersEntry, nextChallengersFixture, putChallengersEntry, recordChallengersResult,
   simulateChallengersFixture, simulateChallengersRound, validChallengersState,
 } from './challengers';
-import { metric } from './matchReports';
+import { metric, reportCombatAwards } from './matchReports';
 
 function finish(state:ChallengersState, region:RegionId) {
   let next=state;
@@ -59,8 +59,20 @@ it('runs all four real synthetic schedules, seeded BO3/BO5 results and career re
     expect(table.every(r=>r.played===7&&r.wins+r.losses===7)).toBe(true);
     expect(table.reduce((n,t)=>n+t.wins,0)).toBe(28);
     expect(table.reduce((n,t)=>n+t.roundDiff,0)).toBe(0);
-    expect(l.fixtures).toHaveLength(34);
-    expect(Object.keys(l.reports)).toHaveLength(34);
+    expect(l.fixtures).toHaveLength(40); // 28 league + 6 regional playoffs + 6 Ascension
+    expect(Object.keys(l.reports)).toHaveLength(40);
+    for(const stage of ['playoffs','ascension'] as const) {
+      const matches=l.fixtures.filter(f=>f.tierStage===stage);
+      expect(matches.map(f=>f.tierSlot)).toEqual(['U1','U2','UF','L1','LF','GF']);
+      const [a,b,upper,lower,decider,final]=matches;
+      expect([upper!.teamAId,upper!.teamBId]).toEqual([a!.winnerId,b!.winnerId]);
+      expect([lower!.teamAId,lower!.teamBId]).toEqual([a!.loserId,b!.loserId]);
+      expect([decider!.teamAId,decider!.teamBId]).toEqual([upper!.loserId,lower!.winnerId]);
+      expect([final!.teamAId,final!.teamBId]).toEqual([upper!.winnerId,decider!.winnerId]);
+      expect(matches.map(f=>f.bestOf)).toEqual([3,3,3,3,5,5]);
+      if(stage==='playoffs') expect(l.ascensionQualifierIds).toEqual(
+        [final!.winnerId,final!.loserId,decider!.loserId,lower!.loserId]);
+    }
     expect(l.fixtures.filter(m=>m.tierSlot==='GF').every(m=>m.bestOf===5)).toBe(true);
     expect(l.championId).toBe(l.fixtures.find(m=>m.tierStage==='playoffs'&&m.tierSlot==='GF')?.winnerId);
     expect(canEnterAscension(l.entries[l.ascensionWinnerId!])).toBe(true);
@@ -72,10 +84,44 @@ it('runs all four real synthetic schedules, seeded BO3/BO5 results and career re
     for(const f of l.fixtures){
       const r=l.reports[f.id]!;
       expect(r.players).toHaveLength(10);
+      const awards=reportCombatAwards(r)!;
+      expect(r.players.find(p=>p[0]===awards.mvpPlayerId)?.[2]).toBe(f.winnerId===f.teamAId?'A':'B');
       expect(r.maps.every(m=>m[3]==='quick')).toBe(true);
       expect(r.score).toEqual([f.teamAMapsWon,f.teamBMapsWon]);
     }
   }
+});
+
+it('resumes a drawn V3.6 single-elimination bracket without rewriting any fixture or report',()=>{
+  let s=createChallengers(2026);
+  for(let round=0;round<7;round++) s=simulateChallengersRound(s,'CN');
+  const cn=s.regions.CN;
+  for(const f of cn.fixtures.filter(f=>f.tierStage==='playoffs')) {
+    f.tierSlot=f.tierSlot==='U1'?'SF1':'SF2';
+    f.id=f.id.slice(0,-2)+f.tierSlot;
+  }
+  const halfway=simulateChallengersFixture(s,cn.fixtures.at(-1)!.id);
+  expect(validChallengersState(JSON.parse(JSON.stringify(halfway)))).toBe(true);
+  const end=finish(halfway,'CN');
+  expect(validChallengersState(end)).toBe(true);
+  expect(Object.keys(end.regions.CN.reports)).toHaveLength(34);
+  expect(end.regions.CN.fixtures.slice(28).map(f=>f.tierSlot)).toEqual(['SF1','SF2','GF','SF1','SF2','GF']);
+  expect(end.regions.CN.reports).toMatchObject(halfway.regions.CN.reports);
+  expect(finish(createChallengers(2027,[],end),'CN').regions.CN.fixtures).toHaveLength(40);
+});
+
+it('accepts partial double-elimination rounds, but rejects an invented lower-bracket entrant',()=>{
+  let s=createChallengers(2026);
+  for(let round=0;round<7;round++) s=simulateChallengersRound(s,'CN');
+  const second=s.regions.CN.fixtures.at(-1)!;
+  s=simulateChallengersFixture(s,second.id);
+  expect(validChallengersState(s)).toBe(true);
+  expect(s.regions.CN.fixtures.some(f=>f.tierSlot==='L1')).toBe(false);
+  s=simulateChallengersRound(s,'CN');
+  expect(validChallengersState(s)).toBe(true);
+  const l=s.regions.CN;
+  l.fixtures.at(-1)!.teamAId=l.fixtures.at(-2)!.teamAId;
+  expect(validChallengersState(s)).toBe(false);
 });
 
 it('protects a linked academy’s regional title while giving the Ascension title only to eligible clubs',()=>{

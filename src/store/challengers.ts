@@ -29,7 +29,7 @@ const sortId = (a:string,b:string) => a < b ? -1 : a > b ? 1 : 0;
 const registered = (t:Team) => [...t.roster,...(t.reserves??[])];
 
 export const CHALLENGERS_FORMAT = '本作架空次级联赛 · 历史晋升赛灵感';
-export const CHALLENGERS_RULES = '单循环 BO3；同胜场比较组内交手、净胜图、净胜回合。前四打区域季后赛，晋升赛席位由具备一队资格的战队顺位递补。';
+export const CHALLENGERS_RULES = '单循环 BO3，前四进季后赛。同胜场依次比较组内交手、净胜图、净胜回合。';
 export const canEnterAscension = (entry:ChallengersEntry | undefined):boolean =>
   !!entry && !entry.parentClubId && (entry.kind==='independent'||entry.kind==='grassroots');
 const validYear = (y:unknown):y is number => typeof y==='number' && Number.isInteger(y) && y>=YEAR_MIN && y<=YEAR_MAX;
@@ -84,7 +84,7 @@ function fixture(year:number,region:RegionId,tierStage:ChallengersStage,round:nu
   return {
     id:['challengers',year,region,tierStage,round,seats].join(':'),
     year,region,tierStage,...(tierSlot?{tierSlot}:{}),round,
-    stage:tierStage==='regular'?'REGULAR_SEASON':'PLAYOFFS',bestOf:tierSlot==='GF'?5:3,
+    stage:tierStage==='regular'?'REGULAR_SEASON':'PLAYOFFS',bestOf:tierSlot==='GF'||tierSlot==='LF'?5:3,
     teamAId,teamBId,status:'PENDING',teamAMapsWon:0,teamBMapsWon:0,winnerId:null,mapResults:[],
   };
 }
@@ -214,26 +214,39 @@ export function challengersStandings(league:ChallengersLeague):ChallengersStandi
 }
 
 const nextRound=(l:ChallengersLeague)=>1+(l.fixtures.at(-1)?.round??0);
-function seedElimination(l:ChallengersLeague,tier:'playoffs'|'ascension',ids:string[]) {
+type Slot=NonNullable<ChallengersFixture['tierSlot']>;
+/** A drawn V3.5/3.6 bracket must retain its original fixture IDs, seeds and checkpoints. */
+export const legacyChallengersBracket=(l:ChallengersLeague)=>
+  l.fixtures.some(f=>f.tierStage==='playoffs'&&f.tierSlot==='SF1');
+function seedElimination(l:ChallengersLeague,tier:'playoffs'|'ascension',ids:string[],legacy:boolean) {
   const round=nextRound(l), make=(a:string,b:string,slot:NonNullable<ChallengersFixture['tierSlot']>)=>
     fixture(l.year,l.region,tier,round,slot,a,b,slot);
-  if(ids.length>=4) return [make(ids[0]!,ids[3]!,'SF1'),make(ids[1]!,ids[2]!,'SF2')];
+  if(ids.length>=4) return [make(ids[0]!,ids[3]!,legacy?'SF1':'U1'),make(ids[1]!,ids[2]!,legacy?'SF2':'U2')];
   if(ids.length===3) return [make(ids[1]!,ids[2]!,'SF2')];
   if(ids.length===2) return [make(ids[0]!,ids[1]!,'GF')];
   return [];
 }
-function afterResult(l:ChallengersLeague):ChallengersLeague {
+function afterResult(l:ChallengersLeague,legacy=legacyChallengersBracket(l)):ChallengersLeague {
   if(l.phase==='complete'||l.fixtures.some(f=>f.status==='PENDING')) return l;
   const table=challengersStandings(l);
   if(l.phase==='regular') return {...l,phase:'playoffs',
-    fixtures:[...l.fixtures,...seedElimination(l,'playoffs',table.slice(0,4).map(r=>r.teamId))]};
-  const current=l.fixtures.filter(f=>f.tierStage===l.phase);
-  const final=current.find(f=>f.tierSlot==='GF');
+    fixtures:[...l.fixtures,...seedElimination(l,'playoffs',table.slice(0,4).map(r=>r.teamId),legacy)]};
+  const stage=l.phase, current=l.fixtures.filter(f=>f.tierStage===stage);
+  const get=(slot:Slot)=>current.find(f=>f.tierSlot===slot);
+  const draw=(slot:Slot,a:string,b:string)=>fixture(l.year,l.region,stage,nextRound(l),slot,a,b,slot);
+  const final=get('GF');
   if(!final) {
-    const a=current.find(f=>f.tierSlot==='SF1')?.winnerId ?? l.ascensionQualifierIds?.[0];
-    const b=current.find(f=>f.tierSlot==='SF2')?.winnerId;
-    if(!a||!b) return {...l,phase:'complete'};
-    return {...l,fixtures:[...l.fixtures,fixture(l.year,l.region,l.phase,nextRound(l),'GF',a,b,'GF')]};
+    const u1=get('U1'),u2=get('U2'),uf=get('UF'),l1=get('L1'),lf=get('LF');
+    // No synthetic TBD fixtures in persistence: materialize each round only when both
+    // feeder games are settled. The lower finalist pays an extra series; no GF reset.
+    if(u1&&u2) {
+      if(!uf) return {...l,fixtures:[...l.fixtures,
+        draw('UF',u1.winnerId!,u2.winnerId!),draw('L1',u1.loserId!,u2.loserId!)]};
+      if(!lf) return {...l,fixtures:[...l.fixtures,draw('LF',uf.loserId!,l1!.winnerId!)]};
+      return {...l,fixtures:[...l.fixtures,draw('GF',uf.winnerId!,lf.winnerId!)]};
+    }
+    const a=get('SF1')?.winnerId ?? l.ascensionQualifierIds?.[0], b=get('SF2')?.winnerId;
+    return a&&b ? {...l,fixtures:[...l.fixtures,draw('GF',a,b)]} : {...l,phase:'complete'};
   }
   if(l.phase==='ascension') {
     const winner=final.winnerId??'';
@@ -242,9 +255,10 @@ function afterResult(l:ChallengersLeague):ChallengersLeague {
   // Apply the playoff placement order first. Academies keep their result/title;
   // forfeited promotion slots go to the next eligible regular-season finisher.
   const championId=final.winnerId??undefined;
-  const ranked=[final.winnerId, final.loserId, ...table.map(r=>r.teamId)].filter((id):id is string=>!!id);
+  const ranked=[final.winnerId,final.loserId,get('LF')?.loserId,get('L1')?.loserId,
+    ...table.map(r=>r.teamId)].filter((id):id is string=>!!id);
   const keys=[...new Set(ranked)].filter(id=>canEnterAscension(l.entries[id])).slice(0,4);
-  const ascension=seedElimination(l,'ascension',keys);
+  const ascension=seedElimination(l,'ascension',keys,legacy);
   return {...l,championId,ascensionQualifierIds:keys,
     phase:ascension.length?'ascension':'complete',fixtures:[...l.fixtures,...ascension]};
 }
@@ -347,7 +361,7 @@ const performance=(acs:number,kpr:number,dpr:number)=>
 
 export function challengersPlayerStats(l:ChallengersLeague,year=l.year) {
   const teams=Object.fromEntries(Object.entries(l.entries).map(([id,e])=>[id,e.team]));
-  const ratings=new Map(Object.values(teams).flatMap(t=>t.roster.map(p=>[playerKey(p),p.rating] as const)));
+  const ratings=new Map(Object.values(teams).flatMap(t=>registered(t).map(p=>[playerKey(p),p.rating] as const)));
   return seasonLeaderboard(Object.values(l.reports),year,teams).map(p=>({...p,ovr:ratings.get(p.id),
     performance:p.acs!==undefined&&p.acsRounds===p.kdRounds&&p.kdRounds>0
       ? performance(p.acs,p.k/p.kdRounds,p.d/p.kdRounds):undefined}));
@@ -405,7 +419,7 @@ export function validChallengersState(value:unknown,validTeam?:(v:unknown)=>bool
         if(f.winnerId!==f.teamAId&&f.winnerId!==f.teamBId) return false;
         const aw=f.mapResults.filter(m=>m.winnerId===f.teamAId).length,bw=f.mapResults.length-aw;
         if(f.teamAMapsWon!==aw||f.teamBMapsWon!==bw||Math.max(aw,bw)!==Math.ceil(f.bestOf/2)||
-          f.winnerId!==(aw>bw?f.teamAId:f.teamBId)) return false;
+          f.winnerId!==(aw>bw?f.teamAId:f.teamBId)||f.loserId!==(aw>bw?f.teamBId:f.teamAId)) return false;
         const report=l.reports[f.id];
         if(!validSavedReport(report,year,f.id,f.teamAId,f.teamBId,f.mapResults,aw,bw)) return false;
         completed.add(f.id);
@@ -418,6 +432,7 @@ export function validChallengersState(value:unknown,validTeam?:(v:unknown)=>bool
 
 /** Re-derive only bracket slots, never re-simulate matches at restore/import. */
 function validTimeline(saved:ChallengersLeague) {
+  const legacy=legacyChallengersBracket(saved);
   let expected:ChallengersLeague={...saved,phase:'regular',championId:undefined,
     ascensionQualifierIds:undefined,ascensionWinnerId:undefined,
     fixtures:regularFixtures(saved.year,saved.region,Object.keys(saved.entries))};
@@ -428,7 +443,7 @@ function validTimeline(saved:ChallengersLeague) {
       slot.teamAId!==played.teamAId||slot.teamBId!==played.teamBId) return false;
     if(played.status==='COMPLETED'){
       expected.fixtures[index]=played;
-      expected=afterResult(expected);
+      expected=afterResult(expected,legacy);
     }
   }
   return expected.fixtures.length===saved.fixtures.length&&expected.phase===saved.phase&&
