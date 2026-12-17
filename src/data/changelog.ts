@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v3.6.0';
+export const APP_VERSION = 'v3.7.0';
 
 export interface ChangelogRelease {
   version: string;
@@ -9,6 +9,16 @@ export interface ChangelogRelease {
 
 // Newest first. Add a release here and update APP_VERSION when publishing it.
 export const CHANGELOG: readonly ChangelogRelease[] = [
+  {
+    version: 'v3.7.0',
+    title: '次级联赛焕新 · 转会挂牌市场',
+    entries: [
+      { title: '次级联赛与晋升赛', description: '四区可查队伍与选手档案；完整展示常规赛、双败季后赛、晋升名额、MVP/SVP 战报和可执教场次的实况入口。' },
+      { title: '赛季成长战报修复', description: '同赛季只展示一份战报，旧档重复记录自动整理，六维变化可正常展开。' },
+      { title: '主动离队与挂牌', description: '久坐替补、长期战绩低迷或续约意愿不足可引发离队申请；挂牌市场和联盟新闻同步反映动态。' },
+      { title: '三档显示密度', description: '标准、紧凑与极简一键切换，刷新后保留偏好。' },
+    ],
+  },
   {
     version: 'v3.6.0',
     title: '让实况更像职业赛',
