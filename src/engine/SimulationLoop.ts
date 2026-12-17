@@ -451,6 +451,12 @@ export class MatchSimulator {
   private readonly aliveB: LivePlayerState[] = [];
   private playerAgentFitBonus: Record<string, number> = {};
   private mapUtility:Record<TeamSide,number>={A:0,B:0};
+  private compositionRelaySec:Record<TeamSide,number>={A:0,B:0};
+  private updateCompositionRelay(){
+    const delta=this.mapUtility.A-this.mapUtility.B;
+    const wait=(diff:number)=>Math.max(-.026,Math.min(.098,diff*(diff>0?.0105:.0033)));
+    this.compositionRelaySec={A:wait(-delta),B:wait(delta)};
+  }
   private droppedWeapons: DroppedWeapon[] = [];
   private readonly teamRecoveries = new Map<string, string>();
   private weaponRecovery?: Omit<RoundRecoveryCheckpoint, 'drops' | 'roundSec'>;
@@ -730,6 +736,7 @@ export class MatchSimulator {
     const agentsB = presetB ?? { ...selectTeamAgents(this.teamB, this.currentMap.id), ...draft?.teamBAgents };
 
     this.mapUtility={A:vctTeamUtility(Object.values(agentsA),this.currentMap.id),B:vctTeamUtility(Object.values(agentsB),this.currentMap.id)};
+    this.updateCompositionRelay();
     this.playerAgentFitBonus = {};
     this.streakyStates = {};
 
@@ -2235,6 +2242,7 @@ export class MatchSimulator {
     frame.teamBTactic = this.teamTacticB;
     frame.spikePlanted = this.spikePlanted;
     frame.internationalPressure = this.internationalPressure;
+    frame.compositionRelaySec = this.compositionRelaySec;
     frame.aceSupport = aceSupport;
     return this.combatResolver.step(dt, frame, this.observeEnemy);
   }
@@ -3203,6 +3211,7 @@ export class MatchSimulator {
     const active = this.players;
     this.mapUtility={A:vctTeamUtility(active.filter(p=>p.teamSide==='A').map(p=>p.agentId),this.currentMap.id),
       B:vctTeamUtility(active.filter(p=>p.teamSide==='B').map(p=>p.agentId),this.currentMap.id)};
+    this.updateCompositionRelay();
     this.pistolSeedA = saved.pistolSeedA;
     this.pistolSeedB = saved.pistolSeedB;
     this.uidCounter = saved.uidCounter;

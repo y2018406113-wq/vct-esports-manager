@@ -550,8 +550,13 @@ export function simulateSingleMapScore(
   const mapData = mapForTeams(MAPS_BY_ID[mapId], teamA, teamB);
   const attackA = quickScript(teamA, mapId, 'attack'), defenseA = quickScript(teamA, mapId, 'defense');
   const attackB = quickScript(teamB, mapId, 'attack'), defenseB = quickScript(teamB, mapId, 'defense');
-  const utilityA = quickVctUtility(teamA,mapId,options?.teamAAgents);
-  const utilityB = quickVctUtility(teamB,mapId,options?.teamBAgents);
+  // A schedule-only result already prices the expected automatic draft into
+  // its rating. Apply the relative edge only to a resolved BP/preset so an
+  // old scheduled knockout (without saved picks) keeps its deterministic path.
+  const hasDraft=Boolean(options?.teamAAgents || options?.teamBAgents ||
+    teamA.mapAgentPresets?.[mapId] || teamB.mapAgentPresets?.[mapId]);
+  const utilityA = hasDraft ? quickVctUtility(teamA,mapId,options?.teamAAgents) : 0;
+  const utilityB = hasDraft ? quickVctUtility(teamB,mapId,options?.teamBAgents) : 0;
   const ratingA = quickMapRating(teamA, mapId);
   const ratingB = quickMapRating(teamB, mapId);
   const masteryA = teamA.mapMastery[mapId] ?? 75;
@@ -663,7 +668,7 @@ export function simulateSingleMapScore(
         scriptRoundEdge(atkIsA ? defenseB : attackB, round, lossStreakB, scoreB, scoreA)
       ) / 15 +
       momentumLogit +
-      (atkIglEdge - defIglEdge) * 2.4 + (atkIsA?1:-1)*(utilityA-utilityB)*.054;
+      (atkIglEdge - defIglEdge) * 2.4 + (atkIsA?1:-1)*(utilityA-utilityB)*.031;
     const atkWinProb = clamp(1 / (1 + Math.exp(-logit)), 0.12, 0.88);
     const atkWon = rng() < atkWinProb;
 

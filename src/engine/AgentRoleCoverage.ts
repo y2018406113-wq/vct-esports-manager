@@ -12,7 +12,8 @@ export function practicedMapController(player: Player, meta: readonly string[]):
 // Same coverage for automatic live lineups and BP recommendations. This
 // assigns a round's agents; it does not overwrite a player's roster role.
 export function practicedCoreCoverage(team: Team): Player[] | undefined {
-  if (team.roster.length !== 5 || CORE_AGENT_ROLES.every(role => team.roster.some(p => p.role === role))) return;
+  if (team.roster.length !== 5 || CORE_AGENT_ROLES.every(role => team.roster.some(p => p.role === role &&
+    p.agentPool.some(id=>AGENTS_BY_ID[id]?.role===role)))) return;
   const picks: Player[] = [];
   const candidates = CORE_AGENT_ROLES.map(role => {
     const rank = (p: Player) => p.role === role ? 0 : p.role === 'Flex' ? 1 : 2;

@@ -9,4 +9,4 @@ These are playable scouting templates, not official Riot recommendations or a si
 
 Maps outside a given championship pool use their recognizable professional-style archetypes adapted to the game's thirteen-map set; template frequencies are not represented as historical observations.
 
-The bounded effect is team coordination. Live: only the relative composition changes the existing execution/retake style inputs; gun accuracy, aim ownership, rewards and deterministic random streams are unchanged. Quick: a small relative term acts on round advantage. Presets and explicit selections still win.
+The bounded effect is team coordination. Live: only the relative composition changes the existing execution/retake style inputs and the first-contact team relay while teammates remain. Solo clutch reactions, gun accuracy, aim ownership, rewards and deterministic random streams are unchanged. Quick: a small relative term acts on round advantage. Presets and explicit selections still win.

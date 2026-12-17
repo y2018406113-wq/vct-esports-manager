@@ -105,6 +105,8 @@ export interface CombatStepContext {
   isPlayerMoving: (playerId: string) => boolean;
   areaAimState?: (playerId: string) => AreaAimState | undefined;
   internationalPressure?: ReadonlyMap<string, {accuracyScale: number; reactionSec: number}>;
+  /** First contact team relay; leaves aiming, damage and individual clutches unchanged. */
+  compositionRelaySec?: Readonly<Record<TeamSide, number>>;
   offAngles?: OffAngleRound;
   onShot?: (player: LivePlayerState, target: Point2D) => void;
   onFatal?: (player: LivePlayerState) => boolean;
@@ -849,6 +851,7 @@ export class CombatResolver {
         }
         react *= 1 - ((shooterMastery - 80) / 100) * 0.45;
         if (pressure) react += pressure.reactionSec;
+        if (!isClutchSituation && (shooterIsDefender!==undefined)) react+=ctx.compositionRelaySec?.[shooter.teamSide]??0;
         if ((shooter.blindTimer ?? 0) > 0) react += 0.25;
         this.reactionDelaySec.set(shooter.playerId, Math.max(0.05, react));
       }
