@@ -20,12 +20,12 @@
       #startup-recovery h1{margin:0 0 .6rem;font-size:1.55rem;font-weight:750}
       #startup-recovery a,#startup-recovery button,#startup-recovery select{display:inline-block;box-sizing:border-box;max-width:100%;min-height:44px;margin:.35rem .4rem .3rem 0;padding:.55rem .7rem;border:1px solid #71849b;border-radius:5px;background:#192633;color:#fff;font:inherit;line-height:1.5;text-decoration:none}
       #startup-recovery button:disabled{opacity:.55}#startup-recovery output{display:block;color:#ffd080;margin-top:.45rem}
-      #startup-recovery p{margin:.6rem 0}#startup-recovery details{margin:0 0 .65rem}
+      #startup-error{white-space:pre-wrap}#startup-recovery p{margin:.6rem 0}#startup-recovery details{margin:0 0 .65rem}
       .vct-legacy-dialog-shade{position:fixed;inset:0;z-index:2147480000;background:rgba(4,9,15,.72)}
       dialog.vct-legacy-modal[open]{position:fixed;inset:0;z-index:2147480001;box-sizing:border-box;max-height:90vh;margin:auto;overflow:auto}
       dialog:not([open]){display:none}
     </style>
-    <script src="%BASE_URL%compat-bootstrap.js?v=402"></script>
+    <script src="%BASE_URL%compat-bootstrap-v410.js"></script>
     <script>
       // 本机预览使用独立域名计数，第三方服务异常时不影响游戏加载。
       if (location.protocol === 'https:' || ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
@@ -36,7 +36,8 @@
           restoreFetch();
           return originalFetch.apply(this, args).then((response) => {
             if (response.ok) response.clone().json().then((body) => {
-              if (body.status === 'success' && Number.isFinite(Number(body.data?.site_pv)) && Number.isFinite(Number(body.data?.site_uv))) {
+              const countData = body && body.data;
+              if (body && body.status === 'success' && countData && Number.isFinite(Number(countData.site_pv)) && Number.isFinite(Number(countData.site_uv))) {
                 const display = document.getElementById('visit-counter');
                 if (display) display.style.visibility = 'visible';
               }

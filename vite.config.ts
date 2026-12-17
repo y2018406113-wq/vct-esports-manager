@@ -38,7 +38,7 @@ function ios14Styles():Plugin {
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), ios14Styles()],
-  build: {target:['es2020','safari14'], cssTarget:'safari14', cssMinify:'lightningcss'},
+  build: {target:['es2019','safari13'], cssTarget:'safari14', cssMinify:'lightningcss'},
   css: {lightningcss:{targets:{safari:14<<16,ios_saf:14<<16}}},
   test: {
     environment: 'node',

@@ -19,6 +19,7 @@ function missingApis() {
   for (const m of ['at','toSorted','toReversed','findLast','findLastIndex']) delete Array.prototype[m];
   delete String.prototype.at;
   delete Object.hasOwn;
+  delete Intl.DisplayNames;
   delete window.structuredClone;
   if(window.Crypto) delete Crypto.prototype.randomUUID;
   if(window.HTMLDialogElement) {
@@ -60,6 +61,7 @@ async function scenario(mode,run){
       if(/\/index-.*\.js$/.test(n)) {
         calls.entry++;
         if(mode==='404-once'&&calls.entry===1||mode==='404-always')return route.fulfill({status:404,body:'missing'});
+        if(mode==='timeout')return route.fulfill({contentType:'text/javascript',body:'// Non-starting module fixture'});
         if(mode==='script'||mode==='save')return route.fulfill({contentType:'text/javascript',
           body:'throw new Error("iOS startup diagnostic");\n'+await fs.readFile(file,'utf8')});
         if(mode==='boundary') {
@@ -107,6 +109,7 @@ const card=async(p,query)=>{
  const main=p.getByRole('main',{name:'游戏暂时没有打开'});
  await main.waitFor();
  if(query)assert.match(await p.locator('#startup-error').textContent(),query);
+ assert.match(await p.locator('#startup-error').textContent(),/iPhone OS 14_0/);
  assert(await main.getByRole('button',{name:'安全导出旧档'}).isVisible());
  assert(await main.getByRole('link',{name:'强制刷新恢复'}).isVisible());
  assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),390);
@@ -114,7 +117,7 @@ const card=async(p,query)=>{
 try{
  if(old)await scenario('baseline',async(p,c)=>{
    await p.waitForFunction(()=>document.getElementById('root')?.childElementCount===0);
-   assert(c.errors.some(e=>/is not a function|undefined/.test(e)),JSON.stringify(c));
+   assert(c.errors.some(e=>/is not a function|is not a constructor|undefined/.test(e)),JSON.stringify(c));
  });
  await scenario('clean',async(p,c)=>{
   await dismiss(p);
@@ -130,10 +133,16 @@ try{
  });
  await scenario('404-always',async(p,c)=>{
   await card(p,/无法加载/);
+  assert.match(await p.locator('#startup-error').textContent(),/模块脚本 error/);
   await p.waitForTimeout(350);
   assert.equal(c.reloads,1);assert.equal(c.entry,2);
  });
  await scenario('script',async(p,c)=>{await card(p,/iOS startup diagnostic/);assert.equal(c.reloads,0);});
+ await scenario('timeout',async(p,c)=>{
+  await card(p,/启动超时/);
+  assert.match(await p.locator('#startup-error').textContent(),/模块脚本 load|没有收到模块加载完成/);
+  assert.equal(c.reloads,0);
+ });
  await scenario('boundary',async(p,c)=>{await card(p,/React diagnostic render/);assert.equal(c.reloads,0);});
  if(fixture)await scenario('chunk',async(p,c)=>{
   await dismiss(p);

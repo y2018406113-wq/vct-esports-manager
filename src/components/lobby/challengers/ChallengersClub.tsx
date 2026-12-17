@@ -1,3 +1,4 @@
+import { countryRegionLabel } from '../../../data/residency';
 import { useMemo, useState } from 'react';
 import { Crown, X } from 'lucide-react';
 import { AGENTS_BY_ID, REGIONS_BY_ID, TRAIT_DEFINITIONS } from '../../../data';
@@ -57,7 +58,7 @@ export function ChallengersClub({ league, team, initialId, close }: {
       <section className="tier2-profile" aria-label="选手详情">
         <div className="tier2-idline" aria-live="polite">
           <div><h3>{p.handle} <small>{TIER2_ROLES[p.role]} {captain===p.id && '· IGL'}</small></h3>
-            <p>{p.nationality} · {simulatedAge && '模拟 '}{age} 岁 · {ageStage(age)} · POT {potential}</p></div>
+            <p>{countryRegionLabel(p.nationality)} · {simulatedAge && '模拟 '}{age} 岁 · {ageStage(age)} · POT {potential}</p></div>
           <strong>{p.rating} <small>OVR</small></strong>
         </div>
         {(league.entries[team.id]?.kind==='academy' || league.entries[team.id]?.kind==='grassroots') &&

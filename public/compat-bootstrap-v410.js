@@ -76,7 +76,20 @@
   });
 
   var get = function (id) { return doc.getElementById(id); };
-  var retryParam = '__vct_recover', phase = 'starting', issue, autoscheduled = false, loadingTimer;
+  var retryParam = '__vct_recover', traceKey = '__vct_recovery_trace', phase = 'starting', issue, autoscheduled = false, loadingTimer;
+  var trace = [];
+  try {
+    if (new URL(win.location.href).searchParams.has(retryParam)) {
+      var prior = JSON.parse(win.sessionStorage.getItem(traceKey) || '[]');
+      if (Array.isArray(prior)) trace = prior.filter(function (msg) { return typeof msg === 'string'; }).slice(-4);
+    }
+    win.sessionStorage.removeItem(traceKey);
+  } catch (error) { /* storage permissions must not prevent recovery */ }
+  function record(message) { trace.push(String(message).slice(0, 200)); if (trace.length > 6) trace.shift(); }
+  function localModule(element) {
+    return element && element.tagName === 'SCRIPT' && element.type === 'module' && element.src &&
+      new URL(element.src, win.location.href).origin === win.location.origin;
+  }
   function recoveryUrl() {
     var url = new URL(win.location.href);
     url.searchParams.set(retryParam, String(Date.now()));
@@ -96,7 +109,8 @@
     get('startup-title').textContent = '游戏暂时没有打开';
     get('startup-message').textContent = '请先强制刷新。如果仍无法进入，可以安全导出此浏览器中已保存的旧档。';
     get('startup-detail').hidden = false;
-    get('startup-error').textContent = issue;
+    get('startup-error').textContent = [issue,'浏览器：'+ String(navigator.userAgent || '未提供').slice(0, 360),
+      '模块记录：', trace.length ? trace.join('\n') : '没有收到模块加载完成或 error 事件。'].join('\n');
   }
   function fail(error) {
     if (phase === 'failed') return;
@@ -109,6 +123,7 @@
     if (autoscheduled) return true;
     if (new URL(win.location.href).searchParams.has(retryParam)) return false;
     autoscheduled = true;
+    try { win.sessionStorage.setItem(traceKey, JSON.stringify(trace)); } catch (err) { /* optional */ }
     win.location.replace(recoveryUrl());
     return true;
   }
@@ -122,20 +137,24 @@
     fail: fail
   };
   win.addEventListener('vite:preloadError', function (event) {
+    record('vite:preloadError · ' + describe(event.payload));
     if (fresh()) event.preventDefault();
     else { event.preventDefault(); fail(event.payload || '更新资源仍无法加载。'); }
   });
   win.addEventListener('error', function (event) {
     if (autoscheduled) return;
     var element = event.target;
-    if (element && element.tagName === 'SCRIPT' && element.type === 'module' && element.src &&
-        new URL(element.src, win.location.href).origin === win.location.origin) {
+    if (localModule(element)) {
+      record('模块脚本 error · ' + new URL(element.src).pathname + '（浏览器未提供 HTTP 状态或解析原因）');
       if (!fresh()) fail('游戏脚本无法加载：' + new URL(element.src).pathname);
     } else if (event instanceof ErrorEvent && (!event.filename ||
         new URL(event.filename, win.location.href).origin === win.location.origin)) {
       // Ignore opaque cross-origin analytics and deliberately caught WebGL failures.
       if (event.message !== 'Script error.') fail(event.error || event.message);
     }
+  }, true);
+  win.addEventListener('load', function (event) {
+    if (localModule(event.target)) record('模块脚本 load · ' + new URL(event.target.src).pathname);
   }, true);
   win.addEventListener('unhandledrejection', function (event) {
     if (phase === 'starting' && !autoscheduled) fail(event.reason);

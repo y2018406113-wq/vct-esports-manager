@@ -1,0 +1,1048 @@
+{
+  "market": [
+    3323,
+    4010,
+    757,
+    4012,
+    7874,
+    452,
+    19729
+  ],
+  "profiles": {
+    "1030": {
+      "country": "JP",
+      "name": "ryota-"
+    },
+    "10585": {
+      "country": "KR",
+      "name": "Astell"
+    },
+    "109": {
+      "country": "UA",
+      "name": "ANGE1"
+    },
+    "11216": {
+      "country": "MY",
+      "name": "Fayde"
+    },
+    "1163": {
+      "country": "DE",
+      "name": "alexRr"
+    },
+    "12871": {
+      "country": "GT",
+      "name": "Atom"
+    },
+    "13109": {
+      "country": "CA",
+      "name": "Stunner"
+    },
+    "1348": {
+      "country": "RU",
+      "name": "hvoya"
+    },
+    "1363": {
+      "country": "FI",
+      "name": "KUNDIKUNDI"
+    },
+    "1400": {
+      "country": "TR",
+      "name": "marqnue"
+    },
+    "14453": {
+      "country": "CN",
+      "name": "Sunshine"
+    },
+    "145": {
+      "country": "US",
+      "name": "fRoD"
+    },
+    "15042": {
+      "country": "TR",
+      "name": "KEY"
+    },
+    "15249": {
+      "country": "CN",
+      "name": "destroyeR"
+    },
+    "15459": {
+      "country": "BG",
+      "name": "DANNYTO"
+    },
+    "1622": {
+      "country": "LT",
+      "name": "Nbs"
+    },
+    "1874": {
+      "country": "RU",
+      "name": "steady"
+    },
+    "19156": {
+      "country": "BR",
+      "name": "shaW"
+    },
+    "1943": {
+      "country": "IT",
+      "name": "simoz"
+    },
+    "195": {
+      "country": "DK",
+      "name": "Desmo"
+    },
+    "19725": {
+      "country": "JP",
+      "name": "Vorz"
+    },
+    "19729": {
+      "country": "AU",
+      "name": "Elmapuddy"
+    },
+    "19814": {
+      "country": "TR",
+      "name": "Vlad"
+    },
+    "2039": {
+      "country": "GB",
+      "name": "neilzinho"
+    },
+    "20833": {
+      "country": "AR",
+      "name": "Romanilly"
+    },
+    "20945": {
+      "country": "TR",
+      "name": "Leader"
+    },
+    "21437": {
+      "country": "JP",
+      "name": "Melofovia"
+    },
+    "22782": {
+      "country": "DE",
+      "name": "LEGIJA"
+    },
+    "2331": {
+      "country": "KR",
+      "name": "Anaks"
+    },
+    "2455": {
+      "country": "AR",
+      "name": "Onur"
+    },
+    "2465": {
+      "country": "BR",
+      "name": "Carlao"
+    },
+    "2504": {
+      "country": "KR",
+      "name": "Autumn"
+    },
+    "255": {
+      "country": "FR",
+      "name": "Happy"
+    },
+    "25614": {
+      "country": "KR",
+      "name": "TK9"
+    },
+    "25910": {
+      "country": "BR",
+      "name": "peu"
+    },
+    "26482": {
+      "country": "US",
+      "name": "Zikz"
+    },
+    "2881": {
+      "country": "PT",
+      "name": "LohaN"
+    },
+    "2933": {
+      "country": "CL",
+      "name": "ZONYK"
+    },
+    "29401": {
+      "country": "CN",
+      "name": "Muggle"
+    },
+    "302": {
+      "country": "EG",
+      "name": "ZE1SH"
+    },
+    "30280": {
+      "country": "SX",
+      "name": "PAL"
+    },
+    "3055": {
+      "country": "ES",
+      "name": "goked"
+    },
+    "30862": {
+      "country": "ID",
+      "name": "6fingers"
+    },
+    "3104": {
+      "country": "US",
+      "name": "potter"
+    },
+    "319": {
+      "country": "RU",
+      "name": "pipsoN"
+    },
+    "3323": {
+      "country": "GB",
+      "name": "mini"
+    },
+    "333": {
+      "country": "BG",
+      "name": "Itopata"
+    },
+    "3532": {
+      "country": "CN",
+      "name": "NaThanD"
+    },
+    "37518": {
+      "country": "KR",
+      "name": "KDG"
+    },
+    "38412": {
+      "country": "FR",
+      "name": "madc"
+    },
+    "38676": {
+      "country": "CN",
+      "name": "EGO"
+    },
+    "3877": {
+      "country": "US",
+      "name": "Veer"
+    },
+    "4010": {
+      "country": "NL",
+      "name": "Milan"
+    },
+    "4012": {
+      "country": "US",
+      "name": "Chet"
+    },
+    "40619": {
+      "country": "CN",
+      "name": "ED101"
+    },
+    "4124": {
+      "country": "KR",
+      "name": "SilKanoN"
+    },
+    "41776": {
+      "country": "US",
+      "name": "Faded"
+    },
+    "42720": {
+      "country": "CN",
+      "name": "jungleDSL"
+    },
+    "4355": {
+      "country": "GB",
+      "name": "Spin"
+    },
+    "44580": {
+      "country": "CN",
+      "name": "24K"
+    },
+    "447": {
+      "country": "SE",
+      "name": "LATEKS"
+    },
+    "452": {
+      "country": "SE",
+      "name": "d00mbr0s"
+    },
+    "453": {
+      "country": "SE",
+      "name": "eMIL"
+    },
+    "4562": {
+      "country": "KR",
+      "name": "solo"
+    },
+    "460": {
+      "country": "RU",
+      "name": "ENGH"
+    },
+    "46598": {
+      "country": "US",
+      "name": "Elevated"
+    },
+    "48568": {
+      "country": "CN",
+      "name": "hypnotizing"
+    },
+    "4891": {
+      "country": "TR",
+      "name": "afr0nfire"
+    },
+    "52": {
+      "country": "US",
+      "name": "JoshRT"
+    },
+    "54685": {
+      "country": "CA",
+      "name": "Platoon"
+    },
+    "6570": {
+      "country": "CU",
+      "name": "Jovi"
+    },
+    "6717": {
+      "country": "JP",
+      "name": "XQQ"
+    },
+    "7": {
+      "country": "SE",
+      "name": "bonkar"
+    },
+    "7357": {
+      "country": "US",
+      "name": "dummy"
+    },
+    "757": {
+      "country": "US",
+      "name": "kaplan"
+    },
+    "775": {
+      "country": "KR",
+      "name": "termi"
+    },
+    "7874": {
+      "country": "US",
+      "name": "mCe"
+    },
+    "813": {
+      "country": "SE",
+      "name": "BARBARR"
+    },
+    "8347": {
+      "country": "ZA",
+      "name": "Ewok"
+    },
+    "8643": {
+      "country": "中国台湾",
+      "name": "AfteR"
+    },
+    "8707": {
+      "country": "US",
+      "name": "FrosT"
+    },
+    "8810": {
+      "country": "ES",
+      "name": "thinkii"
+    },
+    "8815": {
+      "country": "GB",
+      "name": "Gorilla"
+    },
+    "8845": {
+      "country": "TR",
+      "name": "Gais"
+    },
+    "980": {
+      "country": "KR",
+      "name": "bail"
+    },
+    "9804": {
+      "country": "FR",
+      "name": "alecks"
+    },
+    "9805": {
+      "country": "KR",
+      "name": "Meow"
+    },
+    "9815": {
+      "country": "GB",
+      "name": "Immi"
+    }
+  },
+  "seasons": {
+    "2024": {
+      "100t": {
+        "asOf": "2024-07-19",
+        "profile": 26482,
+        "source": "https://www.vlr.gg/team/transactions/120"
+      },
+      "ag": {
+        "asOf": "2024-07-16",
+        "profile": 38676,
+        "source": "https://www.vlr.gg/team/transactions/1119"
+      },
+      "bbl": {
+        "asOf": "2024-07-05",
+        "profile": 1400,
+        "source": "https://www.vlr.gg/team/transactions/397"
+      },
+      "bleed": {
+        "asOf": "2024-07-08",
+        "profile": 22782,
+        "source": "https://www.vlr.gg/team/transactions/6387"
+      },
+      "blg": {
+        "asOf": "2024-08-08",
+        "profile": 980,
+        "source": "https://www.vlr.gg/team/transactions/12010"
+      },
+      "c9": {
+        "asOf": "2024-07-17",
+        "profile": 9815,
+        "source": "https://www.vlr.gg/team/transactions/188"
+      },
+      "dfm": {
+        "asOf": "2024-07-06",
+        "profile": 10585,
+        "source": "https://www.vlr.gg/team/transactions/278"
+      },
+      "drg": {
+        "asOf": "2024-07-05",
+        "profile": 1874,
+        "source": "https://www.vlr.gg/team/transactions/11981"
+      },
+      "drx": {
+        "asOf": "2024-08-18",
+        "profile": 775,
+        "source": "https://www.vlr.gg/team/transactions/8185"
+      },
+      "edg": {
+        "asOf": "2024-08-25",
+        "profile": 29401,
+        "source": "https://www.vlr.gg/team/transactions/1120"
+      },
+      "eg": {
+        "asOf": "2024-07-13",
+        "profile": 3104,
+        "source": "https://www.vlr.gg/team/transactions/5248"
+      },
+      "fnc": {
+        "asOf": "2024-08-18",
+        "profile": 19729,
+        "source": "https://www.vlr.gg/team/transactions/2593"
+      },
+      "fpx": {
+        "asOf": "2024-08-08",
+        "profile": 3532,
+        "source": "https://www.vlr.gg/team/transactions/11328"
+      },
+      "fut": {
+        "asOf": "2024-08-09",
+        "profile": 8845,
+        "source": "https://www.vlr.gg/team/transactions/1184"
+      },
+      "g2": {
+        "asOf": "2024-08-16",
+        "profile": 52,
+        "source": "https://www.vlr.gg/team/transactions/11058"
+      },
+      "ge": {
+        "asOf": "2024-07-05",
+        "profile": 4355,
+        "source": "https://www.vlr.gg/team/transactions/918"
+      },
+      "gen": {
+        "asOf": "2024-08-10",
+        "profile": 4562,
+        "source": "https://www.vlr.gg/team/transactions/17"
+      },
+      "gx": {
+        "asOf": "2024-07-09",
+        "profile": 319,
+        "source": "https://www.vlr.gg/team/transactions/14419"
+      },
+      "jdg": {
+        "asOf": "2024-07-16",
+        "profile": 2331,
+        "source": "https://www.vlr.gg/team/transactions/13576"
+      },
+      "kc": {
+        "asOf": "2024-07-15",
+        "profile": 460,
+        "source": "https://www.vlr.gg/team/transactions/8877"
+      },
+      "koi": {
+        "asOf": "2024-07-10",
+        "profile": 813,
+        "source": "https://www.vlr.gg/team/transactions/7035"
+      },
+      "kru": {
+        "asOf": "2024-08-10",
+        "profile": 12871,
+        "source": "https://www.vlr.gg/team/transactions/2355"
+      },
+      "lev": {
+        "asOf": "2024-08-24",
+        "profile": 333,
+        "source": "https://www.vlr.gg/team/transactions/2359"
+      },
+      "loud": {
+        "asOf": "2024-07-14",
+        "profile": 25910,
+        "source": "https://liquipedia.net/valorant/LOUD"
+      },
+      "m8": {
+        "asOf": "2024-07-11",
+        "profile": 38412,
+        "source": "https://www.vlr.gg/team/transactions/12694"
+      },
+      "mibr": {
+        "asOf": "2024-07-13",
+        "profile": 145,
+        "source": "https://www.vlr.gg/team/transactions/7386"
+      },
+      "navi": {
+        "asOf": "2024-07-15",
+        "profile": 447,
+        "source": "https://www.vlr.gg/team/transactions/4915"
+      },
+      "nova": {
+        "asOf": "2024-06-30",
+        "profile": 44580,
+        "source": "https://www.vlr.gg/team/transactions/12064"
+      },
+      "nrg": {
+        "asOf": "2024-07-07",
+        "profile": 4012,
+        "source": "https://www.vlr.gg/team/transactions/1034"
+      },
+      "prx": {
+        "asOf": "2024-08-11",
+        "profile": 9804,
+        "source": "https://pprx.team/about"
+      },
+      "rrq": {
+        "asOf": "2024-07-12",
+        "profile": 8347,
+        "source": "https://www.vlr.gg/team/transactions/878"
+      },
+      "sen": {
+        "asOf": "2024-08-23",
+        "profile": 757,
+        "source": "https://www.vlr.gg/team/transactions/2"
+      },
+      "t1": {
+        "asOf": "2024-07-08",
+        "profile": 2504,
+        "source": "https://www.vlr.gg/team/transactions/14"
+      },
+      "talon": {
+        "asOf": "2024-08-09",
+        "profile": 8707,
+        "source": "https://www.vlr.gg/team/transactions/8304"
+      },
+      "te": {
+        "asOf": "2024-08-16",
+        "profile": 15249,
+        "source": "https://www.vlr.gg/team/transactions/12685"
+      },
+      "th": {
+        "asOf": "2024-08-25",
+        "profile": 2039,
+        "source": "https://www.vlr.gg/team/transactions/1001"
+      },
+      "tl": {
+        "asOf": "2024-07-10",
+        "profile": 453,
+        "source": "https://www.vlr.gg/team/transactions/474"
+      },
+      "ts": {
+        "asOf": "2024-07-12",
+        "profile": 7357,
+        "source": "https://www.vlr.gg/team/transactions/6199"
+      },
+      "tyloo": {
+        "asOf": "2024-07-07",
+        "profile": 14453,
+        "source": "https://www.vlr.gg/team/transactions/731"
+      },
+      "vit": {
+        "asOf": "2024-08-11",
+        "profile": 8815,
+        "source": "https://www.vlr.gg/team/transactions/2059"
+      },
+      "wolves": {
+        "asOf": "2024-07-05",
+        "profile": 42720,
+        "source": "https://www.vlr.gg/team/transactions/13790"
+      },
+      "zeta": {
+        "asOf": "2024-07-07",
+        "profile": 2465,
+        "source": "https://www.vlr.gg/team/transactions/5448"
+      }
+    },
+    "2025": {
+      "100t": {
+        "asOf": "2025-08-24",
+        "profile": 26482,
+        "source": "https://www.vlr.gg/team/transactions/120"
+      },
+      "ag": {
+        "asOf": "2025-08-21",
+        "profile": 40619,
+        "source": "https://www.vlr.gg/team/transactions/1119"
+      },
+      "apeks": {
+        "asOf": "2025-08-13",
+        "profile": 15459,
+        "source": "https://www.vlr.gg/team/transactions/11479"
+      },
+      "bbl": {
+        "asOf": "2025-08-30",
+        "profile": 30280,
+        "source": "https://www.vlr.gg/team/transactions/397"
+      },
+      "blg": {
+        "asOf": "2025-09-20",
+        "profile": 980,
+        "source": "https://www.vlr.gg/team/transactions/12010"
+      },
+      "boom": {
+        "asOf": "2025-08-09",
+        "profile": 30862,
+        "source": "https://www.vlr.gg/player/30862/6fingers"
+      },
+      "c9": {
+        "asOf": "2025-08-29",
+        "profile": 9815,
+        "source": "https://www.vlr.gg/team/transactions/188"
+      },
+      "dfm": {
+        "asOf": "2025-08-15",
+        "profile": 21437,
+        "source": "https://liquipedia.net/valorant/VCT/2025/Pacific_League/Stage_2"
+      },
+      "drg": {
+        "asOf": "2025-09-20",
+        "profile": 3532,
+        "source": "https://liquipedia.net/valorant/VCT/2025/China_League/Stage_2"
+      },
+      "drx": {
+        "asOf": "2025-10-04",
+        "profile": 775,
+        "source": "https://www.vlr.gg/team/transactions/8185"
+      },
+      "edg": {
+        "asOf": "2025-09-19",
+        "profile": 29401,
+        "source": "https://www.vlr.gg/team/transactions/1120"
+      },
+      "eg": {
+        "asOf": "2025-08-24",
+        "profile": 3104,
+        "source": "https://www.vlr.gg/team/transactions/5248"
+      },
+      "fnc": {
+        "asOf": "2025-10-05",
+        "profile": 4010,
+        "source": "https://www.vlr.gg/team/transactions/2593"
+      },
+      "fpx": {
+        "asOf": "2025-08-10",
+        "profile": 22782,
+        "source": "https://www.vlr.gg/team/transactions/11328"
+      },
+      "fur": {
+        "asOf": "2025-08-16",
+        "profile": 19156,
+        "source": "https://www.vlr.gg/team/transactions/2406"
+      },
+      "g2": {
+        "asOf": "2025-09-27",
+        "profile": 52,
+        "source": "https://www.vlr.gg/team/transactions/11058"
+      },
+      "ge": {
+        "asOf": "2025-08-09",
+        "profile": 46598,
+        "source": "https://www.vlr.gg/team/transactions/918"
+      },
+      "gen": {
+        "asOf": "2025-08-15",
+        "profile": 4562,
+        "source": "https://www.vlr.gg/team/transactions/17"
+      },
+      "gx": {
+        "asOf": "2025-09-27",
+        "profile": 319,
+        "source": "https://www.vlr.gg/team/transactions/14419"
+      },
+      "jdg": {
+        "asOf": "2025-08-03",
+        "profile": 38676,
+        "source": "https://www.vlr.gg/team/transactions/13576"
+      },
+      "kc": {
+        "asOf": "2025-08-23",
+        "profile": 460,
+        "source": "https://www.vlr.gg/team/transactions/8877"
+      },
+      "koi": {
+        "asOf": "2025-08-13",
+        "profile": 1943,
+        "source": "https://www.vlr.gg/team/transactions/7035"
+      },
+      "lev": {
+        "asOf": "2025-08-24",
+        "profile": 195,
+        "source": "https://www.vlr.gg/team/transactions/2359"
+      },
+      "loud": {
+        "asOf": "2025-08-17",
+        "profile": 20945,
+        "source": "https://www.vlr.gg/team/transactions/6961"
+      },
+      "m8": {
+        "asOf": "2025-08-14",
+        "profile": 3055,
+        "source": "https://www.vlr.gg/team/transactions/12694"
+      },
+      "mibr": {
+        "asOf": "2025-09-29",
+        "profile": 145,
+        "source": "https://www.vlr.gg/team/transactions/7386"
+      },
+      "navi": {
+        "asOf": "2025-08-29",
+        "profile": 255,
+        "source": "https://www.vlr.gg/team/transactions/4915"
+      },
+      "nova": {
+        "asOf": "2025-08-02",
+        "profile": 44580,
+        "source": "https://www.vlr.gg/team/transactions/12064"
+      },
+      "nrg": {
+        "asOf": "2025-10-05",
+        "profile": 7,
+        "source": "https://www.vlr.gg/team/transactions/1034"
+      },
+      "ns": {
+        "asOf": "2025-08-16",
+        "profile": 4124,
+        "source": "https://www.vlr.gg/player/4124/silkanon"
+      },
+      "prx": {
+        "asOf": "2025-10-03",
+        "profile": 9804,
+        "source": "https://pprx.team/about"
+      },
+      "rrq": {
+        "asOf": "2025-09-22",
+        "profile": 8347,
+        "source": "https://www.vlr.gg/team/transactions/878"
+      },
+      "sen": {
+        "asOf": "2025-09-19",
+        "profile": 757,
+        "source": "https://www.vlr.gg/team/transactions/2"
+      },
+      "t1": {
+        "asOf": "2025-09-22",
+        "profile": 2504,
+        "source": "https://www.vlr.gg/team/transactions/14"
+      },
+      "talon": {
+        "asOf": "2025-08-30",
+        "profile": 8707,
+        "source": "https://www.vlr.gg/team/transactions/8304"
+      },
+      "te": {
+        "asOf": "2025-08-10",
+        "profile": 15249,
+        "source": "https://www.vlr.gg/team/transactions/12685"
+      },
+      "tec": {
+        "asOf": "2025-08-01",
+        "profile": 8643,
+        "source": "https://www.vlr.gg/team/transactions/14137"
+      },
+      "th": {
+        "asOf": "2025-09-29",
+        "profile": 2039,
+        "source": "https://www.vlr.gg/team/transactions/1001"
+      },
+      "tl": {
+        "asOf": "2025-09-21",
+        "profile": 2881,
+        "source": "https://www.vlr.gg/team/transactions/474"
+      },
+      "ts": {
+        "asOf": "2025-08-10",
+        "profile": 9805,
+        "source": "https://www.vlr.gg/432834/the-secrets-out-team-secret-unveils-new-coaching-staff"
+      },
+      "tyloo": {
+        "asOf": "2025-08-21",
+        "profile": 48568,
+        "source": "https://www.vlr.gg/team/transactions/731"
+      },
+      "vit": {
+        "asOf": "2025-08-23",
+        "profile": 41776,
+        "source": "https://www.vlr.gg/team/transactions/2059"
+      },
+      "wolves": {
+        "asOf": "2025-08-02",
+        "profile": 11216,
+        "source": "https://www.vlr.gg/team/transactions/13790"
+      },
+      "xlg": {
+        "asOf": "2025-09-21",
+        "profile": 1348,
+        "source": "https://www.vlr.gg/team/transactions/13581"
+      },
+      "zeta": {
+        "asOf": "2025-08-09",
+        "profile": 6717,
+        "source": "https://www.vlr.gg/team/transactions/5448"
+      }
+    },
+    "2026": {
+      "100t": {
+        "asOf": "2026-10-17",
+        "profile": 1622,
+        "source": "https://www.vlr.gg/team/transactions/120"
+      },
+      "ag": {
+        "asOf": "2026-08-20",
+        "profile": 40619,
+        "source": "https://www.vlr.gg/team/transactions/1119"
+      },
+      "bbl": {
+        "asOf": "2026-08-23",
+        "profile": 15042,
+        "source": "https://www.vlr.gg/team/transactions/397"
+      },
+      "blg": {
+        "asOf": "2026-08-22",
+        "profile": 2331,
+        "source": "https://www.vlr.gg/team/transactions/12010"
+      },
+      "c9": {
+        "asOf": "2026-08-19",
+        "profile": 3877,
+        "source": "https://www.vlr.gg/team/transactions/188"
+      },
+      "dfm": {
+        "asOf": "2026-08-23",
+        "profile": 19725,
+        "source": "https://www.vlr.gg/team/transactions/278"
+      },
+      "drg": {
+        "asOf": "2026-08-11",
+        "profile": 3532,
+        "source": "https://www.vlr.gg/638685/vctcn-news-2026-season"
+      },
+      "drx": {
+        "asOf": "2026-08-28",
+        "profile": 775,
+        "source": "https://www.vlr.gg/team/transactions/8185"
+      },
+      "edg": {
+        "asOf": "2026-10-02",
+        "profile": 2504,
+        "source": "https://www.vlr.gg/team/transactions/1120"
+      },
+      "ef": {
+        "asOf": "2026-08-16",
+        "profile": 4891,
+        "source": "https://www.vlr.gg/team/transactions/6392"
+      },
+      "eg": {
+        "asOf": "2026-08-30",
+        "profile": 3104,
+        "source": "https://www.vlr.gg/team/transactions/5248"
+      },
+      "envy": {
+        "asOf": "2026-08-23",
+        "profile": 13109,
+        "source": "https://www.vlr.gg/team/transactions/427"
+      },
+      "fnc": {
+        "asOf": "2026-08-14",
+        "profile": 460,
+        "source": "https://www.vlr.gg/team/transactions/2593"
+      },
+      "fpx": {
+        "asOf": "2026-08-09",
+        "profile": 22782,
+        "source": "https://www.vlr.gg/team/transactions/11328"
+      },
+      "fs": {
+        "asOf": "2026-08-22",
+        "profile": 8707,
+        "source": "https://www.vlr.gg/player/8707/frost"
+      },
+      "fur": {
+        "asOf": "2026-08-29",
+        "profile": 19156,
+        "source": "https://www.vlr.gg/team/transactions/2406"
+      },
+      "fut": {
+        "asOf": "2026-10-04",
+        "profile": 19814,
+        "source": "https://www.vlr.gg/team/transactions/1184"
+      },
+      "g2": {
+        "asOf": "2026-10-16",
+        "profile": 52,
+        "source": "https://www.vlr.gg/team/transactions/11058"
+      },
+      "ge": {
+        "asOf": "2026-10-04",
+        "profile": 54685,
+        "source": "https://www.vlr.gg/team/transactions/918"
+      },
+      "gen": {
+        "asOf": "2026-08-29",
+        "profile": 4562,
+        "source": "https://www.vlr.gg/team/transactions/17"
+      },
+      "gx": {
+        "asOf": "2026-08-13",
+        "profile": 319,
+        "source": "https://www.vlr.gg/team/transactions/14419"
+      },
+      "jdg": {
+        "asOf": "2026-10-02",
+        "profile": 980,
+        "source": "https://www.vlr.gg/team/13576/jdg-esports"
+      },
+      "kc": {
+        "asOf": "2026-10-03",
+        "profile": 302,
+        "source": "https://www.vlr.gg/team/transactions/8877"
+      },
+      "kru": {
+        "asOf": "2026-08-24",
+        "profile": 2933,
+        "source": "https://www.vlr.gg/team/transactions/2355"
+      },
+      "lev": {
+        "asOf": "2026-08-30",
+        "profile": 2455,
+        "source": "https://www.vlr.gg/team/transactions/2359"
+      },
+      "loud": {
+        "asOf": "2026-10-18",
+        "profile": 20833,
+        "source": "https://www.vlr.gg/team/transactions/6961"
+      },
+      "m8": {
+        "asOf": "2026-08-12",
+        "profile": 1363,
+        "source": "https://www.vlr.gg/team/transactions/12694"
+      },
+      "mibr": {
+        "asOf": "2026-08-31",
+        "profile": 145,
+        "source": "https://www.vlr.gg/team/transactions/7386"
+      },
+      "navi": {
+        "asOf": "2026-08-12",
+        "profile": 109,
+        "source": "https://www.vlr.gg/team/transactions/4915"
+      },
+      "nova": {
+        "asOf": "2026-08-21",
+        "profile": 44580,
+        "source": "https://liquipedia.net/valorant/VCT/2026/China_League/Stage_2"
+      },
+      "nrg": {
+        "asOf": "2026-10-11",
+        "profile": 7,
+        "source": "https://www.vlr.gg/team/transactions/1034"
+      },
+      "ns": {
+        "asOf": "2026-10-09",
+        "profile": 4124,
+        "source": "https://www.vlr.gg/player/4124/silkanon"
+      },
+      "pcf": {
+        "asOf": "2026-08-13",
+        "profile": 8810,
+        "source": "https://www.vlr.gg/755249/pcific-to-part-ways-with-assistant-coach-zaes"
+      },
+      "prx": {
+        "asOf": "2026-10-09",
+        "profile": 9804,
+        "source": "https://pprx.team/about"
+      },
+      "rrq": {
+        "asOf": "2026-08-19",
+        "profile": 6570,
+        "source": "https://www.vlr.gg/team/transactions/878"
+      },
+      "sen": {
+        "asOf": "2026-08-22",
+        "profile": 8347,
+        "source": "https://www.vlr.gg/team/transactions/2"
+      },
+      "t1": {
+        "asOf": "2026-10-11",
+        "profile": 37518,
+        "source": "https://www.vlr.gg/team/transactions/14"
+      },
+      "te": {
+        "asOf": "2026-08-16",
+        "profile": 15249,
+        "source": "https://www.vlr.gg/team/transactions/12685"
+      },
+      "tec": {
+        "asOf": "2026-08-16",
+        "profile": 8643,
+        "source": "https://www.vlr.gg/team/transactions/14137"
+      },
+      "th": {
+        "asOf": "2026-08-14",
+        "profile": 2039,
+        "source": "https://www.vlr.gg/team/transactions/1001"
+      },
+      "tl": {
+        "asOf": "2026-10-03",
+        "profile": 2881,
+        "source": "https://www.vlr.gg/team/transactions/474"
+      },
+      "ts": {
+        "asOf": "2026-08-19",
+        "profile": 4355,
+        "source": "https://www.vlr.gg/715801/team-secret-rounds-out-roster-with-spin-natz-styron"
+      },
+      "tyloo": {
+        "asOf": "2026-10-01",
+        "profile": 48568,
+        "source": "https://www.vlr.gg/team/transactions/731"
+      },
+      "vit": {
+        "asOf": "2026-10-18",
+        "profile": 30280,
+        "source": "https://www.vlr.gg/788631/team-vitality-finalizes-2027-coaching-staff"
+      },
+      "vrl": {
+        "asOf": "2026-09-04",
+        "profile": 25614,
+        "source": "https://www.vlr.gg/team/transactions/11229"
+      },
+      "wolves": {
+        "asOf": "2026-08-09",
+        "profile": 1163,
+        "source": "https://www.vlr.gg/team/transactions/13790"
+      },
+      "xlg": {
+        "asOf": "2026-10-01",
+        "profile": 1348,
+        "source": "https://www.vlr.gg/team/transactions/13581"
+      },
+      "zeta": {
+        "asOf": "2026-08-22",
+        "profile": 1030,
+        "source": "https://www.vlr.gg/team/transactions/5448"
+      }
+    }
+  }
+}

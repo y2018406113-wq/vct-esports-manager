@@ -3,7 +3,7 @@ import { Pencil, Plus, Save } from 'lucide-react';
 import { REGION_IDS, TRAIT_DEFINITIONS, TRAIT_IDS } from '../../../data';
 import { playerStyle, STYLE_AXES } from '../../../data/playerStyle';
 import { AGENT_CATALOG } from '../../../data/agentCatalog';
-import { nationalityResidency, playerResidency } from '../../../data/residency';
+import { nationalityResidency, normalizeCountryRegion, playerResidency } from '../../../data/residency';
 import { MAX_SKILL, MIN_SKILL, NEUTRAL_SIDE_SKILL, projectCustomRating, validSkillScore } from '../../../data/playerSideSkills';
 import type { Player, PlayerRole, RegionId } from '../../../types';
 import { useCareerStore } from '../../../store';
@@ -220,8 +220,8 @@ function DraftForm({ disabled, player, location, onCancel }: {
             autoComplete="off" value={draft.handle} maxLength={16} placeholder="1–16 位" onChange={e => set({handle:e.target.value})}/></label>
         <label>档案赛区<select disabled={!!player} value={draft.originRegion} onChange={e => set({originRegion:e.target.value as RegionId})}>
           {REGION_IDS.map(r => <option key={r}>{r}</option>)}</select></label>
-        <label>国籍<input id="mx-nationality" required aria-invalid={!!issues.nationality}
-          aria-describedby={issues.nationality ? 'mx-nationality-issue' : undefined} value={draft.nationality} maxLength={24} onChange={e => set({nationality:e.target.value})}/></label>
+        <label>国家/地区<input id="mx-nationality" required aria-invalid={!!issues.nationality}
+          aria-describedby={issues.nationality ? 'mx-nationality-issue' : undefined} value={draft.nationality} maxLength={24} onChange={e => set({nationality:e.target.value})} onBlur={e => set({nationality:normalizeCountryRegion(e.target.value)})}/></label>
         <label>年龄<input id="mx-age" type="number" required disabled={lockedSkills} aria-invalid={!!issues.age}
           aria-describedby={issues.age ? 'mx-age-issue' : undefined} min={16} max={academy && !player ? 18 : player?.customProfile ? Math.max(45, year - player.customProfile.birthYear) : 45} value={draft.age || ''} onChange={e => set({age:Number(e.target.value)})}/></label>
         {academy && <label>潜力上限 POT<input id="mx-potential" aria-label="潜力上限" type="number" min={86} max={95}
@@ -229,7 +229,7 @@ function DraftForm({ disabled, player, location, onCancel }: {
         <label>定位<select aria-label="定位" value={draft.role} onChange={e => set({role:e.target.value as PlayerRole})}>
           {Object.entries(playerRoleLabel).map(([k,n]) => <option key={k} value={k}>{n}</option>)}</select></label>
       </div>
-      <p role="status" className="mx-stat-help">国籍归属：{residency ?? '待核实'}{team && residency &&
+      <p role="status" className="mx-stat-help">国家/地区归属：{residency ?? '待核实'}{team && residency &&
         (team.region === residency ? ' · 本土' : ' · 外援')}，不由档案赛区决定。</p>
       <div className="mx-stat-heading">
         <h3 id="mx-side-skills">个人攻防</h3>

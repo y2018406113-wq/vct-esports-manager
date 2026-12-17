@@ -1,7 +1,8 @@
 import { afterEach, expect, it } from 'vitest';
 import { TEAMS_BY_ID } from '../data';
+import catalog from '../data/vct-head-coaches.json';
 import { coachMapLineup } from '../engine/BPEngine';
-import { coachSkill, COACH_MARKET, coachVctUtility, retiredCoach } from '../engine/HeadCoach';
+import { coachSkill, COACH_MARKET, coachVctUtility, defaultHeadCoach, retiredCoach } from '../engine/HeadCoach';
 import { legalMapLineup } from '../engine/MapLineups';
 import { MatchSimulator } from '../engine/SimulationLoop';
 import type { RoundHistoryEntry } from '../types';
@@ -26,7 +27,8 @@ it('initializes a genuine legacy schema without changing its career and allows p
  await saveCareerSnapshot(legacy);
  get().returnToLobby();
  expect(await get().loadCareerFromSlot(slot)).toBe(true);
- expect(Object.values(get().teams).every(t=>t.headCoach?.source==='default')).toBe(true);
+ expect(Object.values(get().teams).every(t=>t.headCoach!==undefined)).toBe(true);
+ expect(own().headCoach).toMatchObject({name:'Muggle',source:'verified',snapshotYear:2024});
  expect(get().coachOffice.enabled).toEqual({bp:false,training:false,academy:false,timeout:false});
  expect(get().coachOffice.guide).toBe(3);
  expect(own().roster.map(p=>p.id)).toEqual(legacy.teams[own().id]!.roster.map(p=>p.id));
@@ -116,4 +118,36 @@ it('uses one real timeout on a fresh three-round losing streak and applies the r
  sim['roundHistory']=[...losses,{winnerSide:'B'} as RoundHistoryEntry];
  sim['coachTimeoutAfterLosses']();
  expect(sim['timeoutsLeftA']).toBe(left-1);
+});
+
+it('binds verified club snapshots by year and never offers an already appointed real coach',()=>{
+ const byClub=(code:string,year:number)=>defaultHeadCoach({id:code,shortName:code.toUpperCase()},year);
+ expect(byClub('edg',2024)).toMatchObject({name:'Muggle',profileId:29401,snapshotYear:2024,source:'verified'});
+ expect(byClub('edg',2026)).toMatchObject({name:'Autumn',profileId:2504});
+ expect(byClub('prx',2026)).toMatchObject({name:'alecks',profileId:9804,nationality:'FR'});
+ expect(byClub('tec',2025)).toMatchObject({name:'AfteR',nationality:'中国台湾'});
+ expect(byClub('fnc',2024).name).toBe('Elmapuddy');
+ expect(byClub('fnc',2025).name).toBe('Milan');
+ expect(byClub('fnc',2026).name).toBe('ENGH');
+ expect(byClub('sen',2025).name).toBe('kaplan');
+ expect(byClub('sen',2026).name).toBe('Ewok');
+ expect(byClub('edg',2029).source).toBe('default');
+ expect(byClub('challengers-cn-xyz',2026).source).toBe('default');
+ const known:Record<string,{name:string;country:string}>=catalog.profiles;
+ const sizes=Object.values(catalog.seasons).map(clubs=>Object.keys(clubs).length);
+ expect(sizes).toEqual([42,45,48]);
+ for(const [year,clubs] of Object.entries(catalog.seasons)){
+  const rows=Object.values(clubs);
+  expect(new Set(rows.map(c=>c.profile)).size).toBe(rows.length);
+  for(const binding of rows){
+   expect(binding.asOf).toMatch(new RegExp('^'+year+'-[0-9]{2}-[0-9]{2}$'));
+   expect(binding.source).toMatch(/^https:\/\//);
+   const value=known[String(binding.profile)]?.country;
+   expect(value).toBeTruthy();
+   expect(value).not.toMatch(/^(?:TW|HK|MO|台湾|香港|澳门|Taiwan|Hong Kong|Macau)$/i);
+  }
+ }
+ get().startNewCareer('hist-2025:fnc','hist-2025:coach-verified-market');
+ expect(availableCoaches(get()).some(c=>c.name==='mini'&&c.source==='verified')).toBe(true);
+ expect(availableCoaches(get()).some(c=>c.name==='Milan')).toBe(false);
 });

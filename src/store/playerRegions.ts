@@ -88,6 +88,6 @@ export function residencyError(before: Team | undefined, after: Team, beforeBenc
   const registered = registeredPlayers(after, afterBench);
   const prior = new Set(before ? registeredPlayers(before, beforeBench).map(playerKey) : []);
   const unknown = registered.find(p => !playerResidency(p) && !prior.has(playerKey(p)));
-  if (unknown) return '无法核实 ' + unknown.handle + ' 的国籍归属，不能新增注册。';
+  if (unknown) return '无法核实 ' + unknown.handle + ' 的国家/地区归属，不能新增注册。';
   return quotaError(after, importCount(after, afterBench), before ? importCount(before, beforeBench) : 0);
 }

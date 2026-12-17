@@ -1893,7 +1893,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const priorId = lineup.designatedIglId ?? previous?.designatedIglId;
       const pinned = pinTeamIgl(priorId && !lineup.designatedIglId ? { ...lineup, designatedIglId: priorId } : lineup);
       const bonded = reconcileCohesion(previous, pinned);
-      const staffed=bonded.headCoach===undefined ? {...bonded,headCoach:defaultHeadCoach(bonded)} : bonded;
+      const staffed=bonded.headCoach===undefined ? {...bonded,headCoach:defaultHeadCoach(bonded,year)} : bonded;
       teams[key] = key===id ? staffed : withAiClub(staffed,year);
       if (key === id && priorId && priorId !== pinned.designatedIglId) {
         const prior = previous?.roster.find(p => p.id === priorId);
@@ -3270,9 +3270,15 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const migrated = restored ?? { ...createInitialState(), ...migrateLoadedSnapshot(snapshot) };
       const circuit=validChallengersState(snapshot.challengers)?snapshot.challengers:undefined;
       const founded=migrated.grassroots?.tier==='challengers'&&migrated.teams[migrated.grassroots.teamId];
-      migrated.challengers=circuit?.year===migrated.seasonYear?circuit
+      const normalizedCircuit=circuit && {...circuit,regions:Object.fromEntries(
+        Object.entries(circuit.regions).map(([region,league])=>[region,{...league,entries:Object.fromEntries(
+          Object.entries(league.entries).map(([id,entry])=>[id,{...entry,team:{...entry.team,
+            roster:entry.team.roster.map(withPlayerResidency),
+            ...(entry.team.reserves?{reserves:entry.team.reserves.map(withPlayerResidency)}:{})}}]))}]),
+      ) as ChallengersState['regions']};
+      migrated.challengers=normalizedCircuit?.year===migrated.seasonYear?normalizedCircuit
         : createChallengers(migrated.seasonYear,founded?[grassrootsEntry(founded)]:[],
-          circuit && circuit.year<migrated.seasonYear ? circuit : undefined);
+          normalizedCircuit && normalizedCircuit.year<migrated.seasonYear ? normalizedCircuit : undefined);
       migrated.matchReports = readMatchReports(snapshot.matchReports);
       migrated.seasonReview = normalizeSeasonReview(snapshot.seasonReview);
       migrated.leagueNews = normalizeLeagueNews(snapshot.leagueNews);
@@ -3385,7 +3391,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
 
       migrated.coachOffice=normalizeCoachOffice(snapshot.coachOffice);
       migrated.teams=Object.fromEntries(Object.entries(migrated.teams).map(([id,t])=>[id,
-        {...t,headCoach:t.headCoach===null?null:normalizeHeadCoach(t.headCoach)??defaultHeadCoach(t)}]));
+        {...t,headCoach:t.headCoach===null?null:normalizeHeadCoach(t.headCoach)??defaultHeadCoach(t,migrated.seasonYear)}]));
       migrated.transferMarket = transferBook(migrated, snapshot.transferMarket);
       if (migrated.grassroots?.tier==='challengers') migrated.clubFinance=settleGrassrootsFinance(migrated);
       if (migrated.userTeamId && snapshot.phase === 'COMPLETED' && migrated.seasonYear > snapshot.seasonYear) {

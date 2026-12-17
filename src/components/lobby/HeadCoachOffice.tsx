@@ -1,3 +1,4 @@
+import { COUNTRY_REGION_LABEL, countryRegionLabel } from '../../data/residency';
 import { useState } from 'react';
 import { Bell, ClipboardCheck, GraduationCap, UserCog } from 'lucide-react';
 import { COACH_DUTIES, COACH_SKILLS, coachFor, type CoachDuty } from '../../engine/HeadCoach';
@@ -40,8 +41,9 @@ export function HeadCoachOffice(){
    </div>
    <div className="coach-office-status">
     <strong><UserCog size={18} aria-hidden="true"/>{coach?.name??'主教练席位空缺'}</strong>
-    {coach&&<><small>{coach.style}型 · {coach.source==='retired'?'退役转型':coach.source==='default'?'俱乐部默认席位':'教练市场签约'}</small>
-      <Ratings skills={coach.skills}/></>}
+    {coach&&<><small>{coach.style}型 · {coach.source==='retired'?'退役转型':coach.source==='default'?'模拟教练':coach.source==='verified'?(coach.snapshotYear?coach.snapshotYear+' 赛季资料':'真实教练 · 游戏聘任'):'教练市场签约'}</small>
+      {coach.nationality&&<p>{COUNTRY_REGION_LABEL}：{countryRegionLabel(coach.nationality)}{coach.profileId&&<>
+        {' · '}<a className="text-info underline" href={'https://www.vlr.gg/player/'+coach.profileId} target="_blank" rel="noreferrer">公开档案</a></>}</p>}<Ratings skills={coach.skills}/></>}
     <div className="coach-office-actions">
      <button type="button" className="circuit-link min-h-11" onClick={()=>showMarket(!market)}>{market?'收起教练市场':'打开教练市场'}</button>
      {coach&&<button type="button" disabled={!canStaff} className="circuit-link min-h-11 text-warn"
@@ -51,11 +53,11 @@ export function HeadCoachOffice(){
    </div>
   </section>
   {market&&<section className="circuit-panel coach-office-box" aria-label="教练市场">
-   <h2>教练市场</h2><p>当前可用预算 {money(state.clubFinance.balance)}。签约一次扣费，不向任何外部服务付款。备战和实况期间不能换教练。</p>
+   <h2>教练市场</h2><p>当前可用预算 {money(state.clubFinance.balance)}。签约只扣游戏币，备战和实况期间不能换教练。真实教练的市场可用性、执教风格与能力值均为游戏设定。</p>
    <div className="coach-market-grid">
     {roster.map(candidate=><article className="coach-market-row" key={candidate.id}>
-     <h3>{candidate.name} <small>{candidate.style}型 · {candidate.source==='retired'?'退役转型':'职业教练'}</small></h3>
-     <Ratings skills={candidate.skills}/>
+     <h3>{candidate.name} <small>{candidate.style}型 · {candidate.source==='retired'?'退役转型':candidate.source==='verified'?'真实教练 · 游戏候选':'模拟教练'}</small></h3>
+     {candidate.nationality&&<p>{COUNTRY_REGION_LABEL}：{countryRegionLabel(candidate.nationality)}</p>}<Ratings skills={candidate.skills}/>
      <button type="button" className="circuit-cta min-h-11 px-3" disabled={!canStaff||candidate.fee>state.clubFinance.balance}
       onClick={()=>{if(window.confirm('花费 '+money(candidate.fee)+' 游戏币签约 '+candidate.name+'？'+(coach?'将替换当前主教练。':'')))
        say(state.hireHeadCoach(candidate.id).message);}}>签约 · {money(candidate.fee)}</button>

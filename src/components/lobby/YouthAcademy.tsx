@@ -1,3 +1,4 @@
+import { countryRegionLabel } from '../../data/residency';
 import { PlayerRenewal } from './ContractDesk';
 import { MAX_BENCH, MAX_REGISTERED, homegrownWage, registrationSummary } from '../../store/transferEngine';
 import { playerKey } from '../../store/playerRegions';
@@ -58,7 +59,7 @@ function Talent({ p, year, starter }: { p: YouthPlayer; year: number; starter?: 
     <div className="flex flex-wrap items-start justify-between gap-2">
       <div>
         <h4 className="text-lg font-bold text-ink">{p.handle}</h4>
-        <p>{year - y.birthYear} 岁 · {ageStage(year - y.birthYear)} · {roles[p.role]} · {p.nationality}</p>
+        <p>{year - y.birthYear} 岁 · {ageStage(year - y.birthYear)} · {roles[p.role]} · {countryRegionLabel(p.nationality)}</p>
       </div>
       <div className="flex gap-3 text-right font-bold">
         <div className="text-ink">OVR<strong className="block font-display text-3xl">{p.rating}</strong></div>
@@ -69,7 +70,7 @@ function Talent({ p, year, starter }: { p: YouthPlayer; year: number; starter?: 
       {p.traits.map(id => id === 'operator_ace' ? '大狙胚子' : TRAIT_DEFINITIONS[id]?.name).join(' · ')}
     </span>{p.agentPool.map(id => AGENT_META_BY_ID[id]?.nameZh).join(' / ')}</p>
     {y.prodigy && <p className="text-good">偏科天才 · 枪法／反应 {p.aim} · 意识 {p.gameSense} · 残局 {p.clutch} · 道具 {p.utility}</p>}
-    <p className="text-muted">{y.birthplace} 发掘 · 国籍归属 {playerResidency(p) ?? '待核实'} · 津贴 {amount(academyStipend(p))}/场
+    <p className="text-muted">{y.birthplace} 发掘 · 国家/地区归属 {playerResidency(p) ?? '待核实'} · 津贴 {amount(academyStipend(p))}/场
       {homegrownWage(p) && ' · 母队默认年薪减 28%'}</p>
     <div>
       <div className="mb-1 flex flex-wrap items-center justify-between gap-1">
@@ -157,7 +158,7 @@ function Academy({ team, onOpenChallengers }: { team: Team; onOpenChallengers?: 
           className="circuit-cta min-h-11 px-4 sm:ml-auto">{unavailable || '派出球探 · ' + amount(SCOUT_FEE)}</button>
       </div>
       <p className="leading-6 text-muted">
-          每次发掘 1 名 16–18 岁新秀。培养中不占外援名额；注册为首发或替补时按国籍归属计算。每完成一场我队正赛，球探归队，在训及替补 +30 XP、首发 +40 XP。
+          每次发掘 1 名 16–18 岁新秀。培养中不占外援名额；注册为首发或替补时按国家/地区归属计算。每完成一场我队正赛，球探归队，在训及替补 +30 XP、首发 +40 XP。
         实况 ACS 达 200 / 240 再加 20 / 60 XP，快算不加成。成长期每 100 XP 提升 1 OVR。
         普通青训季内在训最多 +1、首发最多 +2；赛季末按出场与表现兑现，均不超过 POT。球探约 1/12 概率发掘枪法过人、短板鲜明的偏科天才。
       </p>

@@ -1,3 +1,4 @@
+import { countryRegionLabel } from '../../data/residency';
 import { useRef, useState } from 'react';
 import { BenchRotation } from './BenchRotation';
 import { ContractDesk } from './ContractDesk';
@@ -118,7 +119,7 @@ function PlayerCard({ player, team, onPin, locked, onEditCustom }: {
                 </span>
               )}
               <span className="rounded bg-hover px-1.5 py-0.5 font-mono text-[11px] font-semibold text-copy">
-                {player.nationality}
+                {countryRegionLabel(player.nationality)}
               </span>
               <RegionBadge player={player} team={team} />
             </div>

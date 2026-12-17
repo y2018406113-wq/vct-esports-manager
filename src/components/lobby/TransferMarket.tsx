@@ -244,7 +244,7 @@ function Market({ defaultOpen }: { defaultOpen: boolean }) {
         </div>
       </div>
       {open && <>
-        <p className="border-t border-line pt-3 leading-6 text-muted">选择要替下的首发，再选择转会或免签。首发保持五人，按国籍归属计算外援（含替补），每队最多 {MAX_IMPORTS} 名。下方互换估值不含薪资，最终以谈判为准。</p>
+        <p className="border-t border-line pt-3 leading-6 text-muted">选择要替下的首发，再选择转会或免签。首发保持五人，按国家/地区归属计算外援（含替补），每队最多 {MAX_IMPORTS} 名。下方互换估值不含薪资，最终以谈判为准。</p>
         <div role="group" aria-label="交易俱乐部赛区" className="my-3 flex flex-wrap items-center gap-1.5">
           <span className="mr-1 text-caption text-muted">俱乐部赛区</span>
           {(['ALL', ...REGION_IDS] as const).map(id => (

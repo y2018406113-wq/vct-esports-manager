@@ -5,11 +5,11 @@ import { parseAst, parseSync } from 'vite';
 
 const dist=path.resolve(process.argv[2]||'dist'), root=path.join(dist,'assets');
 const html=fs.readFileSync(path.join(dist,'index.html'),'utf8');
-const boot=fs.readFileSync(path.join(dist,'compat-bootstrap.js'),'utf8');
-assert.match(html,/<script src="[^"]*compat-bootstrap\.js\?v=402"><\/script>/);
+const boot=fs.readFileSync(path.join(dist,'compat-bootstrap-v410.js'),'utf8');
+assert.match(html,/<script src="[^"]*compat-bootstrap-v410\.js"><\/script>/);
 const entryMatch=html.match(/<script type="module"[^>]*src="[^"]*\/([^/"]+\.js)"/);
 assert(entryMatch,'missing Vite entry');
-assert(html.indexOf('compat-bootstrap.js')<html.indexOf(entryMatch[1]),'shims must run before the app graph');
+assert(html.indexOf('compat-bootstrap-v410.js')<html.indexOf(entryMatch[1]),'shims must run before the app graph');
 const legacyCss=html.match(/assets\/([^\"']+\.ios14-[a-f0-9]+\.css)/)?.[1];
 assert(legacyCss&&fs.existsSync(path.join(root,legacyCss)),'missing compiled Safari 14 stylesheet');
 const audited=new Map();
@@ -29,7 +29,11 @@ function inspect(name,code) {
   const member=n=>n?.type==='MemberExpression'?(n.computed?n.property?.value:n.property?.name):undefined;
   function visit(node,fnDepth) {
     if(!node||typeof node!=='object')return;
-    if(node.type==='StaticBlock')bad(node,'class static block');
+    if(['StaticBlock','PropertyDefinition','AccessorProperty','PrivateIdentifier'].includes(node.type))bad(node,'class field/private identifier/static block');
+    if(node.type==='ChainExpression'||node.optional)bad(node,'optional chain');
+    if(node.operator==='??'||['??=','||=','&&='].includes(node.operator))bad(node,'nullish or logical assignment');
+    if(node.type==='Literal'&&node.bigint!==undefined)bad(node,'BigInt literal');
+    if(node.type==='NewExpression'&&member(node.callee)==='DisplayNames')bad(node,'Intl.DisplayNames startup dependency');
     if(!fnDepth&&(node.type==='AwaitExpression'||node.type==='ForOfStatement'&&node.await))bad(node,'top-level await');
     if(node.regex) {
       if(/(^|[^\\])(?:\\\\)*\(\?<([=!])/.test(node.regex.pattern))bad(node,'RegExp lookbehind');
@@ -59,7 +63,7 @@ function inspect(name,code) {
   visit(tree,0);
 }
 files.forEach(name=>inspect(name,src(root,name)));
-inspect('compat-bootstrap.js',boot);
+inspect('compat-bootstrap-v410.js',boot);
 let inline=0;
 for(const [,script] of html.matchAll(/<script>([\s\S]*?)<\/script>/g))inspect('inline-'+ ++inline+'.js',script);
 const initial=new Set();

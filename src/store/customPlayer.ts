@@ -1,7 +1,7 @@
 import { canonicalAgentPool } from '../data/agentCatalog';
 import { RATING_DIMENSIONS } from '../data/playerRatingsV23';
 import { REGION_IDS } from '../data/regions';
-import { nationalityResidency, playerResidency } from '../data/residency';
+import { nationalityResidency, normalizeCountryRegion, playerResidency } from '../data/residency';
 import { validAcademyPotential } from './customAcademyProgress';
 import { NEUTRAL_SIDE_SKILL, projectCustomRating, sideSkillScore, validSkillScore } from '../data/playerSideSkills';
 import { validStyle } from '../data/playerStyle';
@@ -67,7 +67,7 @@ export function customDraftOf(player: Player, year: number): CustomDraft {
     ...(validSkillScore(attackSkill) ? { attackSkill } : {}),
     ...(validSkillScore(defenseSkill) ? { defenseSkill } : {}),
     ...(academy ? { developmentMode: 'academy', potential: academy.potential } as const : {}),
-    handle: player.handle, nationality: player.nationality, age: year - player.customProfile.birthYear,
+    handle: player.handle, nationality: normalizeCountryRegion(player.nationality), age: year - player.customProfile.birthYear,
     originRegion: player.originRegion, role: player.role, agentPool: [...player.agentPool], traits: [...player.traits],
     aim: player.aim, gameSense: player.gameSense, clutch: player.clutch,
     utility: player.utility, composure: player.composure, leadership: player.iglCalling ?? player.iglReading ?? player.gameSense,
@@ -77,18 +77,18 @@ export function customDraftOf(player: Player, year: number): CustomDraft {
 // The form and the actual registration share normalization and validation.
 // Unlike planRegistration this is safe to run while typing: it allocates no IDs.
 export function draftIssues(state: PlayerPool, d: Pick<CustomDraft,'handle'|'nationality'|'age'|'developmentMode'|'potential'>, editing?: Player, year?: number) {
-  const handle = clean(d.handle), nationality = clean(d.nationality);
+  const handle = clean(d.handle), nationality = normalizeCountryRegion(clean(d.nationality));
   const issues: Partial<Record<'handle'|'nationality'|'age'|'potential',string>> = {};
   if (!handle) issues.handle = '请先填写选手 ID。';
   else if (!/^[\p{L}\p{N}_.-]{1,16}$/u.test(handle) || !/[\p{L}\p{N}]/u.test(handle))
     issues.handle = 'ID 限 1–16 字，至少含一个文字或数字，可搭配下划线、点和短横线。';
   else if (members(state).some(({player:p}) => p.id !== editing?.id && clean(p.handle).toLowerCase() === handle.toLowerCase()))
     issues.handle = '该 ID 已在联盟或自由市场注册，请换一个。';
-  if (!nationality) issues.nationality = '请填写国籍。';
+  if (!nationality) issues.nationality = '请填写国家/地区。';
   else if (!/^[\p{L}][\p{L}\p{M} ·.'-]{0,23}$/u.test(nationality))
-    issues.nationality = '国籍须以文字开头，不含数字，限 24 字。';
-  else if (!nationalityResidency(nationality) && nationality !== editing?.nationality)
-    issues.nationality = '请填写可确定归属的国籍，如 CN、KR、US、TR。';
+    issues.nationality = '国家/地区须以文字开头，不含数字，限 24 字。';
+  else if (!nationalityResidency(nationality) && nationality !== (editing ? normalizeCountryRegion(editing.nationality) : undefined))
+    issues.nationality = '请填写可确定归属的国家/地区，如 CN、KR、US、TR。';
   if (!d.age) issues.age = '请填写年龄。';
   else if (!Number.isInteger(d.age) || d.age < 16 || (d.age > 45 && (!editing?.customProfile ||
     !year || year - editing.customProfile.birthYear !== d.age))) {
@@ -104,7 +104,7 @@ export function draftIssues(state: PlayerPool, d: Pick<CustomDraft,'handle'|'nat
 function profile(state: CareerState, d: CustomDraft, editing?: Player) {
   const issue = Object.values(draftIssues(state, d, editing, state.seasonYear))[0];
   if (issue) return fail(issue);
-  const handle = clean(d.handle), nationality = clean(d.nationality);
+  const handle = clean(d.handle), nationality = normalizeCountryRegion(clean(d.nationality));
   if (!REGION_IDS.includes(d.originRegion) || !Object.hasOwn(customRoles, d.role)) return fail('请选择有效赛区与定位。');
   if ([...RATING_DIMENSIONS, 'leadership' as const].some(k => !validSkillScore(d[k])))
     return fail('六维需为 50–99 的整数。');
@@ -162,7 +162,7 @@ export function planCustomEdit(state: CareerState, id: string, d: CustomDraft) {
   const { player: previous, team, source } = entry;
   if (entries.some(e => e !== entry && playerKey(e.player) === playerKey(previous)))
     return fail('同一选手存在多份登记，未修改存档。');
-  if (d.originRegion !== previous.originRegion) return fail('注册赛区不可更改，国籍可单独编辑。');
+  if (d.originRegion !== previous.originRegion) return fail('注册赛区不可更改，国家/地区可单独编辑。');
   const data = profile(state, d, previous);
   if (!data.ok) return data;
   const customProfile = { ...previous.customProfile!, ...data.fields.customProfile };
@@ -194,7 +194,7 @@ export function planCustomEdit(state: CareerState, id: string, d: CustomDraft) {
 export function eligibility(team: Team, outgoingId: string, residency: RegionId | null, academy: readonly Player[] = []) {
   const leaving = team.roster.find(p => p.id === outgoingId);
   if (team.roster.length !== 5 || !leaving) return '请选择要替换的首发。';
-  if (!residency) return '国籍归属待核，暂不能注册。';
+  if (!residency) return '国家/地区归属待核，暂不能注册。';
   const before = importCount(team, academy);
   return quotaError(team, before - Number(isImport(leaving, team)) + Number(residency !== team.region), before) ?? null;
 }

@@ -3,7 +3,7 @@ import { UserRoundPlus, X } from 'lucide-react';
 import { REGION_IDS, TRAIT_DEFINITIONS, TRAIT_IDS } from '../../data';
 import { playerStyle, STYLE_AXES } from '../../data/playerStyle';
 import { computeLegacyPlayerRating } from '../../data/teams2026';
-import { nationalityResidency, playerResidency } from '../../data/residency';
+import { nationalityResidency, normalizeCountryRegion, playerResidency } from '../../data/residency';
 import { liveMatchScope, useCareerStore } from '../../store';
 import { customRoles, customSuitors, eligibility, reviewStarterRelease, rosterCapHint, templates, type CustomDraft,
   type CustomRegistration, type Destination, type StarterReleaseReview } from '../../store/customPlayer';
@@ -144,7 +144,7 @@ function PlayerStudio({ team, close, initialDraft: seed }: StudioProps & { team:
                 value={draft.potential ?? ''} onChange={e => change({ potential: e.target.valueAsNumber })} /></label>}
               <label>选手 ID<input value={draft.handle} placeholder="输入比赛 ID" maxLength={16} onChange={e => change({ handle: e.target.value })} /></label>
               <label>年龄<input type="number" min={16} max={draft.developmentMode === 'academy' ? 18 : 45} value={draft.age || ''} onChange={e => change({ age: Number(e.target.value) })} /></label>
-              <label>国籍<input maxLength={24} value={draft.nationality} placeholder="例如：中国" onChange={e => change({ nationality: e.target.value })} /></label>
+              <label>国家/地区<input maxLength={24} value={draft.nationality} placeholder="例如：中国" onChange={e => change({ nationality: e.target.value })} onBlur={e => change({nationality:normalizeCountryRegion(e.target.value)})} /></label>
               <label>注册赛区<select value={draft.originRegion} onChange={e => change({ originRegion: e.target.value as RegionId })}>
                 {REGION_IDS.map(id => <option key={id}>{id}</option>)}
               </select></label>
@@ -200,7 +200,7 @@ function PlayerStudio({ team, close, initialDraft: seed }: StudioProps & { team:
           {market ? '我队下场完赛后联盟按补强需求自动竞签，无人报价则继续待签。'
             : starterLock || problem || (placement ? placement.handle + ' 进入自由市场，更衣室重置。'
               + (team.roster.some(p => p.isIgl && p.id !== outgoing) ? '' : '新选手接任指挥。')
-              : '需先选一位替换；外援按国籍归属、首发与替补合计。')}
+              : '需先选一位替换；外援按国家/地区归属、首发与替补合计。')}
         </p>
       </footer>
     </>}

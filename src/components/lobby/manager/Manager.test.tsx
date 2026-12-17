@@ -129,12 +129,12 @@ describe('transfer centre', () => {
     expect(draftIssues(s,bio)).toEqual({});
     expect(eligibility(home,'','CN')).toBe('请选择要替换的首发。');
     expect(draftIssues(s,{handle:'  ',nationality:' ',age:0})).toEqual({
-      handle:'请先填写选手 ID。',nationality:'请填写国籍。',age:'请填写年龄。',
+      handle:'请先填写选手 ID。',nationality:'请填写国家/地区。',age:'请填写年龄。',
     });
     expect(draftIssues(s,{...bio,handle:'ＳＴＥＷ'}).handle).toContain('已在联盟');
     expect(draftIssues(s,{...bio,handle:'_-.'}).handle).toContain('文字或数字');
     expect(draftIssues(s,{...bio,nationality:'9',age:16.5})).toMatchObject({
-      nationality:expect.stringContaining('国籍'),age:expect.stringContaining('整数'),
+      nationality:expect.stringContaining('国家/地区'),age:expect.stringContaining('整数'),
     });
     expect(get()).toBe(s);
   });
