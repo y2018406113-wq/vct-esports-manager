@@ -41,13 +41,13 @@ const frame = (overrides: Partial<HoloDynamicsFrame> = {}): HoloDynamicsFrame =>
   roundNumber: 8, roundElapsedSec: 9.4, roundPhase: 'LIVE_ROUND', ...overrides,
 });
 
-function fixture() {
+function fixture(map=fixtureMap,heightAt?: (x:number,y:number)=>number) {
   const scene = new T.Scene();
   const labelLayer = new Label();
   const project = ({ x, y, z }: { x: number; y: number; z: number }) =>
     ({ x: 450 + .6*x + .23*z, y: 300 + .55*z - .35*y });
   const module = createHoloDynamics({
-    scene, labelLayer: labelLayer as unknown as HTMLDivElement, map: fixtureMap, project,
+    scene, labelLayer: labelLayer as unknown as HTMLDivElement, map, project, heightAt,
   });
   const view: HoloDynamicsView = { dt: 1/60, time: 4, frozen: false, changed: true, width: 900, height: 600, zoom: 1 };
   return { scene, labelLayer, module, view, project };
@@ -180,6 +180,59 @@ describe('Haven Pro 动态沙盘：仅消费已有状态', () => {
         expect(a.left<c.x+11 && a.right>c.x-11 && a.top<c.y+10 && a.bottom>c.y-10).toBe(false);
       }
     }
+    f.module.dispose();
+  });
+
+  it('Ascent uses compact alloy counters, a pitched floor projection and readable health; other maps stay on the original deck', () => {
+    const height=(x:number,y:number)=>.15*x+.08*y-74;
+    const f=fixture({ ...fixtureMap,id:'ascent' },height);
+    const g=fixture(fixtureMap,height);
+    const p=player({hp:42,position:{x:415,y:485}});
+    const f0=frame({players:[p]});
+    const unchanged=JSON.stringify(f0);
+    f.module.update(f0,f.view);
+    g.module.update(f0,g.view);
+    expect(JSON.stringify(f0)).toBe(unchanged);
+    const pawn=f.scene.getObjectByName('holo-pro-actor');
+    const other=g.scene.getObjectByName('holo-pro-actor');
+    expect(pawn.position.toArray()).toEqual([-85,height(415,485),-15]);
+    expect(other.position.y).toBe(0);
+    expect(f.scene.getObjectByName('diorama-inlaid-light').geometry.parameters.outerRadius).toBeLessThan(17);
+    expect(g.scene.getObjectByName('diorama-inlaid-light')).toBeUndefined();
+    expect(f.labelLayer.children[0]!.dataset).toMatchObject({skin:'ascent',hp:'42'});
+    expect(g.labelLayer.children[0]!.dataset.skin).toBeUndefined();
+
+    const fan=f.scene.getObjectByName('holo-pro-vision');
+    expect(fan.position.y).toBe(pawn.position.y);
+    const xyz=fan.children[0].geometry.attributes.position.array as Float32Array;
+    // The Ascent wall remains the authoritative LOS cutoff. Vertices along
+    // the rendered ramp gain elevation, not extra projected sight range.
+    const xPoints=Array.from(xyz).filter((_,i)=>i%3===0);
+    expect(Math.max(...xPoints)).toBeLessThanOrEqual(32.01);
+    expect(Math.max(...Array.from(xyz).filter((_,i)=>i%3===1))).toBeGreaterThan(6);
+
+    const lamp=pawn.children[0].children.find((mesh:{material?:{map?:unknown}})=>mesh.material?.map);
+    const disposed=vi.fn();
+    lamp.material.map.addEventListener('dispose',disposed);
+    f.module.dispose();
+    f.module.dispose();
+    expect(disposed).toHaveBeenCalledTimes(1);
+    g.module.dispose();
+  });
+
+  it('Ascent raises smoke and real shot transforms to the same visual floor; freeze does not rewrite coordinates', () => {
+    const height=(x:number,y:number)=>x*.099-y*.015;
+    const f=fixture({...fixtureMap,id:'ascent'},height);
+    const shot={id:'raised',from:{x:403,y:520},to:{x:460,y:533},createdAtMs:0,createdAtRoundSec:9.4};
+    const flame={
+      id:'elevated-smoke',ownerPlayerId:'recorded',agentId:'omen',utilityType:'smoke' as const,
+      position:shot.from,radius:31,remainingSec:11,totalSec:14,
+    };
+    const stat=f.module.update(frame({tracers:[shot],activeUtilities:[flame]}),{...f.view,frozen:true});
+    expect(stat).toMatchObject({shots:1,smokes:1});
+    expect(f.scene.getObjectByName('holo-pro-smoke').position.y).toBe(height(shot.from.x,shot.from.y));
+    const flare=f.scene.getObjectByName('holo-pro-shot').children[3];
+    expect(flare.position.toArray()).toEqual([-97,height(shot.from.x,shot.from.y)+9.6,20]);
     f.module.dispose();
   });
 

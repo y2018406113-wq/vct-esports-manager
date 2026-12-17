@@ -71,17 +71,7 @@ export function actorShape(color) {
   bearing.add(arrow(),carrier);
   alive.add(shadow,casing(),crown,litBand,hp,ult,bearing);
 
-  const ghost = new T.Group();
-  ghost.name='holo-pro-ghost';
-  // A quiet stamped cross, not a wireframe pawn that can be read as alive.
-  const stamp = new T.Shape([
-    [-2,8],[2,8],[2,2],[8,2],[8,-2],[2,-2],[2,-8],[-2,-8],[-2,-2],[-8,-2],[-8,2],[-2,2],
-  ].map(([x,y])=>new T.Vector2(x,y)));
-  const cross = new T.Mesh(new T.ShapeGeometry(stamp),glow('#172738',.68,false));
-  cross.rotation.x=-Math.PI/2;
-  cross.rotation.z=Math.PI/4;
-  cross.position.y=2.6;
-  ghost.add(cross,hoop(11.6,1.7,'#eff4fd',.56,2.45,32,false));
+  const ghost=fallenToken();
   root.add(alive,ghost);
   return {
     root, bearing, alive, ghost, carrier, ult,
@@ -95,6 +85,21 @@ export function actorShape(color) {
       crown.material.emissive.set(next);
     },
   };
+}
+
+export function fallenToken() {
+  const ghost = new T.Group();
+  ghost.name='holo-pro-ghost';
+  // A quiet stamped cross, not a wireframe pawn that can be read as alive.
+  const stamp = new T.Shape([
+    [-2,8],[2,8],[2,2],[8,2],[8,-2],[2,-2],[2,-8],[-2,-8],[-2,-2],[-8,-2],[-8,2],[-2,2],
+  ].map(([x,y])=>new T.Vector2(x,y)));
+  const cross = new T.Mesh(new T.ShapeGeometry(stamp),glow('#172738',.68,false));
+  cross.rotation.x=-Math.PI/2;
+  cross.rotation.z=Math.PI/4;
+  cross.position.y=2.6;
+  ghost.add(cross,hoop(11.6,1.7,'#eff4fd',.56,2.45,32,false));
+  return ghost;
 }
 
 export function visionMesh(color) {

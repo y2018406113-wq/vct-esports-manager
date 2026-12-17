@@ -4,6 +4,7 @@ import { clamp, fraction, mapToStage, shortestTurn } from './projection';
 import { isSegmentWalkable } from '../../../engine/Navigation';
 import { impactLife, plantedBeacon, pulse, signal, smoke, sparks, tracer } from './vfx.mjs';
 import { actorShape, visionMesh } from './tokens.mjs';
+import { ascentPuckKit, ascentVision } from './ascentTokens.mjs';
 import './dynamics.css';
 
 const FX_LIMIT = 72;
@@ -13,6 +14,8 @@ const asPoint = value => value && Number.isFinite(value.x) && Number.isFinite(va
 const visualCombat = phase => phase === 'LIVE_ROUND' || phase === 'POST_PLANT' || phase === 'ROUND_END';
 const canMove = (old, player) => Boolean(old?.alive && player.alive && old.deaths === player.deaths);
 const finiteClock = t => Number.isFinite(t) ? t : 0;
+const flatHeight = () => 0;
+const planarDistance2 = (a,b) => (a.x-b.x)**2 + (a.z-b.z)**2;
 
 export function hasFullUltimate(player) {
   return player.alive === true && Number.isFinite(player.ultPoints) &&
@@ -74,14 +77,16 @@ function createLabel(layer, className) {
   return el;
 }
 
-function readActor(node,player,scene,frame,half) {
+function readActor(node,player,map,frame,half,height,measureName) {
   const target=node.target;
-  target.set(player.position.x-half,0,player.position.y-half);
+  const {x,y}=player.position;
+  target.set(x-half,height(x,y),y-half);
   const position=node.shape.root.position;
   const cut=frame.positionCuts?.[player.playerId];
+  const delta=planarDistance2(position,target);
   if (!node.placed || !canMove(node.player,player) || node.cut!==cut ||
-     position.distanceToSquared(target)>29**2 ||
-     (position.distanceToSquared(target)>.01 && !isSegmentWalkable(scene,
+     delta>29**2 ||
+     (delta>.01 && !isSegmentWalkable(map,
        {x:position.x+half,y:position.z+half},player.position))) {
     position.copy(target);
     node.heading=player.facingRad;
@@ -112,11 +117,13 @@ function readActor(node,player,scene,frame,half) {
   if (label.dataset.hp!==health) {
     label.dataset.hp=health;
     label.style.setProperty('--hp',health+'%');
+    if (node.hero) label.style.setProperty('--ascent-hp',hp<=.25 ? '#ff9e8d' : hp<=.58 ? '#ffcc80' : 'var(--holo-pro-team)');
   }
   const handle=player.handle || player.playerId;
   if (node.name.textContent!==handle) {
     node.name.textContent=handle;
     node.nameEm=Array.from(handle).reduce((n,ch)=>n+(ch.charCodeAt(0)>255 ? 1.05 : .59),0);
+    node.heroWidths=measureName?.(handle,node.nameEm);
   }
 }
 
@@ -134,9 +141,11 @@ function presentLabel(label,at,ctx,busy,w,h,disc) {
 }
 
 function nameplate(node,ctx,busy,detail) {
-  const {label,pin,disc}=node;
-  const width=clamp(Math.ceil(node.nameEm*(detail ? 12 : 10))+(detail ? 43 : 14),detail ? 65 : 33,detail ? 146 : 95);
-  const box=presentLabel(label,pin,ctx,busy,width,detail ? 22 : 18,disc);
+  const {label,pin,disc,hero,heroWidths}=node;
+  const width=hero
+    ? clamp(heroWidths[detail ? 1 : 0]+(detail ? 43 : 38),detail ? 69 : 54,detail ? 163 : 126)
+    : clamp(Math.ceil(node.nameEm*(detail ? 12 : 10))+(detail ? 43 : 14),detail ? 65 : 33,detail ? 146 : 95);
+  const box=presentLabel(label,pin,ctx,busy,width,hero ? (detail ? 25 : 22) : (detail ? 22 : 18),disc);
   if (!box) return;
   label.dataset.occluded=String(!!node.occlusion?.hidden);
   label.dataset.detail=String(detail);
@@ -149,14 +158,23 @@ function nameplate(node,ctx,busy,detail) {
   label.style.setProperty('--lead','translate('+(x-box.left).toFixed(1)+'px,'+(y-box.top).toFixed(1)+'px) rotate('+Math.atan2(dy,dx).toFixed(3)+'rad)');
 }
 
-export function createHoloDynamics({scene,map,labelLayer,project}) {
+export function createHoloDynamics({scene,map,labelLayer,project,heightAt}) {
   const group=new T.Group();
   group.name='holo-pro-dynamic-layer';
   scene.add(group);
   const actors=new Map(), utilities=new Map(), effects=new Map(), seen=new Map();
   const half=map.coordinateSpace/2;
   const point=new T.Vector3();
-  const newPlace=(p,y=0)=>new T.Vector3(...mapToStage(p,map.coordinateSpace,y));
+  const ascent=map.id==='ascent' ? ascentPuckKit() : null;
+  const ground=ascent && heightAt ? heightAt : flatHeight;
+  const textProbe=ascent ? labelLayer.ownerDocument.createElement('canvas').getContext?.('2d') : null;
+  const measureName=ascent ? (handle,em) => [10,12].map(px=>{
+    if (!textProbe) return Math.ceil(em*px*1.13)+2;
+    textProbe.font='750 '+px+'px "Segoe UI Variable", "Segoe UI", "Microsoft YaHei", sans-serif';
+    // The 1.5% letter spacing in the nameplate isn't included in TextMetrics.
+    return Math.ceil(textProbe.measureText(handle).width+handle.length*px*.015)+3;
+  }) : undefined;
+  const newPlace=(p,y=0)=>new T.Vector3(...mapToStage(p,map.coordinateSpace,ground(p.x,p.y)+y));
   const beacon=plantedBeacon();
   beacon.root.visible=false;
   group.add(beacon.root);
@@ -215,16 +233,17 @@ export function createHoloDynamics({scene,map,labelLayer,project}) {
       present.add(p.playerId);
       let node=actors.get(p.playerId);
       if (!node) {
-        const shape=actorShape(MINT);
-        const vision=visionMesh(MINT);
+        const shape=ascent ? ascent.shape(MINT) : actorShape(MINT);
+        const vision=ascent ? ascentVision(MINT,ground) : visionMesh(MINT);
         const label=createLabel(labelLayer,'holo-pro-name');
+        if (ascent) label.dataset.skin='ascent';
         const name=labelLayer.ownerDocument.createElement('span');
         label.append(name);
-        node={shape,vision,label,name,placed:false,target:new T.Vector3(),heading:p.facingRad};
+        node={shape,vision,label,name,hero:!!ascent,placed:false,target:new T.Vector3(),heading:p.facingRad};
         actors.set(p.playerId,node);
         group.add(shape.root,vision.root);
       }
-      readActor(node,p,map,frame,half);
+      readActor(node,p,map,frame,half,ground,measureName);
     }
     for (const [id,node] of actors) {
       if (present.has(id)) continue;
@@ -252,7 +271,7 @@ export function createHoloDynamics({scene,map,labelLayer,project}) {
         group.add(item.root);
       }
       item.src=u;
-      item.root.position.set(u.position.x-half,0,u.position.y-half);
+      item.root.position.set(u.position.x-half,ground(u.position.x,u.position.y),u.position.y-half);
     }
     for (const [id,item] of utilities) {
       if (present.has(id)) continue;
@@ -269,7 +288,7 @@ export function createHoloDynamics({scene,map,labelLayer,project}) {
       const life=clamp((shot.durationMs??220)/1000,.045,.46);
       const age=recordedEffectAge(shot,frame.roundElapsedSec,now);
       if (age>=life) continue;
-      addFx('shot:'+shot.id,'shot',time,age,()=>tracer(newPlace(shot.from,14),newPlace(shot.to,10),shot.color??'#9dc9de',life));
+      addFx('shot:'+shot.id,'shot',time,age,()=>tracer(newPlace(shot.from,ascent?9.6:14),newPlace(shot.to,ascent?8.9:10),shot.color??'#9dc9de',life));
     }
     for(const hit of frame.damagePopups??[]) {
       if (!asPoint(hit.position) || !Number.isFinite(hit.amount) || hit.amount<=0) continue;
@@ -298,7 +317,8 @@ export function createHoloDynamics({scene,map,labelLayer,project}) {
       item.label.hidden=true;
       let hover=false;
       if (pointer) {
-        point.copy(item.root.position).setY(u.radius*.40);
+        point.copy(item.root.position);
+        point.y+=u.radius*.40;
         const center=project(point);
         const xEdge=project(point.setX(point.x+u.radius));
         const zEdge=project(point.setX(item.root.position.x).setZ(point.z+u.radius));
@@ -308,7 +328,8 @@ export function createHoloDynamics({scene,map,labelLayer,project}) {
     }
     smokeLabels.sort((a,b)=>Number(b.hover)-Number(a.hover));
     for (const {item,u,hover} of smokeLabels) {
-      point.copy(item.root.position).setY(u.radius*.78);
+      point.copy(item.root.position);
+      point.y+=u.radius*.78;
       const at=project(point);
       const timer='烟幕 '+(Math.ceil(u.remainingSec*10)/10).toFixed(1)+'s';
       if (item.label.textContent!==timer) item.label.textContent=timer;
@@ -329,7 +350,12 @@ export function createHoloDynamics({scene,map,labelLayer,project}) {
     // Compress only the puck rims in a close stack. World positions, sight
     // distances, headings and the authoritative match remain untouched.
     for (const node of rows) {
-      if (node.player.alive) node.shape.root.position.lerp(node.target,mix);
+      if (!node.player.alive) continue;
+      const pos=node.shape.root.position;
+      pos.lerp(node.target,mix);
+      // Sample the same baked display elevation as the ramps after planar
+      // interpolation, so no token dives into an elevated landing.
+      if (ground!==flatHeight) pos.y=ground(pos.x+half,pos.z+half);
     }
     for(const node of rows) {
       const {player:p, shape, vision, label}=node;
@@ -337,12 +363,14 @@ export function createHoloDynamics({scene,map,labelLayer,project}) {
       vision.root.visible=alive && !(p.blindTimer>0) && visualCombat(frame.roundPhase);
       node.pin=undefined;
       if(!alive) { label.hidden=true; continue; }
-      let separation=40*40;
+      const radius=shape.radius??19;
+      const diameter=radius*2+2;
+      let separation=diameter*diameter;
       for (const other of rows) {
         if (other!==node && other.player.alive)
-          separation=Math.min(separation,shape.root.position.distanceToSquared(other.shape.root.position));
+          separation=Math.min(separation,planarDistance2(shape.root.position,other.shape.root.position));
       }
-      const scale=Math.max(.59,Math.sqrt(separation)/40);
+      const scale=Math.max(.59,Math.sqrt(separation)/diameter);
       shape.root.scale.set(scale,1,scale);
       node.heading+=shortestTurn(node.heading,p.facingRad)*mix;
       shape.bearing.rotation.y=-node.heading;
@@ -357,7 +385,8 @@ export function createHoloDynamics({scene,map,labelLayer,project}) {
           node.fan={x,z,angle:node.heading,pov:node.pov,at:time};
         }
       }
-      point.copy(shape.root.position).setY(10.3);
+      point.copy(shape.root.position);
+      point.y+=shape.pinHeight??10.3;
       const at=project(point);
       if (!Number.isFinite(at.x) || !Number.isFinite(at.y) ||
           at.x<0 || at.y<0 || at.x>ctx.width || at.y>ctx.height) { label.hidden=true; continue; }
@@ -370,8 +399,8 @@ export function createHoloDynamics({scene,map,labelLayer,project}) {
         continue;
       }
       // Reserve every visible disc first, not only labels placed earlier in the loop.
-      const edgeX=project(point.setX(point.x+19*scale));
-      const edgeZ=project(point.setX(shape.root.position.x).setZ(point.z+19*scale));
+      const edgeX=project(point.setX(point.x+radius*scale));
+      const edgeZ=project(point.setX(shape.root.position.x).setZ(point.z+radius*scale));
       const rx=clamp(Math.hypot(edgeX.x-at.x,edgeZ.x-at.x),4,120);
       const ry=clamp(Math.hypot(edgeX.y-at.y,edgeZ.y-at.y),4,80);
       node.disc={left:at.x-rx,right:at.x+rx,top:at.y-ry,bottom:at.y+ry+3};
@@ -418,6 +447,7 @@ export function createHoloDynamics({scene,map,labelLayer,project}) {
     seen.clear();
     group.removeFromParent();
     disposeTree(group);
+    ascent?.dispose();
     group.clear();
     smokeView=undefined;
   }};

@@ -68,3 +68,37 @@
 }
 .holo-pro-name[hidden],
 .holo-pro-smoke-label[hidden] { display: none; }
+
+/* Ascent master: etched dark face, restrained warm metal edge, independent
+   numeric HP and a legible health rail in both overview and site shots. */
+.holo-pro-name[data-skin="ascent"] {
+  justify-content: space-between;
+  gap: 5px;
+  height: 22px;
+  padding: 0 4px 4px 6px;
+  border: 1px solid #d3c5a38c;
+  border-inline-start: 2px solid var(--holo-pro-team);
+  border-radius: 3px 6px 6px 3px;
+  background:
+    linear-gradient(to right, var(--ascent-hp) var(--hp), #657177 var(--hp))
+      center calc(100% - 2px) / calc(100% - 7px) 2px no-repeat,
+    linear-gradient(180deg, #29343afc, #10191dfa);
+  box-shadow: 0 2px 4px #08111975;
+  color: #fffded;
+  font-family: "Segoe UI Variable", "Segoe UI", "Microsoft YaHei", sans-serif;
+  font-weight: 750;
+  letter-spacing: .015em;
+}
+.holo-pro-name[data-skin="ascent"]::after {
+  content: attr(data-hp);
+  color: var(--ascent-hp);
+  font: 700 9px/1 Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+.holo-pro-name[data-skin="ascent"][data-detail="true"] {
+  height: 25px;
+  padding-inline: 7px 5px;
+  font-size: 12px;
+}
+.holo-pro-name[data-skin="ascent"][data-detail="true"]::after { font-size: 10px; }
+.holo-pro-name[data-skin="ascent"][data-ult-full="true"] > span { color: #ffe099; }
