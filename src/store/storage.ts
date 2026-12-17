@@ -147,13 +147,43 @@ function deleteFromLocalStorage(slotId: string): void {
   globalThis.localStorage.setItem(metadataKey(archive), JSON.stringify(next));
 }
 
+// The IndexedDB write is already durable. Coalesce the optional synchronous
+// backup for rapid background saves so multiple fixtures don't each stringify
+// the same growing career on the UI thread.
+const pendingMirrors = new Map<string,CareerSaveSnapshot>();
+const mirrorEpoch = new Map<string,number>();
+let mirrorScheduled = false;
+function queueMirror(snapshot:CareerSaveSnapshot) {
+  pendingMirrors.set(snapshot.slotId,snapshot);
+  if(mirrorScheduled)return;
+  mirrorScheduled=true;
+  const flush=()=>{
+    mirrorScheduled=false;
+    const pending=[...pendingMirrors.values()];
+    pendingMirrors.clear();
+    for(const item of pending){
+      try {saveToLocalStorage(item);}
+      catch { /* IndexedDB is the primary copy; localStorage quota may be smaller. */ }
+    }
+  };
+  // Give successive fixture actions a small coalescing window before using idle time.
+  window.setTimeout(()=>{
+    if(typeof window.requestIdleCallback==='function')window.requestIdleCallback(flush,{timeout:1200});
+    else flush();
+  },350);
+}
+
 export async function saveCareerSnapshot(
   snapshot: CareerSaveSnapshot,
+  background = false,
 ): Promise<StorageBackendKind> {
   const archive = archiveNamespace(snapshot.slotId);
   if (archive !== (snapshot.version === 4 && Boolean(snapshot.historical))) {
     throw Error('存档版本与命名空间不一致');
   }
+  const sequence=(mirrorEpoch.get(snapshot.slotId)??0)+1;
+  mirrorEpoch.set(snapshot.slotId,sequence);
+  if(!background)pendingMirrors.delete(snapshot.slotId);
   if (hasIndexedDB()) {
     try {
       const db = await openDatabase(archive);
@@ -170,9 +200,10 @@ export async function saveCareerSnapshot(
           reject(tx.error ?? new Error('IndexedDB write failed'));
         };
       });
-      if (hasLocalStorage()) {
+      if (hasLocalStorage() && mirrorEpoch.get(snapshot.slotId)===sequence) {
         try {
-          saveToLocalStorage(snapshot);
+          if(background&&typeof window!=='undefined')queueMirror(snapshot);
+          else saveToLocalStorage(snapshot);
         } catch {
           // Ignore quota issues on mirror write
         }
@@ -185,7 +216,10 @@ export async function saveCareerSnapshot(
 
   if (hasLocalStorage()) {
     try {
-      saveToLocalStorage(snapshot);
+      if(mirrorEpoch.get(snapshot.slotId)===sequence){
+        pendingMirrors.delete(snapshot.slotId);
+        saveToLocalStorage(snapshot);
+      }
       return 'localstorage';
     } catch {
       // Fall through to memory
@@ -274,6 +308,8 @@ export async function listCareerSaveSlots(): Promise<SaveSlotMeta[]> {
 }
 
 export async function deleteCareerSaveSlot(slotId: string): Promise<void> {
+  pendingMirrors.delete(slotId);
+  mirrorEpoch.set(slotId,(mirrorEpoch.get(slotId)??0)+1);
   if (hasIndexedDB()) {
     try {
       const db = await openDatabase(archiveNamespace(slotId));

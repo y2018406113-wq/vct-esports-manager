@@ -32,6 +32,16 @@ export function expiringAcademy(s:CareerState, team:Team) {
   });
 }
 
+/** Lower-division first team and bench use the same review as academy at rollover. */
+export function expiringGrassroots(s:CareerState, team:Team) {
+  if (s.userTeamId!==team.id || s.grassroots?.teamId!==team.id || s.grassroots.tier!=='challengers') return [];
+  return renewalRoster(s,team).filter(p=>{
+    const c=contractOf(s.transferMarket,p);
+    return !p.emergencyCallUp && !academyRenewalPlayer(s,team,p) && !c.renewal &&
+      c.expiresAfter!==undefined && c.expiresAfter<=s.seasonYear;
+  });
+}
+
 export function developmentContract(s:CareerState, team:Team, p:Player) {
   return (s.grassroots?.tier==='challengers' && s.grassroots.teamId===team.id) ||
     (!team.roster.some(q=>playerKey(q)===playerKey(p)) && renewalRoster(s,team).some(q=>playerKey(q)===playerKey(p)) &&
@@ -179,10 +189,11 @@ export function signRenewal(s:CareerState, request:RenewalRequest): Outcome {
 
 /** Atomic preflight: only displayed, signable academy offers may be accepted.
  * Quotes and balances are rechecked against the current career before committing. */
-export function signAcademyRenewals(s:CareerState, requests:RenewalRequest[]):Outcome {
+export function signAcademyRenewals(s:CareerState, requests:RenewalRequest[], group:'academy'|'grassroots'='academy'):Outcome {
   const team=s.userTeamId ? s.teams[s.userTeamId] : undefined;
-  if (!team || !requests.length) return fail('没有可续约的到期青训。');
-  const eligible=new Set(expiringAcademy(s,team).map(p=>p.id));
+  const label=group==='grassroots'?'草根队':'青训';
+  if (!team || !requests.length) return fail('没有可续约的到期'+label+'选手。');
+  const eligible=new Set((group==='grassroots'?expiringGrassroots(s,team):expiringAcademy(s,team)).map(p=>p.id));
   const seen=new Set<string>();
   let state=s;
   for (const request of requests) {
@@ -193,7 +204,7 @@ export function signAcademyRenewals(s:CareerState, requests:RenewalRequest[]):Ou
     if (!result.ok || !result.patch) return fail(result.message);
     state={...state,...result.patch};
   }
-  return {ok:true,message:'已续约 '+seen.size+' 名青训选手。',patch:{
+  return {ok:true,message:'已续约 '+seen.size+' 名'+label+'选手。',patch:{
     transferMarket:state.transferMarket,clubFinance:state.clubFinance,
   }};
 }

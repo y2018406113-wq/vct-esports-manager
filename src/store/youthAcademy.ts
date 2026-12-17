@@ -160,9 +160,18 @@ export function academyMentor(team: Team, pupil: Player, year: number) {
     .sort((a,b) => b.gameSense - a.gameSense || b.rating - a.rating)[0];
 }
 
+export const grassrootsFoundingStipend=(annual:number)=>Math.min(500,Math.max(250,Math.round(annual/600)*50));
+
+export function academyStipend(p:YouthPlayer) {
+  // Earlier grassroots saves stored the annual founding contract here. Never
+  // charge that amount again for every match; actual annual terms stay in MarketContract.
+  return p.youth.salary>500 && playerKey(p).startsWith('founding-grassroots-')
+    ? grassrootsFoundingStipend(p.youth.salary) : p.youth.salary;
+}
+
 export function trainingCost(team: Team, a: YouthAcademyState) {
   return [...academyPlayers(a, team.id), ...contractedPlayers(team).filter(isYouth)]
-    .reduce((sum, p) => sum + p.youth.salary, 0);
+    .reduce((sum, p) => sum + academyStipend(p), 0);
 }
 
 function train(p: YouthPlayer, season?: number, report?: MatchReport, academyRow?: ReportPlayer): YouthPlayer {

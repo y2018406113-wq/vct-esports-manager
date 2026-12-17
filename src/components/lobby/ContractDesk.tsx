@@ -1,7 +1,7 @@
 import { FileCheck2, X } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { academyRenewalPlayer, contractYearsLeft, expiringAcademy, renewalBlock, renewalQuote, renewalRoster } from '../../store/contractRenewal';
+import { academyRenewalPlayer, contractYearsLeft, expiringAcademy, expiringGrassroots, renewalBlock, renewalQuote, renewalRoster } from '../../store/contractRenewal';
 import { playerKey } from '../../store/playerRegions';
 import { contractOf } from '../../store/transferEngine';
 import { useCareerStore } from '../../store';
@@ -99,12 +99,14 @@ export function ContractDesk({team,review=false}:{team:Team;review?:boolean}) {
   const state=useCareerStore();
   const [selected,select]=useState<string>();
   if (!state.activeSlotId||state.userTeamId!==team.id) return null;
-  const expiry=new Set(expiringAcademy(state,team).map(p=>p.id));
+  const expiry=new Set([...expiringAcademy(state,team),...expiringGrassroots(state,team)].map(p=>p.id));
   const players=renewalRoster(state,team);
   if(review)players.sort((a,b)=>Number(expiry.has(b.id))-Number(expiry.has(a.id)));
   return <section className="circuit-panel min-w-0 space-y-2 p-3 text-sm text-copy" aria-label="俱乐部合同管理">
     <h3 className="flex items-center gap-2 font-bold text-ink"><FileCheck2 size={17} aria-hidden="true"/> 合同管理</h3>
-    <p className="text-xs text-muted">合同最后一年可续约。未续约的一线选手在本季结算后进入自由市场；青训可在跨年前最后确认。</p>
+    <p className="text-xs text-muted">合同最后一年可续约。{state.grassroots?.tier==='challengers'
+      ? '草根队和青训到期合同会保留至跨年前确认。'
+      : '未续约的一线选手在本季结算后进入自由市场；青训可在跨年前最后确认。'}</p>
     <ul className="grid min-w-0 gap-2 lg:grid-cols-2">
       {players.map(p=>{
         const contract=contractOf(state.transferMarket,p);

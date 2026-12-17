@@ -93,4 +93,25 @@ describe('2.5D 沙盘按需绘制', () => {
     expect(budget.ratio(2)).toBeCloseTo(1.05);
     expect(budget.ratio(.9)).toBe(.9);
   });
+
+  it('caps mobile pixels, ignores isolated stalls, sheds shadows on sustained sub-20fps, then recovers slowly',()=>{
+    const b=new PixelBudget();
+    expect(b.ratio(3,true)).toBe(1);
+    expect(b.ratio(3,false)).toBeLessThanOrEqual(1.5);
+    b.sample(450);
+    for(let i=0;i<20;i++)b.sample(16);
+    expect(b.quality).toBe(0);
+    for(let i=0;i<18;i++)b.sample(60,.5);
+    expect(b.quality).toBe(0);
+    for(let i=0;i<17;i++)b.sample(60);
+    expect(b.quality).toBe(1);
+    expect(b.ratio(3,true)).toBeCloseTo(.82);
+    for(let i=0;i<17;i++)b.sample(60);
+    expect(b.quality).toBe(2);
+    expect(b.ratio(3,true)).toBeCloseTo(.68);
+    for(let i=0;i<250;i++)b.sample(16);
+    expect(b.quality).toBe(2);
+    for(let i=0;i<250;i++)b.sample(16);
+    expect(b.quality).toBe(1);
+  });
 });

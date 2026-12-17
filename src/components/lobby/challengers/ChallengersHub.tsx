@@ -1,5 +1,5 @@
 import { SeasonRenewalGate } from '../SeasonRenewalGate';
-import { PlayerRenewal } from '../ContractDesk';
+import { ContractDesk, PlayerRenewal } from '../ContractDesk';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Activity, Flag, Play, Radio, Shield, Trophy, Users } from 'lucide-react';
 import { REGION_IDS, REGIONS_BY_ID } from '../../../data/regions';
@@ -136,7 +136,7 @@ function LineupStats({ team, league, inspect }: { team: Team; league: Challenger
               <small>{index>=team.roster.length && '替补 · '}{TIER2_ROLES[p.role]}{isYouth(p) && ' · 青训'}</small>
             </button>
             {(league.entries[team.id]?.kind==='academy' || league.entries[team.id]?.kind==='grassroots') &&
-              <PlayerRenewal playerId={p.id}/>}</th>
+              <PlayerRenewal playerId={p.id} prominent/>}</th>
             <td>{p.rating}</td><td>{stats?.matches ?? 0}</td>
             <td title={stats ? sourceLabel(stats.sources) : undefined}>{fixed(stats?.acs,0)}</td>
             <td>{stats?.kd===Infinity ? '∞' : fixed(stats?.kd,2)}</td>
@@ -253,6 +253,11 @@ export function ChallengersHub({ onWatchMatch, initialView }: {
             {league.ascensionWinnerId===grassroots.teamId ? '领取临时席位并进入 VCT' : '结算并开启次级新赛季'}</SeasonRenewalGate>}
         </div>
       </section>
+      {view==='grassroots'&&homeId===grassroots?.teamId&&playerClub&&<details className="circuit-panel min-w-0 p-3">
+        <summary className="cursor-pointer font-bold text-ink min-h-11 flex items-center">查看草根队合同管理（含青训）</summary>
+        <SeasonRenewalGate className="circuit-cta min-h-11 px-3 mb-2">一键续约</SeasonRenewalGate>
+        <ContractDesk team={playerClub} review/>
+      </details>}
       <div className="tier2-tables">
         <Standings league={league} controlledId={homeId} selectedId={focused?.id} onSelect={inspectClub} />
         {focused && <LineupStats key={focused.id} team={focused} league={league} inspect={playerId=>setDetail({ playerId })} />}

@@ -11,7 +11,7 @@ import { playerResidency } from '../../data/residency';
 import { getTeamIgl } from '../../engine/IglModifiers';
 import { liveMatchScope, useCareerStore } from '../../store';
 import {
-  ACADEMY_CAPACITY, SCOUT_FEE, academyBid, academyMentor, academyPlayers, isYouth, secondTeamCandidates, trainingCost,
+  ACADEMY_CAPACITY, SCOUT_FEE, academyBid, academyMentor, academyPlayers, academyStipend, isYouth, secondTeamCandidates, trainingCost,
   type AcademyAction, type YouthPlayer,
 } from '../../store/youthAcademy';
 import type { Player, RegionId, Team } from '../../types';
@@ -69,7 +69,7 @@ function Talent({ p, year, starter }: { p: YouthPlayer; year: number; starter?: 
       {p.traits.map(id => id === 'operator_ace' ? '大狙胚子' : TRAIT_DEFINITIONS[id]?.name).join(' · ')}
     </span>{p.agentPool.map(id => AGENT_META_BY_ID[id]?.nameZh).join(' / ')}</p>
     {y.prodigy && <p className="text-good">偏科天才 · 枪法／反应 {p.aim} · 意识 {p.gameSense} · 残局 {p.clutch} · 道具 {p.utility}</p>}
-    <p className="text-muted">{y.birthplace} 发掘 · 国籍归属 {playerResidency(p) ?? '待核实'} · 津贴 {amount(y.salary)}/场
+    <p className="text-muted">{y.birthplace} 发掘 · 国籍归属 {playerResidency(p) ?? '待核实'} · 津贴 {amount(academyStipend(p))}/场
       {homegrownWage(p) && ' · 母队默认年薪减 28%'}</p>
     <div>
       <div className="mb-1 flex flex-wrap items-center justify-between gap-1">

@@ -221,7 +221,7 @@ export interface CareerActions {
   setAiTransferActivity: (activity: AiTransferActivity) => void;
   negotiateTransfer: (command: TransferCommand) => TransferResult;
   renewPlayerContract: (request: RenewalRequest) => Promise<TransferResult>;
-  renewAcademyContracts: (requests: RenewalRequest[]) => Promise<TransferResult>;
+  renewAcademyContracts: (requests: RenewalRequest[], group?: 'academy'|'grassroots') => Promise<TransferResult>;
   closeTransferWindow: () => TransferResult;
   prepareLeagueMatch: (matchId:string) => TransferResult;
   academyAction: (action: AcademyAction) => { ok: boolean; message: string };
@@ -1891,7 +1891,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
   let historyFlushQueued = false;
   let automaticBatchDepth = 0;
   const persistAutoSave = (snapshot: CareerSaveSnapshot) => {
-    void saveCareerSnapshot(snapshot)
+    void saveCareerSnapshot(snapshot, true)
       .then(async (backend) => {
         const slots = await listCareerSaveSlots();
         set({
@@ -2535,7 +2535,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
     },
 
     renewPlayerContract: request => commitRenewal(s=>signRenewal(s,request)),
-    renewAcademyContracts: requests => commitRenewal(s=>signAcademyRenewals(s,requests)),
+    renewAcademyContracts: (requests,group) => commitRenewal(s=>signAcademyRenewals(s,requests,group)),
 
     editCustomPlayer: async (id, draft) => {
       // Edits change player data, never lineup IDs, a prepared BP sheet or a frozen live snapshot.
@@ -3289,6 +3289,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       }
 
       migrated.transferMarket = transferBook(migrated, snapshot.transferMarket);
+      if (migrated.grassroots?.tier==='challengers') migrated.clubFinance=settleGrassrootsFinance(migrated);
       if (migrated.userTeamId && snapshot.phase === 'COMPLETED' && migrated.seasonYear > snapshot.seasonYear) {
         migrated.clubFinance = applySeasonRescue(migrated.clubFinance,migrated.seasonYear,migrated.userTeamId);
         if (lineupNotice(migrated)) Object.assign(migrated,repairCrisisRoster(migrated) ?? {});

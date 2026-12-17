@@ -10,6 +10,22 @@ type Props = TacticalMapProps & Pick<HoloFrame,'abilityHighlights' | 'spikeTimer
   following?: boolean;
   onFollowPov?: (id: string | null) => void;
 };
+const preferenceKey='vct_live_map_view';
+type View='2d'|'holo';
+let sessionPreference:View|undefined;
+// Safe baseline even on an unidentified or software renderer: do not create
+// a WebGL context just to decide. An explicit choice outranks the baseline.
+function readView():View {
+  if(sessionPreference)return sessionPreference;
+  try {return globalThis.localStorage?.getItem(preferenceKey)==='holo'?'holo':'2d';}
+  catch {return '2d';}
+}
+function rememberView(next:View){
+  if(readView()===next)return;
+  sessionPreference=next;
+  try {globalThis.localStorage?.setItem(preferenceKey,next);}
+  catch { /* still apply for this visit */ }
+}
 const HoloMap = lazy(() => import('./holo/HoloMap').then(module => ({ default: module.HoloMap })));
 
 class HoloBoundary extends Component<{ fallback: ReactNode; fail: () => void; children: ReactNode }, { failed: boolean }> {
@@ -20,7 +36,7 @@ class HoloBoundary extends Component<{ fallback: ReactNode; fail: () => void; ch
 }
 
 function ProMapToggle({ following, onFollowPov, abilityHighlights, spikeTimerSec, onEnableHolo, ...props }: Props) {
-  const [preferred, setPreferred] = useState<'2d' | 'holo'>('2d');
+  const [preferred, setPreferred] = useState<View>(readView);
   const [failed, setFailed] = useState(false);
   const fallback = useCallback(() => setFailed(true), []);
   const hologram = !failed && !props.pingModeEnabled && preferred === 'holo';
@@ -35,9 +51,9 @@ function ProMapToggle({ following, onFollowPov, abilityHighlights, spikeTimerSec
         </HoloBoundary>
       ) : tactical}
       <div className="holo-switch" role="group" aria-label={props.map.nameZh + '视图'}>
-        <button type="button" data-testid="arena-mode-2d" aria-pressed={!hologram} onClick={() => setPreferred('2d')}>2D</button>
+        <button type="button" data-testid="arena-mode-2d" aria-pressed={!hologram} onClick={() => { rememberView('2d'); setPreferred('2d'); }}>2D</button>
         <button type="button" data-testid="arena-mode-holo" aria-pressed={hologram} disabled={failed} title="全息视图只读，标点须使用 2D"
-          onClick={() => { onEnableHolo?.(); setPreferred('holo'); }}>2.5D</button>
+          onClick={() => { onEnableHolo?.(); rememberView('holo'); setPreferred('holo'); }}>2.5D</button>
       </div>
       {failed && <span className="holo-unavailable" role="status">全息渲染不可用，已恢复 2D</span>}
       {props.pingModeEnabled && preferred === 'holo' && !failed && <span className="holo-unavailable" role="status">标点使用 2D</span>}

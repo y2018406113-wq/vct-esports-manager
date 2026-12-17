@@ -318,14 +318,14 @@ export function addStageGeometry(scene,map,displaySolids=map.collisionPolygons) 
   const sun=new T.DirectionalLight(art?.sun?.color??(rich?'#fff0d2':'#fff1d7'),art?.sun?.intensity??(rich?2.18:2.61));
   sun.position.set(-SUN_X,1,-SUN_Z).multiplyScalar(900);
   sun.castShadow=true;
-  sun.shadow.mapSize.set(2048,2048);
+  sun.shadow.mapSize.set(1536,1536);
   Object.assign(sun.shadow.camera,{left:-720,right:720,top:540,bottom:-540,near:600,far:2400});
   sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.normalBias=.7;
   sun.shadow.radius=2.2;
   scene.add(sun,new T.HemisphereLight(art?.sun?.sky??p.sky,art?.sun?.ground??(rich?'#957b79':'#927c84'),
     Number.isFinite(art?.sun?.ambient)?art.sun.ambient:rich?1.52:1.72));
-  return {markers,heightAt};
+  return {markers,heightAt,sun};
 }
 
 export function disposeTree(object) {

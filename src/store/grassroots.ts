@@ -4,7 +4,7 @@ import { localSimulationNationality, withPlayerResidency } from '../data/residen
 import { createSeededRng, fixtureSeed, seedWord } from '../engine/SeededRng';
 import type { FinanceEntry, MapScoreRecord, Player, RegionId, ScheduleMatch, Team } from '../types';
 import type { ChallengersState } from '../types/challengers';
-import { academyAfterSeries, type YouthPlayer } from './youthAcademy';
+import { academyAfterSeries, grassrootsFoundingStipend, type YouthPlayer } from './youthAcademy';
 import { customAcademyAfterSeries } from './customAcademyProgress';
 import { cohesionAfterSeries } from './lineupCohesion';
 import { masteryAfterSeries, refreshScrimQuota } from './scrims';
@@ -63,7 +63,7 @@ export function buildGrassrootsSquad(config:GrassrootsStartInput, year=2026) {
       marketValue:junior?48_000:45_000,development:{birthYear,potential,simulatedAge:true}});
     origins.push(junior?'本队青训':'低薪自由人');
     if (!junior) return player;
-    const youth:YouthPlayer['youth']={birthplace:region,birthYear,potential,salary:salaries[i]!,initialRating:rating,
+    const youth:YouthPlayer['youth']={birthplace:region,birthYear,potential,salary:grassrootsFoundingStipend(salaries[i]!),initialRating:rating,
       xp:0,lastBonus:0,homegrownClub:id};
     return {...player,youth} as YouthPlayer;
   });
@@ -167,33 +167,42 @@ export function afterChallengersResult(s:CareerState,next:ChallengersState):Part
     draft={...draft,...progress,teams:customAcademyAfterSeries(progress.teams??teams,report)};
     games++;
   }
-  return games ? {challengers:next,teams:draft.teams,youthAcademy:draft.youthAcademy,clubFinance:draft.clubFinance,
+  const clubFinance=league.phase==='complete'?settleGrassrootsFinance(draft):draft.clubFinance;
+  return games ? {challengers:next,teams:draft.teams,youthAcademy:draft.youthAcademy,clubFinance,
     currentWeek:Math.max(s.currentWeek,...league.fixtures.filter(row=>row.status==='COMPLETED').map(row=>row.round)),
-    scrimQuota:refreshScrimQuota(s.scrimQuota)} : {challengers:next};
+    scrimQuota:refreshScrimQuota(s.scrimQuota)} : {...(clubFinance!==s.clubFinance?{clubFinance}:{}),challengers:next};
 }
 
 export function settleGrassrootsFinance(s:CareerState) {
   const g=s.grassroots, home=g&&s.teams[g.teamId], league=g&&s.challengers?.regions[g.region];
   const f=s.clubFinance;
-  if (!g || !home || !league || league.phase!=='complete') return f;
+  if (!g || g.tier!=='challengers' || !home || !league || league.phase!=='complete') return f;
   const date=new Date().toISOString(), seasonYear=s.seasonYear, prefix='challengers:'+seasonYear+':'+home.id+':';
   if (f.ledger.some(row=>row.id===prefix+'share')) return f;
-  const wins=league.fixtures.filter(m=>m.winnerId===home.id).length;
-  const share=14000+Math.min(wins,12)*1600;
+  const played=league.fixtures.filter(m=>m.status==='COMPLETED'&&(m.teamAId===home.id||m.teamBId===home.id));
+  const wins=played.filter(m=>m.winnerId===home.id).length;
+  // Regional travel and extra playoff dates are real costs. Participation
+  // funding means reaching more rounds isn't a net punishment for modest clubs.
+  const appearance=900*Math.min(16,played.length);
+  // Cover the founding annual payroll on a modest season; wins still matter,
+  // and extra recruiting/training can consume the renewal reserve.
+  const share=27_000+Math.min(wins,12)*1600;
   const prize=(league.championId===home.id?10_000:0)+(league.ascensionWinnerId===home.id?22_000:0);
   const wages=teamSales(s,home).reduce((n,p)=>{
     const c=contractOf(s.transferMarket,p);
     return n+((c.prepaidThrough??0)>=seasonYear || p.emergencyCallUp ? 0 : c.salary);
   },0);
-  const wagesPaid=Math.min(wages,Math.max(0,f.balance+share+prize-8000));
-  const upkeep=Math.min(6_000,Math.max(0,f.balance+share+prize-wagesPaid-8000));
+  const wagesPaid=Math.min(wages,Math.max(0,f.balance+share+appearance+prize-8000));
+  const upkeep=Math.min(6_000,Math.max(0,f.balance+share+appearance+prize-wagesPaid-8000));
   const ledger:FinanceEntry[]=[{id:prefix+'share',date,seasonYear,category:'SPONSOR',kind:'leagueShare',amount:share,
     note:'次级联赛年度基础分成 · '+wins+' 胜'}];
+  if (appearance) ledger.push({id:prefix+'appearance',date,seasonYear,category:'SPONSOR',kind:'leagueShare',amount:appearance,
+    note:'次级联赛出场补贴 · '+Math.min(16,played.length)+' 场'});
   if (prize) ledger.push({id:prefix+'prize',date,seasonYear,category:'PRIZE',kind:'regionalTitle',amount:prize,
     note:'次级联赛／晋升赛赛季奖金'});
   if (wagesPaid) ledger.push({id:prefix+'salary',date,seasonYear,category:'SALARY',kind:'squadSalary',amount:-wagesPaid,
     note:'次级联赛年终薪资（已预付合约不重复结算）'});
   if (upkeep) ledger.push({id:prefix+'upkeep',date,seasonYear,category:'UPKEEP',kind:'upkeep',amount:-upkeep,note:'次级联赛年度维护费'});
-  return {...f,balance:f.balance+share+prize-wagesPaid-upkeep,prizeMoneyEarned:f.prizeMoneyEarned+prize,
+  return {...f,balance:f.balance+share+appearance+prize-wagesPaid-upkeep,prizeMoneyEarned:f.prizeMoneyEarned+prize,
     ledger:[...f.ledger,...ledger]};
 }

@@ -8,6 +8,7 @@ import { extraProfiles } from './edgeProfiles.mjs';
 import { visualCollisionPolygons } from './overlap.mjs';
 import { createFramePump, PixelBudget } from './framePacing';
 import { followPose } from './pov';
+import { batchStaticDecor } from './staticBatch.mjs';
 const PITCH0=56*Math.PI/180;
 const frameKeys=['yaw','pitch','zoom'];
 const v=()=>new T.Vector3();
@@ -20,6 +21,8 @@ export function createHoloStage(host,labels,map,onUnavailable,onFocusChange) {
   let disposed=false;
   const pump=createFramePump(draw);
   const pixels=new PixelBudget();
+  const narrow=window.matchMedia('(max-width: 767px)');
+  let lowGpu=false, shadowSize=-1;
   const scene=new T.Scene();
   const cleanups=[];
   const aerial=new T.OrthographicCamera(-1,1,1,-1,1,4100);
@@ -182,6 +185,22 @@ export function createHoloStage(host,labels,map,onUnavailable,onFocusChange) {
       group.updateMatrixWorld(true);
     }
   }
+  function effectsQuality(){
+    const level=pixels.quality;
+    const size=level===2?0:level===1?512:narrow.matches||lowGpu?768:1536;
+    if(size===shadowSize)return;
+    shadowSize=size;
+    const shadow=terrain.sun.shadow;
+    shadow.dispose();
+    // Three reuses the map unless these (now disposed) targets are reset.
+    shadow.map=null;
+    shadow.mapPass=null;
+    renderer.shadowMap.enabled=size>0;
+    terrain.sun.castShadow=size>0;
+    if(size)shadow.mapSize.set(size,size);
+    renderer.shadowMap.needsUpdate=true;
+    host.dataset.shadowSize=String(size);
+  }
   function draw(now,frame,changed){
     if(disposed || document.hidden)return false;
     try {
@@ -195,7 +214,9 @@ export function createHoloStage(host,labels,map,onUnavailable,onFocusChange) {
       if(!frozen && !paused)eventClock+=dt;
       paused=frozen;
 
-      const ratio=pixels.ratio(window.devicePixelRatio||1);
+      effectsQuality();
+      const ratio=pixels.ratio(window.devicePixelRatio||1,narrow.matches);
+      if(host.dataset.renderDpr!==String(ratio))host.dataset.renderDpr=String(ratio);
       if(drawWidth!==width || drawHeight!==height || pixelRatio!==ratio){
         renderer.setDrawingBufferSize(width,height,ratio);
         if(drawWidth!==width || drawHeight!==height)bloom.resize(width,height);
@@ -218,7 +239,8 @@ export function createHoloStage(host,labels,map,onUnavailable,onFocusChange) {
       const reserved=positionSites();
       const zoom=pose ? 3.7 : orbit.zoom;
       const stats=dynamics.update(frame,{dt,time:eventClock,frozen,width,height,changed,zoom,hover,reserved,isOccluded});
-      bloom.render(width>=300,camera);
+      const passes=width>=300&&!narrow.matches&&!lowGpu&&!pixels.quality;
+      bloom.render(passes,camera);
       for(const [key,val] of Object.entries({
         view:'ready',...stats,mapId:map.id,focus:pose?'pov':activeFocus,zoom:zoom.toFixed(3),
         yaw:(pose?.heading??orbit.yaw).toFixed(3),pov:pose?.id??'',moving:!!pose?.flight,round:frame.roundNumber??0,
@@ -232,11 +254,15 @@ export function createHoloStage(host,labels,map,onUnavailable,onFocusChange) {
   }
   try {
     const canvas=document.createElement('canvas');
-    const options={antialias:true,alpha:false,powerPreference:'high-performance'};
+    const options={antialias:!narrow.matches,alpha:false,powerPreference:narrow.matches?'low-power':'high-performance'};
     const context=canvas.getContext('webgl2',options);
     if(!context)throw new Error('WebGL 2 unavailable');
     renderer=new T.WebGLRenderer({...options,canvas,context});
     if(renderer.getContext().isContextLost() || renderer.capabilities.maxTextureSize<1024)throw new Error('WebGL resource limit');
+    const debug=context.getExtension('WEBGL_debug_renderer_info');
+    const device=debug ? String(context.getParameter(debug.UNMASKED_RENDERER_WEBGL)) : '';
+    lowGpu=/swiftshader|llvmpipe|software|microsoft basic|warp|intel|uhd graphics|iris/i.test(device)||
+      renderer.capabilities.maxTextureSize<=4096;
     renderer.shadowMap.enabled=true;
     renderer.shadowMap.type=T.PCFShadowMap;
     renderer.shadowMap.autoUpdate=false;
@@ -247,6 +273,11 @@ export function createHoloStage(host,labels,map,onUnavailable,onFocusChange) {
     canvas.tabIndex=0;
     canvas.setAttribute('aria-label',map.nameZh+'全息沙盘，只读观赛，拖动旋转，滚轮或正负键缩放');
     terrain=addStageGeometry(scene,map,visualCollisionPolygons(map));
+    const batched=batchStaticDecor(scene);
+    host.dataset.staticBatchSavings=String(batched.joined-batched.batches);
+    host.dataset.gpuTier=lowGpu?'low':'normal';
+    effectsQuality();
+    listen(narrow,'change',()=>pump.wake());
     scene.traverse(o=>{if(o.isMesh&&o.userData.holoSolid)obstructions.push(o)});
     scene.updateMatrixWorld(true);
     bloom=createAccentBloom(renderer,scene,INK);
