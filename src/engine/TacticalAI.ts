@@ -1477,14 +1477,14 @@ export class TacticalAI {
     const kind = blast?.id ?? neon?.playerId;
     let commitment = committedDirection(move.pressureCommitment, now, kind);
     const next = move.waypoints[move.waypointIndex];
-    // At a wall lip the direct contact can disappear for one tick. A short
-    // retreat already chosen must finish one beat before peeking again.
+    // At a wall lip the direct contact can disappear for one tick. Finish
+    // the retreat only when the actor has actually been wavering, not when
+    // normal pressure ends and it's safe to resume the objective at once.
     const blocked = commitment && next && !openLane(map, p.position, next, utilities.activeUtilities);
     if (blocked) commitment = undefined;
     const threat = blast?.targetPos ?? neon?.position;
-    // A real cast opportunity can interrupt stale movement, but never a fresh threat.
-    if (!threat && !canKeepCourse) return false;
-    if (!commitment && !threat) {
+    const wavering = !threat && move.motionWatch.isWavering(now);
+    if (!threat && (!commitment || !canKeepCourse || !(commitment.recovering || wavering))) {
       move.pressureCommitment = undefined;
       return false;
     }
@@ -1514,7 +1514,7 @@ export class TacticalAI {
       }
     }
     if (!commitment) return false;
-    if (move.motionWatch.stuck && !commitment.recovering) {
+    if ((move.motionWatch.stuck || wavering) && !commitment.recovering) {
       commitment.recovering = true;
       commitment.until = now + MOVEMENT_COMMIT_SEC;
     }

@@ -33,6 +33,15 @@ export class MovementWatch {
     this.stuck = false;
   }
 
+  /** One real advance→retreat is not a loop. A second nearby reversal
+   * permits an early commitment before the full three-turn watchdog fires. */
+  isWavering(now: number): boolean {
+    if (this.turn2 < now - WINDOW_SEC - 1e-8) return false;
+    const i = this.head * 3;
+    const dx = this.x - this.history[i]!, dy = this.y - this.history[i + 1]!;
+    return dx * dx + dy * dy < NET_DISPLACEMENT_SQUARED;
+  }
+
   observe(p: Point2D, now: number, exempt = false): void {
     const dx = p.x - this.x, dy = p.y - this.y, step = dx * dx + dy * dy;
     // Ability relocation, a revival, buy-phase setup and intentionally held angles

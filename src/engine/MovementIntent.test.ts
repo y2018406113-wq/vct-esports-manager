@@ -35,12 +35,14 @@ describe('movement intent commitment and deadlock recovery', () => {
     const watch = new MovementWatch(), origin = { x: 30, y: 40 };
     jitter(watch, origin, 0, 4);
     expect(watch.stuck).toBe(false);
+    expect(watch.isWavering(3 * FIXED_DT)).toBe(true);
     watch.observe(origin, 4 * FIXED_DT);
     expect(watch.stuck).toBe(true);
     watch.reset(origin, 1);
     for (let i = 1; i <= 90; i++) watch.observe({ x: origin.x + i * 0.9 + (i >= 80 ? 2 * (i % 2) : 0),
       y: origin.y }, 1 + i * FIXED_DT);
     expect(watch.stuck).toBe(false);
+    expect(watch.isWavering(2.5)).toBe(false);
     watch.reset(origin, 3);
     for (let i = 1; i < 18; i++) watch.observe({ x: origin.x + (Math.floor(i / 4) % 2), y: origin.y }, 3 + i * 0.28);
     expect(watch.stuck).toBe(false);
@@ -65,14 +67,16 @@ describe('movement intent commitment and deadlock recovery', () => {
     expect(committedDirection(prior, 10.6)).toBeUndefined();
   });
 
-  it('finishes a retreat after a momentary loss of sight and still lets nearby AOE override it', () => {
+  it('finishes a wavering retreat after a momentary loss of sight and lets nearby AOE override it', () => {
     const map = { ...haven, walkableGrid: undefined, collisionPolygons: [] };
     const guard = actor('guard', 'B', { x: 415, y: 500 });
     const neon = actor('neon', 'A', { x: 510, y: 500 });
     neon.agentId = 'neon';
     neon.ultimateSec = 10;
     neon.ultimateAmmo = 1;
-    const { step, utilities } = fixture([guard, neon], map);
+    const { ai, step, utilities } = fixture([guard, neon], map);
+    const watch = ai['movements'].get(guard.playerId)!.motionWatch;
+    jitter(watch, guard.position, 11.9, 4);
     step(12);
     expect(guard.intentLabel).toContain('避让超限脉冲');
     const first = guard.position;
@@ -90,6 +94,26 @@ describe('movement intent commitment and deadlock recovery', () => {
     expect(guard.intentLabel).toBe('撤离持续伤害区');
     expect(distance(guard.position, center)).toBeGreaterThan(distance(before, center));
     expect(isSegmentWalkable(map, before, guard.position, 1)).toBe(true);
+  });
+
+  it('does not hold a one-way retreat after its threat departs in a normal postplant', () => {
+    const map = { ...haven, walkableGrid: undefined, collisionPolygons: [] };
+    const guard = actor('guard', 'B', { x: 415, y: 500 });
+    const neon = actor('neon', 'A', { x: 510, y: 500 });
+    neon.agentId = 'neon';
+    neon.ultimateSec = 10;
+    neon.ultimateAmmo = 1;
+    const ai = new TacticalAI(), utilities = new UtilitySystem(), players = [guard, neon];
+    ai.initRound({ map, players, rosterById: {}, attackingSide: 'A', roundNumber: 8, rng: () => 0 });
+    const spike = { x: 512, y: 600 };
+    const step = (now: number) => ai.step({ map, players, utilities, attackingSide: 'A', dt: FIXED_DT,
+      phaseTimeRemainingSec: 70, roundTimeSec: now, spikePlanted: true, spikeTimerSec: 20,
+      spikePosition: spike, spikeSite: 'A', tacticalMarkers: [] });
+    step(12);
+    expect(guard.intentLabel).toContain('避让超限脉冲');
+    neon.ultimateSec = 0;
+    step(12 + FIXED_DT);
+    expect(guard.intentLabel).toContain('清人拆包');
   });
 
   it('a 24-second stuck carrier can finish a legal plant at the current site, not run back to the old call', () => {
