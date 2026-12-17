@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v4.1.0';
+export const APP_VERSION = 'v4.2.0';
 
 export interface ChangelogRelease {
   version: string;
@@ -9,6 +9,14 @@ export interface ChangelogRelease {
 
 // Newest first. Add a release here and update APP_VERSION when publishing it.
 export const CHANGELOG: readonly ChangelogRelease[] = [
+  {
+    version:'v4.2.0',title:'实时战术与经营导师',
+    entries:[
+      {title:'秘书读懂你的存档',description:'按当前页面分析阵容五维、指挥、凝聚力、财政和近期赛果，六个快捷问题与中文关键词提问全部在本机完成。'},
+      {title:'点名推荐能够签下的人',description:'用实际预算、登记与外援规则、薪资和加盟意愿筛引援，可从建议直接定位选手并预填条款，成交仍由你确认。'},
+      {title:'下场对手与逐图建议',description:'备战对比实际对手、分图阵容体系与合法轮换；一键采纳仅修改本图备战草稿，不自动开赛。'},
+    ],
+  },
   {
     version:'v4.1.0',title:'主教练 · 俱乐部秘书',
     entries:[

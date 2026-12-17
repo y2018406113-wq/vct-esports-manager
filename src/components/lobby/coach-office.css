@@ -21,6 +21,17 @@
 .secretary-trigger{display:flex;align-items:center;gap:.5rem;padding:.55rem .65rem;min-height:44px;background:#12242c;border:1px solid #4b8b87;color:#d8fffa;border-radius:1.75rem;font-weight:800;box-shadow:0 .45rem 1.2rem #0009}
 .secretary-trigger span{background:#e94859;color:white;padding:.16rem .41rem;border-radius:100px;font-size:.75rem;min-width:1.25rem;text-align:center}
 .club-secretary-sheet{width:min(23rem,calc(100vw - 1.3rem));max-height:min(36rem,calc(100dvh - 7.5rem));overflow-y:auto;overscroll-behavior:contain;padding:.85rem;display:grid;gap:.65rem;background:#101b25;border:1px solid #3b5a64;border-radius:.7rem;box-shadow:0 .8rem 2rem #000a}
+.secretary-advice{min-width:0;border:1px solid #375f66;border-radius:.65rem;background:#132830;padding:.75rem;overflow-wrap:anywhere}
+.secretary-advice>strong{color:#b7fff2;font-size:1rem}
+.secretary-advice .secretary-fact{margin:.22rem 0;font-variant-numeric:tabular-nums;color:#bfd3df}
+.secretary-pick{border-top:1px solid #33565c;margin-top:.48rem;padding-top:.5rem}
+.secretary-pick small{color:#a2bec9;font-weight:500}
+.secretary-questions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.3rem}
+.secretary-questions button{justify-content:start;text-align:left;padding:.3rem;white-space:normal}
+.secretary-questions [aria-pressed=true]{background:#203945;color:#e4fff9}
+.secretary-question{display:flex;gap:.4rem}
+.secretary-question input{min-width:0;flex:1;min-height:44px;padding:.45rem;border-radius:.4rem;background:#0e171e;border:1px solid #46616b;font-size:16px}
+.secretary-question button{flex:none}
 .club-secretary-sheet header,.club-secretary-sheet li{display:flex;align-items:start;justify-content:space-between;gap:.55rem}
 .club-secretary-sheet li,.secretary-guide{padding:.6rem;border-radius:.45rem;border:1px solid #304650;background:#12222a;margin:.35rem 0}
 .club-secretary-sheet li[data-urgent=true]{border-color:#755d39}

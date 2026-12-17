@@ -1,5 +1,6 @@
 import { ArrowLeft, ArrowRight, ArrowRightLeft, ChevronLeft, ChevronRight, Eye, Inbox, Search, Sprout, UserPlus } from 'lucide-react';
-import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import type { AdvisorTopic, Signing } from '../../../store/smartAdvisor';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { REGION_IDS } from '../../../data';
 import { useCareerStore } from '../../../store';
 import { departureReasons, requestFor } from '../../../store/departureRequests';
@@ -34,13 +35,15 @@ const tabs = [
 ] as const;
 type Tab = typeof tabs[number][0];
 
-export default function TransferHub({ onExit, initialCustomId, focus, onOpenChallengers }: {
+export default function TransferHub({ onExit, initialCustomId, focus, onOpenChallengers, onAdvisorContext, advisorSigning }: {
+  onAdvisorContext?: (topic:AdvisorTopic)=>void; advisorSigning?:Signing;
   onExit: () => void; initialCustomId?: string; focus?:'free'|'youth'|'sell'; onOpenChallengers?: () => void;
 }) {
   const state = useCareerStore();
   const home = state.activeSlotId && state.userTeamId ? state.teams[state.userTeamId] : undefined;
   const count = pendingOffers(state).length;
   const [tab, setTab] = useState<Tab>(initialCustomId ? 'custom' : focus==='youth'?'youth':'market');
+  useEffect(()=>onAdvisorContext?.(tab==='youth'?'academy':'market'),[tab,onAdvisorContext]);
   const [customId, setCustomId] = useState(initialCustomId);
   const [mode, setMode] = useState<'buy'|'sell'|'wire'>(focus==='sell'?'sell':'buy');
   const lock = marketLock(state);
@@ -114,14 +117,14 @@ export default function TransferHub({ onExit, initialCustomId, focus, onOpenChal
           </div>}
           {mode === 'sell' && home ? <Sales home={home} disabled={!available||!window.open}/>
             : mode === 'wire' && home ? <NewsFeed/>
-            : <Directory home={home} disabled={!available} onTalk={setDeal} resume={resume} initialClub={focus==='free'?'FREE':undefined}/>}
+            : <Directory home={home} disabled={!available} onTalk={setDeal} resume={resume} advisorSigning={advisorSigning} initialClub={focus==='free'?'FREE':undefined}/>}
         </>}
         {tab === 'offers' && <IncomingOffers home={home} disabled={!available||!window.open}/>}
         {tab === 'youth' && (available ? <YouthAcademy onOpenChallengers={onOpenChallengers} /> :
           <div className="mx-empty"><Sprout size={38}/><h2>青训营</h2><p>{lock}</p></div>)}
         {tab === 'custom' && <PlayerDraft disabled={!available} customId={customId} onSelect={setCustomId}/> }
       </section>
-      {deal && home && <NegotiationRoom listing={deal} home={home} draft={draft}
+      {deal && home && <NegotiationRoom listing={deal} home={home} draft={draft} recommendation={advisorSigning?.player.id===deal.player.id?advisorSigning:undefined}
         onClose={next => { setDraft(next); setDeal(undefined); }}/>}
     </div>
   </main>;
@@ -168,20 +171,20 @@ function OurRequests({home, disabled}: {home:Team; disabled:boolean}) {
   </section>;
 }
 
-function Directory({ home, disabled, onTalk, resume, initialClub }: {
-  home?:Team; disabled:boolean; onTalk:(listing:Listing)=>void; resume:RefObject<HTMLButtonElement|null>; initialClub?:string;
+function Directory({ home, disabled, onTalk, resume, initialClub, advisorSigning }: {
+  home?:Team; disabled:boolean; onTalk:(listing:Listing)=>void; resume:RefObject<HTMLButtonElement|null>; initialClub?:string; advisorSigning?:Signing;
 }) {
   const state = useCareerStore();
   const [filter, setFilter] = useState<DepartureFilter>('all');
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(advisorSigning?.player.handle??'');
   const [role, setRole] = useState<PlayerRole|'ALL'>('ALL');
   const [region, setRegion] = useState<MarketRegion>('ALL');
   const crisis = !!home&&isFinanceCrisis(state.clubFinance.balance);
-  const [clubChoice, setClub] = useState(crisis?'CRISIS_FREE':initialClub??'ALL');
+  const [clubChoice, setClub] = useState(crisis?'CRISIS_FREE':advisorSigning?(advisorSigning.sellerId??'FREE'):initialClub??'ALL');
   const club = !crisis&&clubChoice==='CRISIS_FREE' ? 'FREE' : clubChoice;
   const clubs = Object.values(state.teams).filter(t => t.id !== home?.id && (region === 'ALL' || t.region === region))
     .sort((a,b)=>a.shortName.localeCompare(b.shortName));
-  const [selected, select] = useState('');
+  const [selected, select] = useState(advisorSigning?.player.id??'');
   const [page, go] = useState(0);
   const [order, sort] = useState('OVR');
   const results = useMemo(() => {
@@ -199,6 +202,9 @@ function Directory({ home, disabled, onTalk, resume, initialClub }: {
   const bidding = focus && auctions.find(a=>a.playerKey===playerKey(focus.player));
   const clubName = (id:string) => Object.values(state.teams).find(t=>clubKey(t.id)===id)?.shortName ?? id;
   const details = useRef<HTMLElement>(null);
+  useEffect(()=>{
+    if(advisorSigning)requestAnimationFrame(()=>details.current?.scrollIntoView({block:'nearest'}));
+  },[advisorSigning]);
   function inspect(id:string) {
     select(id);
     if (window.matchMedia('(max-width: 54rem)').matches) {

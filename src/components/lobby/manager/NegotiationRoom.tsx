@@ -2,6 +2,7 @@ import { useRef,useState } from 'react';
 import { ArrowRight, Check, Handshake, X } from 'lucide-react';
 import { isListed } from '../../../store/departureRequests';
 import { useCareerStore } from '../../../store';
+import type { Signing } from '../../../store/smartAdvisor';
 import { clubPlayers, contractOf, crisisContractNotice, dealTerms, marqueeRate, planDeal, starInterest, teamSales, transferCrisisError } from '../../../store/transferEngine';
 import { CRISIS_SIGNING_MAX_SALARY, isFinanceCrisis } from '../../../store/financeCrisis';
 import { crossTeamLock, transferWindow } from '../../../store/transferWindow';
@@ -38,14 +39,15 @@ export interface NegotiationDraft {
   extra:Record<string,Terms>;
 }
 
-export function NegotiationRoom({listing,home,draft,onClose}:{
-  listing:Listing;home:Team;draft?:NegotiationDraft;onClose:(draft?:NegotiationDraft)=>void;
+export function NegotiationRoom({listing,home,draft,recommendation,onClose}:{
+  listing:Listing;home:Team;draft?:NegotiationDraft;recommendation?:Signing;onClose:(draft?:NegotiationDraft)=>void;
 }) {
   const dialog=useCoachDialog(),state=useCareerStore(),book=state.transferMarket,talk=book.talk;
   const {player,seller}=listing;
   const saved=draft?.talkId===talk?.id?draft:undefined;
   const [kind,setKind]=useState<DealKind>(talk?.kind??(seller?'cash':'free'));
-  const [place,setPlace]=useState(home.roster.length===5?'bench':'vacancy');
+  const advisedSeat=recommendation?.seat;
+  const [place,setPlace]=useState(typeof advisedSeat==='object'?advisedSeat.starterId:advisedSeat??(home.roster.length===5?'bench':'vacancy'));
   const seat: SigningSeat = place==='bench'||place==='vacancy' ? place : {starterId:place};
   // A resumed negotiation reads its frozen list from talk. New deals never
   // take the bench-rotation recommendation as consent to sell a teammate.
@@ -53,7 +55,7 @@ export function NegotiationRoom({listing,home,draft,onClose}:{
   const [outgoing,chooseOutgoing]=useState<string[]>([]);
   const [counter,setCash]=useState<number|null>(saved?.counter??null);
   const [bonus,setBonus]=useState(saved?.bonus??0);
-  const [terms,update]=useState<Terms>(()=>saved?.terms??dealTerms(state,player));
+  const [terms,update]=useState<Terms>(()=>saved?.terms??recommendation?.terms??dealTerms(state,player));
   const [extra,setExtra]=useState<Record<string,Terms>>(saved?.extra ?? {});
   const [message,say]=useState('');
   const [done,announce]=useState<string>();

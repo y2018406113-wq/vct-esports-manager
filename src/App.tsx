@@ -1,4 +1,5 @@
 import { HeadCoachOffice, ClubSecretary, type SecretaryTarget } from './components/lobby/HeadCoachOffice';
+import { nextAdvisorMatch, type AdvisorTopic, type Signing } from './store/smartAdvisor';
 import { WorkshopButton } from './components/lobby/PlayerWorkshop';
 import { isArchivedSeasonYear, type CoachingEdition } from './data/eras/historicalSeasons';
 import { isCircuit2024 } from './store/format2024';
@@ -31,7 +32,7 @@ import { lineupNotice } from './store/transferWindow';
 
 const TransferHub = lazy(() => import('./components/lobby/manager/TransferHub'));
 type AppWorkspaceView = 'CAREER' | 'LIVE_MATCH' | 'MAP_LAB' | 'STATS' | 'MARKET' | 'CHALLENGERS' | 'CHALLENGERS_LIVE' | 'COACH';
-type AppWorkspace = { scope: string; view: AppWorkspaceView; match: ScheduleMatch | null; customId?: string; marketFocus?:'free'|'youth'|'sell' };
+type AppWorkspace = { scope: string; view: AppWorkspaceView; match: ScheduleMatch | null; customId?: string; marketFocus?:'free'|'youth'|'sell'; signing?:Signing; contractFocus?:boolean };
 
 export function App() {
   const phase = useCareerStore((s) => s.phase);
@@ -46,6 +47,7 @@ export function App() {
   const shortLineup=useCareerStore(lineupNotice);
   const [matchNotice,setMatchNotice] = useState('');
   const [secretaryFinance,setSecretaryFinance]=useState<string>();
+  const [marketTopic,setMarketTopic]=useState<AdvisorTopic>('market');
   const preparedMatch = useCareerStore(s => s.preparation?.scope === scope && s.activeSlotId
     ? getActiveStageMatches(s).find(m => m.id === s.preparation?.matchId && m.status === 'PENDING')
     : undefined);
@@ -125,7 +127,7 @@ export function App() {
     showWorkspace('CHALLENGERS');
     window.scrollTo(0,0);
   };
-  const navigateSecretary = (to:SecretaryTarget) => {
+  const navigateSecretary = (to:SecretaryTarget, signing?:Signing) => {
     if(!canLeaveDraft(draftDirty.current))return false;
     const s=useCareerStore.getState();
     if(!s.userTeamId||!s.activeSlotId)return false;
@@ -140,9 +142,25 @@ export function App() {
       }));
     }else if(to==='academy'){
       setWorkspace({scope,view:'MARKET',match:null,marketFocus:'youth'});window.scrollTo(0,0);
-    }else if(to==='market')openMarket();
+    }else if(to==='market'){
+      if(signing){setWorkspace({scope,view:'MARKET',match:null,signing});window.scrollTo(0,0);}
+      else openMarket();
+    }else if(to==='review'){showWorkspace('STATS');window.scrollTo(0,0);}
+    else if(to==='match'){
+      const match=nextAdvisorMatch(s);
+      if(!match || s.activeLiveMatch || s.activeChallengersMatch)return false;
+      if(match.challengers){
+        const result=s.prepareChallengersMatch(match.id);
+        if(!result.ok){setMatchNotice(result.message);return false;}
+        showWorkspace('CHALLENGERS_LIVE');
+      }else if(match.fixture){
+        handleWatchMatch(match.fixture);
+        if(!useCareerStore.getState().preparation)return false;
+      }else return false;
+      window.scrollTo(0,0);
+    }
     else{
-      showWorkspace('COACH');
+      setWorkspace({scope,view:'COACH',match:null,contractFocus:to==='contracts'});
       if(to==='contracts')requestAnimationFrame(()=>requestAnimationFrame(()=>document.getElementById('coach-contract-desk')?.scrollIntoView({block:'start'})));
       else window.scrollTo(0,0);
     }
@@ -265,7 +283,7 @@ export function App() {
       {workspaceView === 'CAREER' && activeSlotId && grassroots?.tier === 'vct' && <GrassrootsSeatPanel/>}
       {workspaceView==='COACH' ? <HeadCoachOffice key={'coach:'+scope}/> : workspaceView === 'MARKET' ? (
         <Suspense fallback={<p className="p-6" role="status">正在打开转会市场…</p>}>
-          <TransferHub key={scope+':'+(workspace.marketFocus??'home')} onExit={handleExitToCareer} initialCustomId={workspace.customId}
+          <TransferHub key={scope+':'+(workspace.signing?.player.id??workspace.marketFocus??'home')} onAdvisorContext={setMarketTopic} advisorSigning={workspace.signing} onExit={handleExitToCareer} initialCustomId={workspace.customId}
             focus={workspace.marketFocus} onOpenChallengers={openChallengers} />
         </Suspense>
       ) : lowerDesk ? (
@@ -349,7 +367,7 @@ export function App() {
         }
       />
       {activeSlotId&&workspaceView!=='LIVE_MATCH'&&workspaceView!=='CHALLENGERS_LIVE'&&workspaceView!=='MAP_LAB'&&
-        <ClubSecretary key={'secretary:'+scope} onGo={navigateSecretary}/>}
+        <ClubSecretary key={'secretary:'+scope} onGo={navigateSecretary} context={workspaceView==='MARKET'?marketTopic:workspaceView==='STATS'?'review':workspaceView==='COACH'?(workspace.contractFocus?'contracts':'coach'):lowerDesk&&grassroots?.tier!=='challengers'?'academy':'squad'}/>}
       {secretaryFinance===scope&&<FinanceDialog close={()=>setSecretaryFinance(undefined)}/>}
       <FirstVisitFanNotice onReady={readyAfterDisclaimer} />
     </div>

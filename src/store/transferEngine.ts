@@ -514,6 +514,29 @@ export function dealTerms(s: CareerState, target:Player): Terms {
   return {...terms,salary:Math.max(round100(c.salary*1.25),salaryRequest(s,target,terms).minimum)};
 }
 
+/** Cash and free-agent preview; shares the actual transaction's rules and initial quote. */
+export function scoutSigning(s:CareerState, player:Player, seller:Team|null, seat:import('../types/transfer').SigningSeat) {
+  const kind: 'cash'|'free'=seller?'cash':'free';
+  const start=negotiate(s,{type:'start',targetId:player.id,sellerId:seller?.id??null,kind,seat});
+  const talk=start.patch?.transferMarket?.talk;
+  const plan=talk&&planDeal(s,talk);
+  if(!start.ok||!talk||!plan||plan.error)return;
+  const deferred=!seller&&isFinanceCrisis(s.clubFinance.balance);
+  if(seller&&seller.budget+talk.asking<0)return;
+  const clause=contractOf(s.transferMarket,player).value;
+  for (const promise of ['starter','core'] as const) {
+    const base={years:1,promise,clause};
+    const minimum=Math.max(1,salaryRequest(s,player,base,plan.mine).minimum);
+    for (const salary of [minimum,round100(minimum*1.4)]) {
+      const terms={...base,salary}, initial=talk.asking+(deferred?0:salary);
+      if ((!deferred&&initial>s.clubFinance.balance)||(deferred&&salary>CRISIS_SIGNING_MAX_SALARY)||
+        !money(initial)||!money(salary)||!money(clause)||!salary||
+        !money(s.transferMarket.bonusReserve)||starInterest(s,player,plan.mine,terms)?.refusal)continue;
+      return {player,sellerId:seller?.id??null,sellerName:seller?.shortName??'自由市场',fee:talk.asking,initial,seat,terms,deferred};
+    }
+  }
+}
+
 function sign(s: CareerState, t: Talk, cmd: Extract<TransferCommand, { type:'personal' }>): Outcome {
   const book=s.transferMarket, offer=planDeal(s,t);
   if (!offer) return fail('名单已变动，请结束谈判重新选择。');

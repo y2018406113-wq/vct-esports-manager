@@ -111,6 +111,8 @@ const ROLE_SHORT_ZH: Record<AgentRole, string> = {
   Sentinel: '哨位',
 };
 
+import { mapAdvisor, squadRead } from '../../store/smartAdvisor';
+
 export function PreMatchBPStage({
   matchId,
   isCareerMatch = false,
@@ -323,6 +325,26 @@ export function PreMatchBPStage({
   const rosterLocked = useCareerStore(s=>!!s.transferMarket.loan || !!s.activeLiveMatch ||
     registeredPlayers(baseUserTeam,s.youthAcademy.reserves.map(r=>r.player)).length>7);
   const canRotate = canSave && isCareerMatch && !separateFixture && !rosterLocked && !!managed;
+  const advisorVisible=useCareerStore(s=>!s.coachOffice.hidden && Boolean(s.activeSlotId) && (isCareerMatch || !!separateFixture));
+  const opponent=userSide==='A'?teamB:teamA;
+  const adviceTeam=canRotate?baseUserTeam:userTeam;
+  const advice=useMemo(()=>advisorVisible&&activeDraftEntry&&stageMode==='AGENT_DRAFT'
+    ?mapAdvisor(adviceTeam,opponent,activeDraftMapId,activeDraftEntry.startingAttackSide===userSide,canRotate):undefined,
+    [advisorVisible,adviceTeam,opponent,activeDraftEntry,activeDraftMapId,stageMode,userSide,canRotate]);
+  function applyAdvisor(){
+    if(!advice||!activeDraftEntry||stageMode!=='AGENT_DRAFT')return;
+    const field=lineupField(userSide), agentField=userSide==='A'?'teamAAgents':'teamBAgents';
+    const ids=canRotate?advice.ids:activeDraftRow[field];
+    if(ids&&!legalMapLineup(baseUserTeam,ids))return;
+    const selected=resolveMapTeam(baseUserTeam,ids);
+    if(!validDraftAgents(selected,advice.agents))return;
+    setDraftsByMapIndex(prev=>{
+      const row={...(prev[activeDraftMapIdx]??activeDraftRow),[agentField]:advice.agents};
+      if(ids)row[field]=ids;else delete row[field];
+      return {...prev,[activeDraftMapIdx]:row};
+    });
+    setOpenings(prev=>({...prev,[activeDraftMapId]:advice.opening}));
+  }
   function changeMapRoster(ids?:string[]) {
     if (!canRotate || !activeDraftEntry || (ids && !legalMapLineup(baseUserTeam,ids))) return;
     const field=lineupField(userSide);
@@ -480,6 +502,10 @@ export function PreMatchBPStage({
     <div ref={deskRef} className="mdm-desk broadcast-grid-bg min-h-[calc(100vh-52px)]"
       data-testid="pre-match-bp-stage">
       <div className="mx-auto max-w-[1400px]">
+        {advisorVisible&&!draftMode&&<section className="circuit-panel mb-3 p-3" data-testid="advisor-opponent">
+          <p className="circuit-eyebrow">俱乐部秘书 · 对阵预览</p>
+          <p className="text-sm text-copy">对手 {opponent.shortName} · IGL {squadRead(opponent).igl} · 凝聚力 {squadRead(opponent).cohesion}%。完成选图后按图给出可采纳的建议。</p>
+        </section>}
         <div className="mdm-banner">
           <div className="mdm-banner-row">
             <div className="mdm-matchup">
@@ -810,6 +836,15 @@ export function PreMatchBPStage({
               </div>
               <p className="text-xs text-muted">职业赛场参考阵；推荐优先使用选手已有英雄池，非强制阵容。</p>
             </section>
+            {advice&&<section className="circuit-panel mb-3 min-w-0 space-y-1.5 p-3" data-testid="advisor-match-map" aria-label="秘书对手分析">
+              <p className="circuit-eyebrow">俱乐部秘书 · 本图对手分析</p>
+              <h3 className="break-words font-bold text-good">{advice.title}</h3>
+              <p className="text-sm text-copy">{advice.detail}</p>
+              {advice.facts.map(fact=><p key={fact} className="text-xs text-copy">{fact}</p>)}
+              <button type="button" className="circuit-link min-h-11" onClick={applyAdvisor}
+                disabled={userTeam.roster.length!==5}>一键采纳本图建议</button>
+              <small className="block text-muted">只应用当前图的特工、合法轮换和首回合部署；不会开赛或改俱乐部默认阵容。</small>
+            </section>}
             <OpeningPlan mapId={activeDraftMapId} attacking={activeDraftEntry?.startingAttackSide === userSide}
               selected={openings[activeDraftMapId]}
               onSelect={command => setOpenings({ ...openings, [activeDraftMapId]: command })} />

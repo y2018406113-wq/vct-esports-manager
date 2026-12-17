@@ -1,5 +1,6 @@
 import { COUNTRY_REGION_LABEL, countryRegionLabel } from '../../data/residency';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { advisor, advisorRole, advisorTopic, credits, questions, type AdvisorTarget, type AdvisorTopic, type Signing } from '../../store/smartAdvisor';
 import { Bell, ClipboardCheck, GraduationCap, UserCog } from 'lucide-react';
 import { COACH_DUTIES, COACH_SKILLS, coachFor, type CoachDuty } from '../../engine/HeadCoach';
 import { availableCoaches, staffEligible } from '../../store/coachOffice';
@@ -90,7 +91,7 @@ export function HeadCoachOffice(){
  </main>;
 }
 
-export type SecretaryTarget='contracts'|'lineup'|'market'|'finance'|'sponsor'|'coach'|'academy';
+export type SecretaryTarget=AdvisorTarget;
 interface Task {id:SecretaryTarget; title:string; reason:string; urgent?:boolean}
 export function secretaryTasks(state:ReturnType<typeof useCareerStore.getState>):Task[]{
  const team=state.userTeamId?state.teams[state.userTeamId]:undefined;
@@ -116,17 +117,48 @@ const guide=[['认识管理中心','先看合同、名单和资金。不知道�
  ['安排教练职责','四项职权可单独委派；赛前留一拍，可切回手动。','coach'],
  ['看青训与续约','青训可以代管比赛，但签约与跨年放人始终由你决定。','academy']] as const;
 
-export function ClubSecretary({onGo}:{onGo:(to:SecretaryTarget)=>boolean}){
+export function ClubSecretary({onGo,context}:{onGo:(to:SecretaryTarget,signing?:Signing)=>boolean;context:AdvisorTopic}){
  const state=useCareerStore();
  const [open,setOpen]=useState(false);
+ const [prompt,setPrompt]=useState('');
+ const [asked,setAsked]=useState<AdvisorTopic>();
+ const [unmatched,setUnmatched]=useState(false);
  const office=state.coachOffice;
  const tasks=secretaryTasks(state);
+ const answer=useMemo(()=>open&&!office.hidden?advisor(state,asked??context):undefined,[open,office.hidden,state,asked,context]);
+ const go=(to:AdvisorTarget,signing?:Signing)=>{if(onGo(to,signing)){setAsked(undefined);setUnmatched(false);setOpen(false);}};
+ const ask=(topic:AdvisorTopic)=>{setAsked(topic);setUnmatched(false);};
+ const submit=(event:React.FormEvent)=>{
+  event.preventDefault();
+  const topic=advisorTopic(prompt.trim());
+  if(topic)ask(topic);else setUnmatched(true);
+ };
  if(office.hidden||!tasks.length)return null;
  const step=office.guide!==3?guide[office.guide]:null;
  return <aside className="club-secretary" data-open={open} aria-label="俱乐部秘书">
   {open&&<section id="club-secretary-sheet" className="club-secretary-sheet" data-testid="secretary-sheet">
-   <header><div><p className="circuit-eyebrow">CLUB SECRETARY · 本地存档</p><h2>今天先处理这些</h2></div>
+   <header><div><p className="circuit-eyebrow">CLUB ADVISOR · 只读取本地存档</p><h2>战术与经营导师</h2></div>
     <button type="button" className="circuit-link min-h-11" onClick={()=>setOpen(false)}>折叠</button></header>
+   {answer&&<section className="secretary-advice" aria-live="polite" data-testid="advisor-answer">
+     <strong>{answer.title}</strong><p>{answer.detail}</p>
+     {answer.facts?.map(fact=><p className="secretary-fact" key={fact}>{fact}</p>)}
+     {answer.signings?.map(q=><article className="secretary-pick" key={q.player.id}>
+       <strong>{q.player.handle} <small>{q.sellerName} · {advisorRole(q.player.role)}</small></strong>
+       <p>OVR {q.player.rating} · POT {q.potential} · 转会费 {credits(q.fee)} · 年薪 {credits(q.terms.salary)}</p>
+       <p>{q.deferred?'免预付，薪资后续结算':'签约合计 '+credits(q.initial)} · {q.reason}</p>
+       <button type="button" className="circuit-link min-h-11" aria-label={'定位 '+q.player.handle} onClick={()=>go('market',q)}>定位选手</button>
+     </article>)}
+     {answer.action&&<button type="button" className="circuit-link min-h-11" onClick={()=>go(answer.action!.target)}>{answer.action.label}</button>}
+   </section>}
+   <div className="secretary-questions" aria-label="快捷战略问题">
+     {questions.map(([id,label])=><button type="button" key={id} aria-pressed={asked===id} className="circuit-link min-h-11" onClick={()=>ask(id)}>{label}</button>)}
+   </div>
+   <form className="secretary-question" onSubmit={submit}>
+     <input aria-label="提问俱乐部秘书" placeholder="问转会、续约、战术或青训" value={prompt} maxLength={100} onChange={e=>setPrompt(e.target.value)}/>
+     <button type="submit" className="circuit-link min-h-11" disabled={!prompt.trim()}>提问</button>
+   </form>
+   {unmatched&&<p role="status">没识别出主题，试试「谁要续约」或点一个快捷问题。</p>}
+   {asked&&<button type="button" className="circuit-link min-h-11" onClick={()=>{setAsked(undefined);setUnmatched(false);}}>返回本页诊断</button>}
    {step&&<section className="secretary-guide" aria-label="新手三步引导">
     <strong><GraduationCap size={17} aria-hidden="true"/> 第 {office.guide+1}/3 步 · {step[0]}</strong>
     <p>{step[1]}</p><div className="coach-office-actions">

@@ -6,6 +6,7 @@ import { CRISIS_REPUTATION_LOSS, isFinanceCrisis, MIN_RESCUE_BALANCE } from '../
 import { useCareerStore } from '../../store';
 import type { FinanceEntry } from '../../types';
 import { useCoachDialog } from './useCoachDialog';
+import { advisor } from '../../store/smartAdvisor';
 import { SeasonSponsor } from './SeasonSponsor';
 import './club-finance.css';
 
@@ -49,6 +50,8 @@ function FinanceRules({upkeep}:{upkeep:number}) {
 export function FinanceDialog({close}:{close:()=>void}) {
   const ref=useCoachDialog();
   const summary=useCareerStore(s=>s.clubFinance);
+  const career=useCareerStore();
+  const insight=useMemo(()=>!career.coachOffice.hidden?advisor(career,'finance'):undefined,[career]);
   const [filter,setFilter]=useState<'all'|'in'|'out'|'partner'>('all');
   const rows=useMemo(()=>(filter==='partner'
     ? summary.ledger.filter(row=>row.kind==='sponsorBase'||row.kind==='sponsorBonus'||row.kind==='sponsorPenalty'||row.kind==='crisisRescue')
@@ -67,6 +70,10 @@ export function FinanceDialog({close}:{close:()=>void}) {
       <dl className="finance-balance"><div><dt>可用资金 · 游戏币</dt>
         <dd data-testid="finance-balance" className={isFinanceCrisis(summary.balance)?'finance-deficit':undefined}>{amount(summary.balance)}</dd></div>
         <div><dt>生涯累计赛事奖金</dt><dd>{amount(summary.prizeMoneyEarned??0)}</dd></div></dl>
+      {insight&&<section className="circuit-panel p-3" aria-label="秘书财务诊断">
+        <h3 className="font-bold text-good">{insight.title}</h3><p className="text-copy">{insight.detail}</p>
+        {insight.facts?.map(fact=><p className="text-xs text-copy" key={fact}>{fact}</p>)}
+      </section>}
       <SeasonSponsor finance/>
       <FinanceRules upkeep={summary.weeklyUpkeep}/>
       <section aria-labelledby="club-finance-recent">
