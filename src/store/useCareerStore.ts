@@ -1857,7 +1857,11 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       ? [...transferNewsEvents(state, raw), ...sponsorNewsEvents(state, raw), ...hallNewsEvents(state, raw), ...departureNewsEvents(state,raw)] : [];
     const next = stories.length ? { ...raw, leagueNews: addLeagueNews(raw.leagueNews ?? state.leagueNews, ...stories) } : raw;
     const phaseChanged = next.phase !== undefined && next.phase !== state.phase;
-    if ((!next.teams || next.teams === state.teams) && !phaseChanged) return reconcileAcademyLeague(state,next);
+    if ((!next.teams || next.teams === state.teams) && !phaseChanged) {
+      if (next.youthAcademy && next.youthAcademy !== state.youthAcademy)
+        return reconcileAcademyLeague(state,{ ...next,transferMarket:dateContracts({...state,...next},state) });
+      return reconcileAcademyLeague(state,next);
+    }
     const id = 'userTeamId' in next ? next.userTeamId : state.userTeamId;
     if (!id || next.activeSlotId === null) return reconcileAcademyLeague(state,{ ...next, iglNotice: undefined });
     const sameSave = !('activeSlotId' in next);
@@ -2514,7 +2518,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
 
     renewPlayerContract: async request => {
       const state=get();
-      if (state.activeLiveMatch || state.preparation || hydrateCheckpoint())
+      if (state.activeLiveMatch || state.preparation || state.activeChallengersMatch || hydrateCheckpoint())
         return {ok:false,message:'本场备战或实况已开始，赛后可谈续约。'};
       const {ok,message,patch}=signRenewal(state,request);
       if (!patch) return {ok,message};

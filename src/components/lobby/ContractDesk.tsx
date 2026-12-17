@@ -1,8 +1,8 @@
 import { FileCheck2, X } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { contractYearsLeft, renewalBlock, renewalQuote } from '../../store/contractRenewal';
-import { registeredPlayers } from '../../store/playerRegions';
+import { contractYearsLeft, renewalBlock, renewalQuote, renewalRoster } from '../../store/contractRenewal';
+import { playerKey } from '../../store/playerRegions';
 import { contractOf } from '../../store/transferEngine';
 import { useCareerStore } from '../../store';
 import type { Team } from '../../types';
@@ -75,11 +75,30 @@ function RenewalDialog({playerId,close}:{playerId:string;close:()=>void}) {
   </dialog>;
 }
 
+/** Synthetic second-team rows resolve back to the contract with the real parent. */
+export function PlayerRenewal({playerId}:{playerId:string}) {
+  const state=useCareerStore();
+  const [open,setOpen]=useState(false);
+  const own=state.userTeamId ? state.teams[state.userTeamId] : undefined;
+  const p=own && renewalRoster(state,own).find(p=>playerKey(p)===playerId.split(':p:').at(-1));
+  if (!own || !p || !state.activeSlotId || p.emergencyCallUp) return null;
+  const c=contractOf(state.transferMarket,p);
+  const final=c.expiresAfter===state.seasonYear;
+  const reason=renewalBlock(state,own,p,c);
+  return <div className="min-w-0 text-xs text-muted">
+    <span>合同：{c.expiresAfter ?? '待初始化'}{c.expiresAfter && ' 赛季末到期'}{c.renewal && ' · 已续约'}</span>
+    {final && !reason && <button type="button" className="circuit-link ml-2 min-h-11" aria-haspopup="dialog"
+      aria-label={p.handle+' 续约谈判'} onClick={()=>setOpen(true)}>谈续约</button>}
+    {final && reason && <p>{reason}</p>}
+    {open && createPortal(<RenewalDialog key={p.id} playerId={p.id} close={()=>setOpen(false)}/>,document.body)}
+  </div>;
+}
+
 export function ContractDesk({team}:{team:Team}) {
   const state=useCareerStore();
   const [selected,select]=useState<string>();
   if (!state.activeSlotId||state.userTeamId!==team.id) return null;
-  const players=registeredPlayers(team,state.youthAcademy.reserves.map(r=>r.player));
+  const players=renewalRoster(state,team);
   return <section className="circuit-panel min-w-0 space-y-2 p-3 text-sm text-copy" aria-label="俱乐部合同管理">
     <h3 className="flex items-center gap-2 font-bold text-ink"><FileCheck2 size={17} aria-hidden="true"/> 合同管理</h3>
     <p className="text-xs text-muted">合同最后一年可续约。未续约的选手在本季结算后进入自由市场。</p>

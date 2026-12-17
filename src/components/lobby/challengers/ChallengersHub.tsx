@@ -1,3 +1,4 @@
+import { PlayerRenewal } from '../ContractDesk';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Activity, Flag, Play, Radio, Shield, Trophy, Users } from 'lucide-react';
 import { REGION_IDS, REGIONS_BY_ID } from '../../../data/regions';
@@ -132,7 +133,9 @@ function LineupStats({ team, league, inspect }: { team: Team; league: Challenger
             <th scope="row"><button type="button" className="tier2-player-btn" onClick={() => inspect(p.id)}
               aria-label={'查看 '+p.handle+' 选手详情'}><strong>{p.handle}</strong>
               <small>{index>=team.roster.length && '替补 · '}{TIER2_ROLES[p.role]}{isYouth(p) && ' · 青训'}</small>
-            </button></th>
+            </button>
+            {(league.entries[team.id]?.kind==='academy' || league.entries[team.id]?.kind==='grassroots') &&
+              <PlayerRenewal playerId={p.id}/>}</th>
             <td>{p.rating}</td><td>{stats?.matches ?? 0}</td>
             <td title={stats ? sourceLabel(stats.sources) : undefined}>{fixed(stats?.acs,0)}</td>
             <td>{stats?.kd===Infinity ? '∞' : fixed(stats?.kd,2)}</td>

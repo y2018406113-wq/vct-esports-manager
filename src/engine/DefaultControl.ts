@@ -36,7 +36,12 @@ export function planControl(
   // Dual-spawn maps need real staging lanes even on pistols: the shortest
   // route to the opposite wing otherwise passes through a defended site.
   const twoSpawns = !!map.spawnZones.attack.secondSpawn;
-  if (!canDefault(players) && !(twoSpawns && players.length === 5)) return;
+  // Good readers can also probe with a mixed force buy (two long guns plus
+  // SMGs/shotguns). Do not split a pistol/eco pack just to change the opening.
+  const mixed = players.length===5 && (captain?.read ?? 0)>=.5 &&
+    players.filter(p=>WEAPONS_BY_ID[p.weaponId] && WEAPONS_BY_ID[p.weaponId]!.category!=='Sidearm').length>=4 &&
+    players.filter(p=>['Rifle','Sniper','Heavy'].includes(WEAPONS_BY_ID[p.weaponId]?.category ?? '')).length>=2;
+  if (!canDefault(players) && !mixed && !(twoSpawns && players.length === 5)) return;
   const retakeClearance = 60;
   const mid = midfieldControlPoint(map);
   const outer = map.sites.length > 2 ? (['A', 'C'] as const) : (['A', 'B'] as const);

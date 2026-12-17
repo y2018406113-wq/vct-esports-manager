@@ -7,6 +7,7 @@ import { playerKey, playerRegion } from './playerRegions';
 import { carryEdits } from './playerEditor';
 import { contractOf, defaultContract, marketRegion, news, openWindowOffers, registrationError, replace, teamSales } from './transferEngine';
 import type { CareerState } from './useCareerStore';
+import { developmentContract, renewalRoster } from './contractRenewal';
 
 const round = (n:number) => Math.round(n/100)*100;
 const windows = {conservative:1, standard:2, active:4};
@@ -21,13 +22,15 @@ export function dateContracts(s:CareerState, previous?:CareerState) {
   for (const team of Object.values(s.teams)) {
     const prior = previous?.teams[team.id];
     if (prior && prior.roster===team.roster && prior.reserves===team.reserves &&
-      previous?.youthAcademy.reserves===s.youthAcademy.reserves) continue;
-    for (const player of teamSales(s,team)) {
+      previous?.youthAcademy.reserves===s.youthAcademy.reserves && previous?.youthAcademy.players===s.youthAcademy.players) continue;
+    for (const player of renewalRoster(s,team)) {
       const key = playerKey(player);
       const c = contractOf(book,player);
       if (c.expiresAfter!==undefined) continue;
       const terms = c.years>0 ? c : defaultContract(player,false,team);
-      const years = legacy && !terms.prepaidThrough ? Math.max(2,terms.years) : terms.years;
+      const academyProspect = s.youthAcademy.players.some(p=>p.id===player.id);
+      const lower=developmentContract(s,team,player);
+      const years = legacy && !terms.prepaidThrough && !lower ? Math.max(2,terms.years) : academyProspect ? 1 : terms.years;
       if (contracts===book.contracts) contracts = {...contracts};
       contracts[key] = {...terms,years,expiresAfter:Math.max(terms.prepaidThrough??0,season(s)+years-1)};
     }
@@ -77,7 +80,7 @@ export function expireSeasonContracts(s:CareerState):Partial<CareerState> {
   let cuts = 0;
   for (const original of Object.values(teams)) {
     const managed = original.id===s.userTeamId;
-    const pending = teamSales(s,original).filter(p=>(contractOf(book,p).expiresAfter??Infinity)<=year);
+    const pending = renewalRoster(s,original).filter(p=>(contractOf(book,p).expiresAfter??Infinity)<=year);
     if (!pending.length) continue;
     const board = original.aiClub?.recap;
     const top = Math.max(...original.roster.map(p=>p.rating));
@@ -86,6 +89,8 @@ export function expireSeasonContracts(s:CareerState):Partial<CareerState> {
     for (const [i,p] of pending.entries()) {
       const key = playerKey(p);
       const current = contractOf(book,p);
+      const academyOnly = academy.players.some(q=>q.id===p.id) &&
+        !teamSales(s,original).some(q=>playerKey(q)===key);
       const age = profile(p,year).age;
       const starter = team.roster.includes(p);
       const keepCore = p.rating===top && board?.plan!=='rebuild';
@@ -114,13 +119,21 @@ export function expireSeasonContracts(s:CareerState):Partial<CareerState> {
       const slot = academy.reserves.find(x=>playerKey(x.player)===key);
       if (slot?.edit) patches[p.id]=slot.edit;
       academy.reserves = academy.reserves.filter(x=>playerKey(x.player)!==key);
+      if (academyOnly) {
+        academy.players = academy.players.filter(q=>playerKey(q)!==key);
+        academy.listed = academy.listed.filter(id=>id!==p.id);
+        if (academy.secondTeam?.[key]) {
+          academy.secondTeam = {...academy.secondTeam};
+          delete academy.secondTeam[key];
+        }
+      }
       const bench = (team.reserves??[]).filter(q=>q!==p);
-      let detail = '替补名额已释放';
+      let detail = academyOnly ? '已离开青训名单' : '替补名额已释放';
       if (starter) {
         const reserve = bench.filter(q=>!pending.includes(q)).sort((a,b)=>
           Number(b.role===p.role)-Number(a.role===p.role) || b.rating-a.rating)[0];
         const graduate = academy.players.filter(q=>q.teamId===team.id && marketRegion(q)===team.region &&
-          !academy.listed.includes(q.id)).sort((a,b)=>Number(b.role===p.role)-Number(a.role===p.role) || b.rating-a.rating)[0];
+          !academy.listed.includes(q.id) && !pending.includes(q) && !contractOf(book,q).renewal).sort((a,b)=>Number(b.role===p.role)-Number(a.role===p.role) || b.rating-a.rating)[0];
         const incoming = reserve ?? graduate ?? rookie(team,p.role,year+1,60+i);
         if (reserve) bench.splice(bench.indexOf(reserve),1);
         else {

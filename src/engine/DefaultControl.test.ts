@@ -17,7 +17,7 @@ function game(mapId: MapId = 'haven') {
   });
 }
 
-function drill(mapId: MapId = 'haven', tempo = true) {
+function drill(mapId: MapId = 'haven', tempo = true, grade?:number) {
   const { map, players } = game(mapId).getSnapshot();
   for (const p of players) Object.assign(p, { weaponId: 'vandal', utilityCharges: {} });
   const allies = players.filter(p => p.teamSide === 'A');
@@ -26,12 +26,12 @@ function drill(mapId: MapId = 'haven', tempo = true) {
   const plan = ai.initRound({
     map, players, attackingSide: 'A', roundNumber: 4, rng: () => 0.25,
     rosterById: Object.fromEntries([...teamA.roster, ...teamB.roster].map(p => [p.id, p])),
-    captains: { A: { ...getTeamIglStats(teamA), reading: tempo ? 80 : 92, calling: tempo ? 92 : 80 },
+    captains: { A: { ...getTeamIglStats(teamA), reading: grade ?? (tempo ? 80 : 92), calling: grade ?? (tempo ? 92 : 80) },
       B: getTeamIglStats(teamB) },
     overrideTargets: { targetSite: 'A', secondarySite: map.sites.at(-1)!, defaultDurationSec: 10 },
   });
-  const step = (roundTimeSec: number, manual = false) => ai.step({
-    dt: FIXED_DT, map, players, attackingSide: 'A', utilities, phaseTimeRemainingSec: 80,
+  const step = (roundTimeSec: number, manual = false, timeLeft=80) => ai.step({
+    dt: FIXED_DT, map, players, attackingSide: 'A', utilities, phaseTimeRemainingSec: timeLeft,
     roundTimeSec, spikePlanted: false, spikeSite: null, spikePosition: null,
     spikeTimerSec: 0, tacticalMarkers: [], coachOverrides: { A: manual },
   });
@@ -227,5 +227,53 @@ describe('反清闪与背闪', () => {
     expect(flash(68, Math.PI)).toMatchObject({ count: 1, draws: 0 });
     expect(turnFlashChance({ gameSense: 95, composure: 65 }, 0))
       .toBeGreaterThan(turnFlashChance({ gameSense: 65, composure: 65 }, 0));
+  });
+});
+
+describe('V3.9 late calls that change the actual movement order', () => {
+  function stalled(grade:number, kind:'stack'|'loss'|'smoke') {
+    const d=drill('haven',true,grade);
+    d.step(FIXED_DT);
+    const from=d.plan.targetSite;
+    const zone=d.map.siteZones.find(z=>z.site===from)!;
+    d.plan.executeStartSec=14;
+    for (const [i,p] of d.allies.entries()) {
+      p.position={x:zone.center.x+i*12,y:zone.center.y+50};
+      p.hasSpike=i===0;
+      p.duelAgainst=undefined;
+    }
+    d.ai.syncPositionsToCurrent(d.allies);
+    for (const p of d.opponents.slice(0,kind==='stack'?3:kind==='loss'?2:0))
+      d.ai.recordKnownEnemy('A',p.playerId,zone.center,15);
+    if (kind==='loss') {
+      const victim=d.allies.at(-1)!;
+      victim.alive=false;
+      d.ai.recordRotationLoss(victim,15);
+    }
+    if (kind==='smoke') for (let i=0;i<2;i++) d.utilities.activeUtilities.push({
+      id:'wall'+i,ownerPlayerId:d.opponents[i]!.playerId,ownerSide:'B',agentId:'omen',utilityType:'smoke',
+      position:{x:zone.center.x+i*45,y:zone.center.y},radius:77,totalSec:14,remainingSec:14,
+    });
+    return {...d,from};
+  }
+  it.each(['stack','loss','smoke'] as const)('pivots off a confirmed %s and never zigzags back to it',kind=>{
+    const d=stalled(98,kind), messages:string[]=[];
+    for(let i=0;i<220;i++) messages.push(...d.step(15+i*FIXED_DT).commentaryMessages.map(m=>m.text));
+    expect(messages.filter(m=>m.includes('临场转点'))).toHaveLength(1);
+    expect(d.plan.targetSite).not.toBe(d.from);
+    expect(d.allies[0]!.intentLabel).toContain('随包转点');
+    const destination=d.plan.targetSite;
+    for(let i=0;i<120;i++) d.step(19+i*FIXED_DT);
+    expect(d.plan.targetSite).toBe(destination);
+  });
+  it('a short actionable window favors good IGLs; coach orders, late clock and an unsafe carrier block pivots',()=>{
+    const scenarios = ['strong','weak','manual','late','unsafe'] as const;
+    const picked=scenarios.map(kind=>{
+      const d=stalled(kind==='weak'?58:98,'stack');
+      if(kind==='unsafe') d.allies[0]!.hp=12;
+      for(let i=0;i<150;i++) d.step(15+i*FIXED_DT,kind==='manual',kind==='late'?24.9:80);
+      return d.plan.targetSite!==d.from;
+    });
+    expect(picked).toEqual([true,false,false,false,false]);
   });
 });

@@ -1859,7 +1859,11 @@ export class MatchSimulator {
 
   private scoreKill(killer: LivePlayerState, victim: LivePlayerState, enemyAlive: number,
     firstBlood: boolean, damageAssists: string[], verified = true): void {
-    if (firstBlood && verified) this.tacticalAI.recordFirstBlood(killer, victim, this.roundElapsedSec);
+    if (verified) {
+      if (firstBlood) this.tacticalAI.recordFirstBlood(killer, victim, this.roundElapsedSec);
+      if (victim.teamSide===this.attackingSide && !this.spikePlanted)
+        this.tacticalAI.recordRotationLoss(victim, this.roundElapsedSec);
+    }
     const kills = (this.killsInCurrentRoundByPlayer.get(killer.playerId) ?? 0) + 1;
     this.killsInCurrentRoundByPlayer.set(killer.playerId, kills);
     if (verified && kills === 4) this.aceCandidateId = killer.playerId;

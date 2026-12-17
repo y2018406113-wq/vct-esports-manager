@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v3.8.0';
+export const APP_VERSION = 'v3.9.0';
 
 export interface ChangelogRelease {
   version: string;
@@ -9,6 +9,14 @@ export interface ChangelogRelease {
 
 // Newest first. Add a release here and update APP_VERSION when publishing it.
 export const CHANGELOG: readonly ChangelogRelease[] = [
+  {
+    version: 'v3.9.0',
+    title: '临场转点 · 青训续约',
+    entries: [
+      { title: '进攻受阻，指挥可以临场转点', description: '确认重防、烟墙堵点或进点掉人后，在包匪安全且时间足够时转打弱侧。指挥能力影响读防和响应；每回合只允许一次自动转点，不覆盖手动战术。' },
+      { title: '青训与次级队留住核心', description: '进入合同最后一年可从名单或选手档案续约 1–3 年。母队培养加成与次级年薪标准降低留队成本，旧存档自动补齐合同资料。' },
+    ],
+  },
   {
     version: 'v3.8.0',
     title: '微缩实景沙盘 · 逐图轮换',

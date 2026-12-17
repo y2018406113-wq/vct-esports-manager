@@ -1,3 +1,4 @@
+import { PlayerRenewal } from './ContractDesk';
 import { MAX_BENCH, MAX_REGISTERED, homegrownWage, registrationSummary } from '../../store/transferEngine';
 import { playerKey } from '../../store/playerRegions';
 import { TRAINING_FEE, TRAINING_FOCUS, type TrainingFocus } from '../../store/secondTeam';
@@ -174,6 +175,7 @@ function Academy({ team, onOpenChallengers }: { team: Team; onOpenChallengers?: 
           const listed = a.listed.includes(p.id);
           return <article key={p.id} className="grid min-w-0 content-start gap-3 rounded-board border border-rule bg-raised p-4">
             <Talent p={p} year={seasonYear}/>
+            <PlayerRenewal playerId={p.id}/>
             {listed ? <>
               {bid ? <>
                 <p>本赛区青训报价 · {bid.team.shortName} <strong className="text-good">+{amount(bid.price)}</strong></p>

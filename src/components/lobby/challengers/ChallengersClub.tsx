@@ -9,6 +9,7 @@ import { playerKey } from '../../../store/playerRegions';
 import type { Team } from '../../../types';
 import type { ChallengersLeague } from '../../../types/challengers';
 import { fixed, sourceLabel } from '../../reports/MatchReportDialog';
+import { PlayerRenewal } from '../ContractDesk';
 import { ClubMark } from '../ClubMark';
 import { useCoachDialog } from '../useCoachDialog';
 import { TIER2_ROLES } from './GrassrootsEntry';
@@ -59,6 +60,8 @@ export function ChallengersClub({ league, team, initialId, close }: {
             <p>{p.nationality} · {simulatedAge && '模拟 '}{age} 岁 · {ageStage(age)} · POT {potential}</p></div>
           <strong>{p.rating} <small>OVR</small></strong>
         </div>
+        {(league.entries[team.id]?.kind==='academy' || league.entries[team.id]?.kind==='grassroots') &&
+          <PlayerRenewal key={p.id} playerId={p.id}/>}
         <dl className="tier2-skills" aria-label="六维能力">
           {skills.map(([label,value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd>
             <div className="tier2-meter" aria-hidden="true"><span style={{ width: Math.min(100,value)+'%' }} /></div>

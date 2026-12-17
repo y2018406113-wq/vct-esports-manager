@@ -8,6 +8,20 @@ import { playerKey, registeredPlayers } from './playerRegions';
 import { contractOf, defaultContract, news } from './transferEngine';
 import type { CareerState } from './useCareerStore';
 
+export function renewalRoster(state:CareerState, team:Team) {
+  return registeredPlayers(team, [
+    ...state.youthAcademy.reserves.map(({player})=>player),
+    ...state.youthAcademy.players,
+  ]);
+}
+
+export function developmentContract(s:CareerState, team:Team, p:Player) {
+  return (s.grassroots?.tier==='challengers' && s.grassroots.teamId===team.id) ||
+    (!team.roster.some(q=>playerKey(q)===playerKey(p)) && renewalRoster(s,team).some(q=>playerKey(q)===playerKey(p)) &&
+      (s.youthAcademy.players.some(q=>playerKey(q)===playerKey(p)) || s.youthAcademy.reserves.some(slot=>playerKey(slot.player)===playerKey(p))));
+}
+
+
 export type RenewalRequest = Pick<Terms,'years'|'salary'|'promise'> & {playerId:string; quoteId:string};
 const round100=(n:number)=>100*Math.round(n/100);
 const money=(n:unknown): n is number=>typeof n==='number' && Number.isSafeInteger(n) && n>=0 && n<=10_000_000;
@@ -40,14 +54,12 @@ export function contractYearsLeft(c:MarketContract, seasonYear:number) {
   return c.expiresAfter===undefined ? c.years : Math.max(0,c.expiresAfter-seasonYear+1);
 }
 
-function roster(state:CareerState, team:Team) {
-  return registeredPlayers(team,state.youthAcademy.reserves.map(({player})=>player));
-}
+const roster = renewalRoster;
 
 export function renewalBlock(s:CareerState, team:Team, p:Player, c:MarketContract) {
   if (!s.activeSlotId || s.userTeamId!==team.id || p.teamId!==team.id) return '只能续约当前执教俱乐部的在册选手。';
   if (p.emergencyCallUp) return '临时青训不参加正式续约。';
-  if (s.activeLiveMatch||s.preparation) return '本场备战或实况已开始，赛后可谈续约。';
+  if (s.activeLiveMatch||s.preparation||s.activeChallengersMatch) return '本场备战或实况已开始，赛后可谈续约。';
   if ([s.transferMarket.loan?.targetId,s.transferMarket.loan?.outgoingId]
       .some(id=>id?.split(':p:').at(-1)===playerKey(p))) return '短租尚未结束，不能续约。';
   if (c.renewal) return '已确认续约，新合同在旧合同届满后生效。';
@@ -71,8 +83,12 @@ export function renewalQuote(s:CareerState, playerId:string, years=1, promise:Pr
   const c=contractOf(s.transferMarket,p);
   const blocked=renewalBlock(s,team,p,c);
   const start=(c.expiresAfter??s.seasonYear)+1, end=start+years-1;
-  const inTeam=(id:string)=>clubKey(id)===clubKey(team.id);
-  const recent=Object.values(s.matchReports).filter(r=>r.year===s.seasonYear && r.score[0]!==r.score[1] &&
+  const development=developmentContract(s,team,p);
+  const academyId='academy-'+clubKey(team.id);
+  const withAcademy=development && s.grassroots?.tier!=='challengers';
+  const inTeam=(id:string)=>clubKey(id)===clubKey(team.id) || (withAcademy && id===academyId);
+  const fixtures=development ? s.challengers?.regions[team.region]?.reports : undefined;
+  const recent=Object.values(fixtures ? {...s.matchReports,...fixtures} : s.matchReports).filter(r=>r.year===s.seasonYear && r.score[0]!==r.score[1] &&
     (inTeam(r.teamA.id)||inTeam(r.teamB.id))).sort(newestReport).slice(0,8);
   const wins=recent.filter(r=>inTeam(r.score[0]>r.score[1]?r.teamA.id:r.teamB.id)).length;
   const form=recent.length ? (wins-recent.length/2)/(recent.length+2) : 0;
@@ -92,14 +108,18 @@ export function renewalQuote(s:CareerState, playerId:string, years=1, promise:Pr
   const level=Math.max(0,Math.min(.13,(p.rating-78)*.01));
   const performance=acs===undefined?0:Math.max(-.05,Math.min(.09,(acs-190)/640));
   const promiseAdjustment=promise==='core'?-.08:promise==='rotation'?.14:0;
-  const baseline=Math.max(c.salary*.90,defaultContract(p,false).salary*.92);
-  const floor=Math.max(100,round100(baseline*(1+level+performance+rivalPressure-form*.28+promiseAdjustment+
-    (years-1)*(p.rating>=88?.035:-.025))));
-  const roleRefusal=p.rating>=87 && (!starting || promise==='rotation') ?
+  const baseline=development
+    ? Math.min(Math.max(c.salary*.86, p.rating*65), 5000+Math.max(0,p.rating-68)*330)
+    : Math.max(c.salary*.90,defaultContract(p,false).salary*.92);
+  const factor=1+level+performance+rivalPressure-form*.28+promiseAdjustment+
+    (years-1)*(p.rating>=88?.035:-.025) - (development ? .10 : 0);
+  const floor=Math.max(100,round100(baseline*factor));
+  const roleRefusal=!development && p.rating>=87 && (!starting || promise==='rotation') ?
     (!starting?'球员要求先成为实际首发，不接受仅在纸面保证核心位置。':'球员不接受轮换承诺，至少需要首发定位。') : '';
   const notes=[
     recent.length ? '球队近 '+recent.length+' 场 '+wins+' 胜' : '本季尚无已记录战绩',
     acs!==undefined ? '近期 ACS '+acs.toFixed(1) : '',
+    development ? '已计入母队培养与次级薪资优惠' : '',
     bids.length ? '收到 '+bids.length+' 份真实挖角报价' : '',
   ].filter(Boolean);
   const quoteId=JSON.stringify([s.activeSlotId,s.careerId,s.seasonYear,team.id,p.id,c.salary,c.clause,c.expiresAfter]);
@@ -142,8 +162,8 @@ export function signRenewal(s:CareerState, request:RenewalRequest): Outcome {
 /** A permanent departure before activation cancels the unused future deal.
  * The original club receives at most its own verified prepayment, once. */
 export function cancelledRenewals(before:CareerState, patch:Partial<CareerState>): Partial<CareerState> {
-  if (!patch.teams || !before.userTeamId || (patch.seasonYear!==undefined && patch.seasonYear!==before.seasonYear)) return {};
-  const team=before.teams[before.userTeamId], nextTeam=patch.teams[before.userTeamId];
+  if ((!patch.teams && !patch.youthAcademy) || !before.userTeamId || (patch.seasonYear!==undefined && patch.seasonYear!==before.seasonYear)) return {};
+  const team=before.teams[before.userTeamId], nextTeam=(patch.teams??before.teams)[before.userTeamId];
   if (!team || !nextTeam || team.roster===nextTeam.roster && team.reserves===nextTeam.reserves && !patch.youthAcademy) return {};
   const latest={...before,...patch}, book=latest.transferMarket, finance=latest.clubFinance;
   const after=new Set(roster(latest,nextTeam).map(playerKey));
@@ -154,8 +174,9 @@ export function cancelledRenewals(before:CareerState, patch:Partial<CareerState>
       ? [{p,key,c,r}] : [];
   });
   if (!departures.length) return {};
-  const moves=new Map(Object.values(patch.teams).filter(t=>t.id!==team.id).flatMap(t=>
+  const moves=new Map(Object.values(patch.teams??before.teams).filter(t=>t.id!==team.id).flatMap(t=>
     [...t.roster,...(t.reserves??[])].map(p=>[playerKey(p),p.teamId] as const)));
+  for(const p of latest.youthAcademy.players) if(p.teamId!==team.id) moves.set(playerKey(p),p.teamId);
   const changes:Record<string,MarketContract>={}, entries:FinanceEntry[]=[];
   for (const {p,key,c,r} of departures) {
     const target=book.contracts[key] ?? c;

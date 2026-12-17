@@ -125,6 +125,10 @@ export function transferBook(pool: Pool, saved?: TransferBook, nextYear = false)
   }
   const academy = pool.youthAcademy?.reserves.map(({player}) => player);
   for (const team of Object.values(pool.teams)) for (const p of registeredPlayers(team, academy)) add(p, false, team);
+  for (const p of pool.youthAcademy?.players ?? []) {
+    const employer = pool.teams[p.teamId];
+    if (employer && !Object.hasOwn(contracts,playerKey(p))) add(p,false,employer);
+  }
   for (const p of pool.freeAgents) add(p, true);
   const fresh: TransferBook = {
     serial: 0, round: 0, contracts, cooldowns: {}, declinedBuyers: {},
