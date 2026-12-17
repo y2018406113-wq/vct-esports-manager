@@ -900,6 +900,23 @@ export class MatchSimulator {
     return call + (strategy === 'FORCE_BUY' ? ' · 本局强起' : strategy === 'HALF_BUY' ? ' · 经济半起' : '');
   }
 
+  /** Both consumers read the same player and marker state in this tick. */
+  private refreshTacticalCoachFlags(): void {
+    const flags = this.tacticalCoachInCharge;
+    flags.A = this.coachOverrides.A || this.teamTacticA !== 'DEFAULT';
+    flags.B = this.coachOverrides.B || this.teamTacticB !== 'DEFAULT';
+    if (!flags[this.controlledSide] &&
+        (this.whiteboard?.orders.length || this.coachOpening?.plan.orders.some(o => o.pose))) flags[this.controlledSide] = true;
+    for (const marker of this.tacticalMarkers) flags[marker.teamSide ?? 'A'] = true;
+    if (flags.A && flags.B) return;
+    for (const p of this.players) {
+      if (p.microCommand && p.microCommand !== 'AUTO') {
+        flags[p.teamSide] = true;
+        if (flags.A && flags.B) break;
+      }
+    }
+  }
+
   private refreshInternationalPressure(): void {
     if (!this.internationalExperience) return;
     const rows = internationalPressureForRound(this.internationalExperience,[...this.teamA.roster,...this.teamB.roster],
@@ -2102,8 +2119,7 @@ export class MatchSimulator {
   private stepTacticalFrame(dt: number) {
     this.tacticalBuyTiers.A = this.teamAEconomy.buyTier;
     this.tacticalBuyTiers.B = this.teamBEconomy.buyTier;
-    this.tacticalCoachInCharge.A = this.coachInCharge('A');
-    this.tacticalCoachInCharge.B = this.coachInCharge('B');
+    this.refreshTacticalCoachFlags();
     const frame: Parameters<TacticalAI['step']>[0] = this.tacticalFrame ??= {
       dt, map: this.currentMap, players: this.players, attackingSide: this.attackingSide,
       roundTimeSec: this.roundElapsedSec, phaseTimeRemainingSec: this.phaseTimeRemainingSec,

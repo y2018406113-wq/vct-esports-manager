@@ -609,13 +609,9 @@ export class CombatResolver {
         ctx.roundTimeSec,
         refragWindow, shooter.position,
       );
-      const teammateSpotted = Boolean(
-        ctx.isEnemyKnownBySide?.(
-          shooter.teamSide,
-          enemy.playerId,
-          SMOKE_COMBAT_CALIBRATION.infoWindowSec,
-        ),
-      );
+      const teammateSpotted = isRefrag && Boolean(ctx.isEnemyKnownBySide?.(
+        shooter.teamSide, enemy.playerId, SMOKE_COMBAT_CALIBRATION.infoWindowSec,
+      ));
 
       // FOV awareness FIRST before expensive polygon raycast
       if (
@@ -646,7 +642,9 @@ export class CombatResolver {
           continue;
         } else {
           // 隔烟仅能向上一次报点或上一条枪线还击；补枪资格不是透视权限。
-          if (teammateSpotted) estimate = ctx.lastKnownPoint?.(shooter.teamSide, enemy.playerId);
+          if (isRefrag ? teammateSpotted : ctx.isEnemyKnownBySide?.(
+            shooter.teamSide, enemy.playerId, SMOKE_COMBAT_CALIBRATION.infoWindowSec,
+          )) estimate = ctx.lastKnownPoint?.(shooter.teamSide, enemy.playerId);
           if (estimate) smokeMode = 'info';
           else if (recentlyShot && lastShot.position && dist <= SMOKE_COMBAT_CALIBRATION.blindSpamMaxDistUnits) {
             estimate = lastShot.position;
@@ -725,7 +723,7 @@ export class CombatResolver {
     const kills: CombatKillRecord[] = [];
 
     // Prune expired death trade windows
-    this.recentDeaths = this.recentDeaths.filter(
+    if (this.recentDeaths.length) this.recentDeaths = this.recentDeaths.filter(
       (d) => ctx.roundTimeSec - d.timeSec <= REFRAG_WINDOW_SEC + 1.0,
     );
 
@@ -803,12 +801,11 @@ export class CombatResolver {
       const shooterOwnScore = shooter.teamSide === 'A' ? ctx.teamAScore ?? 0 : ctx.teamBScore ?? 0;
       const shooterOppScore = shooter.teamSide === 'A' ? ctx.teamBScore ?? 0 : ctx.teamAScore ?? 0;
       const shooterIglStats = shooter.teamSide === 'A' ? ctx.teamAIglStats : ctx.teamBIglStats;
-      const aliveSameSide = ctx.players.filter(
-        (p) => p.alive && p.teamSide === shooter.teamSide,
-      );
-      const aliveOppSide = ctx.players.filter(
-        (p) => p.alive && p.teamSide !== shooter.teamSide,
-      );
+      const aliveSameSide: LivePlayerState[] = [], aliveOppSide: LivePlayerState[] = [];
+      for (const p of ctx.players) {
+        if (!p.alive) continue;
+        (p.teamSide === shooter.teamSide ? aliveSameSide : aliveOppSide).push(p);
+      }
       const isClutchSituation =
         aliveSameSide.length === 1 && aliveOppSide.length >= 1;
       const isOutnumbered = aliveSameSide.length < aliveOppSide.length;
