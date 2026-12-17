@@ -15,6 +15,7 @@ export const CHANGELOG: readonly ChangelogRelease[] = [
     entries: [
       { title: '自定义爆弹下包优先', description: '持包人打进目标包点且没有近身威胁时，先就地下包，不带包跨点追人；战术板新增下包提示。' },
       { title: '13 张地图微缩重绘', description: '保留亚海悬城样板，逐图加入程序化材质、地标、高低差、包点字标与贴地棋子。2D 实况和对局规则不变。' },
+      { title: '两张地图地标精修', description: '森寒冬港重绘 A 点钢架仓库、蓝色 Tube 和 B 点雪港；幽邃地窟加入 B 点右侧 B Danger 悬崖石台，2D 与 2.5D 同步支持双向短跳，保留两处断缝。' },
       { title: 'BO3 与 BO5 逐图轮换', description: '赛前可为每张图安排注册替补，实况和快算都使用该图的出战五人，不改俱乐部默认首发。未开打的地图不计出场。' },
     ],
   },
