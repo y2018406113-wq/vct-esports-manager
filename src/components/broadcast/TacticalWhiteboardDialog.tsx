@@ -137,6 +137,7 @@ export function TacticalWhiteboardDialog({ board, map, initialPlayerId, playbook
             <span className="wb-kicker">MATCH OPS <b> / </b> {board.next ? '战术暂停' : '开局准备'}</span>
             <h2>战术画板</h2>
             <p>{board.next ? '只为下一回合排练，当前战局不会改变。' : '保存到本回合，屏障降下后执行。'}</p>
+            {board.attacking && <p>安全打进目标包点后自动下包，建议在目标包区内留个路线落点。</p>}
           </div>
           <div className="wb-header-right">
             <span className="wb-round"><b>R{String(board.roundNumber).padStart(2, '0')}</b> {map.nameZh} · {side}</span>

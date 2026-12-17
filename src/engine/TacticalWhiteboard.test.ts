@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { MAPS_BY_ID, TEAMS_BY_ID } from '../data';
 import type { LivePlayerState, Point2D, TacticalPlaybook, WhiteboardOrder } from '../types';
 import { loadoutFrom } from './CoachControl';
-import { checkLineOfSight, distance, isPointWalkable, isSegmentWalkable } from './Navigation';
+import { checkLineOfSight, distance, isPointWalkable, isSegmentWalkable, pointInPolygon } from './Navigation';
 import { MatchSimulator } from './SimulationLoop';
 import type { TacticalAI } from './TacticalAI';
 import { adaptWhiteboardPlaybook, resolveWhiteboardOrder, whiteboardPlaybooks } from './TacticalWhiteboard';
@@ -52,6 +52,46 @@ const internals = (sim: MatchSimulator) =>
   sim as unknown as { players: LivePlayerState[]; utilitySystem: UtilitySystem; tacticalAI: TacticalAI };
 
 describe('战术画板 / 真实 2D 对局', () => {
+  it('手绘爆弹打进 B 空点后在原地完成下包，不走下一段或追远敌', () => {
+    const sim = fixture();
+    const state = internals(sim);
+    const carrier = state.players.find(p => p.teamSide === 'A' && p.hasSpike)!;
+    const zone = map.siteZones.find(s => s.site === 'B')!;
+    const entry = node('b-site'), next = node('mid-courtyard');
+    carrier.position = { ...node('b-front') };
+    expect(pointInPolygon(carrier.position, zone.plantPolygon)).toBe(false);
+    expect(pointInPolygon(entry, zone.plantPolygon)).toBe(true);
+    expect(distance(entry, zone.plantPoint)).toBeGreaterThan(26);
+    const defender = state.players.find(p => p.teamSide === 'B')!;
+    expect(defender.position).toEqual(node('c-site'));
+    prepare(sim, [{ ...blank(carrier), route: [entry, next] }]);
+    sim.skipBuyPhase();
+    for (let i = 0; i < 60 && !pointInPolygon(carrier.position, zone.plantPolygon); i++) sim.stepFixedTick();
+    expect(pointInPolygon(carrier.position, zone.plantPolygon)).toBe(true);
+    const settled = { ...carrier.position };
+    // A genuine point-blank contest still takes priority over the plant.
+    expect(checkLineOfSight(map, settled, entry)).toBe('clear');
+    defender.position = { ...entry };
+    step(sim, 1);
+    expect(sim.getSnapshot().round.plantingPlayerId).toBeNull();
+    expect(carrier.intentLabel).toBe('画板遇敌 · 停步自卫');
+    // A distant enemy can be seen through the entrance, but isn't contesting this plant.
+    const remote = node('mid-window');
+    expect(distance(settled, remote)).toBeGreaterThan(112);
+    expect(checkLineOfSight(map, settled, remote)).toBe('clear');
+    Object.assign(defender, { position: { ...remote }, weaponId: 'shorty', facingRad: 0 });
+    step(sim, 1);
+    expect(sim.getSnapshot().round.plantingPlayerId).toBe(carrier.playerId);
+    expect(sim.getSnapshot().round.plantingProgress).toBeGreaterThan(0);
+    expect(carrier.position).toEqual(settled);
+    for (let i = 0; i < 241 && !sim.getSnapshot().round.spikePlanted; i++) sim.stepFixedTick();
+    expect(sim.getSnapshot()).toMatchObject({
+      phase: 'POST_PLANT', round: { spikePlanted: true, spikeSite: 'B', spikePosition: settled },
+    });
+    expect(carrier.position).toEqual(settled);
+    expect(carrier.hasSpike).toBe(false);
+  });
+
   it('三段路线在真实 Haven 绕过墙体，逐点到达并保持终点扇区，随后交还 AI', () => {
     const sim = fixture();
     const board = sim.getWhiteboard()!;

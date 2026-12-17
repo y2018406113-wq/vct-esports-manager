@@ -422,11 +422,13 @@ export class TacticalAI {
   private readonly frameDefenders: LivePlayerState[] = [];
   private whiteboardPlayers = new Map<string, BoardExecution>();
   private whiteboardStarted = false;
+  private whiteboardAttack?: { target?: TacticalMapData['siteZones'][number] };
   private spikePlantProgress = 0;
   private plantResponse?: PlantResponse;
   private nextPlantCheck = 0;
   private plantingPlayerId: string | null = null;
   private plantingSite?: SiteId;
+  private whiteboardPlantPoint?: Point2D;
   private spikeTrips: Record<'plant' | 'recover' | 'defuse', SpikeTrip | undefined> = {
     plant: undefined, recover: undefined, defuse: undefined,
   };
@@ -523,6 +525,7 @@ export class TacticalAI {
     this.evacuations = 0;
     this.whiteboardPlayers.clear();
     this.whiteboardStarted = false;
+    this.whiteboardAttack = undefined;
     this.nextPersonalCast.clear();
     this.nextProDecision.clear();
     this.anchors.clear();
@@ -1125,6 +1128,7 @@ export class TacticalAI {
     this.nextPlantCheck = 0;
     this.plantingPlayerId = null;
     this.plantingSite = undefined;
+    this.whiteboardPlantPoint = undefined;
     this.spikePlantProgress = 0;
   }
 
@@ -2455,6 +2459,22 @@ export class TacticalAI {
           this.whiteboardPlayers.set(p.playerId, { ...plan, reached: 0, heldSec: 0, nextCastSec: 0 });
           utilities.reserveWhiteboardSlots(p.playerId, plan.marks.map(mark => mark.slot));
         }
+        if (whiteboard.attacking && this.whiteboardPlayers.size) {
+          const carrier = attackers.find(p => p.hasSpike);
+          const targets = new Set<TacticalMapData['siteZones'][number]>();
+          let carrierTarget: TacticalMapData['siteZones'][number] | undefined;
+          for (const [id, work] of this.whiteboardPlayers) {
+            // The last plant-zone waypoint is the objective; earlier sites can be fakes.
+            for (let i = work.order.route.length - 1; i >= 0; i--) {
+              const zone = map.siteZones.find(s => pointInPolygon(work.order.route[i]!, s.plantPolygon));
+              if (!zone) continue;
+              targets.add(zone);
+              if (id === carrier?.playerId) carrierTarget = zone;
+              break;
+            }
+          }
+          this.whiteboardAttack = { target: carrierTarget ?? (targets.size === 1 ? targets.values().next().value : undefined) };
+        }
       }
     }
     if (this.whiteboardPlayers.size) for (const p of players) {
@@ -3364,6 +3384,8 @@ export class TacticalAI {
     };
 
     const latePlant = phaseTimeRemainingSec <= LATE_PLANT_SEC;
+    const paintedSite = this.whiteboardAttack &&
+      (atkTeamTactic.startsWith('EXECUTE_') ? siteZone : this.whiteboardAttack.target);
     const plantThreat = (actor: LivePlayerState) => defenders.some(d => {
       if ((d.blindTimer ?? 0) > 0) return false;
       const gap = distance(d.position, actor.position);
@@ -3408,6 +3430,23 @@ export class TacticalAI {
       const ordered = !redirected(atk) && !tacticalMarkers.some(m =>
         m.targetPlayerId === 'TEAM' && (m.teamSide ?? 'A') === attackingSide);
       if (!spikePlanted && atk.hasSpike && ordered) {
+        const plantAnchor = this.whiteboardPlantPoint;
+        const paintedZone = plantAnchor && this.plantingSite ? getSiteZone(map, this.plantingSite) : paintedSite;
+        // A legal, safe whiteboard landing beats distant duels and all remaining waypoints.
+        if (paintedZone && (!this.plantingPlayerId || plantAnchor) &&
+            phaseTimeRemainingSec + dt >= PLANT_DURATION_SEC - this.spikePlantProgress &&
+            pointInPolygon(atk.position, paintedZone.plantPolygon) &&
+            (plantAnchor ? distance(atk.position, plantAnchor) < 0.01 : isPointWalkable(map, atk.position, 1)) &&
+            !plantThreat(atk)) {
+          if (!plantAnchor) {
+            if (hasWhiteboard) this.releaseWhiteboard(atk, utilities);
+            else this.syncPositionsToCurrent([atk]);
+          }
+          const position = this.whiteboardPlantPoint ??= { ...atk.position };
+          this.advancePlant(atk, paintedZone.site, position, map, dt, output);
+          continue;
+        }
+        if (plantAnchor) this.cancelPlant();
         // A normal, already staged execution keeps its existing plant and combat
         // timings. The priority path only takes over an actual stalled or late objective.
         const pinned = this.plantingPlayerId === atk.playerId && this.plantingSite &&
@@ -3952,7 +3991,7 @@ export class TacticalAI {
       this.nextPlantCheck = 0;
     } else if (!this.plantResponse && this.spikePlantProgress >= 0.25 && roundTimeSec >= this.nextPlantCheck) {
       this.nextPlantCheck = roundTimeSec + 0.35;
-      this.plantResponse = respondToPlant(map, getSiteZone(map, channelSite).plantPoint, defenders, utilities,
+      this.plantResponse = respondToPlant(map, this.whiteboardPlantPoint ?? getSiteZone(map, channelSite).plantPoint, defenders, utilities,
         p => canChoose(p) && !p.blindTimer && !p.duelAgainst && !this.movements.get(p.playerId)?.evacuation &&
           roundTimeSec >= (this.withdrawUntil.get(p.playerId) ?? 0) &&
           roundTimeSec >= (this.nextPersonalCast.get(p.playerId) ?? 0) &&
