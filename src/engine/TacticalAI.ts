@@ -1538,7 +1538,7 @@ export class TacticalAI {
         this.setGoal(map, p, dest, threat, 1.15);
       }
       move.pressureCommitment = commitment = {
-        kind, until: now + MOVEMENT_COMMIT_SEC, threat, label, recovering: move.motionWatch.stuck,
+        kind, until: now + (move.motionWatch.stuck ? 1.08 : MOVEMENT_COMMIT_SEC), threat, label, recovering: move.motionWatch.stuck,
       };
       const source = blast?.ownerPlayerId ?? neon!.playerId;
       if ((this.pressureReports.get(source) ?? 0) <= now) {
@@ -1552,7 +1552,7 @@ export class TacticalAI {
     if (!commitment) return false;
     if ((move.motionWatch.stuck || wavering) && !commitment.recovering) {
       commitment.recovering = true;
-      commitment.until = now + MOVEMENT_COMMIT_SEC;
+      commitment.until = now + 1.08;
     }
     if (move.motionWatch.stuck) move.motionWatch.reset(p.position, now);
     const watch = threat ?? commitment.threat;

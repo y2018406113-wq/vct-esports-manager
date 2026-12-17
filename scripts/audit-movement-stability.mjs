@@ -49,7 +49,7 @@ const NET_SQ = 25 ** 2;
 const stats = () => ({
   rounds: 0, attackWins: 0, raw: 0, directed: 0, displaced: 0, settled: 0, ended: 0, sustained: 0, timeouts: 0,
 });
-const totals = stats(), result = {}, samples = [], rotations=[];
+const totals = stats(), result = {}, samples = [], rotations=[], sustainedSamples=[];
 const base = TEAMS_BY_ID.xlg;
 const team = (tag, map, grade) => ({
   ...base, id: base.id + '-' + tag, shortName: base.shortName + tag, attackRating: 82, defenseRating: 82,
@@ -187,6 +187,7 @@ for (const map of maps) {
         } else if (track.incident && raw && ticks - track.incident.tick >= WINDOW && !track.incident.sustained) {
           track.incident.sustained = true;
           metric.sustained++;
+          sustainedSamples.push(track.incident);
         }
       }
     }
@@ -201,4 +202,4 @@ console.log('TOTAL', JSON.stringify(totals));
 console.log('ROTATIONS',JSON.stringify({total:rotations.length,reach:rotations.filter(r=>r.carrierReached).length,
   plantedThere:rotations.filter(r=>r.plantSite===r.to).length,strong:rotations.filter(r=>r.grade===98).length,
   weak:rotations.filter(r=>r.grade===58).length}));
-if (values.report) writeFileSync(values.report, JSON.stringify({ source,games,captains:!!values.captains,result,totals,rotations,samples }, null, 2));
+if (values.report) writeFileSync(values.report, JSON.stringify({ source,games,captains:!!values.captains,result,totals,rotations,sustainedSamples,samples }, null, 2));
