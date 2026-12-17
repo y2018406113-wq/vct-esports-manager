@@ -8,7 +8,7 @@ import {
   Text,
   Texture,
 } from 'pixi.js';
-import { isHandheldTactics, surfacePoint, tacticalDpr, useMapPointer } from './mapPointer';
+import { isHandheldTactics, surfacePoint, tacticalCanvasSize, useMapPointer } from './mapPointer';
 import { AGENTS_BY_ID } from '../../data';
 import { ABYSS_DANGER_FLOOR } from '../../data/maps/abyssDanger';
 import { blendPose, canBlendPose, effectAgeMs } from '../../engine/BroadcastPresentation';
@@ -68,6 +68,7 @@ export interface DebugLosRay {
 
 export interface TacticalMapProps {
   map: TacticalMapData;
+  forceCanvas2D?: boolean;
   players: LivePlayerState[];
   activeUtilities?: ActiveUtilityInstance[];
   droppedWeapons?: DroppedWeapon[];
@@ -714,6 +715,7 @@ function drawDebugOverlays(
 
 export function TacticalMap({
   map,
+  forceCanvas2D=false,
   players,
   activeUtilities = [],
   droppedWeapons = [],
@@ -760,7 +762,7 @@ export function TacticalMap({
 }: TacticalMapProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const cameraBadgeRef = useRef<HTMLSpanElement | null>(null);
-  const [assetStatus, setAssetStatus] = useState<'blueprint' | 'image'>('blueprint');
+  const [assetStatus, setAssetStatus] = useState<'blueprint' | 'image' | 'unavailable'>('blueprint');
 
   const latestPropsRef = useRef({
     map,
@@ -870,6 +872,7 @@ export function TacticalMap({
     debugOverlayRebuildRef.current?.();
   }, [map, showNavGraph, showSmokeSpots, showTacticalSpots, debugPath, debugLosRay]);
 
+  const [recoverInCanvas,setRecoverInCanvas]=useState(false);
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
@@ -883,10 +886,14 @@ export function TacticalMap({
     let drawFrame: ((deltaMs: number) => void) | undefined;
     let paintRaf: number | null = null;
     let onScreen = false, contextHealthy = true;
-    const handheld = isHandheldTactics();
+    const handheld = isHandheldTactics() || /MicroMessenger/i.test(navigator.userAgent);
     let mapAssetRequestId = 0;
-
-    const app = new Application();
+    let assetAbort: AbortController | undefined;
+    let manifestAbort: AbortController | undefined;
+    let app = new Application();
+    let canvasOnly = forceCanvas2D || recoverInCanvas || handheld;
+    let backend = 'pending';
+    const fallbackListeners: Array<()=>void> = [];
     const canPaint = () => !!drawFrame && !cancelled && contextHealthy && onScreen &&
       !document.hidden && !latestPropsRef.current.renderSuspended;
     const animate = () => {
@@ -959,9 +966,11 @@ export function TacticalMap({
     let availableMapAssetsPromise: Promise<Record<string, string>> | null = null;
     const getAvailableMapAssets = () => {
       if (!availableMapAssetsPromise) {
-        availableMapAssetsPromise = fetch(`${import.meta.env.BASE_URL}assets/maps/manifest.json`)
+        manifestAbort = new AbortController();
+        const timeout=window.setTimeout(()=>manifestAbort?.abort(),3500);
+        availableMapAssetsPromise = fetch(`${import.meta.env.BASE_URL}assets/maps/manifest.json`, {signal:manifestAbort.signal})
           .then((r) => (r.ok ? (r.json() as Promise<Record<string, string>>) : {}))
-          .catch(() => ({}));
+          .catch(() => ({})).finally(()=>window.clearTimeout(timeout));
       }
       return availableMapAssetsPromise;
     };
@@ -970,21 +979,32 @@ export function TacticalMap({
       const reqId = ++mapAssetRequestId;
       let hasImage = false;
       const requestedMode = latestPropsRef.current.renderMode;
+      assetAbort?.abort();
+      const abort = new AbortController();
+      assetAbort=abort;
 
       clearBase();
+      // Draw the authored vectors immediately. A pending image decoder or slow
+      // WebView cache must not withhold geometry from the first painted frame.
+      drawStaticBlueprint(blueprintLayer, calloutsLayer, targetMap, false);
+      calloutsLayer.visible = latestPropsRef.current.showCallouts;
+      setAssetStatus('blueprint');
+      refresh();
 
       if (requestedMode !== 'blueprint') {
         try {
           const manifest = await getAvailableMapAssets();
+          if(cancelled || abort.signal.aborted || reqId!==mapAssetRequestId)return;
           const rawUrl = manifest[targetMap.id];
           const customUrl = rawUrl && rawUrl.startsWith('/') ? `${import.meta.env.BASE_URL}${rawUrl.slice(1)}` : rawUrl;
           if (customUrl) {
-            const res = await fetch(customUrl);
+            const res = await fetch(customUrl,{signal:abort.signal});
             const contentType = res.headers.get('content-type') ?? '';
             if (res.ok && contentType.startsWith('image/')) {
               const blob = await res.blob();
+              if (typeof createImageBitmap !== 'function') return;
               const bitmap = await createImageBitmap(blob);
-              if (cancelled || reqId !== mapAssetRequestId) {
+              if (cancelled || abort.signal.aborted || reqId !== mapAssetRequestId) {
                 bitmap.close();
                 return;
               }
@@ -1003,7 +1023,7 @@ export function TacticalMap({
         }
       }
 
-      if (cancelled || reqId !== mapAssetRequestId) return;
+      if (cancelled || abort.signal.aborted || reqId !== mapAssetRequestId) return;
       setAssetStatus(hasImage ? 'image' : 'blueprint');
       drawStaticBlueprint(blueprintLayer, calloutsLayer, targetMap, hasImage);
       calloutsLayer.visible = latestPropsRef.current.showCallouts;
@@ -1028,6 +1048,7 @@ export function TacticalMap({
       event.preventDefault();
       contextHealthy = false;
       refresh();
+      if (!canvasOnly && !cancelled) setRecoverInCanvas(true);
     };
     const handleContextRestored = () => {
       if (cancelled || !initialized) return;
@@ -1040,37 +1061,39 @@ export function TacticalMap({
     };
 
     const initApp = async () => {
-      const initialW = Math.max(320, host.clientWidth || 640);
-      const initialH = Math.max(320, host.clientHeight || 640);
+      const initialW=host.clientWidth||320, initialH=host.clientHeight||initialW;
+      const initial=tacticalCanvasSize(initialW,initialH,window.devicePixelRatio,handheld)
+        ?? {width:320,height:320,dpr:1};
 
-      // Preserve drawing buffer + explicit dark background ensure WebGL canvas pixels
-      // are never cleared to transparent/black after compositing; prefer WebGL -> Canvas2D
-      // to avoid experimental headless WebGPU swapchain issues.
+      // Handheld/WeChat never tries GL for this 2D view. On desktop an
+      // unsuccessful GL Application and its canvas are never retried as 2D.
       const commonInitOptions = {
-        width: initialW,
-        height: initialH,
+        width: initial.width,
+        height: initial.height,
         backgroundColor: 0x080c12,
         backgroundAlpha: 1,
-        antialias: true,
+        antialias: !handheld,
         preserveDrawingBuffer: true,
         webgl: { preserveDrawingBuffer: true },
-        resolution: tacticalDpr(window.devicePixelRatio, handheld),
+        resolution:initial.dpr,
         autoStart: false,
         autoDensity: true,
       };
 
+      let surface=document.createElement('canvas');
       try {
-        await app.init({
-          ...commonInitOptions,
-          preference: ['webgl', 'canvas'],
-        });
-      } catch {
+        await app.init({...commonInitOptions,canvas:surface,preference:[canvasOnly?'canvas':'webgl']});
+      } catch(err) {
         if (cancelled) return;
-        await app.init({
-          ...commonInitOptions,
-          preference: 'canvas',
-        });
+        if (canvasOnly) throw err;
+        if(app.renderer)app.destroy({removeView:true},{children:true});
+        surface.remove();
+        app=new Application();
+        surface=document.createElement('canvas');
+        canvasOnly=true;
+        await app.init({...commonInitOptions,canvas:surface,preference:['canvas']});
       }
+      backend=canvasOnly?'canvas2d':'webgl';
 
       if (cancelled) {
         app.destroy({ removeView: true }, { children: true, texture: true });
@@ -1084,8 +1107,9 @@ export function TacticalMap({
       app.canvas.style.display = 'block';
       app.canvas.addEventListener('webglcontextlost', handleContextLost, false);
       app.canvas.addEventListener('webglcontextrestored', handleContextRestored, false);
-      host.innerHTML = '';
-      host.appendChild(app.canvas);
+      (app.canvas as HTMLCanvasElement).dataset.mapBackend=backend;
+      host.replaceChildren(app.canvas);
+      host.dataset.mapBackend=backend;
 
       worldContainer.addChild(
         baseImageLayer,
@@ -1112,22 +1136,29 @@ export function TacticalMap({
         refresh();
       };
 
-      fitWorldToScreen(initialW, initialH);
-      await loadMapBaseAndBlueprint(latestPropsRef.current.map);
-      if (cancelled) return;
+      fitWorldToScreen(initial.width,initial.height);
+      void loadMapBaseAndBlueprint(latestPropsRef.current.map);
       rebuildDebugOverlay();
 
-      resizeObserver = new ResizeObserver((entries) => {
-        if (cancelled) return;
-        const entry = entries[0];
-        if (!entry || entry.contentRect.width <= 0 || entry.contentRect.height <= 0) return;
-        const w = Math.max(240, Math.floor(entry.contentRect.width));
-        const h = Math.max(240, Math.floor(entry.contentRect.height));
-        app.renderer.resize(w, h);
-        fitWorldToScreen(w, h);
+      const size=(w:number,h:number)=>{
+        if(cancelled)return;
+        const measured=tacticalCanvasSize(w,h,window.devicePixelRatio,handheld);
+        if(!measured)return;
+        app.renderer.resize(measured.width,measured.height,measured.dpr);
+        fitWorldToScreen(measured.width,measured.height);
         refresh();
-      });
-      resizeObserver.observe(host);
+      };
+      if(typeof ResizeObserver==='function'){
+        resizeObserver = new ResizeObserver(([entry]) => {
+          if(entry)size(entry.contentRect.width,entry.contentRect.height);
+        });
+        resizeObserver.observe(host);
+      }else{
+        const resize=()=>size(host.clientWidth,host.clientHeight);
+        window.addEventListener('resize',resize,{passive:true});
+        fallbackListeners.push(()=>window.removeEventListener('resize',resize));
+      }
+      size(host.clientWidth,host.clientHeight);
 
       let visualClockSec = 0;
       let lastBadgeText = '';
@@ -1572,8 +1603,9 @@ export function TacticalMap({
 
         let ultPulses=0;
         for(const e of state.ultimateCasts ?? []){
-          const age=2.8-e.remainingSec;
-          if(age < -.001 || age >= .78)continue;
+          const age=2.8-e?.remainingSec;
+          if(!Number.isFinite(age)||age < -.001||age >= .78||
+            !Number.isFinite(e?.position?.x)||!Number.isFinite(e?.position?.y))continue;
           ultPulses++;
           const k=Math.max(0,age/.78), {x,y}=e.position;
           utilityLayer.circle(x,y,17+47*k).stroke({width:2.5,color:e.side===state.attackingSide?0xfacc65:0x65e4d3,alpha:(1-k)*.9});
@@ -1919,22 +1951,47 @@ export function TacticalMap({
         if (!animate()) app.ticker.stop();
       });
       refreshMap.current = refresh;
-      visibilityObserver = new IntersectionObserver(entries => {
-        onScreen = entries.at(-1)?.isIntersecting === true;
-        refresh();
-      });
-      visibilityObserver.observe(host);
-      document.addEventListener('visibilitychange', refresh);
+      const visibleNow=()=>{
+        const r=host.getBoundingClientRect();
+        return r.width>0&&r.height>0&&r.top<window.innerHeight&&r.bottom>0&&r.left<window.innerWidth&&r.right>0;
+      };
+      onScreen=visibleNow();
+      const visibility=()=>{onScreen=visibleNow();refresh();};
+      if(typeof IntersectionObserver==='function'){
+        visibilityObserver=new IntersectionObserver(entries=>{
+          onScreen=entries[entries.length-1]?.isIntersecting===true;
+          refresh();
+        });
+        visibilityObserver.observe(host);
+      }else{
+        window.addEventListener('scroll',visibility,{capture:true,passive:true});
+        fallbackListeners.push(()=>window.removeEventListener('scroll',visibility,true));
+      }
+      document.addEventListener('visibilitychange', visibility);
+      fallbackListeners.push(()=>document.removeEventListener('visibilitychange',visibility));
       refresh();
     };
 
-    void initApp();
+    void initApp().catch(()=>{
+      if(cancelled)return;
+      onScreen=false;
+      if(app.renderer){
+        try {app.destroy({removeView:true},{children:true});} catch { /* still show the vector fallback */ }
+      }
+      initialized=false;
+      host.replaceChildren();
+      viewportRef.current={width:1000,height:1000};
+      transformRef.current={offsetX:0,offsetY:0,scale:1};
+      setAssetStatus('unavailable');
+    });
 
     return () => {
       cancelled = true;
       resizeObserver?.disconnect();
       visibilityObserver?.disconnect();
-      document.removeEventListener('visibilitychange', refresh);
+      assetAbort?.abort();
+      manifestAbort?.abort();
+      fallbackListeners.splice(0).forEach(remove=>remove());
       cancelPaint();
       refreshMap.current = null;
       cameraDirectorRef.current = null;
@@ -1948,7 +2005,7 @@ export function TacticalMap({
         app.destroy({ removeView: true }, { children: true, texture: true });
       }
     };
-  }, []);
+  }, [forceCanvas2D,recoverInCanvas]);
 
   function mapSample(rect: DOMRect | Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>) {
     const vp = viewportRef.current;
@@ -2061,7 +2118,20 @@ export function TacticalMap({
         data-testid="tactical-map-canvas"
         data-map-id={map.id}
         data-asset-status={assetStatus}
-      />
+      >
+        {assetStatus==='unavailable'&&<svg viewBox="0 0 1000 1000" preserveAspectRatio="none" className="size-full"
+          role="img" aria-label={map.nameZh+' · 兼容战术图'}>
+          <rect width="1000" height="1000" fill="#132337"/>
+          {map.collisionPolygons.map(poly=><polygon key={poly.id} points={poly.points.map(p=>p.x+','+p.y).join(' ')}
+            fill="#344d61" stroke="#608296" strokeWidth={2}/>)}
+          {map.siteZones.map(zone=><g key={zone.site}>
+            <circle cx={zone.center.x} cy={zone.center.y} r={29} fill="#183e43" stroke="#81efde" strokeWidth={3}/>
+            <text x={zone.center.x} y={zone.center.y+9} textAnchor="middle" fontSize={28} fill="#ddf6ed">{zone.site}</text>
+          </g>)}
+          {players.filter(player=>player.alive).map(player=><circle key={player.playerId} cx={player.position.x} cy={player.position.y}
+            r={9} fill={player.teamSide==='A'?'#67f1d2':'#ff777e'} stroke="#0b1322" strokeWidth={3}/>)}
+        </svg>}
+      </div>
     </div>
   );
 }

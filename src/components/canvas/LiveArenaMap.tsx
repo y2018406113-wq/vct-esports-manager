@@ -40,13 +40,14 @@ function ProMapToggle({ following, onFollowPov, abilityHighlights, spikeTimerSec
   const [failed, setFailed] = useState(false);
   const fallback = useCallback(() => setFailed(true), []);
   const hologram = !failed && !props.pingModeEnabled && preferred === 'holo';
-  const tactical = <LazyTacticalMap {...props} />;
+  const tactical = <LazyTacticalMap key={failed?'tactical-safe-2d':'tactical-2d'} {...props} forceCanvas2D={failed}/>;
+  const loading = <LazyTacticalMap key="tactical-loading-2d" {...props} forceCanvas2D/>;
   return (
     <div className="holo-wrapper" data-testid="arena-holo-view" data-map-id={props.map.id} data-mode={hologram ? 'holo' : '2d'}>
       {hologram ? (
-        <HoloBoundary fallback={tactical} fail={fallback}>
-          <Suspense fallback={tactical}>
-            <HoloMap frame={{ ...props, following, abilityHighlights, spikeTimerSec }} onFollowPov={onFollowPov} onUnavailable={fallback} />
+        <HoloBoundary key="tactical-2.5d" fallback={loading} fail={fallback}>
+          <Suspense fallback={loading}>
+            <HoloMap key="webgl-diorama" frame={{ ...props, following, abilityHighlights, spikeTimerSec }} onFollowPov={onFollowPov} onUnavailable={fallback} />
           </Suspense>
         </HoloBoundary>
       ) : tactical}
