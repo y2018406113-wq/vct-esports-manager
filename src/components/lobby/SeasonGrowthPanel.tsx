@@ -32,7 +32,8 @@ export function SeasonGrowthPanel() {
         <span className="ml-auto flex items-center gap-1 text-xs text-ink">{open ? '收起' : '查看六维变化'}
           <ChevronDown size={16} className={open ? 'rotate-180' : ''}/></span>
       </button>
-      {open && <div className="space-y-3 p-3">
+      {open && <div className="space-y-3 p-3" role="region" aria-label={report.year + ' 赛季六维变化'}>
+        {!report.players.length && <p className="text-sm text-muted">该赛季未保存个人六维明细。</p>}
         <p className="text-xs leading-5 text-muted">
           正赛出场、ACS、胜率和训练决定潜力兑现。主动手调的技能保留原值，其余仍可成长。快算 ACS 为估算值，缺少出生年份则使用模拟年龄。
         </p>
@@ -45,14 +46,17 @@ export function SeasonGrowthPanel() {
               </div>
               <b className="text-sm text-ink">OVR {p.before.rating} → {p.after.rating} <Delta value={p.after.rating - p.before.rating}/></b>
             </div>
-            <dl className="my-2 grid grid-cols-3 gap-y-1 border-y border-line py-2 text-xs sm:grid-cols-6">
+            <dl className="my-2 grid grid-cols-3 gap-2 border-y border-line py-2 text-xs sm:grid-cols-6 lg:grid-cols-3 xl:grid-cols-6">
               {skills.map(([key, label]) => <div key={key}>
                 <dt className="text-muted">{label}</dt>
-                <dd className="text-ink">{p.after[key]} <Delta value={p.after[key] - p.before[key]}/></dd>
+                <dd className="text-ink">{Number.isFinite(p.before[key]) && Number.isFinite(p.after[key]) ? <>
+                  <span className="block tabular-nums">{p.before[key]} → {p.after[key]}</span>
+                  <Delta value={p.after[key] - p.before[key]}/>
+                </> : '未记录'}</dd>
               </div>)}
             </dl>
-            <p className="text-xs text-muted">正赛 {p.played} 场 · {p.won} 胜 · ACS {p.acs?.toFixed(1) ?? '未记录'} · 约练 {p.scrims} 场</p>
-            {p.secondary && <p className="mt-1 text-xs text-info">二队 {p.secondary.played} 场 · {p.secondary.won} 胜 · 估算 ACS {p.secondary.acs.toFixed(1)} · 带教 {p.secondary.mentoring} 场</p>}
+            <p className="text-xs text-muted">正赛 {p.played} 场 · {p.won} 胜 · ACS {Number.isFinite(p.acs) ? p.acs!.toFixed(1) : '未记录'} · 约练 {p.scrims} 场</p>
+            {p.secondary && <p className="mt-1 text-xs text-info">二队 {p.secondary.played} 场 · {p.secondary.won} 胜 · 估算 ACS {Number.isFinite(p.secondary.acs) ? p.secondary.acs.toFixed(1) : '未记录'} · 带教 {p.secondary.mentoring} 场</p>}
             {p.successor && <p className="mt-1 text-xs text-warn">退役空位由 {p.successor} 接替</p>}
           </article>)}
         </div>

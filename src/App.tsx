@@ -10,6 +10,7 @@ import { MapLabView } from './components/canvas/MapLabView';
 import { SeasonHub, TeamRosterModal, TeamSelectLobby } from './components/lobby';
 import { FirstVisitFanNotice, FooterFanDisclaimer } from './components/lobby/FanWorkDisclaimer';
 import { UpdateChangelog } from './components/lobby/UpdateChangelog';
+import { DisplayDensity } from './components/lobby/DisplayDensity';
 import { MatchReportProvider } from './components/reports/MatchReportDialog';
 import { SeasonStats } from './components/reports/SeasonStats';
 import { CareerAwardsNotice } from './components/reports/PlayerHonors';
@@ -210,6 +211,7 @@ export function App() {
               <BarChart3 className="h-4 w-4" aria-hidden="true" /><span>赛季数据</span>
             </button>}
             {workspaceView === 'CAREER' && <WorkshopButton edition={activeSlotId ? historical && isArchivedSeasonYear(historical.year) ? historical.year : 'classic' : lobbyEdition} />}
+            <DisplayDensity />
             <UpdateChangelog ready={noticeReady}/>
           </div>
         </div>
@@ -228,7 +230,9 @@ export function App() {
           <button className="circuit-link min-h-11 px-3" onClick={()=>setWorkspace({scope,view:'MARKET',match:null,marketFocus:'youth'})}>去青训营补位</button>
         </div>}
       </aside>}
-      {workspaceView === 'CAREER' && activeSlotId && <SeasonGrowthPanel key={scope} />}
+      {/* A grassroots career renders both the review and the league hub. Their sibling keys must never collide. */}
+      {activeSlotId && (workspaceView === 'CAREER' || (workspaceView === 'CHALLENGERS' && phase === 'CHALLENGERS')) &&
+        <SeasonGrowthPanel key={'growth:' + scope} />}
       {workspaceView === 'CAREER' && activeSlotId && <><SeasonSponsor key={'sponsor:' + scope} /><CareerNews key={'news:' + scope} /><DynastyRoadmap /></>}
       {workspaceView === 'CAREER' && activeSlotId && <CareerAwardsNotice onOpen={()=>showWorkspace('STATS')}/>}
       {workspaceView === 'CAREER' && activeSlotId && grassroots?.tier === 'vct' && <GrassrootsSeatPanel/>}

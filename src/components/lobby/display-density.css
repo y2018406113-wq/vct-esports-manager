@@ -1,0 +1,84 @@
+/* Keep the control available on every screen, without a third nav row at 390px. */
+.circuit-nav .density-toggle { color: var(--color-info); font-variant-numeric: tabular-nums; }
+nav.circuit-nav .circuit-links:has(.density-toggle) .circuit-link { padding-inline: clamp(.22rem, 1vw, .85rem); }
+@media (max-width: 66rem) {
+  nav.circuit-nav .circuit-links:has(.density-toggle) .circuit-link { padding-inline: .16rem; }
+  .circuit-nav .circuit-links:has(.density-toggle) .coach-resume-teams { display: none; }
+}
+@media (max-width: 56rem) {
+  nav.circuit-nav .circuit-links:has(.density-toggle) .circuit-link svg { display: none; }
+}
+@media (max-width: 47rem) {
+  nav.circuit-nav .circuit-links:has(.density-toggle) {
+    grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 0;
+  }
+  nav.circuit-nav .circuit-links:has(.density-toggle) .circuit-link {
+    grid-column: span 2; padding-inline: 0; gap: .1rem; font-size: .75rem;
+  }
+  nav.circuit-nav .circuit-links:has(.density-toggle) .changelog-entry { grid-column: span 4; justify-content: center; }
+}
+@media (max-width: 23rem) {
+  nav.circuit-nav .circuit-links:has(.density-toggle) { grid-template-columns: repeat(8, minmax(0,1fr)); }
+}
+
+/* Adjust real layout spacing, not transforms: preserve font legibility, touch
+   coordinates, and the canvas / 2.5D surface's native pixel dimensions. */
+html[data-density="compact"] {
+  --spacing-gutter: clamp(.65rem, 1.8vw, 1.45rem);
+  --spacing-section: .75rem;
+  --d-pad: .58rem; --d-gap: .4rem; --d-row: .4rem; --d-mark: 2.25rem; --d-type: 1.08rem;
+}
+html[data-density="minimal"] {
+  --spacing-gutter: clamp(.4rem, 1vw, 1rem);
+  --spacing-section: .5rem;
+  --d-pad: .38rem; --d-gap: .25rem; --d-row: .17rem; --d-mark: 1.85rem; --d-type: .95rem;
+}
+html:is([data-density="compact"], [data-density="minimal"]) {
+  .circuit-links .circuit-link { min-height: 2.75rem; }
+  :is(.club-grid,.mx-grid,.mx-profile,.tier2-hub,.tier2-fixture-rounds,.tier2-fixtures,.tier2-tables) {
+    gap: var(--d-gap);
+  }
+  :is(.club-pick,.tier2-hero,.tier2-clubhouse,.tier2-panel-head,.mx-banner,.mx-window,.mx-top,.mx-hub > fieldset,[aria-label="首发轮换"]) {
+    padding: var(--d-pad); gap: var(--d-gap);
+  }
+  .club-pick .club-name, .mx-shell .mx-banner h1 { font-size: calc(var(--d-type) + .1rem); }
+  .team-card .ovr-stat strong, .mx-shell .mx-balance strong { font-size: calc(var(--d-type) + .25rem); }
+  .team-card .club-mark, .mx-shell .mx-banner .club-mark { --mark-size: var(--d-mark); margin: 0; }
+  .team-card .club-lineup { gap: .08rem var(--d-gap); line-height: 1.35; font-size: .75rem; }
+
+  .mx-shell { --mx-inset: var(--d-pad); padding: var(--d-pad) var(--spacing-gutter); }
+  .mx-shell :is(.mx-window,.mx-tabs,.mx-league,.mx-hub > fieldset,[aria-label="首发轮换"]) { margin-block: var(--d-gap); }
+  .mx-shell :is(.mx-window,.mx-tip,.mx-club) { font-size: .8rem; }
+  .mx-balance, .mx-row .mx-club { gap: var(--d-gap); }
+  .mx-balance div + div { padding-left: var(--d-pad); }
+  .mx-tabs button { min-height: 2.75rem; }
+  .mx-filter { padding-bottom: var(--d-pad); gap: var(--d-gap); }
+  .mx-row { padding: var(--d-row) var(--d-pad); gap: var(--d-gap); font-size: .8rem; }
+  button.mx-row { min-height: 2.75rem; }
+  .mx-row-title { min-height: 1.75rem; font-size: .75rem; }
+  .mx-row .mx-name { font-size: var(--d-type); }
+  .mx-row > b { font-size: calc(var(--d-type) + .12rem); }
+  .mx-club .club-mark { --mark-size: calc(var(--d-mark) - .5rem); }
+  .mx-pages { min-height: 3rem; padding-block: .2rem; }
+  .tier2-fixture-rounds { padding-inline: var(--d-pad); }
+  .tier2-fixture { padding: var(--d-row) var(--d-pad); gap: .12rem; }
+  .tier2-fixture-meta, .tier2-result { gap: var(--d-gap); }
+  .tier2-result { font-size: .84rem; }
+  .tier2-table :is(td,th) { padding: var(--d-row) var(--d-gap); }
+  .tier2-hub .tier2-actions :is(button,a), .tier2-hub .tier2-chips button { padding-inline: var(--d-pad); }
+}
+@media (max-width: 40rem) {
+  html:is([data-density="compact"],[data-density="minimal"]) {
+    .mx-shell .mx-search { width: 51%; }
+    .mx-shell .mx-top h2 { font-size: .9rem; }
+    .mx-shell .mx-top h2 small { display: block; margin: .1rem 0 0; }
+    .mx-hub .mx-filter select { flex: 1; min-width: 0; min-height: 2.75rem; font-size: .78rem; padding: .35rem; }
+    .mx-hub .mx-filter select[aria-label="选择战队"] { flex: 1.5; }
+    .mx-shell .mx-filter .mx-pills { flex-wrap: wrap; }
+    .mx-shell .mx-pills button { font-size: .75rem; min-height: 2.5rem; }
+    .mx-shell .mx-row { grid-template-columns: 1.8rem minmax(0,1.5fr) minmax(0,1fr) 2.55rem 4.65rem; }
+    .mx-shell .mx-row > :nth-child(4) { display: block; overflow-wrap: anywhere; }
+    .mx-shell .mx-row .mx-club { gap: .04rem; }
+    .mx-row .mx-club small { font-size: .75rem; }
+  }
+}

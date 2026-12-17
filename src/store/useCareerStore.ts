@@ -37,7 +37,7 @@ import {
   challengersCheckpointFits, prepareChallengersLive, restoreChallengersLive, settleLiveChallengers,
   type ActiveChallengersMatch,
 } from './challengersLive';
-import { settleDevelopment, draftMarketRookies, restorePublishedBirth, type SeasonReview } from './playerDevelopment';
+import { settleDevelopment, draftMarketRookies, restorePublishedBirth, normalizeSeasonReview, type SeasonReview } from './playerDevelopment';
 import { isSimulatedDynasty, simulatedDynastySeason } from './futureDynasty';
 import { reconcileCohesion, cohesionAfterSeries, cohesionAfterPractice } from './lineupCohesion';
 import { signSeasonSponsor, type SponsorId } from './seasonSponsor';
@@ -3121,7 +3121,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         : createChallengers(migrated.seasonYear,founded?[grassrootsEntry(founded)]:[],
           circuit && circuit.year<migrated.seasonYear ? circuit : undefined);
       migrated.matchReports = readMatchReports(snapshot.matchReports);
-      migrated.seasonReview = snapshot.seasonReview;
+      migrated.seasonReview = normalizeSeasonReview(snapshot.seasonReview);
       migrated.leagueNews = normalizeLeagueNews(snapshot.leagueNews);
       if (migrated.migrationNotice && migrated.seasonYear !== snapshot.seasonYear) {
         // Older formats can advance to a new season on load. Keep only the verified legacy scorelines.

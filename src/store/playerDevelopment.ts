@@ -32,6 +32,29 @@ export interface SeasonReview {
   retiredKeys: string[];
 }
 
+// A save keeps the last annual report, not a stream of UI cards. Keep one
+// snapshot per player even if a legacy registration occurred in two lists.
+export function normalizeSeasonReview(saved?: SeasonReview | SeasonReview[]): SeasonReview | undefined {
+  const reports = Array.isArray(saved) ? saved : [saved];
+  let latest: SeasonReview | undefined;
+  for (const report of reports) {
+    if (report && Number.isInteger(report.year) && Array.isArray(report.players)
+        && (!latest || report.year >= latest.year)) latest = report;
+  }
+  if (!latest) return;
+  const players = new Map<string, SeasonLine>();
+  const retired = new Set<string>();
+  for (const report of reports) {
+    if (!report) continue;
+    if (Array.isArray(report.retiredKeys)) for (const key of report.retiredKeys) retired.add(key);
+    if (report.year !== latest.year || report.team !== latest.team || !Array.isArray(report.players)) continue;
+    for (const row of report.players) {
+      if (row?.id && row.before && row.after) players.set(row.id, row);
+    }
+  }
+  return { ...latest, players: [...players.values()], retiredKeys: [...retired] };
+}
+
 // Preserve the existing full peak through 26; age 27 is the first mechanical decline.
 export const ageStage = (age: number) => age <= 21 ? '成长期' : age <= 26 ? '巅峰期' : '衰退期';
 const classicProfessionals = new Set([...CONTRACTED_PLAYERS_2026, ...FREE_AGENTS_2026].map(playerKey));
@@ -286,6 +309,6 @@ export function settleDevelopment(state: CareerState) {
   const freeAgents = state.freeAgents.map(p => settle(p, '替补')).filter((p): p is Player => !!p);
   const nextAcademy = { ...academy, players: prospects, reserves, scouted: false, listed: [] };
   delete nextAcademy.secondTeam; // The annual review keeps secondary totals; next season starts empty.
-  return { ...carryEdits({ teams, freeAgents }, state.playerPatches), seasonReview: review, retiredPlayers,
+  return { ...carryEdits({ teams, freeAgents }, state.playerPatches), seasonReview: normalizeSeasonReview(review)!, retiredPlayers,
     youthAcademy: nextAcademy };
 }
