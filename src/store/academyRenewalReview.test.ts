@@ -51,6 +51,7 @@ describe('academy year-end review',()=>{
     expect(get().openDynastyOffseason()).toBe(true);
     const now=get();
     expect(now.seasonYear).toBe(2025);
+    expect(now.seasonReview?.players.filter(p=>p.place==='青训')).toHaveLength(2);
     expect(now.youthAcademy.players.map(playerKey)).toContain(keys[0]);
     expect(now.youthAcademy.players.map(playerKey)).not.toContain(keys[1]);
     expect(now.freeAgents.filter(p=>playerKey(p)===keys[1])).toHaveLength(1);

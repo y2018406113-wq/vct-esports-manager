@@ -2424,18 +2424,20 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         if (!repair) return false;
         state = { ...state, ...repair };
       }
-      state={...state,...expireSeasonContracts(state,'academy-rollover')};
       const windowPatch=closeWindow(state);
       state = {...state,...windowPatch};
       const {retiredPlayers,...growth} = settleDevelopment(state);
-      const previous = baseRoster(growth);
+      // Record the season just played before processing the academy departures.
+      const released=expireSeasonContracts({...state,...growth},'academy-rollover');
+      const settled={...state,...growth,...released};
+      const previous = baseRoster(settled);
       const unavailable = new Set([
-        ...growth.seasonReview.retiredKeys, ...growth.youthAcademy.reserves.map(s => playerKey(s.player)),
-        ...(state.transferMarket.freeAuctions??[]).map(a=>a.playerKey),
+        ...growth.seasonReview.retiredKeys, ...settled.youthAcademy.reserves.map(s => playerKey(s.player)),
+        ...(settled.transferMarket.freeAuctions??[]).map(a=>a.playerKey),
       ]);
       const inherited = carryDynastyRosters(previous.teams,
         cloneTeamsMap(source.teams.map(t => calibrateOpeningTeam(t,source.meta.year))), userTeamId, unavailable,
-        growth.youthAcademy.reserves.map(s => s.player));
+        settled.youthAcademy.reserves.map(s => s.player));
       const roster = carryEdits({
         teams: inherited,
         freeAgents: [...carryCustomMarket(previous, inherited), ...(projected ? draftMarketRookies(inherited, source.meta.year) : [])],
@@ -2443,7 +2445,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const { teams } = roster;
       const team = teams[userTeamId];
       if (!team || Object.values(teams).some((entry) => entry.roster.length !== 5)) return false;
-      const youthAcademy = restoreAcademy(growth.youthAcademy, teams, userTeamId, true);
+      const youthAcademy = restoreAcademy(settled.youthAcademy, teams, userTeamId, true);
       const kickoffBrackets = projected?.kickoffBrackets ?? historicalKickoff(source.meta.year, teams, state.championsShanghai?.qualifiers.map((q) => q.teamId));
       const championshipHistory = state.championshipHistory.map((record): ChampionshipRecord =>
         record.seasonYear === state.seasonYear && !record.finalPoints ? {
@@ -2456,7 +2458,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         challengers:createChallengers(source.meta.year,[],state.challengers),
         seasonYear:source.meta.year, userTeamId, ...roster, phase:'OFFSEASON',
         clubFinance:applySeasonRescue(state.clubFinance,source.meta.year,userTeamId),
-        transferMarket: transferBook({ ...roster, youthAcademy, seasonYear:source.meta.year }, state.transferMarket, true),
+        transferMarket: transferBook({ ...roster, youthAcademy, seasonYear:source.meta.year }, settled.transferMarket, true),
         youthAcademy,
         seasonReview: growth.seasonReview,
         playerHonors:retireHonoredPlayers(state.playerHonors,retiredPlayers,state.seasonYear,state.teams),
@@ -2696,14 +2698,15 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const repair = lineupNotice(snapshot) ? (snapshot.phase === 'COMPLETED' ? repairCrisisRoster(snapshot) : null) : {};
       if (!repair) return;
       const filled = {...snapshot,...repair};
-      const released=filled.phase==='COMPLETED' ? {...filled,...expireSeasonContracts(filled,'academy-rollover')} : filled;
-      const current = released.phase==='COMPLETED' ? {...released,...closeWindow(released)} : released;
+      const current = filled.phase==='COMPLETED' ? {...filled,...closeWindow(filled)} : filled;
       // Ignore a duplicate click on a just-opened season. Keep the legacy
       // programmatic first-season transition available to existing saves.
       if (current.seasonReview?.year === current.seasonYear - 1 && current.phase !== 'COMPLETED') return;
       const end = advanceTransfers(current);
       const {retiredPlayers,...growth} = settleDevelopment({ ...current, ...end });
-      const state = { ...current, ...end, ...growth, userTeamId: snapshot.userTeamId };
+      const graded={ ...current, ...end, ...growth };
+      const released=graded.phase==='COMPLETED'?expireSeasonContracts(graded,'academy-rollover'):{};
+      const state = { ...graded, ...released, userTeamId: snapshot.userTeamId };
 
       const nextSeasonYear = state.seasonYear + 1;
       const kickoffBrackets = generateAllKickoffBrackets(state.teams);
@@ -2714,6 +2717,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       set({
         ...end,
         ...growth,
+        ...released,
         freeAgents,
         ...(current.phase==='COMPLETED' ? {clubFinance:applySeasonRescue(state.clubFinance,nextSeasonYear,state.userTeamId)} : {}),
         transferMarket:current.phase==='COMPLETED'?{...transferMarket,closedWindow:nextSeasonYear+':KICKOFF'}:transferMarket,
