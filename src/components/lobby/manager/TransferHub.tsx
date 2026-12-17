@@ -2,6 +2,7 @@ import { ArrowLeft, ArrowRight, ArrowRightLeft, ChevronLeft, ChevronRight, Eye, 
 import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { REGION_IDS } from '../../../data';
 import { useCareerStore } from '../../../store';
+import { departureReasons, requestFor } from '../../../store/departureRequests';
 import { goalLabels } from '../../../store/aiClubFinance';
 import { clubKey } from '../../../store/dynasty';
 import { isImport, MAX_IMPORTS, playerKey } from '../../../store/playerRegions';
@@ -12,7 +13,7 @@ import { ClubFinanceButton } from '../ClubFinance';
 import { AiTransferActivity } from '../AiTransferActivity';
 import { playerRoleLabel } from '../TransferMarket';
 import type { MarketRegion } from '../transferPreview';
-import { engineFor, listPlayers, marketLock, money, pendingListing, pendingOffers, type Listing } from './market';
+import { engineFor, listPlayers, marketLock, money, pendingListing, pendingOffers, type DepartureFilter, type Listing } from './market';
 import { Dossier } from './Dossier';
 import { OfferCount } from './MarketEntry';
 import { NegotiationRoom, type NegotiationDraft } from './NegotiationRoom';
@@ -22,9 +23,10 @@ import { BenchRotation } from '../BenchRotation';
 import { YouthAcademy } from '../YouthAcademy';
 import { NewsFeed, Sales } from './LeagueMarket';
 import { crossTeamLock, lineupNotice, transferWindow } from '../../../store/transferWindow';
-import { crisisContractNotice, registrationSummary, transferCrisisError } from '../../../store/transferEngine';
+import { crisisContractNotice, registrationSummary, teamSales, transferCrisisError } from '../../../store/transferEngine';
 import { isFinanceCrisis } from '../../../store/financeCrisis';
 import './manager.css';
+import './departures.css';
 
 const tabs = [
   ['market','转会市场',ArrowRightLeft], ['offers','收到报价',Inbox],
@@ -100,6 +102,7 @@ export default function TransferHub({ onExit, initialCustomId, focus, onOpenChal
         <button onClick={onExit}><ArrowLeft size={14}/> 返回生涯大厅</button></p>}
       <section id="mgr-pane" role="tabpanel" aria-labelledby={'mgr-' + tab}>
         {tab === 'market' && <>
+          {home && <OurRequests home={home} disabled={!available}/>}
           {home && <div className="mx-league">
             <div className="mx-pills" role="group" aria-label="交易方式">
               <button aria-pressed={mode==='buy'} onClick={() => setMode('buy')}>全联盟名单</button>
@@ -143,10 +146,33 @@ function ClubBoard({club,offseason}:{club:Team;offseason:boolean}) {
   </section>;
 }
 
+function OurRequests({home, disabled}: {home:Team; disabled:boolean}) {
+  const state = useCareerStore();
+  const [notice,setNotice] = useState('');
+  const applicants = teamSales(state,home).filter(p=>requestFor(state.transferMarket,p));
+  if (!applicants.length) return null;
+  return <section className="mx-applicants mx-panel" aria-label="我队转会申请">
+    <strong>我队转会申请 · {applicants.length}</strong>
+    <p>未挂牌期间，球员每场正式系列赛后额外损失 5 点士气。挂牌只开放报价，不会自动卖人。</p>
+    {applicants.map(p=>{
+      const request = requestFor(state.transferMarket,p)!;
+      return <div key={p.id}>
+        <span><b>{p.handle}</b> <em data-listed={request.listed}>{request.listed?'已挂牌':'想离队'}</em>
+          <small>{departureReasons[request.reason]}</small></span>
+        <button className="mx-secondary" disabled={disabled}
+          onClick={()=>setNotice(state.negotiateTransfer({type:'list',playerId:p.id,listed:!request.listed}).message)}>
+          {request.listed?'撤下挂牌':'挂牌出售'}</button>
+      </div>;
+    })}
+    {notice && <p role="status">{notice}</p>}
+  </section>;
+}
+
 function Directory({ home, disabled, onTalk, resume, initialClub }: {
   home?:Team; disabled:boolean; onTalk:(listing:Listing)=>void; resume:RefObject<HTMLButtonElement|null>; initialClub?:string;
 }) {
   const state = useCareerStore();
+  const [filter, setFilter] = useState<DepartureFilter>('all');
   const [query, setQuery] = useState('');
   const [role, setRole] = useState<PlayerRole|'ALL'>('ALL');
   const [region, setRegion] = useState<MarketRegion>('ALL');
@@ -159,12 +185,12 @@ function Directory({ home, disabled, onTalk, resume, initialClub }: {
   const [page, go] = useState(0);
   const [order, sort] = useState('OVR');
   const results = useMemo(() => {
-    const visible=listPlayers(state,region,role,query,club==='CRISIS_FREE'?'FREE':club);
+    const visible=listPlayers(state,region,role,query,club==='CRISIS_FREE'?'FREE':club,filter);
     const list=club==='CRISIS_FREE' ? visible.filter(row=>!transferCrisisError(state,'free',row.player)) : visible;
     if (order === 'price') list.sort((a,b) => a.value - b.value);
     if (order === 'local' && home) list.sort((a,b) => Number(isImport(a.player,home)) - Number(isImport(b.player,home)));
     return list;
-  }, [state, region, role, query, order, home, club]);
+  }, [state, region, role, query, order, home, club, filter]);
   const total = Math.ceil(results.length / pageSize);
   const index = Math.min(page, Math.max(0, total - 1));
   const rows = results.slice(index * pageSize, (index + 1) * pageSize);
@@ -218,11 +244,18 @@ function Directory({ home, disabled, onTalk, resume, initialClub }: {
               onChange={e => { setQuery(e.target.value); reset(); }}/></label>
         </div>
         <div className="mx-filter">
+          {home && <div className="mx-pills mx-intent" role="group" aria-label="转会意向">
+            {([['all','不限意向'],['listed','已挂牌'],['wants','想离队']] as const).map(([id,label]) =>
+              <button key={id} aria-pressed={filter===id} onClick={()=>{
+                if (id!=='all' && (club==='FREE' || club==='CRISIS_FREE')) setClub('ALL');
+                setFilter(id); reset();
+              }}>{label}</button>)}
+          </div>}
           <div className="mx-pills" role="group" aria-label="俱乐部赛区">
             {(['ALL', ...REGION_IDS] as const).map(id => <button key={id} aria-pressed={region === id}
               onClick={() => { setRegion(id); setClub('ALL'); reset(); }}>{id === 'ALL' ? '全部' : id}</button>)}
           </div>
-          <select aria-label="选择战队" value={club} onChange={e => {setClub(e.target.value); reset();}}>
+          <select aria-label="选择战队" value={club} onChange={e => {setClub(e.target.value); if (['FREE','CRISIS_FREE'].includes(e.target.value)) setFilter('all'); reset();}}>
             <option value="ALL">全部战队</option>
             {crisis && <option value="CRISIS_FREE">可免签应急</option>}
             {home && <option value="FREE">自由身</option>}
@@ -246,7 +279,12 @@ function Directory({ home, disabled, onTalk, resume, initialClub }: {
             return <button key={player.id} type="button" className="mx-row" aria-pressed={player.id === focus.player.id}
               onClick={() => inspect(player.id)}>
               <b>{player.rating}</b>
-              <span className="mx-name">{player.handle} {auctions.some(a=>a.playerKey===playerKey(player)) && <small>到期</small>} {row.bench && <small>替补</small>} {player.isIgl && <small>IGL</small>}</span>
+              <span className="mx-name">{player.handle} {auctions.some(a=>a.playerKey===playerKey(player)) && <small>到期</small>} {row.bench && <small>替补</small>} {player.isIgl && <small>IGL</small>}
+                {(row.listed || row.wants) && <span className="mx-intent-badges">
+                  {row.listed && <small data-listed="true">已挂牌</small>}
+                  {row.wants && <small data-listed="false">想离队</small>}
+                </span>}
+              </span>
               <span className="mx-club">{seller && <ClubMark team={seller} size="sm"/>}{seller?.shortName ?? '自由身'}
                 <small>{seller?.region ?? playerResidency(player) ?? '待核实'}</small></span>
               <span>{playerRoleLabel[player.role]}</span>
@@ -259,11 +297,15 @@ function Directory({ home, disabled, onTalk, resume, initialClub }: {
             <button className="mx-secondary" disabled={index+1 >= total} aria-label="下一页" onClick={() => reset(index+1)}><ChevronRight size={17}/></button>
           </div>
         </> : <div className="mx-empty"><p>没有符合条件的选手。</p><button className="mx-secondary" onClick={() => {
-          setRegion('ALL'); setClub('ALL'); setRole('ALL'); setQuery(''); reset();
+          setRegion('ALL'); setClub('ALL'); setRole('ALL'); setQuery(''); setFilter('all'); reset();
         }}>重置筛选</button></div>}
       </div>
       {focus && <aside className="mx-panel" ref={details} tabIndex={-1} aria-label="球探报告">
         <Dossier listing={focus} home={home}/>
+        {(focus.wants || focus.listed) && <div className="mx-ai-board" aria-label="球员转会意向">
+          {focus.wants && <div>想离队 · {departureReasons[requestFor(state.transferMarket,focus.player)!.reason]}</div>}
+          {focus.listed && <strong>已挂牌 · 免非卖品溢价，仍须谈妥个人合同</strong>}
+        </div>}
         {focus.seller && <ClubBoard club={focus.seller} offseason={transferWindow(state).offseason}/>}
         {bidding && <section className="mx-ai-board" data-testid="free-auction" aria-label="到期自由人竞价">
           <header><strong>合同到期 · {clubName(bidding.origin)}</strong><b>{bidding.bids.length} 份报价</b></header>

@@ -51,7 +51,8 @@ import { canEnterAscension, challengersStandings, createChallengers, getChalleng
 import type { ChallengersState } from '../types/challengers';
 import { cancelledRenewals, signRenewal, type RenewalRequest } from './contractRenewal';
 import { addLeagueNews, normalizeLeagueNews, type LeagueNewsItem } from './leagueNews';
-import { hallNewsEvents, negotiationRumor, reconcileFinalsNews, resultNewsEvents, sponsorNewsEvents, transferNewsEvents, youthNewsEvent } from './careerNewsEvents';
+import { afterSeriesRequests, grassrootsRequests } from './departureRequests';
+import { departureNewsEvents, hallNewsEvents, negotiationRumor, reconcileFinalsNews, resultNewsEvents, sponsorNewsEvents, transferNewsEvents, youthNewsEvent } from './careerNewsEvents';
 import { readOrInitializeHonors, retireHonoredPlayers, settleMatchHonors } from './playerHonors';
 import { customAcademyAfterPractice, customAcademyAfterSeries } from './customAcademyProgress';
 import { allMatchReports, readMatchReports, reportKey, withMatchReport } from './matchReports';
@@ -1817,8 +1818,10 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const teams = settleAiPeriod(state,advancing);
       raw = {...raw,teams,...(raw.phase==='COMPLETED' ? expireSeasonContracts({...advancing,teams}) : {})};
     }
+    if (state.activeSlotId && raw.challengers && !('activeSlotId' in raw))
+      raw = {...raw,...grassrootsRequests(state,raw)};
     const stories = state.activeSlotId && !('activeSlotId' in raw)
-      ? [...transferNewsEvents(state, raw), ...sponsorNewsEvents(state, raw), ...hallNewsEvents(state, raw)] : [];
+      ? [...transferNewsEvents(state, raw), ...sponsorNewsEvents(state, raw), ...hallNewsEvents(state, raw), ...departureNewsEvents(state,raw)] : [];
     const next = stories.length ? { ...raw, leagueNews: addLeagueNews(raw.leagueNews ?? state.leagueNews, ...stories) } : raw;
     const phaseChanged = next.phase !== undefined && next.phase !== state.phase;
     if ((!next.teams || next.teams === state.teams) && !phaseChanged) return reconcileAcademyLeague(state,next);
@@ -1914,7 +1917,8 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
     const training = academyAfterSeries(completed, report, state.seasonYear);
     const grown = customAcademyAfterSeries(training.teams ?? teams, report);
     const trained = { ...completed, ...training, teams: grown };
-    const settled = { ...next, ...honors, ...training, teams: grown, ...advanceTransfers(trained, match) };
+    const recorded = { ...next, ...honors, ...training, teams: grown, ...advanceTransfers(trained, match) };
+    const settled = { ...recorded, ...afterSeriesRequests({...state,...recorded},match) };
     const updated = { ...state, ...settled };
     const leagueNews = addLeagueNews(state.leagueNews, ...resultNewsEvents(state, settled, match, report, getActiveStageMatches(state)));
     set({...settled,teams:payAiFixture(updated,match),leagueNews,clubFinance:settleClubFinance(state,updated,match),...(transferWindow(state).key!==transferWindow(updated).key &&

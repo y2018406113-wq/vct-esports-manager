@@ -1,5 +1,6 @@
 import type { Player, Team, ScheduleMatch, ClubFinanceState, FinanceEntry, FinancePart } from '../types';
 import { localSimulationNationality, playerResidency, withPlayerResidency } from '../data/residency';
+import { currentRequests, isListed, requestFor, restorePressure } from './departureRequests';
 import { createSeededRng } from '../engine/SeededRng';
 import { isAiTransferActivity } from '../types/transfer';
 import type { ClubStyle, IncomingBid, MarketContract, Talk, Terms, TransferBook, TransferCommand, TransferResult, TransferNews } from '../types/transfer';
@@ -140,7 +141,11 @@ export function transferBook(pool: Pool, saved?: TransferBook, nextYear = false)
       && [n.clubs,n.players].every(list => Array.isArray(list) && list.every(k => typeof k === 'string'))).slice(0,36) : [],
     talk: null, inbox: [], loan: null, bonusReserve: 0, bonusClaims: {},
   };
+  const requests = currentRequests(pool,fresh,saved?.requests);
+  if (requests) fresh.requests = requests;
   if (!saved || nextYear) return fresh;
+  const pressure = restorePressure(pool,saved.pressure);
+  if (pressure) fresh.pressure = pressure;
   if (count(saved.round)) fresh.round = saved.round;
   if (count(saved.serial)) fresh.serial = saved.serial;
   for (const [id, amount] of Object.entries(saved.bonusClaims ?? {})) {
@@ -298,11 +303,13 @@ export function starInterest(s: CareerState, target: Player, projected: Team, te
     ? '母队核心暂不考虑次级联赛'
     : !contender && (form<0 || (form===0 && grassroots.seat?.enteredYear===s.seasonYear)) && '核心选手希望先看到一线联赛竞争力');
   const opportunityBonus = opportunity ? (grassroots?.tier==='vct' ? 10 : 5) : 0;
+  const motivated = starting && !!seller && isListed(s,seller,target);
   const standing = opportunity ? Math.max(-8, form + reputation) : form + reputation;
-  const score = Math.max(0,Math.min(tierRefusal ? 54 : 100,62 + wage + promise + standing + opportunityBonus + (contender ? 9 : 0)
+  const score = Math.max(0,Math.min(tierRefusal ? 54 : 100,62 + wage + promise + standing + opportunityBonus + (motivated ? 6 : 0) + (contender ? 9 : 0)
     - (rival ? 31 : 0) - benchPenalty));
   const reasons = [
     tierRefusal,
+    motivated && '母队已挂牌，愿意争取新东家的首发位置',
     opportunity && opportunity+' · '+(grassroots?.tier==='vct'?'VCT 首发席位':'次级联赛首发承诺')+'，降低战绩要求',
     rival && '队内同位置竞争激烈（'+rival.handle+' · '+rival.rating+'）',
     !starting && '签入后只能坐替补席',
@@ -318,8 +325,8 @@ export function starInterest(s: CareerState, target: Player, projected: Team, te
 
 export function clubDemand(s: CareerState, seller: Team, target: Player, swap?: Player) {
   const contract = contractOf(s.transferMarket, target);
-  if (seller.aiClub?.recap?.listed === playerKey(target) && transferWindow(s).offseason)
-    return { premium: 0, factors: '重建挂牌 · 免核心溢价' };
+  if (isListed(s,seller,target))
+    return { premium: 0, factors: requestFor(s.transferMarket,target)?.listed ? '已挂牌 · 免核心溢价' : '重建挂牌 · 免核心溢价' };
   const solo = seller.roster.filter(p => p.role === target.role).length === 1;
   const core = seller.designatedIglId === target.id || contract.promise === 'core'
     || target.rating >= Math.max(...seller.roster.map(p => p.rating));
@@ -437,6 +444,7 @@ function bundleQuote(s: CareerState, t: Proposal, plan: NonNullable<ReturnType<t
   const personality = seller ? clubStyle(seller) : '务实';
   const details = seller && (t.kind==='swap' || t.kind==='cash') ? plan.targets.map(p=>{
     const demand = clubDemand(s,seller,p,plan.outgoing.find(q=>q.role===p.role) ?? plan.outgoing[0]);
+    if (requestFor(book,p)?.listed) return {...demand,rate:.90};
     const chance = grassrootsOpportunity(s,p,plan.mine);
     // A seller can cash in before expiry or free a bench slot. Do not discount
     // elite starters, loans or contractual release clauses.
@@ -455,7 +463,7 @@ function bundleQuote(s: CareerState, t: Proposal, plan: NonNullable<ReturnType<t
     return Math.min(terms.clause, terms.value * Math.min(standard,rate??standard));
   };
   if (t.kind==='loan') {
-    const rate=marqueeRate(seller,target);
+    const rate=isListed(s,seller,target)?0:marqueeRate(seller,target);
     return {personality,asking:round100(price(target)*.14*(1+rate)),premium,factors:rate?'母队非卖品溢价':''};
   }
   const sellerValue=plan.targets.reduce((n,p,i)=>n+Math.min(contractOf(book,p).clause,price(p,details[i]!.rate)+details[i]!.premium),0);
@@ -635,6 +643,17 @@ export function negotiate(s: CareerState, cmd: TransferCommand): Outcome {
   if (!s.userTeamId||!s.activeSlotId||!s.teams[s.userTeamId]) return fail('请先进入生涯。');
   if (s.activeLiveMatch||s.preparation) return fail('请先结束备战或比赛。');
   const book=s.transferMarket,t=book.talk;
+  if (cmd.type==='list') {
+    if (s.activeChallengersMatch || book.loan || t) return fail('请先结束本场次级比赛、短租或当前谈判。');
+    const player = teamSales(s,s.teams[s.userTeamId]!).find(p=>p.id===cmd.playerId);
+    const request = player && requestFor(book,player);
+    if (!player || !request || typeof cmd.listed!=='boolean' || cmd.listed===request.listed)
+      return fail('转会申请已变化，请重新核对。');
+    const requests = {...book.requests,[playerKey(player)]:{...request,listed:cmd.listed}};
+    const next = {...book,requests};
+    return ok(player.handle+(cmd.listed?' 已挂牌，不会自动成交。':' 已撤牌，继续留队将影响士气。'),
+      cmd.listed ? openWindowOffers({...s,transferMarket:next}) : next);
+  }
   if (cmd.type==='reply'&&cmd.action==='reject') return answer(s,cmd);
   if (cmd.type==='cancel') {
     if(!t||t.id!==cmd.id) return fail('这轮谈判已结束。');
@@ -689,7 +708,7 @@ export function negotiate(s: CareerState, cmd: TransferCommand): Outcome {
   const weight=bonusDiscount[t.personality],effective=cash+bonus*weight;
   if(effective<t.asking) {
     const plan=planDeal(s,t);
-    const protectedTargets=plan?.targets.filter(p=>plan.seller && marqueeRate(plan.seller,p)) ?? [];
+    const protectedTargets=plan?.targets.filter(p=>plan.seller && !isListed(s,plan.seller,p) && marqueeRate(plan.seller,p)) ?? [];
     const prefix=protectedTargets.length?'母队非卖品溢价：'+protectedTargets.map(p=>p.handle).join('、')+' 不接受普通报价。':'';
     return decline(s,t,prefix+'奖金按 '+Math.round(weight*100)+'% 折算，还差 '+Math.ceil(t.asking-effective)+' 现金。',
       t.asking>0&&effective<t.asking*.5);
@@ -722,7 +741,7 @@ function answer(s: CareerState, cmd:Extract<TransferCommand,{type:'reply'}>):Out
   if(!deal) return fail('阵容已变或外援超限，请重新选择。');
   // Already accepted counter-offers, including pre-v3.3 saves, keep their agreed terms.
   // In a club-initiated star-for-star trade the selling club is also getting a marquee asset.
-  const rate=counter&&deal.incoming
+  const rate=counter&&deal.incoming&&!isListed(s,deal.buyer,deal.incoming)
     ? Math.max(0,marqueeRate(deal.buyer,deal.incoming)-marqueeRate(deal.home,deal.player)) : 0;
   const credit=deal.incoming?round100(contractOf(book,deal.incoming).value*(.8+rate)):0;
   const max=Math.min(bid.ceiling-credit,deal.buyer.budget-deal.salary);
@@ -747,12 +766,13 @@ function answer(s: CareerState, cmd:Extract<TransferCommand,{type:'reply'}>):Out
 function incoming(s: CareerState, book: TransferBook, fixture: string): IncomingBid | null {
   const team = s.teams[s.userTeamId!]!;
   const ranking = seasonLeaderboard(Object.values(s.matchReports), s.seasonYear);
-  const candidates = team.roster.filter(p => !book.inbox.some(b => b.playerId === p.id) &&
+  const candidates = teamSales(s,team).filter(p => (team.roster.includes(p) || requestFor(book,p)?.listed) &&
+    !book.inbox.some(b => b.playerId === p.id) &&
     (!book.talk || book.talk.outgoingId !== p.id)).map(player => {
     const row = ranking.find(r => r.id === playerKey(player));
     const acs = row?.acs;
     const form = acs === undefined ? 0 : Math.max(-.16, Math.min(.28, (acs - 190) / 420));
-    return { player, acs, form, estimated: !!row?.sources.has('quick'), score: player.rating + form * 80 };
+    return { player, acs, form, estimated: !!row?.sources.has('quick'), score: player.rating + form * 80 + (requestFor(book,player)?.listed ? 35 : 0) };
   }).sort((a, b) => b.score - a.score);
   const record = winRate(s, team);
   for (const { player, acs, form, estimated } of candidates) {

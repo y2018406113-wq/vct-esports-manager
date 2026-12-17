@@ -1,0 +1,11 @@
+.mx-applicants { padding: .8rem var(--mx-inset); margin-bottom: .85rem; }
+.mx-applicants > strong { color: var(--color-ink); font-size: .94rem; }
+.mx-applicants p, .mx-applicants small { display:block; margin-top:.3rem; color:var(--color-copy); font-size:.78rem; line-height:1.5; }
+.mx-applicants > div { display:flex; align-items:center; justify-content:space-between; gap:.6rem; border-top:1px solid var(--color-line); margin-top:.65rem; padding-top:.65rem; }
+.mx-applicants span { min-width:0; overflow-wrap:anywhere; }
+.mx-applicants button { flex-shrink:0; }
+.mx-applicants em { font-style:normal; font-size:.74rem; padding:.15rem .35rem; }
+.mx-intent-badges { display:flex; gap:.2rem; flex-wrap:wrap; margin-top:.25rem; }
+.mx-hub [data-listed="true"] { background:#1ed6ad1c; color:#69f2ce; }
+.mx-hub [data-listed="false"] { background:#ff506d22; color:#ffa0ad; }
+.mx-intent [aria-pressed="true"]:not(:first-child) { color:#75f9d1; background:#174342; }

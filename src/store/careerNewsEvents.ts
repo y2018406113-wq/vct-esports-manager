@@ -1,7 +1,8 @@
 import type { FinanceEntry, MatchReport, PlayerHonorBook, ScheduleMatch, Team } from '../types';
 import type { TransferCommand, TransferNews } from '../types/transfer';
+import { departureReasons, requestFor } from './departureRequests';
 import { clubKey } from './dynasty';
-import { playerKey } from './playerRegions';
+import { playerKey, registeredPlayers } from './playerRegions';
 import { reportKey, sameTeamInReport } from './matchReports';
 import { isHallMember, validPlayerHonors } from './playerHonors';
 import { SPONSORS } from './seasonSponsor';
@@ -51,6 +52,29 @@ export function reconcileFinalsNews(news:LeagueNewsItem[], before:PlayerHonorBoo
     if (fixed && !result.has(fixed.id)) result.set(fixed.id,fixed);
   }
   return [...result.values()];
+}
+
+export function departureNewsEvents(state: CareerState, next: Partial<CareerState>): LeagueNewsEvent[] {
+  const book = next.transferMarket ?? state.transferMarket;
+  const rebuild = next.phase === 'COMPLETED' && state.phase !== 'COMPLETED';
+  if (!rebuild && book.requests === state.transferMarket.requests) return [];
+  const report: LeagueNewsEvent[] = [];
+  const academy = (next.youthAcademy ?? state.youthAcademy).reserves.map(r=>r.player);
+  for (const team of Object.values(next.teams ?? state.teams)) {
+    const club = teamCard(team);
+    for (const p of registeredPlayers(team,academy)) {
+      const key = playerKey(p), request = requestFor(book,p);
+      const before = requestFor(state.transferMarket,p);
+      const sale = rebuild && team.aiClub?.recap?.listed === key && !before?.listed;
+      const newRequest = request && (!before || (request.listed && !before.listed));
+      if (!sale && !newRequest) continue;
+      const listed = sale || !!request?.listed;
+      const reason = request ? departureReasons[request.reason] : '管理层启动阵容重建';
+      report.push({...context(state,'request:'+shortKey(team.id+':'+key)+':'+(listed?'sale':'ask')),
+        kind:'transfer-rumor',player:p.handle,club,reason,listed});
+    }
+  }
+  return report;
 }
 
 export function transferNewsEvents(state: CareerState, next: Partial<CareerState>): LeagueNewsEvent[] {

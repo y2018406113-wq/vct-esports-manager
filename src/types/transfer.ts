@@ -72,7 +72,22 @@ export interface FreeAuction {
   origin: string;
   bids: {club:string; salary:number}[];
 }
+export type DepartureReason = 'bench' | 'slump' | 'expiry';
+export interface DepartureRequest {
+  club: string;
+  reason: DepartureReason;
+  listed: boolean;
+  year: number;
+}
+export interface ClubPressure {
+  lastFixture: string;
+  results: string;
+  bench: Record<string,number>;
+}
 export interface TransferBook {
+  /** Only currently employed players. The six-match rolling record is reset each season. */
+  requests?: Record<string,DepartureRequest>;
+  pressure?: Record<string,ClubPressure>;
   /** Stable club and player identities survive the historical team-ID prefix change. */
   freeAuctions?: FreeAuction[];
   aiActivity?: AiTransferActivity;
@@ -93,6 +108,7 @@ export interface TransferBook {
   bonusClaims: Record<string, number>;
 }
 export type TransferCommand =
+  | { type: 'list'; playerId: string; listed: boolean }
   | { type: 'start'; seat?: SigningSeat; targetId: string; sellerId: string | null; outgoingId?: string; targetIds?: string[]; outgoingIds?: string[]; kind: DealKind }
   | { type: 'club'; id: string; cash: number; bonus: number }
   | ({ type: 'personal'; id: string; confirmReleaseId?: string; extraTerms?: Record<string, Terms> } & Terms)

@@ -1,5 +1,6 @@
 import type { Player, Team } from '../types';
 import type { FreeAuction, TransferBook } from '../types/transfer';
+import { currentRequests, requestFor } from './departureRequests';
 import { clubKey } from './dynasty';
 import { profile, rookie } from './playerDevelopment';
 import { playerKey, playerRegion } from './playerRegions';
@@ -31,7 +32,10 @@ export function dateContracts(s:CareerState, previous?:CareerState) {
       contracts[key] = {...terms,years,expiresAfter:Math.max(terms.prepaidThrough??0,season(s)+years-1)};
     }
   }
-  return contracts===book.contracts ? book : {...book,contracts};
+  const dated = contracts===book.contracts ? book : {...book,contracts};
+  if (!book.requests || (previous && previous.teams===s.teams && previous.youthAcademy===s.youthAcademy)) return dated;
+  const requests = currentRequests(s,dated);
+  return Object.keys(requests??{}).length===Object.keys(book.requests).length ? dated : {...dated,requests};
 }
 
 function vacancy(s:CareerState,t:Team,p:Player) {
@@ -90,7 +94,7 @@ export function expireSeasonContracts(s:CareerState):Partial<CareerState> {
       const replaceable = !starter || board?.listed===key || age>=27 ||
         (p.rating>=85 && board?.plan!=='challenge' && !board?.met);
       // Routine renewals are real offers paid by the club, not a blanket one-year rollover.
-      const decline = !keepCore && (replaceable || wage<current.salary*.86) && !lost && cuts<quota;
+      const decline = requestFor(book,p)?.reason==='expiry' || !keepCore && (replaceable || wage<current.salary*.86) && !lost && cuts<quota;
       if (!managed && !decline && (team.budget>=bonus+wage+10000 || lost)) {
         const fee = Math.min(bonus,Math.max(0,team.budget-10000));
         const years = keepCore ? 3 : age>=29 ? 1 : 2;

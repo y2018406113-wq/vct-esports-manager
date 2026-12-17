@@ -1,5 +1,6 @@
 import type { FinanceEntry, Player, Team } from '../types';
 import type { ContractRenewal, MarketContract, PromiseRole, Terms, TransferResult } from '../types/transfer';
+import { requestFor } from './departureRequests';
 import { clubKey } from './dynasty';
 import { isFinanceCrisis } from './financeCrisis';
 import { metric, newestReport } from './matchReports';
@@ -53,6 +54,7 @@ export function renewalBlock(s:CareerState, team:Team, p:Player, c:MarketContrac
   if (c.expiresAfter===undefined) return '合同期限待旧档完成初始化。';
   if (c.expiresAfter<s.seasonYear || s.phase==='COMPLETED' && c.expiresAfter===s.seasonYear) return '合同已到期，可在自由市场重新谈判。';
   if (c.expiresAfter>s.seasonYear) return '进入合同最后一个赛季后可续约。';
+  if (requestFor(s.transferMarket,p)?.reason==='expiry') return '选手已申请离队，拒绝续约。请在转会市场挂牌出售。';
   if (isFinanceCrisis(s.clubFinance.balance)) return '财政预警：请先恢复正余额，再提交预付续约。';
   return '';
 }
@@ -127,7 +129,9 @@ export function signRenewal(s:CareerState, request:RenewalRequest): Outcome {
   const message=p.handle+' 已续约至 '+end+' 赛季结束，'+start+' 赛季起生效。';
   const entry:FinanceEntry={id,category:'TRANSFER',kind:'salary',date:new Date().toISOString(),seasonYear:s.seasonYear,
     amount:-total,note:p.handle+' · '+start+'–'+end+' 赛季续约薪资预付（不含当前合同）'};
-  const book=news({...s.transferMarket,
+  const requests = {...s.transferMarket.requests};
+  delete requests[key];
+  const book=news({...s.transferMarket,...(s.transferMarket.requests ? {requests} : {}),
     contracts:{...s.transferMarket.contracts,[key]:{...current,expiresAfter:end,renewal}},
     inbox:s.transferMarket.inbox.filter(b=>b.playerId!==p.id),
   },s.seasonYear,'sign',[team],[p],team.shortName+' · '+message);

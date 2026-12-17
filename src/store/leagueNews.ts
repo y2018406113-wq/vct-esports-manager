@@ -50,6 +50,7 @@ type ResultEvent = {
 
 export type LeagueNewsEvent = Moment & (
   | ResultEvent
+  | {kind:'transfer-rumor'; player:string; club:NewsTeam; reason:string; listed:boolean}
   | {kind:'transfer-rumor'; player:string; buyer:NewsTeam; seller?:NewsTeam; reason:string; offer?:number}
   | {kind:'transfer-official'; players:readonly string[]; teams:readonly NewsTeam[]; headline?:string;
     transferFee?:number; release?:boolean; mode?:'sign'|'swap'|'free'|'loan'|'sale'}
@@ -131,6 +132,9 @@ function articles(e:LeagueNewsEvent): LeagueNewsItem[] {
     case 'result': return resultArticles(e);
     case 'transfer-rumor':
       if (!e.reason.trim()) return [];
+      if ('club' in e) return [make(e,e.kind,[e.club],
+        e.listed ? e.club.shortName+' 将 '+e.player+' 挂牌出售' : e.player+' 想离开 '+e.club.shortName,
+        e.reason+'。'+(e.listed?'俱乐部愿意听取报价，目前尚未成交。':'选手已递交转会申请，俱乐部暂未挂牌。'))];
       return [make(e,e.kind,e.seller?[e.buyer,e.seller]:[e.buyer],
         `${e.buyer.shortName} 接触 ${e.player} 未果`,
         `${e.offer && e.offer>0 ? '现金报价 '+amount(e.offer)+'。' : ''}谈判受阻：${e.reason}。目前未确认加盟。`)];

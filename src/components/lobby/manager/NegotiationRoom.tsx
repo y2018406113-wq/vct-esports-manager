@@ -1,5 +1,6 @@
 import { useRef,useState } from 'react';
 import { ArrowRight, Check, Handshake, X } from 'lucide-react';
+import { isListed } from '../../../store/departureRequests';
 import { useCareerStore } from '../../../store';
 import { clubPlayers, contractOf, crisisContractNotice, dealTerms, marqueeRate, planDeal, starInterest, teamSales, transferCrisisError } from '../../../store/transferEngine';
 import { CRISIS_SIGNING_MAX_SALARY, isFinanceCrisis } from '../../../store/financeCrisis';
@@ -123,7 +124,7 @@ export function NegotiationRoom({listing,home,draft,onClose}:{
         {!dead && plan && plan.targets.map((p,i)=>{
           const interest=starInterest(state,p,plan.mine,kind==='loan'?undefined:i===0?terms:actualExtra[p.id]);
           if (!interest) return null;
-          const protectedStar=step===0 && plan.seller && marqueeRate(plan.seller,p)>0;
+          const protectedStar=step===0 && plan.seller && !isListed(state,plan.seller,p) && marqueeRate(plan.seller,p)>0;
           return <div key={p.id} className="mx-interest" data-low={!!interest.refusal} aria-live="polite">
             <strong>{p.handle} · {step===0?'预估':''}加盟意愿 {interest.score}/100 · {interest.refusal?'暂不接受':'愿意加盟'}</strong>
             {protectedStar && <span>母队非卖品溢价 · 付解约金也须选手同意</span>}

@@ -2,7 +2,7 @@ import { Inbox } from 'lucide-react';
 import { useState } from 'react';
 import { useCareerStore } from '../../../store';
 import { isFinanceCrisis } from '../../../store/financeCrisis';
-import { clubPlayers } from '../../../store/transferEngine';
+import { clubPlayers, teamSales } from '../../../store/transferEngine';
 import type { Team } from '../../../types';
 import { ClubMark } from '../ClubMark';
 import { engineFor, marketHelpers, marketLock, money, pendingOffers, type Bid } from './market';
@@ -28,7 +28,7 @@ export function IncomingOffers({ home, disabled }: { home?:Team; disabled:boolea
 function OfferCard({ home, buyer, bid, disabled, crisis, onResult }:{
   home:Team; buyer:Team; bid:Bid; disabled:boolean; crisis:boolean; onResult:(message:string)=>void;
 }) {
-  const target = home.roster.find(p => p.id === bid.playerId)!;
+  const target = teamSales(useCareerStore.getState(),home).find(p => p.id === bid.playerId)!;
   const swap = clubPlayers(buyer).find(p => p.id === bid.swapId);
   const [cash, setCash] = useState(bid.cash);
   const [swapId, setSwap] = useState(bid.swapId ?? '');
