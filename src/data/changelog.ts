@@ -13,6 +13,7 @@ export const CHANGELOG: readonly ChangelogRelease[] = [
     version: 'v3.8.0',
     title: '微缩实景沙盘 · 逐图轮换',
     entries: [
+      { title: '自定义爆弹下包优先', description: '持包人打进目标包点且没有近身威胁时，先就地下包，不带包跨点追人；战术板新增下包提示。' },
       { title: '13 张地图微缩重绘', description: '保留亚海悬城样板，逐图加入程序化材质、地标、高低差、包点字标与贴地棋子。2D 实况和对局规则不变。' },
       { title: 'BO3 与 BO5 逐图轮换', description: '赛前可为每张图安排注册替补，实况和快算都使用该图的出战五人，不改俱乐部默认首发。未开打的地图不计出场。' },
     ],
