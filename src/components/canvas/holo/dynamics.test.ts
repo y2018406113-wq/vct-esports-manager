@@ -136,6 +136,53 @@ describe('Haven Pro 动态沙盘：仅消费已有状态', () => {
     f.module.dispose();
   });
 
+  it('微缩棋子朝向、贴地视野与血量来自当前帧，闪白或阵亡立即收起视野', () => {
+    const f=fixture();
+    const actor=player({ hp:64, facingRad:Math.PI/2 });
+    const first=frame({players:[actor]});
+    f.module.update(first,f.view);
+    const fan=f.scene.getObjectByName('holo-pro-vision');
+    expect(f.scene.getObjectByName('diorama-disc').geometry.type).toBe('LatheGeometry');
+    expect(f.scene.getObjectByName('diorama-heading').rotation.y).toBeCloseTo(-Math.PI/2);
+    const geometry=fan.children[0].geometry;
+    const xyz=geometry.attributes.position.array as Float32Array;
+    const heights=Array.from(xyz).filter((_,i)=>i%3===1);
+    expect(Math.max(...heights)).toBeLessThan(3);
+    expect(Math.min(...heights)).toBeGreaterThan(2);
+    expect(geometry.attributes.color.getW(0)).toBeGreaterThan(geometry.attributes.color.getW(1));
+    expect(f.labelLayer.children[0]!.dataset.hp).toBe('64');
+    const blind=frame({players:[player({hp:17,blindTimer:1})]});
+    f.module.update(blind,f.view);
+    expect(fan.visible).toBe(false);
+    expect(f.labelLayer.children[0]!.dataset.hp).toBe('17');
+    f.module.dispose();
+  });
+
+  it('多名选手相邻时，名牌避开所有棋子与已占用的 ID/血量标签', () => {
+    const f=fixture();
+    const players=Array.from({length:5},(_,i)=>player({
+      playerId:'p'+i,handle:'Star'+i,position:{x:288+i*37,y:500},hp:100-i*12,
+    }));
+    f.module.update(frame({players}),f.view);
+    const labels=f.labelLayer.children.filter(el=>!el.hidden);
+    expect(labels).toHaveLength(5);
+    const boxes=labels.map(el=>{
+      const [,x,y]=el.style.transform.match(/translate3d\((\d+)px,(\d+)px,0\)/)!;
+      expect(el.dataset.detail).toBe('true');
+      return {left:Number(x),top:Number(y),right:Number(x)+parseFloat(el.style.width),bottom:Number(y)+22};
+    });
+    for (const [i,a] of boxes.entries()) {
+      for (const b of boxes.slice(i+1)) {
+        expect(a.left<b.right && a.right>b.left && a.top<b.bottom && a.bottom>b.top).toBe(false);
+      }
+      for(const p of players){
+        const c=f.project({x:p.position.x-500,y:10.3,z:0});
+        expect(a.left<c.x+11 && a.right>c.x-11 && a.top<c.y+10 && a.bottom>c.y-10).toBe(false);
+      }
+    }
+    f.module.dispose();
+  });
+
   it('长回合清理事件 ID：突发有硬上限，过期按比赛时钟淘汰', () => {
     const f = fixture();
     const tracers = Array.from({ length: 310 }, (_, n) => ({

@@ -71,7 +71,7 @@ void main() {
 }`;
 
 export const glow = (color, opacity, additive = true) => new T.MeshBasicMaterial({
-  color, transparent: true, opacity, depthWrite: false, side: T.DoubleSide,
+  color, transparent: true, opacity, depthWrite: false, side: T.DoubleSide, forceSinglePass:true,
   blending: additive ? T.AdditiveBlending : T.NormalBlending,
 });
 
@@ -88,7 +88,7 @@ export function hoop(r, w, color, opacity, y, segments = 64, additive = true) {
 const axis = new T.Vector3(0,1,0);
 function lightSegment(from, to, r, color, opacity) {
   const delta = to.clone().sub(from);
-  const body = new T.Mesh(new T.CylinderGeometry(r,r,Math.max(delta.length(),.001),6),glow(color,opacity));
+  const body = new T.Mesh(new T.CylinderGeometry(r,r,Math.max(delta.length(),.001),6),glow(color,opacity,false));
   body.position.copy(from).lerp(to,.5);
   body.quaternion.setFromUnitVectors(axis,delta.normalize());
   return body;
@@ -136,7 +136,7 @@ export function smoke(u, position) {
 }
 
 const palette = {
-  flash:'#f7f0e5', suppress:'#b6a1e5', recon:'#6bd5e8', molly:'#ff7750', blast:'#ff734a',
+  flash:'#fff3c4', suppress:'#9c71de', recon:'#0799cf', molly:'#ff5628', blast:'#ff6334', 'blast-warning':'#ff5726',
   heal:'#87ffe1', wall:'#7ae2ec', slow:'#addcff', lockdown:'#a38cda', hinder:'#d494c1',
 };
 export function signal(u,position,end) {
@@ -157,11 +157,11 @@ export function signal(u,position,end) {
   }
   const radius = clamp(u.radius,4,220);
   const redZone = u.utilityType === 'molly' || u.utilityType === 'blast' || u.utilityType === 'blast-warning';
-  const disk = new T.Mesh(new T.CircleGeometry(radius,40),glow(color,redZone ? .15 : .07));
+  const disk = new T.Mesh(new T.CircleGeometry(radius,40),glow(color,redZone ? .15 : .07,false));
   disk.rotation.x = -Math.PI/2;
   disk.position.y = 2.15;
-  const wave = hoop(radius,redZone ? 2.8 : 2.05,color,.64,3.0,40);
-  const echo = hoop(radius*.80,1.15,color,.41,6,40);
+  const wave = hoop(radius,redZone ? 3.3 : 2.55,color,.8,3.0,40,false);
+  const echo = hoop(radius*.80,1.35,color,.51,6,40,false);
   root.add(disk,wave,echo);
   return { root, update(next,time) {
     const progress = 1-fraction(next.remainingSec,next.totalSec);
@@ -169,9 +169,9 @@ export function signal(u,position,end) {
     wave.scale.setScalar(redZone ? 1 : .31+.69*k);
     echo.scale.setScalar(.36+.64*k);
     echo.position.y = redZone ? 3.4 : 4+23*k;
-    wave.material.opacity = .62*(1-k*.57);
+    wave.material.opacity = .86*(1-k*.5);
     echo.material.opacity = .35*(1-k);
-    disk.material.opacity = (redZone ? .13 : .065) + .048*Math.sin(time*6)**2;
+    disk.material.opacity = (redZone ? .23 : .11) + .048*Math.sin(time*6)**2;
   }};
 }
 
@@ -179,11 +179,17 @@ export function signal(u,position,end) {
 export function tracer(from,to,color,ttl) {
   const root = new T.Group();
   root.name = 'holo-pro-shot';
-  const beam = lightSegment(from,to,1.30,'#edfffb',.96);
-  const edge = lightSegment(from,to,2.5,color,.63);
-  const haze = lightSegment(from,to,4.7,color,.14);
+  // A bright core and a dark keyline keep real tracers visible against cream
+  // stone and snow alike. The target/duration still come from the round log.
+  const beam = lightSegment(from,to,1.48,'#fffce9',1);
+  const edge = lightSegment(from,to,2.85,new T.Color(color).lerp(new T.Color('#ffa32c'),.6),.89);
+  const haze = lightSegment(from,to,4.4,'#31213b',.46);
+  haze.renderOrder=14;
+  edge.renderOrder=15;
+  beam.renderOrder=16;
   const flash = new T.Mesh(new T.OctahedronGeometry(4.9),glow('#eafdf9',.91));
   flash.position.copy(from);
+  flash.renderOrder=17;
   flash.scale.set(1.25,.86,.92);
   flash.layers.enable(1);
   const delta = to.clone().sub(from).normalize();
@@ -198,9 +204,9 @@ export function tracer(from,to,color,ttl) {
   root.renderOrder = 16;
   return { root, ttl, update(k) {
     const a = 1-k;
-    beam.material.opacity = a*.96;
-    edge.material.opacity = a*.61;
-    haze.material.opacity = a*.19;
+    beam.material.opacity = 1-k*k;
+    edge.material.opacity = a*.89;
+    haze.material.opacity = a*.46;
     flash.scale.setScalar(.85+.97*k);
     flash.material.opacity = Math.max(0,1-2.7*k);
     streak.material.opacity = .81*Math.max(0,1-1.5*k);
@@ -230,7 +236,7 @@ export function sparks(at,headshot) {
   const count = isHeadshot ? 10 : 6;
   const coords = new Float32Array(count*3);
   const geometry = new T.BufferGeometry().setAttribute('position',new T.BufferAttribute(coords,3));
-  const ring = hoop(isHeadshot ? 18 : 11,isHeadshot ? 2.2 : 1.2,isHeadshot ? '#ffd381' : '#a2e4ee',.85,0,32);
+  const ring = hoop(isHeadshot ? 18 : 11,isHeadshot ? 2.5 : 1.6,isHeadshot ? '#ffba1e' : '#51d8ee',.91,0,32,false);
   const core = new T.Mesh(new T.IcosahedronGeometry(isHeadshot ? 6.8 : 4.3,0),glow(isHeadshot ? '#fff0bb' : '#c2eaff',.88));
   if (isHeadshot) core.layers.enable(1);
   const material = new T.PointsMaterial({
@@ -281,8 +287,8 @@ export function plantedBeacon() {
   seed.scale.y = 1.4;
   seed.position.y = 9.7;
   seed.layers.enable(1);
-  const ring = hoop(22,2.25,'#ff6671',.87,3.7,40);
-  const wave = hoop(33,1.45,'#f65368',.69,3.05,48);
+  const ring = hoop(22,2.5,'#ff2f53',.9,3.7,40,false);
+  const wave = hoop(33,2.05,'#f62950',.71,3.05,48,false);
   root.add(base,seed,ring,wave);
   return { root, update(time, remainingSec) {
     const hurry = Number.isFinite(remainingSec) ? clamp((12-remainingSec)/12,0,1) : 0;

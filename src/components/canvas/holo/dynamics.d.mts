@@ -37,7 +37,7 @@ export function recordedEffectAge(
 ): number;
 
 export function fitNameplate(
-  x: number, y: number, w: number, h: number, width: number, height: number, occupied: readonly ScreenBox[],
+  x: number, y: number, w: number, h: number, width: number, height: number, occupied: readonly ScreenBox[], disc?: ScreenBox,
 ): ScreenBox | null;
 export function hoverInSmoke(
   hover: ScreenPoint | null | undefined, center: ScreenPoint, xEdge: ScreenPoint, zEdge: ScreenPoint,

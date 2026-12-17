@@ -1,44 +1,69 @@
-/* Only the dynamic layer. Labels remain non-interactive so the existing stage owns orbit/focus. */
+/* The stage stays the sole pointer target. Name tags have integer pixel edges
+   and a separate health rail rather than scaling a subpixel DOM bitmap. */
 .holo-pro-name,
 .holo-pro-smoke-label {
   position: absolute;
   top: 0;
   left: 0;
   box-sizing: border-box;
-  height: 17px;
-  padding: 1px 5px;
-  transform-origin: 0 0;
-  font: 700 10px/13px var(--font-mono, "Microsoft YaHei", monospace);
-  text-overflow: ellipsis;
-  overflow: hidden;
   white-space: nowrap;
   pointer-events: none;
+  font: 700 10px/1 Consolas, "Microsoft YaHei", monospace;
   text-align: center;
+  height: 18px;
+  border-radius: 4px;
+  color: #f8fbff;
+  box-shadow: 0 1px 3px #07142655;
 }
 .holo-pro-name {
-  color: #e7f5f6;
-  background: #07131bdc;
-  border: 1px solid #6c8a945e;
-  border-inline-start: 2px solid var(--holo-pro-team, #65eed4);
-  border-radius: 3px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 0 5px 2px;
+  background: linear-gradient(to right, var(--holo-pro-team) var(--hp), #344253 var(--hp))
+    left bottom / 100% 2px no-repeat, #0b1928f2;
+}
+.holo-pro-name > span {
+  text-overflow: ellipsis;
+  overflow: hidden;
+  min-width: 0;
+}
+.holo-pro-name::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--lead-length);
+  height: 1px;
+  background: var(--holo-pro-team);
+  box-shadow: 0 0 1px #091f35;
+  transform-origin: left center;
+  transform: var(--lead);
+}
+.holo-pro-name[data-detail="true"] {
+  height: 22px;
+  font-size: 12px;
+}
+.holo-pro-name[data-detail="true"]::after {
+  content: attr(data-hp);
+  color: var(--holo-pro-team);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
 }
 .holo-pro-name[data-pov="true"] {
   z-index: 2;
-  color: #f8ffff;
-  background: #152630ee;
-  border-color: var(--holo-pro-team, #65eed4);
+  outline: 1px solid var(--holo-pro-team);
 }
-.holo-pro-name[data-ult-full="true"] {
-  color: #ffe9bb;
-  border-bottom-color: #e1bf83ae;
-}
+.holo-pro-name[data-ult-full="true"] { color: #ffe19a; }
 .holo-pro-name[data-occluded="true"] { opacity: .54; }
 .holo-pro-smoke-label {
   z-index: 3;
+  height: 17px;
+  line-height: 15px;
   color: #e2e4ff;
   background: #131c32ef;
   border: 1px solid #8392bfa1;
-  border-radius: 4px;
   letter-spacing: .01em;
 }
 .holo-pro-name[hidden],
