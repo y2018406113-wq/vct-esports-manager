@@ -7,6 +7,10 @@ import { vctComposition } from '../data/vctMapMeta';
 import type { MapId, Player, PlayerRole, ScheduleMatch, Team, TeamTacticCommand } from '../types';
 import type { SigningSeat } from '../types/transfer';
 import { DEFAULT_ANNUAL_UPKEEP, vctPayroll } from './clubFinance';
+import { rivalries } from './rivalryIndex';
+import { sameClub } from './chronicleFacts';
+import { labIntel } from './scrimLab';
+import { readCoreMapCare } from './coreMapCare';
 import { academyRenewalPlayer, contractYearsLeft, renewalQuote, renewalRoster } from './contractRenewal';
 import { clubKey } from './dynasty';
 import { metric, newestReport, sameTeamInReport } from './matchReports';
@@ -132,7 +136,7 @@ export function advisor(s:CareerState, topic:AdvisorTopic):AdvisorAdvice|undefin
   const cashGuard=cash<=0;
   const shortage=team.roster.length<5;
   const wages=registrationSummary(s,team).salary;
-  const payroll=topic==='finance'?vctPayroll(s,team.id):undefined;
+  const payroll=topic==='finance'||topic==='contracts'?vctPayroll(s,team.id):undefined;
   const annual=wages+(payroll?.maintenance??s.clubFinance.weeklyUpkeep??DEFAULT_ANNUAL_UPKEEP)+(payroll?.tax??0);
   const action=(target:AdvisorTarget,label:string)=>({target,label});
   if(topic==='market'){
@@ -150,10 +154,16 @@ export function advisor(s:CareerState, topic:AdvisorTopic):AdvisorAdvice|undefin
     const next=nextAdvisorMatch(s);
     if(!next)return {title:'下场对手还没排定',detail:'等当前赛段生成正式对阵后，我再对比双方。现在先核对首发和图池。',action:action('lineup','查看首发')};
     const us=avg(next.team.roster,p=>p.rating), them=avg(next.opponent.roster,p=>p.rating);
+    const rival=rivalries(s,team.id).find(r=>sameClub(r.id,next.opponent.id));
+    const intel=labIntel(s.scrimQuota.lab??[],s,team,next.opponent,next.id,undefined);
+    const care=readCoreMapCare(s.scrimQuota.coreCare);
     return {title:'下一场：'+next.team.shortName+' vs '+next.opponent.shortName,
       detail:us<them-3?'纸面战力落后。先拿信息，打自己熟悉的图，别一开局就跟对手拼枪。':
         us>them+3?'枪线有优势，但先确保烟位和信息位齐全，再安排快攻。':'两队战力接近。先选自己熟练的体系，用信息和道具换进点空间。',
-      facts:['首发均分 '+us+' / '+them,'图未锁定：完成 BP 后会按当前地图给出阵容、开局与第六人建议。'],
+      facts:['首发均分 '+us+' / '+them,'图未锁定：完成 BP 后会按当前地图给出阵容、开局与第六人建议。',
+        ...(rival&&rival.heat>=30?['对手宿敌热度 '+rival.heat+'/100；历史 '+rival.wins+' 胜 '+rival.losses+' 负，不改胜率。']:[]),
+        ...(intel?['本场还有有效训练赛情报，选到 '+MAPS_BY_ID[intel.map].nameZh+' 时可在 BP 对照。']:[]),
+        ...(care.auto?['已开启核心图托管，正在维护 '+care.core.length+' 张图。']:[])],
       action:action('match','去下场备战')};
   }
   if(topic==='review'){
@@ -205,7 +215,7 @@ export function advisor(s:CareerState, topic:AdvisorTopic):AdvisorAdvice|undefin
         want?.q? (disposable?'优先谈 '+want.p.handle+'：一年报价约 '+credits(want.q.floor)+'。先扣实体预算再决定下一位。':
         want.p.handle+' 值得留，但目前余额不足以一次预付续约。先开源或降薪。'):
         runway<0?'不把奖金和未确定赞助算进收入时，现有余额不足以覆盖一年的工资与维护。先留现金。':'现有余额可覆盖按当前阵容推算的年度固定成本，仍要给后续续约留余量。',
-      facts:['账面 '+credits(cash)+' · 下季固定支出参考 '+credits(annual)+'（不含未确定收入；已预付合同实际依结算）',
+      facts:[...(payroll&&payroll.tax>0?['工资帽预警：预计奢侈税 '+credits(payroll.tax)+'；续约前先留这笔钱。']:[]),'账面 '+credits(cash)+' · 下季固定支出参考 '+credits(annual)+'（不含未确定收入；已预付合同实际依结算）',
         ...(payroll?['注册年薪 '+credits(payroll.payroll)+' / 薪资帽 '+credits(payroll.cap)+' · 预计年奢侈税 '+credits(payroll.tax)]:[]),
         ...(want?[want.p.handle+' · OVR '+want.p.rating+' / POT '+profile(want.p,s.seasonYear).potential]:[]),
         ...(expensive?.q?[expensive.p.handle+' · 续约要价 '+credits(expensive.q.floor)+'，可先评估窗口挂牌，合同到期后放走不收转会费。']:[]),

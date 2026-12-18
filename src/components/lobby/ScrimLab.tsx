@@ -1,3 +1,5 @@
+import { sameClub } from '../../store/chronicleFacts';
+import type { ReviewScrim } from '../reports/MatchReportDialog';
 import { useEffect, useRef, useState } from 'react';
 import { AGENTS, AGENTS_BY_ID } from '../../data/agents';
 import { MAPS_BY_ID } from '../../data/maps';
@@ -32,11 +34,13 @@ function Result({r}:{r:LabReport}){
    <p className="scrim-lab-note">若陪练就是本场正式赛对手，且该图已入选，可在赛前 BP 一键采纳；仅同赛段、两周内、同版本且对手阵容未变有效。青训试训不等于已注册。</p>
  </article>;
 }
-function Planner({plan}:{plan:ScrimPlan}){
+function Planner({plan,reviewScrim}:{plan:ScrimPlan;reviewScrim?:ReviewScrim}){
   const state=useCareerStore();
   const mapList=plan.maps.filter(m=>MAPS_BY_ID[m]&&!MAPS_BY_ID[m].scoreOnly);
-  const [map,setMap]=useState(mapList[0]);
-  const [partner,setPartner]=useState(plan.opponent?.id??plan.partners[0]?.id??'');
+  const prior=reviewScrim&&plan.partners.find(t=>sameClub(t.id,reviewScrim.opponentId));
+  const usableMap=reviewScrim&&mapList.includes(reviewScrim.map);
+  const [map,setMap]=useState(usableMap?reviewScrim?.map:mapList[0]);
+  const [partner,setPartner]=useState(prior?.id??plan.opponent?.id??plan.partners[0]?.id??'');
   const [start,setStart]=useState<LabRequest['start']>('attack');
   const [ab,setAb]=useState(state.scrimQuota.remainingThisWeek>=2);
   const starters=plan.team.roster;
@@ -75,6 +79,8 @@ function Planner({plan}:{plan:ScrimPlan}){
     setAgents(prev=>prev.map((p,j)=>j!==i?p:{...before,[id]:a,...(holder?{[holder]:before[id]!}:{})}));
   }
   return <div className="scrim-lab-plan">
+    {reviewScrim&&<p role="status">{prior&&usableMap?'已预填：'+prior.shortName+' · '+label(reviewScrim.map)+'。确认后再开打。':
+      '原对手或地图当前不可用；可核对已选方案，再手动改选。'}</p>}
     <p className="scrim-lab-note">实验用独立随机流推进实况引擎。单场 1 点，A/B 对照 2 点；只扣训练点，不加熟练度、不改正式赛结果。</p>
     <fieldset disabled={busy!==null}>
       <div className="scrim-lab-controls">
@@ -107,7 +113,7 @@ function Planner({plan}:{plan:ScrimPlan}){
   </div>;
 }
 
-export function ScrimLab(){
+export function ScrimLab({reviewScrim}:{reviewScrim?:ReviewScrim}={}){
   const state=useCareerStore();
   const prepared=getScrimPlan(state);
   const list=state.scrimQuota.lab??[];
@@ -119,6 +125,6 @@ export function ScrimLab(){
     {result&&<><label>实验记录<select aria-label="实验记录" value={result.key} onChange={e=>setActive(e.target.value)}>
       {list.slice().reverse().map(r=><option value={r.key} key={r.key}>{r.year} · {label(r.map)} · {r.foeName}</option>)}</select></label>
       <Result r={result}/></>}
-    {'reason' in prepared?<p>{prepared.reason}</p>:state.scrimQuota.remainingThisWeek<1?<p>本期训练点已用完，仍可查看实验复盘。</p>:<Planner key={prepared.token} plan={prepared}/>}
+    {'reason' in prepared?<p>{prepared.reason}</p>:state.scrimQuota.remainingThisWeek<1?<p>本期训练点已用完，仍可查看实验复盘。</p>:<Planner key={prepared.token} plan={prepared} reviewScrim={reviewScrim}/>}
   </section>;
 }

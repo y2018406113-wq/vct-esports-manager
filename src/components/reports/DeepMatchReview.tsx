@@ -4,7 +4,8 @@ import { decodeReview, REVIEW_TIERS, type ReviewRound } from '../../engine/Match
 import { metric } from '../../store/matchReports';
 import { useCareerStore } from '../../store';
 import type { MatchReport, ReportPlayer, TeamSide } from '../../types';
-import type { ReviewDestination } from './MatchReportDialog';
+import { sameClub } from '../../store/chronicleFacts';
+import type { ReviewScrim, ReviewDestination } from './MatchReportDialog';
 import './deep-review.css';
 
 const color={A:'#58ded3',B:'#ff947c'};
@@ -66,9 +67,20 @@ export function axes(p:ReportPlayer,maps:ReviewedMap[]){
 
 const radial=(i:number,f=1)=>{const a=i*Math.PI/3-Math.PI/2;return [100+74*f*Math.cos(a),100+74*f*Math.sin(a)] as const;};
 const poly=(fs:number[])=>fs.map((f,i)=>radial(i,f).join(',')).join(' ');
-export function DeepMatchReview({report,onGo}:{report:MatchReport;onGo:(to:ReviewDestination)=>void}){
+// Compare actual map score margins from the managed team's perspective.
+export function reviewScrimTarget(report:MatchReport,own:'A'|'B'|null):ReviewScrim|undefined {
+  if(!own)return;
+  const worst=report.maps.reduce<{map:ReviewScrim['map'];gap:number}|undefined>((best,[key,a,b])=>{
+    const gap=own==='A'?b-a:a-b;
+    return key&&MAPS_BY_ID[key]&&(!best||gap>best.gap)?{map:key,gap}:best;
+  },undefined);
+  if(worst)return {opponentId:(own==='A'?report.teamB:report.teamA).id,map:worst.map};
+}
+
+export function DeepMatchReview({report,onGo}:{report:MatchReport;onGo:(to:ReviewDestination,seed?:ReviewScrim)=>void}){
   const current=useCareerStore(s=>s.userTeamId), ownId=report.userTeamId??current;
-  const own=ownId===report.teamA.id?'A':ownId===report.teamB.id?'B':null;
+  const own=ownId&&sameClub(ownId,report.teamA.id)?'A':ownId&&sameClub(ownId,report.teamB.id)?'B':null;
+  const focus=reviewScrimTarget(report,own);
   const [i,setI]=useState(0),[mode,setMode]=useState<Mode>('kill'),[side,setSide]=useState<Side>('all');
   const [phase,setPhase]=useState<Phase>('all'),[id,setId]=useState(''),[radar,setRadar]=useState(report.players[0]?.[0]??'');
   const player=report.players.find(p=>p[0]===radar);
@@ -146,7 +158,10 @@ export function DeepMatchReview({report,onGo}:{report:MatchReport;onGo:(to:Revie
     </section>
     <footer className="deep-card"><h4>教练复盘诊断</h4><p>{diagnosis}</p><div className="deep-controls">
       <button type="button" className="circuit-link" onClick={()=>onGo('tactics')}>去战术／图池</button>
-      <button type="button" className="circuit-link" onClick={()=>onGo('training')}>去安排训练</button></div>
+      <button type="button" className="circuit-link" onClick={()=>onGo('training')}>去安排训练</button>
+      {focus&&<button type="button" className="circuit-link" onClick={()=>onGo('scrim',focus)}>
+        约原对手 · {MAPS_BY_ID[focus.map].nameZh}
+      </button>}</div>
     </footer>
   </div>;
 }

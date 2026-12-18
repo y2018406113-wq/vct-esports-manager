@@ -18,7 +18,7 @@ function MatchLine({m}:{m:StoryMatch}){
   const [message,setMessage]=useState('');
   return <li className="chronicle-match">
     <p><b>{m.won?'胜':'负'} {m.score.join(':')} · {m.foeName}</b><small>{storyMatchLabel(m)}</small></p>
-    <div className="chronicle-buttons">{open&&<button type="button" className="circuit-link" onClick={()=>open(lower||m.report)}>查看战报</button>}
+    <div className="chronicle-buttons">{open&&<button type="button" className="circuit-link" onClick={()=>open(lower||m.report,true)}>查看战报</button>}
       <button type="button" className="circuit-link" aria-pressed={!!pinned} onClick={()=>setMessage(state.markChronicle({kind:'highlight',key:m.key}).message)}>{pinned?'取消收藏':'收藏高光'}</button></div>
     {message&&<small role="status">{message}</small>}
   </li>;

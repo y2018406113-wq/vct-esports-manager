@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { ALL_MAPS, MAPS_BY_ID, TEAMS_BY_ID, isMapActiveInPool } from '../../data';
 import { attackSmokeSpots } from '../../data/maps/smokes';
+import type { ReviewScrim } from '../reports/MatchReportDialog';
 import { MapPracticeEntry } from '../lobby/MapPractice';
 import {
   checkLineOfSight,
@@ -235,7 +236,7 @@ function createDemoActors(map: TacticalMapData): DemoActorRuntime[] {
   return actors;
 }
 
-export function MapLabView({openPractice=false}:{openPractice?:boolean}={}) {
+export function MapLabView({openPractice=false,reviewScrim}:{openPractice?:boolean;reviewScrim?:ReviewScrim}={}) {
   const [selectedMapId, setSelectedMapId] = useState<MapId>('abyss');
   const map = MAPS_BY_ID[selectedMapId];
 
@@ -638,7 +639,7 @@ export function MapLabView({openPractice=false}:{openPractice?:boolean}={}) {
 
   return (
     <div className="broadcast-grid-bg mx-auto max-w-7xl px-4 py-5 sm:px-8">
-      <MapPracticeEntry key={openPractice?'review-training':'practice'} startOpen={openPractice} />
+      <MapPracticeEntry key={reviewScrim?reviewScrim.opponentId+':'+reviewScrim.map:openPractice?'review-training':'practice'} startOpen={openPractice} reviewScrim={reviewScrim} />
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Left: PixiJS Broadcast Tactical Radar */}
         <div className="min-w-0 space-y-3 lg:col-span-7">

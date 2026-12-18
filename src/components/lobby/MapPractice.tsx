@@ -1,3 +1,4 @@
+import type { ReviewScrim } from '../reports/MatchReportDialog';
 import { ScrimLabEntry } from './ScrimLabEntry';
 import { useId, useState } from 'react';
 import { ChevronDown, CircleHelp, Target } from 'lucide-react';
@@ -44,7 +45,7 @@ export function MasteryTip() {
   </span>;
 }
 
-export function MapPracticeEntry({startOpen=false}:{startOpen?:boolean}={}) {
+export function MapPracticeEntry({startOpen=false,reviewScrim}:{startOpen?:boolean;reviewScrim?:ReviewScrim}={}) {
   const career = useCareerStore();
   const [open, setOpen] = useState(startOpen);
   const [careNotice,setCareNotice]=useState('');
@@ -63,7 +64,7 @@ export function MapPracticeEntry({startOpen=false}:{startOpen?:boolean}={}) {
         专项练图 / 约训练赛 <ChevronDown aria-hidden="true" size={16} className={open ? 'rotate-180' : ''}/>
       </button>
     </div>
-    <ScrimLabEntry/>
+    <ScrimLabEntry reviewScrim={reviewScrim}/>
     <details className="my-2 min-w-0 rounded-board border border-rule p-3">
       <summary className="cursor-pointer font-bold text-ink">重点图池自动托管</summary>
       {(()=>{

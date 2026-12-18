@@ -14,7 +14,7 @@ import { FirstVisitFanNotice, FooterFanDisclaimer } from './components/lobby/Fan
 import { UpdateChangelog } from './components/lobby/UpdateChangelog';
 import { SeasonSponsor } from './components/lobby/SeasonSponsor';
 import { DisplayDensity } from './components/lobby/DisplayDensity';
-import { MatchReportProvider } from './components/reports/MatchReportDialog';
+import { MatchReportProvider, type ReviewScrim } from './components/reports/MatchReportDialog';
 import { FinanceDialog, FinanceNotice } from './components/lobby/ClubFinance';
 import { FinanceCrisisNotice } from './components/lobby/FinanceCrisisNotice';
 import { getActiveStageMatches, liveMatchScope, useCareerStore, useMatchStore } from './store';
@@ -23,7 +23,7 @@ import type { HeatmapKillPoint, MapScoreRecord, ScheduleMatch, Team } from './ty
 import { lineupNotice } from './store/transferWindow';
 
 const LiveMatchView = loadPanel(() => import('./components/broadcast/LiveMatchView').then(m => m.LiveMatchView));
-const MapLabView = loadPanel<{openPractice?:boolean}>(() => import('./components/canvas/MapLabView').then(m => m.MapLabView));
+const MapLabView = loadPanel<{openPractice?:boolean;reviewScrim?:ReviewScrim}>(() => import('./components/canvas/MapLabView').then(m => m.MapLabView));
 const SeasonStats = loadPanel(() => import('./components/reports/SeasonStats').then(m => m.SeasonStats));
 const TransferHub = lazy(() => import('./components/lobby/manager/TransferHub'));
 const SeasonHub = loadPanel(() => import('./components/lobby/SeasonHub').then(m => m.SeasonHub));
@@ -40,7 +40,7 @@ import { ChronicleEntry } from './components/reports/ChronicleEntry';
 const CareerAwardsNotice = loadPanel(() => import('./components/reports/PlayerHonors').then(m => m.CareerAwardsNotice));
 
 type AppWorkspaceView = 'CAREER' | 'LIVE_MATCH' | 'MAP_LAB' | 'STATS' | 'MARKET' | 'CHALLENGERS' | 'CHALLENGERS_LIVE' | 'COACH';
-type AppWorkspace = { scope: string; view: AppWorkspaceView; match: ScheduleMatch | null; customId?: string; marketFocus?:'free'|'youth'|'sell'; signing?:Signing; contractFocus?:boolean; trainingFocus?:boolean };
+type AppWorkspace = { scope: string; view: AppWorkspaceView; match: ScheduleMatch | null; customId?: string; marketFocus?:'free'|'youth'|'sell'; signing?:Signing; contractFocus?:boolean; trainingFocus?:boolean; reviewScrim?:ReviewScrim };
 
 export function App() {
   const phase = useCareerStore((s) => s.phase);
@@ -197,9 +197,9 @@ export function App() {
   };
 
   return (
-    <MatchReportProvider scope={scope} onReviewGo={to=>{
+    <MatchReportProvider scope={scope} onReviewGo={(to,reviewScrim)=>{
       if(!canLeaveDraft(draftDirty.current))return false;
-      setWorkspace({scope,view:'MAP_LAB',match:null,trainingFocus:to==='training'});
+      setWorkspace({scope,view:'MAP_LAB',match:null,trainingFocus:to==='training',reviewScrim});
       window.scrollTo(0,0);
       return true;
     }}>
@@ -325,7 +325,7 @@ export function App() {
       ) : workspaceView === 'STATS' && activeSlotId ? (
         <SeasonStats key={scope} />
       ) : workspaceView === 'MAP_LAB' ? (
-        <MapLabView openPractice={workspace.trainingFocus} />
+        <MapLabView openPractice={workspace.trainingFocus} reviewScrim={workspace.reviewScrim} />
       ) : workspaceView === 'LIVE_MATCH' ? (
         historical && !watchedMatch && !activeLiveMatch ? (
           <section className="mx-auto max-w-7xl space-y-3 p-6">
