@@ -910,7 +910,7 @@ export function TacticalMap({
       app.ticker?.stop();
       if(!canvasOnly){setRecoverInCanvas(true);return;}
       onScreen=false;
-      host.textContent='';
+      if(host)host.textContent='';
       setAssetStatus('unavailable');
     }
     function cancelPaint() {
