@@ -96,10 +96,11 @@ export function planLab(state:CareerState,plan:ScrimPlan,r:LabRequest) {
 }
 
 export function labIntel(history:readonly LabReport[],s:Pick<CareerState,'seasonYear'|'phase'|'currentWeek'>,club:Team,foe:Team,
-    fixture:string|undefined,map:MapId|undefined) {
+    fixture:string|undefined,map:MapId|undefined):LabReport|undefined {
   if(!Array.isArray(history))return;
+  const rows:readonly LabReport[]=history;
   const sig=foeSignature(foe);
-  return history.slice(-LAB_KEEP).reverse().find(r=>r.year===s.seasonYear&&r.phase===s.phase&&r.patch===APP_VERSION&&
+  return rows.slice(-LAB_KEEP).reverse().find(r=>r.year===s.seasonYear&&r.phase===s.phase&&r.patch===APP_VERSION&&
     r.club===club.id&&r.foe===foe.id&&r.foeSignature===sig&&(!map||r.map===map)&&
     r.fixture===fixture&&s.currentWeek>=r.week&&s.currentWeek-r.week<=2);
 }
