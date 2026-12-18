@@ -10,7 +10,7 @@ export interface ChangelogRelease {
 // Newest first. Add a release here and update APP_VERSION when publishing it.
 export const CHANGELOG: readonly ChangelogRelease[] = [
   {version:'v4.2.2',title:'比赛稳定性修复',entries:[
-    {title:'进场数据检查与恢复',description:'进场检查旧阵容、轮换和战术引用；2.5D 初始化异常时切回 2D。比赛遇到异常时可尝试 2D 重试、快算或安全返回。'},
+    {title:'进场数据检查与恢复',description:'修复旧存档中选手缺少英雄池时进入赛前页崩溃的问题。进场时清理已离队第六人与失效战术指令，首发不足五人时提示补员。比赛页独立隔离异常，可切 2D 重试、确认后快算本场或安全返回大厅；2.5D 初始化失败自动切回 2D。'},
   ]},
   {
     version:'v4.2.1',title:'更像职业选手的新秀 ID',
