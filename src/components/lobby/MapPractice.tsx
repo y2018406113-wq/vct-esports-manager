@@ -43,9 +43,9 @@ export function MasteryTip() {
   </span>;
 }
 
-export function MapPracticeEntry() {
+export function MapPracticeEntry({startOpen=false}:{startOpen?:boolean}={}) {
   const career = useCareerStore();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(startOpen);
   const [careNotice,setCareNotice]=useState('');
   const id = useId();
   const team = career.userTeamId && career.teams[career.userTeamId];

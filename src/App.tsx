@@ -23,7 +23,7 @@ import type { HeatmapKillPoint, MapScoreRecord, ScheduleMatch, Team } from './ty
 import { lineupNotice } from './store/transferWindow';
 
 const LiveMatchView = loadPanel(() => import('./components/broadcast/LiveMatchView').then(m => m.LiveMatchView));
-const MapLabView = loadPanel(() => import('./components/canvas/MapLabView').then(m => m.MapLabView));
+const MapLabView = loadPanel<{openPractice?:boolean}>(() => import('./components/canvas/MapLabView').then(m => m.MapLabView));
 const SeasonStats = loadPanel(() => import('./components/reports/SeasonStats').then(m => m.SeasonStats));
 const TransferHub = lazy(() => import('./components/lobby/manager/TransferHub'));
 const SeasonHub = loadPanel(() => import('./components/lobby/SeasonHub').then(m => m.SeasonHub));
@@ -39,7 +39,7 @@ const GrassrootsSeatPanel = lazy(() => import('./components/lobby/challengers/Ch
 const CareerAwardsNotice = loadPanel(() => import('./components/reports/PlayerHonors').then(m => m.CareerAwardsNotice));
 
 type AppWorkspaceView = 'CAREER' | 'LIVE_MATCH' | 'MAP_LAB' | 'STATS' | 'MARKET' | 'CHALLENGERS' | 'CHALLENGERS_LIVE' | 'COACH';
-type AppWorkspace = { scope: string; view: AppWorkspaceView; match: ScheduleMatch | null; customId?: string; marketFocus?:'free'|'youth'|'sell'; signing?:Signing; contractFocus?:boolean };
+type AppWorkspace = { scope: string; view: AppWorkspaceView; match: ScheduleMatch | null; customId?: string; marketFocus?:'free'|'youth'|'sell'; signing?:Signing; contractFocus?:boolean; trainingFocus?:boolean };
 
 export function App() {
   const phase = useCareerStore((s) => s.phase);
@@ -196,7 +196,12 @@ export function App() {
   };
 
   return (
-    <MatchReportProvider scope={scope}>
+    <MatchReportProvider scope={scope} onReviewGo={to=>{
+      if(!canLeaveDraft(draftDirty.current))return false;
+      setWorkspace({scope,view:'MAP_LAB',match:null,trainingFocus:to==='training'});
+      window.scrollTo(0,0);
+      return true;
+    }}>
     <OpenMarket.Provider value={openMarket}>
     <div className="min-h-screen bg-void text-ink">
       {/* Global Broadcast Top Switcher */}
@@ -318,7 +323,7 @@ export function App() {
       ) : workspaceView === 'STATS' && activeSlotId ? (
         <SeasonStats key={scope} />
       ) : workspaceView === 'MAP_LAB' ? (
-        <MapLabView />
+        <MapLabView openPractice={workspace.trainingFocus} />
       ) : workspaceView === 'LIVE_MATCH' ? (
         historical && !watchedMatch && !activeLiveMatch ? (
           <section className="mx-auto max-w-7xl space-y-3 p-6">

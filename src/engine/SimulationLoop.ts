@@ -11,6 +11,7 @@ import { AGENTS, AGENTS_BY_ID, MAPS_BY_ID, MAP_IDS, WEAPONS_BY_ID } from '../dat
 import { defaultFive, hasMapRotation, mapParticipants, resolveMapTeam, sameParticipants, selectedMapPlayers, validMapRotation } from './MapLineups';
 import { completeMapProfile, mapForTeams } from '../data/maps/simulationProfiles';
 import { playerStyle } from '../data/playerStyle';
+import { encodeReviewRound, makeReviewTrace } from './MatchReviewTelemetry';
 import { getKillFeedDisplayLabelZh } from '../utils/killFeedLabels';
 import { internationalPressureForRound, LAN_OPENING_ROUNDS, validInternationalExperience, type OpeningPressure } from './InternationalPressure';
 import type { BroadcastPresentation } from './BroadcastPresentation';
@@ -2772,10 +2773,17 @@ export class MatchSimulator {
 
     // Compute round-level totals safely (priorMapsTotalsById is rolled forward when map ends)
     const strategy = this.tacticalAI.getStrategyHistory();
+    const reviewRow = encodeReviewRound({
+      number:this.roundNumber,winner:winnerSide,attack:this.attackingSide,
+      tiers:[this.teamAEconomy.buyTier,this.teamBEconomy.buyTier],
+      equipment:[this.teamAEconomy.equipmentValue,this.teamBEconomy.equipmentValue],
+      kills:[...this.killFeed].reverse(),
+    },this.players.map(p=>[p.playerId,p.teamSide]));
     const entry: RoundHistoryEntry = {
       roundNumber: this.roundNumber,
       winnerSide,
       reason,
+      reviewRow,
       teamABuyTier: this.teamAEconomy.buyTier,
       teamBBuyTier: this.teamBEconomy.buyTier,
       attackingSide: this.attackingSide,
@@ -2922,6 +2930,7 @@ export class MatchSimulator {
       winnerId: mapWinner === 'A' ? this.teamA.id : this.teamB.id,
       mvpPlayerId: combatAwards?.mvpPlayerId ?? '',
       playerTotals,
+      review: makeReviewTrace(this.players.map(p=>[p.playerId,p.teamSide]),this.roundHistory.map(r=>r.reviewRow??'')),
       ...(combatAwards ? { combatAwards } : {}),
       startingAttackTeamId:
         this.initialAttackingSide === 'A' ? this.teamA.id : this.teamB.id,

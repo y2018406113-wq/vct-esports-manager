@@ -235,7 +235,7 @@ function createDemoActors(map: TacticalMapData): DemoActorRuntime[] {
   return actors;
 }
 
-export function MapLabView() {
+export function MapLabView({openPractice=false}:{openPractice?:boolean}={}) {
   const [selectedMapId, setSelectedMapId] = useState<MapId>('abyss');
   const map = MAPS_BY_ID[selectedMapId];
 
@@ -638,7 +638,7 @@ export function MapLabView() {
 
   return (
     <div className="broadcast-grid-bg mx-auto max-w-7xl px-4 py-5 sm:px-8">
-      <MapPracticeEntry />
+      <MapPracticeEntry key={openPractice?'review-training':'practice'} startOpen={openPractice} />
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Left: PixiJS Broadcast Tactical Radar */}
         <div className="min-w-0 space-y-3 lg:col-span-7">

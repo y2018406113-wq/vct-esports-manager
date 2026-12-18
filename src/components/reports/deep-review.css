@@ -1,0 +1,19 @@
+.deep-review{display:grid;gap:1rem;min-width:0;color:#e6eef8}
+.deep-intro,.deep-controls{display:flex;flex-wrap:wrap;align-items:center;gap:.55rem}
+.deep-intro{justify-content:space-between}.deep-intro h3{margin:.1rem 0;font-size:1.5rem}.deep-intro small{color:#7cdacc;font-weight:650;letter-spacing:.09em}
+.deep-grid{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:1rem;align-items:start}
+.deep-card{min-width:0;padding:.85rem;border:1px solid #2e4054;border-radius:.7rem;background:#131d2c}
+.deep-card h4{margin:0 0 .55rem;color:#f0f6fb;font-weight:700}
+.deep-muted{font-size:.83rem;color:#b6c7d8;margin:.4rem 0}
+.deep-review label{display:inline-grid;gap:.15rem;font-size:.78rem;min-width:0;max-width:100%}
+.deep-review select{max-width:100%;border:1px solid #456079;color:#ecf4fa;background:#192638;padding:.32rem .46rem;border-radius:.35rem}
+.deep-map,.deep-chart{display:block;width:100%;height:auto}.deep-map{max-width:28rem;margin:.55rem auto 0;border-radius:.5rem}
+.deep-chart line{stroke:#385065}.deep-chart text{fill:#b9cbd9;font-size:14px}
+.deep-chart .deep-turn{stroke:#edd17f;stroke-dasharray:4 5;opacity:.48}
+.deep-card ul,.deep-card ol{margin:.55rem 0 0;padding-left:1.25rem}.deep-card li{margin:.3rem 0;color:#d1dce8}.deep-card ul b{color:#f9dc8a}
+.deep-round{max-height:13.5rem;overflow:auto;font-size:.78rem}.deep-round>div{display:grid;grid-template-columns:2rem 1fr 1fr auto;gap:.28rem;padding:.35rem;border-bottom:1px solid #273c51}
+.deep-player{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem 1rem}.deep-radar{width:min(100%,12.5rem);height:auto}
+.deep-radar polygon,.deep-radar line{fill:none;stroke:#3d5268}.deep-radar text{fill:#f2f7fc;font-size:10px}.deep-radar circle{fill:#77e0d2}
+.deep-radar .deep-player-fill{fill:#5ce0c54d;stroke:#77e0d2}.deep-player li span{display:inline-block;min-width:6.5em;color:#b6c7d8}
+.deep-card footer p{margin:.5rem 0 .85rem;color:#e2edf6}
+@media(max-width:680px){.deep-grid{grid-template-columns:minmax(0,1fr)}.deep-review,.deep-grid{gap:.65rem}.deep-card{padding:.66rem}.deep-filters>*{flex:1 0 42%}}

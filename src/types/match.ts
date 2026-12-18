@@ -287,6 +287,8 @@ export interface RoundStrategyHistory {
 }
 
 export interface RoundHistoryEntry {
+  /** Compact review sample captured before round equipment and kill feed change. */
+  reviewRow?: string;
   roundNumber: number;
   winnerSide: TeamSide;
   reason: 'ELIMINATION' | 'SPIKE_DETONATED' | 'SPIKE_DEFUSED' | 'TIME_EXPIRED';

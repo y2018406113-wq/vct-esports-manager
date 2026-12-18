@@ -3,7 +3,7 @@ import type { CareerSaveSnapshot, MatchReport } from '../types';
 import { indexReportNames } from './regenRegistry';
 
 type Reports = Record<string,MatchReport>;
-type Detail = [MatchReport['players'], MatchReport['awardRoles']];
+type Detail = [MatchReport['players'], MatchReport['awardRoles'], MatchReport['review']?];
 export type ReportBlock = { token:string; headers:string; details:Uint8Array; size:number; names:string[] };
 export type StoredSave = CareerSaveSnapshot & { reportBlocks?:string[] };
 
@@ -34,9 +34,9 @@ function pack(rows:MatchReport[]):ReportBlock|undefined {
   const names=new Set<string>();
   const headers=JSON.stringify(rows.map(row=>{
     for(const p of row.players)names.add(p[1].trim().toLowerCase());
-    return {...row,players:null,awardRoles:row.awardRoles?null:undefined};
+    return {...row,players:null,awardRoles:row.awardRoles?null:undefined,review:row.review?null:undefined};
   }));
-  const data=new TextEncoder().encode(JSON.stringify(rows.map(row=>[row.players,row.awardRoles])));
+  const data=new TextEncoder().encode(JSON.stringify(rows.map(row=>row.review?[row.players,row.awardRoles,row.review]:[row.players,row.awardRoles])));
   if(data.length>32*1024*1024)return;
   const details=deflateSync(data,{level:1});
   const block={headers,details,names:[...names],size:data.length,token:''};
@@ -83,6 +83,7 @@ export function joinSave(stored:StoredSave,blocks:ReportBlock[]):CareerSaveSnaps
     rows.forEach((row,i)=>{
       Object.defineProperty(row,'players',{enumerable:true,get:()=>read()[i]![0]});
       if('awardRoles' in row)Object.defineProperty(row,'awardRoles',{enumerable:true,get:()=>read()[i]![1]});
+      if('review' in row)Object.defineProperty(row,'review',{enumerable:true,get:()=>read()[i]![2]});
       const key=row.year+':'+row.id;
       if(reports[key]||body.matchReports?.[key])throw Error('战报编号重复');
       reports[key]=row;

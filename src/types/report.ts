@@ -32,7 +32,10 @@ export interface ReportTeam {
   region?: RegionId;
 }
 
+/** Per-map IDs and capped, base64-packed round samples. Missing is unrecorded evidence. */
+export type MatchReviewTrace = [actors: Array<[id:string,side:TeamSide]>, rows: string[]];
 export interface MatchReport {
+  review?: Array<MatchReviewTrace | null>;
   id: string;
   year: number;
   at?: string;

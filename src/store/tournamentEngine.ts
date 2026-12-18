@@ -7,6 +7,7 @@ import { hasMapRotation, mapParticipants, resolveMapTeam, validMapRotation } fro
 import { quickScript, scriptRoundEdge } from '../engine/ScriptPlanner';
 import { createSeededRng } from '../engine/SeededRng';
 import { autoCompleteBPVeto, bansFromVeto, createInitialBPVetoState, draftAgentsForMap, simulationAgentFit } from '../engine/BPEngine';
+import { encodeReviewRound, makeReviewTrace } from '../engine/MatchReviewTelemetry';
 import { quickReport } from '../engine/reportTelemetry';
 import { EXTENDED_PLANS, extendedQuickFit } from '../data/extendedAgents';
 import { originalDraft } from './playerEditor';
@@ -604,6 +605,7 @@ export function simulateSingleMapScore(
   let lossStreakA = 0;
   let lossStreakB = 0;
   let round = 1;
+  const reviewRows: string[] | undefined = options?.captureTrainingAgents ? [] : undefined;
   const report = options?.reportSeed ? quickReport(teamA, teamB, options.reportSeed + ':' + mapId) : undefined;
 
   while (!hasMapFinished(scoreA, scoreB) && round <= 60) {
@@ -695,6 +697,7 @@ export function simulateSingleMapScore(
     const roundWinner: 'A' | 'B' = atkWon ? atkSide : atkIsA ? 'B' : 'A';
     prevRoundWinner = roundWinner;
     report?.round(roundWinner);
+    reviewRows?.push(encodeReviewRound({number:round,winner:roundWinner,attack:atkSide}));
 
     if (roundWinner === 'A') {
       scoreA += 1;
@@ -746,6 +749,7 @@ export function simulateSingleMapScore(
     attackerRoundsWon,
     defenderRoundsWon,
     ...(report ? { reportStats: report.finish() } : {}),
+    ...(reviewRows ? {review:makeReviewTrace([],reviewRows)} : {}),
     ...(options?.captureTrainingAgents ? {trainingAgents:{
       ...(options.teamAAgents??draftMapLineup(teamA,mapId)),
       ...(options.teamBAgents??draftMapLineup(teamB,mapId)),

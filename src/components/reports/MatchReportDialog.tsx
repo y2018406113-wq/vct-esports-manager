@@ -6,7 +6,11 @@ import { useCareerStore } from '../../store';
 import type { MatchReport, ReportSource, ScheduleMatch } from '../../types';
 import { useCoachDialog } from '../lobby/useCoachDialog';
 import { MatchFinanceCredits } from '../lobby/ClubFinance';
+import { loadPanel, ViewBoundary } from '../loadPanel';
 import './reports.css';
+
+const DeepMatchReview = loadPanel(() => import('./DeepMatchReview').then(m=>m.DeepMatchReview));
+export type ReviewDestination = 'tactics' | 'training';
 
 const ReportOpener = createContext<((report: MatchReport) => void) | undefined>(undefined);
 export const useOpenReport = () => useContext(ReportOpener);
@@ -21,12 +25,12 @@ export function sourceLabel(sources: Set<ReportSource>) {
   return sources.size > 1 ? '实况 + 快算估算' : sources.has('live') ? '2D 实况' : sources.has('quick') ? '快算估算' : '仅比分';
 }
 
-export function MatchReportProvider({ children, scope }: { children: ReactNode; scope: string }) {
+export function MatchReportProvider({ children, scope, onReviewGo }: { children: ReactNode; scope: string; onReviewGo: (to:ReviewDestination)=>boolean }) {
   const [active, set] = useState<{ scope: string; report: MatchReport }>();
   const open = useCallback((report: MatchReport) => set({ scope, report }), [scope]);
   return <ReportOpener.Provider value={open}>
     {children}
-    {active?.scope === scope && <ReportDialog report={active.report} close={() => set(undefined)} />}
+    {active?.scope === scope && <ReportDialog key={active.report.year+':'+active.report.id} report={active.report} close={() => set(undefined)} onGo={to=>{if(onReviewGo(to))set(undefined);}} />}
   </ReportOpener.Provider>;
 }
 
@@ -53,7 +57,8 @@ export function LatestMatchReportButton({ teamId }: { teamId: string }) {
   </button>;
 }
 
-function ReportDialog({ report, close }: { report: MatchReport; close: () => void }) {
+function ReportDialog({ report, close, onGo }: { report: MatchReport; close: () => void; onGo:(to:ReviewDestination)=>void }) {
+  const [deep,setDeep]=useState(false);
   const dialog = useCoachDialog();
   const sources = reportSources(report);
   const awards = reportCombatAwards(report);
@@ -80,6 +85,11 @@ function ReportDialog({ report, close }: { report: MatchReport; close: () => voi
           </li>)}</ul> : <p className="text-muted text-caption">此场未保留分图比分。</p>}
       </header>
       <div className="report-content">
+        <nav className="report-review-tabs" aria-label="战报视图">
+          <button type="button" className="circuit-link" aria-pressed={!deep} onClick={()=>setDeep(false)}>战报总览</button>
+          <button type="button" className="circuit-link" aria-pressed={deep} onClick={()=>setDeep(true)}>深度复盘</button>
+        </nav>
+        {deep ? <ViewBoundary exit={()=>setDeep(false)}><DeepMatchReview report={report} onGo={onGo}/></ViewBoundary> : <>
         <MatchFinanceCredits season={report.year} matchId={report.id}/>
         {!report.players.length ? <p role="status" className="report-empty">
           {report.scoreOnly === 'legacy' ? '旧存档未保留选手统计。' : report.scoreOnly === 'manual' ? '这场只录入了比分，没有选手统计。' : '这场仅模拟比分，没有选手统计。'}
@@ -120,6 +130,7 @@ function ReportDialog({ report, close }: { report: MatchReport; close: () => voi
           </div>
           <p className="report-note">胜方最佳获 MVP，败方最佳获 SVP。先比较 ACS，并列再比 K−D、ADR 和首杀。数据不完整时不评选。
             {' '}ACS：每回合战斗分；ADR：每回合伤害；HS%：有效枪击爆头比例；FK/FD：首杀/首死。</p>
+        </>}
         </>}
       </div>
     </article>

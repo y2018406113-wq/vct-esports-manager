@@ -235,11 +235,19 @@ function validScrims(v: unknown) {
         identifier(x.teamId) && year(x.seasonYear) && identifier(x.fixtureId) &&
         array(x.lineup,identifier) && validScore(x.score)));
 }
+function validReview(v:unknown, maps:number) {
+  return Array.isArray(v)&&v.length===maps&&v.every(t=>t===null||
+    (Array.isArray(t)&&t.length===2&&Array.isArray(t[0])&&t[0].length<=10&&
+      t[0].every(a=>Array.isArray(a)&&a.length===2&&identifier(a[0])&&side(a[1]))&&
+      Array.isArray(t[1])&&t[1].length<=64&&
+      t[1].every(row=>typeof row==='string'&&row.length>=8&&row.length<=104&&/^[A-Za-z0-9+/]+={0,2}$/.test(row))));
+}
 function validReports(v: unknown) {
   const team = (t: unknown) => obj(t) && identifier(t.id) && str(t.name) && str(t.shortName);
   return dict(v,r=>obj(r) && identifier(r.id) && year(r.year) && Array.isArray(r.score) &&
     r.score.length === 2 && r.score.every(n=>int(n,0,5)) && team(r.teamA) && team(r.teamB) &&
     array(r.maps,m=>Array.isArray(m) && m.length >= 3 && nullable(m[0],hasText) && int(m[1],0,500) && int(m[2],0,500)) &&
+    optional(r.review,trace=>validReview(trace,(r.maps as unknown[]).length)) &&
     optional(r.mapParticipants,rows=>Array.isArray(rows) && rows.every(validParticipants) &&
       !!roundsByParticipant(rows,(r.maps as Array<[unknown,number,number]>).map(m=>m[1]+m[2]))) &&
     optional(r.competition,n=>enumOf(n,REPORT_COMPETITIONS)) && optional(r.awardRoles,validAwardRoles) && array(r.players,p=>Array.isArray(p) && p.length >= 4 && identifier(p[0]) && str(p[1]) && side(p[2]) &&

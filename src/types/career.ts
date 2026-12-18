@@ -138,6 +138,7 @@ export interface CoachMapNote {
 }
 
 export interface MapScoreRecord {
+  review?: import('./report').MatchReviewTrace;
   /** Exact active lineup only, never the unplayed remainder of a veto. */
   trainingAgents?: Record<string,string>;
   /** One map's unrounded player totals, present only when recorded by a simulator. */

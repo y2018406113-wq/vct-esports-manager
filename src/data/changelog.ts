@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v4.4.0';
+export const APP_VERSION = 'v4.5.0';
 
 export interface ChangelogRelease {
   version: string;
@@ -9,6 +9,10 @@ export interface ChangelogRelease {
 
 // Newest first. Add a release here and update APP_VERSION when publishing it.
 export const CHANGELOG: readonly ChangelogRelease[] = [
+  {version:'v4.5.0',title:'深度赛事复盘',entries:[
+    {title:'按回合看经济与转折',description:'赛后战报可查看实况购枪后的装备价值、购买类型与胜负转折；快算能看已记录赛果，不补造经济。'},
+    {title:'地图热力与选手六维',description:'按图、队伍、攻防与选手筛选真实击杀、首杀和首死位置；查看本场六维数据，再直达战术图池或训练。'},
+  ]},
   {version:'v4.4.0',title:'V5.0 底层架构升级第一弹',entries:[
     {title:'百年王朝存档分块瘦身',description:'战报按块压缩，保留历史比赛与生涯数据；2090 年超长档也可完整导出和恢复。'},
     {title:'首屏按需加载',description:'选手工坊、存档迁移和实况等功能按需加载；首屏主脚本 gzip 体积约减少 36%。'},

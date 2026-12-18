@@ -619,7 +619,7 @@ function updateMatchInArray(
       loserId: derivedLoserId,
       // Compact player data is stored once per fixture, not in every schedule alias.
       mapResults: outcome.mapResults.map(score => {
-        const { reportStats: _report, playerTotals: _totals, combatAwards: _awards, ...result } = score;
+        const { reportStats: _report, playerTotals: _totals, combatAwards: _awards, review: _review, ...result } = score;
         const trainingAgents=playedAgentEvidence(score);
         return trainingAgents ? {...result,trainingAgents} : result;
       }),
@@ -3165,7 +3165,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         winnerId,
         loserId,
         bansBySide:live?.matchId===matchId?live.bansBySide:undefined,
-        mapResults: live?.matchId===matchId ? mapResults : mapResults.map(m=>{const {trainingAgents:_a,playerTotals:_p,...score}=m;return score;}),
+        mapResults: live?.matchId===matchId ? mapResults : mapResults.map(m=>{const {trainingAgents:_a,playerTotals:_p,review:_review,...score}=m;return score;}),
         historicalMapPoolId: historicalMapResult(pool),
       });
 

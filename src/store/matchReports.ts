@@ -98,6 +98,8 @@ export function createMatchReport(
   };
   // Scores and historic MVP identifiers do not imply a roster or combat events.
   if (!evidence) return report;
+  const review = report.maps.map(([map], i) => map && evidence[i]?.mapId===map ? evidence[i]?.review ?? null : null);
+  if (review.some(Boolean)) report.review = review;
   const participation = teamA && teamB ? playedMapParticipants(evidence,teamA,teamB) : undefined;
   if (evidence.some(m=>m.participants) && !participation) return report;
   if (participation) report.mapParticipants = participation;
