@@ -910,6 +910,7 @@ export function TacticalMap({
       app.ticker?.stop();
       if(!canvasOnly){setRecoverInCanvas(true);return;}
       onScreen=false;
+      host.textContent='';
       setAssetStatus('unavailable');
     }
     function cancelPaint() {
@@ -1958,9 +1959,11 @@ export function TacticalMap({
           }
         }
       };
+      // Pixi normally schedules a second unguarded render in its Application plugin.
+      app.ticker.remove(app.render,app);
       app.ticker.add(ticker => {
         if (!canPaint()) { app.ticker.stop(); return; }
-        try {drawFrame?.(ticker.deltaMS);} catch {renderFailure();return;}
+        try {drawFrame?.(ticker.deltaMS);app.render();} catch {renderFailure();return;}
         if (!animate()) app.ticker.stop();
       });
       refreshMap.current = refresh;

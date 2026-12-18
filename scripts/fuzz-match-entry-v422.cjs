@@ -209,7 +209,7 @@ const legacyPath=process.env.EDG_LEGACY_SAVE;
      await t(p,'holo-webgl').waitFor({timeout:30000});
      for(let map=0;map<10&&!await t(p,'confirm-match-result').isVisible();map++){
        if(await t(p,'skip-map-btn').isEnabled())await t(p,'skip-map-btn').evaluate(x=>x.click());
-       await p.waitForFunction(()=>document.querySelector('[data-testid="confirm-match-result"]')||
+       await p.waitForFunction(()=>!!document.querySelector('[data-testid="confirm-match-result"]')||
           !document.querySelector('[data-testid="skip-progress"]'),{}, {timeout:120000});
        const resume=p.getByRole('button',{name:/恢复比赛|确认.*战术/}).first();
        if(await resume.isVisible())await resume.click();
