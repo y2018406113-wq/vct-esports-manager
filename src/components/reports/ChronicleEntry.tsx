@@ -18,10 +18,12 @@ export function ChronicleEntry({legends=false}:{legends?:boolean}={}){
 }
 export function RivalryEntry({home,foe,compact}:{home:Team;foe:Team;compact?:boolean}){
   const [open,setOpen]=useState(false);
-  const s=useCareerStore();
-  const row=useMemo(()=>rivalries(s,home.id).find(r=>sameClub(r.id,foe.id)),
-    [s.matchReports,s.playerHonors,s.seasonYear,home.id,foe.id]);
-  const alumni=significantAlumni(foe.roster,home.id,s.seasonYear,s.playerHonors);
+  const matchReports=useCareerStore(s=>s.matchReports);
+  const playerHonors=useCareerStore(s=>s.playerHonors);
+  const seasonYear=useCareerStore(s=>s.seasonYear);
+  const row=useMemo(()=>matchReports&&rivalries({matchReports,playerHonors,seasonYear},home.id).find(r=>sameClub(r.id,foe.id)),
+    [matchReports,playerHonors,seasonYear,home.id,foe.id]);
+  const alumni=significantAlumni(foe.roster,home.id,seasonYear,playerHonors);
   if(compact&&!row&&!alumni.length)return null;
   return <div className="my-2 min-w-0 rounded-md border border-rule px-2 py-1 text-caption" data-testid="rivalry-brief">
     <button type="button" aria-expanded={open} className="circuit-link wrap-anywhere" onClick={()=>setOpen(!open)}>

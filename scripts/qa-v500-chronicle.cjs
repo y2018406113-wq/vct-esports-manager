@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),zlib=require('node:zlib');
-const q=path.resolve(process.argv[2]),dist=path.join(q,'dist-final'),prev=path.resolve(q,'../v380-qa');
+const q=path.resolve(process.argv[2]),dist=path.join(q,'dist-v500'),prev=path.resolve(q,'../v380-qa');
 const native=require(path.join(prev,'arena.cjs'));
 const b=(p,n)=>p.getByRole('button',{name:n,exact:typeof n==='string'});
 const backup='C:/Users/y2018/AppData/Local/Temp/v500-9245513/final-ui2090.json';
