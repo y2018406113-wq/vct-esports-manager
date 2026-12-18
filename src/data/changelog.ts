@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v4.5.0';
+export const APP_VERSION = 'v4.6.0';
 
 export interface ChangelogRelease {
   version: string;
@@ -9,6 +9,10 @@ export interface ChangelogRelease {
 
 // Newest first. Add a release here and update APP_VERSION when publishing it.
 export const CHANGELOG: readonly ChangelogRelease[] = [
+  {version:'v4.6.0',title:'职业训练赛与战术实验中心',entries:[
+    {title:'约练、试训与双方案对照',description:'用独立随机流打实况训练，支持替补和青训试训。同图同强敌对照特工阵容和开局打法，不影响正式赛果、积分、资金或战绩。'},
+    {title:'复盘与赛前 BP 联动',description:'查看每套方案的 ADR、首杀与观察到的对手打法。有效训练情报进入对应地图备战，一键采纳合法配阵。'},
+  ]},
   {version:'v4.5.0',title:'VLR 级深度赛事复盘中心',entries:[
     {title:'按回合看经济与转折',description:'赛后战报可查看实况购枪后的装备价值、购买类型与胜负转折；快算能看已记录赛果，不补造经济。'},
     {title:'地图热力与选手六维',description:'按图、队伍、攻防与选手筛选真实击杀、首杀和首死位置；查看选手六维实战雷达图与教练复盘诊断，再直达战术图池或训练。'},

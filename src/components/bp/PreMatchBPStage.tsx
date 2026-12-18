@@ -60,6 +60,7 @@ import { getActiveStageMatches, liveMatchScope, useCareerStore } from '../../sto
 import { MatchRecovery } from '../broadcast/MatchErrorBoundary';
 import { defaultFive, hasMapRotation, legalMapLineup, lineupField, resolveMapTeam, validDraftAgents } from '../../engine/MapLineups';
 import { MapRosterEditor } from './MapRosterEditor';
+import { LAB_CALLS, labIntel, legalLabAdoption, type LabArm } from '../../store/scrimLab';
 import { packPreparation, preparationKey, restorePreparation } from './preparation';
 import { BenchRotation } from '../lobby/BenchRotation';
 import { LineupCohesion } from '../lobby/LineupCohesion';
@@ -353,6 +354,23 @@ export function PreMatchBPStage({
       return {...prev,[activeDraftMapIdx]:row};
     });
     setOpenings(prev=>({...prev,[activeDraftMapId]:advice.opening}));
+  }
+  const labState=useCareerStore(s=>s.scrimQuota.lab);
+  const freshLab=(isCareerMatch||!!separateFixture)&&labState ? labIntel(labState,useCareerStore.getState(),baseUserTeam,opponent,
+    fixture?.id,activeDraftEntry?.mapId) : undefined;
+  function useLabArm(a:LabArm){
+    if(!activeDraftEntry||!freshLab||stageMode!=='AGENT_DRAFT')return;
+    const next=legalLabAdoption(baseUserTeam,a);
+    if(!next||next.ids&&!canRotate)return;
+    const field=lineupField(userSide), agentField=userSide==='A'?'teamAAgents':'teamBAgents';
+    setDraftsByMapIndex(prev=>{
+      const row={...(prev[activeDraftMapIdx]??activeDraftRow),[agentField]:next.agents};
+      if(next.ids)row[field]=next.ids;else delete row[field];
+      return {...prev,[activeDraftMapIdx]:row};
+    });
+    // An attack-only call must not get applied to a defensive pistol opening.
+    const matchesSide=(freshLab.start==='attack')===(activeDraftEntry.startingAttackSide===userSide);
+    if(matchesSide)setOpenings(prev=>({...prev,[activeDraftMapId]:next.call}));
   }
   function changeMapRoster(ids?:string[]) {
     if (!canRotate || !activeDraftEntry || (ids && !legalMapLineup(baseUserTeam,ids))) return;
@@ -857,6 +875,18 @@ export function PreMatchBPStage({
               </div>
               <p className="text-xs text-muted">一键推荐会配齐所列体系的五名特工；非熟练特工会在选手行标出磨合惩罚，仍可手动调整。</p>
             </section>
+            {freshLab&&<section className="circuit-panel mb-3 min-w-0 space-y-2 p-3" aria-label="本图训练赛情报" data-testid="lab-bp-intel">
+              <h3 className="font-bold">本图训练赛情报 · {freshLab.foeName}</h3>
+              <p className="break-words text-xs text-copy">对手实测特工：{freshLab.results[0]?.enemy.map(id=>AGENTS_BY_ID[id]?.nameZh??id).join(' / ')}</p>
+              {freshLab.results.some(r=>r.plants.length>0)&&<p className="text-xs text-copy">观察到的对手落包点：{[...new Set(freshLab.results.flatMap(r=>r.plants))].join(' / ')}</p>}
+              <div className="flex flex-wrap gap-2">{freshLab.arms.map((a,i)=>{
+                const legal=legalLabAdoption(baseUserTeam,a);
+                const ready=!!legal&&(!legal.ids||canRotate);
+                return <button key={i} type="button" className="circuit-link min-h-11" disabled={!ready}
+                  onClick={guard(()=>useLabArm(a))}>采纳训练方案 {i===0?'A':'B'} · {LAB_CALLS[a.call]}</button>;
+              })}</div>
+              <p className="text-xs text-muted">以已登记阵容为准，青训需先提拔。正式赛起始攻守与实验不同，则只同步特工与合法轮换。</p>
+            </section>}
             {advice&&<section className="circuit-panel mb-3 min-w-0 space-y-1.5 p-3" data-testid="advisor-match-map" aria-label="秘书对手分析">
               <p className="circuit-eyebrow">俱乐部秘书 · 本图对手分析</p>
               <h3 className="break-words font-bold text-good">{advice.title}</h3>

@@ -3014,6 +3014,12 @@ export class MatchSimulator {
     this.startMap(1);
   }
 
+  /** Only a visible opponent plant is eligible for training-ground scouting. */
+  public scrimPlantObservation(): {round:number;site:SiteId}|undefined {
+    if(this.phase==='ROUND_END'&&this.attackingSide==='B'&&this.spikeSite)
+      return {round:this.roundNumber,site:this.spikeSite};
+  }
+
   public getSeriesMapResults(): MapScoreRecord[] {
     return [...this.mapScoreRecords];
   }

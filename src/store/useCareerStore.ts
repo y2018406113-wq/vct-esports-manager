@@ -5,6 +5,7 @@ import { addRetiredCoaches, availableCoaches, coachOfficeDefaults, managedByCoac
 import { secondTeamCandidates } from './youthAcademy';
 import { bansFromVeto, createInitialBPVetoState } from '../engine/BPEngine';
 import { equalRotationDrafts, registerForMaps, validCheckpointRotations } from '../engine/MapLineups';
+import { LAB_KEEP, planLab, savedLabReports, type LabReport, type LabRequest } from './scrimLab';
 import { hasRotationDraft, mapPlans, preparationKey, restorePreparation } from './matchPreparation';
 import { fixtureSeed } from '../engine/SeededRng';
 import { captureHistoricalMatchPool, fitsStrictMapOrder, periodPool2024, readHistoricalMatchPool, type HistoricalMatchPoolSnapshot, type MatchPoolCheck } from './historicalMatchPool';
@@ -257,6 +258,7 @@ export interface CareerActions {
   exportPlayerLibrary: (scope: EditorScope) => string;
   importPlayerLibrary: (scope: EditorScope, json: string) => Promise<void>;
   playScrim: (request: ScrimRequest) => ScrimRecord | null;
+  commitScrimLab: (request:LabRequest,result:LabReport)=>boolean;
   trainMaps: (request: MapTrainingRequest) => ScrimRecord[] | null;
   configureCoreMapCare: (change:{mapId:MapId}|{auto:boolean})=>TransferResult;
   trainAgent: (playerId:string,agent:string,replacement?:string)=>TransferResult;
@@ -370,6 +372,7 @@ function buildScrimQuota(saved?: ScrimQuotaState): ScrimQuotaState {
     remainingThisWeek: saved?.remainingThisWeek ?? maxPerWeek,
     maxPerWeek,
     history: saved?.history ?? [],
+    ...(saved?.lab ? {lab:savedLabReports(saved.lab)} : {}),
     ...(saved?.coreCare?{coreCare:readCoreMapCare(saved.coreCare)}:{}),
   };
 }
@@ -3016,6 +3019,20 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       });
       triggerAutoSave();
       return records;
+    },
+
+    commitScrimLab: (request,result) => {
+      const state=get(), plan=getScrimPlan(state);
+      if('reason' in plan||state.activeLiveMatch||state.activeChallengersMatch) return false;
+      const current=planLab(state,plan,request);
+      if(!current || savedLabReports([result]).length!==1 ||
+         JSON.stringify(result)!==JSON.stringify({...current.header,results:result.results}))return false;
+      // The sandbox may debit today's training allowance and store a compact receipt only.
+      const quota=state.scrimQuota;
+      set({scrimQuota:{...quota,remainingThisWeek:quota.remainingThisWeek-request.arms.length,
+        lab:[...savedLabReports(quota.lab),result].slice(-LAB_KEEP)}});
+      triggerAutoSave();
+      return true;
     },
 
     playScrim: (request) => {

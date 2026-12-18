@@ -364,6 +364,7 @@ export interface CoreMapCare {
   last?:{mapId:MapId;year:number;week:number;points:1;gain:number};
 }
 export interface ScrimQuotaState {
+  lab?: import('../store/scrimLab').LabReport[];
   coreCare?:CoreMapCare;
   remainingThisWeek: number;
   maxPerWeek: number;

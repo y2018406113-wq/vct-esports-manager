@@ -1,3 +1,4 @@
+import { ScrimLabEntry } from './ScrimLabEntry';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Check, ClipboardList, Target } from 'lucide-react';
 import { getTeamAverageRating, MAPS_BY_ID } from '../../data';
@@ -143,10 +144,10 @@ export function ScrimPanel({ readOnly = false, onOpenClub }: { readOnly?: boolea
   const regular = plan?.fixture.stage === 'REGULAR_SEASON';
   const refresh = regular ? '下一周或进入新赛段时补满' : '我队打完本轮或换赛段时补满';
   if (onOpenClub) {
-    return advice && <div className="circuit-panel scrim-panel flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-body">
+    return <><ScrimLabEntry/>{advice && <div className="circuit-panel scrim-panel flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-body">
       <p><strong className="text-good">下场备战　</strong>{advice}</p>
       <button type="button" className="circuit-link" onClick={onOpenClub}>查看训练报告</button>
-    </div>;
+    </div>}</>;
   }
   return <section ref={panel} tabIndex={-1} aria-label="赛间训练赛"
     className="circuit-panel scrim-panel min-w-0 scroll-mt-28 px-4 py-3 text-body sm:px-5">
@@ -167,6 +168,7 @@ export function ScrimPanel({ readOnly = false, onOpenClub }: { readOnly?: boolea
         {open ? '收起训练安排' : '安排训练赛'}
       </button>}
     </div>
+    <ScrimLabEntry/>
     {open && <ScrimPlanner plan={plan} results={results} historical={Boolean(state.historical)}
       onCancel={() => closePlanner()} onPlay={closePlanner}/>}
     {receipt === null && <p role="alert" className="mt-2 text-warn">约练条件已变，未扣次数。请重新安排。</p>}
