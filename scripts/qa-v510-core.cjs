@@ -80,14 +80,18 @@ async function live(p,errors,w){
   const initial=await waitPixel();
   const map=await host.getAttribute('data-map-id');
   await arena.enable(p,map);
+  if(await t(p,'skip-buy-btn').isVisible())await t(p,'skip-buy-btn').evaluate(el=>el.click());
+  await p.waitForFunction(()=>Number(document.querySelector('[data-testid=holo-stage]')?.dataset.time)>=3);
   const fps=await t(p,'holo-webgl').evaluate(c=>new Promise(resolve=>{
-    const gl=c.getContext('webgl2'),clear=gl.clear;
+    const gl=c.getContext('webgl2'),clear=gl.clear,bind=gl.bindFramebuffer;
+    let drawingToCanvas=true;
+    gl.bindFramebuffer=function(target,buffer){if(target!==gl.READ_FRAMEBUFFER)drawingToCanvas=!buffer;return bind.call(this,target,buffer);};
     const times=[];let dirty=false;const start=performance.now();
-    gl.clear=function(mask){if(mask&gl.COLOR_BUFFER_BIT)dirty=true;return clear.call(this,mask);};
+    gl.clear=function(mask){if(drawingToCanvas&&(mask&gl.COLOR_BUFFER_BIT))dirty=true;return clear.call(this,mask);};
     function frame(now){
       if(dirty){times.push(now);dirty=false;}
       if(now-start<2200)requestAnimationFrame(frame);
-      else {gl.clear=clear;resolve(times.length>1?1000*(times.length-1)/(times[times.length-1]-times[0]):0);}
+      else {gl.clear=clear;gl.bindFramebuffer=bind;resolve(times.length>1?1000*(times.length-1)/(times[times.length-1]-times[0]):0);}
     }
     requestAnimationFrame(frame);
   }));

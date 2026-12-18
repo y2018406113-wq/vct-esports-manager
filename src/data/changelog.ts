@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v5.0.0';
+export const APP_VERSION = 'v5.1.0';
 
 export interface ChangelogRelease {
   version: string;
@@ -9,6 +9,12 @@ export interface ChangelogRelease {
 
 // Newest first. Add a release here and update APP_VERSION when publishing it.
 export const CHANGELOG: readonly ChangelogRelease[] = [
+  {version:'v5.1.0',title:'王朝联动与观赛打磨',entries:[
+    {title:'转会筛选与关注清单',description:'新增年龄、潜力、本季 ACS、外援状态、合同余期筛选与排序，在同一设备上按存档保留关注选手；AI 强队引援更重视补足缺失位置。'},
+    {title:'从宿敌战报直接开练',description:'王朝编年史与宿敌页可直开深度复盘；从教练诊断一键带入对手与失分地图。秘书会提醒有效训练赛情报、宿敌热度、核心图托管及预计奢侈税。'},
+    {title:'实况关键局提示',description:'宿敌、国际赛决赛、赛点、加时和多杀提示集中显示在比分栏下方，不更改模拟或地图渲染。'},
+    {title:'桌面与手机布局打磨',description:'工坊弹窗打开时暂隐俱乐部秘书入口，关闭后恢复；复盘跳转直接定位训练实验中心。'},
+  ]},
   {version:'v5.0.0',title:'百年王朝史诗版',entries:[
     {title:'百年存档与首屏性能重构',description:'战报分块压缩，2090 年超长档可无损导出与恢复；减少首屏脚本体积，并移除超长档的重复青训扫描，让加载和跨年后的快算更快。'},
     {title:'VLR 级赛后深度复盘',description:'回看逐回合经济与比赛转折点，按选手和攻防筛选首杀、首死与击杀热力图，结合六维实战雷达图及教练诊断调整战术。旧档缺记录时不虚构点位。'},
