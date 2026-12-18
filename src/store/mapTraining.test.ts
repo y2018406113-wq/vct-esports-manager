@@ -94,7 +94,7 @@ it('shares scouting quota, keeps legacy logs intact and caps fractional gains wi
   expect(state().scrimQuota.history.slice(0,2)).toEqual([legacy, scout]);
   expect(own().mapMastery.haven).toBe(100);
   state().startNextSeason();
-  expect(own().mapMastery.haven).toBe(95.8);
+  expect(own().mapMastery.haven).toBe(97.76);
   expect(state().seasonReview?.mapPoolReset).toBe(true);
   expect(state().trainMaps(request('lotus','haven'))).toHaveLength(2);
   expect(state().scrimQuota.remainingThisWeek).toBe(2);
@@ -164,7 +164,7 @@ it('refreshes for a completed tournament round but not a bye, and keeps each map
   expect(state().scrimQuota.history).toEqual([first, next]);
 });
 
-it('settles wins and losses once for both teams, identically on simulation and manual confirmation, without retroactive rewards', async () => {
+it('settles map gains once on either path, but only recorded bans exempt an unplayed map', async () => {
   const slot = 'training-growth';
   state().startNewCareer('xlg', slot);
   const fixture = getActiveStageMatches(state()).find(m => m.teamAId && m.teamBId)!;
@@ -194,12 +194,19 @@ it('settles wins and losses once for both teams, identically on simulation and m
       expect(simulated[id]!.aiClub?.wins).toBe(seedTeams[id]!.aiClub!.wins+Number(completed.winnerId===id));
     }
   }
+  // Manual score entry has no veto evidence, unlike a simulated or saved live BP.
+  const noBanEvidence=masteryAfterSeries(seedTeams,{...completed,bansBySide:undefined});
+  const expectedManual={...simulated};
+  for(const id of [a,b]) expectedManual[id]={...simulated[id]!,mapMasteryBlock:noBanEvidence[id]!.mapMasteryBlock,
+    mapMasteryIdle:noBanEvidence[id]!.mapMasteryIdle};
+  expect(mastery(expectedManual)).toEqual(mastery(simulated));
+  expect(expectedManual).not.toEqual(simulated);
   state().startNewCareer('xlg',slot);
   expect(state().recordManualMatchResult(fixture.id, completed.mapResults)).toBeTruthy();
-  expect(state().teams).toEqual(simulated);
+  expect(state().teams).toEqual(expectedManual);
   expect(state().recordManualMatchResult(fixture.id, completed.mapResults)).toBeNull();
   await state().saveCurrentCareer();
   expect(await state().loadCareerFromSlot(slot)).toBe(true);
-  expect(state().teams).toEqual(simulated);
+  expect(state().teams).toEqual(expectedManual);
   expect(state().scrimQuota.remainingThisWeek).toBe(3);
 });
