@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
-const q=path.resolve(process.argv[2]),dist=path.join(q,'dist-reviewed'),prev=path.resolve(q,'../v380-qa');
+const q=path.resolve(process.argv[2]),dist=path.join(q,'dist-final'),prev=path.resolve(q,'../v380-qa');
 const native=require(path.join(prev,'arena.cjs'));
 const btn=(p,n)=>p.getByRole('button',{name:n,exact:typeof n==='string'});
 async function open(b,width){
