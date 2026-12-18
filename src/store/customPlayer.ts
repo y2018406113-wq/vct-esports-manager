@@ -12,6 +12,7 @@ import { importCount, isImport, playerKey, playerRegion, quotaError, registeredP
 import type { CareerState } from './useCareerStore';
 import { contractOf, defaultContract, MAX_REGISTERED, news, registrationError } from './transferEngine';
 import { transferWindow } from './transferWindow';
+import { academyIntake, isYouth } from './youthAcademy';
 
 export type CustomDraft = PlayerAttributes & PersonalSideSkills & Pick<Player, 'handle' | 'nationality' | 'role' | 'agentPool' | 'traits'> & {
   age: number;
@@ -21,7 +22,7 @@ export type CustomDraft = PlayerAttributes & PersonalSideSkills & Pick<Player, '
   potential?: number;
   microStyle?: MicroStyle | null; // null explicitly restores automatic calibration
 };
-export type Destination = { kind: 'market' } | { kind: 'starter'; outgoingId: string; confirmRelease?: string };
+export type Destination = { kind: 'market' | 'academy' } | { kind: 'starter'; outgoingId: string; confirmRelease?: string };
 export type CustomRegistration = { draft: CustomDraft } | { freeAgentId: string };
 export type RegistrationResult = { ok: false; reason: string } | { ok: true; player: Player };
 export const customRoles: Record<PlayerRole, string> = {
@@ -40,7 +41,7 @@ const fail = (reason: string) => ({ ok: false as const, reason });
 
 type PlayerPool = Pick<Market, 'teams' | 'freeAgents'> & Partial<Pick<CareerState, 'youthAcademy'>>;
 type Club = Team & { reserves?: Player[] };
-type Entry = { player: Player; team?: Club; source: 'roster' | 'reserves' | 'academy' | 'free' };
+type Entry = { player: Player; team?: Club; source: 'roster' | 'reserves' | 'academy' | 'camp' | 'free' };
 
 // The live containers are the index. No second registry to migrate, clone or desynchronise after a move.
 function members(state: PlayerPool): Entry[] {
@@ -51,6 +52,8 @@ function members(state: PlayerPool): Entry[] {
   }
   for (const { player } of state.youthAcademy?.reserves ?? [])
     entries.push({ player, team: state.teams[player.teamId], source: 'academy' });
+  for (const player of state.youthAcademy?.players ?? [])
+    entries.push({player,team:state.teams[player.teamId],source:'camp'});
   for (const player of state.freeAgents) entries.push({ player, source: 'free' });
   return entries;
 }
@@ -170,10 +173,16 @@ export function planCustomEdit(state: CareerState, id: string, d: CustomDraft) {
   if (d.microStyle === null) delete customProfile.microStyle;
   if (data.fields.customProfile.attackSkill === undefined) delete customProfile.attackSkill;
   if (data.fields.customProfile.defenseSkill === undefined) delete customProfile.defenseSkill;
+  if (isYouth(previous) && (customProfile.birthYear!==previous.youth.birthYear || data.fields.rating>previous.youth.potential))
+    return fail('不能修改青训出生年份，或将综合评分调过潜力上限。');
   const player = { ...previous, ...data.fields, customProfile };
   const replace = (p: Player) => p === previous ? player : p;
   const patch: Partial<CareerState> = {};
   if (source === 'free') patch.freeAgents = state.freeAgents.map(replace);
+  else if (source === 'camp') {
+    if (!isYouth(player)) return fail('无法保留青训合同与身份。');
+    patch.youthAcademy = {...state.youthAcademy,players:state.youthAcademy.players.map(p=>p===previous ? player : p)};
+  }
   else if (source === 'academy') {
     const academy = state.youthAcademy;
     patch.youthAcademy = { ...academy, reserves: academy.reserves.map(slot =>
@@ -233,6 +242,14 @@ function install(team: Team, entrant: Player, outgoingId: string, freeAgents: Pl
   return { player, released, team: { ...team, roster }, freeAgents: [...freeAgents.filter(p => p.id !== entrant.id), released] };
 }
 
+export function planWorkshopAcademyMove(state:CareerState,id:string,draft:CustomDraft) {
+  const edited = planCustomEdit(state,id,draft);
+  if (!edited.ok) return edited;
+  const intake = academyIntake({...state,...edited.patch},edited.player,edited.previous.teamId==='free-agent'?'free':'bench');
+  return intake.patch && intake.player
+    ? {ok:true as const,player:intake.player,previous:edited.previous,patch:intake.patch} : fail(intake.message);
+}
+
 export function planRegistration(state: CareerState, input: CustomRegistration, dest: Destination) {
   const team = state.userTeamId && state.teams[state.userTeamId];
   if (!team || !state.activeSlotId || state.phase === 'LOBBY') return fail('请先进入生涯。');
@@ -245,6 +262,8 @@ export function planRegistration(state: CareerState, input: CustomRegistration, 
   }
   let player: Player;
   if ('draft' in input) {
+    if (dest.kind==='academy' && input.draft.developmentMode!=='academy')
+      return fail('请选择青训养成模式，再送入青训营。');
     const created = createPlayer(state, input.draft);
     if (!created.ok) return created;
     player = created.player;
@@ -253,6 +272,11 @@ export function planRegistration(state: CareerState, input: CustomRegistration, 
     const agent = state.freeAgents.find(p => p.id === input.freeAgentId && (p.customProfile || p.customRelease === clubKey(team.id)));
     if (!agent) return fail('自由选手已签约或不在当前存档。');
     player = agent;
+  }
+  if (dest.kind === 'academy') {
+    const result = academyIntake(state,player,'draft' in input?'new':'free');
+    return result.patch && result.player
+      ? {ok:true as const,player:result.player,academyPatch:result.patch} : fail(result.message);
   }
   if (dest.kind !== 'starter') return fail('请选择有效去向。');
   const error = eligibility(team, dest.outgoingId, playerResidency(player), state.youthAcademy.reserves.map(s => s.player));

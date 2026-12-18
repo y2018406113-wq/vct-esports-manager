@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { canonicalAgentPool } from '../data/agentCatalog';
 import { computeLegacyPlayerRating } from '../data/teams2026';
+import { customDraftOf, createdPlayers, templates, type CustomDraft } from './customPlayer';
+import { contractOf } from './transferEngine';
 import { playerResidency } from '../data/residency';
 import { MatchSimulator } from '../engine/SimulationLoop';
 import type { MatchPreparation, MatchReport, RegionId } from '../types';
@@ -234,6 +236,62 @@ describe('youth academy', () => {
     expect(get().youthAcademy).toEqual(emptyAcademy());
     expect(await loadCareerSnapshot(legacy.slotId)).toEqual(legacy);
     expect(get().clubFinance).toEqual(legacy.clubFinance);
+  });
+
+  const customDraft = (handle:string):CustomDraft => ({...templates.academy, handle, age:17, potential:90, nationality:'CN',
+    developmentMode:'academy',role:'Duelist',originRegion:'CN',agentPool:['jett'],traits:['entry_aggro']});
+  it('takes a workshop player through camp, real fixtures, renewal, promotion, rollover and reload', {timeout:30_000}, async () => {
+    const slot='hist-2024:edg:career:workshop-camp';
+    get().startNewCareer('hist-2024:edg',slot);
+    const registration=get().registerCustomPlayer({draft:customDraft('CampPilot')},{kind:'academy'});
+    expect(registration.ok).toBe(true);
+    const p=trainees()[0]!, key=playerKey(p);
+    expect(isYouth(p)).toBe(true);
+    expect(p.youth).toMatchObject({potential:90,xp:0,salary:300});
+    expect(contractOf(get().transferMarket,p)).toMatchObject({years:1,salary:3600,expiresAfter:2024});
+    expect(createdPlayers(get()).find(r=>r.player.id===p.id)?.source).toBe('camp');
+    for (let i=0;i<12&&trainees()[0]!.rating===p.rating;i++) get().simulateCurrentRound(seeded(100+i));
+    expect(Object.values(get().matchReports).filter(r=>r.teamA.id===own().id||r.teamB.id===own().id).length).toBeGreaterThanOrEqual(4);
+    expect(trainees()[0]!.rating).toBe(p.rating+1);
+    await retainForTest(p.id);
+    promote(p.id);
+    expect(trainees()).toHaveLength(0);
+    for (let part=0;part<12 && get().phase!=='COMPLETED';part++) get().simulateCurrentStage(seeded(part+12));
+    expect(get().openDynastyOffseason()).toBe(true);
+    expect(get().seasonYear).toBe(2025);
+    await get().saveCurrentCareer();
+    expect(await get().loadCareerFromSlot(slot)).toBe(true);
+    expect(own().roster.filter(x=>playerKey(x)===key)).toHaveLength(1);
+    expect(contractOf(get().transferMarket,own().roster.find(x=>playerKey(x)===key)!)).toMatchObject({expiresAfter:2026});
+  });
+
+  it('grows a directly enrolled grassroots prospect through real Challengers rounds', () => {
+    expect(get().startGrassrootsCareer({region:'CN',name:'青苗 QA',shortName:'QA',
+      primaryColor:'#194073',secondaryColor:'#E4A54D'}).ok).toBe(true);
+    expect(get().registerCustomPlayer({draft:customDraft('GrassPilot')},{kind:'academy'}).ok).toBe(true);
+    const p=trainees()[0]!;
+    for(let i=0;i<4;i++) expect(get().advanceChallengersRound('CN').ok).toBe(true);
+    expect(trainees()[0]?.rating).toBeGreaterThan(p.rating);
+    expect(own().roster).toHaveLength(5);
+  });
+
+  it('moves existing free agents and releases the bench seat without resetting the contract; rejects a seventh intake or a frozen match', async () => {
+    get().startNewCareer('xlg','workshop-camp-guard');
+    const free=get().registerCustomPlayer({draft:customDraft('DraftBench')},{kind:'market'});
+    if (!free.ok) throw Error(free.reason);
+    const move=await get().editCustomPlayer(free.player.id,customDraftOf(free.player,get().seasonYear),'academy');
+    expect(move.ok).toBe(true);
+    const p=trainees()[0]!;
+    expect(get().freeAgents.some(x=>playerKey(x)===playerKey(p))).toBe(false);
+    expect(act({kind:'bench',id:p.id}).ok).toBe(true);
+    const contract=contractOf(get().transferMarket,p);
+    expect(act({kind:'demote',id:p.id}).ok).toBe(true);
+    expect(contractOf(get().transferMarket,p)).toEqual(contract);
+    expect(own().reserves).toHaveLength(0);
+    for(let i=0;i<5;i++) expect(get().registerCustomPlayer({draft:customDraft('Slot'+i)},{kind:'academy'}).ok).toBe(true);
+    expect(get().registerCustomPlayer({draft:customDraft('Overflow')},{kind:'academy'})).toMatchObject({ok:false,reason:expect.stringContaining('已满')});
+    useCareerStore.setState({preparation:{} as MatchPreparation});
+    expect(get().registerCustomPlayer({draft:customDraft('Frozen')},{kind:'academy'})).toMatchObject({ok:false,reason:expect.stringContaining('备战')});
   });
 
   it('ages prospects across a dynasty rollover without cloning the displaced starter', { timeout: 15000 }, async () => {

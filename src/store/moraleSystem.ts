@@ -502,6 +502,10 @@ export function applyMoraleAfterMatch(
       }
     }
 
+    if (input.won && prev.morale < 30) {
+      moraleDelta = Math.max(0, moraleDelta) + 6;
+      reasons.push('低谷止跌：赢球后加速回暖');
+    }
     next.morale = clamp(
       round1(prev.morale + moraleDelta),
       MORALE_RULES.moraleMin,
@@ -586,11 +590,42 @@ export function applyWeeklyMoraleRegression(
 }
 
 /** 新赛季：保留士气，清理赛季内滚动数据与连胜/阵容稳定性 */
+export const TITLE_MORALE = {
+  regionalTitle: { boost: 20, floor: 65, label: '赛区夺冠' },
+  mastersTitle: { boost: 30, floor: 80, label: '大师赛夺冠' },
+  championsTitle: { boost: 40, floor: 85, label: '全球冠军赛夺冠' },
+} as const;
+
+export function celebrateTitle(room: ClubhouseState, previous: ClubhouseState, teamId: string,
+  roster: readonly MoraleRosterMember[], title: keyof typeof TITLE_MORALE): ClubhouseState {
+  const {boost, floor, label} = TITLE_MORALE[title];
+  const players = {...room.players};
+  const report = room.lastReport;
+  const changes = new Map(report?.changes.map(c=>[c.playerId,c]));
+  for (const member of roster) {
+    const current = getPlayerMorale(room, member.id);
+    const before = getPlayerMorale(previous, member.id);
+    const morale = round1(Math.min(100, Math.max(floor, before.morale + boost, current.morale + boost)));
+    players[member.id] = {...current, morale};
+    const old = changes.get(member.id);
+    changes.set(member.id, {
+      handle:member.handle, playerId:member.id, played:old?.played ?? false,
+      moraleBefore:before.morale, moraleAfter:morale, moraleDelta:round1(morale-before.morale),
+      formBefore:before.form, formAfter:current.form, formDelta:round1(current.form-before.form),
+      reasons:[...old?.reasons ?? [], label+'：全队士气回升'],
+    });
+  }
+  const next = recomputeTeamChemistry({...room,players},teamId);
+  return report?.teamId===teamId ? {...next,lastReport:{...report,changes:[...changes.values()],
+    chemistryAfter:getTeamMorale(next,teamId).chemistry}} : next;
+}
+
 export function resetClubhouseForNewSeason(clubhouse: ClubhouseState): ClubhouseState {
   const players: Record<string, PlayerMoraleState> = {};
   for (const [playerId, state] of Object.entries(clubhouse.players)) {
     players[playerId] = {
       ...state,
+      morale: Math.max(55, state.morale),
       form: MORALE_RULES.defaultForm,
       recentFormDeltas: [],
       recentAppearances: [],

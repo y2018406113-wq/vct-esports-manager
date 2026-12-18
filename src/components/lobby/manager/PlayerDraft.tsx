@@ -10,10 +10,11 @@ import { useCareerStore } from '../../../store';
 import { getTeamIgl } from '../../../engine/IglModifiers';
 import { createdPlayers, customDraftOf, draftIssues, eligibility, reviewStarterRelease, rosterCapHint, templates, type CustomDraft,
   type CustomRegistration, type Destination, type StarterReleaseReview } from '../../../store/customPlayer';
-import { registeredPlayers } from '../../../store/playerRegions';
+import { playerKey, registeredPlayers } from '../../../store/playerRegions';
 import { MAX_REGISTERED } from '../../../store/transferEngine';
 import { ConfirmCustomReplacement } from '../ConfirmCustomReplacement';
 import { clubKey } from '../../../store/dynasty';
+import { academyIntakeIssue } from '../../../store/youthAcademy';
 import { customStarterLock } from '../customDraftLock';
 import { playerRoleLabel } from '../TransferMarket';
 import { attributes } from './market';
@@ -58,7 +59,7 @@ export function PlayerDraft({ disabled, customId, onSelect }: {
 }) {
   const state = useCareerStore();
   const list = state.activeSlotId ? createdPlayers(state) : [];
-  const selected = list.find(e => e.player.id === customId);
+  const selected = customId ? list.find(e => playerKey(e.player)===customId.split(':p:').at(-1)) : undefined;
   function select(id?: string) {
     onSelect(id);
     requestAnimationFrame(() => {
@@ -80,22 +81,22 @@ export function PlayerDraft({ disabled, customId, onSelect }: {
       {list.length ? <ul>{list.map(({ player, team, source }) => (
         <li key={player.id}>
           <button type="button" onClick={() => select(player.id)}
-            aria-label={'编辑 ' + player.handle} aria-pressed={customId === player.id}>
+            aria-label={'编辑 ' + player.handle} aria-pressed={selected ? selected.player.id === player.id : false}>
             <b>{player.rating}</b>
             <span><strong>{player.handle}</strong><small>
               {team ? (team.id === state.userTeamId ? '我队 · ' : '') + team.shortName : '自由市场'}
-              {(source === 'academy' || source === 'reserves') && ' · 替补'} · {playerRoleLabel[player.role]}
+              {source === 'camp' ? ' · 青训营' : (source === 'academy' || source === 'reserves') && ' · 替补'} · {playerRoleLabel[player.role]}
               {player.customProfile?.academy && ' · POT ' + player.customProfile.academy.potential}
             </small></span>
-            <span><Pencil size={13} aria-hidden="true"/>{customId === player.id ? '编辑中' : '编辑'}</span>
+            <span><Pencil size={13} aria-hidden="true"/>{selected && selected.player.id === player.id ? '编辑中' : '编辑'}</span>
           </button>
         </li>
       ))}</ul> : <p>创建选手后，无论签约哪家俱乐部或成为自由人，都能在这里继续编辑。</p>}
     </section>}
     {customId && !selected?.player.originRegion
       ? <p role="alert">当前名单里找不到这名选手的完整资料，请重新选择。</p>
-      : <DraftForm key={customId ?? 'new'} disabled={disabled} player={selected?.player}
-          location={selected?.team?.shortName ?? '自由市场'} onCancel={() => select()}/>}
+      : <DraftForm key={customId ?? 'new'} disabled={disabled} player={selected ? selected.player : undefined}
+          location={selected && selected.source==='camp'?'本队青训营':selected && selected.team?.shortName || '自由市场'} onCancel={() => select()}/>}
   </>;
 }
 
@@ -109,6 +110,7 @@ function DraftForm({ disabled, player, location, onCancel }: {
   const team = useCareerStore(s => s.userTeamId ? s.teams[s.userTeamId] : undefined);
   const teams = useCareerStore(s => s.teams);
   const freeAgents = useCareerStore(s => s.freeAgents);
+  const intakeIssue = useCareerStore(academyIntakeIssue);
   const loanLocked = useCareerStore(s => !!s.transferMarket.loan);
   const starterLock = useCareerStore(customStarterLock);
   const [draft, edit] = useState(() => player ? customDraftOf(player, year) : initial);
@@ -160,14 +162,17 @@ function DraftForm({ disabled, player, location, onCancel }: {
   const freeBlocked = blocked || loanLocked;
   const starterBlocked = blocked || !!starterLock;
   const seatIssue = !player && !freeBlocked && !!(error || agentError);
-  async function update() {
+  const fromOwnBench = !!player && !!team && [...team.reserves ?? [],...reserves].some(p=>p.id===player.id&&p.teamId===team.id);
+  const canMove = player && (player.teamId==='free-agent' || fromOwnBench);
+  const moveIssue = intakeIssue || (draft.age<16||draft.age>20 ? '仅 16–20 岁可入营。' : '');
+  async function update(destination?: 'academy') {
     if (!player || saving || invalid) return;
     setSaving(true);
     try {
-      const next = await useCareerStore.getState().editCustomPlayer(player.id, draft);
+      const next = await useCareerStore.getState().editCustomPlayer(player.id, draft,destination);
       if (!next.ok) return say(next.reason);
       edit(customDraftOf(next.player, year));
-      say(next.player.handle + ' 的修改已保存。');
+      say(next.player.handle + (destination ? ' 已送入本队青训营。' : ' 的修改已保存。'));
     } finally { setSaving(false); }
   }
   function save(input: CustomRegistration, destination: Destination) {
@@ -180,7 +185,7 @@ function DraftForm({ disabled, player, location, onCancel }: {
     }
     const next = state.registerCustomPlayer(input, destination);
     if (!next.ok) return say(next.reason);
-    say(destination.kind === 'market' ? next.player.handle + ' 已投入自由市场。' : next.player.handle + ' 已加入我队阵容。');
+    say(destination.kind === 'market' ? next.player.handle + ' 已投入自由市场。' : next.player.handle + (destination.kind==='academy'?' 已送入本队青训营。':' 已加入我队阵容。'));
     if ('freeAgentId' in input) chooseAgent('');
     else edit({...draft,handle:''});
     if (destination.kind === 'starter') chooseOutgoing('');
@@ -316,6 +321,9 @@ function DraftForm({ disabled, player, location, onCancel }: {
         {player ? <div className="mx-line">
           <button type="button" className="mx-primary" disabled={invalid || saving} onClick={() => void update()}
             aria-describedby={skillIssue ? 'mx-draft-issues mx-skill-issue' : 'mx-draft-issues'}><Save size={15} aria-hidden="true"/>{saving ? '保存中…' : '保存修改'}</button>
+          {canMove && <button type="button" className="mx-secondary" disabled={invalid || saving || !!moveIssue}
+            onClick={()=>void update('academy')}>保存并送入本队青训营</button>}
+          {canMove && moveIssue && <p className="mx-stat-help">{moveIssue}</p>}
           <button type="button" className="mx-secondary" disabled={saving} onClick={onCancel}>退出编辑</button>
         </div> : <div className="mx-line">
           <button type="button" className="mx-primary" disabled={starterBlocked || invalid || !!error}
@@ -323,6 +331,15 @@ function DraftForm({ disabled, player, location, onCancel }: {
             onClick={() => save({draft},{kind:'starter',outgoingId})}>加入我队阵容</button>
           <button type="button" className="mx-secondary" disabled={blocked || invalid} aria-describedby="mx-draft-issues"
             onClick={() => save({draft},{kind:'market'})}>投入自由市场</button>
+          <button type="button" className="mx-secondary" disabled={blocked || !!intakeIssue || (academy && invalid)}
+            onClick={() => {
+              if (academy) { save({draft},{kind:'academy'}); return; }
+              set({developmentMode:'academy',potential:90,age:Math.max(16,Math.min(18,draft.age||18)),
+                attackSkill:undefined,defenseSkill:undefined,...templates.academy});
+              choose('自定义自由捏人');setInvalidSkills({});
+              say('已切换青训养成，请核对资料后再次点击送入本队青训营。');
+            }}>送入本队青训营</button>
+          {!!intakeIssue && <p className="mx-stat-help">{intakeIssue}</p>}
         </div>}
         {!player && eligibleFree.length > 0 && <label>从自由市场补回阵容
           <select aria-label="可直接注册的自由人" value={agentId} onChange={e => { chooseAgent(e.target.value); say(''); }}>

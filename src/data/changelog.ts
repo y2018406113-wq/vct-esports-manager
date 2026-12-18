@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v4.3.0';
+export const APP_VERSION = 'v4.3.1';
 
 export interface ChangelogRelease {
   version: string;
@@ -9,6 +9,10 @@ export interface ChangelogRelease {
 
 // Newest first. Add a release here and update APP_VERSION when publishing it.
 export const CHANGELOG: readonly ChangelogRelease[] = [
+  {version:'v4.3.1',title:'自建青训与士气回暖',entries:[
+    {title:'自建选手直入青训营',description:'选手工坊可把适龄新人送进本队青训营；适龄替补可下放历练，合同、续约、成长与提拔沿用青训流程。'},
+    {title:'夺冠与跨年不再困在低谷',description:'赛区、大师赛和全球冠军赛夺冠为全队带来不同档的士气回升；低谷赢球加速回暖，新赛季士气至少回到 55。'},
+  ]},
   {version:'v4.3.0',title:'王朝挑战版',entries:[
     {title:'三档生涯难度',description:'轻松保留原版节奏，标准默认开启适度制衡，硬核王朝的挑战更严。生涯设置可随时切换。'},
     {title:'图池用进废退',description:'常打常练更容易维持王牌图，高熟练度提升放缓，新赛季全联盟适度重新洗牌。'},

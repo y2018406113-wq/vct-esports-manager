@@ -7,7 +7,8 @@ export const validAcademyPotential = (value: unknown): value is number =>
 /** Tourneys and practice earn XP only when committed by the career. No match RNG. */
 export function awardCustomAcademy(p: Player, year: number, xp: number, rollover = false): Player {
   const info = p.customProfile, stats = info?.academy;
-  if (!info || !stats || !validAcademyPotential(stats.potential) || !Number.isFinite(xp) || xp <= 0 || p.rating >= stats.potential) return p;
+  // Club academy players use the native youth progression, not both XP systems.
+  if ('youth' in p || !info || !stats || !validAcademyPotential(stats.potential) || !Number.isFinite(xp) || xp <= 0 || p.rating >= stats.potential) return p;
   const startRating = stats.year === year ? stats.startRating : p.rating;
   const points = Math.max(0, Math.min(99, stats.points)) + Math.floor(xp);
   // Immediate development is three steps per season at most. Genuine seasonal

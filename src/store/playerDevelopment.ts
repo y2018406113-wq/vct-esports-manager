@@ -150,7 +150,7 @@ function settlePlayer(p: Player, year: number, evidence: Evidence, edit?: Player
   const rng = createSeededRng('rollover/' + year + '/' + playerKey(p));
   const retirementChance = age < 31 ? 0 : [0.10, 0.20, 0.38, 0.65][age - 31] ?? 1;
   const retired = rng() < retirementChance;
-  if (p.customProfile?.academy) {
+  if (p.customProfile?.academy && !isYouth(p)) {
     const xp = played ? Math.min(180, 36 + played * 12 + scrims * 4) : Math.min(55, scrims * 14);
     let next = awardCustomAcademy(p, year, xp, true);
     if (age < 20 && secondary) {

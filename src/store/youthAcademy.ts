@@ -53,7 +53,7 @@ export type AcademyAction =
   | { kind: 'secondTeam' | 'recallSecondTeam'; id: string }
   | { kind: 'specialize'; id: string; focus: TrainingFocus }
   | { kind: 'scout'; region: RegionId }
-  | { kind: 'bench'; id: string }
+  | { kind: 'bench' | 'demote'; id: string }
   | { kind: 'promote' | 'restore'; id: string; outgoing: string; keepRegistered?: boolean }
   | { kind: 'list' | 'withdraw'; id: string }
   | { kind: 'sell'; id: string; buyer: string; price: number };
@@ -143,6 +143,49 @@ function finance(state: CareerState, amount: number, note: string, category: 'UP
 
 export function academyPlayers(a: YouthAcademyState, teamId: string) {
   return a.players.filter(p => p.teamId === teamId);
+}
+
+/** Academy slots are separate from the seven registered first-team seats. */
+export function academyIntakeIssue(state: CareerState) {
+  const team = state.userTeamId ? state.teams[state.userTeamId] : undefined;
+  if (!state.activeSlotId || !team || state.phase === 'LOBBY') return '当前俱乐部没有可用的青训营。';
+  if (state.activeLiveMatch || state.preparation || state.activeChallengersMatch) return '备战或比赛中，青训操作已锁定。';
+  if (state.transferMarket.loan) return '短租到期前锁定阵容。';
+  if (academyPlayers(state.youthAcademy,team.id).length + teamSales(state,team).filter(isYouth).length >= ACADEMY_CAPACITY)
+    return '青训营已满（最多 6 人），请先腾出名额。';
+  return '';
+}
+
+export function academyIntake(state: CareerState, player: Player, source: 'new' | 'free' | 'bench'): Change & { player?: YouthPlayer } {
+  const issue = academyIntakeIssue(state);
+  if (issue) return {message:issue};
+  const team = state.teams[state.userTeamId!]!;
+  const a = state.youthAcademy, key = playerKey(player);
+  const {age,birthYear,potential} = profile(player,state.seasonYear);
+  if (!Number.isInteger(age) || age < 16 || age > 20) return {message:'仅 16–20 岁选手可送入青训营。'};
+  if (player.emergencyCallUp || a.listed.includes(player.id)) return {message:'临时补位或已挂牌的选手不能下放。'};
+  if (a.players.some(p=>playerKey(p)===key)) return {message:'该选手已登记在青训营。'};
+  if (source === 'bench' && (player.teamId!==team.id || team.roster.some(p=>playerKey(p)===key) ||
+      ![...team.reserves ?? [],...a.reserves.map(r=>r.player)].some(p=>p.teamId===team.id&&playerKey(p)===key)))
+    return {message:'仅本队非首发替补可下放青训营。'};
+  if (source !== 'bench' && player.teamId !== 'free-agent') return {message:'只能送入新建选手或自由人。'};
+  const moved = moveDynastyPlayer(player,team.id);
+  const youth: YouthPlayer = {...moved,youth:isYouth(player) ? player.youth : {
+    birthplace: playerResidency(player) ?? team.region,birthYear,potential:Math.min(99,Math.max(player.rating,potential)),
+    salary:300,initialRating:player.rating,homegrownClub:clubKey(team.id),xp:0,lastBonus:0,
+  }};
+  const academy = {...a,players:[...a.players,youth],reserves:a.reserves.filter(r=>playerKey(r.player)!==key)};
+  const next = {...team,reserves:team.reserves?.filter(p=>playerKey(p)!==key)};
+  const transferMarket = state.transferMarket;
+  const existing = contractOf(transferMarket,player);
+  const contract = source === 'bench' ? {...existing,expiresAfter:existing.expiresAfter ?? state.seasonYear+existing.years-1}
+    : {value:player.rating*1800,salary:3600,years:1,expiresAfter:state.seasonYear,promise:'rotation' as const,clause:player.rating*1800};
+  return {message:player.handle+' 已送入本队青训营。',player:youth,patch:{
+    youthAcademy:academy, teams:{...state.teams,[team.id]:next},
+    ...(source==='free'?{freeAgents:state.freeAgents.filter(p=>playerKey(p)!==key)}:{}),
+    transferMarket:{...transferMarket,contracts:{...transferMarket.contracts,[key]:contract},
+      inbox:transferMarket.inbox.filter(b=>b.playerId!==player.id)},
+  }};
 }
 
 export function secondTeamCandidates(a: YouthAcademyState, team: Team, year: number) {
@@ -343,6 +386,10 @@ export function manageAcademy(state: CareerState, action: AcademyAction): Change
   const slot = a.reserves.find(x => x.player.id === action.id);
   const listed = a.listed.includes(action.id);
   const unlisted = a.listed.filter(id => id !== action.id);
+  if (action.kind === 'demote') {
+    const p = team.reserves?.find(p=>p.id===action.id) ?? slot?.player;
+    return p ? academyIntake(state,p,'bench') : {message:'仅本队非首发替补可下放青训营。'};
+  }
   if (action.kind === 'bench') {
     if (!prospect || listed) return { message: '请先撤牌或重新选择本队青训选手。' };
     const next = {...team,reserves:[...team.reserves ?? [],prospect]};

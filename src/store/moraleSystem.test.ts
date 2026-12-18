@@ -18,6 +18,7 @@ import {
   normalizeClubhouseState,
   pickTopLockerRoomChanges,
   resetClubhouseForNewSeason,
+  celebrateTitle,
   type MoraleMatchInput,
   type MoraleRosterMember,
 } from './moraleSystem';
@@ -301,6 +302,17 @@ describe('moraleSystem 赛后结算规则', () => {
     expect(next.teams.xlg?.winStreak).toBe(0);
     expect(next.teams.xlg?.lineupMatches).toBe(0);
   });
+
+  it.each([['regionalTitle',65],['mastersTitle',80],['championsTitle',85]] as const)(
+    '整队 %s 获胜即从 0 恢复到 %s（含替补）', (kind,floor) => {
+      const club=createClubhouseForRoster('xlg',BASE_ROSTER);
+      for(const member of BASE_ROSTER) club.players[member.id]!.morale=0;
+      const game=applyMoraleAfterMatch(club,makeInput({won:true,playedPlayerIds:['p1']}));
+      expect(game.clubhouse.players.p1!.morale).toBeGreaterThanOrEqual(6);
+      const champion=celebrateTitle(game.clubhouse,club,'xlg',BASE_ROSTER,kind);
+      for(const member of BASE_ROSTER) expect(champion.players[member.id]?.morale).toBe(floor);
+      expect(resetClubhouseForNewSeason(club).players.p1?.morale).toBe(55);
+    });
 
   it('取本场变化最大的 3 人', () => {
     const club = createClubhouseForRoster('xlg', BASE_ROSTER);

@@ -8,6 +8,8 @@ import { MAX_IMPORTS } from '../../store/playerRegions';
 import type { Team } from '../../types';
 import { money, pickOutgoing } from './manager/market';
 import { RegionBadge } from './PlayerRegion';
+import { profile } from '../../store/playerDevelopment';
+import { academyIntakeIssue } from '../../store/youthAcademy';
 
 const roles = { Duelist:'决斗', Initiator:'先锋', Sentinel:'哨位', Controller:'控场', Flex:'自由人' };
 
@@ -43,6 +45,9 @@ export function BenchRotation({ team, session, pending, onChange }: {
     {!bench.length ? <p className="text-caption text-muted">在管理中心签入替补，或从青训营提拔。锁窗后仍可轮换。</p> :
       <div className="grid min-w-0 gap-2 xl:grid-cols-2">
         {bench.map(p=>{
+          const age = profile(p,state.seasonYear).age;
+          const mayDemote = !session && age>=16 && age<=20 && !p.emergencyCallUp;
+          const intakeIssue = mayDemote ? academyIntakeIssue(state) : '';
           const out = team.roster.find(row=>row.id===choices[p.id]) ?? pickOutgoing(team,p);
           return <div key={p.id} className="flex min-w-0 flex-wrap items-center gap-2 rounded-control border border-rule bg-raised p-2.5">
             <div className="min-w-0 flex-1 basis-36 wrap-anywhere">
@@ -62,10 +67,17 @@ export function BenchRotation({ team, session, pending, onChange }: {
                 disabled={!!lock || (mismatch && full)} className="circuit-cta min-h-11 shrink-0 px-4 disabled:opacity-50"
                 onClick={()=>swap(p.id,out?.id??'')}>{full?'换上':'补入首发'}</button>
             </div>
+            {mayDemote && <div className="basis-full">
+              <button type="button" className="circuit-cta min-h-11 px-3 disabled:opacity-50" disabled={!!intakeIssue}
+                onClick={()=>{const result=state.academyAction({kind:'demote',id:p.id});say(result.message);
+                  if(result.ok)onChange?.(useCareerStore.getState().teams[team.id]!);
+                }}>下放青训营历练</button>
+              {intakeIssue && <span className="ml-2 text-caption text-muted">{intakeIssue}</span>}
+            </div>}
           </div>;
         })}
       </div>}
     {session && <p className="text-caption text-muted">本次调整适用于整场系列赛及后续比赛。保留其他四人的配阵，新人优先选用擅长的特工。</p>}
-    {!!bench.length && <p role="status" className="text-good empty:hidden">{lock || notice}</p>}
+    {(!!bench.length || !!notice) && <p role="status" className="text-good empty:hidden">{lock || notice}</p>}
   </section>;
 }

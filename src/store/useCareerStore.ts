@@ -66,13 +66,13 @@ import { departureNewsEvents, hallNewsEvents, negotiationRumor, reconcileFinalsN
 import { readOrInitializeHonors, retireHonoredPlayers, settleMatchHonors } from './playerHonors';
 import { customAcademyAfterPractice, customAcademyAfterSeries } from './customAcademyProgress';
 import { allMatchReports, metric, readMatchReports, reportKey, reportParticipation, withMatchReport } from './matchReports';
-import { settleClubFinance, settleHistoricalBoundary } from './clubFinance';
+import { matchPrize, settleClubFinance, settleHistoricalBoundary } from './clubFinance';
 import { payAiFixture, settleAiPeriod, withAiClub } from './aiClubFinance';
 import { dateContracts, expireSeasonContracts } from './contractMarket';
 import { calibrateOpeningTeam, calibrateOpeningProspect, migrateOpeningProspect, prospectStableId } from '../data/prospectCalibration';
 import { academyAfterSeries, emptyAcademy, manageAcademy, restoreAcademy, type AcademyAction, type YouthAcademyState } from './youthAcademy';
 import {
-  carryCustomMarket, planCustomEdit, planRegistration, settleCustomMarket,
+  carryCustomMarket, planCustomEdit, planWorkshopAcademyMove, planRegistration, settleCustomMarket,
   type CustomDraft, type CustomRegistration, type Destination, type RegistrationResult,
 } from './customPlayer';
 import { historicalKickoff } from './historicalKickoff';
@@ -151,6 +151,8 @@ import {
 } from './tournamentEngine';
 import {
   applyMoraleAfterMatch,
+  celebrateTitle,
+  recomputeTeamChemistry,
   applyWeeklyMoraleRegression,
   createClubhouseForRoster,
   createEmptyClubhouse,
@@ -261,7 +263,7 @@ export interface CareerActions {
   fillCrisisLineup: () => TransferResult;
   openDynastyOffseason: (takeoverTeamId?: string, onBlocked?: (message: string) => void) => boolean;
   completeDynastyOffseason: () => boolean;
-  editCustomPlayer: (id: string, draft: CustomDraft) => Promise<RegistrationResult>;
+  editCustomPlayer: (id: string, draft: CustomDraft, destination?: 'academy') => Promise<RegistrationResult>;
   registerCustomPlayer: (input: CustomRegistration, destination: Destination) => RegistrationResult;
   tradeDynastyStarter: (outgoingId: string, partnerId: string, targetId: string) => boolean;
   proceedHistoricalMasters: () => boolean;
@@ -723,9 +725,13 @@ function applyClubhouseAfterMatch(
   });
 
   const weeksAdvanced = computeWeeksAdvanced(state, nextState);
-  return weeksAdvanced > 0
-    ? applyWeeklyMoraleRegression(clubhouse, weeksAdvanced)
-    : clubhouse;
+  const adjusted = weeksAdvanced > 0 ? applyWeeklyMoraleRegression(clubhouse, weeksAdvanced) : clubhouse;
+  const prize = matchPrize({...state,...nextState},updatedMatch,userTeamId) ?? matchPrize(state,updatedMatch,userTeamId);
+  if (prize?.kind === 'regionalTitle' || prize?.kind === 'mastersTitle' || prize?.kind === 'championsTitle') {
+    const registered = seriesTeam(team,state.youthAcademy.reserves.map(r=>r.player));
+    return celebrateTitle(adjusted,state.clubhouse,userTeamId,buildMoraleRoster(registered,true),prize.kind);
+  }
+  return adjusted;
 }
 
 function extractTop3ByRegion(
@@ -2621,7 +2627,21 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         stage1Playoffs:null, mastersLondon:null, stage2Playoffs:null, championsShanghai:null, championTeamId:null, championshipHistory,
         activeLiveMatch:null, preparation:undefined, matchHeatmaps:{}, matchReports:allMatchReports(state), lastSavedAt:null,
         scrimQuota:refreshScrimQuota(state.scrimQuota),
-        clubhouse:createClubhouseForRoster(userTeamId,buildMoraleRoster(team)),
+        clubhouse: (() => {
+          const fresh = createClubhouseForRoster(userTeamId,buildMoraleRoster(team,true));
+          const previousTeam = state.userTeamId ? state.teams[state.userTeamId] : undefined;
+          if (!previousTeam || clubKey(previousTeam.id)!==clubKey(userTeamId)) return fresh;
+          const reset = resetClubhouseForNewSeason(state.clubhouse);
+          const prior = new Map(Object.keys(reset.players).map(id=>[id.split(':p:').at(-1)!,reset.players[id]!]));
+          const nextPlayers = [...team.roster,...team.reserves ?? [],...youthAcademy.players,
+            ...youthAcademy.reserves.map(r=>r.player)];
+          for (const p of nextPlayers) {
+            if (p.teamId!==userTeamId) continue;
+            const mood = prior.get(playerKey(p));
+            if (mood) fresh.players[p.id] = mood;
+          }
+          return recomputeTeamChemistry(fresh,userTeamId);
+        })(),
       });
       triggerAutoSave();
       return true;
@@ -2703,16 +2723,16 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
     renewPlayerContract: request => commitRenewal(s=>signRenewal(s,request)),
     renewAcademyContracts: (requests,group) => commitRenewal(s=>signAcademyRenewals(s,requests,group)),
 
-    editCustomPlayer: async (id, draft) => {
+    editCustomPlayer: async (id, draft, destination) => {
       // Edits change player data, never lineup IDs, a prepared BP sheet or a frozen live snapshot.
       if (!get().activeLiveMatch && get().activeSlotId) hydrateCheckpoint();
       const state = get();
-      const plan = planCustomEdit(state, id, draft);
+      const plan = destination==='academy' ? planWorkshopAcademyMove(state,id,draft) : planCustomEdit(state, id, draft);
       if (!plan.ok) return plan;
       const book = state.transferMarket;
       const key = playerKey(plan.previous);
       // Freshly created players may still have an implied, rating-dependent contract.
-      if (!Object.hasOwn(book.contracts, key)) {
+      if (!plan.patch.transferMarket && !Object.hasOwn(book.contracts, key)) {
         plan.patch.transferMarket = { ...book, contracts: { ...book.contracts, [key]: contractOf(book, plan.previous) } };
       }
       set(plan.patch);
@@ -2737,7 +2757,9 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       }
       const plan = planRegistration(state, input, destination);
       if (!plan.ok) return plan;
-      if ('team' in plan) {
+      if ('academyPatch' in plan && plan.academyPatch) {
+        set(plan.academyPatch);
+      } else if ('team' in plan) {
         const team = plan.team;
         const error=registrationError(state,team);
         if(error) return {ok:false,reason:error};

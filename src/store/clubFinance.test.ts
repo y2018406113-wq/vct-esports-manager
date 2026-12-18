@@ -81,7 +81,10 @@ describe('career club prize and income settlement',()=>{
       return {mapId,winnerId,mvpPlayerId:before.teams[winnerId]!.roster[0]!.id,
         teamAScore:aWon?13:losing,teamBScore:aWon?losing:13};
     });
+    useCareerStore.setState({clubhouse:{...before.clubhouse,players:Object.fromEntries(
+      before.teams[owner]!.roster.map(p=>[p.id,{...before.clubhouse.players[p.id]!,morale:0}]))}});
     const done=get().recordManualMatchResult(game.id,finals);
+    for (const p of before.teams[owner]!.roster) expect(get().clubhouse.players[p.id]?.morale).toBeGreaterThanOrEqual(85);
     expect(done?.winnerId).toBe(owner);
     expect(done?.mapResults).toEqual(finals);
     const won=get(), newRows=won.clubFinance.ledger.slice(stage.length);
