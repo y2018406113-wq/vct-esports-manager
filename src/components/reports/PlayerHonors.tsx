@@ -8,6 +8,8 @@ import { ANNUAL_KINDS, CLUB_HALL_MIN, HALL_MIN, HONOR_NAMES, POSITION_NAMES, hon
   isHallMember } from '../../store/playerHonors';
 import { useCareerStore } from '../../store';
 import type { HonorPerson, Player, PlayerHonor, RegionId } from '../../types';
+import { PlayerSeasonAcs } from '../clubhouse/PlayerSeasonAcs';
+import { PlayerMoraleBadge } from '../clubhouse/MoraleBadges';
 import { useCoachDialog } from '../lobby/useCoachDialog';
 import './honors.css';
 
@@ -28,7 +30,7 @@ function HonorTile({award}: {award:PlayerHonor}) {
   </li>;
 }
 
-function HonorDialog({handle,person,onClose}:{handle:string;person?:HonorPerson;onClose:()=>void}) {
+function HonorDialog({handle,person,player,onClose}:{handle:string;person?:HonorPerson;player?:Player;onClose:()=>void}) {
   const ref=useCoachDialog();
   const awards=[...(person?.awards??[])].sort(byLatest);
   return <dialog ref={ref} className="honor-dialog" aria-labelledby="honor-cabinet-title" onCancel={e=>{e.preventDefault();onClose();}}>
@@ -41,6 +43,7 @@ function HonorDialog({handle,person,onClose}:{handle:string;person?:HonorPerson;
         aria-label="关闭个人荣誉柜" onClick={onClose}><X size={21}/></button>
     </header>
     <div className="honor-body">
+      {player&&<div><PlayerSeasonAcs player={player}/><PlayerMoraleBadge playerId={player.id}/></div>}
       <dl className="honor-counts">
         <div><dt>总荣誉</dt><dd>{awards.length}</dd></div>
         <div><dt>冠军</dt><dd>{awards.filter(a=>titleKinds.has(a.kind)).length}</dd></div>
@@ -63,7 +66,7 @@ export function PlayerHonorsButton({player}: {player:Player}) {
     <button type="button" className="circuit-link honor-player-button" aria-label={'查看 '+player.handle+' 的个人荣誉柜'}
       onClick={()=>setOpen(true)}><Medal size={15} aria-hidden="true"/>个人荣誉柜 {person?.awards.length
         ? <b>{person.awards.length}</b>:null}</button>
-    {open && <HonorDialog handle={player.handle} person={person} onClose={()=>setOpen(false)}/>}
+    {open && <HonorDialog handle={player.handle} person={person} player={player} onClose={()=>setOpen(false)}/>}
   </>;
 }
 

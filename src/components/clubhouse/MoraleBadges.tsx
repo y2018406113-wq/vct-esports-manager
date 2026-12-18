@@ -1,15 +1,22 @@
-import { useMemo } from 'react';
-import { AlertTriangle, HeartHandshake } from 'lucide-react';
+import { useId, useMemo, useState } from 'react';
+import { AlertTriangle, CircleHelp, HeartHandshake } from 'lucide-react';
 import { useCareerStore } from '../../store';
 import { MORALE_RULES } from '../../store/moraleSystem';
 
 /** 选手士气 / 状态小徽章（无更衣室记录时渲染为空，例如 AI 队伍） */
 export function PlayerMoraleBadge({ playerId }: { playerId: string }) {
   const state = useCareerStore((s) => s.clubhouse.players[playerId]);
+  const [expanded,setExpanded]=useState(false);
+  const explanationId=useId();
   if (!state) return null;
 
   const morale = Math.round(state.morale);
   const form = Math.round(state.form * 10) / 10;
+  const explanation=form<0
+    ? '最近手感偏低，会暂时小幅影响枪法和残局；下一场打出好表现就有机会回升。'
+    : form>0
+      ? '最近比赛手感好，临场枪法和残局略有加成；接下来的表现仍会让状态波动。'
+      : '最近手感平稳，没有额外临场加减成；接下来的比赛表现会带来变化。';
   const moraleTone =
     morale >= 75
       ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300'
@@ -32,12 +39,13 @@ export function PlayerMoraleBadge({ playerId }: { playerId: string }) {
       >
         士气 {morale}
       </span>
-      <span
-        title="近期状态 -10…+10，由最近 5 场个人表现滚动派生，影响枪法 / 残局（单项封顶 ±3）"
-        className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums ${formTone}`}
-      >
-        状态 {formArrow} {form > 0 ? `+${form}` : form}
-      </span>
+      <button type="button" data-testid="player-form-toggle" aria-expanded={expanded}
+        aria-controls={explanationId} title={explanation} onClick={()=>setExpanded(!expanded)}
+        className={`inline-flex min-h-7 items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums ${formTone}`}>
+        状态 {formArrow} {form > 0 ? `+${form}` : form}<CircleHelp size={12} aria-hidden="true"/>
+      </button>
+      <p id={explanationId} hidden={!expanded} data-testid="player-form-explanation"
+        className="basis-full min-w-0 text-xs leading-snug text-copy">{explanation}</p>
     </div>
   );
 }

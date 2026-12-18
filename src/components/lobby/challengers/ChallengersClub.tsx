@@ -1,3 +1,5 @@
+import { PlayerSeasonAcs } from '../../clubhouse/PlayerSeasonAcs';
+import { PlayerMoraleBadge } from '../../clubhouse/MoraleBadges';
 import { countryRegionLabel } from '../../../data/residency';
 import { useMemo, useState } from 'react';
 import { Crown, X } from 'lucide-react';
@@ -63,6 +65,8 @@ export function ChallengersClub({ league, team, initialId, close }: {
         </div>
         {(league.entries[team.id]?.kind==='academy' || league.entries[team.id]?.kind==='grassroots') &&
           <PlayerRenewal key={p.id} playerId={p.id}/>}
+        <PlayerSeasonAcs player={p}/>
+        <PlayerMoraleBadge key={p.id} playerId={p.id}/>
         <dl className="tier2-skills" aria-label="六维能力">
           {skills.map(([label,value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd>
             <div className="tier2-meter" aria-hidden="true"><span style={{ width: Math.min(100,value)+'%' }} /></div>

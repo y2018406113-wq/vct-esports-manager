@@ -1,3 +1,6 @@
+import { currentPlayerSeasonStats, playerSeasonAcsText, seasonMatchArchive } from './seasonPlayerStats';
+import { createChallengers } from './challengers';
+import { playerKey } from '../utils/playerKey';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TEAMS_BY_ID } from '../data';
 import { MatchSimulator } from '../engine/SimulationLoop';
@@ -370,5 +373,40 @@ describe('report and leaderboard', () => {
     const scoreOnly = simulateSeriesResult(nextTeams[next.teamAId!]!, nextTeams[next.teamBId!]!, next.bestOf, seeded(62));
     expect(career().recordManualMatchResult(next.id, scoreOnly.mapResults, [], 'simulated')).not.toBeNull();
     expect(career().matchReports[reportKey(2026, next.id)]).toMatchObject({ players: [], scoreOnly: 'simulated' });
+  });
+});
+
+describe('current season ACS for player cards', () => {
+  it('matches season data across live, quick and Challengers, and resets after rollover', () => {
+    const live = result('top-live', 20, 4000, 3200).wrap();
+    const quick = result('top-quick', 24, 7200, 3500).wrap();
+    quick.maps[0]![3]='quick';
+    const tier = result('tier-quick', 18, 4140, 2900).wrap();
+    tier.maps[0]![3]='quick';
+    const challengers=createChallengers(2026,[]);
+    challengers.regions.CN.reports[tier.id]=tier;
+    const s={...career(),seasonYear:2026,matchReports:{
+      [reportKey(live.year,live.id)]:live,[reportKey(quick.year,quick.id)]:quick,
+      [reportKey(tier.year,tier.id)]:{...tier,players:[] as typeof tier.players},
+    },challengers};
+    const key=playerKey(teamA.roster[0]!);
+    const player=currentPlayerSeasonStats(s).get(key);
+    const table=seasonLeaderboard(seasonMatchArchive(s),2026).find(row=>row.id===key);
+    expect(player?.matches).toBe(3);
+    expect(player?.acs).toBeCloseTo((4000+7200+4140)/(20+24+18));
+    expect(player?.acs).toBe(table?.acs);
+    expect(playerSeasonAcsText(player)).toBe('本季 ACS 247.4');
+    expect(playerSeasonAcsText(currentPlayerSeasonStats({...s,seasonYear:2027}).get(key))).toBe('本季 ACS —（未出场）');
+  });
+
+  it('distinguishes a recorded zero from missing legacy ACS and from no appearances', () => {
+    const report=result('legacy-acs',20,0,3200).wrap();
+    const key=playerKey(teamA.roster[0]!);
+    const s={...career(),seasonYear:report.year,matchReports:{fixture:report}};
+    expect(playerSeasonAcsText(currentPlayerSeasonStats(s).get(key))).toBe('本季 ACS 0.0');
+    const missing={...report,players: report.players.filter(p=>p[0]===teamA.roster[0]!.id).map(p=>{
+      const row=[...p] as typeof p; row[12]=null; return row;
+    })};
+    expect(playerSeasonAcsText(currentPlayerSeasonStats({...s,matchReports:{fixture:missing}}).get(key))).toBe('本季 ACS —（无统计）');
   });
 });

@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
 import { BarChart3, ChevronDown, CircleDot, FileText, ListFilter, Search, Trophy } from 'lucide-react';
 import { REGION_IDS } from '../../data/regions';
+import { seasonMatchArchive } from "../../store/seasonPlayerStats";
 import { useCareerStore } from '../../store';
-import { allMatchReports, newestReport, rankPlayers, reportCompetition, reportKey, reportSources, sameTeamInReport,
+import { newestReport, rankPlayers, reportCompetition, reportKey, reportSources, sameTeamInReport,
   seasonLeaderboard, seasonTeamLeaderboard, type LeaderStat, type RankedStats } from '../../store/matchReports';
 import { REPORT_COMPETITIONS, type RegionId, type ReportCompetition } from '../../types';
 import { fixed, reportDate, sourceLabel, useOpenReport } from './MatchReportDialog';
@@ -28,7 +29,7 @@ function statCell(row: RankedStats, field: LeaderStat, team: boolean) {
     return <span title={coverage + ' · ' + row.k + ' 杀 / 0 死'}>{row.k > 0 ? '∞' : '—'} <small>0 死</small>
       {row.k > 0 && partial && <small> *</small>}</span>;
   }
-  return <span title={coverage}>{fixed(value, field === 'kd' ? 2 : field === 'adr' ? 1 : 0)}
+  return <span title={coverage}>{fixed(value, field === 'kd' ? 2 : field === 'adr' || field === 'acs' ? 1 : 0)}
     {value !== undefined && partial && <small> *</small>}
   </span>;
 }
@@ -36,8 +37,8 @@ function statCell(row: RankedStats, field: LeaderStat, team: boolean) {
 export function SeasonStats() {
   const state = useCareerStore();
   const open = useOpenReport();
-  const archive = useMemo(() => Object.values(allMatchReports(state)), [
-    state.matchReports, state.seasonYear, state.teams, state.userTeamId, state.phase,
+  const archive = useMemo(() => seasonMatchArchive(state), [
+    state.matchReports, state.challengers, state.seasonYear, state.teams, state.userTeamId, state.phase,
     state.kickoffBrackets, state.stage1Regular, state.stage1Playoffs, state.stage2Regular, state.stage2Playoffs,
     state.mastersLondon, state.mastersSantiago, state.championsShanghai, state.regularSchedule, state.playoffsBracket,
   ]);

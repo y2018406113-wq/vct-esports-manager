@@ -23,6 +23,7 @@ import { callStyle, getIglStats, getTeamIgl, getTeamIglStats } from '../../engin
 import { getPlayerTraits } from '../../engine/TraitModifiers';
 import { useCareerStore } from '../../store';
 import type { Player, PlayerRole, Team } from '../../types';
+import { PlayerSeasonAcs } from '../clubhouse/PlayerSeasonAcs';
 import { PlayerMoraleBadge, TeamChemistryPanel } from '../clubhouse';
 import { PlayerHonorsButton } from '../reports/PlayerHonors';
 import { RosterEdit, useInspectedTeam } from './PlayerWorkshop';
@@ -201,6 +202,7 @@ function PlayerCard({ player, team, onPin, locked, onEditCustom }: {
             </button>
           </div> : <RosterEdit player={player} team={team} />}
         <PlayerHonorsButton player={player}/>
+        <PlayerSeasonAcs player={player}/>
         <PlayerMoraleBadge playerId={player.id} />
 
         <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2.5">

@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v4.2.4';
+export const APP_VERSION = 'v4.2.5';
 
 export interface ChangelogRelease {
   version: string;
@@ -9,6 +9,10 @@ export interface ChangelogRelease {
 
 // Newest first. Add a release here and update APP_VERSION when publishing it.
 export const CHANGELOG: readonly ChangelogRelease[] = [
+  {version:'v4.2.5',title:'本季 ACS 与选手状态说明',entries:[
+    {title:'球员卡片可查本季 ACS',description:'阵容、转会市场与选手档案显示按实打回合加权的本季 ACS，纳入实况、快算和次级联赛；未出场不再误显示成 0。'},
+    {title:'状态变化说明',description:'可悬停或点击状态值，查看近期手感对临场发挥的影响，以及表现回升时如何恢复。'},
+  ]},
   {version:'v4.2.4',title:'选人建议与生涯体验修复',entries:[
     {title:'体系建议与实际选人一致',description:'区分当前阵容与完整推荐体系的契合分；一键采纳与 VCT 一键推荐按双烟等完整体系配齐五名特工，并标记非熟练特工。'},
     {title:'导航与秘书不挡操作',description:'主导航保持单行，窄屏横向滑动；秘书入口独立占位，不再覆盖谈判按钮或合同到期提示。'},

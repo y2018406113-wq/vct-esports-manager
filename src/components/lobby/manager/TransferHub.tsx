@@ -6,6 +6,7 @@ import { useCareerStore } from '../../../store';
 import { departureReasons, requestFor } from '../../../store/departureRequests';
 import { goalLabels } from '../../../store/aiClubFinance';
 import { clubKey } from '../../../store/dynasty';
+import { PlayerSeasonAcs } from '../../clubhouse/PlayerSeasonAcs';
 import { isImport, MAX_IMPORTS, playerKey } from '../../../store/playerRegions';
 import { playerResidency } from '../../../data/residency';
 import type { PlayerRole, Team } from '../../../types';
@@ -290,6 +291,7 @@ function Directory({ home, disabled, onTalk, resume, initialClub, advisorSigning
                   {row.listed && <small data-listed="true">已挂牌</small>}
                   {row.wants && <small data-listed="false">想离队</small>}
                 </span>}
+                <PlayerSeasonAcs player={player}/>
               </span>
               <span className="mx-club">{seller && <ClubMark team={seller} size="sm"/>}{seller?.shortName ?? '自由身'}
                 <small>{seller?.region ?? playerResidency(player) ?? '待核实'}</small></span>
