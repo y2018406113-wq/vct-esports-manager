@@ -1,11 +1,12 @@
 import { generationalPotential } from '../data/generationalProdigy';
+import { balancedProspectRole,PROSPECT_ROLES,SCOUT_ROLE_LABELS } from '../data/prospectRoles';
 import { proRegenId } from '../data/proRegenIds';
 import { careerRegenIds } from './regenRegistry';
 import { AGENT_CATALOG, canonicalAgentPool } from '../data/agentCatalog';
 import { REGION_IDS } from '../data/regions';
 import { playerResidency, withPlayerResidency } from '../data/residency';
 import { computeLegacyPlayerRating, contractedPlayers } from '../data/teams2026';
-import type { ClubFinanceState, MatchReport, Player, RegionId, ReportPlayer, Team } from '../types';
+import type { ClubFinanceState, MatchReport, Player, PlayerRole, RegionId, ReportPlayer, Team } from '../types';
 import { clubKey, moveDynastyPlayer } from './dynasty';
 import { metric, sameTeamInReport } from './matchReports';
 import { getPlayerMorale, getTeamMorale, recomputeTeamChemistry } from './moraleSystem';
@@ -53,7 +54,7 @@ export type AcademyAction =
   | { kind: 'callup' }
   | { kind: 'secondTeam' | 'recallSecondTeam'; id: string }
   | { kind: 'specialize'; id: string; focus: TrainingFocus }
-  | { kind: 'scout'; region: RegionId }
+  | { kind: 'scout'; region: RegionId; role?:PlayerRole }
   | { kind: 'bench' | 'demote'; id: string }
   | { kind: 'promote' | 'restore'; id: string; outgoing: string; keepRegistered?: boolean }
   | { kind: 'list' | 'withdraw'; id: string }
@@ -71,7 +72,7 @@ const locations = {
 
 const talents = ['operator_ace', 'big_game', 'clutch_master', 'refrag_specialist', 'entry_aggro'] as const;
 export const PRODIGY_RATE = 1 / 12;
-const roles = ['Duelist', 'Controller', 'Initiator', 'Sentinel'] as const;
+const legacyRoles = ['Duelist', 'Controller', 'Initiator', 'Sentinel'] as const;
 
 export function isYouth(p: Player): p is YouthPlayer {
   const y = (p as Partial<YouthPlayer>)?.youth;
@@ -83,7 +84,7 @@ export function isYouth(p: Player): p is YouthPlayer {
 }
 
 
-function discover(state: CareerState, team: Team, region: RegionId, serial: number): YouthPlayer {
+function discover(state: CareerState, team: Team, region: RegionId, serial: number, targetRole?:PlayerRole): YouthPlayer {
   // Save-local rolls, independent of the match RNG. Reloading cannot re-roll a trip.
   let seed = 0;
   for (const c of [state.careerId, team.id, state.seasonYear, serial, region].join('/')) {
@@ -92,10 +93,20 @@ function discover(state: CareerState, team: Team, region: RegionId, serial: numb
   const roll = (n: number) => Math.floor(((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32) * n);
   const pick = <T,>(items: readonly T[]) => items[roll(items.length)]!;
   const trait = pick(talents);
-  const role = trait === 'entry_aggro' ? 'Duelist' : trait === 'operator_ace' ? pick(['Duelist', 'Sentinel'] as const) : pick(roles);
-  const agents = AGENT_CATALOG.filter(a => a.role === role).map(a => a.id);
-  const offset = trait === 'operator_ace' ? agents.indexOf(role === 'Duelist' ? 'jett' : 'chamber') : roll(agents.length);
-  const pool = [...agents.slice(offset), ...agents.slice(0, offset)].slice(0, 3);
+  // Preserve the older skills/age/stipend RNG cursor. Role and heroes use an independent stream.
+  const previousRole=trait==='entry_aggro'?'Duelist':trait==='operator_ace'?pick(['Duelist','Sentinel'] as const):pick(legacyRoles);
+  if(trait!=='operator_ace')roll(AGENT_CATALOG.filter(a=>a.role===previousRole).length);
+  const key=JSON.stringify([state.careerId,clubKey(team.id)]);
+  const role=targetRole??balancedProspectRole(key,serial-1);
+  const heroRng=createSeededRng(JSON.stringify(['scout-agents',key,state.seasonYear,serial,region,role]));
+  const listFor=(r:string)=>AGENT_CATALOG.filter(a=>a.role===r).map(a=>a.id);
+  const randomHero=(items:string[])=>items[Math.floor(heroRng()*items.length)]!;
+  const agents=listFor(role);
+  const offset=Math.floor(heroRng()*agents.length);
+  const pool=role==='Flex'?['Initiator','Controller','Sentinel'].map(r=>randomHero(listFor(r))):
+    [...agents.slice(offset),...agents.slice(0,offset)].slice(0,3);
+  const op=role==='Duelist'?'jett':role==='Sentinel'?'chamber':undefined;
+  if(op&&trait==='operator_ace'&&!pool.includes(op))pool[0]=op;
   const baseline = 65 + roll(10);
   // Even spreads keep the five-weight OVR off half-point rounding ties at every level.
   const stat = () => baseline + roll(3) * 2 - 2;
@@ -346,12 +357,13 @@ export function manageAcademy(state: CareerState, action: AcademyAction): Change
     return register(next,{...a,serial},recruit,recruit.handle+' 已由本队青训临时提拔，未发生转会费或签约扣费。');
   }
   if (action.kind === 'scout') {
+    if (action.role!==undefined&&!PROSPECT_ROLES.includes(action.role)) return {message:'未知寻访位置。'};
     if (!REGION_IDS.includes(action.region) || a.scouted) return { message: '请先完成一场我队正赛再派球探。' };
     if (own.length + teamSales(state,team).filter(isYouth).length >= ACADEMY_CAPACITY) return { message: '青训合约已满。' };
     if (state.clubFinance.balance < SCOUT_FEE) return { message: '预算不足，无法派出球探。' };
     const serial = a.serial + 1;
-    const p = discover(state, team, action.region, serial);
-    return { message: p.handle + ' 加入青训营。' + (p.generationalProdigy?' 发现世代天才 · POT '+p.youth.potential:'') , patch: {
+    const p = discover(state, team, action.region, serial,action.role);
+    return { message: p.handle + ' 加入青训营。' + (p.generationalProdigy?' 发现世代天才 · POT '+p.youth.potential:'') + (action.role?' 定向寻访：'+SCOUT_ROLE_LABELS[action.role]+'。':''), patch: {
       youthAcademy: { ...a, serial, scouted: true, players: [...a.players, p] },
       clubFinance: finance(state, -SCOUT_FEE, '球探选材 · ' + action.region + ' · ' + p.handle, 'UPKEEP'),
     } };

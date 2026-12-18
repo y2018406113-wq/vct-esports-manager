@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import { ChevronDown, CircleHelp, Target } from 'lucide-react';
 import { MAPS_BY_ID } from '../../data/maps';
+import { readCoreMapCare,MAX_CORE_MAPS } from '../../store/coreMapCare';
 import { masteryCondition, roundMastery } from '../../store/mapMasteryForm';
 import type { Team } from '../../types';
 import { trainingGain } from '../../store/scrims';
@@ -36,7 +37,7 @@ export function MasteryTip() {
     </button>
     <span id={id} role="tooltip" hidden={!open}
       className="absolute top-full left-0 z-10 w-80 max-w-full rounded-board border border-rule bg-raised p-3 text-left leading-5 shadow-float">
-      专项练图选 1–2 张，每图耗 1 点。标准与硬核难度下，80 分起收益减半，90 分后进一步减少。每两场正式系列赛为一个维护周期，周期内练过或打过的地图不会衰减；连续两个周期未用才开始退步（轻松难度不衰减）。
+      专项练图选 1–2 张，每图耗 1 点。标准与硬核难度下，80 分起收益减半，90 分后进一步减少。每两场正式系列赛为一个维护周期，周期内练过或打过的地图不会衰减；标准档连续四个周期未用才每周期降 1 分，最低 65；硬核仍是两个周期后衰减，轻松不衰减。被对手禁掉的地图会刷新闲置计时，不加分。
       BP 时 AI 优先选强图，对手也更可能禁；实战进点和回防配合更快，模拟时攻防也有加成。
     </span>
   </span>;
@@ -45,6 +46,7 @@ export function MasteryTip() {
 export function MapPracticeEntry() {
   const career = useCareerStore();
   const [open, setOpen] = useState(false);
+  const [careNotice,setCareNotice]=useState('');
   const id = useId();
   const team = career.userTeamId && career.teams[career.userTeamId];
   if (!team || !career.activeSlotId) {
@@ -60,6 +62,26 @@ export function MapPracticeEntry() {
         专项练图 / 约训练赛 <ChevronDown aria-hidden="true" size={16} className={open ? 'rotate-180' : ''}/>
       </button>
     </div>
+    <details className="my-2 min-w-0 rounded-board border border-rule p-3">
+      <summary className="cursor-pointer font-bold text-ink">重点图池自动托管</summary>
+      {(()=>{
+        const care=readCoreMapCare(career.scrimQuota.coreCare);
+        const maps=getTeamMapMastery(team,career).cards.filter(c=>c.active&&!c.map.scoreOnly&&Number.isFinite(team.mapMastery[c.map.id]));
+        const change=(input:{mapId:MapId}|{auto:boolean})=>setCareNotice(career.configureCoreMapCare(input).message);
+        return <div className="space-y-2 pt-2">
+          <label className="flex items-center gap-2 text-copy"><input type="checkbox" checked={care.auto}
+            onChange={e=>change({auto:e.target.checked})}/>自动维持强图</label>
+          <p className="text-caption text-muted">最多 6 张核心图（已选 {care.core.length}/{MAX_CORE_MAPS}）。每轮恢复训练点后最多用 1 点，优先保住将衰减的图，其次练熟练度最低的图。</p>
+          <div className="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-4">
+            {maps.map(c=><button type="button" key={c.map.id} aria-label={c.map.nameZh+' 设为核心图'}
+              aria-pressed={care.core.includes(c.map.id)} className="circuit-link min-h-11 min-w-0 border border-rule px-2"
+              onClick={()=>change({mapId:c.map.id})}>{c.map.nameZh}{care.core.includes(c.map.id)?' · 核心':''}</button>)}
+          </div>
+          {care.last&&<p className="text-good" data-testid="core-care-receipt">最近自动护图：{care.last.year} 年第 {care.last.week} 周 · {MAPS_BY_ID[care.last.mapId].nameZh} +{care.last.gain} · 消耗 {care.last.points} 点</p>}
+          <p className="text-caption text-muted" role="status">{careNotice}</p>
+        </div>;
+      })()}
+    </details>
     <MapAgentPresets team={team} scope={liveMatchScope(career)} locked={!!career.activeLiveMatch}
       maps={getTeamMapMastery(team, career).cards.filter(c => c.active && !c.map.scoreOnly).map(c => c.map.id)} />
     <AgentTraining />

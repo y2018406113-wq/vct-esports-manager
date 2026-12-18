@@ -4,15 +4,15 @@ import type { MapId, Team } from '../types';
 
 const BASELINE = 72;
 const rules = {
-  relaxed: { loss: 0, floor: 55, reset: 0 },
-  standard: { loss: 2, floor: 55, reset: .15 },
-  hardcore: { loss: 4, floor: 45, reset: .25 },
-} satisfies Record<CareerDifficulty, { loss: number; floor: number; reset: number }>;
+  relaxed: { loss: 0, floor: 55, reset: 0, idleTrigger:2 },
+  standard: { loss: 1, floor: 65, reset: .08, idleTrigger:4 },
+  hardcore: { loss: 4, floor: 45, reset: .25, idleTrigger:2 },
+} satisfies Record<CareerDifficulty, { loss: number; floor: number; reset: number; idleTrigger:number }>;
 
 export const roundMastery = (value: number) => Math.round(value * 100) / 100;
 const inactivity = (team: Team, map: MapId) => {
   const value = team.mapMasteryIdle?.[map];
-  return value === 2 || value === 1 ? value : 0;
+  return typeof value==='number' && Number.isInteger(value) && value>0 ? Math.min(4,value) : 0;
 };
 
 // Missing fields in old saves are neutral; malformed values and unknown map IDs never propagate.
@@ -23,13 +23,13 @@ const knownInactivity = (team: Team): NonNullable<Team['mapMasteryIdle']> =>
 export function trainedMasteryGain(team: Team, map: MapId, base: number, level: CareerDifficulty = 'standard') {
   const score = team.mapMastery[map];
   if (!hasTacticalLayout(map) || score === undefined || !Number.isFinite(score) || score < 0 || score >= 100) return 0;
-  const multiplier = level === 'relaxed' || score < 80 ? 1 : score < 90 ? .5 : inactivity(team,map) < 2 ? .25 : .1;
+  const multiplier = level === 'relaxed' || score < 80 ? 1 : score < 90 ? .5 : inactivity(team,map) < rules[level].idleTrigger ? .25 : .1;
   return roundMastery(Math.min(100 - score, Math.max(.01, roundMastery(base * multiplier))));
 }
 
 /** Apply one completed maintenance block (two official series, including intervening practice). */
 export function advanceMapMastery(team: Team, gains: ReadonlyMap<MapId,number>, level: CareerDifficulty = 'standard'): Team {
-  const { loss, floor } = rules[level];
+  const { loss, floor,idleTrigger } = rules[level];
   const mapMastery = { ...team.mapMastery };
   const mapMasteryIdle = knownInactivity(team);
   for (const map of ALL_MAP_IDS) {
@@ -39,9 +39,9 @@ export function advanceMapMastery(team: Team, gains: ReadonlyMap<MapId,number>, 
       mapMastery[map] = Math.min(100, roundMastery(score + (gains.get(map) ?? 0)));
       mapMasteryIdle[map] = 0;
     } else {
-      const idle = Math.min(2, inactivity(team,map)+1);
+      const idle = Math.min(4, inactivity(team,map)+1);
       mapMasteryIdle[map] = idle;
-      if (idle >= 2 && loss && score > floor) mapMastery[map] = roundMastery(Math.max(floor, score - loss));
+      if (idle >= idleTrigger && loss && score > floor) mapMastery[map] = roundMastery(Math.max(floor, score - loss));
     }
   }
   return { ...team, mapMastery, mapMasteryIdle };
@@ -68,11 +68,18 @@ export function recordMapUse(team: Team, gains: ReadonlyMap<MapId,number>, offic
   return { ...updated, mapMasteryBlock:{official:official || block?.official===1 ? 1 : 0, used:[...used]} };
 }
 
+/** In an incomplete block, a map already seen in this block can't decay on the next result. */
+export function masteryAtRisk(team:Team,map:MapId,level:CareerDifficulty){
+  const {loss,floor,idleTrigger}=rules[level], score=team.mapMastery[map];
+  return !!loss && (score??0)>floor && !team.mapMasteryBlock?.used?.includes(map) &&
+    inactivity(team,map)>=idleTrigger-1;
+}
+
 export function masteryCondition(team: Team, map: MapId, level: CareerDifficulty = 'standard') {
-  const { floor, loss } = rules[level];
+  const { floor, loss,idleTrigger } = rules[level];
   const score = team.mapMastery[map];
   if (score === undefined || !Number.isFinite(score)) return '';
-  return inactivity(team,map) >= 2
+  return inactivity(team,map) >= idleTrigger
     ? (loss && score > floor ? 'STALE_DECAY' : 'STALE')
     : score >= 85 ? 'HOT' : '';
 }

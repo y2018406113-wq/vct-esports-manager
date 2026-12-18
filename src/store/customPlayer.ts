@@ -205,10 +205,11 @@ export function planCustomEdit(state: CareerState, id: string, d: CustomDraft) {
 
 export function eligibility(team: Team, outgoingId: string, residency: RegionId | null, academy: readonly Player[] = []) {
   const leaving = team.roster.find(p => p.id === outgoingId);
-  if (team.roster.length !== 5 || !leaving) return '请选择要替换的首发。';
+  if (outgoingId ? !leaving : team.roster.length>=5) return '请选择要替换的首发。';
+  if (!leaving && registeredPlayers(team,academy).length>=MAX_REGISTERED) return rosterCapHint;
   if (!residency) return '国家/地区归属待核，暂不能注册。';
-  const before = importCount(team, academy);
-  return quotaError(team, before - Number(isImport(leaving, team)) + Number(residency !== team.region), before) ?? null;
+  const before=importCount(team,academy);
+  return quotaError(team,before-Number(!!leaving&&isImport(leaving,team))+Number(residency!==team.region),before)??null;
 }
 
 export const rosterCapHint = '最多注册 7 人（5 首发 + 2 替补）';
@@ -256,7 +257,7 @@ export function planWorkshopAcademyMove(state:CareerState,id:string,draft:Custom
 export function planRegistration(state: CareerState, input: CustomRegistration, dest: Destination) {
   const team = state.userTeamId && state.teams[state.userTeamId];
   if (!team || !state.activeSlotId || state.phase === 'LOBBY') return fail('请先进入生涯。');
-  if (state.activeLiveMatch || state.preparation) return fail('本场备战或比赛已开始，请在结束后调整。');
+  if (state.activeLiveMatch || state.preparation || state.activeChallengersMatch) return fail('本场备战或比赛已开始，请在结束后调整。');
   if (dest.kind === 'starter') {
     const review = reviewStarterRelease(state,input,dest.outgoingId);
     const full = registeredPlayers(team,state.youthAcademy.reserves.map(s=>s.player)).length >= MAX_REGISTERED;
@@ -284,6 +285,17 @@ export function planRegistration(state: CareerState, input: CustomRegistration, 
   if (dest.kind !== 'starter') return fail('请选择有效去向。');
   const error = eligibility(team, dest.outgoingId, playerResidency(player), state.youthAcademy.reserves.map(s => s.player));
   if (error) return fail(error);
+  if (!dest.outgoingId) {
+    const incoming=moveDynastyPlayer(player,team.id);
+    incoming.isIgl=!team.roster.some(p=>p.isIgl);
+    delete incoming.customRelease;
+    const next={...team,roster:[...team.roster,incoming]};
+    const book=state.transferMarket,custom=defaultContract(incoming,false);
+    const terms={...custom,expiresAfter:state.seasonYear+custom.years-1};
+    const transferMarket=news({...book,contracts:{...book.contracts,[playerKey(incoming)]:terms},
+      inbox:book.inbox.filter(b=>b.playerId!==player.id)},state.seasonYear,'sign',[team],[incoming],incoming.handle+' 补入空缺首发');
+    return {ok:true as const,player:incoming,team:next,freeAgents:state.freeAgents.filter(p=>p.id!==player.id),transferMarket};
+  }
   const installed = install(team, player, dest.outgoingId, state.freeAgents);
   if (dest.confirmRelease === undefined) return { ok: true as const, ...installed };
   const outgoing = team.roster.find(p=>p.id===dest.outgoingId)!;

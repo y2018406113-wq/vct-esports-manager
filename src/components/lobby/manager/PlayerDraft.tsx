@@ -299,11 +299,11 @@ function DraftForm({ disabled, player, location, onCancel }: {
         {full && <p className="text-warn" data-testid="custom-registration-cap">正式名单已满，{rosterCapHint}。</p>}
         {player && <p className="mx-preserve"><strong>{location}</strong> · 注册赛区、合同、指挥绑定与历史战绩不变。
           {live && '当前实况沿用赛前资料，下场启用修改。'}</p>}
-        {!player && team && <label>替换首发（仅入队时需要）
+        {!player && team && <label>{team.roster.length<5?'首发席位 · 可直接补入或选择替换':'替换首发（仅入队时需要）'}
           <select aria-label="自创替换首发" disabled={freeBlocked || (starterBlocked && !eligibleFree.length)} aria-invalid={seatIssue}
             aria-describedby={seatIssue || starterLock ? 'mx-seat-issue' : undefined}
             value={outgoingId} onChange={e => { chooseOutgoing(e.target.value); say(''); }}>
-            <option value="">请选择</option>
+            <option value="">{team.roster.length<5?'直接补入空缺首发席位（不替换现有队员）':'请选择'}</option>
             {team.roster.map(p => <option key={p.id} value={p.id}>{p.handle} · {playerRoleLabel[p.role]}{p.id === igl ? ' · 指挥' : ''}</option>)}
           </select>
         </label>}
@@ -329,7 +329,7 @@ function DraftForm({ disabled, player, location, onCancel }: {
         </div> : <div className="mx-line">
           <button type="button" className="mx-primary" disabled={starterBlocked || invalid || !!error}
             aria-describedby="mx-draft-issues mx-seat-issue"
-            onClick={() => save({draft},{kind:'starter',outgoingId})}>加入我队阵容</button>
+            onClick={() => save({draft},{kind:'starter',outgoingId})}>{team && team.roster.length<5 && !outgoingId?'直接补入空缺首发':'加入我队阵容'}</button>
           <button type="button" className="mx-secondary" disabled={blocked || invalid} aria-describedby="mx-draft-issues"
             onClick={() => save({draft},{kind:'market'})}>投入自由市场</button>
           <button type="button" className="mx-secondary" disabled={blocked || !!intakeIssue || (academy && invalid)}

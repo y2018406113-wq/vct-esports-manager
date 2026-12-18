@@ -270,7 +270,7 @@ function afterResult(l:ChallengersLeague,legacy=legacyChallengersBracket(l)):Cha
 }
 
 export type ChallengersEvidenceSource = 'live' | 'simulated' | 'quick';
-type ResultOptions = { teams?:readonly [Team,Team]; level?:CareerDifficulty };
+type ResultOptions = { teams?:readonly [Team,Team]; level?:CareerDifficulty; bansBySide?:import('../types').SeriesMapBans };
 const isCount=(value:unknown,max=1_000_000):value is number =>
   typeof value==='number' && Number.isSafeInteger(value) && value>=0 && value<=max;
 const isId=(value:unknown):value is string => typeof value==='string' && value.length>0 && value.length<=250;
@@ -314,7 +314,7 @@ export function recordChallengersResult(s:ChallengersState,matchId:string,mapRes
   if(Math.max(aw,bw)!==clinch) return s;
   const winnerId=aw>bw?a.id:b.id, loserId=aw>bw?b.id:a.id;
   const done:ChallengersFixture={...f,status:'COMPLETED',teamAMapsWon:aw,teamBMapsWon:bw,winnerId,loserId,
-    mapResults:mapResults.slice()};
+    mapResults:mapResults.slice(),...(options?.bansBySide?{bansBySide:options.bansBySide}:{})};
   const report=createMatchReport({seasonYear:s.year,teams:{[a.id]:a,[b.id]:b},userTeamId:null},done,mapResults);
   if(!report||report.scoreOnly||report.players.length!==10||report.players.some(p=>p[3]!==mapResults.reduce((n,m)=>n+m.teamAScore+m.teamBScore,0))||
     report.maps.some(m=>m[3]!==(source==='quick'?'quick':'live'))) return s;
@@ -348,7 +348,7 @@ export function simulateChallengersFixture(s:ChallengersState,matchId:string,lev
   const seed=fixtureSeed(s.year,f.id,a.id,b.id);
   const captureTrainingAgents=[league.entries[a.id]?.kind,league.entries[b.id]?.kind].some(k=>k==='grassroots'||k==='academy');
   const result=simulateSeriesResult(a,b,f.bestOf,undefined,{seed,reportSeed:seed,mapPool:league.mapPool,captureTrainingAgents});
-  return recordChallengersResult(s,matchId,result.mapResults,'quick',{level});
+  return recordChallengersResult(s,matchId,result.mapResults,'quick',{level,bansBySide:result.bansBySide});
 }
 
 /** Settle one region's earliest pending round only. A skipped human/paused series stays pending. */

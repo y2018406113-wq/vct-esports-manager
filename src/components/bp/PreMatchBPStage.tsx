@@ -1,6 +1,6 @@
 import { managedByCoach } from '../../store/coachOffice';
 import { VCT_MAP_META, vctComposition } from '../../data/vctMapMeta';
-import { adaptVctLineup, exactVctLineup } from '../../engine/BPEngine';
+import { adaptVctLineup, bansFromVeto, exactVctLineup } from '../../engine/BPEngine';
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -67,6 +67,7 @@ import { VetoBoard } from './VetoBoard';
 import './Matchdesk.css';
 
 export interface PreMatchBPResult {
+  bansBySide?: import('../../types').SeriesMapBans;
   mapOrder: MapId[];
   mapDrafts: MatchMapDraftConfig[];
   controlledSide: TeamSide;
@@ -270,6 +271,7 @@ export function PreMatchBPStage({
       mapDrafts,
       controlledSide: userSide,
       coachNotes: notesFor(completedVeto),
+      bansBySide:bansFromVeto(completedVeto.vetoLog),
     });
   };
 
@@ -465,6 +467,7 @@ export function PreMatchBPStage({
       mapDrafts,
       controlledSide: userSide,
       coachNotes: notesFor(veto),
+      bansBySide:bansFromVeto(veto.vetoLog),
     });
   };
 

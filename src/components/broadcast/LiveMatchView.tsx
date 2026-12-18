@@ -102,6 +102,7 @@ export interface LiveMatchViewProps {
 }
 
 interface ActiveMatchConfig {
+  bansBySide?:import('../../types').SeriesMapBans;
   matchId: string;
   teamA: Team;
   teamB: Team;
@@ -398,6 +399,7 @@ function NativeLiveMatchView({
             teamB,
             bestOf: cfg.bestOf,
             mapOrder: cfg.mapOrder,
+            bansBySide:cfg.bansBySide,
             mapDrafts: cfg.mapDrafts?.map(row=>repairMapDraft(row,teamA,teamB,row.mapId)),
             scoreOnlyMap,
             controlledSide: cfg.userSide,
@@ -999,6 +1001,7 @@ function NativeLiveMatchView({
             ...prev,
             bpCompleted: true,
             mapOrder: bpRes.mapOrder,
+            bansBySide:bpRes.bansBySide,
             mapDrafts: bpRes.mapDrafts,
             coachNotes: bpRes.coachNotes,
             userSide: bpRes.controlledSide,

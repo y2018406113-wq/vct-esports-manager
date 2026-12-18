@@ -3,7 +3,7 @@ import { COACH_DUTIES, coachFor, coachSkill, defaultHeadCoach, normalizeHeadCoac
 import { careerRegenIds, readRegenIds, rememberRegenIds } from './regenRegistry';
 import { addRetiredCoaches, availableCoaches, coachOfficeDefaults, managedByCoach, normalizeCoachOffice, officeLog, staffEligible, type CoachOffice } from './coachOffice';
 import { secondTeamCandidates } from './youthAcademy';
-import { createInitialBPVetoState } from '../engine/BPEngine';
+import { bansFromVeto, createInitialBPVetoState } from '../engine/BPEngine';
 import { equalRotationDrafts, registerForMaps, validCheckpointRotations } from '../engine/MapLineups';
 import { hasRotationDraft, mapPlans, preparationKey, restorePreparation } from './matchPreparation';
 import { fixtureSeed } from '../engine/SeededRng';
@@ -32,6 +32,7 @@ import { calibrateEdition2026 } from '../data/roleCalibration';
 import { restorePublishedIdentity } from '../data/playerBiographies';
 import { withPlayerResidency } from '../data/residency';
 import { internationalVenue, mastersEventName } from '../data/eras/internationalVenues';
+import { autoCorePractice,readCoreMapCare,updateCoreMapCare } from './coreMapCare';
 import { recordMapUse, seasonMapMasteryTeams } from './mapMasteryForm';
 import { carryDynastyRosters, clubKey, dynastyOpeningYear, nextDynastySeason, planStarterTrade } from './dynasty';
 import { playerKey, registeredPlayers, restorePlayerRegions, seriesTeam } from './playerRegions';
@@ -154,6 +155,7 @@ import {
   applyMoraleAfterMatch,
   celebrateTitle,
   recomputeTeamChemistry,
+  getTeamMorale, getPlayerMorale,
   applyWeeklyMoraleRegression,
   createClubhouseForRoster,
   createEmptyClubhouse,
@@ -256,6 +258,7 @@ export interface CareerActions {
   importPlayerLibrary: (scope: EditorScope, json: string) => Promise<void>;
   playScrim: (request: ScrimRequest) => ScrimRecord | null;
   trainMaps: (request: MapTrainingRequest) => ScrimRecord[] | null;
+  configureCoreMapCare: (change:{mapId:MapId}|{auto:boolean})=>TransferResult;
   trainAgent: (playerId:string,agent:string,replacement?:string)=>TransferResult;
   /** Persists a verified pool for a pending fixture. Unverified fixtures still accept scores. */
   pinHistoricalMatchPool: (matchId: string) => MatchPoolCheck;
@@ -367,6 +370,7 @@ function buildScrimQuota(saved?: ScrimQuotaState): ScrimQuotaState {
     remainingThisWeek: saved?.remainingThisWeek ?? maxPerWeek,
     maxPerWeek,
     history: saved?.history ?? [],
+    ...(saved?.coreCare?{coreCare:readCoreMapCare(saved.coreCare)}:{}),
   };
 }
 
@@ -596,6 +600,7 @@ function updateMatchInArray(
     loserId?: string;
     mapResults: MapScoreRecord[];
     historicalMapPoolId?: string | null;
+    bansBySide?:ScheduleMatch['bansBySide'];
   },
   completedAt: string,
 ): { list: ScheduleMatch[]; updatedMatch: ScheduleMatch | null } {
@@ -618,6 +623,7 @@ function updateMatchInArray(
         const trainingAgents=playedAgentEvidence(score);
         return trainingAgents ? {...result,trainingAgents} : result;
       }),
+      ...(outcome.bansBySide?{bansBySide:outcome.bansBySide}:{}),
       ...(outcome.historicalMapPoolId !== undefined ? { historicalMapPoolId: outcome.historicalMapPoolId } : {}),
       completedAt,
     };
@@ -1000,6 +1006,7 @@ function applyCompletedMatchResult(
     loserId?: string;
     mapResults: MapScoreRecord[];
     historicalMapPoolId?: string | null;
+    bansBySide?:ScheduleMatch['bansBySide'];
   },
 ): { nextState: Partial<CareerState>; updatedMatch: ScheduleMatch } {
   const completedAt = new Date().toISOString();
@@ -2033,6 +2040,13 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       transferMarket:{...book,closedWindow:window.key,talk:null,inbox:[]}};
   };
 
+  function maintainCoreAfterRound(before:CareerState){
+    const current=get();
+    if(!current.scrimQuota.coreCare?.auto||before.scrimQuota===current.scrimQuota)return;
+    const patch=autoCorePractice(current,getScrimPlan(current));
+    if(patch.scrimQuota)set(patch);
+  }
+
   const finishSeries = (state: CareerState, match: ScheduleMatch, next: Partial<CareerState>) => {
     const teams = cohesionAfterSeries(masteryAfterSeries(next.teams ?? state.teams, match,state.careerDifficulty), match);
     const completed = { ...state, ...next, teams };
@@ -2049,6 +2063,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
     const leagueNews = addLeagueNews(state.leagueNews, ...resultNewsEvents(state, settled, match, report, getActiveStageMatches(state)));
     set({...settled,teams:payAiFixture(updated,match),leagueNews,clubFinance:settleClubFinance(state,updated,match),...(transferWindow(state).key!==transferWindow(updated).key &&
       updated.phase!=='COMPLETED' && transferWindow(updated).open ? {transferMarket:openWindowOffers(updated)} : {})});
+    maintainCoreAfterRound(state);
   };
   const hydrateCheckpoint = (legacyHistoricalSlot = false) => {
     const state = get();
@@ -2119,6 +2134,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
   const commitTier2 = (s:CareerState,next:ChallengersState|undefined,original:ChallengersState|undefined,message:string):TransferResult=>{
     if (!next||next===original) return {ok:false,message:'所选次级赛程尚未就绪，或本轮已结算。'};
     set({...awardAcademyChallengers(s,next),...afterChallengersResult(s,next)});
+    maintainCoreAfterRound(s);
     triggerAutoSave();
     return {ok:true,message};
   };
@@ -2764,14 +2780,23 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       if (!plan.ok) return plan;
       if ('academyPatch' in plan && plan.academyPatch) {
         set(plan.academyPatch);
-      } else if ('team' in plan) {
+      } else if ('team' in plan && plan.team) {
         const team = plan.team;
         const error=registrationError(state,team);
         if(error) return {ok:false,reason:error};
         set({
           ...carryEdits({ teams: { ...state.teams, [team.id]: team }, freeAgents: plan.freeAgents }, state.playerPatches),
           ...('transferMarket' in plan && plan.transferMarket ? { transferMarket: plan.transferMarket } : {}),
-          clubhouse: createClubhouseForRoster(team.id, buildMoraleRoster(team)),
+          clubhouse: destination.kind==='starter'&&!destination.outgoingId
+            ? (() => {
+              const teamMood=getTeamMorale(state.clubhouse,team.id);
+              const fresh=getPlayerMorale(state.clubhouse,plan.player.id);
+              return recomputeTeamChemistry({...state.clubhouse,
+                players:{...state.clubhouse.players,[plan.player.id]:fresh},
+                teams:{...state.clubhouse.teams,[team.id]:{...teamMood,rosterIds:team.roster.map(p=>p.id),
+                  lineupKey:'',lineupMatches:0}}},team.id);
+            })()
+            : createClubhouseForRoster(team.id, buildMoraleRoster(team)),
         });
       } else {
         set({ freeAgents: plan.freeAgents });
@@ -2969,6 +2994,13 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       set(outcome.patch);triggerAutoSave();return {ok:true,message:outcome.message};
     },
 
+    configureCoreMapCare:change=>{
+      const s=get(),result=updateCoreMapCare(s,change);
+      if(!result.ok)return result;
+      set({scrimQuota:{...s.scrimQuota,coreCare:result.coreCare}});
+      triggerAutoSave();return {ok:true,message:result.message};
+    },
+
     trainMaps: (request) => {
       const state = get();
       if (!state.careerId || state.phase === 'LOBBY' || state.preparation || state.activeLiveMatch || hydrateCheckpoint()) return null;
@@ -3049,7 +3081,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const simResult = simulateSeriesResult(a, b, target.bestOf, rng, {
         seed,
         mapPool: pool.kind === 'ready' ? pool.maps : state.historical?.year === 2024 && !plans ? periodPool2024(target) : undefined,
-        ...(plans ? {mapDrafts:plans} : {}),
+        ...(plans&&replay ? {mapDrafts:plans,bansBySide:bansFromVeto(replay.veto.vetoLog)} : {}),
         ...(delegate?{coachManagedSide:a.id===state.userTeamId?'A' as const:'B' as const}:{}),
         upperBracketAdvantageTeamA: Boolean(target.upperBracketAdvantage),
         doubleBan: target.bracketSlot === 'GF' && hasUpperFinalist(target, getActiveStageMatches(state)),
@@ -3132,6 +3164,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         teamBMapsWon,
         winnerId,
         loserId,
+        bansBySide:live?.matchId===matchId?live.bansBySide:undefined,
         mapResults: live?.matchId===matchId ? mapResults : mapResults.map(m=>{const {trainingAgents:_a,playerTotals:_p,...score}=m;return score;}),
         historicalMapPoolId: historicalMapResult(pool),
       });
@@ -3700,6 +3733,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       if (!next) return false;
       set({ ...awardAcademyChallengers(state,next), ...afterChallengersResult(state,next),
         challengers: next, activeChallengersMatch: undefined });
+      maintainCoreAfterRound(state);
       triggerAutoSave();
       return true;
     },

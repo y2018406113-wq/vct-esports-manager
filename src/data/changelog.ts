@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v4.3.2';
+export const APP_VERSION = 'v4.3.3';
 
 export interface ChangelogRelease {
   version: string;
@@ -9,6 +9,12 @@ export interface ChangelogRelease {
 
 // Newest first. Add a release here and update APP_VERSION when publishing it.
 export const CHANGELOG: readonly ChangelogRelease[] = [
+  {version:'v4.3.3',title:'图池减负与阵容补位',entries:[
+    {title:'标准档熟练度更耐放',description:'四个未使用周期后每周期降 1 分，保底 65；跨年回调 8%。轻松与硬核难度维持原有规则。'},
+    {title:'被禁图不衰减、核心图可托管',description:'对手禁图刷新该图闲置计时，不额外涨分。标记最多六张核心图，自动优先维护即将衰减或分数最低的图。'},
+    {title:'工坊可直接填补空缺首发',description:'首发不到 5 人时默认补空位，不挤掉任何队员；仍可选择明确替换。'},
+    {title:'球探按位置定向寻访',description:'均衡发掘轮换五个位置，年度新秀更均衡；定向寻访保证找到所选位置。'},
+  ]},
   {version:'v4.3.2',title:'特工特训与世代天才',entries:[
     {title:'练特工，也能以赛代练',description:'一队和青训选手可花训练点特训，正式比赛按已打地图累积。满 100% 学会；6 个绝活位置满时，可以替换一名旧特工。'},
     {title:'极少出现的世代天才',description:'约 1.5% 的随机青训和年度新秀拥有 96–99 潜力；自建选手能力与培养潜力上限为 99，并修复首次自建入营可能未写入存档的问题。'},

@@ -116,6 +116,6 @@ export function settleLiveChallengers(state: Inputs, active: ActiveChallengersMa
     return note ? { ...score, coachNote: note } : score;
   });
   const next = recordChallengersResult(state.challengers, active.fixture.id, evidence, 'live',
-    { teams: [checkpoint.teamA, checkpoint.teamB], level: state.careerDifficulty });
+    { teams: [checkpoint.teamA, checkpoint.teamB], level: state.careerDifficulty, bansBySide:checkpoint.bansBySide });
   return next !== state.challengers ? next : undefined;
 }

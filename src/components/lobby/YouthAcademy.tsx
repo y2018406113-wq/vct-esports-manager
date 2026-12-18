@@ -4,6 +4,7 @@ import { MAX_BENCH, MAX_REGISTERED, homegrownWage, registrationSummary } from '.
 import { playerKey } from '../../store/playerRegions';
 import { TRAINING_FEE, TRAINING_FOCUS, type TrainingFocus } from '../../store/secondTeam';
 import { ageStage } from '../../store/playerDevelopment';
+import { PROSPECT_ROLES,SCOUT_ROLE_LABELS } from '../../data/prospectRoles';
 import { AgentTraining, GenerationalBadge } from './AgentTraining';
 import { useState } from 'react';
 import { GraduationCap, Radar, TrendingUp } from 'lucide-react';
@@ -118,6 +119,7 @@ function Academy({ team, onOpenChallengers }: { team: Team; onOpenChallengers?: 
   const { youthAcademy: a, seasonYear, clubFinance } = state;
   const [region, choose] = useState<RegionId>(team.region);
   const [notice, setNotice] = useState('');
+  const [targetRole,setTargetRole]=useState<(typeof PROSPECT_ROLES)[number]|''>('');
   const run: Run = action => setNotice(useCareerStore.getState().academyAction(action).message);
   const own = academyPlayers(a, team.id);
   const graduates = team.roster.filter(isYouth);
@@ -157,11 +159,18 @@ function Academy({ team, onOpenChallengers }: { team: Team; onOpenChallengers?: 
         {REGION_IDS.map(r => <button type="button" key={r} aria-pressed={region === r}
           className={button + ' aria-pressed:border-good aria-pressed:bg-good/10 aria-pressed:text-good'}
           onClick={() => { choose(r); setNotice(''); }}>{r}</button>)}
-        <button type="button" disabled={!!unavailable} onClick={() => run({ kind: 'scout', region })}
+        <label className="flex min-w-0 flex-col gap-1 text-caption">寻访方向
+          <select aria-label="寻访方向" className={select} value={targetRole}
+            onChange={e=>{setTargetRole(e.target.value as typeof targetRole);setNotice('');}}>
+            <option value="">均衡发掘</option>
+            {PROSPECT_ROLES.map(role=><option key={role} value={role}>定向寻访：{SCOUT_ROLE_LABELS[role]}</option>)}
+          </select>
+        </label>
+        <button type="button" disabled={!!unavailable} onClick={() => run({kind:'scout',region,...(targetRole?{role:targetRole}:{})})}
           className="circuit-cta min-h-11 px-4 sm:ml-auto">{unavailable || '派出球探 · ' + amount(SCOUT_FEE)}</button>
       </div>
       <p className="leading-6 text-muted">
-          每次发掘 1 名 16–18 岁新秀。培养中不占外援名额；注册为首发或替补时按国家/地区归属计算。每完成一场我队正赛，球探归队，在训及替补 +30 XP、首发 +40 XP。
+          每次发掘 1 名 16–18 岁新秀。均衡寻访轮换五个位置；定向寻访必出所选位置。培养中不占外援名额；注册为首发或替补时按国家/地区归属计算。每完成一场我队正赛，球探归队，在训及替补 +30 XP、首发 +40 XP。
         实况 ACS 达 200 / 240 再加 20 / 60 XP，快算不加成。成长期每 100 XP 提升 1 OVR。
         普通青训季内在训最多 +1、首发最多 +2；赛季末按出场与表现兑现，均不超过 POT。球探可发现偏科天才，另有约 1.5% 的机会发现 96–99 潜力的世代天才。
       </p>

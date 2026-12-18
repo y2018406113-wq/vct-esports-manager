@@ -3,7 +3,7 @@ import { recordMapUse, trainedMasteryGain } from './mapMasteryForm';
 import { coachSkill } from '../engine/HeadCoach';
 import { createSeededRng } from '../engine/SeededRng';
 import { parseHistoricalYear } from '../data/eras/historicalSeasons';
-import { hasTacticalLayout, MAP_IDS } from '../data/maps';
+import { ALL_MAP_IDS,hasTacticalLayout, MAP_IDS } from '../data/maps';
 import type { MapId, ScheduleMatch, ScrimQuotaState, ScrimRecord, Team } from '../types';
 import type { ChallengersLeague } from '../types/challengers';
 import type { MatchPoolCheck } from './historicalMatchPool';
@@ -54,7 +54,11 @@ export function masteryAfterSeries(teams: CareerState['teams'], match: ScheduleM
   }
   if (!gains[0].size) return teams;
   for (const [i,id] of [teamAId, teamBId].entries()) {
-    if (teams[id]) updated[id] = recordMapUse(teams[id]!,gains[i]!,true,level);
+    if(!teams[id])continue;
+    const rivalBans=match.bansBySide?.[i===0?'B':'A'];
+    if(Array.isArray(rivalBans))for(const map of rivalBans)
+      if(ALL_MAP_IDS.includes(map)&&hasTacticalLayout(map)&&!gains[i]!.has(map))gains[i]!.set(map,0);
+    updated[id] = recordMapUse(teams[id]!,gains[i]!,true,level);
   }
   return updated;
 }

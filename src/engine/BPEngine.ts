@@ -42,6 +42,13 @@ export interface BPVetoLogEntry {
   reasonZh: string;
 }
 
+export function bansFromVeto(log:readonly BPVetoLogEntry[]) {
+  const bans:Partial<Record<TeamSide,MapId[]>>={};
+  for(const row of log) if((row.kind==='BAN'||row.kind==='DECIDER_BAN')&&row.mapId)
+    (bans[row.actor]??=[]).push(row.mapId);
+  return bans;
+}
+
 export const SCOUTED_BAN_HINT = '对手重点研究：针对封锁你队王牌图';
 export type BpScoutTarget = { victim:TeamSide; maps:readonly MapId[]; weight:number };
 

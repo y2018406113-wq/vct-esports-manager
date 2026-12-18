@@ -6,7 +6,7 @@ import { draftMapLineup } from '../engine/BPEngine';
 import { hasMapRotation, mapParticipants, resolveMapTeam, validMapRotation } from '../engine/MapLineups';
 import { quickScript, scriptRoundEdge } from '../engine/ScriptPlanner';
 import { createSeededRng } from '../engine/SeededRng';
-import { autoCompleteBPVeto, createInitialBPVetoState, draftAgentsForMap, simulationAgentFit } from '../engine/BPEngine';
+import { autoCompleteBPVeto, bansFromVeto, createInitialBPVetoState, draftAgentsForMap, simulationAgentFit } from '../engine/BPEngine';
 import { quickReport } from '../engine/reportTelemetry';
 import { EXTENDED_PLANS, extendedQuickFit } from '../data/extendedAgents';
 import { originalDraft } from './playerEditor';
@@ -425,7 +425,7 @@ export function hasUpperFinalist(match: ScheduleMatch, stage: readonly ScheduleM
 
 function upperFinalDraft(teamA: Team, teamB: Team, mapPool?: readonly MapId[]) {
   const veto = createInitialBPVetoState({ teamA, teamB, bestOf: 5, mapPool, upperBracketAdvantageTeamA: true });
-  return autoCompleteBPVeto(veto).pickedMaps;
+  return autoCompleteBPVeto(veto);
 }
 
 export function selectSeriesMaps(
@@ -434,9 +434,12 @@ export function selectSeriesMaps(
   bestOf: 3 | 5,
   upperBracketAdvantageTeamA = false,
   mapPool?: readonly MapId[],
+  bans?: import('../types').SeriesMapBans,
 ): MapId[] {
   if (bestOf === 5 && upperBracketAdvantageTeamA) {
-    return upperFinalDraft(teamA, teamB, mapPool).map(draft => draft.mapId);
+    const veto=upperFinalDraft(teamA,teamB,mapPool);
+    if(bans)Object.assign(bans,bansFromVeto(veto.vetoLog));
+    return veto.pickedMaps.map(draft=>draft.mapId);
   }
   const eligible = validateSeriesMapPool(mapPool);
   const byTeamAMastery = [...eligible].sort(
@@ -475,6 +478,10 @@ export function selectSeriesMaps(
     const decider =
       eligible.find((m) => !banned.has(m) && m !== pickA && m !== pickB) ??
       eligible[0]!;
+    if(bans){
+      bans.A=[ban1A,ban2A].filter((m):m is MapId=>!!m);
+      bans.B=[ban1B,ban2B].filter((m):m is MapId=>!!m);
+    }
     return [pickA, pickB, decider];
   }
 
@@ -504,6 +511,10 @@ export function selectSeriesMaps(
   const map4 = takeMap(byTeamBMastery);
   const decider = pool.find((m) => !pickedBo5.includes(m)) ?? takeMap(byTeamAMastery);
 
+  if(bans){
+    if(bo5BanA)bans.A=[bo5BanA];
+    if(bo5BanB)bans.B=[bo5BanB];
+  }
   return [map1, map2, map3, map4, decider];
 }
 
@@ -747,22 +758,25 @@ export function simulateSeriesResult(
   teamB: Team,
   bestOf: 3 | 5,
   rng?: RandomFn,
-  options?: { seed?: number | string; upperBracketAdvantageTeamA?: boolean; doubleBan?: boolean; mapPool?: readonly MapId[]; mapDrafts?: readonly MatchMapDraftConfig[]; reportSeed?: string; coachManagedSide?: TeamSide; captureTrainingAgents?: boolean },
+  options?: { seed?: number | string; upperBracketAdvantageTeamA?: boolean; doubleBan?: boolean; mapPool?: readonly MapId[]; mapDrafts?: readonly MatchMapDraftConfig[]; reportSeed?: string; coachManagedSide?: TeamSide; captureTrainingAgents?: boolean; bansBySide?: import('../types').SeriesMapBans },
 ): {
   teamAMapsWon: number;
   teamBMapsWon: number;
   winnerId: string;
   loserId: string;
   mapResults: MapScoreRecord[];
+  bansBySide?: import('../types').SeriesMapBans;
 } {
   const seed = options?.seed ?? JSON.stringify([teamA.id, teamB.id, bestOf]);
   const stream = rng ?? createSeededRng(seed);
   const upperBracketAdvantageTeamA = Boolean(options?.upperBracketAdvantageTeamA);
   const mapsToWin = Math.ceil(bestOf / 2);
-  const drafts = options?.mapDrafts ?? (bestOf === 5 && (options?.doubleBan ?? upperBracketAdvantageTeamA)
-    ? upperFinalDraft(teamA, teamB, options?.mapPool) : undefined);
+  const doubleBan=!options?.mapDrafts && bestOf===5 && (options?.doubleBan??upperBracketAdvantageTeamA)
+    ? upperFinalDraft(teamA,teamB,options?.mapPool) : undefined;
+  const drafts=options?.mapDrafts??doubleBan?.pickedMaps;
+  const bans=options?.bansBySide??(doubleBan?bansFromVeto(doubleBan.vetoLog):{});
   const mapPool = drafts?.map(draft => draft.mapId) ??
-    selectSeriesMaps(teamA, teamB, bestOf, false, options?.mapPool);
+    selectSeriesMaps(teamA, teamB, bestOf, false, options?.mapPool,bans);
   const allowed = validateSeriesMapPool(options?.mapPool);
   if (mapPool.length !== bestOf || new Set(mapPool).size !== bestOf || mapPool.some(id=>!allowed.includes(id))) {
     throw new Error('Series map order must match the tournament pool and format');
@@ -806,6 +820,7 @@ export function simulateSeriesResult(
     winnerId: aWon ? teamA.id : teamB.id,
     loserId: aWon ? teamB.id : teamA.id,
     mapResults,
+    ...(bans.A?.length||bans.B?.length?{bansBySide:bans}:{}),
   };
 }
 

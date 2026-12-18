@@ -135,6 +135,7 @@ function cloneMapScore(score: MapScoreRecord): MapScoreRecord {
 }
 
 export interface MatchSimulatorOptions {
+  bansBySide?:import('../types').SeriesMapBans;
   matchId: string;
   teamA: Team;
   teamB: Team;
@@ -369,6 +370,7 @@ export class MatchSimulator {
   private readonly rosterById: Record<string, Player> = {};
   private readonly matchStyles = new Map<string, ReturnType<typeof playerStyle>>();
   private readonly mapDrafts?: MatchMapDraftConfig[];
+  private readonly bansBySide?:import('../types').SeriesMapBans;
   private readonly scoreOnlyMap?: ScoreOnlyMap;
   private readonly historicalMapPool?: SerializedLiveMatchState['historicalMapPool'];
   private readonly controlledSide: TeamSide;
@@ -521,6 +523,7 @@ export class MatchSimulator {
     this.mapTeamA = this.baseTeamA = matchTeam(options.teamA);
     this.mapTeamB = this.baseTeamB = matchTeam(options.teamB);
     this.mapDrafts = canonicalSavedAgents(options.mapDrafts);
+    this.bansBySide=options.restoreState?.bansBySide??options.bansBySide;
     if (this.mapDrafts?.some(row=>hasMapRotation(row) && !validMapRotation(this.baseTeamA,this.baseTeamB,row)))
       throw new Error('Invalid registered map lineup');
     const saved = options.restoreState;
@@ -3038,6 +3041,7 @@ export class MatchSimulator {
       buyPhaseDurationSec: this.buyPhaseDurationSec,
       roundEndDurationSec: this.roundEndDurationSec,
       mapDrafts: this.mapDrafts,
+      ...(this.bansBySide?{bansBySide:this.bansBySide}:{}),
       seedKey: this.seedKey,
       prngState: this.readPrngState(),
       bo3: {

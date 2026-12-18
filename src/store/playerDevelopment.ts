@@ -12,6 +12,7 @@ import { metric } from './matchReports';
 import { carryEdits, editedSkillLocks, rememberEditedGrowth, type PlayerEdit } from './playerEditor';
 import { playerKey } from './playerRegions';
 import { clubKey } from './dynasty';
+import { balancedProspectRole } from '../data/prospectRoles';
 import { generationalPotential } from '../data/generationalProdigy';
 import { isYouth, type YouthPlayer } from './youthAcademy';
 import type { CareerState } from './useCareerStore';
@@ -257,12 +258,16 @@ export function rookie(team: Team, role: Player['role'], year: number, seat: num
 export function draftMarketRookies(teams: Record<string, Team>, year: number, used=careerRegenIds({teams})): Player[] {
   const clubs = Object.values(teams).sort((a,b) => a.id.localeCompare(b.id));
   const regions = [...new Set(clubs.map(t => t.region))];
-  const roles = ['Duelist', 'Initiator', 'Controller', 'Sentinel'] as const;
   return regions.flatMap((region, i) => {
     const club = clubs.find(t => t.region === region)!;
     return [0, 1].map(j => {
-      const p = rookie(club, roles[(year + i + 2 * j) % roles.length]!, year, 20 + j, used);
-      return { ...p, id: `market-prospect-${year}-${region.toLowerCase()}-${j + 1}`,
+      const role=balancedProspectRole('market/'+region,Math.max(0,year-2024)*2+j);
+      const p = rookie(club, role, year, 20 + j, used);
+      const flex=role==='Flex'?['Initiator','Controller','Sentinel'].map((r,seat)=>{
+        const list=AGENT_CATALOG.filter(a=>a.role===r);
+        return list[(year+i+j+seat)%list.length]!.id;
+      }):undefined;
+      return { ...p, ...(flex?{agentPool:flex}:{}), id: `market-prospect-${year}-${region.toLowerCase()}-${j + 1}`,
         teamId: 'free-agent' };
     });
   });

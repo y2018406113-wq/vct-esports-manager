@@ -170,7 +170,11 @@ export type MatchStageKind =
   | 'CHAMPIONS_PLAYOFFS'
   | 'PLAYOFFS';
 
+export type SeriesMapBans = Partial<Record<TeamSide,MapId[]>>;
+
 export interface ScheduleMatch {
+  /** Ban owner, not the side receiving protection. Never inferred from unplayed maps. */
+  bansBySide?: SeriesMapBans;
   id: string;
   stage: MatchStageKind;
   tournamentId?: TournamentStageId;
@@ -353,7 +357,13 @@ export interface ScrimRecord {
   };
 }
 
+export interface CoreMapCare {
+  core:MapId[];
+  auto:boolean;
+  last?:{mapId:MapId;year:number;week:number;points:1;gain:number};
+}
 export interface ScrimQuotaState {
+  coreCare?:CoreMapCare;
   remainingThisWeek: number;
   maxPerWeek: number;
   history: ScrimRecord[];
@@ -413,6 +423,7 @@ export interface InternationalExperience {
 
 export interface SerializedLiveMatchState {
   version: 1;
+  bansBySide?: SeriesMapBans;
   /** Persistence scope for the career and season, or for a standalone preview. */
   scope?: string;
   matchId: string;
