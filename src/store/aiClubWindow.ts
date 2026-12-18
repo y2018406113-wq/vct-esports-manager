@@ -75,9 +75,11 @@ export function boardWindow(s:CareerState, window:number):CareerState {
     for (const original of challengers) {
       const team = teams[original.id]!;
       if (review(team).move) continue;
-      const outgoing = team.roster.filter(q=>q.role===p.role && !locked.has(playerKey(q)) &&
+      const repairsGap = missingCoreRole(team.roster)===p.role;
+      const outgoing = team.roster.filter(q=>(q.role===p.role || repairsGap &&
+        (q.role==='Flex'||team.roster.filter(a=>a.role===q.role).length>1)) && !locked.has(playerKey(q)) &&
         q.handle!==review(team).renewed && !q.emergencyCallUp).sort((a,b)=>a.rating-b.rating)[0];
-      if (!outgoing || p.rating-outgoing.rating<2 || registrationError(s,replace(team,outgoing,p))) continue;
+      if (!outgoing || p.rating-outgoing.rating<(repairsGap?0:2) || registrationError(s,replace(team,outgoing,p))) continue;
       // The richer bid wins, subject to a full season of retained operating cash.
       const willingness = 1 + Math.min(.32,(p.rating-outgoing.rating)*.022) + team.aiClub!.reputation/1000;
       const cash = Math.min(money(value*willingness), team.budget-runway(team)-salary, money(team.budget*.36));

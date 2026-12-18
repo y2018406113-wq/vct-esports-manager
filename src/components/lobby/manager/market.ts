@@ -52,7 +52,7 @@ export function pendingListing(s: CareerStore): Listing | undefined {
   if (player) return { player, seller, bench: !!seller && reserves(seller).includes(player), value: contractOf(s.transferMarket, player).value };
 }
 
-export function listPlayers(s: CareerStore, region: MarketRegion, role: PlayerRole|'ALL', query: string, club='ALL', filter: DepartureFilter='all'): Listing[] {
+export function listPlayers(s: CareerStore, region: MarketRegion, role: PlayerRole|'ALL', query: string, club='ALL', filter: DepartureFilter='all', includeBench=false): Listing[] {
   const book = engineFor(s)?.transferMarket;
   const text = query.trim().toLowerCase();
   const rows: Listing[] = [];
@@ -71,7 +71,7 @@ export function listPlayers(s: CareerStore, region: MarketRegion, role: PlayerRo
     if (club !== 'ALL' && team.id !== club) continue;
     // The league overview is the five starters per opponent. Registered
     // substitutes are still discoverable in a club or an explicit search.
-    for (const player of (club !== 'ALL' || text || filter !== 'all' ? clubPlayers(team) : team.roster)) add(player, team);
+    for (const player of (club !== 'ALL' || text || filter !== 'all' || includeBench ? clubPlayers(team) : team.roster)) add(player, team);
   }
   if (book && (club === 'FREE' || club === 'ALL')) for (const player of s.freeAgents) {
     const residencyRegion = marketRegion(player);

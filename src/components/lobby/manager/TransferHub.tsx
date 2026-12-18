@@ -3,9 +3,11 @@ import type { AdvisorTopic, Signing } from '../../../store/smartAdvisor';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { REGION_IDS } from '../../../data';
 import { useCareerStore } from '../../../store';
+import { contractYearsLeft } from '../../../store/contractRenewal';
 import { departureReasons, requestFor } from '../../../store/departureRequests';
 import { goalLabels } from '../../../store/aiClubFinance';
 import { clubKey } from '../../../store/dynasty';
+import { currentPlayerSeasonStats } from '../../../store/seasonPlayerStats';
 import { PlayerSeasonAcs } from '../../clubhouse/PlayerSeasonAcs';
 import { isImport, MAX_IMPORTS, playerKey } from '../../../store/playerRegions';
 import { playerResidency } from '../../../data/residency';
@@ -15,7 +17,7 @@ import { ClubFinanceButton } from '../ClubFinance';
 import { AiTransferActivity } from '../AiTransferActivity';
 import { playerRoleLabel } from '../TransferMarket';
 import type { MarketRegion } from '../transferPreview';
-import { engineFor, listPlayers, marketLock, money, pendingListing, pendingOffers, type DepartureFilter, type Listing } from './market';
+import { marketHelpers, engineFor, listPlayers, marketLock, money, pendingListing, pendingOffers, type DepartureFilter, type Listing } from './market';
 import { Dossier } from './Dossier';
 import { OfferCount } from './MarketEntry';
 import { NegotiationRoom, type NegotiationDraft } from './NegotiationRoom';
@@ -188,13 +190,47 @@ function Directory({ home, disabled, onTalk, resume, initialClub, advisorSigning
   const [selected, select] = useState(advisorSigning?.player.id??'');
   const [page, go] = useState(0);
   const [order, sort] = useState('OVR');
+  const [limit, setLimit] = useState({age:0, potential:0, acs:0, years:0, residency:''});
+  const [shortOnly, setShortOnly] = useState(false);
+  const shortKey = state.activeSlotId ? 'vct-shortlist:'+state.activeSlotId : '';
+  const [shortlist, setShortlist] = useState<string[]>([]);
+  useEffect(()=>{
+    try {
+      const saved: unknown = shortKey ? JSON.parse(localStorage.getItem(shortKey)??'[]') : [];
+      setShortlist(Array.isArray(saved) ? saved.filter((v):v is string=>typeof v==='string').slice(0,60) : []);
+    } catch { setShortlist([]); }
+  },[shortKey]);
+  function mark(id:string) {
+    const next=shortlist.includes(id)?shortlist.filter(x=>x!==id):[id,...shortlist].slice(0,60);
+    try {if(shortKey)localStorage.setItem(shortKey,JSON.stringify(next));} catch { /* Storage can be disabled. */ }
+    setShortlist(next);
+    if(shortOnly)reset();
+  }
   const results = useMemo(() => {
-    const visible=listPlayers(state,region,role,query,club==='CRISIS_FREE'?'FREE':club,filter);
-    const list=club==='CRISIS_FREE' ? visible.filter(row=>!transferCrisisError(state,'free',row.player)) : visible;
-    if (order === 'price') list.sort((a,b) => a.value - b.value);
-    if (order === 'local' && home) list.sort((a,b) => Number(isImport(a.player,home)) - Number(isImport(b.player,home)));
+    const visible=listPlayers(state,region,role,query,club==='CRISIS_FREE'?'FREE':club,filter,shortOnly);
+    const stats=(order==='acs'||limit.acs)?currentPlayerSeasonStats(state):undefined;
+    const age=(p:Listing['player'])=>p.development?state.seasonYear-p.development.birthYear:undefined;
+    const years=(row:Listing)=>row.seller?contractYearsLeft(marketHelpers.contractOf(state.transferMarket,row.player),state.seasonYear):0;
+    const acs=(p:Listing['player'])=>stats?.get(playerKey(p))?.acs;
+    const list=visible.filter(row=>{
+      const p=row.player, a=age(p), imported=home&&isImport(p,home);
+      return (!shortOnly||shortlist.includes(playerKey(p))) &&
+        (!limit.age||(a!==undefined&&a<=limit.age)) &&
+        (!limit.potential||(p.development?.potential??0)>=limit.potential) &&
+        (!limit.acs||(acs(p)??-1)>=limit.acs) &&
+        (!limit.years||years(row)<=limit.years) &&
+        (!limit.residency||!home||Boolean(imported)===(limit.residency==='import')) &&
+        (club!=='CRISIS_FREE'||!transferCrisisError(state,'free',p));
+    });
+    if (order === 'price') list.sort((a,b)=>a.value-b.value);
+    if (order === 'local' && home) list.sort((a,b)=>Number(isImport(a.player,home))-Number(isImport(b.player,home)));
+    if (order === 'role') list.sort((a,b)=>a.player.role.localeCompare(b.player.role));
+    if (order === 'age') list.sort((a,b)=>(age(a.player)??Infinity)-(age(b.player)??Infinity));
+    if (order === 'potential') list.sort((a,b)=>(b.player.development?.potential??0)-(a.player.development?.potential??0));
+    if (order === 'years') list.sort((a,b)=>years(a)-years(b));
+    if (order === 'acs') list.sort((a,b)=>(acs(b.player)??-1)-(acs(a.player)??-1));
     return list;
-  }, [state, region, role, query, order, home, club, filter]);
+  }, [state, region, role, query, order, home, club, filter, limit, shortOnly, shortlist]);
   const total = Math.ceil(results.length / pageSize);
   const index = Math.min(page, Math.max(0, total - 1));
   const rows = results.slice(index * pageSize, (index + 1) * pageSize);
@@ -275,7 +311,29 @@ function Directory({ home, disabled, onTalk, resume, initialClub, advisorSigning
           <select aria-label="排序" value={order} onChange={e => {sort(e.target.value); reset();}}>
             <option value="OVR">评分优先</option><option value="price">低价优先</option>
             {home && <option value="local">本土优先</option>}
+            <option value="role">位置</option><option value="age">年轻优先</option>
+            <option value="potential">潜力优先</option><option value="acs">本季 ACS 优先</option>
+            <option value="years">到期优先</option>
           </select>
+          <details className="min-w-0">
+            <summary>高级筛选</summary>
+            <div className="mx-filter">
+              {([
+                ['age','最高年龄',[20,23,26]],
+                ['potential','最低潜力',[80,85,90,95]],
+                ['acs','最低本季 ACS',[180,200,225,250]],
+                ['years','合同最多剩余年数',[1,2,3]],
+              ] as const).map(([key,label,options])=><label key={key} className="min-w-0">{label}
+                <select value={limit[key]} onChange={e=>{setLimit({...limit,[key]:Number(e.target.value)});reset();}}>
+                  <option value={0}>不限</option>{options.map(n=><option key={n} value={n}>{n}</option>)}
+                </select></label>)}
+              {home&&<label>外援状态<select value={limit.residency} onChange={e=>{setLimit({...limit,residency:e.target.value});reset();}}>
+                <option value="">不限</option><option value="local">本土</option><option value="import">外援</option>
+              </select></label>}
+            </div>
+          </details>
+          {shortKey&&<button type="button" className="mx-secondary" aria-pressed={shortOnly}
+            onClick={()=>{setShortOnly(!shortOnly);if(!shortOnly){setClub('ALL');setRegion('ALL');setFilter('all');setRole('ALL');setQuery('');setLimit({age:0,potential:0,acs:0,years:0,residency:''});}reset();}}>关注清单 · {shortlist.length}</button>}
         </div>
         {focus ? <>
           <div className="mx-row mx-row-title" aria-hidden="true">
@@ -310,6 +368,8 @@ function Directory({ home, disabled, onTalk, resume, initialClub, advisorSigning
       </div>
       {focus && <aside className="mx-panel" ref={details} tabIndex={-1} aria-label="球探报告">
         <Dossier listing={focus} home={home}/>
+        {shortKey&&<button type="button" className="mx-secondary" aria-pressed={shortlist.includes(playerKey(focus.player))}
+          onClick={()=>mark(playerKey(focus.player))}>{shortlist.includes(playerKey(focus.player))?'取消关注':'加入关注清单'}</button>}
         {(focus.wants || focus.listed) && <div className="mx-ai-board" aria-label="球员转会意向">
           {focus.wants && <div>想离队 · {departureReasons[requestFor(state.transferMarket,focus.player)!.reason]}</div>}
           {focus.listed && <strong>已挂牌 · 免非卖品溢价，仍须谈妥个人合同</strong>}
