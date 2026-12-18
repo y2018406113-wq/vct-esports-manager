@@ -10,7 +10,7 @@ export interface ChangelogRelease {
 // Newest first. Add a release here and update APP_VERSION when publishing it.
 export const CHANGELOG: readonly ChangelogRelease[] = [
   {version:'v4.2.5',title:'本季 ACS 与选手状态说明',entries:[
-    {title:'球员卡片可查本季 ACS',description:'阵容、转会市场与选手档案显示按实打回合加权的本季 ACS，纳入实况、快算和次级联赛；未出场不再误显示成 0。'},
+    {title:'球员卡片可查本季 ACS',description:'阵容、转会市场与选手档案显示按实打回合加权的本季 ACS，纳入实况、快算和次级联赛；未出场显示「—（未出场）」，跨年后按新赛季重新统计。'},
     {title:'状态变化说明',description:'可悬停或点击状态值，查看近期手感对临场发挥的影响，以及表现回升时如何恢复。'},
   ]},
   {version:'v4.2.4',title:'选人建议与生涯体验修复',entries:[
