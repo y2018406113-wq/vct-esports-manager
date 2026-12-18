@@ -70,6 +70,9 @@ import { followSeat } from '../canvas/holo/pov';
 import { CoachConsole, TacticalTimeoutModal } from '../coach';
 import { MatchNotebook, reasonName, withNotes } from '../coach/matchday';
 import { TeamBadge } from '../lobby/TeamBadge';
+import { rivalries } from '../../store/rivalryIndex';
+import { sameClub } from '../../store/chronicleFacts';
+import { matchStakes,recentMulti } from './matchStakes';
 import { BroadcastHeader } from './BroadcastHeader';
 import { BroadcastTrendPanel } from './BroadcastTrendPanel';
 import { BuyPhasePanel } from './BuyPhasePanel';
@@ -186,7 +189,7 @@ function CareerLiveMatchView(props: LiveMatchViewProps) {
   ) : undefined;
   const requested = props.scheduleMatch;
   const matchKey = requested ? `${requested.id}:${requested.teamAId}:${requested.teamBId}:${requested.bestOf}` : 'direct';
-  return <NativeLiveMatchView key={matchKey} {...props} mapPool={pool.kind === 'ready' ? pool.maps : undefined} poolInfo={info} />;
+  return <NativeLiveMatchView key={matchKey} {...props} mapPool={pool.kind === 'ready' ? pool.maps : undefined} poolInfo={info} broadcastFixture={fixture??undefined} />;
 }
 
 function NativeLiveMatchView({
@@ -195,12 +198,19 @@ function NativeLiveMatchView({
   onDraftChange,
   onFinishCareerMatch,
   onExitToCareer,
-  mapPool, poolInfo,
-}: LiveMatchViewProps & { mapPool?: readonly MapId[]; poolInfo?: ReactNode }) {
+  mapPool, poolInfo, broadcastFixture,
+}: LiveMatchViewProps & { mapPool?: readonly MapId[]; poolInfo?: ReactNode; broadcastFixture?:ScheduleMatch }) {
   const {fail:matchFailed}=useContext(MatchRecovery);
   const careerTeams = useCareerStore((s) => s.teams);
   const [scoreOnlyDraft,setScoreOnlyDraft] = useState<{matchId:string; draft:PreMatchBPResult} | null>(null);
   const userTeamId = useCareerStore((s) => s.userTeamId);
+  const contextFixture=broadcastFixture??scheduleMatch;
+  const rivalry=useMemo(()=>{
+    if(!contextFixture||!userTeamId)return;
+    const foe=contextFixture.teamAId===userTeamId?contextFixture.teamBId:contextFixture.teamBId===userTeamId?contextFixture.teamAId:null;
+    if(!foe)return;
+    return rivalries(useCareerStore.getState(),userTeamId).find(r=>sameClub(r.id,foe)&&r.heat>=30);
+  },[contextFixture,userTeamId]);
   const savedPlaybooks = useCareerStore((s) => s.customPlaybooks);
   const savePlaybook = useCareerStore((s) => s.savePlaybook);
   const deletePlaybook = useCareerStore((s) => s.deletePlaybook);
@@ -1309,6 +1319,11 @@ function NativeLiveMatchView({
       (snapshot.round.roundElapsedSec ?? 0) - item.timestampSec <= 3 && item.text.startsWith('【招牌】'))
     : undefined;
   const lastRound = snapshot.round.roundHistory.at(-1);
+  const stakes=matchStakes(snapshot.teamARounds,snapshot.teamBRounds,snapshot.bo3);
+  const multi=(snapshot.phase==='LIVE_ROUND'||snapshot.phase==='POST_PLANT')
+    ?recentMulti(snapshot.killFeed,snapshot.round.roundNumber,snapshot.round.roundElapsedSec??0):undefined;
+  const final=contextFixture?.bracketSlot==='GF'&&
+    (contextFixture.tournamentId==='CHAMPIONS_SHANGHAI'||contextFixture.tournamentId==='MASTERS_SANTIAGO'||contextFixture.tournamentId==='MASTERS_LONDON');
   const timeoutBoard = snapshot.phase === 'TACTICAL_TIMEOUT'
     ? coachEditor?.board ?? simRef.current?.getCoachBoard() : undefined;
 
@@ -1342,6 +1357,17 @@ function NativeLiveMatchView({
           timeout={snapshot.timeout}
           paused={paused}
         />
+        {(rivalry||final||stakes.overtime||stakes.decider||stakes.point||multi)&&
+          <div data-testid="match-stakes" aria-label="关键局提示"
+            className={'my-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-board border px-3 py-1.5 text-caption font-bold '+
+              (stakes.matchPoint||stakes.overtime?'border-amber-400/60 bg-amber-500/15 text-amber-200':'border-rule bg-raised text-copy')}>
+            {final&&<span>国际赛总决赛</span>}
+            {rivalry&&<span className="wrap-anywhere">宿敌对决 · {rivalry.name} {rivalry.heat}/100</span>}
+            {stakes.overtime&&<span>加时 · 净胜两分</span>}
+            {stakes.decider&&<span>系列赛决胜图</span>}
+            {stakes.point&&<span>{(stakes.point==='A'?snapshot.teamA:snapshot.teamB).shortName} {stakes.matchPoint?'赛点':'地图点'}</span>}
+            {multi&&<span className="text-good wrap-anywhere">{multi}</span>}
+          </div>}
         {poolInfo}
 
         {skipMode && (
