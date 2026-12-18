@@ -9,10 +9,11 @@ export interface ChangelogRelease {
 
 // Newest first. Add a release here and update APP_VERSION when publishing it.
 export const CHANGELOG: readonly ChangelogRelease[] = [
-  {version:'v5.0.0',title:'王朝传奇 · 百年编年史',entries:[
-    {title:'动态宿敌与赛前交锋',description:'按真实战报统计双方历史胜负、决赛和淘汰战；旧将重逢与关键交锋会进入赛前档案和虚构媒体。'},
-    {title:'翻阅百年队史',description:'从旧档的比分、奖杯与荣誉生成逐年纪事，回看国际首冠、黄金一代、最长连胜、关键败仗及青训夺冠故事，不虚构旧数据。'},
-    {title:'功勋传奇纪念',description:'为本队退役功勋点亮球衣号码与选手 ID 纪念，收藏代表战；可核对退役转教练记录。'},
+  {version:'v5.0.0',title:'百年王朝史诗版',entries:[
+    {title:'百年存档与首屏性能重构',description:'战报分块压缩，2090 年超长档可无损导出与恢复；减少首屏脚本体积，并移除超长档的重复青训扫描，让加载和跨年后的快算更快。'},
+    {title:'VLR 级赛后深度复盘',description:'回看逐回合经济与比赛转折点，按选手和攻防筛选首杀、首死与击杀热力图，结合六维实战雷达图及教练诊断调整战术。旧档缺记录时不虚构点位。'},
+    {title:'职业俱乐部训练赛与 A/B 实验室',description:'同图、同对手、同种子对照两套阵容与战术，支持试训青训和替补。带时效的对手情报可同步至正式 BP，训练赛不污染正式赛果、积分或资金。'},
+    {title:'动态宿敌、王朝编年史与传奇致敬',description:'赛前回看交锋历史、决赛恩怨与功勋旧将重逢；在 2090 百年俱乐部编年史回看首冠、黄金一代及关键失利。可为退役功勋纪念球衣与 ID、收藏代表战，宿敌与里程碑还会引发标明虚构的赛后媒体热议。'},
   ]},
   {version:'v4.6.0',title:'职业俱乐部训练赛与战术实验中心',entries:[
     {title:'约练、试训与双方案对照',description:'用独立随机种子约战强队，支持替补和青训试训。同图、同对手、同种子对照 A/B 特工阵容与开局打法，不影响正式赛果、积分、资金或战绩。'},
