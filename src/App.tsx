@@ -266,6 +266,8 @@ export function App() {
             <DisplayDensity />
             <UpdateChangelog ready={noticeReady}/>
           </div>
+          {activeSlotId&&workspaceView!=='LIVE_MATCH'&&workspaceView!=='CHALLENGERS_LIVE'&&workspaceView!=='MAP_LAB'&&
+            <ClubSecretary key={'secretary:'+scope} onGo={navigateSecretary} context={workspaceView==='MARKET'?marketTopic:workspaceView==='STATS'?'review':workspaceView==='COACH'?(workspace.contractFocus?'contracts':'coach'):lowerDesk&&grassroots?.tier!=='challengers'?'academy':'squad'}/>}
         </div>
       </nav>
       <FinanceNotice/>
@@ -389,8 +391,6 @@ export function App() {
             : undefined
         }
       />
-      {activeSlotId&&workspaceView!=='LIVE_MATCH'&&workspaceView!=='CHALLENGERS_LIVE'&&workspaceView!=='MAP_LAB'&&
-        <ClubSecretary key={'secretary:'+scope} onGo={navigateSecretary} context={workspaceView==='MARKET'?marketTopic:workspaceView==='STATS'?'review':workspaceView==='COACH'?(workspace.contractFocus?'contracts':'coach'):lowerDesk&&grassroots?.tier!=='challengers'?'academy':'squad'}/>}
       {secretaryFinance===scope&&<FinanceDialog close={()=>setSecretaryFinance(undefined)}/>}
       <FirstVisitFanNotice onReady={readyAfterDisclaimer} />
     </div>

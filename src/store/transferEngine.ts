@@ -511,10 +511,10 @@ function changeRoster(s: CareerState, mine: Team, theirs: Team | undefined, free
   };
 }
 
-export function dealTerms(s: CareerState, target:Player): Terms {
-  if (target.teamId==='free-agent' && isFinanceCrisis(s.clubFinance.balance)) return crisisFreeTerms(s,target);
+export function dealTerms(s: CareerState, target:Player, seat?: Talk['seat']): Terms {
+  if (target.teamId==='free-agent' && isFinanceCrisis(s.clubFinance.balance) && seat!=='bench') return crisisFreeTerms(s,target);
   const c = contractOf(s.transferMarket,target);
-  const terms = { years:2, clause: Math.max(c.clause,round100(c.value*1.55)), promise:'starter' as const };
+  const terms = { years: target.teamId==='free-agent' && isFinanceCrisis(s.clubFinance.balance)?1:2, clause: Math.max(c.clause,round100(c.value*1.55)), promise: seat==='bench'?'rotation' as const:'starter' as const };
   return {...terms,salary:Math.max(round100(c.salary*1.25),salaryRequest(s,target,terms).minimum)};
 }
 
@@ -528,7 +528,8 @@ export function scoutSigning(s:CareerState, player:Player, seller:Team|null, sea
   const deferred=!seller&&isFinanceCrisis(s.clubFinance.balance);
   if(seller&&seller.budget+talk.asking<0)return;
   const clause=contractOf(s.transferMarket,player).value;
-  for (const promise of ['starter','core'] as const) {
+  const promises: Terms['promise'][] = seat==='bench'?['rotation']:['starter','core'];
+  for (const promise of promises) {
     const base={years:1,promise,clause};
     const minimum=Math.max(1,salaryRequest(s,player,base,plan.mine).minimum);
     for (const salary of [minimum,round100(minimum*1.4)]) {
@@ -536,7 +537,7 @@ export function scoutSigning(s:CareerState, player:Player, seller:Team|null, sea
       if ((!deferred&&initial>s.clubFinance.balance)||(deferred&&salary>CRISIS_SIGNING_MAX_SALARY)||
         !money(initial)||!money(salary)||!money(clause)||!salary||
         !money(s.transferMarket.bonusReserve)||starInterest(s,player,plan.mine,terms)?.refusal)continue;
-      return {player,sellerId:seller?.id??null,sellerName:seller?.shortName??'自由市场',fee:talk.asking,initial,seat,terms,deferred};
+      return {interest:starInterest(s,player,plan.mine,terms)?.score,player,sellerId:seller?.id??null,sellerName:seller?.shortName??'自由市场',fee:talk.asking,initial,seat,terms,deferred};
     }
   }
 }
@@ -564,6 +565,7 @@ function sign(s: CareerState, t: Talk, cmd: Extract<TransferCommand, { type:'per
   if (!loan) for (const [i,p] of targets.entries()) {
     const terms=i===0 ? cmd : cmd.extraTerms?.[p.id] ?? dealTerms(s,p);
     const previous=contractOf(book,p);
+    if(t.seat==='bench' && terms.promise!=='rotation') return fail('签至替补席时，定位承诺只能选轮换/替补。');
     if (!money(terms.salary)||!terms.salary||!oneToThree(terms.years)||!validRole(terms.promise)||
       !money(terms.clause)||terms.clause<previous.value)
       return fail(p.handle+'：年薪须为正整数，合约 1–3 年，解约金不低于身价。');

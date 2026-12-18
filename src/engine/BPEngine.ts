@@ -1,6 +1,6 @@
 import { legalMapLineup, resolveMapTeam } from './MapLineups';
 import { coachSkill } from './HeadCoach';
-import { vctComposition } from '../data/vctMapMeta';
+import { VCT_MAP_META, vctComposition } from '../data/vctMapMeta';
 import { extendedMapFit } from '../data/extendedAgents';
 import { knownPresetAgent, mapPresetLocks } from '../data/mapAgentPresets';
 import { CORE_AGENT_ROLES, practicedCoreCoverage, practicedMapController } from './AgentRoleCoverage';
@@ -520,6 +520,33 @@ export function evaluatePlayerAgentFit(
 export function simulationAgentFit(player: Player, agentId: string, mapId: MapId): number {
   const fit = evaluatePlayerAgentFit(player, agentId, mapId);
   return fit.isSignature ? 0.025 : fit.inPool ? 0 : -0.06;
+}
+
+/** Complete a named pro composition without changing the selected five or their pools.
+ * Five seats means only 5! assignments. Prefer in-pool matches, then signature/role fit. */
+export function exactVctLineup(team:Team,map:MapId,setupName:string) {
+  if(team.roster.length!==5 || new Set(team.roster.map(p=>p.id)).size!==5)return;
+  const setup=VCT_MAP_META[map].setups.find(s=>s.name===setupName);
+  if(!setup)return;
+  const current:Record<string,string>={};
+  let agents:Record<string,string>={}, best=-Infinity;
+  const search=(seat:number, used:number, value:number)=>{
+    const p=team.roster[seat];
+    if(!p){
+      if(value>best){best=value; agents={...current};}
+      return;
+    }
+    setup.agents.forEach((id,i)=>{
+      const bit=1<<i;
+      if(used&bit)return;
+      current[p.id]=id;
+      const rank=p.agentPool?.indexOf(id)??-1;
+      search(seat+1,used|bit,value+(rank<0?0:25+Math.max(0,6-rank))+
+        Number(AGENTS_BY_ID[id]?.role===p.role)*2);
+    });
+  };
+  search(0,0,0);
+  return {agents,setup,score:vctComposition(setup.agents,map).score};
 }
 
 /** Improve only legal practiced choices. A player never changes club role/pool,

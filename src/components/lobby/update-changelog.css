@@ -109,23 +109,6 @@
 .update-footer span { color: var(--color-muted); font-size: .76rem; }
 .update-dismiss { min-height: 2.75rem; min-width: 6.4rem; }
 
-@media (max-width: 47rem) {
-  .circuit-nav .circuit-links:has(.changelog-entry) {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 0 .1rem;
-    align-items: center;
-  }
-  .circuit-nav .circuit-links:has(.changelog-entry) .circuit-link {
-    width: 100%;
-    min-height: 2.75rem;
-  }
-  .circuit-nav .circuit-links:has(.changelog-entry) .changelog-entry {
-    grid-column: 3 / -1;
-    justify-content: end;
-  }
-}
-
 @media (max-width: 25rem) {
   .update-dialog { max-height: calc(100dvh - .8rem); width: calc(100% - .8rem); }
   .update-footer span { display: none; }

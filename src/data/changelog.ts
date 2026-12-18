@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v4.2.3';
+export const APP_VERSION = 'v4.2.4';
 
 export interface ChangelogRelease {
   version: string;
@@ -9,6 +9,12 @@ export interface ChangelogRelease {
 
 // Newest first. Add a release here and update APP_VERSION when publishing it.
 export const CHANGELOG: readonly ChangelogRelease[] = [
+  {version:'v4.2.4',title:'选人建议与生涯体验修复',entries:[
+    {title:'体系建议与实际选人一致',description:'区分当前阵容与完整推荐体系的契合分；一键采纳按该图体系配齐五名特工，并标记非熟练特工。'},
+    {title:'导航与秘书不挡操作',description:'主导航保持单行，窄屏横向滑动；秘书入口独立占位，不再覆盖谈判按钮或合同到期提示。'},
+    {title:'草根首发所见即所得',description:'确认建队时保留预览名单、位置、评分及来源，不再重抽首发。'},
+    {title:'签约角色与教练资料',description:'引援建议说明加盟意愿对应的签约角色；替补签约不再承诺首发或核心，并明确教练初始档案基准年份。'},
+  ]},
   {version:'v4.2.3',title:'赛季跨年热修',entries:[
     {title:'已有存档可以继续备战下一年',description:'修复联赛中其他 AI 队跨年首发不满 5 人，导致玩家无法进入 2027 年及后续模拟王朝赛季的问题。跨年时按注册规则为 AI 补齐名单，不替玩家买人或扣款；若仍无法推进，明确提示具体队伍、缺少人数或未完成的事项。'},
   ]},

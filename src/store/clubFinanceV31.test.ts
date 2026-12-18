@@ -51,7 +51,7 @@ describe('stage payroll and receipts',()=>{
     const s=get();
     useCareerStore.setState({teams:{...s.teams,xlg:domesticTestRoster(s.teams.xlg!)}});
     const target=get().freeAgents.find(p=>p.id==='fa-yay')!, key=playerKey(target);
-    const terms=dealTerms(get(),target), prior=wages(kickoff(get()));
+    const terms=dealTerms(get(),target,'bench'), prior=wages(kickoff(get()));
     expect(get().negotiateTransfer({type:'start',kind:'free',targetId:target.id,seat:'bench',sellerId:null}).ok).toBe(true);
     expect(get().negotiateTransfer({type:'personal',id:get().transferMarket.talk!.id,...terms}).ok).toBe(true);
     await get().saveCurrentCareer();

@@ -1,6 +1,6 @@
 import { managedByCoach } from '../../store/coachOffice';
 import { VCT_MAP_META, vctComposition } from '../../data/vctMapMeta';
-import { adaptVctLineup } from '../../engine/BPEngine';
+import { adaptVctLineup, exactVctLineup } from '../../engine/BPEngine';
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -335,7 +335,7 @@ export function PreMatchBPStage({
     ?mapAdvisor(adviceTeam,opponent,activeDraftMapId,activeDraftEntry.startingAttackSide===userSide,canRotate):undefined,
     [advisorVisible,adviceTeam,opponent,activeDraftEntry,activeDraftMapId,stageMode,userSide,canRotate]);
   function applyAdvisor(){
-    if(!advice||!activeDraftEntry||stageMode!=='AGENT_DRAFT')return;
+    if(!advice?.suggested||!activeDraftEntry||stageMode!=='AGENT_DRAFT')return;
     const field=lineupField(userSide), agentField=userSide==='A'?'teamAAgents':'teamBAgents';
     const ids=canRotate?advice.ids:activeDraftRow[field];
     if(ids&&!legalMapLineup(baseUserTeam,ids))return;
@@ -426,7 +426,8 @@ export function PreMatchBPStage({
   };
 
   const handleResetRecommendedAgents = () => {
-    const rec = adaptVctLineup(userTeam, activeDraftMapId, recommendMapAgents(userTeam, activeDraftMapId), true);
+    if (!proRecommendation || !validDraftAgents(userTeam,proRecommendation.agents)) return;
+    const rec=proRecommendation.agents;
     setDraftsByMapIndex((prev) => {
       const curRow = prev[activeDraftMapIdx] ?? activeDraftRow;
       return {
@@ -471,6 +472,12 @@ export function PreMatchBPStage({
 
   const proMeta = vctComposition(userSelectedAgentIds, activeDraftMapId);
   const proSetups = VCT_MAP_META[activeDraftMapId].setups;
+  const proRecommendation = useMemo(()=>{
+    if(userTeam.roster.length!==5)return;
+    const anchor=adaptVctLineup(userTeam,activeDraftMapId,recommendMapAgents(userTeam,activeDraftMapId),true);
+    const setup=advice?.suggested?.setup.name??vctComposition(Object.values(anchor),activeDraftMapId).setup;
+    return exactVctLineup(userTeam,activeDraftMapId,setup);
+  },[userTeam,activeDraftMapId,advice]);
 
   const filteredAgents = useMemo(
     () =>
@@ -800,7 +807,7 @@ export function PreMatchBPStage({
               </div>
               {!MAPS_BY_ID[activeDraftMapId].scoreOnly && (
                 <div className="flex flex-wrap items-center gap-2">
-                  <button type="button" onClick={handleResetRecommendedAgents} className="mdm-low">
+                  <button type="button" onClick={handleResetRecommendedAgents} disabled={!proRecommendation} className="mdm-low">
                     <Sparkles size={15} className="text-warn" />按本图 VCT 体系一键推荐
                   </button>
                   {canSavePreset && <button type="button" className="mdm-secondary"
@@ -825,10 +832,11 @@ export function PreMatchBPStage({
             ) : <>
             <section data-testid="vct-meta-draft" aria-label="本图 VCT 体系" className="circuit-panel mb-3 min-w-0 space-y-1.5 p-3">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <p className="text-sm font-bold text-ink">{MAPS_BY_ID[activeDraftMapId].nameZh} · {proMeta.setup}</p>
-                <p className="font-mono text-sm font-bold text-good" aria-live="polite">体系契合度 {proMeta.score}/100</p>
+                <p className="text-sm font-bold text-ink">{MAPS_BY_ID[activeDraftMapId].nameZh} · {proMeta.match===5?proMeta.setup:'当前未配齐标准体系'}</p>
+                <p className="font-mono text-sm font-bold text-good" aria-live="polite">当前阵容契合度 {proMeta.score}/100</p>
               </div>
               <p className="break-words text-xs text-copy">{proMeta.tip}</p>
+              {proRecommendation&&<p className="text-xs text-good">建议体系「{proRecommendation.setup.name}」满配 {proRecommendation.score}/100</p>}
               {proMeta.missing.length > 0 && <p className="text-xs text-warn">缺少：{proMeta.missing.map(r=>({
                 Controller:'控场烟位',Duelist:'突破位',Initiator:'信息先锋',Sentinel:'后点哨位'
               })[r]).join('、')}</p>}
@@ -837,15 +845,16 @@ export function PreMatchBPStage({
                 {proSetups.map(s=><p key={s.name} className="break-words"><b className="text-copy">{s.name}</b>{' · '}
                   {s.agents.map(id=>AGENTS_BY_ID[id]?.nameZh ?? id).join(' / ')}</p>)}
               </div>
-              <p className="text-xs text-muted">职业赛场参考阵；推荐优先使用选手已有英雄池，非强制阵容。</p>
+              <p className="text-xs text-muted">一键推荐会配齐所列体系的五名特工；非熟练特工会在选手行标出磨合惩罚，仍可手动调整。</p>
             </section>
             {advice&&<section className="circuit-panel mb-3 min-w-0 space-y-1.5 p-3" data-testid="advisor-match-map" aria-label="秘书对手分析">
               <p className="circuit-eyebrow">俱乐部秘书 · 本图对手分析</p>
               <h3 className="break-words font-bold text-good">{advice.title}</h3>
               <p className="text-sm text-copy">{advice.detail}</p>
+              {advice.suggested&&<p className="text-xs text-copy" data-testid="advisor-map-agents" data-agent-ids={advice.suggested.setup.agents.join(" ")}>{advice.suggested.setup.agents.map(id=>AGENTS_BY_ID[id]?.nameZh??id).join(' / ')}</p>}
               {advice.facts.map(fact=><p key={fact} className="text-xs text-copy">{fact}</p>)}
               <button type="button" className="circuit-link min-h-11" onClick={guard(applyAdvisor)}
-                disabled={userTeam.roster.length!==5}>一键采纳本图建议</button>
+                disabled={!advice.suggested}>一键采纳本图建议</button>
               <small className="block text-muted">只应用当前图的特工、合法轮换和首回合部署；不会开赛或改俱乐部默认阵容。</small>
             </section>}
             <OpeningPlan mapId={activeDraftMapId} attacking={activeDraftEntry?.startingAttackSide === userSide}
@@ -882,6 +891,7 @@ export function PreMatchBPStage({
                       type="button"
                       onClick={() => setSelectedSlotIdx(idx)}
                       data-testid={`draft-player-slot-${idx}`}
+                      data-agent-id={chosenId}
                       aria-pressed={isSelected}
                       className={`w-full rounded-lg border p-3 text-left transition ${
                         isSelected

@@ -53,7 +53,7 @@ import { applySeasonRescue, isFinanceCrisis } from './financeCrisis';
 import { repairCrisisRoster } from './crisisRoster';
 import { admitGrassroots, afterChallengersResult, buildGrassrootsSquad, buildRetention, demoteGrassroots,
   finishRetention, grassrootsEntry, grassrootsNameError, grassrootsPremierDecision, GRASSROOTS_OPENING_FUNDS,
-  recordGrassrootsEvent, settleGrassrootsFinance, type GrassrootsCareer, type GrassrootsStartInput } from './grassroots';
+  recordGrassrootsEvent, settleGrassrootsFinance, type GrassrootsCareer, type GrassrootsFoundingSnapshot, type GrassrootsStartInput } from './grassroots';
 import { canEnterAscension, challengersStandings, createChallengers, getChallengersFixture, putChallengersEntry,
   simulateChallengersFixture as simulateTier2, simulateChallengersRound, validChallengersState } from './challengers';
 import type { ChallengersState } from '../types/challengers';
@@ -225,7 +225,7 @@ export interface CareerActions {
   setCoachDuty:(duty:CoachDuty|'all',enabled:boolean)=>void;
   setSecretary:(action:'hide'|'show'|'step'|'skip')=>void;
 
-  startGrassrootsCareer: (config:GrassrootsStartInput)=>TransferResult;
+  startGrassrootsCareer: (config:GrassrootsStartInput, preview?:GrassrootsFoundingSnapshot)=>TransferResult;
   advanceGrassrootsSeason: ()=>TransferResult;
   simulateGrassrootsRetention: ()=>TransferResult;
   simulateChallengersFixture: (fixtureId:string,recoveryScope?:string)=>TransferResult;
@@ -2197,13 +2197,18 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       triggerAutoSave();
     },
 
-    startGrassrootsCareer:config=>{
+    startGrassrootsCareer:(config,preview)=>{
       const state=get();
       if (state.phase!=='LOBBY'||state.activeLiveMatch||state.preparation||blockedByTier2(state))
         return {ok:false,message:'请从选队大厅创建新的草根存档。'};
       const problem=grassrootsNameError(config);
       if (problem) return {ok:false,message:problem};
-      const year=2026, found=buildGrassrootsSquad(config,year)!;
+      const year=2026;
+      if (preview && (preview.team.region!==config.region || preview.team.name!==config.name.trim() ||
+          preview.team.shortName!==config.shortName.trim() || preview.team.primaryColor!==config.primaryColor ||
+          preview.team.secondaryColor!==config.secondaryColor))
+        return {ok:false,message:'首发预览已过期，请确认最新阵容后重试。'};
+      const found=preview ?? buildGrassrootsSquad(config,year)!;
       const home=found.team,defaults=createInitialState(),careerId=newRecordId();
       const roster=applyLibrary({teams:cloneTeamsMap(TEAMS_2026.map(t=>calibrateOpeningTeam(t,year))),
         freeAgents:cloneFreeAgents(FREE_AGENTS_2026)},state.globalPlayerPatches);

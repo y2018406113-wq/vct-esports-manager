@@ -20,14 +20,14 @@ const positions={core:'绝对核心',starter:'首发',rotation:'轮换'};
 const labels=['俱乐部谈判','选手合同','官宣加盟'];
 const joined=(rows:Player[])=>rows.map(p=>p.handle).join('、');
 
-function ContractFields({terms,update,deferred=false}: {terms:Terms;update:(t:Terms)=>void;deferred?:boolean}) {
+function ContractFields({terms,update,deferred=false,bench=false}: {terms:Terms;update:(t:Terms)=>void;deferred?:boolean;bench?:boolean}) {
   return <div className="mx-fields">
     <label>年薪<input type="number" min={1} max={deferred?CRISIS_SIGNING_MAX_SALARY:undefined}
       value={terms.salary} onChange={e=>update({...terms,salary:Number(e.target.value)})}/></label>
     <label>合同年限<select value={terms.years} onChange={e=>update({...terms,years:Number(e.target.value)})}>
       {[1,2,3].map(y=><option key={y} value={y} disabled={deferred&&y!==1}>{y} 年</option>)}</select></label>
     <label>定位承诺<select value={terms.promise} onChange={e=>update({...terms,promise:e.target.value as PromiseRole})}>
-      {Object.entries(positions).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
+      {Object.entries(positions).map(([id,name])=><option key={id} value={id} disabled={bench&&id!=='rotation'}>{name}</option>)}</select></label>
     <label>解约金<input type="number" min={1} value={terms.clause} onChange={e=>update({...terms,clause:Number(e.target.value)})}/></label>
   </div>;
 }
@@ -55,7 +55,9 @@ export function NegotiationRoom({listing,home,draft,recommendation,onClose}:{
   const [outgoing,chooseOutgoing]=useState<string[]>([]);
   const [counter,setCash]=useState<number|null>(saved?.counter??null);
   const [bonus,setBonus]=useState(saved?.bonus??0);
-  const [terms,update]=useState<Terms>(()=>saved?.terms??recommendation?.terms??dealTerms(state,player));
+  const bench=talk?talk.seat==='bench':kind!=='swap'&&kind!=='loan'&&seat==='bench';
+  const [draftTerms,update]=useState<Terms>(()=>saved?.terms??recommendation?.terms??dealTerms(state,player,talk?.seat??seat));
+  const terms:Terms=bench && draftTerms.promise!=='rotation'?{...draftTerms,promise:'rotation'}:draftTerms;
   const [extra,setExtra]=useState<Record<string,Terms>>(saved?.extra ?? {});
   const [message,say]=useState('');
   const [done,announce]=useState<string>();
@@ -138,7 +140,10 @@ export function NegotiationRoom({listing,home,draft,recommendation,onClose}:{
           setKind(e.target.value as DealKind); chooseOutgoing([]); chooseTargets([player.id]); say('');
         }}>
           {(['cash','swap','clause','loan'] as const).filter(k=>k!=='loan'||!listing.bench).map(k=><option key={k} value={k}>{kinds[k]}</option>)}</select></label>}
-        {!talk&&!exchange&&<label>签入位置<select aria-label="签入位置" value={place} onChange={e=>setPlace(e.target.value)}>
+        {!talk&&!exchange&&<label>签入位置<select aria-label="签入位置" value={place} onChange={e=>{
+          const next=e.target.value; setPlace(next);
+          update(next==='bench'?dealTerms(state,player,'bench'):next===advisedSeat||(typeof advisedSeat==='object'&&next===advisedSeat.starterId)?recommendation!.terms:dealTerms(state,player));
+        }}>
           <option value="bench">签至替补席 · 原首发不变</option>
           {home.roster.length<5 ? <option value="vacancy">补入空缺首发</option> :
             home.roster.map(p=><option key={p.id} value={p.id}>直接首发 · {p.handle} 转替补</option>)}
@@ -164,7 +169,7 @@ export function NegotiationRoom({listing,home,draft,recommendation,onClose}:{
         </div>}
         {step===1&&kind!=='loan'&&<>
           <strong>{player.handle} · 期望年薪 {money(marketHelpers.salaryRequest(state,player,terms,plan?.mine).minimum)}</strong>
-          <ContractFields terms={terms} update={update} deferred={deferred}/>
+          <ContractFields terms={terms} update={update} deferred={deferred} bench={bench}/>
           {extraTargets.map(p=><details key={p.id}>
             <summary>{p.handle} · {actualExtra[p.id]!.years} 年 / 每年 {money(actualExtra[p.id]!.salary)}</summary>
             <ContractFields terms={actualExtra[p.id]!} update={t=>setExtra({...extra,[p.id]:t})}/>

@@ -12,25 +12,3 @@
 .coach-header:has(.market-entry) { flex-wrap:wrap; row-gap:.75rem; }
 .coach-header:has(.market-entry) .coach-identity { flex-basis:12rem; }
 .coach-header:has(.market-entry) .coach-actions { flex-wrap:wrap; }
-@media (max-width:76rem) {
-  nav.circuit-nav .circuit-links:has(.market-entry) .circuit-link { padding-inline:.65rem; }
-  .circuit-nav:has(.market-entry) .coach-resume-teams { display:none; }
-}
-@media (max-width:51rem) {
-  .circuit-nav:has(.market-entry) .circuit-wordmark { display:none; }
-  nav.circuit-nav .circuit-links:has(.market-entry) .circuit-link { padding-inline:.2rem; white-space:nowrap; }
-  .circuit-nav:has(.market-entry) .circuit-links { min-width:0; flex:1; justify-content:space-between; }
-}
-@media (max-width:43rem) {
-  .circuit-nav:has(.market-entry) .circuit-link svg { display:none; }
-  nav.circuit-nav .circuit-links:has(.market-entry) .circuit-link { padding-inline:.06rem; gap:.16rem; }
-}
-@media (max-width:26rem) {
-  .circuit-nav:has(.market-entry) .coach-brand { display:none; }
-  .circuit-nav:has(.market-entry) .circuit-nav-inner { padding-inline:.45rem; }
-  .circuit-nav:has(.market-entry) .circuit-links { flex-wrap:wrap; }
-  .circuit-nav:has(.market-entry) .market-count { min-width:1rem; height:1rem; padding:0 .15rem; font-size:.7rem; }
-}
-@media (max-width:22rem) {
-  .circuit-nav:has(.market-entry) .circuit-link { flex-basis:30%; min-height:2.75rem; }
-}

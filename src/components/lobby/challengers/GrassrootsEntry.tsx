@@ -45,10 +45,11 @@ function GrassrootsForm({ close }: { close: () => void }) {
     if (busy) return;
     const invalid = grassrootsNameError(draft);
     if (invalid) { setNotice(invalid); return; }
+    if (!preview) return;
     setBusy(true);
     setNotice('');
     try {
-      const result = await start(draft);
+      const result = await start(draft, preview);
       if (result.ok) close();
       else setNotice(result.message);
     } catch {

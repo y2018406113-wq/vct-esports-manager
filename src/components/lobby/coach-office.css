@@ -16,10 +16,10 @@
 .coach-duty{display:flex;gap:.7rem;align-items:center;justify-content:space-between}
 .coach-duty button{white-space:nowrap;flex:none}.coach-duty button[aria-checked=true]{color:var(--color-good);border-color:var(--color-good)}
 .coach-office details li{font-size:.8rem;margin-block:.3rem;color:var(--color-copy)}
-.club-secretary{position:fixed;z-index:43;right:max(.65rem,env(safe-area-inset-right));bottom:max(.65rem,env(safe-area-inset-bottom));display:grid;justify-items:end;gap:.45rem;pointer-events:none}
+
 .club-secretary>*{pointer-events:auto}
 .secretary-trigger{display:flex;align-items:center;gap:.5rem;padding:.55rem .65rem;min-height:44px;background:#12242c;border:1px solid #4b8b87;color:#d8fffa;border-radius:1.75rem;font-weight:800;box-shadow:0 .45rem 1.2rem #0009}
-.secretary-trigger span{background:#e94859;color:white;padding:.16rem .41rem;border-radius:100px;font-size:.75rem;min-width:1.25rem;text-align:center}
+.secretary-trigger-count{background:#e94859;color:white;padding:.16rem .41rem;border-radius:100px;font-size:.75rem;min-width:1.25rem;text-align:center}
 .club-secretary-sheet{width:min(23rem,calc(100vw - 1.3rem));max-height:min(36rem,calc(100dvh - 7.5rem));overflow-y:auto;overscroll-behavior:contain;padding:.85rem;display:grid;gap:.65rem;background:#101b25;border:1px solid #3b5a64;border-radius:.7rem;box-shadow:0 .8rem 2rem #000a}
 .secretary-advice{min-width:0;border:1px solid #375f66;border-radius:.65rem;background:#132830;padding:.75rem;overflow-wrap:anywhere}
 .secretary-advice>strong{color:#b7fff2;font-size:1rem}
@@ -38,6 +38,14 @@
 .club-secretary-sheet li>button{flex:none}
 @media(max-width:767px){.coach-office-header,.coach-duty-grid,.coach-market-grid{grid-template-columns:1fr}.coach-office-header .coach-office-status{width:100%}}
 
-.secretary-trigger[hidden]{display:none}
-.club-secretary[data-open=true]{bottom:max(3.75rem,env(safe-area-inset-bottom))}
 @supports not (height:100dvh){.club-secretary-sheet{max-height:min(36rem,calc(100vh - 7.5rem))}}
+
+/* Reserve a navigation slot for the launcher, never overlay a page action. */
+.club-secretary{position:relative;flex:none;z-index:1}
+.club-secretary-sheet{position:absolute;top:calc(100% + .5rem);right:0}
+.secretary-trigger{white-space:nowrap}
+@media(max-width:1350px){
+ .secretary-trigger{position:relative;justify-content:center;width:44px;padding:0;box-shadow:none}
+ .secretary-trigger-label{display:none}
+ .secretary-trigger-count{position:absolute;top:-2px;right:-2px;padding:.08rem .24rem;min-width:1rem}
+}

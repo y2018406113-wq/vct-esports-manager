@@ -95,7 +95,9 @@
   padding-inline: var(--spacing-gutter);
 }
 .circuit-wordmark { font-size: 1.3rem; letter-spacing: 0.05em; }
-.circuit-links { display: flex; gap: 0.25rem; }
+.circuit-links { display: flex; flex-wrap: nowrap; flex: 1; min-width: 0; gap: .15rem; overflow-x: auto; scrollbar-width: none; }
+.circuit-links::-webkit-scrollbar { display: none; }
+.circuit-nav-inner { padding-right: max(var(--spacing-gutter), env(safe-area-inset-right)); }
 .circuit-link {
   display: inline-flex;
   align-items: center;
@@ -109,7 +111,7 @@
   font-weight: 650;
   transition: color 150ms ease, background-color 150ms ease;
 }
-.circuit-links .circuit-link { min-height: 3.75rem; padding-inline: 1.45rem; border-radius: 0; }
+.circuit-links .circuit-link { flex: 0 0 auto; min-height: 3.25rem; padding-inline: .45rem; border-radius: 0; white-space: nowrap; }
 .circuit-links .circuit-link[aria-current="page"] {
   color: var(--color-ink);
   background: linear-gradient(0deg, #ff596412, transparent 85%);
@@ -220,7 +222,7 @@
     font-size: var(--text-caption); gap: .32rem; white-space: nowrap;
   }
   .circuit-links .circuit-link svg { flex-shrink: 0; }
-  .circuit-links { width: 100%; gap: .1rem; }
+  .circuit-links { gap: .1rem; }
   .circuit-link { padding: 0.45rem 0.6rem; }
   .coach-resume-teams { display: none; }
   .score-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.4rem; padding: 0.5rem; }

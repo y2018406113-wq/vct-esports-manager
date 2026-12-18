@@ -1,7 +1,7 @@
 import { MAPS_BY_ID } from '../data/maps';
 import { coachFor } from '../engine/HeadCoach';
 import { getTeamIglStats } from '../engine/IglModifiers';
-import { coachMapLineup, draftMapLineup } from '../engine/BPEngine';
+import { coachMapLineup, draftMapLineup, exactVctLineup } from '../engine/BPEngine';
 import { resolveMapTeam } from '../engine/MapLineups';
 import { vctComposition } from '../data/vctMapMeta';
 import type { MapId, Player, PlayerRole, ScheduleMatch, Team, TeamTacticCommand } from '../types';
@@ -75,8 +75,10 @@ export function advisorSignings(s:CareerState) {
       const reason=home.roster.length<5?'先补足开赛所需的首发人数':
         roleNeed?'补上首发缺少的'+roles[player.role]:callingNeed?'可考虑在阵容页指定为指挥，补读图和临场调度':'可提升'+roles[player.role]+'位战力';
       const potential=profile(player,s.seasonYear).potential;
+      const seatLabel=seat==='vacancy'?'补入空缺首发':seat==='bench'?'签至替补席':
+        '签入首发 · '+replace!.handle+' 转替补';
       viable.push({...quote,potential,merit:Number(roleNeed)*17+Number(callingNeed)*14+player.rating+
-        (potential-player.rating)*.35-quote.initial/18000,reason});
+        (potential-player.rating)*.35-quote.initial/18000,reason:seatLabel+(quote.interest===undefined?'':' · 该定位预估加盟意愿 '+quote.interest+'/100')+'。'+reason});
     }
   }
   return viable.sort((a,b)=>b.merit-a.merit || a.initial-b.initial || a.player.id.localeCompare(b.player.id)).slice(0,3);
@@ -100,18 +102,21 @@ export function nextAdvisorMatch(s:CareerState) {
 
 export function mapAdvisor(team:Team, opponent:Team, map:MapId, attacking:boolean, canRotate=true){
   const plan=canRotate?coachMapLineup(team,map):{agents:draftMapLineup(team,map),ids:undefined}, lineup=resolveMapTeam(team,plan.ids);
-  const ours=vctComposition(Object.values(plan.agents),map);
+  const fit=vctComposition(Object.values(plan.agents),map);
+  const suggested=exactVctLineup(lineup,map,fit.setup);
+  const ours=vctComposition(Object.values(suggested?.agents??plan.agents),map);
   const theirs=vctComposition(Object.values(draftMapLineup(opponent,map)),map);
   const difference=avg(lineup.roster,p=>p.rating)-avg(opponent.roster,p=>p.rating);
   const rush=attacking&&difference>=5&&ours.score>=theirs.score&&ours.missing.length===0&&(team.lineupCohesion??100)>=80;
   const opening:TeamTacticCommand|undefined=rush?'EXECUTE_A':undefined;
   const reserve=plan.ids?.find(id=>!team.roster.some(p=>p.id===id));
   const player=reserve?lineup.roster.find(p=>p.id===reserve):undefined;
-  return {...plan,opening, title:opponent.shortName+' · '+MAPS_BY_ID[map].nameZh,
+  return {...plan,agents:suggested?.agents??plan.agents,suggested,opening, title:opponent.shortName+' · '+MAPS_BY_ID[map].nameZh,
     detail:(rush?'首回合可集中打 A：战力、体系和磨合都支持快攻。':attacking?'先默认控图拿信息，再决定提速，不急着撞点。':'先默认分守，等信息明确再补防，别先赌点。')+
       ' '+ours.tip,
     facts:['首发均分 '+avg(lineup.roster,p=>p.rating)+' / 对手 '+avg(opponent.roster,p=>p.rating),
-      '建议「'+ours.setup+'」 '+ours.score+'/100；对手预计 '+theirs.score+'/100',
+      suggested?'建议体系「'+suggested.setup.name+'」满配 '+suggested.score+'/100；对手预计 '+theirs.score+'/100'
+        :'首发不足五人，暂无法应用完整体系；对手预计 '+theirs.score+'/100',
       player?'第六人：本图轮换 '+player.handle:'第六人：本图保留当前首发']};
 }
 

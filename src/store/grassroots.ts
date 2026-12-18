@@ -36,7 +36,7 @@ const agents=[['omen','brimstone','viper'],['sova','fade','kayo'],['cypher','kil
 
 export function grassrootsNameError(config:GrassrootsStartInput) {
   const name=config.name.trim(), short=config.shortName.trim();
-  if (!Object.hasOwn(REGIONS_BY_ID,config.region)) return '请选择有效的四赛区之一。';
+  if (!Object.prototype.hasOwnProperty.call(REGIONS_BY_ID,config.region)) return '请选择有效的四赛区之一。';
   if (!name || [...name].length>24 || /[\p{C}<>]/u.test(name)) return '请输入 1–24 字的俱乐部名称。';
   if (!/^[\p{L}\p{N}][\p{L}\p{N}.-]{1,7}$/u.test(short)) return '简称使用 2–8 个字母、汉字或数字，可含连字符。';
   if (!colour(config.primaryColor)||!colour(config.secondaryColor)) return '主色和副色都须为有效颜色。';
@@ -76,6 +76,8 @@ export function buildGrassrootsSquad(config:GrassrootsStartInput, year=2026) {
     }};
   return {team,wages:salaries,origins};
 }
+
+export type GrassrootsFoundingSnapshot = NonNullable<ReturnType<typeof buildGrassrootsSquad>>;
 
 export const grassrootsEntry=(team:Team)=>({team,kind:'grassroots' as const});
 

@@ -32,7 +32,7 @@ function startFree(id:string, seat:SigningSeat='bench') {
 function finish(id:string) {
   const talk=get().transferMarket.talk!;
   const player=get().freeAgents.find(p=>p.id===id)!;
-  const terms=dealTerms(get(),player);
+  const terms=dealTerms(get(),player,talk.seat);
   const command={type:'personal',id:talk.id,...terms} as const;
   const balance=get().clubFinance.balance;
   expect(send(command).ok).toBe(true);
@@ -143,6 +143,8 @@ describe('registered seven',()=>{
   });
 
   it('prevents trading for a third import even when both existing imports sit out',()=>{
+    // Use two bench-willing imports; this test checks registration, not star willingness.
+    set({freeAgents:get().freeAgents.map(p=>p.id==='fa-marved'?{...p,rating:87}:p)});
     for (const id of ['fa-yay','fa-marved']) {
       expect(startFree(id).ok).toBe(true);finish(id);
     }
@@ -218,4 +220,18 @@ it('rekeys the managed side only, keeps each map and four manual picks, refuses 
     const opp=side==='teamA'?'teamBAgents':'teamAAgents';
     expect(row[opp]).toEqual(drafts[Number(i)]![opp]);
   }
+});
+
+it('rejects a starter promise for a bench signing without mutating the career and saves rotation instead', async ()=>{
+  const id='fa-yay';
+  expect(startFree(id).ok).toBe(true);
+  const before=get(), talk=before.transferMarket.talk!, target=before.freeAgents.find(p=>p.id===id)!;
+  const terms=dealTerms(before,target,'bench');
+  const forged=send({type:'personal',id:talk.id,...terms,promise:'starter'});
+  expect(forged).toMatchObject({ok:false,message:expect.stringContaining('定位承诺只能选轮换/替补')});
+  expect(get()).toBe(before);
+  expect(send({type:'personal',id:talk.id,...terms}).ok).toBe(true);
+  await reload();
+  expect(team().reserves?.some(p=>playerKey(p)===playerKey(target))).toBe(true);
+  expect(contractOf(get().transferMarket,target).promise).toBe('rotation');
 });

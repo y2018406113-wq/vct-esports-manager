@@ -42,7 +42,7 @@ export function HeadCoachOffice(){
    </div>
    <div className="coach-office-status">
     <strong><UserCog size={18} aria-hidden="true"/>{coach?.name??'主教练席位空缺'}</strong>
-    {coach&&<><small>{coach.style}型 · {coach.source==='retired'?'退役转型':coach.source==='default'?'模拟教练':coach.source==='verified'?(coach.snapshotYear?coach.snapshotYear+' 赛季资料':'真实教练 · 游戏聘任'):'教练市场签约'}</small>
+    {coach&&<><small>{coach.style}型 · {coach.source==='retired'?'退役转型':coach.source==='default'?'模拟教练':coach.source==='verified'?(coach.snapshotYear?'初始档案基准：'+coach.snapshotYear+' 赛季':'真实教练 · 游戏聘任'):'教练市场签约'}</small>
       {coach.nationality&&<p>{COUNTRY_REGION_LABEL}：{countryRegionLabel(coach.nationality)}{coach.profileId&&<>
         {' · '}<a className="text-info underline" href={'https://www.vlr.gg/player/'+coach.profileId} target="_blank" rel="noreferrer">公开档案</a></>}</p>}<Ratings skills={coach.skills}/></>}
     <div className="coach-office-actions">
@@ -175,6 +175,6 @@ export function ClubSecretary({onGo,context}:{onGo:(to:SecretaryTarget,signing?:
    <button type="button" className="circuit-link min-h-11" onClick={()=>state.setSecretary('hide')}>隐藏秘书</button>
   </section>}
   <button type="button" className="secretary-trigger" aria-expanded={open} aria-controls={open?'club-secretary-sheet':undefined}
-    hidden={open} data-testid="secretary-trigger" onClick={()=>setOpen(!open)}><Bell size={18} aria-hidden="true"/>俱乐部秘书<span>{tasks.length}</span></button>
+    aria-label="俱乐部秘书" data-testid="secretary-trigger" onClick={()=>setOpen(!open)}><Bell size={18} aria-hidden="true"/><span className="secretary-trigger-label">俱乐部秘书</span><span className="secretary-trigger-count">{tasks.length}</span></button>
  </aside>;
 }

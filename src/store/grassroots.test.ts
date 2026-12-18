@@ -21,9 +21,12 @@ describe('grassroots save and fictional seat lifecycle',()=>{
     const plan=buildGrassrootsSquad(config)!;
     expect(buildGrassrootsSquad(config)).toEqual(plan);
     expect(plan.origins).toEqual(['低薪自由人','低薪自由人','低薪自由人','本队青训','本队青训']);
-    expect(get().startGrassrootsCareer(config)).toMatchObject({ok:true});
+    expect(get().startGrassrootsCareer({...config,region:'EMEA'},plan)).toMatchObject({ok:false});
+    expect(get().phase).toBe('LOBBY');
+    expect(get().startGrassrootsCareer(config,plan)).toMatchObject({ok:true});
     const initial=get(), home=initial.teams[initial.userTeamId!]!;
     expect(initial.phase).toBe('CHALLENGERS');
+    expect(home.roster).toBe(plan.team.roster);
     expect(home).toMatchObject({name:config.name,shortName:config.shortName,region:config.region,roster:expect.any(Array)});
     expect(home.roster.every(p=>p.residencyRegion==='CN')).toBe(true);
     expect(home.roster.map(p=>contractOf(initial.transferMarket,p).salary)).toEqual(plan.wages);

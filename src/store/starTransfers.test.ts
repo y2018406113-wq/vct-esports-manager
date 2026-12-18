@@ -62,7 +62,7 @@ describe('V3.3 marquee transfer negotiations',()=>{
     const s=get(), p=target();
     expect(send({...proposal(),kind:'clause'}).ok).toBe(true);
     expect(talk().stage).toBe('personal');
-    const result=send({type:'personal',id:talk().id,...dealTerms(s,p),salary:120000,promise:'core'});
+    const result=send({type:'personal',id:talk().id,...dealTerms(s,p),salary:120000,promise:'rotation'});
     expect(result).toMatchObject({ok:false,message:expect.stringContaining('队内同位置竞争激烈')});
     expect(result.message).toContain('ZmjjKK');
     expect(get().clubFinance).toBe(s.clubFinance);

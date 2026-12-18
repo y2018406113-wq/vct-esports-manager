@@ -1,25 +1,4 @@
-/* Keep the control available on every screen, without a third nav row at 390px. */
 .circuit-nav .density-toggle { color: var(--color-info); font-variant-numeric: tabular-nums; }
-nav.circuit-nav .circuit-links:has(.density-toggle) .circuit-link { padding-inline: clamp(.22rem, 1vw, .85rem); }
-@media (max-width: 66rem) {
-  nav.circuit-nav .circuit-links:has(.density-toggle) .circuit-link { padding-inline: .16rem; }
-  .circuit-nav .circuit-links:has(.density-toggle) .coach-resume-teams { display: none; }
-}
-@media (max-width: 56rem) {
-  nav.circuit-nav .circuit-links:has(.density-toggle) .circuit-link svg { display: none; }
-}
-@media (max-width: 47rem) {
-  nav.circuit-nav .circuit-links:has(.density-toggle) {
-    grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 0;
-  }
-  nav.circuit-nav .circuit-links:has(.density-toggle) .circuit-link {
-    grid-column: span 2; padding-inline: 0; gap: .1rem; font-size: .75rem;
-  }
-  nav.circuit-nav .circuit-links:has(.density-toggle) .changelog-entry { grid-column: span 4; justify-content: center; }
-}
-@media (max-width: 23rem) {
-  nav.circuit-nav .circuit-links:has(.density-toggle) { grid-template-columns: repeat(8, minmax(0,1fr)); }
-}
 
 /* Adjust real layout spacing, not transforms: preserve font legibility, touch
    coordinates, and the canvas / 2.5D surface's native pixel dimensions. */
