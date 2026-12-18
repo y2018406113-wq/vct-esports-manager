@@ -1879,8 +1879,7 @@ export class MatchSimulator {
       this.canAdvance() &&
       this.bo3.currentMapIndex === startMapIdx
     ) {
-      // The loop already validates phase and uses the trusted positive fixed dt.
-      this.stepValidatedTick(FIXED_DT);
+      this.stepFixedTick(FIXED_DT);
       guard += 1;
     }
   }
@@ -2278,10 +2277,6 @@ export class MatchSimulator {
 
   public stepFixedTick(dt = FIXED_DT, onInstantRoundEnd?: (observation: ReplayObservation) => void): void {
     if (!this.canAdvance() || !Number.isFinite(dt) || dt<=0) return;
-    this.stepValidatedTick(dt,onInstantRoundEnd);
-  }
-
-  private stepValidatedTick(dt:number,onInstantRoundEnd?: (observation:ReplayObservation)=>void):void{
     // A bad imported or live clock must not pin a phase forever. Resolve it
     // exactly once through the ordinary deadline/settlement paths.
     if(!Number.isFinite(this.roundElapsedSec)) this.roundElapsedSec=0;
