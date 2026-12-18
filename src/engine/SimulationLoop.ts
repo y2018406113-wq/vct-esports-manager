@@ -354,6 +354,9 @@ function roundTeamPower(players: readonly LivePlayerState[]): number {
   return score;
 }
 
+// Veto receipt is save metadata, not a field on the hot simulation object.
+const simulatorVetoReceipts=new WeakMap<MatchSimulator,import('../types').SeriesMapBans>();
+
 export class MatchSimulator {
   public readonly matchId: string;
   private readonly baseTeamA: Team;
@@ -370,7 +373,6 @@ export class MatchSimulator {
   private readonly rosterById: Record<string, Player> = {};
   private readonly matchStyles = new Map<string, ReturnType<typeof playerStyle>>();
   private readonly mapDrafts?: MatchMapDraftConfig[];
-  private readonly bansBySide?:import('../types').SeriesMapBans;
   private readonly scoreOnlyMap?: ScoreOnlyMap;
   private readonly historicalMapPool?: SerializedLiveMatchState['historicalMapPool'];
   private readonly controlledSide: TeamSide;
@@ -523,7 +525,8 @@ export class MatchSimulator {
     this.mapTeamA = this.baseTeamA = matchTeam(options.teamA);
     this.mapTeamB = this.baseTeamB = matchTeam(options.teamB);
     this.mapDrafts = canonicalSavedAgents(options.mapDrafts);
-    this.bansBySide=options.restoreState?.bansBySide??options.bansBySide;
+    const bans=options.restoreState?.bansBySide??options.bansBySide;
+    if(bans)simulatorVetoReceipts.set(this,bans);
     if (this.mapDrafts?.some(row=>hasMapRotation(row) && !validMapRotation(this.baseTeamA,this.baseTeamB,row)))
       throw new Error('Invalid registered map lineup');
     const saved = options.restoreState;
@@ -939,12 +942,15 @@ export class MatchSimulator {
     flags.B = this.coachOverrides.B || this.teamTacticB !== 'DEFAULT';
     if (!flags[this.controlledSide] &&
         (this.whiteboard?.orders.length || this.coachOpening?.plan.orders.some(o => o.pose))) flags[this.controlledSide] = true;
-    for (const marker of this.tacticalMarkers) flags[marker.teamSide ?? 'A'] = true;
+    const markers=this.tacticalMarkers;
+    for(let i=0;i<markers.length;i++)flags[markers[i]!.teamSide??'A']=true;
     if (flags.A && flags.B) return;
-    for (const p of this.players) {
-      if (p.microCommand && p.microCommand !== 'AUTO') {
-        flags[p.teamSide] = true;
-        if (flags.A && flags.B) break;
+    const players=this.players;
+    for(let i=0;i<players.length;i++){
+      const p=players[i]!,command=p.microCommand;
+      if(command&&command!=='AUTO'){
+        flags[p.teamSide]=true;
+        if(flags.A&&flags.B)break;
       }
     }
   }
@@ -1873,7 +1879,8 @@ export class MatchSimulator {
       this.canAdvance() &&
       this.bo3.currentMapIndex === startMapIdx
     ) {
-      this.stepFixedTick(FIXED_DT);
+      // The loop already validates phase and uses the trusted positive fixed dt.
+      this.stepValidatedTick(FIXED_DT);
       guard += 1;
     }
   }
@@ -2271,6 +2278,10 @@ export class MatchSimulator {
 
   public stepFixedTick(dt = FIXED_DT, onInstantRoundEnd?: (observation: ReplayObservation) => void): void {
     if (!this.canAdvance() || !Number.isFinite(dt) || dt<=0) return;
+    this.stepValidatedTick(dt,onInstantRoundEnd);
+  }
+
+  private stepValidatedTick(dt:number,onInstantRoundEnd?: (observation:ReplayObservation)=>void):void{
     // A bad imported or live clock must not pin a phase forever. Resolve it
     // exactly once through the ordinary deadline/settlement paths.
     if(!Number.isFinite(this.roundElapsedSec)) this.roundElapsedSec=0;
@@ -3041,7 +3052,7 @@ export class MatchSimulator {
       buyPhaseDurationSec: this.buyPhaseDurationSec,
       roundEndDurationSec: this.roundEndDurationSec,
       mapDrafts: this.mapDrafts,
-      ...(this.bansBySide?{bansBySide:this.bansBySide}:{}),
+      ...(simulatorVetoReceipts.has(this)?{bansBySide:simulatorVetoReceipts.get(this)}:{}),
       seedKey: this.seedKey,
       prngState: this.readPrngState(),
       bo3: {

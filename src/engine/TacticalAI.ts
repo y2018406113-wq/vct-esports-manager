@@ -2442,7 +2442,7 @@ export class TacticalAI {
     attackers.length = defenders.length = 0;
     let atkCall = this.callers[attackingSide], defCall = this.callers[defendingSide];
     const atkCaptain = atkCall?.stats.iglPlayer?.id, defCaptain = defCall?.stats.iglPlayer?.id;
-    let atkCaptainAlive = false, defCaptainAlive = false;
+    let atkCaptainAlive = false, defCaptainAlive = false, defenderHasMicro = false;
     for (const p of players) {
       if (!p.alive) continue;
       if (p.teamSide === attackingSide) {
@@ -2451,6 +2451,7 @@ export class TacticalAI {
       } else if (p.teamSide === defendingSide) {
         defenders.push(p);
         if (p.playerId === defCaptain) defCaptainAlive = true;
+        if(p.microCommand&&p.microCommand!=='AUTO')defenderHasMicro=true;
       }
     }
 
@@ -2465,8 +2466,8 @@ export class TacticalAI {
       whiteboardSide !== defendingSide;
     if (!atkAutonomous) atkCall = undefined;
     if (!defAutonomous) defCall = undefined;
-    const freeDefense = !!defCall && !tacticalMarkers.some(m => (m.teamSide ?? 'A') === defendingSide) &&
-      !defenders.some(p => p.microCommand && p.microCommand !== 'AUTO');
+    const freeDefense = !!defCall && !defenderHasMicro &&
+      !tacticalMarkers.some(m => (m.teamSide ?? 'A') === defendingSide);
     if (!spikePlanted && (atkCall || defCall)) this.observeOpening(map, roundTimeSec, attackers, defenders, attackingSide, defendingSide);
     // 明确改令时先解除交互占用，再决定这一帧的动作。安装不能继承进度，拆除保留半程。
     const defTeamTactic = this.plan.teamTactics[defendingSide];
