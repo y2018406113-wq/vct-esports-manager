@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v4.6.0';
+export const APP_VERSION = 'v5.0.0';
 
 export interface ChangelogRelease {
   version: string;
@@ -9,6 +9,11 @@ export interface ChangelogRelease {
 
 // Newest first. Add a release here and update APP_VERSION when publishing it.
 export const CHANGELOG: readonly ChangelogRelease[] = [
+  {version:'v5.0.0',title:'王朝传奇 · 百年编年史',entries:[
+    {title:'动态宿敌与赛前交锋',description:'按真实战报统计双方历史胜负、决赛和淘汰战；旧将重逢与关键交锋会进入赛前档案和虚构媒体。'},
+    {title:'翻阅百年队史',description:'从旧档的比分、奖杯与荣誉生成逐年纪事，回看国际首冠、黄金一代、最长连胜、关键败仗及青训夺冠故事，不虚构旧数据。'},
+    {title:'功勋传奇纪念',description:'为本队退役功勋点亮球衣号码与选手 ID 纪念，收藏代表战；可核对退役转教练记录。'},
+  ]},
   {version:'v4.6.0',title:'职业俱乐部训练赛与战术实验中心',entries:[
     {title:'约练、试训与双方案对照',description:'用独立随机种子约战强队，支持替补和青训试训。同图、同对手、同种子对照 A/B 特工阵容与开局打法，不影响正式赛果、积分、资金或战绩。'},
     {title:'复盘与赛前 BP 联动',description:'查看每套方案的 ADR、首杀与观察到的对手打法。带时效的训练情报同步到对应地图的正式 BP，一键采纳合法配阵。'},

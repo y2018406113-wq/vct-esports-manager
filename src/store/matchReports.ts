@@ -1,3 +1,4 @@
+import { matchStory, significantAlumni } from './chronicleFacts';
 import { hasReportIndex } from './reportArchive';
 import { appendReport, inheritReportNames } from './regenRegistry';
 import { playedMapParticipants, registerForMaps, roundsByParticipant } from '../engine/MapLineups';
@@ -79,7 +80,7 @@ function mapInputs(map: MapScoreRecord) {
 }
 
 export function createMatchReport(
-  state: Pick<CareerState, 'seasonYear' | 'teams' | 'userTeamId'>, match: ScheduleMatch,
+  state: Pick<CareerState, 'seasonYear' | 'teams' | 'userTeamId'> & Partial<Pick<CareerState,'playerHonors'>>, match: ScheduleMatch,
   evidence?: readonly MapScoreRecord[], frozen?: FrozenSeries,
   scoreOnly: MatchReport['scoreOnly'] = 'legacy',
 ): MatchReport | undefined {
@@ -96,6 +97,10 @@ export function createMatchReport(
     ]),
     players: [], scoreOnly, competition: fixtureCompetition(match),
   };
+  // A header has only declared tournament facts; an archive rebuild cannot invent a historical coach or five.
+  const ours = report.userTeamId===report.teamA.id||report.userTeamId===report.teamB.id;
+  const story = ours ? matchStory(match, evidence ? (match.winnerId===match.teamAId?teamA:teamB) : undefined):undefined;
+  if(story) report.story=story;
   // Scores and historic MVP identifiers do not imply a roster or combat events.
   if (!evidence) return report;
   const review = report.maps.map(([map], i) => map && evidence[i]?.mapId===map ? evidence[i]?.review ?? null : null);
@@ -133,6 +138,19 @@ export function createMatchReport(
     if (report.players.length) report.recoveredLive = true;
   }
   if (report.players.length) delete report.scoreOnly;
+  if(report.story?.academy){
+    const winSide=report.score[0]>report.score[1]?'A':'B';
+    const who=report.players.filter(p=>p[2]===winSide).map(p=>playerKey({id:p[0]}));
+    const actual=report.story.academy.filter(([id])=>who.includes(id));
+    if(actual.length)report.story.academy=actual;
+    else delete report.story.academy;
+  }
+  if(ours && state.playerHonors && report.userTeamId){
+    const foe=report.userTeamId===report.teamA.id?'B':'A';
+    const returning=significantAlumni(report.players.filter(p=>p[2]===foe).map(p=>({id:p[0],handle:p[1]})),
+      report.userTeamId,report.year,state.playerHonors);
+    if(returning.length)report.story={...report.story,alumni:returning};
+  }
   return report;
 }
 

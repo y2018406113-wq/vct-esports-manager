@@ -1,3 +1,4 @@
+import { RivalryEntry } from '../reports/ChronicleEntry';
 import { useMemo, useState } from 'react';
 import {
   Edit3,
@@ -640,6 +641,7 @@ export function RegularSeasonPanel({
           </div>
 
           <div className="regular-watch flex flex-wrap items-center gap-2">
+            {userTeam&&<RivalryEntry home={userTeam} foe={nextUserTeamA.id===userTeamId?nextUserTeamB:nextUserTeamA} compact/>}
             {onWatchMatch && (
               <button
                 type="button"

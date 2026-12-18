@@ -5,6 +5,7 @@ import { addRetiredCoaches, availableCoaches, coachOfficeDefaults, managedByCoac
 import { secondTeamCandidates } from './youthAcademy';
 import { bansFromVeto, createInitialBPVetoState } from '../engine/BPEngine';
 import { equalRotationDrafts, registerForMaps, validCheckpointRotations } from '../engine/MapLineups';
+import { readChronicleMarks, updateChronicleMarks, type ChronicleAction, type ChronicleMarks } from './chronicleFacts';
 import { LAB_KEEP, planLab, savedLabReports, type LabReport, type LabRequest } from './scrimLab';
 import { hasRotationDraft, mapPlans, preparationKey, restorePreparation } from './matchPreparation';
 import { fixtureSeed } from '../engine/SeededRng';
@@ -173,6 +174,7 @@ export interface CareerState {
   challengers?: ChallengersState;
   grassroots?: GrassrootsCareer;
   leagueNews: LeagueNewsItem[];
+  chronicleMarks?:ChronicleMarks;
   seasonReview?: SeasonReview;
   playerHonors?: PlayerHonorBook;
   iglNotice?: string;
@@ -258,6 +260,7 @@ export interface CareerActions {
   exportPlayerLibrary: (scope: EditorScope) => string;
   importPlayerLibrary: (scope: EditorScope, json: string) => Promise<void>;
   playScrim: (request: ScrimRequest) => ScrimRecord | null;
+  markChronicle:(action:ChronicleAction)=>{ok:boolean;message:string};
   commitScrimLab: (request:LabRequest,result:LabReport)=>boolean;
   trainMaps: (request: MapTrainingRequest) => ScrimRecord[] | null;
   configureCoreMapCare: (change:{mapId:MapId}|{auto:boolean})=>TransferResult;
@@ -384,6 +387,7 @@ export function createInitialState(): CareerState {
     grassroots: undefined,
     challengers: undefined,
     leagueNews: [],
+    chronicleMarks:undefined,
     seasonReview: undefined,
     playerHonors: undefined,
     historicalMapPools: {},
@@ -444,6 +448,7 @@ export function createSnapshotFromState(state: CareerState): CareerSaveSnapshot 
     ...(state.grassroots ? {grassroots:state.grassroots} : {}),
     ...(state.challengers ? {challengers:state.challengers} : {}),
     ...(state.leagueNews.length ? { leagueNews: state.leagueNews } : {}),
+    ...(state.chronicleMarks ? {chronicleMarks:state.chronicleMarks} : {}),
     ...(state.seasonReview ? { seasonReview: state.seasonReview } : {}),
     ...(state.playerHonors ? {playerHonors:state.playerHonors} : {}),
     ...(state.historical
@@ -2491,7 +2496,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const resolvedSlotId = slotId ?? `slot-${teamId}-${Date.now()}`;
 
       set({
-        coachOffice:coachOfficeDefaults(0),historicalMapPools: {}, historical: null, seasonReview: undefined, leagueNews: [],
+        coachOffice:coachOfficeDefaults(0),historicalMapPools: {}, historical: null, seasonReview: undefined, leagueNews: [], chronicleMarks:undefined,
         grassroots:undefined,regenIds:undefined,challengers:createChallengers(2026,[],undefined,careerRegenIds(roster)),
         activeSlotId: resolvedSlotId,
         careerId,
@@ -2977,7 +2982,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
 
     returnToLobby: () => {
       set({
-        coachOffice:coachOfficeDefaults(), regenIds:undefined,phase: 'LOBBY', historical: null, activeSlotId: null, careerId: null, activeLiveMatch: null, leagueNews: [],
+        coachOffice:coachOfficeDefaults(), regenIds:undefined,phase: 'LOBBY', historical: null, activeSlotId: null, careerId: null, activeLiveMatch: null, leagueNews: [], chronicleMarks:undefined,
         grassroots:undefined,challengers:undefined,
         transferMarket: transferBook({ teams: {}, freeAgents: [] }),
         preparation: undefined, lastSavedAt: null, playerPatches: {}, matchReports: {}, seasonReview: undefined, playerHonors:undefined,
@@ -3019,6 +3024,14 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       });
       triggerAutoSave();
       return records;
+    },
+
+    markChronicle:action=>{
+      const result=updateChronicleMarks(get(),action);
+      if(!result.ok)return result;
+      set({chronicleMarks:result.marks});
+      triggerAutoSave();
+      return {ok:true,message:action.kind==='honor'?'纪念席已更新。':'高光收藏已更新。'};
     },
 
     commitScrimLab: (request,result) => {
@@ -3450,6 +3463,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
           careerRegenIds({...migrated,challengers:normalizedCircuit,playerHonors:snapshot.playerHonors}));
       migrated.seasonReview = normalizeSeasonReview(snapshot.seasonReview);
       migrated.leagueNews = normalizeLeagueNews(snapshot.leagueNews);
+      migrated.chronicleMarks = readChronicleMarks(snapshot.chronicleMarks);
       if (migrated.migrationNotice && migrated.seasonYear !== snapshot.seasonYear) {
         // Older formats can advance to a new season on load. Keep only the verified legacy scorelines.
         migrated.matchReports = allMatchReports({

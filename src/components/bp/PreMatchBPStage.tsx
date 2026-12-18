@@ -60,6 +60,7 @@ import { getActiveStageMatches, liveMatchScope, useCareerStore } from '../../sto
 import { MatchRecovery } from '../broadcast/MatchErrorBoundary';
 import { defaultFive, hasMapRotation, legalMapLineup, lineupField, resolveMapTeam, validDraftAgents } from '../../engine/MapLineups';
 import { MapRosterEditor } from './MapRosterEditor';
+import { RivalryEntry } from '../reports/ChronicleEntry';
 import { LAB_CALLS, labIntel, legalLabAdoption, type LabArm } from '../../store/scrimLab';
 import { packPreparation, preparationKey, restorePreparation } from './preparation';
 import { BenchRotation } from '../lobby/BenchRotation';
@@ -544,6 +545,7 @@ export function PreMatchBPStage({
           <p className="circuit-eyebrow">俱乐部秘书 · 对阵预览</p>
           <p className="text-sm text-copy">对手 {opponent.shortName} · IGL {squadRead(opponent).igl} · 凝聚力 {squadRead(opponent).cohesion}%。完成选图后按图给出可采纳的建议。</p>
         </section>}
+        {(isCareerMatch||!!separateFixture)&&<RivalryEntry home={baseUserTeam} foe={opponent}/>}
         <div className="mdm-banner">
           <div className="mdm-banner-row">
             <div className="mdm-matchup">

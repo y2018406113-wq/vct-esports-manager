@@ -36,6 +36,7 @@ const DynastyRoadmap = loadPanel(() => import('./components/lobby/DynastyRoadmap
 const CareerNews = loadPanel(() => import('./components/lobby/CareerNews').then(m => m.CareerNews));
 const ChallengersHub = lazy(() => import('./components/lobby/challengers/ChallengersHub').then(m => ({default:m.ChallengersHub})));
 const GrassrootsSeatPanel = lazy(() => import('./components/lobby/challengers/ChallengersHub').then(m => ({default:m.GrassrootsSeatPanel})));
+import { ChronicleEntry } from './components/reports/ChronicleEntry';
 const CareerAwardsNotice = loadPanel(() => import('./components/reports/PlayerHonors').then(m => m.CareerAwardsNotice));
 
 type AppWorkspaceView = 'CAREER' | 'LIVE_MATCH' | 'MAP_LAB' | 'STATS' | 'MARKET' | 'CHALLENGERS' | 'CHALLENGERS_LIVE' | 'COACH';
@@ -300,6 +301,7 @@ export function App() {
       {activeSlotId && (workspaceView === 'CAREER' || (workspaceView === 'CHALLENGERS' && phase === 'CHALLENGERS')) &&
         <SeasonGrowthPanel key={'growth:' + scope} />}
       {workspaceView === 'CAREER' && activeSlotId && <><SeasonSponsor key={'sponsor:' + scope} /><CareerNews key={'news:' + scope} /><DynastyRoadmap /></>}
+      {workspaceView === 'CAREER' && activeSlotId && <ChronicleEntry/>}
       {workspaceView === 'CAREER' && activeSlotId && <CareerAwardsNotice onOpen={()=>showWorkspace('STATS')}/>}
       {workspaceView === 'CAREER' && activeSlotId && grassroots?.tier === 'vct' && <GrassrootsSeatPanel/>}
       {workspaceView==='COACH' ? <HeadCoachOffice key={'coach:'+scope}/> : workspaceView === 'MARKET' ? (

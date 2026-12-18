@@ -5,6 +5,7 @@ import { internationalVenue } from '../../data/eras/internationalVenues';
 import type { BracketSlotId, ScheduleMatch, Team } from '../../types';
 import { ClubMark } from './ClubMark';
 import { SavedCoachReview } from '../coach/CoachReview';
+import { RivalryEntry } from '../reports/ChronicleEntry';
 import { MatchReportButton } from '../reports/MatchReportDialog';
 
 export const SLOT_LABELS: Record<
@@ -195,6 +196,8 @@ export function BracketMatchCard({
           )}
         </div>
 
+        {teamA&&teamB&&(teamA.id===userTeamId||teamB.id===userTeamId)&&
+          <RivalryEntry home={teamA.id===userTeamId?teamA:teamB} foe={teamA.id===userTeamId?teamB:teamA} compact/>}
         {canSimulate ? (
           <div className="flex items-center gap-1">
             {onWatchMatch && (

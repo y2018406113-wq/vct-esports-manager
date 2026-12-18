@@ -163,6 +163,36 @@ export function resultNewsEvents(state: CareerState, next: Partial<CareerState>,
   const result: LeagueNewsEvent[] = [{...context(state,match.id), kind:'result', report, history:last,
     publishBase: sameTeamInReport(report,state.userTeamId) || match.bracketSlot==='GF',
     ratings:[average(a),average(b)], cohesion:[a?.lineupCohesion,b?.lineupCohesion]}];
+  if(state.userTeamId&&(report.story?.elimination||report.story?.alumni?.length)){
+    const mine=clubKey(state.userTeamId),a=clubKey(report.teamA.id),b=clubKey(report.teamB.id);
+    if(a===mine||b===mine){
+      const ours=a===mine?report.teamA:report.teamB,foe=a===mine?report.teamB:report.teamA;
+      const peer=clubKey(foe.id),rows=Object.values(state.matchReports).filter(r=>r.id!==report.id||r.year!==report.year)
+        .filter(r=>{const h=clubKey(r.teamA.id),k=clubKey(r.teamB.id);return (h===mine&&k===peer)||(k===mine&&h===peer);});
+      const decided=rows.filter(r=>r.score[0]!==r.score[1]);
+      const meetings=decided.length+1,finals=rows.filter(r=>r.story?.final&&
+        (r.competition==='masters'||r.competition==='champions')).length;
+      const world=report.competition==='masters'||report.competition==='champions';
+      const veterans=report.story?.alumni??[];
+      if((meetings>=4&&report.story?.elimination)||veterans.length||(world&&report.story?.final&&finals)){
+        const score=report.score.join(':');
+        result.push({...context(state,match.id),kind:'rivalry',teams:[ours,foe],
+          headline:veterans.length?`${veterans.join('、')} 与老东家 ${ours.shortName} 重逢`:`${ours.shortName} 与 ${foe.shortName} 再续赛场恩怨`,
+          evidence:`${report.teamA.shortName} ${score} ${report.teamB.shortName}。队史有据的第 ${meetings} 次交锋；${report.story?.final?'本场是已记录决赛。':report.story?.elimination?'本场为已记录淘汰战。':'本场档案记录了功勋旧将出场。'}`});
+      }
+      if(report.story?.final&&match.winnerId===ours.id&&world){
+        const otherTitles=state.championshipHistory.some(h=>[h.championTeamId,h.mastersSantiagoChampionId,h.mastersLondonChampionId]
+          .some(id=>typeof id==='string'&&clubKey(id)===mine))||Object.values(state.matchReports).some(r=>
+            (r.id!==report.id||r.year!==report.year)&&r.story?.final&&(r.competition==='masters'||r.competition==='champions')&&
+            clubKey(r.score[0]>r.score[1]?r.teamA.id:r.teamB.id)===mine);
+        const academy=report.competition==='champions'?(report.story.academy??[]):[];
+        result.push({...context(state,match.id),kind:'chronicle',teams:[ours],
+          headline:!otherTitles?`${ours.shortName} 夺得队史首座已记录国际冠军`:academy.length?`${academy.map(x=>x[1]).join('、')} 从青训走到世界冠军`:
+            `${ours.shortName} 为王朝编年史添上一座国际奖杯`,
+          evidence:`${report.teamA.shortName} ${report.score.join(':')} ${report.teamB.shortName}。此里程碑来自正式赛决赛，详情可在编年史核对。`});
+      }
+    }
+  }
   const book = next.playerHonors;
   if (!book || (match.bracketSlot!=='GF' && next.phase!=='COMPLETED')) return result;
   const year = state.seasonYear;

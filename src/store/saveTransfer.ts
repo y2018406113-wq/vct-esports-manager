@@ -1,4 +1,5 @@
 import { deflateSync } from 'fflate';
+import { validChronicleStory } from './chronicleFacts';
 import { inflateBounded, joinSave, type StoredSave, type ReportBlock } from './reportArchive';
 import { roundsByParticipant, validCheckpointRotations } from '../engine/MapLineups';
 import { validScript } from '../data/tacticScripts';
@@ -247,6 +248,7 @@ function validReports(v: unknown) {
   return dict(v,r=>obj(r) && identifier(r.id) && year(r.year) && Array.isArray(r.score) &&
     r.score.length === 2 && r.score.every(n=>int(n,0,5)) && team(r.teamA) && team(r.teamB) &&
     array(r.maps,m=>Array.isArray(m) && m.length >= 3 && nullable(m[0],hasText) && int(m[1],0,500) && int(m[2],0,500)) &&
+    optional(r.story,validChronicleStory) &&
     optional(r.review,trace=>validReview(trace,(r.maps as unknown[]).length)) &&
     optional(r.mapParticipants,rows=>Array.isArray(rows) && rows.every(validParticipants) &&
       !!roundsByParticipant(rows,(r.maps as Array<[unknown,number,number]>).map(m=>m[1]+m[2]))) &&

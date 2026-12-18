@@ -12,6 +12,7 @@ import { PlayerSeasonAcs } from '../clubhouse/PlayerSeasonAcs';
 import { PlayerMoraleBadge } from '../clubhouse/MoraleBadges';
 import { useCoachDialog } from '../lobby/useCoachDialog';
 import './honors.css';
+import { ChronicleEntry } from './ChronicleEntry';
 
 const titleKinds = new Set(['champions','masters','regional']);
 const byLatest = (a:PlayerHonor,b:PlayerHonor) => b.year-a.year || b.id.localeCompare(a.id);
@@ -121,6 +122,7 @@ export function LeagueHonors() {
       </div>
     </div>
     {showHall ? <div className="honor-league-content" role="region" aria-label="联盟与俱乐部名人堂">
+      {managed&&<ChronicleEntry legends/>}
       <div className="honor-filters">
         <label>名人堂范围<select value={hallClub} onChange={e=>{setHallClub(e.target.value);setOffset(0);}}>
           <option value="">联盟名人堂</option>

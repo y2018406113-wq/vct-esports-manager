@@ -5,6 +5,8 @@ export const LEAGUE_NEWS_LIMIT = 80;
 export const LEAGUE_NEWS_META = {
   'transfer-rumor': {label:'转会风声', category:'transfer', source:'transfer', comment:'报价好看是一回事，阵容合不合又是另一回事。'},
   'transfer-official': {label:'转会官宣', category:'transfer', source:'transfer', comment:'转会窗里的大动作，赛场上才见真章。'},
+  rivalry: {label:'宿敌焦点', category:'results', source:'match', comment:'把双方几场交锋连起来看，比只看这一张比分更有味道。'},
+  chronicle: {label:'王朝里程碑', category:'club', source:'match', comment:'这一页值得留着，阵容会变，队史不会。'},
   result: {label:'赛后速报', category:'results', source:'match', comment:'比分先记下，下一场才知道这股势头能不能接住。'},
   upset: {label:'以下克上', category:'results', source:'match', comment:'纸面战力不是赛果，这场打出来了。'},
   'win-streak': {label:'连胜追踪', category:'results', source:'match', comment:'开局可能是惊喜，连着赢就是实力了。'},
@@ -50,6 +52,7 @@ type ResultEvent = {
 
 export type LeagueNewsEvent = Moment & (
   | ResultEvent
+  | {kind:'rivalry'|'chronicle'; teams:readonly NewsTeam[]; headline:string; evidence:string}
   | {kind:'transfer-rumor'; player:string; club:NewsTeam; reason:string; listed:boolean}
   | {kind:'transfer-rumor'; player:string; buyer:NewsTeam; seller?:NewsTeam; reason:string; offer?:number}
   | {kind:'transfer-official'; players:readonly string[]; teams:readonly NewsTeam[]; headline?:string;
@@ -130,6 +133,8 @@ function resultArticles(event:Moment & ResultEvent): LeagueNewsItem[] {
 function articles(e:LeagueNewsEvent): LeagueNewsItem[] {
   switch (e.kind) {
     case 'result': return resultArticles(e);
+    case 'rivalry':
+    case 'chronicle': return [make(e,e.kind,e.teams,e.headline,e.evidence)];
     case 'transfer-rumor':
       if (!e.reason.trim()) return [];
       if ('club' in e) return [make(e,e.kind,[e.club],

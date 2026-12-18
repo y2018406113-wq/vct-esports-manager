@@ -12,6 +12,8 @@ import { cohesionAfterSeries } from './lineupCohesion';
 import { masteryAfterSeries, refreshScrimQuota } from './scrims';
 import { computeRegionStandings, simulateSeriesResult } from './tournamentEngine';
 import { buildChallengersRetentionFixture, challengersMapPool } from './challengers';
+import { appendReport } from './regenRegistry';
+import { reportKey } from './matchReports';
 import { contractOf, teamSales } from './transferEngine';
 import type { CareerState } from './useCareerStore';
 
@@ -168,6 +170,16 @@ export function afterChallengersResult(s:CareerState,next:ChallengersState):Part
     if (match.status!=='COMPLETED'||(match.teamAId!==g.teamId&&match.teamBId!==g.teamId) ||
       old?.fixtures.some(row=>row.id===match.id&&row.status==='COMPLETED')) continue;
     const report=Object.values(league.reports).find(row=>row.id===match.id);
+    if(report){
+      const key=reportKey(report.year,report.id);
+      if(!draft.matchReports[key]){
+        // Preserve only the managed club's scoreline once; the active
+        // Challengers shelf remains the source of any detailed player data.
+        const {review:_review,players:_p,awardRoles:_awards,mapParticipants:_lineup,...header}=report;
+        draft={...draft,matchReports:appendReport(draft.matchReports,key,{...header,players:[],scoreOnly:'legacy',
+          story:{event:'CHALLENGERS',...(match.bracketSlot==='GF'?{final:true,elimination:true}:{})}})};
+      }
+    }
     const teams=cohesionAfterSeries(masteryAfterSeries(draft.teams,match,s.careerDifficulty),match);
     const progress=academyAfterSeries({...draft,teams},report,s.seasonYear);
     draft={...draft,...progress,teams:customAcademyAfterSeries(progress.teams??teams,report)};
@@ -176,6 +188,7 @@ export function afterChallengersResult(s:CareerState,next:ChallengersState):Part
   }
   const clubFinance=league.phase==='complete'?settleGrassrootsFinance(draft):draft.clubFinance;
   return games ? {challengers:next,teams:draft.teams,youthAcademy:draft.youthAcademy,clubFinance,
+    ...(draft.matchReports!==s.matchReports?{matchReports:draft.matchReports}:{}),
     ...(draft.playerPatches!==s.playerPatches?{playerPatches:draft.playerPatches}:{}),
     currentWeek:Math.max(s.currentWeek,...league.fixtures.filter(row=>row.status==='COMPLETED').map(row=>row.round)),
     scrimQuota:refreshScrimQuota(s.scrimQuota)} : {...(clubFinance!==s.clubFinance?{clubFinance}:{}),challengers:next};

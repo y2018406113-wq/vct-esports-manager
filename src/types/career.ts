@@ -541,6 +541,7 @@ export interface CareerSaveSnapshot {
   challengers?: ChallengersState;
   seasonReview?: import('../store/playerDevelopment').SeasonReview;
   playerHonors?: PlayerHonorBook;
+  chronicleMarks?: import('../store/chronicleFacts').ChronicleMarks;
   transferMarket?: TransferBook;
   /** Strict fixture bindings only. Absent in all classic and pre-feature preview slots. */
   historicalMapPools?: Record<string, HistoricalMatchPoolSnapshot>;
