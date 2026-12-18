@@ -2,7 +2,7 @@ import type { MatchReport, Player, ScrimRecord, Team } from '../types';
 import { metric } from './matchReports';
 
 export const validAcademyPotential = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isInteger(value) && value >= 86 && value <= 95;
+  typeof value === 'number' && Number.isInteger(value) && value >= 86 && value <= 99;
 
 /** Tourneys and practice earn XP only when committed by the career. No match RNG. */
 export function awardCustomAcademy(p: Player, year: number, xp: number, rollover = false): Player {

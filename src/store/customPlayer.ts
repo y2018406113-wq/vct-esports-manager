@@ -3,6 +3,7 @@ import { RATING_DIMENSIONS } from '../data/playerRatingsV23';
 import { REGION_IDS } from '../data/regions';
 import { nationalityResidency, normalizeCountryRegion, playerResidency } from '../data/residency';
 import { validAcademyPotential } from './customAcademyProgress';
+import { AGENT_POOL_CAP } from './agentStudy';
 import { NEUTRAL_SIDE_SKILL, projectCustomRating, sideSkillScore, validSkillScore } from '../data/playerSideSkills';
 import { validStyle } from '../data/playerStyle';
 import { TRAIT_IDS } from '../data/traits';
@@ -99,7 +100,7 @@ export function draftIssues(state: PlayerPool, d: Pick<CustomDraft,'handle'|'nat
   }
   if (!editing && d.developmentMode === 'academy') {
     if (d.age < 16 || d.age > 18) issues.age = '青训养成年龄须为 16–18 岁。';
-    if (!validAcademyPotential(d.potential)) issues.potential = '青训潜力须为 86–95 的整数。';
+    if (!validAcademyPotential(d.potential)) issues.potential = '青训潜力须为 86–99 的整数。';
   }
   return issues;
 }
@@ -118,6 +119,8 @@ function profile(state: CareerState, d: CustomDraft, editing?: Player) {
   if (microStyle != null && !validStyle(microStyle)) return fail('四项行为倾向需为 0–100 的整数。');
   const agentPool = canonicalAgentPool(d.agentPool);
   if (!agentPool) return fail('请至少选择一名特工，不能重复。');
+  if(agentPool.length>AGENT_POOL_CAP&&(!editing||agentPool.length!==editing.agentPool.length||
+    agentPool.some(id=>!editing.agentPool.includes(id))))return fail('绝活特工最多 6 名；旧档原有名单可保留。');
   if (!Array.isArray(d.traits) || !d.traits.length || d.traits.length > 2 ||
       new Set(d.traits).size !== d.traits.length || d.traits.some(id => !TRAIT_IDS.includes(id)))
     return fail('请选择 1–2 个不同的有效特质。');

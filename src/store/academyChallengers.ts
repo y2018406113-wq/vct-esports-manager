@@ -4,6 +4,7 @@ import type { Player, Team } from '../types';
 import type { ChallengersEntry, ChallengersState } from '../types/challengers';
 import { putChallengersEntry } from './challengers';
 import { awardCustomAcademy } from './customAcademyProgress';
+import { mapAgentExperience, syncAgentStudyEdit } from './agentStudy';
 import { clubKey, moveDynastyPlayer } from './dynasty';
 import { reconcileCohesion } from './lineupCohesion';
 import { metric } from './matchReports';
@@ -103,7 +104,9 @@ export function awardAcademyChallengers(state: CareerState, settled: Challengers
     assignments[key] = { ...secondTeamStart(club, year), active: plan.active, focus: plan.focus, source: 'challengers' };
   }
   const updated = new Map<string, Player>();
+  let patches=state.playerPatches;
   for (const report of played) {
+    const study=mapAgentExperience(league.fixtures.find(m=>m.id===report.id)?.mapResults??[]);
     const side = report.teamA.id === id ? 'A' : 'B';
     const won = side === 'A' ? report.score[0] > report.score[1] : report.score[1] > report.score[0];
     for (const row of report.players) {
@@ -119,7 +122,8 @@ export function awardAcademyChallengers(state: CareerState, settled: Challengers
       if (!assignments[key]!.fixtures.includes(report.id)) continue;
       const earned = isYouth(p) ? trainFromChallengers(p, report, row)
         : awardCustomAcademy(p, year, Math.min(62, 20 + Math.floor((points ?? 0) / Math.max(1, row[3]) / 6)));
-      updated.set(key, earned);
+      const result=syncAgentStudyEdit(state,earned,study(earned),patches);
+      patches=result.patches;updated.set(key,result.player);
     }
   }
   const use = (p: Player): Player => p.teamId === home.id ? updated.get(playerKey(p)) ?? p : p;
@@ -131,6 +135,7 @@ export function awardAcademyChallengers(state: CareerState, settled: Challengers
   const bench = home.reserves?.map(use);
   return {
     youthAcademy: { ...original, scouted: false, players, reserves, secondTeam: assignments, realLeagueYear: year },
+    ...(patches!==state.playerPatches?{playerPatches:patches}:{}),
     ...(bench?.some((p,i) => p !== home.reserves?.[i])
       ? { teams: { ...state.teams, [home.id]: { ...home, reserves: bench } } } : {}),
   };

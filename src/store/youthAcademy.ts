@@ -1,3 +1,4 @@
+import { generationalPotential } from '../data/generationalProdigy';
 import { proRegenId } from '../data/proRegenIds';
 import { careerRegenIds } from './regenRegistry';
 import { AGENT_CATALOG, canonicalAgentPool } from '../data/agentCatalog';
@@ -118,12 +119,15 @@ function discover(state: CareerState, team: Team, region: RegionId, serial: numb
   }
   const rating = computeLegacyPlayerRating(skills);
   const ordinaryPotential = Math.min(94, 80 + roll(12) + roll(5));
-  const potential = prodigy ? Math.max(ordinaryPotential, 89 + Math.floor(special() * 7)) : ordinaryPotential;
+  const baselinePotential = prodigy ? Math.max(ordinaryPotential, 89 + Math.floor(special() * 7)) : ordinaryPotential;
+  const rare = generationalPotential(JSON.stringify(['academy',state.careerId,team.id,state.seasonYear,serial,region]));
+  const potential=rare??baselinePotential;
   roll(12); // Keep nationality, age and stipend on the established scout stream.
   const handle = proRegenId(region,JSON.stringify(['academy',state.careerId,team.id,state.seasonYear,region,serial]),careerRegenIds(state)).handle;
   return withPlayerResidency<YouthPlayer>({
     id: team.id + ':p:academy-' + clubKey(team.id) + '-' + serial, handle, name: handle,
     teamId: team.id, originRegion: team.region, nationality: pick(locations[region]),
+    ...(rare?{generationalProdigy:true as const}:{}),
     ...skills, rating, role, traits: [trait], agentPool: pool, marketValue: rating * 1800,
     youth: {
       birthplace: region, birthYear: state.seasonYear - (16 + roll(3)), potential,
@@ -337,7 +341,7 @@ export function manageAcademy(state: CareerState, action: AcademyAction): Change
     const serial=a.serial+1;
     const p=discover(state,team,team.region,serial);
     const ratings={rating:68,aim:68,gameSense:68,utility:68,clutch:68,composure:68};
-    const recruit:YouthPlayer={...p,...ratings,emergencyCallUp:true,youth:{...p.youth,initialRating:68,prodigy:undefined}};
+    const recruit:YouthPlayer={...p,...ratings,emergencyCallUp:true,generationalProdigy:undefined,youth:{...p.youth,potential:Math.min(95,p.youth.potential),initialRating:68,prodigy:undefined}};
     const next={...team,roster:[...team.roster,recruit]};
     return register(next,{...a,serial},recruit,recruit.handle+' 已由本队青训临时提拔，未发生转会费或签约扣费。');
   }
@@ -347,7 +351,7 @@ export function manageAcademy(state: CareerState, action: AcademyAction): Change
     if (state.clubFinance.balance < SCOUT_FEE) return { message: '预算不足，无法派出球探。' };
     const serial = a.serial + 1;
     const p = discover(state, team, action.region, serial);
-    return { message: p.handle + ' 加入青训营。', patch: {
+    return { message: p.handle + ' 加入青训营。' + (p.generationalProdigy?' 发现世代天才 · POT '+p.youth.potential:'') , patch: {
       youthAcademy: { ...a, serial, scouted: true, players: [...a.players, p] },
       clubFinance: finance(state, -SCOUT_FEE, '球探选材 · ' + action.region + ' · ' + p.handle, 'UPKEEP'),
     } };

@@ -1,3 +1,4 @@
+import { GenerationalBadge } from '../AgentTraining';
 import { PlayerSeasonAcs } from '../../clubhouse/PlayerSeasonAcs';
 import { PlayerMoraleBadge } from '../../clubhouse/MoraleBadges';
 import { countryRegionLabel } from '../../../data/residency';
@@ -50,7 +51,7 @@ export function Dossier({ listing, home }: {listing: Listing; home?: Team}) {
       <Kit handle={player.handle} club={seller}/>
       <div className="mx-identity-copy">
         <div className="mx-ovr"><strong>{player.rating}</strong> OVR</div>
-        <h3>{player.handle}</h3>
+        <h3>{player.handle}</h3><GenerationalBadge player={player}/>
         <div className="mx-line">{seller && <ClubMark team={seller} size="sm"/>}
           {seller?.shortName ?? '自由身'} · {playerRoleLabel[player.role]}{player.isIgl ? ' / 指挥' : ''}</div>
       </div>

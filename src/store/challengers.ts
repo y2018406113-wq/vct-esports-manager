@@ -14,6 +14,7 @@ import { rookie } from './playerDevelopment';
 import { importCount, playerKey } from './playerRegions';
 import { masteryAfterSeries } from './scrims';
 import { simulateSeriesResult } from './tournamentEngine';
+import { playedAgentEvidence } from './agentStudy';
 
 
 const CLUBS: Record<RegionId, readonly (readonly [string,string])[]> = {
@@ -318,10 +319,14 @@ export function recordChallengersResult(s:ChallengersState,matchId:string,mapRes
   if(!report||report.scoreOnly||report.players.length!==10||report.players.some(p=>p[3]!==mapResults.reduce((n,m)=>n+m.teamAScore+m.teamBScore,0))||
     report.maps.some(m=>m[3]!==(source==='quick'?'quick':'live'))) return s;
   // Store combat totals once, in the compact report. Fixtures retain authoritative map scores.
-  done.mapResults=mapResults.map(({mapId,teamAScore,teamBScore,winnerId,mvpPlayerId,startingAttackTeamId,
-    half1Score,half2Score,overtimeScore,attackerRoundsWon,defenderRoundsWon,coachNote})=>
-      ({mapId,teamAScore,teamBScore,winnerId,mvpPlayerId,startingAttackTeamId,
-        half1Score,half2Score,overtimeScore,attackerRoundsWon,defenderRoundsWon,coachNote}));
+  done.mapResults=mapResults.map(map=>{
+    const {mapId,teamAScore,teamBScore,winnerId,mvpPlayerId,startingAttackTeamId,
+      half1Score,half2Score,overtimeScore,attackerRoundsWon,defenderRoundsWon,coachNote}=map;
+    const trainingAgents=playedAgentEvidence(map);
+    return {mapId,teamAScore,teamBScore,winnerId,mvpPlayerId,startingAttackTeamId,
+      half1Score,half2Score,overtimeScore,attackerRoundsWon,defenderRoundsWon,coachNote,
+      ...(trainingAgents?{trainingAgents}:{})};
+  });
   const ordered={ [ea.team.id]:ea.team,[eb.team.id]:eb.team };
   // Do not train lineups which were substituted after the snapshot.
   const same=(now:Team,frozen:Team)=>now.roster.every((p,i)=>p.id===frozen.roster[i]?.id);
@@ -341,7 +346,8 @@ export function simulateChallengersFixture(s:ChallengersState,matchId:string,lev
   const a=league.entries[f.teamAId]?.team,b=league.entries[f.teamBId]?.team;
   if(!a||!b) return s;
   const seed=fixtureSeed(s.year,f.id,a.id,b.id);
-  const result=simulateSeriesResult(a,b,f.bestOf,undefined,{seed,reportSeed:seed,mapPool:league.mapPool});
+  const captureTrainingAgents=[league.entries[a.id]?.kind,league.entries[b.id]?.kind].some(k=>k==='grassroots'||k==='academy');
+  const result=simulateSeriesResult(a,b,f.bestOf,undefined,{seed,reportSeed:seed,mapPool:league.mapPool,captureTrainingAgents});
   return recordChallengersResult(s,matchId,result.mapResults,'quick',{level});
 }
 

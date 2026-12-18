@@ -5,6 +5,7 @@ import { masteryCondition, roundMastery } from '../../store/mapMasteryForm';
 import type { Team } from '../../types';
 import { trainingGain } from '../../store/scrims';
 import { getScrimPlan, liveMatchScope, useCareerStore, type CareerStore } from '../../store/useCareerStore';
+import { AgentTraining } from './AgentTraining';
 import { MapAgentPresets } from './MapAgentPresets';
 import { getTeamMapMastery } from './teamMapMastery';
 import type { MapId, ScrimRecord } from '../../types';
@@ -61,6 +62,7 @@ export function MapPracticeEntry() {
     </div>
     <MapAgentPresets team={team} scope={liveMatchScope(career)} locked={!!career.activeLiveMatch}
       maps={getTeamMapMastery(team, career).cards.filter(c => c.active && !c.map.scoreOnly).map(c => c.map.id)} />
+    <AgentTraining />
     <div id={id}>{open && <MapPractice key={career.careerId} career={career}/>}</div>
   </div>;
 }

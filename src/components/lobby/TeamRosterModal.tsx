@@ -1,3 +1,4 @@
+import { GenerationalBadge } from './AgentTraining';
 import { countryRegionLabel } from '../../data/residency';
 import { useRef, useState } from 'react';
 import { BenchRotation } from './BenchRotation';
@@ -133,7 +134,7 @@ function PlayerCard({ player, team, onPin, locked, onEditCustom }: {
               <span className="text-muted" title={publicBirth && life.birthYear === publicBirth.year
                 ? `公开出生资料：${publicBirth.date ?? publicBirth.year} · 按 ${profileYear} 赛季年末计龄`
                 : life.simulatedAge ? '未查到可核实的公开出生年，显示游戏模拟年龄' : `按 ${profileYear} 赛季年末计龄`}>
-                {life.simulatedAge ? '模拟 ' : ''}{life.age} 岁 · POT {life.potential}
+                {life.simulatedAge ? '模拟 ' : ''}{life.age} 岁 · POT {life.potential} <GenerationalBadge player={player}/>
               </span>
               {publicBirth?.birthSource && <a className="text-info underline underline-offset-2"
                 href={publicBirth.birthSource} target="_blank" rel="noreferrer" aria-label={player.handle + ' 的公开出生资料'}>出生资料</a>}

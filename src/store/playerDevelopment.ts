@@ -12,6 +12,7 @@ import { metric } from './matchReports';
 import { carryEdits, editedSkillLocks, rememberEditedGrowth, type PlayerEdit } from './playerEditor';
 import { playerKey } from './playerRegions';
 import { clubKey } from './dynasty';
+import { generationalPotential } from '../data/generationalProdigy';
 import { isYouth, type YouthPlayer } from './youthAcademy';
 import type { CareerState } from './useCareerStore';
 import { secondTeamAnnualTarget, type SecondTeamAssignment } from './secondTeam';
@@ -238,13 +239,16 @@ export function rookie(team: Team, role: Player['role'], year: number, seat: num
   const name = proRegenId(team.region,key,used).handle;
   const agents = AGENT_CATALOG.filter(a => a.role === (role === 'Flex' ? 'Initiator' : role));
   const first = roll(agents.length);
+  const rare=generationalPotential('rookie/'+team.region+'/'+key);
+  const birthYear=year-16-roll(4), ordinary=82+roll(14);
   return withPlayerResidency<Player>({
     id: team.id + ':p:' + key, name, handle: name, teamId: team.id, originRegion: team.region,
     nationality: localSimulationNationality[team.region],
     role, rating, traits: [], agentPool: [...agents.slice(first), ...agents.slice(0, first)].slice(0, 3).map(a => a.id),
     aim: rating + 1, utility: rating, composure: rating, gameSense: rating - 1, clutch: rating,
+    ...(rare?{generationalProdigy:true as const}:{}),
     marketValue: rating * 1800, development: {
-      birthYear: year - 16 - roll(4), potential: 82 + roll(14), simulatedAge: false,
+      birthYear, potential: rare??ordinary, simulatedAge: false,
     },
   });
 }

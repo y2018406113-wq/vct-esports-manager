@@ -7,6 +7,7 @@ import type { FinanceEntry, MapScoreRecord, Player, RegionId, ScheduleMatch, Tea
 import type { ChallengersState } from '../types/challengers';
 import { academyAfterSeries, grassrootsFoundingStipend, type YouthPlayer } from './youthAcademy';
 import { customAcademyAfterSeries } from './customAcademyProgress';
+import { studyAfterOfficialSeries } from './agentStudy';
 import { cohesionAfterSeries } from './lineupCohesion';
 import { masteryAfterSeries, refreshScrimQuota } from './scrims';
 import { computeRegionStandings, simulateSeriesResult } from './tournamentEngine';
@@ -170,10 +171,12 @@ export function afterChallengersResult(s:CareerState,next:ChallengersState):Part
     const teams=cohesionAfterSeries(masteryAfterSeries(draft.teams,match,s.careerDifficulty),match);
     const progress=academyAfterSeries({...draft,teams},report,s.seasonYear);
     draft={...draft,...progress,teams:customAcademyAfterSeries(progress.teams??teams,report)};
+    draft={...draft,...studyAfterOfficialSeries(draft,match)};
     games++;
   }
   const clubFinance=league.phase==='complete'?settleGrassrootsFinance(draft):draft.clubFinance;
   return games ? {challengers:next,teams:draft.teams,youthAcademy:draft.youthAcademy,clubFinance,
+    ...(draft.playerPatches!==s.playerPatches?{playerPatches:draft.playerPatches}:{}),
     currentWeek:Math.max(s.currentWeek,...league.fixtures.filter(row=>row.status==='COMPLETED').map(row=>row.round)),
     scrimQuota:refreshScrimQuota(s.scrimQuota)} : {...(clubFinance!==s.clubFinance?{clubFinance}:{}),challengers:next};
 }

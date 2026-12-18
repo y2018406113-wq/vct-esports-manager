@@ -548,7 +548,7 @@ export function simulateSingleMapScore(
   mapId: MapId,
   rng: RandomFn = createSeededRng(JSON.stringify([teamA.id, teamB.id, mapId])),
   upperBracketAdvantageTeamA = false,
-  options?: { forceStartingAttackSide?: 'A' | 'B'; reportSeed?: string; teamAAgents?:Record<string,string>; teamBAgents?:Record<string,string> },
+  options?: { forceStartingAttackSide?: 'A' | 'B'; reportSeed?: string; teamAAgents?:Record<string,string>; teamBAgents?:Record<string,string>; captureTrainingAgents?:boolean },
 ): MapScoreRecord {
   const mapData = mapForTeams(MAPS_BY_ID[mapId], teamA, teamB);
   const attackA = quickScript(teamA, mapId, 'attack'), defenseA = quickScript(teamA, mapId, 'defense');
@@ -735,6 +735,10 @@ export function simulateSingleMapScore(
     attackerRoundsWon,
     defenderRoundsWon,
     ...(report ? { reportStats: report.finish() } : {}),
+    ...(options?.captureTrainingAgents ? {trainingAgents:{
+      ...(options.teamAAgents??draftMapLineup(teamA,mapId)),
+      ...(options.teamBAgents??draftMapLineup(teamB,mapId)),
+    }} : {}),
   };
 }
 
@@ -743,7 +747,7 @@ export function simulateSeriesResult(
   teamB: Team,
   bestOf: 3 | 5,
   rng?: RandomFn,
-  options?: { seed?: number | string; upperBracketAdvantageTeamA?: boolean; doubleBan?: boolean; mapPool?: readonly MapId[]; mapDrafts?: readonly MatchMapDraftConfig[]; reportSeed?: string; coachManagedSide?: TeamSide },
+  options?: { seed?: number | string; upperBracketAdvantageTeamA?: boolean; doubleBan?: boolean; mapPool?: readonly MapId[]; mapDrafts?: readonly MatchMapDraftConfig[]; reportSeed?: string; coachManagedSide?: TeamSide; captureTrainingAgents?: boolean },
 ): {
   teamAMapsWon: number;
   teamBMapsWon: number;
@@ -784,7 +788,7 @@ export function simulateSeriesResult(
     const a=resolveMapTeam(teamA,selected?.teamALineup), b=resolveMapTeam(teamB,selected?.teamBLineup);
     const score = simulateSingleMapScore(
       a, b, mapId, stream, upperBracketAdvantageTeamA,
-      { forceStartingAttackSide: drafts?.[i]?.startingAttackSide ?? undefined, reportSeed: options?.reportSeed, teamAAgents:selected?.teamAAgents, teamBAgents:selected?.teamBAgents },
+      { forceStartingAttackSide: drafts?.[i]?.startingAttackSide ?? undefined, reportSeed: options?.reportSeed, teamAAgents:selected?.teamAAgents, teamBAgents:selected?.teamBAgents, captureTrainingAgents:options?.captureTrainingAgents },
     );
     const result = a!==teamA || b!==teamB ? {...score,participants:mapParticipants(a,b)} : score;
     mapResults.push(result);

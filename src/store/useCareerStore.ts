@@ -65,6 +65,7 @@ import { afterSeriesRequests, grassrootsRequests } from './departureRequests';
 import { departureNewsEvents, hallNewsEvents, negotiationRumor, reconcileFinalsNews, resultNewsEvents, sponsorNewsEvents, transferNewsEvents, youthNewsEvent } from './careerNewsEvents';
 import { readOrInitializeHonors, retireHonoredPlayers, settleMatchHonors } from './playerHonors';
 import { customAcademyAfterPractice, customAcademyAfterSeries } from './customAcademyProgress';
+import { planAgentStudy, playedAgentEvidence, studyAfterOfficialSeries } from './agentStudy';
 import { allMatchReports, metric, readMatchReports, reportKey, reportParticipation, withMatchReport } from './matchReports';
 import { matchPrize, settleClubFinance, settleHistoricalBoundary } from './clubFinance';
 import { payAiFixture, settleAiPeriod, withAiClub } from './aiClubFinance';
@@ -255,6 +256,7 @@ export interface CareerActions {
   importPlayerLibrary: (scope: EditorScope, json: string) => Promise<void>;
   playScrim: (request: ScrimRequest) => ScrimRecord | null;
   trainMaps: (request: MapTrainingRequest) => ScrimRecord[] | null;
+  trainAgent: (playerId:string,agent:string,replacement?:string)=>TransferResult;
   /** Persists a verified pool for a pending fixture. Unverified fixtures still accept scores. */
   pinHistoricalMatchPool: (matchId: string) => MatchPoolCheck;
   startNewCareer: (teamId: string, slotId?: string) => void;
@@ -463,7 +465,7 @@ export function createSnapshotFromState(state: CareerState): CareerSaveSnapshot 
     championshipHistory: state.championshipHistory,
     transferMarket: state.transferMarket,
     clubFinance: state.clubFinance,
-    ...(state.youthAcademy.serial || state.youthAcademy.secondTeam ? { youthAcademy: state.youthAcademy } : {}),
+    ...(state.youthAcademy.serial || state.youthAcademy.players.length || state.youthAcademy.reserves.length || state.youthAcademy.secondTeam ? { youthAcademy: state.youthAcademy } : {}),
     scrimQuota: state.scrimQuota,
     customPlaybooks: state.customPlaybooks,
     matchHeatmaps: state.matchHeatmaps,
@@ -613,7 +615,8 @@ function updateMatchInArray(
       // Compact player data is stored once per fixture, not in every schedule alias.
       mapResults: outcome.mapResults.map(score => {
         const { reportStats: _report, playerTotals: _totals, combatAwards: _awards, ...result } = score;
-        return result;
+        const trainingAgents=playedAgentEvidence(score);
+        return trainingAgents ? {...result,trainingAgents} : result;
       }),
       ...(outcome.historicalMapPoolId !== undefined ? { historicalMapPoolId: outcome.historicalMapPoolId } : {}),
       completedAt,
@@ -2037,8 +2040,10 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
     const report = completed.matchReports[reportKey(state.seasonYear, match.id)];
     const training = academyAfterSeries(completed, report, state.seasonYear);
     const grown = customAcademyAfterSeries(training.teams ?? teams, report);
-    const trained = { ...completed, ...training, teams: grown };
-    const recorded = { ...next, ...honors, ...training, teams: grown, ...advanceTransfers(trained, match) };
+    const developed = { ...completed, ...training, teams: grown };
+    const study=studyAfterOfficialSeries(developed,match);
+    const trained={...developed,...study};
+    const recorded = { ...next, ...honors, ...training, teams: grown, ...study, ...advanceTransfers(trained, match) };
     const settled = { ...recorded, ...afterSeriesRequests({...state,...recorded},match) };
     const updated = { ...state, ...settled };
     const leagueNews = addLeagueNews(state.leagueNews, ...resultNewsEvents(state, settled, match, report, getActiveStageMatches(state)));
@@ -2957,6 +2962,13 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       set({ migrationNotice: null });
     },
 
+    trainAgent: (playerId,agent,replacement) => {
+      if(hydrateCheckpoint())return {ok:false,message:'有比赛正在进行，结束后再特训。'};
+      const outcome=planAgentStudy(get(),playerId,agent,replacement);
+      if(!outcome.ok)return outcome;
+      set(outcome.patch);triggerAutoSave();return {ok:true,message:outcome.message};
+    },
+
     trainMaps: (request) => {
       const state = get();
       if (!state.careerId || state.phase === 'LOBBY' || state.preparation || state.activeLiveMatch || hydrateCheckpoint()) return null;
@@ -3042,6 +3054,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         upperBracketAdvantageTeamA: Boolean(target.upperBracketAdvantage),
         doubleBan: target.bracketSlot === 'GF' && hasUpperFinalist(target, getActiveStageMatches(state)),
         reportSeed: seed,
+        captureTrainingAgents:[a.id,b.id].includes(state.userTeamId??''),
       });
       const { nextState, updatedMatch } = applyCompletedMatchResult(
         state,
@@ -3119,7 +3132,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         teamBMapsWon,
         winnerId,
         loserId,
-        mapResults,
+        mapResults: live?.matchId===matchId ? mapResults : mapResults.map(m=>{const {trainingAgents:_a,playerTotals:_p,...score}=m;return score;}),
         historicalMapPoolId: historicalMapResult(pool),
       });
 

@@ -15,6 +15,7 @@ import { MAX_REGISTERED } from '../../../store/transferEngine';
 import { ConfirmCustomReplacement } from '../ConfirmCustomReplacement';
 import { clubKey } from '../../../store/dynasty';
 import { academyIntakeIssue } from '../../../store/youthAcademy';
+import { AGENT_POOL_CAP } from '../../../store/agentStudy';
 import { customStarterLock } from '../customDraftLock';
 import { playerRoleLabel } from '../TransferMarket';
 import { attributes } from './market';
@@ -229,7 +230,7 @@ function DraftForm({ disabled, player, location, onCancel }: {
           aria-describedby={issues.nationality ? 'mx-nationality-issue' : undefined} value={draft.nationality} maxLength={24} onChange={e => set({nationality:e.target.value})} onBlur={e => set({nationality:normalizeCountryRegion(e.target.value)})}/></label>
         <label>年龄<input id="mx-age" type="number" required disabled={lockedSkills} aria-invalid={!!issues.age}
           aria-describedby={issues.age ? 'mx-age-issue' : undefined} min={16} max={academy && !player ? 18 : player?.customProfile ? Math.max(45, year - player.customProfile.birthYear) : 45} value={draft.age || ''} onChange={e => set({age:Number(e.target.value)})}/></label>
-        {academy && <label>潜力上限 POT<input id="mx-potential" aria-label="潜力上限" type="number" min={86} max={95}
+        {academy && <label>潜力上限 POT<input id="mx-potential" aria-label="潜力上限" type="number" min={86} max={99}
           disabled={lockedSkills} aria-invalid={!!issues.potential} value={draft.potential ?? ''} onChange={e => set({potential:Number(e.target.value)})}/></label>}
         <label>定位<select aria-label="定位" value={draft.role} onChange={e => set({role:e.target.value as PlayerRole})}>
           {Object.entries(playerRoleLabel).map(([k,n]) => <option key={k} value={k}>{n}</option>)}</select></label>
@@ -269,10 +270,10 @@ function DraftForm({ disabled, player, location, onCancel }: {
           <p id={'mx-style-' + key} className="text-xs text-muted">{hint}</p>
         </div>)}
       </div>
-      <h3>英雄池 <small>首位为招牌，可多选</small></h3>
+      <h3>英雄池 <small>首位为招牌，可选最多 6 名</small></h3>
       <div className="mx-choices">
         {AGENT_CATALOG.map(a => <button key={a.id} aria-pressed={draft.agentPool.includes(a.id)}
-          disabled={draft.agentPool.length === 1 && a.id === draft.agentPool[0]}
+          disabled={draft.agentPool.includes(a.id) ? draft.agentPool.length===1 : draft.agentPool.length>=AGENT_POOL_CAP}
           onClick={() => set({agentPool:toggle(draft.agentPool,a.id)})}>
           <img alt="" width="18" height="18" src={a.iconPath}/>{a.nameZh}</button>)}
       </div>

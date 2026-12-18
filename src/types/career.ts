@@ -138,6 +138,8 @@ export interface CoachMapNote {
 }
 
 export interface MapScoreRecord {
+  /** Exact active lineup only, never the unplayed remainder of a veto. */
+  trainingAgents?: Record<string,string>;
   /** One map's unrounded player totals, present only when recorded by a simulator. */
   reportStats?: MapReportStats;
   /** Only simulators pin this; plans for unplayed maps are not evidence. */

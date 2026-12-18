@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v4.3.1';
+export const APP_VERSION = 'v4.3.2';
 
 export interface ChangelogRelease {
   version: string;
@@ -9,6 +9,10 @@ export interface ChangelogRelease {
 
 // Newest first. Add a release here and update APP_VERSION when publishing it.
 export const CHANGELOG: readonly ChangelogRelease[] = [
+  {version:'v4.3.2',title:'特工特训与世代天才',entries:[
+    {title:'练特工，也能以赛代练',description:'一队和青训选手可花训练点特训，正式比赛按已打地图累积。满 100% 学会；6 个绝活位置满时，可以替换一名旧特工。'},
+    {title:'极少出现的世代天才',description:'约 1.5% 的随机青训和年度新秀拥有 96–99 潜力；自建选手能力与培养潜力上限为 99，并修复首次自建入营可能未写入存档的问题。'},
+  ]},
   {version:'v4.3.1',title:'自建青训与士气回暖',entries:[
     {title:'自建选手直入青训营',description:'选手工坊可把适龄新人送进本队青训营；适龄替补可下放历练，青训营球员不占一队工资帽；合同、续约、成长与提拔沿用青训流程。'},
     {title:'夺冠与跨年不再困在低谷',description:'赛区／启点赛、大师赛、全球冠军赛夺冠分别提升士气 20／30／40，保底 65／80／85；士气低于 30 时赢球额外 +6，新赛季士气至少回到 55。'},
