@@ -18,7 +18,7 @@ export function DynastySeasonEnd() {
   const teamId = useCareerStore(s => s.userTeamId);
   const phase = useCareerStore(s => s.phase);
   const open = useCareerStore(s => s.openDynastyOffseason);
-  const [error,setError] = useState(false);
+  const [error,setError] = useState('');
   const [takeoverId,setTakeoverId] = useState('');
   if (!history || !teamId || history.dynasty?.offseason) return null;
   if (phase !== 'COMPLETED') return null;
@@ -31,7 +31,7 @@ export function DynastySeasonEnd() {
     {nextYear ? <>
       <p className="my-2 text-sm text-copy">同一个存档继续执教：可随时转会，阵容、余额和已获荣誉不会重置。</p>
       {projectedYear && <p className="mb-2 text-sm text-copy">下季进入模拟王朝：延续本档阵容、自由市场和荣誉，赛程与举办城市为游戏内模拟，不是官方赛历。</p>}
-      <SeasonRenewalGate className="circuit-cta min-h-11 px-4 py-2" onAdvance={() => setError(!open())}>进入休赛期 · 备战 {nextYear}</SeasonRenewalGate>
+      <SeasonRenewalGate className="circuit-cta min-h-11 px-4 py-2" onAdvance={() => {setError('');open(undefined,setError);}}>进入休赛期 · 备战 {nextYear}</SeasonRenewalGate>
     </> : takeoverClubs.length > 0 ? <>
       <p className="my-2 text-sm text-copy">你的俱乐部已离开 {history.year + 1} 年联赛，无法以原俱乐部续季。选择一支 {history.year + 1} 年的俱乐部接管，继续这段执教生涯：你将执教新俱乐部的当年阵容，余额和已获荣誉保留。</p>
       <label className="block max-w-md text-sm text-copy">接管俱乐部
@@ -40,9 +40,9 @@ export function DynastySeasonEnd() {
           {takeoverClubs.map(team => <option key={team.id} value={team.id}>{team.name}（{team.region}）</option>)}
         </select>
       </label>
-      <SeasonRenewalGate className="circuit-cta mt-3 min-h-11 px-4 py-2" disabled={!takeoverId} onAdvance={() => setError(!open(takeoverId))}>接管并进入休赛期 · 备战 {history.year + 1}</SeasonRenewalGate>
+      <SeasonRenewalGate className="circuit-cta mt-3 min-h-11 px-4 py-2" disabled={!takeoverId} onAdvance={() => {setError('');open(takeoverId,setError);}}>接管并进入休赛期 · 备战 {history.year + 1}</SeasonRenewalGate>
     </> : <p className="my-2 text-sm text-copy">你的俱乐部暂无下一年可接续的赛程。当前进度可保存，不会替你换队。</p>}
-    {error && <p role="alert">下一年阵容暂未准备好，当前存档未改动。</p>}
+    {error && <p className="mt-2 text-warn" role="alert">{error}</p>}
   </section>;
 }
 

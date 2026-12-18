@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v4.2.2';
+export const APP_VERSION = 'v4.2.3';
 
 export interface ChangelogRelease {
   version: string;
@@ -9,6 +9,9 @@ export interface ChangelogRelease {
 
 // Newest first. Add a release here and update APP_VERSION when publishing it.
 export const CHANGELOG: readonly ChangelogRelease[] = [
+  {version:'v4.2.3',title:'赛季跨年热修',entries:[
+    {title:'已有存档可以继续备战下一年',description:'修复其他 AI 俱乐部存在首发空缺时卡住整个联赛跨年的问题。休赛期会按规则为 AI 补齐名单，不替玩家买人或扣款；若仍无法推进，提示具体队伍或未完成的事项。'},
+  ]},
   {version:'v4.2.2',title:'比赛稳定性修复',entries:[
     {title:'进场数据检查与恢复',description:'修复旧存档中选手缺少英雄池时进入赛前页崩溃的问题。进场时清理已离队第六人与失效战术指令，首发不足五人时提示补员。比赛页独立隔离异常，可切 2D 重试、确认后快算本场或安全返回大厅；2.5D 初始化失败自动切回 2D。'},
   ]},

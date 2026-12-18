@@ -255,7 +255,7 @@ export interface CareerActions {
   startNextSeason: () => void;
   signSponsor: (id: SponsorId) => boolean;
   fillCrisisLineup: () => TransferResult;
-  openDynastyOffseason: (takeoverTeamId?: string) => boolean;
+  openDynastyOffseason: (takeoverTeamId?: string, onBlocked?: (message: string) => void) => boolean;
   completeDynastyOffseason: () => boolean;
   editCustomPlayer: (id: string, draft: CustomDraft) => Promise<RegistrationResult>;
   registerCustomPlayer: (input: CustomRegistration, destination: Destination) => RegistrationResult;
@@ -2509,30 +2509,43 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       return true;
     },
 
-    openDynastyOffseason: (takeoverTeamId) => {
+    openDynastyOffseason: (takeoverTeamId, onBlocked) => {
+      const blocked = (message: string) => {
+        onBlocked?.(message + ' 当前存档未改动。');
+        return false;
+      };
       let state = get();
-      if (state.activeChallengersMatch) return false;
+      if (state.activeChallengersMatch) return blocked('还有一场次级联赛或青训比赛未结算，请先结束那场比赛。');
       const history = state.historical;
-      if (!history || !state.userTeamId || history.dynasty?.offseason) return false;
-      if (state.phase !== 'COMPLETED') return false;
-      const archive = nextDynastySeason(state.userTeamId);
-      const projected = history.year >= 2026 && !archive
-        ? simulatedDynastySeason(history.year + 1, state.userTeamId, state.teams) : null;
+      const owner = state.userTeamId;
+      if (!history || !owner) return blocked('没有可跨年的年度生涯，请先读取生涯存档。');
+      if (history.dynasty?.offseason) return blocked('已经进入新赛季休赛期，请从休赛期页面开赛。');
+      if (state.phase !== 'COMPLETED') return blocked('本赛季仍有赛事未结算，请先完成赛季。');
+      if (state.activeLiveMatch) return blocked('还有一场实况比赛未结算，请先完成比赛。');
+      const home = state.teams[owner];
+      if (!home) return blocked('当前俱乐部名单不存在（' + clubKey(owner) + '）。');
+      const archive = nextDynastySeason(owner);
+      const projection = history.year >= 2026 && !archive
+        ? simulatedDynastySeason(history.year + 1, owner, state.teams) : null;
+      if (projection && 'reason' in projection) return blocked(projection.reason);
+      const projected = projection;
       let source = archive ?? projected;
-      let userTeamId = source ? `hist-${source.meta.year}:${clubKey(state.userTeamId)}` : null;
+      let userTeamId = source ? `hist-${source.meta.year}:${clubKey(owner)}` : null;
       if (!source) {
         // The user's club left next year's league. Continuing is only possible
         // by taking over a club that exists in next year's dataset; without an
         // explicit pick the save stays untouched instead of failing silently.
-        if (!takeoverTeamId || parseHistoricalYear(takeoverTeamId) !== history.year + 1) return false;
+        if (!takeoverTeamId || parseHistoricalYear(takeoverTeamId) !== history.year + 1)
+          return blocked(home.shortName + ' 不在下一年历史赛历中，请选择下一赛季的接管俱乐部。');
         source = historicalStartData(takeoverTeamId);
-        if (!source) return false;
+        if (!source) return blocked('所选俱乐部没有下一赛季可用赛程，请改选其他俱乐部。');
         userTeamId = takeoverTeamId;
       }
-      if (!source || !userTeamId) return false;
-      if (lineupNotice(state)) {
+      if (!userTeamId) return blocked('未能确认 ' + home.shortName + ' 的下一赛季席位。');
+      const missing = lineupNotice(state);
+      if (missing) {
         const repair = repairCrisisRoster(state);
-        if (!repair) return false;
+        if (!repair) return blocked(home.shortName + '：' + missing);
         state = { ...state, ...repair };
       }
       const windowPatch=closeWindow(state);
@@ -2549,15 +2562,30 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const inherited = carryDynastyRosters(previous.teams,
         cloneTeamsMap(source.teams.map(t => calibrateOpeningTeam(t,source.meta.year))), userTeamId, unavailable,
         settled.youthAcademy.reserves.map(s => s.player));
-      const names=careerRegenIds(settled,Object.values(inherited).flatMap(t=>[...t.roster,...(t.reserves??[])]));
-      const roster = carryEdits({
-        teams: inherited,
-        freeAgents: [...carryCustomMarket(previous, inherited), ...(projected ? draftMarketRookies(inherited, source.meta.year,names) : [])],
+      const youthAcademy = restoreAcademy(settled.youthAcademy, inherited, userTeamId, true);
+      const inheritedRoster = carryEdits({
+        teams: inherited, freeAgents: carryCustomMarket(previous, inherited),
       }, growth.playerPatches);
-      const { teams } = roster;
+      const incoming = {
+        ...settled, ...inheritedRoster, userTeamId, youthAcademy,
+        seasonYear: source.meta.year, phase: 'OFFSEASON' as const,
+      };
+      // Even a correctly closed old window cannot register seats vacated during rollover.
+      const repaired = Object.values(inherited).some(t => t.id !== userTeamId && t.roster.length < 5)
+        ? completeAiRosters(incoming) : {};
+      const teams = repaired.teams ?? incoming.teams;
       const team = teams[userTeamId];
-      if (!team || Object.values(teams).some((entry) => entry.roster.length !== 5)) return false;
-      const youthAcademy = restoreAcademy(settled.youthAcademy, teams, userTeamId, true);
+      if (!team) return blocked('下一赛季未找到 ' + home.shortName + ' 的队伍编号（' + userTeamId + '）。');
+      const invalid = Object.values(teams).find(entry => !playableFive(entry));
+      if (invalid) return blocked(source.meta.year + ' 年 ' + invalid.region + ' 的 ' + invalid.shortName
+        + ' 无法完成五人首发注册（当前 ' + invalid.roster.length + '/5，需五名不同选手）。'
+        + (invalid.id === userTeamId ? ' 请先到阵容管理补齐。' : ' 请导出存档并反馈该队名单。'));
+      const roster = {
+        teams, freeAgents: repaired.freeAgents ?? incoming.freeAgents,
+        playerPatches: repaired.playerPatches ?? incoming.playerPatches,
+      };
+      const names = careerRegenIds({...incoming,...roster});
+      if (projected) roster.freeAgents = [...roster.freeAgents, ...draftMarketRookies(teams, source.meta.year, names)];
       const kickoffBrackets = projected?.kickoffBrackets ?? historicalKickoff(source.meta.year, teams, state.championsShanghai?.qualifiers.map((q) => q.teamId));
       const championshipHistory = state.championshipHistory.map((record): ChampionshipRecord =>
         record.seasonYear === state.seasonYear && !record.finalPoints ? {
@@ -2570,7 +2598,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         challengers:createChallengers(source.meta.year,[],state.challengers,names),
         seasonYear:source.meta.year, userTeamId, ...roster, phase:'OFFSEASON',
         clubFinance:applySeasonRescue(state.clubFinance,source.meta.year,userTeamId),
-        transferMarket: transferBook({ ...roster, youthAcademy, seasonYear:source.meta.year }, settled.transferMarket, true),
+        transferMarket: transferBook({ ...roster, youthAcademy, seasonYear:source.meta.year }, repaired.transferMarket ?? settled.transferMarket, true),
         youthAcademy,
         seasonReview: growth.seasonReview,
         playerHonors:retireHonoredPlayers(state.playerHonors,retiredPlayers,state.seasonYear,state.teams),coachOffice:addRetiredCoaches(state.coachOffice,retiredPlayers),
@@ -2578,7 +2606,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         stage2Regular:source.stage2, stage2TeamsGroupOverrides:source.stage2Groups,
         regularSchedule:source.stage1, playoffsBracket:[], kickoffBrackets, mastersSantiago:null,
         stage1Playoffs:null, mastersLondon:null, stage2Playoffs:null, championsShanghai:null, championTeamId:null, championshipHistory,
-        activeLiveMatch:null, matchHeatmaps:{}, matchReports:allMatchReports(state), lastSavedAt:null,
+        activeLiveMatch:null, preparation:undefined, matchHeatmaps:{}, matchReports:allMatchReports(state), lastSavedAt:null,
         scrimQuota:refreshScrimQuota(state.scrimQuota),
         clubhouse:createClubhouseForRoster(userTeamId,buildMoraleRoster(team)),
       });

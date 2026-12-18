@@ -12,9 +12,10 @@ export function isSimulatedDynasty(history: HistoricalCareerMeta | null | undefi
 
 /** Future careers extend the save, not the unverified real-world 2027 preview. */
 export function simulatedDynastySeason(year: number, userTeamId: string, previous: Record<string, Team>) {
-  if (!Number.isInteger(year) || year < 2027 || year > 9999) return null;
+  const blocked = (reason: string) => ({ reason } as const);
+  if (!Number.isInteger(year) || year < 2027 || year > 9999) return blocked('该存档年份超出可继续模拟的范围（2027–9999）。');
   const user = previous[userTeamId];
-  if (!user) return null;
+  if (!user) return blocked('模拟赛历找不到当前俱乐部（' + clubKey(userTeamId) + '）。');
   const yearPrefix = 'hist-' + year + ':';
   const teams: Record<string, Team> = {};
   const stage2Groups: Record<string, SeasonGroup> = {};
@@ -25,7 +26,7 @@ export function simulatedDynastySeason(year: number, userTeamId: string, previou
       if (field.size >= 12) break;
       if (club.region === region && !field.has(club.id)) field.set(club.id, club);
     }
-    if (field.size !== 12) return null;
+    if (field.size !== 12) return blocked(year + ' 年 ' + region + ' 赛区有 ' + field.size + ' 支可用队伍，赛历需要 12 支。请导出存档反馈。');
     const regional = [...field.entries()].sort(([a], [b]) => a.localeCompare(b));
     const rng = createSeededRng('dynasty-calendar:' + year + ':' + region);
     for (let i = regional.length - 1; i > 0; i--) {
