@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v4.3.3';
+export const APP_VERSION = 'v4.4.0';
 
 export interface ChangelogRelease {
   version: string;
@@ -9,6 +9,11 @@ export interface ChangelogRelease {
 
 // Newest first. Add a release here and update APP_VERSION when publishing it.
 export const CHANGELOG: readonly ChangelogRelease[] = [
+  {version:'v4.4.0',title:'V5.0 底层架构升级第一弹',entries:[
+    {title:'百年王朝存档分块瘦身',description:'战报按块压缩，保留历史比赛与生涯数据；2090 年超长档也可完整导出和恢复。'},
+    {title:'首屏按需加载',description:'选手工坊、存档迁移和实况等功能按需加载；首屏主脚本 gzip 体积约减少 36%。'},
+    {title:'超长生涯快算更快',description:'复用青训与历史选手索引，减少重复扫描；2091 年启点赛测试中快算用时减少约 68%。'},
+  ]},
   {version:'v4.3.3',title:'图池减负与阵容补位',entries:[
     {title:'标准档熟练度更耐放',description:'四个未使用周期后每周期降 1 分，保底 65；跨年回调 8%。轻松与硬核难度维持原有规则。'},
     {title:'被禁图不衰减、核心图可托管',description:'对手禁图刷新该图闲置计时，不额外涨分。标记最多六张核心图，自动优先维护即将衰减或分数最低的图。'},
