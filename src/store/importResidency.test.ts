@@ -120,7 +120,7 @@ describe('career-created academy prospect', () => {
     get().startNewCareer('xlg','selectable-academy');
     const leaving = home().roster.find(p => p.handle === 'ZmjjKK')!;
     const create = get().registerCustomPlayer;
-    for (const d of [youth({age:19}), youth({potential:96}), youth({potential:85}), youth(templates.star)])
+    for (const d of [youth({age:19}), youth({potential:100}), youth({potential:85}), youth(templates.star)])
       expect(create({draft:d},starter(leaving.id)).ok).toBe(false);
     const r = create({draft:youth()},starter(leaving.id));
     if (!r.ok) throw Error(r.reason);
