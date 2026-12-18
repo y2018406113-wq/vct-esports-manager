@@ -1,4 +1,6 @@
 import { SeasonRenewalGate } from '../SeasonRenewalGate';
+import { CAREER_DIFFICULTIES } from '../../../data/careerDifficulty';
+import { CareerDifficultySetting } from '../CareerDifficulty';
 import { ContractDesk, PlayerRenewal } from '../ContractDesk';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Activity, Flag, Play, Radio, Shield, Trophy, Users } from 'lucide-react';
@@ -161,6 +163,7 @@ export function ChallengersHub({ onWatchMatch, initialView }: {
   const playerClub = useCareerStore(s => s.userTeamId ? s.teams[s.userTeamId] : undefined);
   const grassroots = useCareerStore(s => s.grassroots);
   const budget = useCareerStore(s => s.clubFinance.balance);
+  const difficulty = useCareerStore(s => s.careerDifficulty);
   const primaryLive = useCareerStore(s => !!s.activeLiveMatch?.isCareerMatch);
   const onDeck = useCareerStore(s => s.activeChallengersMatch);
   const simulateFixture = useCareerStore(s => s.simulateChallengersFixture);
@@ -218,6 +221,10 @@ export function ChallengersHub({ onWatchMatch, initialView }: {
       </div>
     </section>
     <GrassrootsSeatPanel />
+    {grassroots?.tier==='challengers'&&<details className="circuit-panel min-w-0 px-3 py-2 text-xs text-copy">
+      <summary className="min-h-8 cursor-pointer content-center">生涯设置 · {CAREER_DIFFICULTIES[difficulty].label}</summary>
+      <CareerDifficultySetting/>
+    </details>}
     <div className="circuit-panel tier2-chips" role="group" aria-label="次级赛区">
       {REGION_IDS.map(id => <button key={id} type="button" className="circuit-link" aria-pressed={region===id}
         onClick={() => {setRegion(id);select(undefined);setNotice(undefined);}}>{REGIONS_BY_ID[id].shortName}</button>)}

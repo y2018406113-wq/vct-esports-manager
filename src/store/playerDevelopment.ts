@@ -26,6 +26,7 @@ type SeasonLine = {
   retired?: boolean; successor?: string;
 };
 export interface SeasonReview {
+  mapPoolReset?: boolean;
   year: number;
   team: string;
   players: SeasonLine[];

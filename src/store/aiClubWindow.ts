@@ -1,3 +1,4 @@
+import { championRenewalPremium } from './contractRenewal';
 import { careerRegenIds } from './regenRegistry';
 import type { AiClubSeason, Player, Team } from '../types';
 import type { CareerState } from './useCareerStore';
@@ -5,6 +6,7 @@ import { clubKey } from './dynasty';
 import { carryEdits } from './playerEditor';
 import { playerKey, playerRegion } from './playerRegions';
 import { profile, rookie } from './playerDevelopment';
+import { missingCoreRole } from './rosterRoleBalance';
 import { contractOf, defaultContract, marketRegion, news, registrationError, replace, restriction } from './transferEngine';
 
 type Board = NonNullable<AiClubSeason['recap']>;
@@ -52,7 +54,7 @@ export function boardWindow(s:CareerState, window:number):CareerState {
     if (!core || review(t).renewed || locked.has(playerKey(core))) continue;
     const c = contractOf(book,core);
     if (c.years>1+Number(s.phase==='COMPLETED')) continue;
-    const salary = money(Math.min(defaultContract(core,false).salary*1.6,c.salary*1.1));
+    const salary = money(Math.min(defaultContract(core,false).salary*1.6,c.salary*1.1)*(1+championRenewalPremium(s,t,core)/100));
     const bonus = money(salary*.55);
     if (salary<c.salary || t.budget-bonus-salary<runway(t)) continue;
     book.contracts[playerKey(core)] = {...c,years:3,expiresAfter:year+2,salary,promise:'core',clause:Math.max(c.clause,money(c.value*2.4))};
@@ -82,6 +84,51 @@ export function boardWindow(s:CareerState, window:number):CareerState {
       if (cash>=value && (!best || cash>best.cash)) best = {team,outgoing,cash};
     }
     return best;
+  }
+
+  // Outside Relaxed, contenders scout the free pool before paying a transfer
+  // fee. One move per club per window; never consume a held offer or auction.
+  const faLimit = s.careerDifficulty==='hardcore'?Math.min(2,limit):s.careerDifficulty==='standard'?1:0;
+  const auctions = new Set((book.freeAuctions??[]).map(a=>a.playerKey));
+  let freePicks=0;
+  for (const original of challengers) {
+    if(freePicks>=faLimit)break;
+    const team=teams[original.id]!;
+    if(review(team).move||team.roster.length!==5)continue;
+    const missing=missingCoreRole(team.roster);
+    const roleCounts=new Map<Player['role'],number>();
+    for(const p of team.roster)roleCounts.set(p.role,(roleCounts.get(p.role)??0)+1);
+    let best:{incoming:Player;outgoing:Player;salary:number;score:number}|undefined;
+    for(const incoming of freeAgents) {
+      const key=playerKey(incoming);
+      const minOvr=s.careerDifficulty==='hardcore'?81:83;
+      if(incoming.rating<minOvr||!marketRegion(incoming)||incoming.customRelease||incoming.customProfile||incoming.emergencyCallUp||
+        incoming.id===book.talk?.targetId||locked.has(key)||auctions.has(key))continue;
+      const salary=defaultContract(incoming,false,team).salary;
+      if(team.budget-salary<runway(team))continue;
+      for(const outgoing of team.roster) {
+        if(outgoing.handle===review(team).renewed||locked.has(playerKey(outgoing)))continue;
+        const coversGap=incoming.role===missing&&incoming.role!==outgoing.role&&
+          (outgoing.role==='Flex'||(roleCounts.get(outgoing.role)??0)>1);
+        const improvement=incoming.rating-outgoing.rating;
+        if((!coversGap&&incoming.role!==outgoing.role)||improvement<(coversGap?0:2))continue;
+        if(registrationError(s,replace(team,outgoing,incoming)))continue;
+        const score=improvement+(coversGap?12:0)+incoming.rating*.20-salary/50000;
+        if(!best||score>best.score)best={incoming,outgoing,salary,score};
+      }
+    }
+    if(!best)continue;
+    const {incoming,outgoing,salary}=best;
+    const title=team.shortName+' 免签补强：'+incoming.handle+' 加盟，'+outgoing.handle+' 进入自由市场';
+    teams[team.id]=decision({...replace(team,outgoing,incoming),budget:team.budget-salary},{move:title});
+    freeAgents=freeAgents.filter(p=>playerKey(p)!==playerKey(incoming));
+    release(outgoing);
+    locked.add(playerKey(incoming));
+    book.contracts[playerKey(incoming)]={...defaultContract(incoming,false,team),salary,
+      years:2,expiresAfter:year+1,prepaidThrough:year,promise:'starter'};
+    book={...news(book,year,'free',[team],[incoming,outgoing],title,'challenge'),window};
+    freePicks++;
+    changed=true;
   }
 
   let purchases = 0, cuts = 0;

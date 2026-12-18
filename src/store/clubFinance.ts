@@ -1,3 +1,5 @@
+import { normalizeCareerDifficulty } from '../data/careerDifficulty';
+import { clubKey } from './dynasty';
 import { REGIONS_BY_ID } from '../data/regions';
 import type { CareerPhase, ClubFinanceState, FinanceEntry, FinanceEntryKind, ScheduleMatch } from '../types';
 import { matchCompetition } from './playerHonors';
@@ -5,7 +7,7 @@ import { playerKey } from './playerRegions';
 import { contractOf, defaultContract, teamSales } from './transferEngine';
 import { SCOUT_FEE } from './youthAcademy';
 import { extractBracketTopPlacements } from './tournamentEngine';
-import { settleSeasonSponsor } from './seasonSponsor';
+import { settleSeasonSponsor, sponsorReputation } from './seasonSponsor';
 import { accountedBalance } from './financeCrisis';
 import type { CareerState } from './useCareerStore';
 
@@ -29,7 +31,7 @@ export const FINANCE_LABELS: Record<FinanceEntryKind,string> = {
   mastersTitle:'大师赛冠军奖', championsTitle:'全球冠军赛冠军奖',
   leagueShare:'联盟合作分成', sponsorShare:'赞助与周边分成',
   sponsorBase:'赛季赞助签约金', sponsorBonus:'赞助达标奖金', sponsorPenalty:'赞助违约扣款', crisisRescue:'母公司应急保底注资',
-  sale:'卖人转会费', purchase:'买人转会费', salary:'选手薪资', squadSalary:'全队薪资', upkeep:'俱乐部维护费',
+  sale:'卖人转会费', purchase:'买人转会费', salary:'选手薪资', squadSalary:'全队薪资', upkeep:'俱乐部维护费', luxuryTax:'薪资奢侈税',
   escrow:'合约奖金预留', escrowRefund:'合约奖金退回', escrowPaid:'合约奖金兑现',
 };
 
@@ -130,6 +132,27 @@ export const DEFAULT_ANNUAL_UPKEEP = 28000;
 export const CASH_RESERVE = SCOUT_FEE;
 const money = (n:number, fallback=0) => Number.isSafeInteger(n) && n>=0 ? n : fallback;
 
+export const VCT_SALARY_CAP=180_000;
+export function vctPayroll(s:CareerState,owner:string) {
+  const team=s.teams[owner];
+  if (!team || (s.grassroots?.teamId===owner && s.grassroots.tier==='challengers')) return;
+  const difficulty=normalizeCareerDifficulty(s.careerDifficulty);
+  const payroll=teamSales(s,team).reduce((sum,p)=>sum+money(contractOf(s.transferMarket,p).salary),0);
+  const excess=Math.max(0,payroll-VCT_SALARY_CAP);
+  const firstBand=Math.min(VCT_SALARY_CAP/4,excess), secondBand=excess-firstBand;
+  const rates=difficulty==='hardcore'?[.75,1.5]:difficulty==='standard'?[.5,1]:[0,0];
+  const tax=Math.round(firstBand*rates[0]!+secondBand*rates[1]!);
+  const stars=team.roster.filter(p=>p.rating>=90).length;
+  const key=clubKey(owner);
+  const recentTitles=s.championshipHistory.filter(r=>r.seasonYear>=s.seasonYear-2&&r.seasonYear<s.seasonYear&&
+    [r.championTeamId,r.mastersSantiagoChampionId,r.mastersLondonChampionId].some(id=>id&&clubKey(id)===key)).length;
+  const reputation=owner===s.userTeamId ? (sponsorReputation(s)>=4?1:0) : (team.aiClub?.reputation??0)>=84?1:0;
+  const eliteWeight=Math.max(0,stars-2)+Math.min(2,recentTitles)+reputation;
+  const base=owner===s.userTeamId?money(s.clubFinance.weeklyUpkeep,DEFAULT_ANNUAL_UPKEEP):DEFAULT_ANNUAL_UPKEEP;
+  const premium=difficulty==='relaxed'?0:Math.round(base*Math.min(.50,eliteWeight*(difficulty==='hardcore'?.12:.08)));
+  return {payroll,cap:VCT_SALARY_CAP,excess,tax,rates,elitePremium:premium,maintenance:base+premium};
+}
+
 export function runningCosts(previous:CareerState,s:CareerState,owner:string,cash:number):Omit<FinanceEntry,'date'>[] {
   const stage=stageBoundaries[previous.phase], period=stage?.period??4;
   // Cumulative rounding keeps four instalments equal to the full annual sum.
@@ -145,16 +168,18 @@ export function runningCosts(previous:CareerState,s:CareerState,owner:string,cas
     wages+=due(salary);
     billed++;
   }
-  const maintenance=due(owner===s.userTeamId ? money(s.clubFinance.weeklyUpkeep,DEFAULT_ANNUAL_UPKEEP) : DEFAULT_ANNUAL_UPKEEP);
+  const estimate=vctPayroll(s,owner);
+  const maintenance=due(estimate?.maintenance??(owner===s.userTeamId ? money(s.clubFinance.weeklyUpkeep,DEFAULT_ANNUAL_UPKEEP) : DEFAULT_ANNUAL_UPKEEP));
+  const tax=due(estimate?.tax??0);
   const total=wages+maintenance;
-  if (!total) return [];
+  if (!total && !tax) return [];
   // Never borrow against a future stage. Both bills share the same proportional
   // waiver if paying in full would use up the emergency scouting reserve.
   const payable=Math.min(total,Math.max(0,cash-CASH_RESERVE));
-  const salaryPaid=Math.round(payable*wages/total);
+  const salaryPaid=total ? Math.round(payable*wages/total) : 0;
   const label=stage?.name??'年终';
   const rows:Omit<FinanceEntry,'date'>[]=[];
-  function charge(category:'SALARY'|'UPKEEP',kind:'squadSalary'|'upkeep',nominal:number,paid:number,detail:string) {
+  function charge(category:'SALARY'|'UPKEEP',kind:'squadSalary'|'upkeep'|'luxuryTax',nominal:number,paid:number,detail:string) {
     if (!paid) return;
     const note=label+' · '+detail+(nominal>paid?' · 资金保护减免 '+(nominal-paid).toLocaleString('zh-CN'):'');
     rows.push({category,kind,amount:-paid,note,seasonYear:s.seasonYear,
@@ -162,7 +187,8 @@ export function runningCosts(previous:CareerState,s:CareerState,owner:string,cas
   }
   charge('SALARY','squadSalary',wages,salaryPaid,
     '首发与替补 '+roster.length+' 人，计薪 '+billed+' 人'+(roster.length>billed?'（已预付免扣）':''));
-  charge('UPKEEP','upkeep',maintenance,payable-salaryPaid,'俱乐部维护费');
+  charge('UPKEEP','upkeep',maintenance,payable-salaryPaid,'俱乐部维护费'+(estimate?.elitePremium?' · 含豪门运营附加费':''));
+  charge('UPKEEP','luxuryTax',tax,Math.min(tax,Math.max(0,cash-CASH_RESERVE-payable)),'超出薪资帽 · 累进奢侈税');
   return rows;
 }
 

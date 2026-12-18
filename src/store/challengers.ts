@@ -1,3 +1,5 @@
+import type { CareerDifficulty } from '../data/careerDifficulty';
+import { seasonMapMastery } from './mapMasteryForm';
 import { careerRegenIds } from './regenRegistry';
 import { ALL_MAP_IDS, MAP_IDS } from '../data/maps';
 import { REGION_IDS } from '../data/regions';
@@ -122,7 +124,7 @@ function archive(state:ChallengersState):ChallengersArchive {
 }
 
 /** Pure, deterministic, save-local. Real Tier 1 clubs/reports are never rewritten. */
-export function createChallengers(year:number,extras:readonly ChallengersEntry[]=[],previous?:ChallengersState, used=careerRegenIds({challengers:previous,teams:Object.fromEntries(extras.map(e=>[e.team.id,e.team]))})):ChallengersState {
+export function createChallengers(year:number,extras:readonly ChallengersEntry[]=[],previous?:ChallengersState, used=careerRegenIds({challengers:previous,teams:Object.fromEntries(extras.map(e=>[e.team.id,e.team]))}),level?:CareerDifficulty):ChallengersState {
   if(!validYear(year)) throw new RangeError('无效的次级联赛赛季年份');
   if(previous?.year===year) return extras.reduce(putChallengersEntry,previous);
   const knownPlayers=new Set<string>(), knownTeams=new Set<string>();
@@ -140,6 +142,7 @@ export function createChallengers(year:number,extras:readonly ChallengersEntry[]
     const ai=competitorIds.flatMap((id,i)=>{
       const former=previous?.regions[region].entries[id];
       const original=independentTeam(year,region,i,used,former);
+      if(level && former) original.team=seasonMapMastery(original.team,level,former.team);
       if(unique(original)) return [original];
       // A promoted/poached alumnus may now be registered for a human club.
       const replacement=independentTeam(year,region,i,used);
@@ -266,7 +269,7 @@ function afterResult(l:ChallengersLeague,legacy=legacyChallengersBracket(l)):Cha
 }
 
 export type ChallengersEvidenceSource = 'live' | 'simulated' | 'quick';
-type ResultOptions = { teams?:readonly [Team,Team] };
+type ResultOptions = { teams?:readonly [Team,Team]; level?:CareerDifficulty };
 const isCount=(value:unknown,max=1_000_000):value is number =>
   typeof value==='number' && Number.isSafeInteger(value) && value>=0 && value<=max;
 const isId=(value:unknown):value is string => typeof value==='string' && value.length>0 && value.length<=250;
@@ -322,7 +325,7 @@ export function recordChallengersResult(s:ChallengersState,matchId:string,mapRes
   const ordered={ [ea.team.id]:ea.team,[eb.team.id]:eb.team };
   // Do not train lineups which were substituted after the snapshot.
   const same=(now:Team,frozen:Team)=>now.roster.every((p,i)=>p.id===frozen.roster[i]?.id);
-  const grown=cohesionAfterSeries(masteryAfterSeries(ordered,done),done);
+  const grown=cohesionAfterSeries(masteryAfterSeries(ordered,done,options?.level),done);
   const entries={...league.entries,
     [a.id]:{...ea,team:same(ea.team,a)?grown[a.id]!:ea.team},
     [b.id]:{...eb,team:same(eb.team,b)?grown[b.id]!:eb.team}};
@@ -330,7 +333,7 @@ export function recordChallengersResult(s:ChallengersState,matchId:string,mapRes
     reports:{...league.reports,[matchId]:report}}));
 }
 
-export function simulateChallengersFixture(s:ChallengersState,matchId:string):ChallengersState {
+export function simulateChallengersFixture(s:ChallengersState,matchId:string,level?:CareerDifficulty):ChallengersState {
   const hit=getChallengersFixture(s,matchId);
   if(!hit) return s;
   const {league,fixture:f}=hit;
@@ -339,16 +342,16 @@ export function simulateChallengersFixture(s:ChallengersState,matchId:string):Ch
   if(!a||!b) return s;
   const seed=fixtureSeed(s.year,f.id,a.id,b.id);
   const result=simulateSeriesResult(a,b,f.bestOf,undefined,{seed,reportSeed:seed,mapPool:league.mapPool});
-  return recordChallengersResult(s,matchId,result.mapResults,'quick');
+  return recordChallengersResult(s,matchId,result.mapResults,'quick',{level});
 }
 
 /** Settle one region's earliest pending round only. A skipped human/paused series stays pending. */
 export function simulateChallengersRound(s:ChallengersState,region:RegionId,
-  options?:{skipTeamIds?:readonly string[]}):ChallengersState {
+  options?:{skipTeamIds?:readonly string[];level?:CareerDifficulty}):ChallengersState {
   const unfinished=s.regions[region]?.fixtures.filter(f=>f.status==='PENDING')??[];
   const round=unfinished[0]?.round, skip=new Set(options?.skipTeamIds);
   return unfinished.filter(f=>f.round===round&&!skip.has(f.teamAId??'')&&!skip.has(f.teamBId??''))
-    .reduce((next,f)=>simulateChallengersFixture(next,f.id),s);
+    .reduce((next,f)=>simulateChallengersFixture(next,f.id,options?.level),s);
 }
 
 export function buildChallengersRetentionFixture(year:number,promoted:Team,challenger:Team):ChallengersFixture {

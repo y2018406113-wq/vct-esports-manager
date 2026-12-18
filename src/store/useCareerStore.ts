@@ -32,6 +32,7 @@ import { calibrateEdition2026 } from '../data/roleCalibration';
 import { restorePublishedIdentity } from '../data/playerBiographies';
 import { withPlayerResidency } from '../data/residency';
 import { internationalVenue, mastersEventName } from '../data/eras/internationalVenues';
+import { recordMapUse, seasonMapMasteryTeams } from './mapMasteryForm';
 import { carryDynastyRosters, clubKey, dynastyOpeningYear, nextDynastySeason, planStarterTrade } from './dynasty';
 import { playerKey, registeredPlayers, restorePlayerRegions, seriesTeam } from './playerRegions';
 import { rotatePreparation, type RotationSession } from './benchRotation';
@@ -39,6 +40,7 @@ import { advanceTransfers, contractOf, ensureCrisisFreeAgents, negotiate, openWi
 import { completeAiRosters, runLeagueWindow } from './leagueTransfers';
 import { optimizeAiLineup } from './rosterRoleBalance';
 import { crossTeamLock, lineupNotice, playableFive, transferWindow } from './transferWindow';
+import { isCareerDifficulty, normalizeCareerDifficulty, type CareerDifficulty } from '../data/careerDifficulty';
 import { isAiTransferActivity, type AiTransferActivity, type TransferBook, type TransferCommand, type TransferResult } from '../types/transfer';
 import { awardAcademyChallengers, initializeAcademyChallengers } from './academyChallengers';
 import {
@@ -159,6 +161,7 @@ import {
 } from './moraleSystem';
 
 export interface CareerState {
+  careerDifficulty: CareerDifficulty;
   coachOffice:CoachOffice;
   regenIds?:string[];
   challengers?: ChallengersState;
@@ -230,6 +233,7 @@ export interface CareerActions {
   simulateGrassrootsRetention: ()=>TransferResult;
   simulateChallengersFixture: (fixtureId:string,recoveryScope?:string)=>TransferResult;
   advanceChallengersRound: (region:RegionId)=>TransferResult;
+  setCareerDifficulty: (difficulty: CareerDifficulty) => void;
   setAiTransferActivity: (activity: AiTransferActivity) => void;
   negotiateTransfer: (command: TransferCommand) => TransferResult;
   renewPlayerContract: (request: RenewalRequest) => Promise<TransferResult>;
@@ -364,6 +368,7 @@ function buildScrimQuota(saved?: ScrimQuotaState): ScrimQuotaState {
 
 export function createInitialState(): CareerState {
   return {
+    careerDifficulty: 'standard',
     coachOffice:coachOfficeDefaults(), regenIds:undefined,
     grassroots: undefined,
     challengers: undefined,
@@ -422,6 +427,7 @@ export function createSnapshotFromState(state: CareerState): CareerSaveSnapshot 
   return {
     version: state.historical ? 4 : 3,
     rosterVersion: 'v2.7',
+    careerDifficulty: normalizeCareerDifficulty(state.careerDifficulty),
     coachOffice:state.coachOffice,
     ...(state.regenIds?.length?{regenIds:state.regenIds}:{}),
     ...(state.grassroots ? {grassroots:state.grassroots} : {}),
@@ -2019,7 +2025,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
   };
 
   const finishSeries = (state: CareerState, match: ScheduleMatch, next: Partial<CareerState>) => {
-    const teams = cohesionAfterSeries(masteryAfterSeries(next.teams ?? state.teams, match), match);
+    const teams = cohesionAfterSeries(masteryAfterSeries(next.teams ?? state.teams, match,state.careerDifficulty), match);
     const completed = { ...state, ...next, teams };
     const honors = settleMatchHonors(state,completed,match);
     const report = completed.matchReports[reportKey(state.seasonYear, match.id)];
@@ -2135,7 +2141,8 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
     const field=target==='promotion'?admitGrassroots(g,settled.teams,nextYear):target==='relegation'
       ?demoteGrassroots(g,settled.teams,nextYear,reason):{teams:settled.teams,grassroots:g};
     if (!field || !playableFive(field.teams[user])) return {ok:false,message:'首发或联赛名额不完整，暂不能跨年。'};
-    const {teams,grassroots}=field;
+    const {grassroots}=field;
+    const teams=seasonMapMasteryTeams(field.teams,s.careerDifficulty);
     const home=teams[user]!, region=home.region;
     const names=careerRegenIds({...settled,teams});
     const freeAgents=[...settled.freeAgents,...draftMarketRookies(teams,nextYear,names)];
@@ -2145,7 +2152,8 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
     const phase=top?'KICKOFF' as const:'CHALLENGERS' as const;
     set({
       ...end,...growth,...released,teams,freeAgents,grassroots,seasonYear:nextYear,phase,currentWeek:1,
-      challengers:createChallengers(nextYear,top?[]:[grassrootsEntry(home)],s.challengers,names),
+      challengers:createChallengers(nextYear,top?[]:[grassrootsEntry(home)],s.challengers,names,s.careerDifficulty),
+      seasonReview:{...growth.seasonReview,mapPoolReset:s.careerDifficulty !== 'relaxed'},
       clubFinance:applySeasonRescue(clubFinance,nextYear,user),transferMarket:transferBook(
         {...settled,teams,freeAgents,seasonYear:nextYear,phase},settled.transferMarket,true),
       kickoffBrackets,mastersSantiago:null,stage1Regular:[],stage1Playoffs:null,mastersLondon:null,
@@ -2243,7 +2251,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       if (recoveryScope && !recovering) return {ok:false,message:'当前次级赛程不能切换快算。'};
       if (!recovering&&frozen&&match&&[frozen.teamAId,frozen.teamBId].some(id=>!!id && (match.teamAId===id||match.teamBId===id)))
         return {ok:false,message:'这支次级队伍还有已冻结的比赛或备战，请先结束。'};
-      const result=commitTier2(s,circuit&&simulateTier2(circuit,fixtureId),circuit,'次级比赛及选手战报已结算。');
+      const result=commitTier2(s,circuit&&simulateTier2(circuit,fixtureId,s.careerDifficulty),circuit,'次级比赛及选手战报已结算。');
       if (result.ok&&recovering) {set({activeChallengersMatch:undefined});triggerAutoSave();}
       return result;
     },
@@ -2254,7 +2262,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const circuit=moveTier2World(s);
       if (s.grassroots?.tier==='challengers'&&s.grassroots.region===region && !grassrootsFive(s,circuit))
         return {ok:false,message:'草根队需要五名合法首发，请先补齐或核对名单。'};
-      return commitTier2(s,circuit&&simulateChallengersRound(circuit,region),circuit,'已完成次级赛程当前轮次。');
+      return commitTier2(s,circuit&&simulateChallengersRound(circuit,region,{level:s.careerDifficulty}),circuit,'已完成次级赛程当前轮次。');
     },
     advanceGrassrootsSeason:()=>{
       const s=get(), g=s.grassroots;
@@ -2566,7 +2574,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       ]);
       const inherited = carryDynastyRosters(previous.teams,
         cloneTeamsMap(source.teams.map(t => calibrateOpeningTeam(t,source.meta.year))), userTeamId, unavailable,
-        settled.youthAcademy.reserves.map(s => s.player));
+        settled.youthAcademy.reserves.map(s => s.player),state.careerDifficulty);
       const youthAcademy = restoreAcademy(settled.youthAcademy, inherited, userTeamId, true);
       const inheritedRoster = carryEdits({
         teams: inherited, freeAgents: carryCustomMarket(previous, inherited),
@@ -2600,12 +2608,12 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       set({
         historicalMapPools: {},
         historical: {...source.meta, playoffHonors:history.playoffHonors, dynasty:{openingYear:dynastyOpeningYear(history), offseason:true}},
-        challengers:createChallengers(source.meta.year,[],state.challengers,names),
+        challengers:createChallengers(source.meta.year,[],state.challengers,names,state.careerDifficulty),
         seasonYear:source.meta.year, userTeamId, ...roster, phase:'OFFSEASON',
         clubFinance:applySeasonRescue(state.clubFinance,source.meta.year,userTeamId),
         transferMarket: transferBook({ ...roster, youthAcademy, seasonYear:source.meta.year }, repaired.transferMarket ?? settled.transferMarket, true),
         youthAcademy,
-        seasonReview: growth.seasonReview,
+        seasonReview: {...growth.seasonReview,mapPoolReset:state.careerDifficulty !== 'relaxed'},
         playerHonors:retireHonoredPlayers(state.playerHonors,retiredPlayers,state.seasonYear,state.teams),coachOffice:addRetiredCoaches(state.coachOffice,retiredPlayers),
         currentWeek:deriveCurrentWeek(source.stage1), stage1Regular:source.stage1,
         stage2Regular:source.stage2, stage2TeamsGroupOverrides:source.stage2Groups,
@@ -2661,6 +2669,13 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         return {ok:false,message:'参赛队伍尚未完成五人注册。'};
       if (patch.transferMarket || reseated) { set({...patch, teams}); triggerAutoSave(); }
       return {ok:true,message:''};
+    },
+
+    setCareerDifficulty: difficulty => {
+      const state = get();
+      if (!state.activeSlotId || !isCareerDifficulty(difficulty) || state.careerDifficulty === difficulty) return;
+      set({ careerDifficulty: difficulty });
+      triggerAutoSave();
     },
 
     setAiTransferActivity: activity => {
@@ -2829,7 +2844,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
           // The opponent must come from actual regional Tier 2 results. If its
           // season wasn't watched, advance that region now, not the VCT slate.
           for (let n=0;n<24&&circuit.regions[g.region].phase!=='complete';n++) {
-            const progressed=simulateChallengersRound(circuit,g.region);
+            const progressed=simulateChallengersRound(circuit,g.region,{level:snapshot.careerDifficulty});
             if (progressed===circuit) break;
             circuit=progressed;
           }
@@ -2873,9 +2888,11 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         freeAgents,
         ...(current.phase==='COMPLETED' ? {clubFinance:applySeasonRescue(state.clubFinance,nextSeasonYear,state.userTeamId)} : {}),
         transferMarket:current.phase==='COMPLETED'?{...transferMarket,closedWindow:nextSeasonYear+':KICKOFF'}:transferMarket,
+        teams:seasonMapMasteryTeams(state.teams,state.careerDifficulty),
+        seasonReview:{...growth.seasonReview,mapPoolReset:state.careerDifficulty !== 'relaxed'},
         seasonYear: nextSeasonYear,
         grassroots:seat,
-        challengers:createChallengers(nextSeasonYear,[],state.challengers,names),
+        challengers:createChallengers(nextSeasonYear,[],state.challengers,names,state.careerDifficulty),
         playerHonors:retireHonoredPlayers(current.playerHonors,retiredPlayers,current.seasonYear,current.teams),coachOffice:addRetiredCoaches(current.coachOffice,retiredPlayers),
         matchReports: allMatchReports(state),
         phase: 'KICKOFF',
@@ -2942,7 +2959,8 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const record = simulateScrim(state, plan, request);
       if (!record) return null;
       const quota = state.scrimQuota;
-      const team = cohesionAfterPractice(customAcademyAfterPractice(plan.team, state.seasonYear, [record]), coachSkill(plan.team,'locker')>=83?2:1);
+      const practiced=recordMapUse(plan.team,new Map([[record.mapId,0]]),false,state.careerDifficulty);
+      const team = cohesionAfterPractice(customAcademyAfterPractice(practiced, state.seasonYear, [record]), coachSkill(plan.team,'locker')>=83?2:1);
       set({ ...(team !== plan.team ? { teams: { ...state.teams, [team.id]: team } } : {}), scrimQuota: {
         ...quota, remainingThisWeek: quota.remainingThisWeek - 1, history: [...quota.history, record],
       } });
@@ -3330,6 +3348,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const restored = isHistory ? restoreHistorical(snapshot) : null;
       if (isHistory && !restored) return false;
       const migrated = restored ?? { ...createInitialState(), ...migrateLoadedSnapshot(snapshot) };
+      migrated.careerDifficulty = normalizeCareerDifficulty(snapshot.careerDifficulty);
       migrated.regenIds=readRegenIds(snapshot.regenIds);
       const circuit=validChallengersState(snapshot.challengers)?snapshot.challengers:undefined;
       const founded=migrated.grassroots?.tier==='challengers'&&migrated.teams[migrated.grassroots.teamId];

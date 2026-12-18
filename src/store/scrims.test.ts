@@ -42,7 +42,11 @@ it('lets XLG prepare during a bye, consumes one quota per confirmation and prese
   expect(career().playScrim(job)).toBeNull();
   const after = await loadCareerSnapshot(slot);
   expect(after?.scrimQuota).toMatchObject({ remainingThisWeek: 2, history: [{ masteryGain: 0, report }] });
-  expect(after).toEqual({ ...initial, updatedAt: after!.updatedAt, scrimQuota: after!.scrimQuota });
+  // Ordinary scrims do not award mastery or change results, but count as
+  // recent practice for the selected map in the new competition block.
+  expect(after).toEqual({ ...initial, updatedAt: after!.updatedAt, scrimQuota: after!.scrimQuota,
+    teams: {...initial!.teams, xlg:{...initial!.teams.xlg,
+      mapMasteryIdle:{haven:0}, mapMasteryBlock:{official:0,used:['haven']}}} });
   career().returnToLobby();
   expect(await career().loadCareerFromSlot(slot)).toBe(true);
   expect(career().scrimQuota).toEqual(after!.scrimQuota);

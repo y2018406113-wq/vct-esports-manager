@@ -1,3 +1,4 @@
+import { normalizeCareerDifficulty } from '../data/careerDifficulty';
 import type { FinanceEntry, Player, Team } from '../types';
 import type { ContractRenewal, MarketContract, PromiseRole, Terms, TransferResult } from '../types/transfer';
 import { requestFor } from './departureRequests';
@@ -104,6 +105,15 @@ export function expiringCount(s:CareerState, team:Team) {
     !p.emergencyCallUp && contractOf(s.transferMarket,p).expiresAfter===s.seasonYear).length;
 }
 
+export function championRenewalPremium(s:CareerState,team:Team,p:Player) {
+  const difficulty=normalizeCareerDifficulty(s.careerDifficulty);
+  if(difficulty==='relaxed' || developmentContract(s,team,p)) return 0;
+  const titles=s.playerHonors?.players[playerKey(p)]?.awards.filter(a=>
+    a.year<=s.seasonYear && clubKey(a.club.id)===clubKey(team.id) && (a.kind==='masters'||a.kind==='champions'))??[];
+  return titles.length ? (difficulty==='hardcore'?25:15)
+    + (titles.some(a=>a.kind==='champions')?5:0) + (titles.length>=2?5:0) : 0;
+}
+
 export function renewalQuote(s:CareerState, playerId:string, years=1, promise:PromiseRole='starter') {
   const team=s.userTeamId ? s.teams[s.userTeamId] : undefined;
   const p=team && roster(s,team).find(row=>row.id===playerId);
@@ -141,13 +151,15 @@ export function renewalQuote(s:CareerState, playerId:string, years=1, promise:Pr
     : Math.max(c.salary*.90,defaultContract(p,false).salary*.92);
   const factor=1+level+performance+rivalPressure-form*.28+promiseAdjustment+
     (years-1)*(p.rating>=88?.035:-.025) - (development ? .10 : 0);
-  const floor=Math.max(100,round100(baseline*factor));
+  const premiumPct=championRenewalPremium(s,team,p);
+  const floor=Math.max(100,round100(baseline*factor*(1+premiumPct/100)));
   const roleRefusal=!development && p.rating>=87 && (!starting || promise==='rotation') ?
     (!starting?'球员要求先成为实际首发，不接受仅在纸面保证核心位置。':'球员不接受轮换承诺，至少需要首发定位。') : '';
   const notes=[
     recent.length ? '球队近 '+recent.length+' 场 '+wins+' 胜' : '本季尚无已记录战绩',
     acs!==undefined ? '近期 ACS '+acs.toFixed(1) : '',
     development ? '已计入母队培养与次级薪资优惠' : '',
+    premiumPct ? '冠军身价溢价 +'+premiumPct+'%（随本队赢得大师赛或全球冠军赛）' : '',
     bids.length ? '收到 '+bids.length+' 份真实挖角报价' : '',
   ].filter(Boolean);
   const quoteId=JSON.stringify([s.activeSlotId,s.careerId,s.seasonYear,team.id,p.id,c.salary,c.clause,c.expiresAfter]);

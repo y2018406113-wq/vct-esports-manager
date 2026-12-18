@@ -1,3 +1,5 @@
+import type { CareerDifficulty } from '../data/careerDifficulty';
+import { recordMapUse, trainedMasteryGain } from './mapMasteryForm';
 import { coachSkill } from '../engine/HeadCoach';
 import { createSeededRng } from '../engine/SeededRng';
 import { parseHistoricalYear } from '../data/eras/historicalSeasons';
@@ -31,30 +33,28 @@ export type MapTrainingRequest = Omit<ScrimRequest, 'mapId'> & {
   mapIds: readonly MapId[];
 };
 
-export function trainingGain(team: Team, mapId: MapId) {
-  const current = team.mapMastery[mapId];
-  return hasTacticalLayout(mapId) && typeof current === 'number' && current >= 0 && current < 100
-    ? Math.min(1, Number((100 - current).toFixed(8))) : 0;
+export function trainingGain(team: Team, mapId: MapId, level: CareerDifficulty = 'standard') {
+  return trainedMasteryGain(team, mapId, 1+Math.max(0,coachSkill(team,'training')-72)*.012, level);
 }
 
 // Only the official result commit calls this, never a report viewer or a restored save.
 // Use tenths so repeated results have stable numeric labels and do not draw match RNG.
-export function masteryAfterSeries(teams: CareerState['teams'], match: ScheduleMatch) {
+export function masteryAfterSeries(teams: CareerState['teams'], match: ScheduleMatch, level: CareerDifficulty = 'standard') {
   const { teamAId, teamBId } = match;
   if (match.status !== 'COMPLETED' || match.historicalMapPoolId === null || !teamAId || !teamBId) return teams;
-  const seen = new Set<MapId>();
+  const gains = [new Map<MapId,number>(),new Map<MapId,number>()] as const;
   const updated = { ...teams };
   for (const { mapId, winnerId, teamAScore, teamBScore } of match.mapResults) {
-    if (seen.has(mapId) || !hasTacticalLayout(mapId) || teamAScore === teamBScore ||
+    if (gains[0].has(mapId) || !hasTacticalLayout(mapId) || teamAScore === teamBScore ||
         winnerId !== (teamAScore > teamBScore ? teamAId : teamBId)) continue;
-    seen.add(mapId);
-    for (const id of [teamAId, teamBId]) {
-      const team = updated[id];
-      const before = team?.mapMastery[mapId];
-      if (!team || before === undefined || !trainingGain(team, mapId)) continue;
-      const after = Math.min(100, (Math.round(before * 10) + (id === winnerId ? 2 : 1)) / 10);
-      updated[id] = { ...team, mapMastery: { ...team.mapMastery, [mapId]: after } };
+    for (const [i,id] of [teamAId, teamBId].entries()) {
+      const team = teams[id];
+      gains[i]!.set(mapId, team ? trainedMasteryGain(team,mapId,id === winnerId ? .2 : .1,level) : 0);
     }
+  }
+  if (!gains[0].size) return teams;
+  for (const [i,id] of [teamAId, teamBId].entries()) {
+    if (teams[id]) updated[id] = recordMapUse(teams[id]!,gains[i]!,true,level);
   }
   return updated;
 }
@@ -91,7 +91,7 @@ export function prepareScrim(
   // Bind the pending confirmation to the actual career, lineup and unused slot.
   const token = JSON.stringify([state.activeSlotId, state.careerId, state.seasonYear, team.id, state.phase,
     state.currentWeek, fixture.id, opponentId, team.roster.map(p => p.id), state.scrimQuota.remainingThisWeek,
-    maps.map(id => [id, team.mapMastery[id]])]);
+    state.careerDifficulty, maps.map(id => [id, team.mapMastery[id], team.mapMasteryIdle?.[id]])]);
   return { seasonYear: state.seasonYear, phase: state.phase, team, opponent, fixture, partners, maps, token };
 }
 
@@ -127,17 +127,17 @@ export function simulateMapTraining(state: CareerState, plan: ScrimPlan, request
       !Array.isArray(mapIds) || mapIds.length < 1 || mapIds.length > 2 || new Set(mapIds).size !== mapIds.length ||
       !Number.isInteger(remainingThisWeek) || remainingThisWeek > maxPerWeek || remainingThisWeek < mapIds.length) return null;
 
-  const mapMastery = { ...team.mapMastery };
+  const gains = new Map<MapId,number>();
   for (const id of request.mapIds) {
-    if (!plan.maps.includes(id) || !trainingGain(team, id)) return null;
+    if (!plan.maps.includes(id) || !trainingGain(team, id, state.careerDifficulty)) return null;
   }
   const records: ScrimRecord[] = [];
   for (const mapId of request.mapIds) {
     const game = simulateScrim(state, plan, { token, partnerId, start, mapId }, records.length);
     if (!game) return null;
-    const masteryGain = Math.min(100-mapMastery[mapId]!,Number((trainingGain(team,mapId)*(1+Math.max(0,coachSkill(team,'training')-72)*.012)).toFixed(2)));
-    mapMastery[mapId] = Math.min(100, team.mapMastery[mapId]! + masteryGain);
+    const masteryGain = trainingGain(team,mapId,state.careerDifficulty);
+    gains.set(mapId,masteryGain);
     records.push({ ...game, masteryGain });
   }
-  return { team: { ...team, mapMastery }, records };
+  return { team: recordMapUse(team,gains,false,state.careerDifficulty), records };
 }

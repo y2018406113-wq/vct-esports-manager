@@ -305,7 +305,7 @@ export type FinanceEntryKind =
   | 'regularWin' | 'placement' | 'regionalTitle' | 'mastersTitle' | 'championsTitle'
   | 'sponsorBase' | 'sponsorBonus' | 'sponsorPenalty' | 'crisisRescue'
   | 'leagueShare' | 'sponsorShare' | 'sale' | 'purchase' | 'salary'
-  | 'escrow' | 'escrowRefund' | 'escrowPaid' | 'squadSalary' | 'upkeep';
+  | 'escrow' | 'escrowRefund' | 'escrowPaid' | 'squadSalary' | 'upkeep' | 'luxuryTax';
 
 export interface FinancePart {
   kind: FinanceEntryKind;
@@ -519,6 +519,7 @@ export interface MatchPreparation {
 }
 
 export interface CareerSaveSnapshot {
+  careerDifficulty?: import('../data/careerDifficulty').CareerDifficulty;
   regenIds?: string[];
   coachOffice?: import('../store/coachOffice').CoachOffice;
   grassroots?: GrassrootsCareer;

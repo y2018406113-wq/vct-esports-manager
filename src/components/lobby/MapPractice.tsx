@@ -1,12 +1,22 @@
 import { useId, useState } from 'react';
 import { ChevronDown, CircleHelp, Target } from 'lucide-react';
 import { MAPS_BY_ID } from '../../data/maps';
+import { masteryCondition, roundMastery } from '../../store/mapMasteryForm';
+import type { Team } from '../../types';
 import { trainingGain } from '../../store/scrims';
 import { getScrimPlan, liveMatchScope, useCareerStore, type CareerStore } from '../../store/useCareerStore';
 import { MapAgentPresets } from './MapAgentPresets';
 import { getTeamMapMastery } from './teamMapMastery';
 import type { MapId, ScrimRecord } from '../../types';
 import { practicePartners, seasonPractice } from './scrimBriefing';
+
+export function MapMasteryForm({team,mapId,level}: {team:Team;mapId:MapId;level?:CareerStore['careerDifficulty']}) {
+  const condition = masteryCondition(team,mapId,level);
+  if (!condition) return null;
+  return <span className={'block text-caption '+(condition === 'HOT' ? 'text-good' : 'text-warn')}>
+    {condition === 'HOT' ? '状态火热' : condition === 'STALE_DECAY' ? '久未演练 · 衰减中' : '久未演练'}
+  </span>;
+}
 
 export function MasteryTip() {
   const id = useId();
@@ -25,7 +35,7 @@ export function MasteryTip() {
     </button>
     <span id={id} role="tooltip" hidden={!open}
       className="absolute top-full left-0 z-10 w-80 max-w-full rounded-board border border-rule bg-raised p-3 text-left leading-5 shadow-float">
-      专项练图选 1–2 张，每图花 1 点、熟练度 +1。正式赛单图胜 +0.2、负 +0.1，上限 100。
+      专项练图选 1–2 张，每图耗 1 点。标准与硬核难度下，80 分起收益减半，90 分后进一步减少。每两场正式系列赛为一个维护周期，周期内练过或打过的地图不会衰减；连续两个周期未用才开始退步（轻松难度不衰减）。
       BP 时 AI 优先选强图，对手也更可能禁；实战进点和回防配合更快，模拟时攻防也有加成。
     </span>
   </span>;
@@ -89,21 +99,22 @@ export function MapPractice({ career, activeMaps }: { career: CareerStore; activ
         : <span className="text-caption text-muted">本档模拟熟练度</span>}
     </div>
     <p className="text-caption leading-5 text-copy">
-      选 1–2 张图，每图消耗 1 点，熟练度 +1。与赛间训练赛共用次数，{regular ? '下一周或换赛段' : '我队打完本轮或换赛段'}补满。
+      选 1–2 张图，每图消耗 1 点，按当前熟练度增加。与赛间训练赛共用次数，{regular ? '下一周或换赛段' : '我队打完本轮或换赛段'}补满。
       {career.historical && '只提升本存档的模拟熟练度，年度实战数据不变。仅比分模拟的地图不参与。'}
     </p>
     {maps.length > 0 && <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-7">
       {maps.map(id => {
         const checked = selected.includes(id);
         const current = team.mapMastery[id]!;
-        const gain = trainingGain(team, id);
+        const gain = trainingGain(team, id, career.careerDifficulty);
         return <button key={id} type="button" aria-pressed={checked}
           disabled={!gain || (!checked && selected.length >= Math.min(2, left))} onClick={() => toggle(id)}
           className="min-h-14 rounded-control border border-rule bg-void px-2 py-1 text-left hover:enabled:border-good aria-pressed:border-good aria-pressed:bg-good/10 disabled:cursor-not-allowed disabled:opacity-60">
           <span className="block font-semibold text-ink">{MAPS_BY_ID[id].nameZh}</span>
           <span className={checked ? 'text-good' : 'text-muted'}>
-            {current ?? '—'}{checked ? ' → ' + (current + gain) : current === 100 ? ' · 已满' : ''}
+            {current ?? '—'}{checked ? ' → ' + roundMastery(current + gain) : current === 100 ? ' · 已满' : ''}
           </span>
+          <MapMasteryForm team={team} mapId={id} level={career.careerDifficulty} />
           <span className="my-1 block h-1 overflow-hidden rounded-full bg-hover">
             <span className={checked ? 'block h-full bg-good' : 'block h-full bg-info'} style={{ width: (current ?? 0) + '%' }} />
           </span>
@@ -112,7 +123,7 @@ export function MapPractice({ career, activeMaps }: { career: CareerStore; activ
     </div>}
     <div className="flex flex-wrap items-center justify-between gap-2">
       <p className="text-caption text-copy">
-        {!left ? '训练点已用完' : !maps.some(id => trainingGain(team, id)) ? '暂无可提升的地图'
+        {!left ? '训练点已用完' : !maps.some(id => trainingGain(team, id, career.careerDifficulty)) ? '暂无可提升的地图'
           : '陪练 ' + partner.shortName + ' · 我队先攻 · 已选 ' + selected.length + ' 张'}
       </p>
       <button type="button" className="circuit-cta min-h-11 w-full px-4 sm:w-auto" disabled={!selected.length} onClick={train}>

@@ -18,7 +18,7 @@ export interface ActiveChallengersMatch {
   checkpoint?: SerializedLiveMatchState;
 }
 
-type Inputs = Pick<CareerState, 'activeSlotId' | 'careerId' | 'seasonYear' | 'userTeamId' | 'challengers' | 'grassroots'>;
+type Inputs = Pick<CareerState, 'activeSlotId' | 'careerId' | 'seasonYear' | 'userTeamId' | 'challengers' | 'grassroots' | 'careerDifficulty'>;
 
 export const challengersLiveScope = (s: Pick<Inputs, 'activeSlotId' | 'careerId' | 'seasonYear'>, matchId: string) =>
   JSON.stringify(['challengers', s.activeSlotId, s.careerId, s.seasonYear, matchId]);
@@ -116,6 +116,6 @@ export function settleLiveChallengers(state: Inputs, active: ActiveChallengersMa
     return note ? { ...score, coachNote: note } : score;
   });
   const next = recordChallengersResult(state.challengers, active.fixture.id, evidence, 'live',
-    { teams: [checkpoint.teamA, checkpoint.teamB] });
+    { teams: [checkpoint.teamA, checkpoint.teamB], level: state.careerDifficulty });
   return next !== state.challengers ? next : undefined;
 }

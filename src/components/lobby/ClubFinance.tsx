@@ -1,7 +1,7 @@
 import { Banknote, CircleDollarSign, Wallet, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CASH_RESERVE, DEFAULT_ANNUAL_UPKEEP, FINANCE_LABELS, fundingLines, PRIZES, settlementIncome, SHARES } from '../../store/clubFinance';
+import { CASH_RESERVE, DEFAULT_ANNUAL_UPKEEP, FINANCE_LABELS, fundingLines, PRIZES, settlementIncome, SHARES, vctPayroll } from '../../store/clubFinance';
 import { CRISIS_REPUTATION_LOSS, isFinanceCrisis, MIN_RESCUE_BALANCE } from '../../store/financeCrisis';
 import { useCareerStore } from '../../store';
 import type { FinanceEntry } from '../../types';
@@ -42,7 +42,7 @@ function FinanceRules({upkeep}:{upkeep:number}) {
         常规赛每胜 +{amount(SHARES.yearWin)}（最多 {SHARES.yearWinCap} 胜）、国际赛每胜 +{amount(SHARES.yearInternational)}（最多 {SHARES.yearIntlCap} 胜），全球冠军 +{amount(SHARES.yearWorldTitle)} 或大师赛冠军 +{amount(SHARES.yearMastersTitle)}，只取最高档。</dd></div>
     </dl>
     <p><strong>固定支出</strong> · 启点赛、第一赛段、第二赛段、年终各结算一次。按当期首发和替补的年薪、俱乐部全年维护费 {amount(Number.isSafeInteger(upkeep)&&upkeep>=0?upkeep:DEFAULT_ANNUAL_UPKEEP)} 各扣四分之一。已预付的合约和短租不重复扣薪；青训津贴按场另计。</p>
-    <p>资金不足时可减免薪资和维护费，最多扣到 {amount(CASH_RESERVE)} 应急金；赞助违约金全额入账，可能造成赤字。出售球员可补充资金，已预扣的合约奖金不会再扣一次。</p>
+    <p>资金不足时可减免薪资、维护费和奢侈税，最多扣到 {amount(CASH_RESERVE)} 应急金；赞助违约金全额入账，可能造成赤字。出售球员可补充资金，已预扣的合约奖金不会再扣一次。</p>
     <p>下一季开局不足 {amount(MIN_RESCUE_BALANCE)} 时，母公司一次性补足至该金额，声望 −{CRISIS_REPUTATION_LOSS}，该赛季仅可签保底赞助。</p>
   </details>;
 }
@@ -52,6 +52,7 @@ export function FinanceDialog({close}:{close:()=>void}) {
   const summary=useCareerStore(s=>s.clubFinance);
   const career=useCareerStore();
   const insight=useMemo(()=>!career.coachOffice.hidden?advisor(career,'finance'):undefined,[career]);
+  const payroll=career.userTeamId?vctPayroll(career,career.userTeamId):undefined;
   const [filter,setFilter]=useState<'all'|'in'|'out'|'partner'>('all');
   const rows=useMemo(()=>(filter==='partner'
     ? summary.ledger.filter(row=>row.kind==='sponsorBase'||row.kind==='sponsorBonus'||row.kind==='sponsorPenalty'||row.kind==='crisisRescue')
@@ -70,6 +71,12 @@ export function FinanceDialog({close}:{close:()=>void}) {
       <dl className="finance-balance"><div><dt>可用资金 · 游戏币</dt>
         <dd data-testid="finance-balance" className={isFinanceCrisis(summary.balance)?'finance-deficit':undefined}>{amount(summary.balance)}</dd></div>
         <div><dt>生涯累计赛事奖金</dt><dd>{amount(summary.prizeMoneyEarned??0)}</dd></div></dl>
+      {payroll&&<section className="circuit-panel p-3" aria-label="VCT 薪资帽">
+        <h3 className="font-bold">VCT 薪资帽</h3>
+        <p>注册年薪 {amount(payroll.payroll)} / {amount(payroll.cap)}（使用 {Math.round(payroll.payroll/payroll.cap*100)}%）</p>
+        <p>{payroll.rates[0]?'超帽段按 '+Math.round(payroll.rates[0]!*100)+'% / '+Math.round(payroll.rates[1]!*100)+'% 分段计税，前一档为薪资帽的 25%。':'当前难度免征奢侈税。'} 预计全年 {amount(payroll.tax)}（四期，每期约 {amount(Math.round(payroll.tax/4))}）；实际支出以流水为准。</p>
+        {payroll.elitePremium>0&&<p>豪门额外年度维护费 {amount(payroll.elitePremium)}</p>}
+      </section>}
       {insight&&<section className="circuit-panel p-3" aria-label="秘书财务诊断">
         <h3 className="font-bold text-good">{insight.title}</h3><p className="text-copy">{insight.detail}</p>
         {insight.facts?.map(fact=><p className="text-xs text-copy" key={fact}>{fact}</p>)}
@@ -145,7 +152,7 @@ export function FinanceNotice() {
 export function MatchFinanceCredits({season,matchId}:{season:number;matchId:string}) {
   const ledger=useCareerStore(s=>s.clubFinance.ledger);
   const lines=useMemo(()=>ledger.filter(x=>x.seasonYear===season && x.matchId===matchId &&
-    (settlementIncome(x) || x.kind==='squadSalary' || x.kind==='upkeep' || x.kind==='sponsorPenalty')),
+    (settlementIncome(x) || x.kind==='squadSalary' || x.kind==='upkeep' || x.kind==='luxuryTax' || x.kind==='sponsorPenalty')),
     [ledger,season,matchId]);
   if(!lines.length) return null;
   return <section aria-label="战报奖金与分成" className="finance-report">

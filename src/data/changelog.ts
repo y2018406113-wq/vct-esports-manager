@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v4.2.5';
+export const APP_VERSION = 'v4.3.0';
 
 export interface ChangelogRelease {
   version: string;
@@ -9,6 +9,12 @@ export interface ChangelogRelease {
 
 // Newest first. Add a release here and update APP_VERSION when publishing it.
 export const CHANGELOG: readonly ChangelogRelease[] = [
+  {version:'v4.3.0',title:'王朝挑战版',entries:[
+    {title:'三档生涯难度',description:'轻松保留原版节奏，标准默认开启适度制衡，硬核王朝的挑战更严。生涯设置可随时切换。'},
+    {title:'图池用进废退',description:'常打常练更容易维持王牌图，高熟练度提升放缓，新赛季全联盟适度重新洗牌。'},
+    {title:'豪门阵容需要取舍',description:'一级联赛高薪阵容缴阶梯奢侈税，国际赛冠军选手续约有溢价，次级队不收奢侈税。'},
+    {title:'强敌会研究你的王牌图',description:'连胜或上届夺冠后，强敌可能针对 Ban 图；休赛期头部俱乐部更主动补强。'},
+  ]},
   {version:'v4.2.5',title:'本季 ACS 与选手状态说明',entries:[
     {title:'球员卡片可查本季 ACS',description:'阵容、转会市场与选手档案显示按实打回合加权的本季 ACS，纳入实况、快算和次级联赛；未出场显示「—（未出场）」，跨年后按新赛季重新统计。'},
     {title:'状态变化说明',description:'可悬停或点击状态值，查看近期手感对临场发挥的影响，以及表现回升时如何恢复。'},

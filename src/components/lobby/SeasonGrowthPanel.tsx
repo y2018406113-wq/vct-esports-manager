@@ -32,6 +32,7 @@ export function SeasonGrowthPanel() {
         <span className="ml-auto flex items-center gap-1 text-xs text-ink">{open ? '收起' : '查看六维变化'}
           <ChevronDown size={16} className={open ? 'rotate-180' : ''}/></span>
       </button>
+      {report.mapPoolReset && <p className="border-t border-line px-3 py-2 text-sm text-copy">新赛季版本变动：全联盟图池熟练度已重新洗牌</p>}
       {open && <div className="space-y-3 p-3" role="region" aria-label={report.year + ' 赛季六维变化'}>
         {!report.players.length && <p className="text-sm text-muted">该赛季未保存个人六维明细。</p>}
         <p className="text-xs leading-5 text-muted">

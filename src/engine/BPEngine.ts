@@ -42,7 +42,11 @@ export interface BPVetoLogEntry {
   reasonZh: string;
 }
 
+export const SCOUTED_BAN_HINT = '对手重点研究：针对封锁你队王牌图';
+export type BpScoutTarget = { victim:TeamSide; maps:readonly MapId[]; weight:number };
+
 export interface BPVetoSessionState {
+  scoutTarget?: BpScoutTarget;
   bestOf: 3 | 5;
   teamA: Team;
   teamB: Team;
@@ -190,20 +194,24 @@ export function chooseAIBanMap(
   aiTeam: Team,
   opponentTeam: Team,
   candidates: MapId[],
+  scout?: BpScoutTarget,
 ): { mapId: MapId; reasonZh: string } {
   const scored = candidates.map((mapId) => {
     const oppM = opponentTeam.mapMastery[mapId] ?? 75;
     const aiM = aiTeam.mapMastery[mapId] ?? 75;
     const strongBonus = getMapMasteryTier(oppM) === 'STRONG' ? 8 : 0;
-    const threatScore = oppM * 1.35 - aiM * 0.65 + strongBonus;
-    return { mapId, oppM, aiM, threatScore };
+    const rank=scout?.maps.indexOf(mapId)??-1;
+    const scoutBonus=rank<0?0:(scout?.weight??0)/(rank+1);
+    const threatScore = oppM * 1.35 - aiM * 0.65 + strongBonus + scoutBonus;
+    return { mapId, oppM, aiM, threatScore, scoutBonus };
   });
   scored.sort((a, b) => b.threatScore - a.threatScore);
   const chosen = scored[0]!;
   const mapName = MAPS_BY_ID[chosen.mapId].nameZh;
   return {
     mapId: chosen.mapId,
-    reasonZh: `封锁对手强图 ${mapName}（对手熟练度 ${chosen.oppM} vs 我方 ${chosen.aiM}）`,
+    reasonZh: chosen.scoutBonus>0?`${SCOUTED_BAN_HINT} ${mapName}`:
+      `封锁对手强图 ${mapName}（对手熟练度 ${chosen.oppM} vs 我方 ${chosen.aiM}）`,
   };
 }
 
@@ -432,14 +440,15 @@ export function computeAIStepAction(state: BPVetoSessionState): {
   const aiTeam = step.actor === 'A' ? state.teamA : state.teamB;
   const oppTeam = step.actor === 'A' ? state.teamB : state.teamA;
 
+  const scout=state.scoutTarget?.victim!==step.actor?state.scoutTarget:undefined;
   if (step.kind === 'BAN') {
-    return chooseAIBanMap(aiTeam, oppTeam, state.availableMaps);
+    return chooseAIBanMap(aiTeam, oppTeam, state.availableMaps,scout);
   }
   if (step.kind === 'PICK') {
     return chooseAIPickMap(aiTeam, oppTeam, state.availableMaps);
   }
   if (step.kind === 'DECIDER_BAN') {
-    return chooseAIBanMap(aiTeam, oppTeam, state.deciderPool);
+    return chooseAIBanMap(aiTeam, oppTeam, state.deciderPool,scout);
   }
   if (step.kind === 'DECIDER_PICK') {
     return chooseAIPickMap(aiTeam, oppTeam, state.deciderPool);

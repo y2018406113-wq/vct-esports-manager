@@ -6,7 +6,7 @@ import { resolveMapTeam } from '../engine/MapLineups';
 import { vctComposition } from '../data/vctMapMeta';
 import type { MapId, Player, PlayerRole, ScheduleMatch, Team, TeamTacticCommand } from '../types';
 import type { SigningSeat } from '../types/transfer';
-import { DEFAULT_ANNUAL_UPKEEP } from './clubFinance';
+import { DEFAULT_ANNUAL_UPKEEP, vctPayroll } from './clubFinance';
 import { academyRenewalPlayer, contractYearsLeft, renewalQuote, renewalRoster } from './contractRenewal';
 import { clubKey } from './dynasty';
 import { metric, newestReport, sameTeamInReport } from './matchReports';
@@ -132,7 +132,8 @@ export function advisor(s:CareerState, topic:AdvisorTopic):AdvisorAdvice|undefin
   const cashGuard=cash<=0;
   const shortage=team.roster.length<5;
   const wages=registrationSummary(s,team).salary;
-  const annual=wages+(s.clubFinance.weeklyUpkeep??DEFAULT_ANNUAL_UPKEEP);
+  const payroll=topic==='finance'?vctPayroll(s,team.id):undefined;
+  const annual=wages+(payroll?.maintenance??s.clubFinance.weeklyUpkeep??DEFAULT_ANNUAL_UPKEEP)+(payroll?.tax??0);
   const action=(target:AdvisorTarget,label:string)=>({target,label});
   if(topic==='market'){
     const deals=advisorSignings(s);
@@ -205,6 +206,7 @@ export function advisor(s:CareerState, topic:AdvisorTopic):AdvisorAdvice|undefin
         want.p.handle+' 值得留，但目前余额不足以一次预付续约。先开源或降薪。'):
         runway<0?'不把奖金和未确定赞助算进收入时，现有余额不足以覆盖一年的工资与维护。先留现金。':'现有余额可覆盖按当前阵容推算的年度固定成本，仍要给后续续约留余量。',
       facts:['账面 '+credits(cash)+' · 下季固定支出参考 '+credits(annual)+'（不含未确定收入；已预付合同实际依结算）',
+        ...(payroll?['注册年薪 '+credits(payroll.payroll)+' / 薪资帽 '+credits(payroll.cap)+' · 预计年奢侈税 '+credits(payroll.tax)]:[]),
         ...(want?[want.p.handle+' · OVR '+want.p.rating+' / POT '+profile(want.p,s.seasonYear).potential]:[]),
         ...(expensive?.q?[expensive.p.handle+' · 续约要价 '+credits(expensive.q.floor)+'，可先评估窗口挂牌，合同到期后放走不收转会费。']:[]),
         ...(due.length&&!want?['目前没有可确认的续约报价；到合同台查看限制。']:[])],

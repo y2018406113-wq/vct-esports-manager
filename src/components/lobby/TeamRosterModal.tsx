@@ -4,7 +4,7 @@ import { BenchRotation } from './BenchRotation';
 import { ContractDesk } from './ContractDesk';
 import { LineupCohesion } from './LineupCohesion';
 import { registrationSummary } from '../../store/transferEngine';
-import { MapPractice, MasteryTip } from './MapPractice';
+import { MapMasteryForm, MapPractice, MasteryTip } from './MapPractice';
 import { MapAgentPresets } from './MapAgentPresets';
 import { liveMatchScope } from '../../store/useCareerStore';
 import { ageStage, profile, rosterAgeYear } from '../../store/playerDevelopment';
@@ -492,6 +492,7 @@ export function TeamRosterModal({
                           </div>
                         )}
                         {emptyReason && <p className="mt-1 text-[11px] text-muted">{emptyReason}</p>}
+                        {!mapMeta.scoreOnly && <MapMasteryForm team={team} mapId={mapMeta.id} level={career?.careerDifficulty} />}
                         {mastery.historical && !mapMeta.scoreOnly && typeof team.mapMastery[mapMeta.id] === 'number' && (
                           <p className="mt-1 text-[11px] text-muted">模拟熟练度 {team.mapMastery[mapMeta.id]}</p>
                         )}

@@ -7,6 +7,8 @@ import type { Team } from '../../types';
 import { SaveTransferButton } from './SaveTransfer';
 import { ClubMark } from './ClubMark';
 import { ClubFinanceButton } from './ClubFinance';
+import { CAREER_DIFFICULTIES } from '../../data/careerDifficulty';
+import { CareerDifficultySetting } from './CareerDifficulty';
 import { AiTransferActivity } from './AiTransferActivity';
 import { LatestMatchReportButton } from '../reports/MatchReportDialog';
 import './coach-season.css';
@@ -21,6 +23,7 @@ interface CoachHeaderProps {
 }
 
 export function CoachHeader({ team, stageLabel, points, onPoints, onSchedule, onInspect }: CoachHeaderProps) {
+  const difficulty = useCareerStore(s => s.careerDifficulty);
   const year = useCareerStore(s => s.seasonYear);
   const historical = useCareerStore(s => s.historical);
   const save = useCareerStore(s => s.saveCurrentCareer);
@@ -96,7 +99,8 @@ export function CoachHeader({ team, stageLabel, points, onPoints, onSchedule, on
           </button>
         </div>
         <details className="text-xs text-copy">
-          <summary className="min-h-8 cursor-pointer content-center">生涯设置</summary>
+          <summary className="min-h-8 cursor-pointer content-center">生涯设置 · {CAREER_DIFFICULTIES[difficulty].label}</summary>
+          <CareerDifficultySetting/>
           <AiTransferActivity/>
         </details>
         <span role="status" className="coach-save" data-alert={backend === 'memory' || feedback.includes('失败')}>

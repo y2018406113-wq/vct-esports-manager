@@ -452,5 +452,7 @@ export interface Team {
   /** Per-career club defaults by map and stable player key, not by starting slot. */
   mapAgentPresets?: Partial<Record<MapId, Record<string, string>>>;
   tacticScripts?: import('../data/tacticScripts').TacticBook;
+  mapMasteryIdle?: Partial<Record<MapId, number>>;
+  mapMasteryBlock?: { official: 0 | 1; used: MapId[] };
   mapMastery: Record<BaseMapId, number> & Partial<Record<MapId, number>>;
 }

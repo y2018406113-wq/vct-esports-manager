@@ -7,6 +7,7 @@ import { validChallengersState } from './challengers';
 import { validLeagueNews } from './leagueNews';
 import { validInternationalExperience } from '../engine/InternationalPressure';
 import { REPORT_COMPETITIONS } from '../types/report';
+import { isCareerDifficulty } from '../data/careerDifficulty';
 import { isAiTransferActivity } from '../types/transfer';
 import { parseHistoricalYear, SIMULATED_DYNASTY } from '../data/eras/historicalSeasons';
 import { TRAIT_IDS } from '../data/traits';
@@ -300,6 +301,7 @@ function checkedSnapshot(value: unknown): CareerSaveSnapshot {
         array(v.retiredKeys,identifier) && array(v.players,p=>obj(p) && identifier(p.id) && str(p.handle) &&
           num(p.age,0,200) && num(p.potential,0,100) && obj(p.before) && ratings(p.before) &&
           obj(p.after) && ratings(p.after))) ||
+      !optional(s.careerDifficulty,isCareerDifficulty) ||
       !optional(s.transferMarket,v=>obj(v) && int(v.round) && int(v.serial) && optional(v.aiActivity,isAiTransferActivity) &&
         optional(v.freeAuctions,rows=>Array.isArray(rows) && rows.length<=350 && rows.every(a=>obj(a) &&
           hasText(a.playerKey) && hasText(a.origin) && Array.isArray(a.bids) && a.bids.length<=4 &&

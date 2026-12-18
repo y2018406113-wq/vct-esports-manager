@@ -1,3 +1,5 @@
+import type { CareerDifficulty } from '../data/careerDifficulty';
+import { seasonMapMastery } from './mapMasteryForm';
 import { historicalEdition, historicalStartData, parseHistoricalYear } from '../data/eras/historicalSeasons';
 import { getTeamIgl } from '../engine/IglModifiers';
 import type { HistoricalYear, Player, Team } from '../types';
@@ -34,7 +36,7 @@ export function moveDynastyPlayer(player: Player, teamId: string): Player {
 
 // Seed league entry/schedules from that year, then apply the save's own roster timeline.
 export function carryDynastyRosters(previous: Record<string, Team>, annual: Record<string, Team>, userTeamId: string,
-  unavailable: ReadonlySet<string> = new Set(), academyBench: readonly Player[] = []) {
+  unavailable: ReadonlySet<string> = new Set(), academyBench: readonly Player[] = [], level?:CareerDifficulty) {
   const clubs = new Map(Object.values(previous).map((team) => [clubKey(team.id), team]));
   const used = new Set<string>();
   for (const team of Object.values(annual)) {
@@ -66,6 +68,7 @@ export function carryDynastyRosters(previous: Record<string, Team>, annual: Reco
     const continuing = clubs.get(clubKey(team.id));
     team.roster = [];
     if (continuing) {
+      if(level) Object.assign(team,seasonMapMastery(team,level,continuing));
       continuing.roster.forEach((player) => add(team, player, true));
       if (team.id !== userTeamId && continuing.aiClub) {
         team.budget = continuing.budget;

@@ -28,6 +28,7 @@ import {
   applyBPVetoAction,
   autoCompleteBPVeto,
   buildAutoMatchDrafts,
+  SCOUTED_BAN_HINT,
   buildBPSteps,
   createInitialBPVetoState,
   diagnoseTeamComposition,
@@ -113,6 +114,7 @@ const ROLE_SHORT_ZH: Record<AgentRole, string> = {
 };
 
 import { mapAdvisor, squadRead } from '../../store/smartAdvisor';
+import { careerBpScouting } from '../../store/bpScouting';
 
 export function PreMatchBPStage({
   matchId,
@@ -146,6 +148,10 @@ export function PreMatchBPStage({
       upperBracketAdvantageTeamA: bestOf === 5 ? upperFinal : upperBracketAdvantageTeamA,
     });
     const career = useCareerStore.getState();
+    if(fixture&&career.activeSlotId) {
+      initial.scoutTarget=careerBpScouting(career,userSide==='A'?teamA:teamB,
+        userSide==='A'?teamB:teamA,userSide,initial.availableMaps);
+    }
     const scope = preparationSlot?.scope ?? liveMatchScope(career);
     // Use the original fixture flag in the key, including pre-2.3.1 four-team playoff saves.
     const signature = preparationKey({ ...initial, upperBracketAdvantageTeamA },
@@ -512,6 +518,9 @@ export function PreMatchBPStage({
     <div ref={deskRef} className="mdm-desk broadcast-grid-bg min-h-[calc(100vh-52px)]"
       data-testid="pre-match-bp-stage">
       <div className="mx-auto max-w-[1400px]">
+        {veto.scoutTarget&&<p className="circuit-panel mb-3 p-3 text-sm text-warn" data-testid="bp-scouted-ban-hint">
+          {SCOUTED_BAN_HINT} · {veto.scoutTarget.maps.map(id=>MAPS_BY_ID[id].nameZh).join('、')}
+        </p>}
         {advisorVisible&&!draftMode&&<section className="circuit-panel mb-3 p-3" data-testid="advisor-opponent">
           <p className="circuit-eyebrow">俱乐部秘书 · 对阵预览</p>
           <p className="text-sm text-copy">对手 {opponent.shortName} · IGL {squadRead(opponent).igl} · 凝聚力 {squadRead(opponent).cohesion}%。完成选图后按图给出可采纳的建议。</p>

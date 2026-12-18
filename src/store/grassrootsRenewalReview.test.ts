@@ -12,6 +12,8 @@ afterEach(()=>get().resetStore());
 it('finishes two real non-promotion seasons, pays lower-league share once, and renews founding starters plus youth before rollover',async()=>{
  const result=get().startGrassrootsCareer({name:'叠浪竞技',shortName:'TIDE',region:'CN',primaryColor:'#39cbb5',secondaryColor:'#a5e5fa'});
  expect(result.ok).toBe(true);
+ // Preserve the original non-promotion schedule fixture on the no-decay path.
+ get().setCareerDifficulty('relaxed');
  const initial=get(),id=initial.userTeamId!, starters=initial.teams[id]!.roster;
  expect(starters.filter(isYouth).map(academyStipend)).toEqual([350,300]);
  const old=starters.find(isYouth)!;

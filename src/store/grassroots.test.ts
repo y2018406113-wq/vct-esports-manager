@@ -61,6 +61,8 @@ describe('grassroots save and fictional seat lifecycle',()=>{
 
   it('qualifies from seeded Challengers playoffs, wins Ascension, and is relegated after a real VCT BO3',async()=>{
     expect(get().startGrassrootsCareer({...config,name:'惊涛训练队1'}).ok).toBe(true);
+    // Keep the original seeded promotion fixture on the no-decay path; map-form modes have their own regressions.
+    get().setCareerDifficulty('relaxed');
     const user=get().userTeamId!, slot=get().activeSlotId!, founding=get().teams[user]!.roster.map(playerKey);
     for (let i=0;i<20&&get().challengers!.regions.CN.phase!=='complete';i++) {
       const round=get().advanceChallengersRound('CN');

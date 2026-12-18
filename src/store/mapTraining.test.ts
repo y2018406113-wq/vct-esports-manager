@@ -4,6 +4,7 @@ import { getRecordedMapMastery, getTeamMapMastery } from '../components/lobby/te
 import { chooseAIPickMap } from '../engine/BPEngine';
 import type { MapId, MatchPreparation, SerializedLiveMatchState } from '../types';
 import { masteryAfterSeries, type MapTrainingRequest } from './scrims';
+import { recordMapUse } from './mapMasteryForm';
 import { loadCareerSnapshot, saveCareerSnapshot } from './storage';
 import { getActiveStageMatches, getScrimPlan, useCareerStore } from './useCareerStore';
 
@@ -31,12 +32,13 @@ it('spends two existing slots atomically, simulates two full maps and restores e
   expect(reports).toHaveLength(2);
   expect(reports[0]!.id).not.toBe(reports[1]!.id);
   for (const [i, game] of reports.entries()) {
-    expect(game).toMatchObject({ masteryGain: 1, mapId: job.mapIds[i], report: { teamId: 'xlg',
+    expect(game).toMatchObject({ masteryGain: i === 0 ? 1 : .25, mapId: job.mapIds[i], report: { teamId: 'xlg',
       score: { mapId: job.mapIds[i], startingAttackTeamId: job.partnerId } } });
     expect(Math.max(game.report!.score.teamAScore, game.report!.score.teamBScore)).toBeGreaterThanOrEqual(13);
   }
   const initial = before.teams.xlg!;
-  const expected = { ...initial, mapMastery: { ...initial.mapMastery, haven: 69, lotus: 97 } };
+  const expected = recordMapUse(initial,new Map([['haven',1],['lotus',.25]]),false);
+  expect(expected.mapMastery).toMatchObject({haven:69,lotus:96.25});
   expect(await loadCareerSnapshot(slot)).toEqual({
     ...before, teams: { ...before.teams, xlg: expected }, updatedAt: expect.any(String),
     scrimQuota: { ...before.scrimQuota, history: reports, remainingThisWeek: 1 },
@@ -92,8 +94,10 @@ it('shares scouting quota, keeps legacy logs intact and caps fractional gains wi
   expect(state().scrimQuota.history.slice(0,2)).toEqual([legacy, scout]);
   expect(own().mapMastery.haven).toBe(100);
   state().startNextSeason();
-  expect(state().trainMaps(request('lotus','haven'))).toBeNull();
-  expect(state().scrimQuota.remainingThisWeek).toBe(4);
+  expect(own().mapMastery.haven).toBe(95.8);
+  expect(state().seasonReview?.mapPoolReset).toBe(true);
+  expect(state().trainMaps(request('lotus','haven'))).toHaveLength(2);
+  expect(state().scrimQuota.remainingThisWeek).toBe(2);
 });
 
 it.each([[2024, 'icebox'], [2026, 'breeze']] as const)('allows %i training on %s without inventing annual results', async (year, id) => {
@@ -171,7 +175,9 @@ it('settles wins and losses once for both teams, identically on simulation and m
   for (const teamId of [a,b]) {
     for (const id of MAP_IDS) {
       const score = completed.mapResults.find(r => r.mapId === id);
-      const gain = score ? (score.winnerId === teamId ? 0.2 : 0.1) : 0;
+      const before = seedTeams[teamId]!.mapMastery[id]!;
+      const base = score ? (score.winnerId === teamId ? 0.2 : 0.1) : 0;
+      const gain = Math.round(base * (before<80 ? 1 : before<90 ? .5 : .25) * 100)/100;
       expect(simulated[teamId]!.mapMastery[id]).toBeCloseTo(seedTeams[teamId]!.mapMastery[id] + gain);
     }
   }

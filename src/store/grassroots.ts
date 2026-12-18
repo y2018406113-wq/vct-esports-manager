@@ -167,7 +167,7 @@ export function afterChallengersResult(s:CareerState,next:ChallengersState):Part
     if (match.status!=='COMPLETED'||(match.teamAId!==g.teamId&&match.teamBId!==g.teamId) ||
       old?.fixtures.some(row=>row.id===match.id&&row.status==='COMPLETED')) continue;
     const report=Object.values(league.reports).find(row=>row.id===match.id);
-    const teams=cohesionAfterSeries(masteryAfterSeries(draft.teams,match),match);
+    const teams=cohesionAfterSeries(masteryAfterSeries(draft.teams,match,s.careerDifficulty),match);
     const progress=academyAfterSeries({...draft,teams},report,s.seasonYear);
     draft={...draft,...progress,teams:customAcademyAfterSeries(progress.teams??teams,report)};
     games++;
