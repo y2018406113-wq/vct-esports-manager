@@ -118,8 +118,14 @@ export function ScrimLab({reviewScrim}:{reviewScrim?:ReviewScrim}={}){
   const prepared=getScrimPlan(state);
   const list=state.scrimQuota.lab??[];
   const [active,setActive]=useState('');
+  const target=useRef<HTMLElement>(null);
+  useEffect(()=>{
+    if(!reviewScrim)return;
+    const frame=requestAnimationFrame(()=>target.current?.scrollIntoView({block:'center'}));
+    return ()=>cancelAnimationFrame(frame);
+  },[reviewScrim]);
   const result=list.find(r=>r.key===active)??list[list.length-1];
-  return <section className="scrim-lab circuit-panel" aria-label="训练赛与战术实验中心" data-testid="scrim-lab">
+  return <section ref={target} className="scrim-lab circuit-panel" aria-label="训练赛与战术实验中心" data-testid="scrim-lab">
     <header className="scrim-lab-header"><div><small>俱乐部赛训 · SCRIM LAB</small><h2>职业训练赛与战术实验中心</h2></div>
       <strong>剩余 {state.scrimQuota.remainingThisWeek} 点</strong></header>
     {result&&<><label>实验记录<select aria-label="实验记录" value={result.key} onChange={e=>setActive(e.target.value)}>

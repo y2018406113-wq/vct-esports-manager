@@ -272,3 +272,6 @@
   .pw-layout { overflow-y: auto; }
   .pw-list, .pw-scroll { flex: none; overflow: visible; }
 }
+
+/* Keep the navigation slot but hide the launcher behind the modal. */
+.workshop-is-open .club-secretary{visibility:hidden}
