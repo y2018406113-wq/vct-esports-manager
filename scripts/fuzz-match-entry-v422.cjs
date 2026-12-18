@@ -214,8 +214,12 @@ const legacyPath=process.env.EDG_LEGACY_SAVE;
        const resume=p.getByRole('button',{name:/恢复比赛|确认.*战术/}).first();
        if(await resume.isVisible())await resume.click();
      }
-     await click(p,'confirm-match-result');
+     await p.waitForFunction(()=>!!document.querySelector('[data-testid="confirm-match-result"]'));
+     await p.evaluate(()=>{document.querySelector('[data-testid="confirm-match-result"]').click();});
      await p.waitForFunction(()=>document.querySelectorAll('canvas').length===0);
+     // Chromium's DevTools console can pin Playwright's clicked DOM nodes.
+     // The console/pageerror listeners above have already captured diagnostics.
+     await session.send('Runtime.discardConsoleEntries');
      await session.send('HeapProfiler.collectGarbage');
      const heap=await session.send('Runtime.getHeapUsage'), dom=await session.send('Memory.getDOMCounters');
      console.log('BO3 '+(i+1)+'/5 completed; live canvases: '+await p.locator('canvas').count());
@@ -226,6 +230,12 @@ const legacyPath=process.env.EDG_LEGACY_SAVE;
      memory.push({heapMiB:+(heap.usedSize/1048576).toFixed(2),nodes:dom.nodes,canvas:await p.locator('canvas').count(),...gl});
      assert.equal(await p.locator('canvas').count(),0);
      assert(memory[memory.length-1].heapMiB<150);
+   }
+   if(process.env.TEST_HEAP){
+     const stream=fs.createWriteStream(process.env.TEST_HEAP);
+     session.on('HeapProfiler.addHeapSnapshotChunk',({chunk})=>stream.write(chunk));
+     await session.send('HeapProfiler.takeHeapSnapshot',{reportProgress:false});
+     await new Promise(resolve=>stream.end(resolve));
    }
    assert(memory.every(row=>row.lossCalls>0));
    assert(memory[4].detached<=memory[0].detached+1);
