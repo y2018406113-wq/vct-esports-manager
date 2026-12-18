@@ -2050,7 +2050,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
   const finishSeries = (state: CareerState, match: ScheduleMatch, next: Partial<CareerState>) => {
     const teams = cohesionAfterSeries(masteryAfterSeries(next.teams ?? state.teams, match,state.careerDifficulty), match);
     const completed = { ...state, ...next, teams };
-    const honors = settleMatchHonors(state,completed,match);
+    const honors = settleMatchHonors(state,completed,match,true);
     const report = completed.matchReports[reportKey(state.seasonYear, match.id)];
     const training = academyAfterSeries(completed, report, state.seasonYear);
     const grown = customAcademyAfterSeries(training.teams ?? teams, report);
@@ -2753,7 +2753,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const book = state.transferMarket;
       const key = playerKey(plan.previous);
       // Freshly created players may still have an implied, rating-dependent contract.
-      if (!plan.patch.transferMarket && !Object.hasOwn(book.contracts, key)) {
+      if (!plan.patch.transferMarket && !Object.prototype.hasOwnProperty.call(book.contracts, key)) {
         plan.patch.transferMarket = { ...book, contracts: { ...book.contracts, [key]: contractOf(book, plan.previous) } };
       }
       set(plan.patch);
@@ -3426,11 +3426,11 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
             roster:entry.team.roster.map(withPlayerResidency),
             ...(entry.team.reserves?{reserves:entry.team.reserves.map(withPlayerResidency)}:{})}}]))}]),
       ) as ChallengersState['regions']};
+      migrated.matchReports = readMatchReports(snapshot.matchReports);
       migrated.challengers=normalizedCircuit?.year===migrated.seasonYear?normalizedCircuit
         : createChallengers(migrated.seasonYear,founded?[grassrootsEntry(founded)]:[],
           normalizedCircuit && normalizedCircuit.year<migrated.seasonYear ? normalizedCircuit : undefined,
-          careerRegenIds({...migrated,challengers:normalizedCircuit,matchReports:readMatchReports(snapshot.matchReports),playerHonors:snapshot.playerHonors}));
-      migrated.matchReports = readMatchReports(snapshot.matchReports);
+          careerRegenIds({...migrated,challengers:normalizedCircuit,playerHonors:snapshot.playerHonors}));
       migrated.seasonReview = normalizeSeasonReview(snapshot.seasonReview);
       migrated.leagueNews = normalizeLeagueNews(snapshot.leagueNews);
       if (migrated.migrationNotice && migrated.seasonYear !== snapshot.seasonYear) {

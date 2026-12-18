@@ -1,3 +1,5 @@
+import { deflateSync } from 'fflate';
+import { inflateBounded, joinSave, type StoredSave, type ReportBlock } from './reportArchive';
 import { roundsByParticipant, validCheckpointRotations } from '../engine/MapLineups';
 import { validScript } from '../data/tacticScripts';
 import type { CareerSaveSnapshot, MapParticipants, SerializedLiveMatchState, Team } from '../types';
@@ -24,6 +26,7 @@ import { commitCareerRestore, readRestoreTarget, type RestoreTarget } from './st
 const FORMAT = 'esc-manager-career';
 const PREFIX = 'VCT-SAVE1.';
 export const MAX_TRANSFER_BYTES = 20 * 1024 * 1024;
+export const MAX_LOGICAL_BYTES=128*1024*1024;
 const ENCODED_LIMIT = Math.ceil(MAX_TRANSFER_BYTES / 3) * 4 + PREFIX.length;
 const encoder = new TextEncoder();
 const bannedKeys = new Set([...Object.getOwnPropertyNames(Object.prototype), 'prototype']);
@@ -54,10 +57,15 @@ const enumOf = (v: unknown, values: readonly string[]) => typeof v === 'string' 
 
 // Bound depth and amplification before validators or recursive snapshot migrations run.
 // No object with property names that could later become unsafe dictionary entries enters storage.
-function auditTree(root: unknown) {
-  let nodes = 0;
+function auditTree(root: unknown, envelope=false) {
+  // The fixture table is separately bounded. Keep the original budget for
+  // everything else, including arbitrary unknown extension fields.
+  const snapshot=envelope&&obj(root)?root.snapshot:root;
+  const reports=obj(snapshot)&&obj(snapshot.matchReports)?snapshot.matchReports:undefined;
+  if(reports&&Object.keys(reports).length>100_000)fail('历史战报数量过多。');
+  let nodes = 0, reportNodes=0, inReports=false;
   function visit(v: unknown, depth: number): void {
-    if (++nodes > 3_000_000 || depth > 48) fail('存档结构过大或嵌套太深。');
+    if ((inReports ? ++reportNodes>24_000_000 : ++nodes > 3_000_000) || depth > 48) fail('存档结构过大或嵌套太深。');
     if (v === null || typeof v === 'boolean' || typeof v === 'string') return;
     if (typeof v === 'number') {
       if (!Number.isFinite(v)) fail('存档包含无效数值。');
@@ -67,7 +75,10 @@ function auditTree(root: unknown) {
     if (!obj(v)) return fail('不是有效的存档数据。');
     for (const [key, value] of Object.entries(v)) {
       if (bannedKeys.has(key)) return fail('存档包含不允许的字段。');
+      const previous=inReports;
+      if(reports&&value===reports)inReports=true;
       visit(value, depth + 1);
+      inReports=previous;
     }
   }
   visit(root,0);
@@ -144,7 +155,7 @@ function validGrassroots(v:unknown,s:Row) {
   if (v.tier!=='vct'||s.phase==='CHALLENGERS'||fieldCount!==12||!obj(seat)||!year(seat.enteredYear)||!year(seat.expiresAfter)||
       seat.enteredYear>s.seasonYear||seat.enteredYear<=v.foundedYear||seat.expiresAfter<seat.enteredYear+1||
       !validTeam(seat.displacedTeam)||seat.displacedTeam.region!==v.region||seat.displacedTeam.isPartner===true||
-      typeof seat.displacedTeam.id!=='string'||Object.hasOwn(s.teams,seat.displacedTeam.id)) return false;
+      typeof seat.displacedTeam.id!=='string'||Object.prototype.hasOwnProperty.call(s.teams,seat.displacedTeam.id)) return false;
   if (v.retention===undefined) return true;
   const r=v.retention;
   if (s.phase!=='COMPLETED'||!obj(r)||!validTeam(r.rival)||r.rival.region!==v.region||r.rival.id===v.teamId||
@@ -236,14 +247,14 @@ function validReports(v: unknown) {
 }
 
 function checkedSnapshot(value: unknown): CareerSaveSnapshot {
-  if (!obj(value) || ![1,2,3,4].includes(value.version as number) ||
+  if (!obj(value) || 'reportBlocks' in value || 'reportData' in value || ![1,2,3,4].includes(value.version as number) ||
       (value.rosterVersion !== undefined && value.rosterVersion !== 'v2.7') ||
       (value.classicRatingsVersion !== undefined && value.classicRatingsVersion !== 'v2.3'))
     return fail('不支持此存档版本。请使用兼容版本重新导出。');
   const s = value;
   if (!identifier(s.slotId) || s.slotId==='meta_index' || !year(s.seasonYear) || !enumOf(s.phase,phases) || !timestamp(s.updatedAt) ||
       !int(s.currentWeek,0,10000) || !identifier(s.userTeamId) || !nullable(s.championTeamId,identifier) ||
-      !optional(s.careerId,c=>str(c,1000)) || !obj(s.teams) || !Object.hasOwn(s.teams,s.userTeamId) ||
+      !optional(s.careerId,c=>str(c,1000)) || !obj(s.teams) || !Object.prototype.hasOwnProperty.call(s.teams,s.userTeamId) ||
       !Object.entries(s.teams).every(([id,t])=>validTeam(t) && t.id === id) ||
       !fixtures(s.regularSchedule) || !fixtures(s.playoffsBracket))
     return fail('存档的赛季、队伍或赛程结构不正确。');
@@ -367,9 +378,17 @@ async function digest(text: string) {
 
 export async function exportSaveJson(snapshot: CareerSaveSnapshot): Promise<string> {
   const payload = JSON.stringify(snapshot);
-  if (encoder.encode(payload).length > MAX_TRANSFER_BYTES - 256) return fail('该存档超过 20 MB，暂时无法导出。');
-  // Don't offer a backup that our importer couldn't restore later.
+  const bytes=encoder.encode(payload);
+  if(bytes.length>MAX_LOGICAL_BYTES)return fail('存档解压后超过 128 MiB。');
   validate(JSON.parse(payload));
+  if(bytes.length>8*1024*1024){
+    const compressed=deflateSync(bytes,{level:6});
+    const data=base64(compressed);
+    const sha256=await digest(payload);
+    const json=JSON.stringify({format:FORMAT,version:2,sha256,size:bytes.length,data});
+    if(json.length>MAX_LOGICAL_BYTES)return fail('压缩备份超过 128 MiB。');
+    return json;
+  }
   const sha256 = await digest(payload);
   return JSON.stringify({ format:FORMAT, version:1, sha256, snapshot });
 }
@@ -377,13 +396,17 @@ export async function exportSaveJson(snapshot: CareerSaveSnapshot): Promise<stri
 export function saveJsonToCode(json: string): string {
   const bytes = encoder.encode(json);
   if (bytes.length > MAX_TRANSFER_BYTES) return fail('该存档超过 20 MB，暂时无法复制存档码。');
+  return PREFIX + base64(bytes).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+}
+
+function base64(bytes:Uint8Array){
   const parts: string[] = [];
   for (let i=0; i<bytes.length; i+=0x6000) parts.push(btoa(String.fromCharCode(...bytes.subarray(i,i+0x6000))));
-  return PREFIX + parts.join('').replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+  return parts.join('');
 }
 
 export async function parseSaveTransfer(raw: string): Promise<CareerSaveSnapshot> {
-  if (raw.length > ENCODED_LIMIT) return fail('存档数据超过 20 MB 限制。');
+  if (raw.length > MAX_LOGICAL_BYTES || (raw.length > ENCODED_LIMIT && !raw.trimStart().startsWith('{'))) return fail('存档数据超过 20 MB 限制。');
   let json = raw.trim();
   if (!json) return fail('请上传 .json 文件或粘贴存档码。');
   if (json.startsWith(PREFIX)) {
@@ -402,18 +425,57 @@ export async function parseSaveTransfer(raw: string): Promise<CareerSaveSnapshot
       return fail('存档码无法解码，请重新复制。');
     }
   } else if (json.startsWith('VCT-SAVE') ) return fail('不支持此存档码版本。请使用兼容版本重新导出。');
-  if (encoder.encode(json).length > MAX_TRANSFER_BYTES) return fail('存档数据超过 20 MB 限制。');
+  const length=encoder.encode(json).length;
+  if(length>MAX_LOGICAL_BYTES||length>MAX_TRANSFER_BYTES&&!json.startsWith('{'))return fail('存档码超过 20 MB 或原始存档超过 128 MiB。');
   let parsed: unknown;
   try { parsed = JSON.parse(json); }
   catch { return fail('不是可读取的 JSON 存档。请检查文件或存档码。'); }
-  if (obj(parsed) && Object.hasOwn(parsed,'format')) {
+  if (obj(parsed) && Object.prototype.hasOwnProperty.call(parsed,'format')) {
+    if(parsed.format===FORMAT&&parsed.version===2){
+      if(Object.keys(parsed).length!==5||typeof parsed.data!=='string'||!int(parsed.size,1,MAX_LOGICAL_BYTES)
+        ||typeof parsed.sha256!=='string'||!/^[a-f0-9]{64}$/.test(parsed.sha256))return fail('压缩备份封装不正确。');
+      try{
+        const raw=atob(parsed.data);
+        const bytes=new Uint8Array(raw.length);
+        for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
+        const snapshot:unknown=inflateBounded(bytes,parsed.size,MAX_LOGICAL_BYTES);
+        auditTree(snapshot);
+        if(await digest(JSON.stringify(snapshot))!==parsed.sha256)return fail('压缩备份校验失败。');
+        return validate(snapshot,false);
+      }catch(error){
+        if(error instanceof SaveTransferError)throw error;
+        return fail('压缩备份损坏或长度不符。');
+      }
+    }
     if (parsed.format !== FORMAT || parsed.version !== 1) return fail('不支持此备份格式或版本。');
     if (Object.keys(parsed).length !== 4) return fail('备份封装字段不正确。');
-    auditTree(parsed);
-    if (typeof parsed.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(parsed.sha256) || !obj(parsed.snapshot) ||
+    if(!obj(parsed.snapshot))return fail('存档校验失败。');
+    auditTree(parsed,true);
+    if (typeof parsed.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(parsed.sha256) ||
         await digest(JSON.stringify(parsed.snapshot)) !== parsed.sha256)
       return fail('存档校验失败：文件不完整或内容已被修改。');
     return validate(parsed.snapshot,false);
+  }
+  if(obj(parsed)&&'reportBlocks' in parsed){
+    // Emergency download from compat-bootstrap, without a running game bundle.
+    auditTree(parsed);
+    const {reportData,...stored}=parsed;
+    if(!Array.isArray(reportData)||!Array.isArray(stored.reportBlocks)||reportData.length>196)
+      return fail('恢复备份缺少完整战报。');
+    try{
+      let total=length;
+      const blocks=reportData.map(block=>{
+        if(!obj(block)||typeof block.details!=='string'||!int(block.size,1,32*1024*1024)
+          ||(total+=block.size)>MAX_LOGICAL_BYTES)throw Error();
+        const decoded=atob(block.details),details=new Uint8Array(decoded.length);
+        for(let i=0;i<decoded.length;i++)details[i]=decoded.charCodeAt(i);
+        return {...block,details} as ReportBlock;
+      });
+      const joined=joinSave(stored as unknown as StoredSave,blocks);
+      auditTree(joined);
+      // Do not trust a downloaded local index, even after verifying its checksum.
+      return validate(JSON.parse(JSON.stringify(joined)));
+    }catch{return fail('恢复备份损坏或分块超限。');}
   }
   return validate(parsed); // Existing raw v1–v4 exports still go through the same structural checks.
 }

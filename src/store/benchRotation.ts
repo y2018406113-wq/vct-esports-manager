@@ -32,18 +32,18 @@ export function rotatePreparation(saved: MatchPreparation, session: RotationSess
     const row = saved.drafts[index];
     if (!row?.[field]) return;
     const agents = {...row[field]}, previous = agents[outgoingId];
-    if (!previous || !Object.hasOwn(AGENTS_BY_ID,previous)) return;
+    if (!previous || !Object.prototype.hasOwnProperty.call(AGENTS_BY_ID,previous)) return;
     delete agents[outgoingId];
     // Keep the other four manual picks. Prefer a practiced, available agent;
     // if the pool is exhausted, the vacated legal pick is always available.
     const taken = new Set(Object.values(agents));
     const recommended = draftAgentsForMap(team,mapId)[incomingId];
-    const trained = [previous,recommended,...incoming.agentPool].find(id => id && Object.hasOwn(AGENTS_BY_ID,id)
+    const trained = [previous,recommended,...incoming.agentPool].find(id => id && Object.prototype.hasOwnProperty.call(AGENTS_BY_ID,id)
       && incoming.agentPool.includes(id) && !taken.has(id));
     const preset = mapPresetLocks(team,mapId)?.[incomingId];
     agents[incomingId] = (preset && !taken.has(preset) ? preset : trained) ?? previous;
     if (Object.keys(agents).length !== 5 || new Set(Object.values(agents)).size !== 5 ||
-      !team.roster.every(p => Object.hasOwn(AGENTS_BY_ID,agents[p.id]!))) return;
+      !team.roster.every(p => Object.prototype.hasOwnProperty.call(AGENTS_BY_ID,agents[p.id]!))) return;
     drafts[index] = {...row,[field]:agents};
   }
   return {...saved, drafts, signature:preparationKey({...initial,[side]:team},phase,week)};

@@ -100,7 +100,7 @@ const checked: Readonly<Record<string, IdentityChange>> = {
 export function restorePublishedIdentity(player: Player): Player {
   if (player.customProfile) return player;
   const id = playerKey(player);
-  const change = Object.hasOwn(checked, id) ? checked[id] : undefined;
+  const change = Object.prototype.hasOwnProperty.call(checked, id) ? checked[id] : undefined;
   if (!change || typeof player.handle !== 'string' || !matchHandle(player.handle, change[0])) return player;
   const [, name, nation, currentDraft] = change;
   const next = name && player.name === name[0] ? name[1] : player.name;

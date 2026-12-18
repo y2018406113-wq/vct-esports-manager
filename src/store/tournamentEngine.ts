@@ -530,7 +530,7 @@ function hasMapFinished(scoreA: number, scoreB: number): boolean {
 export function quickMapRating(team: Team, mapId: MapId) {
   const rating = getTeamAverageRating(team);
   const previous = originalDraft(team);
-  if (!previous && !team.roster.some(p => p.agentPool.some(id => Object.hasOwn(EXTENDED_PLANS, id)))) return rating;
+  if (!previous && !team.roster.some(p => p.agentPool.some(id => Object.prototype.hasOwnProperty.call(EXTENDED_PLANS, id)))) return rating;
   const before = previous && draftAgentsForMap(previous, mapId);
   const after = draftAgentsForMap(team, mapId);
   const delta = team.roster.reduce((sum, p, i) => {

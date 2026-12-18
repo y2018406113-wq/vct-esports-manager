@@ -1,37 +1,43 @@
+import { loadPanel, ViewBoundary } from './components/loadPanel';
 import { HeadCoachOffice, ClubSecretary, type SecretaryTarget } from './components/lobby/HeadCoachOffice';
 import { nextAdvisorMatch, type AdvisorTopic, type Signing } from './store/smartAdvisor';
-import { WorkshopButton } from './components/lobby/PlayerWorkshop';
+import { WorkshopButton } from './components/lobby/WorkshopButton';
 import { isArchivedSeasonYear, type CoachingEdition } from './data/eras/historicalSeasons';
 import { isCircuit2024 } from './store/format2024';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { MarketEntry, OpenMarket } from './components/lobby/manager/MarketEntry';
-import { canLeaveDraft } from './components/bp';
+import { canLeaveDraft } from './components/bp/canLeaveDraft';
 import { BarChart3, GraduationCap, Map, Radio, Trophy } from 'lucide-react';
 import { MatchErrorBoundary } from './components/broadcast/MatchErrorBoundary';
-import { LiveMatchView } from './components/broadcast/LiveMatchView';
-import { MapLabView } from './components/canvas/MapLabView';
-import { SeasonHub, TeamRosterModal, TeamSelectLobby } from './components/lobby';
+import { TeamSelectLobby } from './components/lobby/TeamSelectLobby';
 import { FirstVisitFanNotice, FooterFanDisclaimer } from './components/lobby/FanWorkDisclaimer';
 import { UpdateChangelog } from './components/lobby/UpdateChangelog';
+import { SeasonSponsor } from './components/lobby/SeasonSponsor';
 import { DisplayDensity } from './components/lobby/DisplayDensity';
 import { MatchReportProvider } from './components/reports/MatchReportDialog';
-import { SeasonStats } from './components/reports/SeasonStats';
-import { CareerAwardsNotice } from './components/reports/PlayerHonors';
 import { FinanceDialog, FinanceNotice } from './components/lobby/ClubFinance';
 import { FinanceCrisisNotice } from './components/lobby/FinanceCrisisNotice';
 import { getActiveStageMatches, liveMatchScope, useCareerStore, useMatchStore } from './store';
-import { HistoricalSeasonHub } from './components/lobby/HistoricalSeasonHub';
-import { SeasonGrowthPanel } from './components/lobby/SeasonGrowthPanel';
-import { DynastyOffseason, DynastySeasonEnd } from './components/lobby/DynastyOffseason';
-import { DynastyRoadmap } from './components/lobby/DynastyRoadmap';
-import { CareerNews } from './components/lobby/CareerNews';
-import { SeasonSponsor } from './components/lobby/SeasonSponsor';
-import { ChallengersHub, GrassrootsSeatPanel } from './components/lobby/challengers/ChallengersHub';
 import { isSimulatedDynasty } from './store/futureDynasty';
 import type { HeatmapKillPoint, MapScoreRecord, ScheduleMatch, Team } from './types';
 import { lineupNotice } from './store/transferWindow';
 
+const LiveMatchView = loadPanel(() => import('./components/broadcast/LiveMatchView').then(m => m.LiveMatchView));
+const MapLabView = loadPanel(() => import('./components/canvas/MapLabView').then(m => m.MapLabView));
+const SeasonStats = loadPanel(() => import('./components/reports/SeasonStats').then(m => m.SeasonStats));
 const TransferHub = lazy(() => import('./components/lobby/manager/TransferHub'));
+const SeasonHub = loadPanel(() => import('./components/lobby/SeasonHub').then(m => m.SeasonHub));
+const TeamRosterModal = lazy(() => import('./components/lobby/TeamRosterModal').then(m => ({default:m.TeamRosterModal})));
+const HistoricalSeasonHub = loadPanel(() => import('./components/lobby/HistoricalSeasonHub').then(m => m.HistoricalSeasonHub));
+const SeasonGrowthPanel = loadPanel(() => import('./components/lobby/SeasonGrowthPanel').then(m => m.SeasonGrowthPanel));
+const DynastyOffseason = loadPanel(() => import('./components/lobby/DynastyOffseason').then(m => m.DynastyOffseason));
+const DynastySeasonEnd = loadPanel(() => import('./components/lobby/DynastyOffseason').then(m => m.DynastySeasonEnd));
+const DynastyRoadmap = loadPanel(() => import('./components/lobby/DynastyRoadmap').then(m => m.DynastyRoadmap));
+const CareerNews = loadPanel(() => import('./components/lobby/CareerNews').then(m => m.CareerNews));
+const ChallengersHub = lazy(() => import('./components/lobby/challengers/ChallengersHub').then(m => ({default:m.ChallengersHub})));
+const GrassrootsSeatPanel = lazy(() => import('./components/lobby/challengers/ChallengersHub').then(m => ({default:m.GrassrootsSeatPanel})));
+const CareerAwardsNotice = loadPanel(() => import('./components/reports/PlayerHonors').then(m => m.CareerAwardsNotice));
+
 type AppWorkspaceView = 'CAREER' | 'LIVE_MATCH' | 'MAP_LAB' | 'STATS' | 'MARKET' | 'CHALLENGERS' | 'CHALLENGERS_LIVE' | 'COACH';
 type AppWorkspace = { scope: string; view: AppWorkspaceView; match: ScheduleMatch | null; customId?: string; marketFocus?:'free'|'youth'|'sell'; signing?:Signing; contractFocus?:boolean };
 
@@ -284,6 +290,7 @@ export function App() {
           <button className="circuit-link min-h-11 px-3" onClick={()=>setWorkspace({scope,view:'MARKET',match:null,marketFocus:'youth'})}>去青训营补位</button>
         </div>}
       </aside>}
+      <ViewBoundary key={scope+workspaceView} exit={()=>{setInspectedTeam(null);handleExitToCareer();if(workspaceView==='CAREER')useCareerStore.getState().returnToLobby();}}>
       {/* A grassroots career renders both the review and the league hub. Their sibling keys must never collide. */}
       {activeSlotId && (workspaceView === 'CAREER' || (workspaceView === 'CHALLENGERS' && phase === 'CHALLENGERS')) &&
         <SeasonGrowthPanel key={'growth:' + scope} />}
@@ -372,7 +379,7 @@ export function App() {
         </footer>
       )}
 
-      <TeamRosterModal
+      {inspectedTeam && <TeamRosterModal
         team={inspectedTeam}
         onEditCustom={activeSlotId ? customId => {
           setInspectedTeam(null);
@@ -390,7 +397,8 @@ export function App() {
               }
             : undefined
         }
-      />
+      />}
+      </ViewBoundary>
       {secretaryFinance===scope&&<FinanceDialog close={()=>setSecretaryFinance(undefined)}/>}
       <FirstVisitFanNotice onReady={readyAfterDisclaimer} />
     </div>

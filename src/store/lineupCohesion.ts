@@ -45,7 +45,7 @@ export function validStoredCohesion(team: Team): boolean {
   if (!bonds || typeof bonds !== 'object' || Array.isArray(bonds) || Object.keys(bonds).length > 21) return false;
   const normalized = scoreLineup(team);
   return normalized.lineupCohesion === team.lineupCohesion &&
-    Object.entries(bonds).every(([key, n]) => Object.hasOwn(normalized.lineupBonds!, key) && normalized.lineupBonds![key] === n);
+    Object.entries(bonds).every(([key, n]) => Object.prototype.hasOwnProperty.call(normalized.lineupBonds!, key) && normalized.lineupBonds![key] === n);
 }
 
 export function cohesionAfterPractice(team: Team, maps: number): Team {

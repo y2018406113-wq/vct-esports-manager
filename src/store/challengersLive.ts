@@ -34,7 +34,7 @@ export function prepareChallengersLive(s: Inputs, matchId: string): ActiveChalle
   if (fixture.status !== 'PENDING' || !fixture.teamAId || !fixture.teamBId ||
       fixture.tierStage !== league.phase || !league.mapPool.every(hasTacticalLayout)) return;
   const owned = s.grassroots ? s.grassroots.tier === 'challengers' ? s.userTeamId : undefined : academyTeamId(s.userTeamId);
-  if (!owned || !Object.hasOwn(league.entries, owned)) return;
+  if (!owned || !Object.prototype.hasOwnProperty.call(league.entries, owned)) return;
   const club = league.entries[owned]!;
   if (s.grassroots ? club.kind !== 'grassroots' : club.kind !== 'academy' || club.parentClubId !== s.userTeamId) return;
   const next = nextChallengersFixture(s.challengers, owned);

@@ -109,7 +109,7 @@ function profile(state: CareerState, d: CustomDraft, editing?: Player) {
   const issue = Object.values(draftIssues(state, d, editing, state.seasonYear))[0];
   if (issue) return fail(issue);
   const handle = clean(d.handle), nationality = normalizeCountryRegion(clean(d.nationality));
-  if (!REGION_IDS.includes(d.originRegion) || !Object.hasOwn(customRoles, d.role)) return fail('请选择有效赛区与定位。');
+  if (!REGION_IDS.includes(d.originRegion) || !Object.prototype.hasOwnProperty.call(customRoles, d.role)) return fail('请选择有效赛区与定位。');
   if ([...RATING_DIMENSIONS, 'leadership' as const].some(k => !validSkillScore(d[k])))
     return fail('六维需为 50–99 的整数。');
   const attackSkill = d.attackSkill === undefined ? sideSkillScore(editing?.customProfile?.attackSkill) : d.attackSkill;

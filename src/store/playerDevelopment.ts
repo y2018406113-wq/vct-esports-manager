@@ -66,7 +66,7 @@ const classicProfessionals = new Set([...CONTRACTED_PLAYERS_2026, ...FREE_AGENTS
 
 export function rosterAgeYear(state: Pick<CareerState, 'activeSlotId' | 'seasonYear' | 'teams'>, teamId: string): number {
   // A registered club uses the active season; standalone archive previews use their edition.
-  return state.activeSlotId && Object.hasOwn(state.teams, teamId)
+  return state.activeSlotId && Object.prototype.hasOwnProperty.call(state.teams, teamId)
     ? state.seasonYear : parseHistoricalYear(teamId) ?? state.seasonYear;
 }
 

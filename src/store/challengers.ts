@@ -165,7 +165,7 @@ function replaceLeague(s:ChallengersState,league:ChallengersLeague) {
 export function getChallengersEntry(s:ChallengersState,teamId:string):ChallengersEntry|undefined {
   for(const region of REGION_IDS){
     const league=s.regions[region];
-    if(Object.hasOwn(league.entries,teamId)) return league.entries[teamId];
+    if(Object.prototype.hasOwnProperty.call(league.entries,teamId)) return league.entries[teamId];
   }
 }
 export function getChallengersFixture(s:ChallengersState,matchId:string) {
@@ -409,7 +409,7 @@ export function validChallengersState(value:unknown,validTeam?:(v:unknown)=>bool
       for(const p of ps) seenPlayers.add(p);
       seenTeams.add(key);
     }
-    if(l.championId!==undefined&&(!isId(l.championId)||!Object.hasOwn(entries,l.championId))) return false;
+    if(l.championId!==undefined&&(!isId(l.championId)||!Object.prototype.hasOwnProperty.call(entries,l.championId))) return false;
     if(l.ascensionWinnerId!==undefined&&(!isId(l.ascensionWinnerId)||l.phase!=='complete'||
       !canEnterAscension(entries[l.ascensionWinnerId]))) return false;
     if(l.ascensionQualifierIds!==undefined&&(!Array.isArray(l.ascensionQualifierIds)||l.ascensionQualifierIds.length>4||
@@ -418,7 +418,7 @@ export function validChallengersState(value:unknown,validTeam?:(v:unknown)=>bool
     const matchIds=new Set<string>(), completed=new Set<string>();
     for(const f of l.fixtures){
       if(!isRecord(f)||!isId(f.id)||matchIds.has(f.id)||f.year!==year||f.region!==id||!isCount(f.round,25)||!f.round||
-        !isId(f.teamAId)||!isId(f.teamBId)||f.teamAId===f.teamBId||!Object.hasOwn(entries,f.teamAId)||!Object.hasOwn(entries,f.teamBId)||
+        !isId(f.teamAId)||!isId(f.teamBId)||f.teamAId===f.teamBId||!Object.prototype.hasOwnProperty.call(entries,f.teamAId)||!Object.prototype.hasOwnProperty.call(entries,f.teamBId)||
         (f.tierStage!=='regular'&&f.tierStage!=='playoffs'&&f.tierStage!=='ascension')||
         (f.bestOf!==3&&f.bestOf!==5)||!Array.isArray(f.mapResults)||f.mapResults.length>f.bestOf||
         f.mapResults.some(m=>!isRecord(m)||!compatibleMap(m as unknown as MapScoreRecord,pool))) return false;

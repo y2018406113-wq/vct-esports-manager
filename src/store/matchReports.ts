@@ -1,3 +1,5 @@
+import { hasReportIndex } from './reportArchive';
+import { appendReport, inheritReportNames } from './regenRegistry';
 import { playedMapParticipants, registerForMaps, roundsByParticipant } from '../engine/MapLineups';
 import { MAPS_BY_ID } from '../data/maps';
 import { chooseCombatAwards } from '../engine/CombatScore';
@@ -89,7 +91,7 @@ export function createMatchReport(
     teamA: toTeam(match.teamAId, teamA), teamB: toTeam(match.teamBId, teamB),
     userTeamId: state.userTeamId ?? undefined, score: [match.teamAMapsWon, match.teamBMapsWon],
     maps: match.mapResults.map((m, i) => [
-      match.historicalMapPoolId === null || !Object.hasOwn(MAPS_BY_ID, m.mapId) ? null : m.mapId,
+      match.historicalMapPoolId === null || !Object.prototype.hasOwnProperty.call(MAPS_BY_ID, m.mapId) ? null : m.mapId,
       m.teamAScore, m.teamBScore, evidence ? sourceMaps[i]?.source : undefined,
     ]),
     players: [], scoreOnly, competition: fixtureCompetition(match),
@@ -136,7 +138,7 @@ export function withMatchReport(state: SourceSchedule, match: ScheduleMatch, evi
   frozen?: FrozenSeries, scoreOnly: MatchReport['scoreOnly'] = 'simulated') {
   const report = createMatchReport(state, match, evidence, frozen, scoreOnly);
   if (!report) return state.matchReports ?? {};
-  return { ...state.matchReports, [reportKey(report.year, report.id)]: report };
+  return appendReport(state.matchReports??{},reportKey(report.year, report.id),report);
 }
 
 function schedules(state: SourceSchedule): ScheduleMatch[][] {
@@ -154,6 +156,7 @@ function schedules(state: SourceSchedule): ScheduleMatch[][] {
 /** Schedule aliases are not extra matches. Preserve legacy score-only reports on year rollover. */
 export function allMatchReports(state: SourceSchedule): Record<string, MatchReport> {
   const all = { ...state.matchReports };
+  const added:MatchReport[]=[];
   for (const ms of schedules(state)) for (const match of ms) {
     if (match.status !== 'COMPLETED') continue;
     const key = reportKey(state.seasonYear, match.id);
@@ -164,13 +167,15 @@ export function allMatchReports(state: SourceSchedule): Record<string, MatchRepo
       continue;
     }
     const report = createMatchReport(state, match);
-    if (report) all[key] = report;
+    if (report) {all[key] = report;added.push(report);}
   }
+  inheritReportNames(state.matchReports,all,added);
   return all;
 }
 
 export function readMatchReports(saved: unknown): Record<string, MatchReport> {
   if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return {};
+  if(hasReportIndex(saved as Record<string, MatchReport>))return saved as Record<string, MatchReport>;
   const all: Record<string, MatchReport> = {};
   for (const row of Object.values(saved) as MatchReport[]) {
     if (!row || typeof row.id !== 'string' || !Number.isInteger(row.year) || row.year < 2024 ||
@@ -180,7 +185,7 @@ export function readMatchReports(saved: unknown): Record<string, MatchReport> {
       typeof t.name === 'string' && typeof t.shortName === 'string')) continue;
     const maps = row.maps.filter(m => Array.isArray(m) && measured(m[1]) && measured(m[2]))
       .map(([id, a, b, source]): MatchReport['maps'][number] => [
-        id && Object.hasOwn(MAPS_BY_ID, id) ? id : null, a, b,
+        id && Object.prototype.hasOwnProperty.call(MAPS_BY_ID, id) ? id : null, a, b,
         source === 'live' || source === 'quick' ? source : undefined,
       ]);
     const rounds = maps.reduce((acc, m) => acc + m[1] + m[2], 0);

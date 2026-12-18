@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { motion, useReducedMotion } from 'framer-motion';
 import {
   ArrowDownUp,
   ArrowRight,
@@ -138,7 +137,6 @@ function DeleteSaveDialog({ slot, onCancel, onConfirm }: {
 }
 
 export function TeamSelectLobby({ onInspectTeam, onEditionChange }: TeamSelectLobbyProps) {
-  const reduceMotion = useReducedMotion();
   const [edition, setEdition] = useState<CoachingEdition>('classic');
   const historical = edition === 'classic' ? null : historicalEdition(edition);
   useEffect(() => { onEditionChange?.(edition); }, [edition, onEditionChange]);
@@ -260,8 +258,7 @@ export function TeamSelectLobby({ onInspectTeam, onEditionChange }: TeamSelectLo
   }
 
   return (
-    <motion.main initial={reduceMotion ? false : { opacity: 0.6 }} animate={{ opacity: 1 }}
-      transition={{ duration: 0.16 }} className="career-start">
+    <main className="career-start">
       <div className="mx-auto max-w-7xl">
         <section className="save-strip" aria-labelledby="career-saves-title">
             <div className="portable-save-heading">
@@ -307,8 +304,7 @@ export function TeamSelectLobby({ onInspectTeam, onEditionChange }: TeamSelectLo
           <div className="season-cover">
             <p className="coach-kicker"><span aria-hidden="true" />新建生涯 · 选择执教年份</p>
             <h1>
-              <motion.span key={edition} className="hero-season" initial={reduceMotion ? false : { opacity: .4, x: -5 }}
-                animate={{ opacity: 1, x: 0 }} transition={{ duration: .2 }}>{year}</motion.span>
+              <span key={edition} className="hero-season">{year}</span>
               {previewOnly ? '赛前资料' : historical ? '历史赛季' : '经典模式'}
             </h1>
             <p className="entry-summary">
@@ -493,6 +489,6 @@ export function TeamSelectLobby({ onInspectTeam, onEditionChange }: TeamSelectLo
         {selectedTeam && compare && <ClubComparison team={selectedTeam} challenger={compare}
           onChoose={choose} onClose={() => setCompare(null)}/>}
       </div>
-    </motion.main>
+    </main>
   );
 }

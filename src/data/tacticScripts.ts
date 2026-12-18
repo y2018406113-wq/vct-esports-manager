@@ -27,14 +27,14 @@ export const defaultScript: TacticScript = { opening: 'auto', mid: 'auto', post:
 export function validScript(value: unknown): value is TacticScript {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const s = value as TacticScript;
-  return typeof s.opening === 'string' && Object.hasOwn(openingChoices, s.opening) &&
-    typeof s.mid === 'string' && Object.hasOwn(midChoices, s.mid) &&
-    typeof s.post === 'string' && Object.hasOwn(postChoices, s.post) &&
-    typeof s.risk === 'string' && Object.hasOwn(riskChoices, s.risk) &&
+  return typeof s.opening === 'string' && Object.prototype.hasOwnProperty.call(openingChoices, s.opening) &&
+    typeof s.mid === 'string' && Object.prototype.hasOwnProperty.call(midChoices, s.mid) &&
+    typeof s.post === 'string' && Object.prototype.hasOwnProperty.call(postChoices, s.post) &&
+    typeof s.risk === 'string' && Object.prototype.hasOwnProperty.call(riskChoices, s.risk) &&
     (s.sniper === undefined || (typeof s.sniper === 'string' && !!s.sniper)) &&
     !!s.duties && typeof s.duties === 'object' && !Array.isArray(s.duties) &&
     Object.keys(s.duties).length <= 5 && Object.entries(s.duties).every(([id, v]) =>
-      !!id && typeof v === 'string' && Object.hasOwn(dutyChoices, v));
+      !!id && typeof v === 'string' && Object.prototype.hasOwnProperty.call(dutyChoices, v));
 }
 
 // Store stable career identities. Live assignments use only the current starters' IDs:
@@ -55,7 +55,7 @@ export function scriptFor(team: Team, map: MapId, side: ScriptSide): TacticScrip
   for (const p of team.roster) {
     const key = playerKey(p);
     if (stored.sniper === key) sniper = p.id;
-    if (Object.hasOwn(stored.duties, key)) duties[p.id] = stored.duties[key]!;
+    if (Object.prototype.hasOwnProperty.call(stored.duties, key)) duties[p.id] = stored.duties[key]!;
   }
   return { ...stored, duties, sniper };
 }

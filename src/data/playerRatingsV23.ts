@@ -25,7 +25,7 @@ const weights = {
 const bands = [[93, 96, 0.04], [88, 92, 0.176], [81, 87, 0.477], [72, 80, 0.307]] as const;
 
 export function starterRatingV23(id: string): RatedStarter | undefined {
-  return Object.hasOwn(starters, id) ? starters[id] : undefined;
+  return Object.prototype.hasOwnProperty.call(starters, id) ? starters[id] : undefined;
 }
 
 export function schemeBRaw(attrs: PlayerAttributes & { role: PlayerRole }, isIgl: boolean): number {

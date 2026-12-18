@@ -65,7 +65,7 @@ export function defaultContract(p: Player, free: boolean, employer?: Team): Mark
 
 export function contractOf(book: TransferBook, player: Player): MarketContract {
   const key = playerKey(player);
-  return Object.hasOwn(book.contracts, key) ? book.contracts[key]! : defaultContract(player, player.teamId === 'free-agent');
+  return Object.prototype.hasOwnProperty.call(book.contracts, key) ? book.contracts[key]! : defaultContract(player, player.teamId === 'free-agent');
 }
 
 // Additional registered substitutes never enter the five match slots until promoted.
@@ -129,7 +129,7 @@ export function transferBook(pool: Pool, saved?: TransferBook, nextYear = false)
   for (const team of Object.values(pool.teams)) for (const p of registeredPlayers(team, academy)) add(p, false, team);
   for (const p of pool.youthAcademy?.players ?? []) {
     const employer = pool.teams[p.teamId];
-    if (employer && !Object.hasOwn(contracts,playerKey(p))) add(p,false,employer);
+    if (employer && !Object.prototype.hasOwnProperty.call(contracts,playerKey(p))) add(p,false,employer);
   }
   for (const p of pool.freeAgents) add(p, true);
   const fresh: TransferBook = {
@@ -155,22 +155,22 @@ export function transferBook(pool: Pool, saved?: TransferBook, nextYear = false)
   if (count(saved.round)) fresh.round = saved.round;
   if (count(saved.serial)) fresh.serial = saved.serial;
   for (const [id, amount] of Object.entries(saved.bonusClaims ?? {})) {
-    if (!Object.hasOwn(pool.teams, id) || !money(amount) || !money(fresh.bonusReserve + amount)) continue;
+    if (!Object.prototype.hasOwnProperty.call(pool.teams, id) || !money(amount) || !money(fresh.bonusReserve + amount)) continue;
     fresh.bonusReserve += amount;
     fresh.bonusClaims[id] = amount;
   }
   for (const [key, expiry] of Object.entries(saved.cooldowns ?? {})) {
-    if (Object.hasOwn(contracts, key) && count(expiry) && expiry > fresh.round) fresh.cooldowns[key] = expiry;
+    if (Object.prototype.hasOwnProperty.call(contracts, key) && count(expiry) && expiry > fresh.round) fresh.cooldowns[key] = expiry;
   }
   for (const [id, expiry] of Object.entries(saved.declinedBuyers ?? {})) {
-    if (Object.hasOwn(pool.teams, id) && count(expiry) && expiry > fresh.round) fresh.declinedBuyers[id] = expiry;
+    if (Object.prototype.hasOwnProperty.call(pool.teams, id) && count(expiry) && expiry > fresh.round) fresh.declinedBuyers[id] = expiry;
   }
   if (Array.isArray(saved.inbox)) fresh.inbox = saved.inbox.filter(b => b && typeof b.id === 'string'
-    && typeof b.playerId === 'string' && typeof b.buyerId === 'string' && Object.hasOwn(pool.teams, b.buyerId)
+    && typeof b.playerId === 'string' && typeof b.buyerId === 'string' && Object.prototype.hasOwnProperty.call(pool.teams, b.buyerId)
     && count(b.expires) && b.expires > fresh.round && money(b.cash) && money(b.ceiling) && b.cash <= b.ceiling
     && (b.acs === undefined || (Number.isFinite(b.acs) && b.acs >= 0))).slice(0, 3);
   const loan = saved.loan;
-  if (loan && Object.hasOwn(pool.teams, loan.partnerId) && count(loan.due) && loan.due > fresh.round &&
+  if (loan && Object.prototype.hasOwnProperty.call(pool.teams, loan.partnerId) && count(loan.due) && loan.due > fresh.round &&
     typeof loan.targetId === 'string' && typeof loan.outgoingId === 'string') fresh.loan = loan;
   const t = saved.talk;
   if (!fresh.loan && t && (t.seat === undefined || t.seat === 'bench' || t.seat === 'vacancy'
@@ -178,7 +178,7 @@ export function transferBook(pool: Pool, saved?: TransferBook, nextYear = false)
     && (t.outgoingId === undefined || typeof t.outgoingId === 'string')
     && [t.targetIds,t.outgoingIds].every(ids=>ids===undefined||(Array.isArray(ids)&&unique(ids)&&ids.every(id=>typeof id==='string')))
     && typeof t.targetId === 'string' && kinds.includes(t.kind)
-    && (t.kind === 'free' ? t.sellerId === null : !!t.sellerId && Object.hasOwn(pool.teams, t.sellerId))
+    && (t.kind === 'free' ? t.sellerId === null : !!t.sellerId && Object.prototype.hasOwnProperty.call(pool.teams, t.sellerId))
     && oneToThree(t.patience) && (t.kind==='swap'?signedMoney(t.cash)&&signedMoney(t.asking):money(t.cash)&&money(t.asking)) && money(t.bonus)
     && (t.premium === undefined || money(t.premium)) && typeof t.message === 'string' && ['豪门', '务实', '重建'].includes(t.personality)) fresh.talk = t;
   return fresh;
@@ -410,7 +410,7 @@ const bundleLimit = 3;
 const unique = (ids: string[]) => ids.length <= bundleLimit && new Set(ids).size === ids.length;
 export function planDeal(s: CareerState, t: Proposal) {
   const home = s.userTeamId && s.teams[s.userTeamId];
-  const seller = t.sellerId && Object.hasOwn(s.teams,t.sellerId) ? s.teams[t.sellerId] : undefined;
+  const seller = t.sellerId && Object.prototype.hasOwnProperty.call(s.teams,t.sellerId) ? s.teams[t.sellerId] : undefined;
   if (!home || !kinds.includes(t.kind) || (t.kind === 'free' ? t.sellerId !== null : !seller || home.id === seller.id)) return;
   const exchange = t.kind === 'swap' || t.kind === 'loan';
   const targetIds = t.targetIds ?? [t.targetId];
@@ -614,7 +614,7 @@ function sign(s: CareerState, t: Talk, cmd: Extract<TransferCommand, { type:'per
 }
 
 export function salePlan(s: CareerState, playerId: string, buyerId: string, swap?:Player) {
-  const home=s.userTeamId&&s.teams[s.userTeamId], buyer=Object.hasOwn(s.teams,buyerId)?s.teams[buyerId]:undefined;
+  const home=s.userTeamId&&s.teams[s.userTeamId], buyer=Object.prototype.hasOwnProperty.call(s.teams,buyerId)?s.teams[buyerId]:undefined;
   if (!home||!buyer||home.id===buyer.id) return;
   const player=teamSales(s,home).find(p=>p.id===playerId);
   if (!player||player.emergencyCallUp||!marketRegion(player)) return;

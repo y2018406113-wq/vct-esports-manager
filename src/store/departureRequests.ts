@@ -36,7 +36,7 @@ export function currentRequests(pool: Pool, book: TransferBook, saved = book.req
     for (const p of registeredPlayers(team,reserves)) {
       const key = playerKey(p), entry = saved[key], c = book.contracts[key];
       if (!entry || !c || c.renewal || entry.club !== clubKey(team.id) || p.emergencyCallUp ||
-          typeof entry.listed !== 'boolean' || typeof entry.reason !== 'string' || !Object.hasOwn(departureReasons,entry.reason) ||
+          typeof entry.listed !== 'boolean' || typeof entry.reason !== 'string' || !Object.prototype.hasOwnProperty.call(departureReasons,entry.reason) ||
           !Number.isSafeInteger(entry.year) || entry.year < 2024 || entry.year > (pool.seasonYear ?? 9999) ||
           (entry.reason === 'expiry' && pool.seasonYear && c.expiresAfter !== pool.seasonYear)) continue;
       requests[key] = entry;

@@ -19,7 +19,7 @@ const GUN_STYLE = {
 } as const;
 
 export function tracerStyle(weaponId: string | undefined) {
-  const skill = weaponId && Object.hasOwn(ULT_STYLE, weaponId)
+  const skill = weaponId && Object.prototype.hasOwnProperty.call(ULT_STYLE, weaponId)
     ? ULT_STYLE[weaponId as keyof typeof ULT_STYLE] : undefined;
   if (skill) return skill;
   const category = weaponId && WEAPONS_BY_ID[weaponId]?.category;

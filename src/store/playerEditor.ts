@@ -93,7 +93,7 @@ function record(value: unknown): value is Record<string, unknown> {
 }
 
 function requireFields(obj: Record<string, unknown>, fields: readonly string[]) {
-  if (Object.keys(obj).length !== fields.length || fields.some(k => !Object.hasOwn(obj, k))) {
+  if (Object.keys(obj).length !== fields.length || fields.some(k => !Object.prototype.hasOwnProperty.call(obj, k))) {
     throw new Error('补丁字段缺失或包含不允许的字段。');
   }
 }
@@ -133,7 +133,7 @@ export function readLibrary(input: unknown, slot?: Roster): PlayerPatches {
   const seen = new Set<string>();
   const patches: PlayerPatches = {};
   for (const entry of input.players) {
-    if (!record(entry) || !Object.hasOwn(entry, 'id')) throw new Error('补丁中缺少选手 ID。');
+    if (!record(entry) || !Object.prototype.hasOwnProperty.call(entry, 'id')) throw new Error('补丁中缺少选手 ID。');
     const { id, ...raw } = entry;
     if (typeof id !== 'string' || !allowed.has(id)) throw new Error('补丁含有不属于当前范围的选手，请确认赛季与存档。');
     const base = sourcePlayer(id);

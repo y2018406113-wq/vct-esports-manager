@@ -24,7 +24,7 @@ const clockwise = ({ left, top, right, bottom }) => [
 ];
 
 export function visualCollisionPolygons(map) {
-  const joint = Object.hasOwn(edges, map.id) && edges[map.id];
+  const joint = Object.prototype.hasOwnProperty.call(edges, map.id) && edges[map.id];
   if (!joint) return map.collisionPolygons;
   const [boxId, wallId] = joint;
   const box = map.collisionPolygons.find(p => p.id === boxId);

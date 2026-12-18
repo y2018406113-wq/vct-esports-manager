@@ -54,14 +54,14 @@ export function academyChallengersEntry(state: CareerState): ChallengersEntry | 
   };
   // Keep generated reserves consistently identified per club/season, without
   // charging the club, exposing them in the market, or cloning any starter.
-  const used=careerRegenIds(state);
+  let used:Set<string>|undefined;
   for (const [i, role] of roles.entries()) {
     if (roster.length === 5) break;
     if (roster.some(p => p.role === role)) continue;
     const coverId = id + ':p:challengers-cover-' + year + '-' + club + '-' + i;
     const existing = current?.roster.find(p=>p.id===coverId);
     if(existing){roster.push(existing);continue;}
-    const cover = rookie(team, role, year, i, used);
+    const cover = rookie(team, role, year, i, used??=careerRegenIds(state));
     const past = Object.values(state.challengers?.regions[home.region].reports??{})
       .map(r=>r.players.find(p=>p[0]===coverId)?.[1]).find(Boolean);
     roster.push({ ...cover, id:coverId, ...(past?{handle:past,name:past}:{}), emergencyCallUp: true });

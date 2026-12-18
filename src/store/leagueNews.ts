@@ -185,7 +185,7 @@ const metadata = new Set<CareerPhase>(['LOBBY','CHALLENGERS','KICKOFF','MASTERS_
 const object = (v:unknown): v is Record<string,unknown> => !!v && typeof v==='object' && !Array.isArray(v);
 const string = (v:unknown, max:number): v is string => typeof v==='string' && v.trim().length>0 && v.length<=max;
 function readItem(v:unknown): LeagueNewsItem | undefined {
-  if (!object(v) || !string(v.kind,32) || !Object.hasOwn(LEAGUE_NEWS_META,v.kind) ||
+  if (!object(v) || !string(v.kind,32) || !Object.prototype.hasOwnProperty.call(LEAGUE_NEWS_META,v.kind) ||
       !positiveWeek(v.seasonYear) || v.seasonYear<2024 || v.seasonYear>9999 ||
       !string(v.title,480) || !string(v.body,1500) ||
       !Array.isArray(v.teamIds) || v.teamIds.length>6 || !v.teamIds.every(id=>string(id,180)) ||

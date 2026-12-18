@@ -1,10 +1,15 @@
+import { joinSave, splitSave, type ReportBlock, type StoredSave } from './reportArchive';
 import type { CareerSaveSnapshot, SaveSlotMeta } from '../types';
 import { parseHistoricalYear } from '../data/eras/historicalSeasons';
 import { internationalVenue } from '../data/eras/internationalVenues';
 
 const DB_NAME = 'vct_esports_manager_db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
+const META='career_meta';
+const BLOCKS='career_reports';
+const blockRange=(slot:string)=>IDBKeyRange.bound([slot],[slot,[]]);
 const STORE_NAME = 'career_saves';
+const stores=[META,BLOCKS,STORE_NAME];
 const LS_PREFIX = 'vct2026_save_';
 const LS_META_KEY = 'vct2026_save_meta_index';
 // Separate storage so older builds cannot list or accidentally migrate historical slots.
@@ -97,6 +102,8 @@ function openDatabase(archive: boolean): Promise<IDBDatabase> {
     const request = globalThis.indexedDB.open(archive ? `${DB_NAME}_history_v4` : DB_NAME, DB_VERSION);
     request.onupgradeneeded = () => {
       const db = request.result;
+      if(!db.objectStoreNames.contains(META))db.createObjectStore(META,{keyPath:'slotId'});
+      if(!db.objectStoreNames.contains(BLOCKS))db.createObjectStore(BLOCKS);
       if (!db.objectStoreNames.contains(STORE_NAME)) {
         db.createObjectStore(STORE_NAME, { keyPath: 'slotId' });
       }
@@ -111,6 +118,36 @@ function openDatabase(archive: boolean): Promise<IDBDatabase> {
     };
     request.onerror = () => reject(request.error ?? new Error('Failed to open IndexedDB'));
   });
+}
+
+// All three stores commit together, including recovery copies. Unchanged blocks
+// are identified by key only; ordinary saves neither fetch nor rewrite them.
+function writeSave(tx:IDBTransaction,save:CareerSaveSnapshot,insert=false){
+  const {body,blocks}=splitSave(save);
+  const store=tx.objectStore(STORE_NAME);
+  if(insert)store.add(body);else store.put(body);
+  tx.objectStore(META).put(toSlotMeta(save));
+  const archive=tx.objectStore(BLOCKS);
+  const keys=archive.getAllKeys(blockRange(save.slotId));
+  keys.onsuccess=()=>{
+    const retained=new Set<number>();
+    for(const key of keys.result as [string,number,string][]){
+      if(blocks[key[1]]?.token===key[2])retained.add(key[1]);
+      else archive.delete(key);
+    }
+    blocks.forEach((block,i)=>{
+      if(!retained.has(i))archive.put(block,[save.slotId,i,block.token]);
+    });
+  };
+}
+
+function readSave(tx:IDBTransaction,slot:string,done:(save?:CareerSaveSnapshot)=>void,fail:(error:unknown)=>void){
+  const body=tx.objectStore(STORE_NAME).get(slot);
+  const blocks=tx.objectStore(BLOCKS).getAll(blockRange(slot));
+  blocks.onsuccess=()=>{
+    try{done(body.result?joinSave(body.result as StoredSave,blocks.result as ReportBlock[]):undefined);}
+    catch(error){fail(error);}
+  };
 }
 
 function saveToLocalStorage(snapshot: CareerSaveSnapshot): void {
@@ -153,6 +190,10 @@ function deleteFromLocalStorage(slotId: string): void {
 const pendingMirrors = new Map<string,CareerSaveSnapshot>();
 const mirrorEpoch = new Map<string,number>();
 let mirrorScheduled = false;
+// These histories already exceed Web Storage quota. Avoid serializing them on every autosave.
+function largeSave(save:CareerSaveSnapshot){
+  return save.matchReports && Object.keys(save.matchReports).length>3000;
+}
 function queueMirror(snapshot:CareerSaveSnapshot) {
   pendingMirrors.set(snapshot.slotId,snapshot);
   if(mirrorScheduled)return;
@@ -188,19 +229,19 @@ export async function saveCareerSnapshot(
     try {
       const db = await openDatabase(archive);
       await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(STORE_NAME, 'readwrite');
-        const store = tx.objectStore(STORE_NAME);
-        store.put(snapshot);
+        const tx = db.transaction(stores, 'readwrite');
+        try { writeSave(tx,snapshot); }
+        catch(error){tx.abort();db.close();reject(error);return;}
         tx.oncomplete = () => {
           db.close();
           resolve();
         };
-        tx.onerror = () => {
+        tx.onabort = () => {
           db.close();
           reject(tx.error ?? new Error('IndexedDB write failed'));
         };
       });
-      if (hasLocalStorage() && mirrorEpoch.get(snapshot.slotId)===sequence) {
+      if (hasLocalStorage() && mirrorEpoch.get(snapshot.slotId)===sequence && !largeSave(snapshot)) {
         try {
           if(background&&typeof window!=='undefined')queueMirror(snapshot);
           else saveToLocalStorage(snapshot);
@@ -237,21 +278,15 @@ export async function loadCareerSnapshot(
     try {
       const db = await openDatabase(archiveNamespace(slotId));
       const result = await new Promise<CareerSaveSnapshot | null>((resolve, reject) => {
-        const tx = db.transaction(STORE_NAME, 'readonly');
-        const store = tx.objectStore(STORE_NAME);
-        const req = store.get(slotId);
-        req.onsuccess = () => {
-          db.close();
-          resolve((req.result as CareerSaveSnapshot | undefined) ?? null);
-        };
-        req.onerror = () => {
-          db.close();
-          reject(req.error ?? new Error('IndexedDB read failed'));
-        };
+        const tx=db.transaction([STORE_NAME,BLOCKS],'readonly');
+        tx.onabort=()=>reject(tx.error);
+        readSave(tx,slotId,save=>resolve(save??null),error=>reject(new RestoreConflict(String(error))));
+        db.close();
       });
-      if (result) return result;
-    } catch {
-      // Fall through to localStorage
+      if(result)return result;
+    } catch(error) {
+      if(error instanceof RestoreConflict)throw error;
+      // Fall through to localStorage only when the primary is unavailable.
     }
   }
 
@@ -271,22 +306,30 @@ async function listNamespace(archive: boolean): Promise<SaveSlotMeta[]> {
   if (hasIndexedDB()) {
     try {
       const db = await openDatabase(archive);
-      const all = await new Promise<CareerSaveSnapshot[]>((resolve, reject) => {
-        const tx = db.transaction(STORE_NAME, 'readonly');
-        const store = tx.objectStore(STORE_NAME);
-        const req = store.getAll();
-        req.onsuccess = () => {
-          db.close();
-          resolve((req.result as CareerSaveSnapshot[] | undefined) ?? []);
+      const all = await new Promise<SaveSlotMeta[]>((resolve,reject)=>{
+        const tx=db.transaction([STORE_NAME,META],'readwrite');
+        const saves=tx.objectStore(STORE_NAME),meta=tx.objectStore(META);
+        const keys=saves.getAllKeys(),rows=meta.getAll();
+        const result:SaveSlotMeta[]=[];
+        rows.onsuccess=()=>{
+          const bySlot=new Map((rows.result as SaveSlotMeta[]).map(row=>[row.slotId,row]));
+          for(const slot of keys.result as string[]){
+            const existing=bySlot.get(slot);
+            if(existing){result.push(existing);continue;}
+            // v1 slots: backfill only a missing summary, leaving the original intact.
+            const request=saves.get(slot);
+            request.onsuccess=()=>{
+              const summary=toSlotMeta(request.result);
+              result.push(summary);
+              meta.put(summary);
+            };
+          }
         };
-        req.onerror = () => {
-          db.close();
-          reject(req.error ?? new Error('IndexedDB getAll failed'));
-        };
+        tx.oncomplete=()=>resolve(result);
+        tx.onabort=()=>reject(tx.error);
+        db.close();
       });
-      return all
-        .map(toSlotMeta)
-        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+      return all.sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
     } catch {
       // Fall through
     }
@@ -314,14 +357,16 @@ export async function deleteCareerSaveSlot(slotId: string): Promise<void> {
     try {
       const db = await openDatabase(archiveNamespace(slotId));
       await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(STORE_NAME, 'readwrite');
+        const tx = db.transaction(stores, 'readwrite');
         const store = tx.objectStore(STORE_NAME);
         store.delete(slotId);
+        tx.objectStore(META).delete(slotId);
+        tx.objectStore(BLOCKS).delete(blockRange(slotId));
         tx.oncomplete = () => {
           db.close();
           resolve();
         };
-        tx.onerror = () => {
+        tx.onabort = () => {
           db.close();
           reject(tx.error ?? new Error('IndexedDB delete failed'));
         };
@@ -394,24 +439,23 @@ export async function commitCareerRestore(
     const db = await openDatabase(archive);
     try {
       await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(STORE_NAME, 'readwrite');
+        const tx = db.transaction(stores, 'readwrite');
         let issue:unknown;
         tx.onabort = () => reject(issue ?? tx.error ?? new Error('恢复事务失败'));
         tx.oncomplete = () => resolve();
-        const store = tx.objectStore(STORE_NAME);
-        const read = store.get(slotId);
-        read.onsuccess = () => {
-          try {
-            // Compare *inside* the transaction, not when the dialog opened.
-            check(read.result);
-            if (backup) store.add(backup);
-            if (read.result) store.put(snapshot); else store.add(snapshot);
-          } catch (error) { issue = error; tx.abort(); }
-        };
+        readSave(tx,slotId,current=>{
+          check(current);
+          if(backup)writeSave(tx,backup,true);
+          writeSave(tx,snapshot,!current);
+        },error=>{issue=error;tx.abort();});
       });
     } finally { db.close(); }
+    for(const save of backup?[snapshot,backup]:[snapshot]){
+      pendingMirrors.delete(save.slotId);
+      mirrorEpoch.set(save.slotId,(mirrorEpoch.get(save.slotId)??0)+1);
+    }
     if (hasLocalStorage()) {
-      try { saveToLocalStorage(snapshot); if (backup) saveToLocalStorage(backup); }
+      try { if(!largeSave(snapshot))saveToLocalStorage(snapshot); if (backup&&!largeSave(backup)) saveToLocalStorage(backup); }
       catch { /* IndexedDB has committed both records; mirror is best effort. */ }
     }
   } else if (hasLocalStorage()) {

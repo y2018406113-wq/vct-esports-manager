@@ -138,6 +138,9 @@
   };
   win.addEventListener('vite:preloadError', function (event) {
     record('vite:preloadError · ' + describe(event.payload));
+    // A navigation while offline would destroy the working lobby and its
+    // in-memory career. Let the mounted view's error boundary handle it.
+    if (phase === 'ready' && win.navigator.onLine === false) return;
     if (fresh()) event.preventDefault();
     else { event.preventDefault(); fail(event.payload || '更新资源仍无法加载。'); }
   });
@@ -145,6 +148,7 @@
     if (autoscheduled) return;
     var element = event.target;
     if (localModule(element)) {
+      if (phase === 'ready' && win.navigator.onLine === false) return;
       record('模块脚本 error · ' + new URL(element.src).pathname + '（浏览器未提供 HTTP 状态或解析原因）');
       if (!fresh()) fail('游戏脚本无法加载：' + new URL(element.src).pathname);
     } else if (event instanceof ErrorEvent && (!event.filename ||
@@ -175,8 +179,27 @@
         req.onsuccess = function () {
           var db = req.result;
           if (!db.objectStoreNames.contains('career_saves')) { db.close(); finish([]); return; }
-          var tx = db.transaction('career_saves', 'readonly');
+          var packed = db.objectStoreNames.contains('career_reports');
+          var tx = db.transaction(packed ? ['career_saves', 'career_reports'] : 'career_saves', 'readonly');
           var query = tx.objectStore('career_saves').getAll();
+          // Rescue mode also runs when the main bundle cannot start. Carry
+          // compressed blocks verbatim for the regular importer to verify.
+          if (packed) query.onsuccess = function () {
+            query.result.forEach(function (row) {
+              if (!row.reportBlocks) return;
+              var parts = tx.objectStore('career_reports').getAll(IDBKeyRange.bound([row.slotId], [row.slotId, []]));
+              parts.onsuccess = function () {
+                row.reportData = parts.result.map(function (block) {
+                  var bytes = block.details, encoded = [];
+                  for (var i = 0; i < bytes.length; i += 24576) {
+                    encoded.push(btoa(String.fromCharCode.apply(null, bytes.subarray(i, i + 24576))));
+                  }
+                  block.details = encoded.join('');
+                  return block;
+                });
+              };
+            });
+          };
           tx.oncomplete = function () { db.close(); finish(query.result || []); };
           tx.onabort = tx.onerror = function () { db.close(); finish([]); };
         };
@@ -240,6 +263,7 @@
       var row = rows[Number(picker.value)];
       if (!row) return;
       try {
+        if (row.reportBlocks && (!row.reportData || row.reportData.length !== row.reportBlocks.length)) throw Error('战报分块缺失');
         // A raw snapshot is also accepted by the existing strict game import.
         var href = URL.createObjectURL(new Blob([JSON.stringify(row)], { type:'application/json' }));
         var link = doc.createElement('a');

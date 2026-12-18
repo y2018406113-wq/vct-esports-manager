@@ -2,7 +2,7 @@ import type { MapId } from '../../types';
 import { MAPS_BY_ID, MAP_IDS } from './index';
 
 export function isPlayableMapId(id: string): id is MapId {
-  return Object.hasOwn(MAPS_BY_ID,id);
+  return Object.prototype.hasOwnProperty.call(MAPS_BY_ID,id);
 }
 
 /** Historical pools can include retired maps, but never unknown or duplicate maps. */

@@ -387,7 +387,7 @@ export function manageAcademy(state: CareerState, action: AcademyAction): Change
     if (action.kind === 'recallSecondTeam') return {
       message: player.handle + ' 已召回；已积累的二队场次保留。', patch: { youthAcademy: update({...plan,active:false}) },
     };
-    if (!('focus' in action) || !Object.hasOwn(TRAINING_FOCUS,action.focus)) return { message: '未知专项。' };
+    if (!('focus' in action) || !Object.prototype.hasOwnProperty.call(TRAINING_FOCUS,action.focus)) return { message: '未知专项。' };
     if (plan.focus) return { message: '本赛季已安排专项，未重复扣费。' };
     if (!Number.isSafeInteger(state.clubFinance.balance) || state.clubFinance.balance < TRAINING_FEE)
       return { message: '俱乐部预算不足，未扣费。' };

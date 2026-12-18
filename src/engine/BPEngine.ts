@@ -663,7 +663,7 @@ export function recommendMapAgents(team: Team, mapId: MapId, locks: Record<strin
   }
   const result: Record<string, string> = Object.assign(Object.create(null), locks);
   const used = new Set(Object.values(locks));
-  const missing = team.roster.filter(p => !Object.hasOwn(result, p.id));
+  const missing = team.roster.filter(p => !Object.prototype.hasOwnProperty.call(result, p.id));
   const meta = MAP_META_AGENTS[mapId] ?? [];
   const choices = new Map(missing.map(p => {
     const score = (id: string) => {
@@ -693,7 +693,7 @@ export function recommendMapAgents(team: Team, mapId: MapId, locks: Record<strin
   for (const [id, pid] of owners) { result[pid] = id; used.add(id); }
   let automatic: Record<string, string> | undefined;
   for (const p of missing) {
-    if (Object.hasOwn(result, p.id)) continue;
+    if (Object.prototype.hasOwnProperty.call(result, p.id)) continue;
     // All practiced picks are occupied. Use the existing legal draft preference without moving saved locks.
     automatic ??= draftAgentsForMap(team, mapId);
     const fallback = automatic[p.id];
@@ -713,8 +713,8 @@ export function draftWithMapAgentPreset(team: Team, mapId: MapId, explicit?: Rec
   for (const picks of [explicit, preset]) {
     if (!picks) continue;
     for (const p of team.roster) {
-      const id = Object.hasOwn(picks, p.id) ? picks[p.id] : undefined;
-      if (knownPresetAgent(id) && !Object.hasOwn(locked, p.id) && !used.has(id)) {
+      const id = Object.prototype.hasOwnProperty.call(picks, p.id) ? picks[p.id] : undefined;
+      if (knownPresetAgent(id) && !Object.prototype.hasOwnProperty.call(locked, p.id) && !used.has(id)) {
         locked[p.id] = id;
         used.add(id);
       }

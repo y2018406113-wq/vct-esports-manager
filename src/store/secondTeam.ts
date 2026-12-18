@@ -65,5 +65,5 @@ export function validSecondTeam(plan: SecondTeamAssignment | undefined) {
     plan.wins <= plan.fixtures.length && plan.mentored <= plan.fixtures.length &&
     plan.rounds >= (plan.source ? 1 : 16) * plan.fixtures.length &&
     plan.rounds <= (plan.source ? 2500 : 24) * plan.fixtures.length &&
-    plan.points <= (plan.source ? 2000 : 450) * plan.rounds && (!plan.focus || Object.hasOwn(TRAINING_FOCUS, plan.focus));
+    plan.points <= (plan.source ? 2000 : 450) * plan.rounds && (!plan.focus || Object.prototype.hasOwnProperty.call(TRAINING_FOCUS, plan.focus));
 }

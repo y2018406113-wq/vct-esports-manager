@@ -20,9 +20,9 @@ export function validInternationalExperience(raw: unknown, lineup?: readonly Pla
       typeof appearances !== 'object' || Array.isArray(appearances)) return false;
   const entries = Object.entries(appearances);
   return entries.length > 0 && entries.length <= 14 &&
-    entries.every(([id,count])=>/^[\w.:-]{1,240}$/.test(id) && !Object.hasOwn(Object.prototype,id) &&
+    entries.every(([id,count])=>/^[\w.:-]{1,240}$/.test(id) && !Object.prototype.hasOwnProperty.call(Object.prototype,id) &&
       Number.isSafeInteger(count) && count >= 0) &&
-    (!lineup || (entries.length === lineup.length && lineup.every(p=>Object.hasOwn(appearances,p.id))));
+    (!lineup || (entries.length === lineup.length && lineup.every(p=>Object.prototype.hasOwnProperty.call(appearances,p.id))));
 }
 
 /** A short, deterministic contact penalty; no rolls, damage or tactical-order changes. */

@@ -1,3 +1,5 @@
+import { canLeaveDraft } from './canLeaveDraft';
+export { canLeaveDraft };
 import { managedByCoach } from '../../store/coachOffice';
 import { VCT_MAP_META, vctComposition } from '../../data/vctMapMeta';
 import { adaptVctLineup, bansFromVeto, exactVctLineup } from '../../engine/BPEngine';
@@ -94,10 +96,6 @@ export interface PreMatchBPStageProps {
     draft?: MatchPreparation;
     save: (scope: string, draft?: MatchPreparation) => Promise<boolean>;
   };
-}
-
-export function canLeaveDraft(dirty: boolean) {
-  return !dirty || window.confirm('选图和配阵尚未保存。离开后需要重新备战，确定离开？');
 }
 
 const ROLE_LABELS_ZH: Record<AgentRole, string> = {
@@ -372,7 +370,7 @@ export function PreMatchBPStage({
       const taken=new Set(Object.values(agents));
       for (const p of mapTeam.roster) if (!agents[p.id]) {
         const best=[recommended[p.id],...p.agentPool,...AGENTS.map(agent=>agent.id)]
-          .find(id=>id && Object.hasOwn(AGENTS_BY_ID,id) && !taken.has(id));
+          .find(id=>id && Object.prototype.hasOwnProperty.call(AGENTS_BY_ID,id) && !taken.has(id));
         if (!best) return prev;
         agents[p.id]=best;
         taken.add(best);

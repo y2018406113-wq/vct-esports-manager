@@ -23,7 +23,7 @@ function reviewId(p: Player) {
 
 export function calibrateOpeningProspect(p: Player, year: number): Player {
   if (year !== 2026 || p.customProfile) return p;
-  const id = reviewId(p), cap = Object.hasOwn(PROSPECT_2026_CAPS, id) ? PROSPECT_2026_CAPS[id] : undefined;
+  const id = reviewId(p), cap = Object.prototype.hasOwnProperty.call(PROSPECT_2026_CAPS, id) ? PROSPECT_2026_CAPS[id] : undefined;
   if (!cap) return p;
   const birth = publishedBirth(p);
   const birthYear = p.development?.birthYear ?? birth?.year;

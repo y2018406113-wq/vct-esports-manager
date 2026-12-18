@@ -4,12 +4,12 @@ import type { MapId, Team } from '../types';
 import { playerKey } from '../utils/playerKey';
 
 export function knownPresetAgent(id: unknown): id is string {
-  return typeof id === 'string' && Object.hasOwn(AGENTS_BY_ID, id);
+  return typeof id === 'string' && Object.prototype.hasOwnProperty.call(AGENTS_BY_ID, id);
 }
 
 export function makeMapAgentPreset(team: Team, picks: Record<string, string>): Record<string, string> | undefined {
   if (team.roster.length !== 5 || Object.keys(picks).length !== 5) return;
-  const entries = team.roster.map(p => [playerKey(p), Object.hasOwn(picks, p.id) ? picks[p.id] : undefined] as const);
+  const entries = team.roster.map(p => [playerKey(p), Object.prototype.hasOwnProperty.call(picks, p.id) ? picks[p.id] : undefined] as const);
   if (new Set(entries.map(([key]) => key)).size !== 5) return;
   const agents = entries.map(([, id]) => id);
   if (!agents.every(knownPresetAgent) || new Set(agents).size !== 5) return;
@@ -24,7 +24,7 @@ export function mapPresetLocks(team: Team, mapId: MapId): Record<string, string>
   const used = new Set<string>();
   return Object.fromEntries(team.roster.flatMap(p => {
     const key = playerKey(p);
-    const agent = Object.hasOwn(stored, key) ? stored[key] : undefined;
+    const agent = Object.prototype.hasOwnProperty.call(stored, key) ? stored[key] : undefined;
     if (!knownPresetAgent(agent) || used.has(agent)) return [];
     used.add(agent);
     return [[p.id, agent]];

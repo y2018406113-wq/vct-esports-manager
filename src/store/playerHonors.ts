@@ -1,3 +1,4 @@
+import { appendReport } from './regenRegistry';
 import { REGION_IDS } from '../data/regions';
 import { MAPS_BY_ID } from '../data/maps';
 import { internationalVenue, mastersEventName } from '../data/eras/internationalVenues';
@@ -27,7 +28,7 @@ const integer = (v: unknown): v is number => numeric(v) && Number.isSafeInteger(
 const yearValue = (v: unknown): v is number => integer(v) && v >= 2024 && v <= 9999;
 const str = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
 const object = (v:unknown): v is Record<string,unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-const knownKey = (v:string) => !Object.hasOwn(Object.prototype,v) && v !== 'prototype';
+const knownKey = (v:string) => !Object.prototype.hasOwnProperty.call(Object.prototype,v) && v !== 'prototype';
 const region = (v:unknown): v is RegionId => REGION_IDS.includes(v as RegionId);
 const reportClub = (v:unknown) => object(v) && str(v.id) && str(v.shortName) && str(v.name) && (v.region === undefined || region(v.region));
 
@@ -53,7 +54,7 @@ type Identity = { id:string; handle:string; club:ReportTeam };
 
 function person(book:PlayerHonorBook, p:Identity, year:number) {
   const key = keyOf(p.id);
-  const old = Object.hasOwn(book.players,key) ? book.players[key] : undefined;
+  const old = Object.prototype.hasOwnProperty.call(book.players,key) ? book.players[key] : undefined;
   const row: HonorPerson = old ? {...old,handle:p.handle,lastClub:p.club}
     : {id:key,handle:p.handle,lastClub:p.club,firstYear:year,matches:0,kills:0,awards:[]};
   if (knownKey(key)) book.players[key]=row;
@@ -219,7 +220,7 @@ function annualScore(p:Ballot,book:PlayerHonorBook,year:number) {
 }
 
 function withIdentity(book:PlayerHonorBook,p:Identity,year:number) {
-  const previous=Object.hasOwn(book.players,keyOf(p.id)) ? book.players[keyOf(p.id)] : undefined;
+  const previous=Object.prototype.hasOwnProperty.call(book.players,keyOf(p.id)) ? book.players[keyOf(p.id)] : undefined;
   // A season/event honor from an earlier club must not rewind last affiliation.
   const current = previous ? {...previous} : person(book,p,year);
   if (knownKey(current.id)) book.players[current.id]=current;
@@ -265,7 +266,7 @@ function mapKills(map:MapScoreRecord,p:Player,side:'A'|'B') {
 }
 
 export function settleMatchHonors(
-  previous:CareerState, completed:CareerState, match:ScheduleMatch,
+  previous:CareerState, completed:CareerState, match:ScheduleMatch, ownsTable=false,
 ): Pick<CareerState,'playerHonors'|'matchReports'> {
   const s=completed, year=s.seasonYear, slot=reportKey(year,match.id);
   const original=s.matchReports[slot];
@@ -297,7 +298,11 @@ export function settleMatchHonors(
         {value:kills,matchId:match.id});
     });
   }
-  const matchReports={...s.matchReports,[slot]:report};
+  // finishSeries owns the unpublished table produced by withMatchReport.
+  // Replacing only awardRoles leaves the handle index and all prior snapshots intact.
+  const matchReports=ownsTable && s.matchReports!==previous.matchReports
+    ? s.matchReports : appendReport(s.matchReports,slot,report);
+  if(matchReports===s.matchReports)matchReports[slot]=report;
   const event=(match.bracketSlot==='GF' || match.stage==='KICKOFF') ? matchCompetition(s,match):undefined;
   const final=match.bracketSlot==='GF' && !!match.winnerId;
   if (event && (final || (event.key.startsWith('kickoff-') &&
@@ -338,7 +343,7 @@ export function retireHonoredPlayers(book:PlayerHonorBook|undefined,retired:read
   if (!book || !retired.length) return book;
   const players={...book.players};
   for (const p of retired) {
-    const key=playerKey(p), row=Object.hasOwn(players,key)?players[key]:undefined;
+    const key=playerKey(p), row=Object.prototype.hasOwnProperty.call(players,key)?players[key]:undefined;
     if (!row || row.retirement) continue;
     const club=teams[p.teamId];
     players[key]={...row,handle:p.handle,retirement:{year,club:club?clubOf(club):row.lastClub}};

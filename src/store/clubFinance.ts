@@ -43,9 +43,9 @@ const teamWins = (matches: readonly ScheduleMatch[], team: string) =>
 
 export function fundingLines(row:FinanceEntry) {
   if (Array.isArray(row.parts) && row.parts.length>0 &&
-      row.parts.every(p=>p && Object.hasOwn(FINANCE_LABELS,p.kind) && Number.isSafeInteger(p.amount) && typeof p.note==='string') &&
+      row.parts.every(p=>p && Object.prototype.hasOwnProperty.call(FINANCE_LABELS,p.kind) && Number.isSafeInteger(p.amount) && typeof p.note==='string') &&
       row.parts.reduce((n,p)=>n+p.amount,0)===row.amount) return row.parts;
-  return row.kind && Object.hasOwn(FINANCE_LABELS,row.kind) ? [{kind:row.kind,amount:row.amount,note:row.note}] : [];
+  return row.kind && Object.prototype.hasOwnProperty.call(FINANCE_LABELS,row.kind) ? [{kind:row.kind,amount:row.amount,note:row.note}] : [];
 }
 
 export const settlementIncome = (row:FinanceEntry) =>

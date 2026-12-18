@@ -450,3 +450,10 @@
 .club-mark.team-badge[data-size="md"] { --mark-size: 2.5rem; }
 .club-mark.team-badge[data-size="lg"] { --mark-size: 3.5rem; }
 .roster-head .club-mark { --mark-size: 3.5rem; flex-shrink: 0; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .career-start { animation: lobby-enter .16s; }
+  .career-start .hero-season { animation: edition-enter .2s; }
+}
+@keyframes lobby-enter { from { opacity: .6; } }
+@keyframes edition-enter { from { opacity: .4; transform: translateX(-5px); } }

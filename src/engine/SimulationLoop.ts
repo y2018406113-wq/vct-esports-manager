@@ -1717,7 +1717,7 @@ export class MatchSimulator {
       UTILITY_SYNC: '提速爆弹执行（道具同步与突破移速↑）',
       PISTOL_EXECUTE_BOOST: '铁血回防纪律（转点速度、回防同步与假拆↑）',
     };
-    if (!Object.hasOwn(buffLabels, buff)) return;
+    if (!Object.prototype.hasOwnProperty.call(buffLabels, buff)) return;
     if (this.timeoutPreviewWasPaused !== undefined) {
       if ((side === 'A' ? this.timeoutsLeftA : this.timeoutsLeftB) <= 0) return;
       this.spendTimeout(side);

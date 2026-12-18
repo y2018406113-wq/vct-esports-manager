@@ -38,7 +38,7 @@ export function validDraftAgents(team:Team, agents?:Record<string,string>) {
   if (!agents || typeof agents!=='object' || Array.isArray(agents)) return false;
   const ids=team.roster.map(p=>agents[p.id]);
   return ids.length === Object.keys(agents).length && ids.length === new Set(ids).size &&
-    ids.every(id=>id && Object.hasOwn(AGENTS_BY_ID,id));
+    ids.every(id=>id && Object.prototype.hasOwnProperty.call(AGENTS_BY_ID,id));
 }
 
 export function validMapRotation(a:Team,b:Team,draft:MapLineupOverrides &

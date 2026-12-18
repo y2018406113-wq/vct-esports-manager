@@ -113,7 +113,7 @@ export function grassrootsPremierDecision(s:CareerState) {
   const g=s.grassroots,seat=g?.seat;
   if (!g||g.tier!=='vct'||!seat||s.phase!=='COMPLETED'||!s.userTeamId) return;
   const international=[s.mastersSantiago,s.mastersLondon].some(m=>m &&
-    (m.topSeeds.some(q=>q.teamId===g.teamId)||Object.hasOwn(m.swissRecords,g.teamId)||
+    (m.topSeeds.some(q=>q.teamId===g.teamId)||Object.prototype.hasOwnProperty.call(m.swissRecords,g.teamId)||
       [...m.swissMatches,...m.playoffMatches].some(row=>row.teamAId===g.teamId||row.teamBId===g.teamId)))
     || !!s.championsShanghai?.qualifiers.some(q=>q.teamId===g.teamId);
   const regular=[...s.stage1Regular,...s.stage2Regular];
