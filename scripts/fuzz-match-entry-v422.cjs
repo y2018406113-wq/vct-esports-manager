@@ -32,6 +32,12 @@ const legacyPath=process.env.EDG_LEGACY_SAVE;
       if(observeCanvas){
         const contexts=new WeakSet(),get=HTMLCanvasElement.prototype.getContext;
         window.webglCanvases=[];window.contextLossCalls=0;
+        window.matchNodes=[];
+        new MutationObserver(()=>{
+          for(const el of document.querySelectorAll('[data-testid="live-map-surface"],[data-testid="match-results-dialog"],[data-testid="pre-match-bp-stage"]')){
+            if(!el.dataset.fuzzWatched){el.dataset.fuzzWatched='true';window.matchNodes.push(new WeakRef(el));}
+          }
+        }).observe(document,{childList:true,subtree:true});
         HTMLCanvasElement.prototype.getContext=function(kind,...args){
           const ctx=get.call(this,kind,...args);
           if(ctx&&kind==='webgl2'&&!contexts.has(ctx)){
@@ -214,13 +220,16 @@ const legacyPath=process.env.EDG_LEGACY_SAVE;
      const heap=await session.send('Runtime.getHeapUsage'), dom=await session.send('Memory.getDOMCounters');
      console.log('BO3 '+(i+1)+'/5 completed; live canvases: '+await p.locator('canvas').count());
      const gl=await p.evaluate(()=>({created:window.webglCanvases.length,lossCalls:window.contextLossCalls,
-       detached:window.webglCanvases.filter(r=>r.deref()&&!r.deref().isConnected).length}));
+       detached:window.webglCanvases.filter(r=>r.deref()&&!r.deref().isConnected).length,
+       retainedMatchNodes:window.matchNodes.filter(r=>r.deref()&&!r.deref().isConnected).map(r=>r.deref().dataset.testid),
+       attachedElements:document.querySelectorAll('*').length}));
      memory.push({heapMiB:+(heap.usedSize/1048576).toFixed(2),nodes:dom.nodes,canvas:await p.locator('canvas').count(),...gl});
      assert.equal(await p.locator('canvas').count(),0);
      assert(memory[memory.length-1].heapMiB<150);
    }
    assert(memory.every(row=>row.lossCalls>0));
    assert(memory[4].detached<=memory[0].detached+1);
+   assert(memory[4].retainedMatchNodes.length<=memory[0].retainedMatchNodes.length+2,JSON.stringify(memory));
    return {memory,productionAssets:!!dist};
  });
  await browser.close();if(results.some(r=>!r.pass))process.exitCode=1;
