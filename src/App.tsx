@@ -7,6 +7,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { MarketEntry, OpenMarket } from './components/lobby/manager/MarketEntry';
 import { canLeaveDraft } from './components/bp';
 import { BarChart3, GraduationCap, Map, Radio, Trophy } from 'lucide-react';
+import { MatchErrorBoundary } from './components/broadcast/MatchErrorBoundary';
 import { LiveMatchView } from './components/broadcast/LiveMatchView';
 import { MapLabView } from './components/canvas/MapLabView';
 import { SeasonHub, TeamRosterModal, TeamSelectLobby } from './components/lobby';
@@ -81,10 +82,14 @@ export function App() {
   const handleWatchMatch = (match: ScheduleMatch | null) => {
     // A schedule row can be stale after restoring a slot. The persisted
     // broadcast or review takes precedence over opening a second fixture.
-    const checkpoint = hydrateActiveLiveMatch();
+    let checkpoint: ReturnType<typeof hydrateActiveLiveMatch>;
+    try {checkpoint=hydrateActiveLiveMatch();}
+    catch {setMatchNotice('未能读取比赛检查点；现有存档仍保留，请从大厅重试。');return;}
     if(!checkpoint?.isCareerMatch && match){
-      const result=useCareerStore.getState().prepareLeagueMatch(match.id);
-      if(!result.ok){setMatchNotice(result.message);return;}
+      try {
+        const result=useCareerStore.getState().prepareLeagueMatch(match.id);
+        if(!result.ok){setMatchNotice(result.message);return;}
+      } catch {setMatchNotice('无法读取比赛名单，请返回阵容检查首发后再试。现有存档未清除。');return;}
     }
     setMatchNotice('');
     showWorkspace('LIVE_MATCH', checkpoint?.isCareerMatch ? null : match);
@@ -168,7 +173,9 @@ export function App() {
   };
   const handleWatchChallengers = (fixtureId: string) => {
     if (!canLeaveDraft(draftDirty.current)) return;
-    const result = useCareerStore.getState().prepareChallengersMatch(fixtureId);
+    let result: ReturnType<ReturnType<typeof useCareerStore.getState>['prepareChallengersMatch']>;
+    try {result=useCareerStore.getState().prepareChallengersMatch(fixtureId);}
+    catch {setMatchNotice('次级比赛暂不可用，请返回检查名单。现有存档仍保留。');return;}
     if (!result.ok) { setMatchNotice(result.message); return; }
     setMatchNotice('');
     showWorkspace('CHALLENGERS_LIVE');
@@ -288,8 +295,15 @@ export function App() {
         </Suspense>
       ) : lowerDesk ? (
         workspaceView === 'CHALLENGERS_LIVE' && activeChallengersMatch
-          ? <LiveMatchView key={activeChallengersMatch.scope} challengers={activeChallengersMatch}
-              onDraftChange={onDraftChange} onExitToCareer={openChallengers} onFinishCareerMatch={finishChallengers}/>
+          ? <MatchErrorBoundary key={activeChallengersMatch.scope} mode="次级联赛 / 青训" onExit={()=>{draftDirty.current=false;openChallengers();}}
+              onQuick={()=>{
+                const {scope,fixture,checkpoint}=activeChallengersMatch;
+                if(checkpoint?.awaitingConfirmation)return finishChallengers(fixture.id,checkpoint.mapScoreRecords);
+                if(!useCareerStore.getState().simulateChallengersFixture(fixture.id,scope).ok)return false;
+                draftDirty.current=false;openChallengers();return true;
+              }}>
+              <LiveMatchView challengers={activeChallengersMatch} onDraftChange={onDraftChange} onExitToCareer={openChallengers} onFinishCareerMatch={finishChallengers}/>
+            </MatchErrorBoundary>
           : <ChallengersHub key={scope} initialView={grassroots?.tier === 'challengers' ? 'grassroots' : grassroots ? 'league' : 'academy'}
               onWatchMatch={handleWatchChallengers}/>
       ) : workspaceView === 'STATS' && activeSlotId ? (
@@ -305,13 +319,22 @@ export function App() {
             </button>
           </section>
         ) : (
+          <MatchErrorBoundary key={scope+':'+(watchedMatch?.id??activeMatchId??'preview')} mode={watchedMatch||activeMatchId?'正式赛':'热身赛'}
+            onExit={()=>{draftDirty.current=false;handleExitToCareer();}} onQuick={!watchedMatch&&!activeMatchId?undefined:()=>{
+              const s=useCareerStore.getState(),id=watchedMatch?.id??activeMatchId;
+              if(!id||liveMatchScope(s)!==scope)return false;
+              const live=s.activeLiveMatch;
+              if(live?.matchId===id&&live.awaitingConfirmation)return handleFinishCareerMatch(id,live.mapScoreRecords,live.heatmapPoints);
+              if(!s.simulateMatch(id,undefined,undefined,scope))return false;
+              draftDirty.current=false;handleExitToCareer();return true;
+            }}>
           <LiveMatchView
-            key={scope}
             scheduleMatch={watchedMatch}
             onDraftChange={onDraftChange}
             onFinishCareerMatch={handleFinishCareerMatch}
             onExitToCareer={handleExitToCareer}
           />
+          </MatchErrorBoundary>
         )
       ) : phase === 'LOBBY' ? (
         <TeamSelectLobby onEditionChange={setLobbyEdition} onInspectTeam={(team) => setInspectedTeam(team)} />

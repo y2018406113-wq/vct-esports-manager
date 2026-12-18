@@ -1,7 +1,8 @@
 import { canonicalSavedAgents } from '../data/agentMigration';
 import { MAPS_BY_ID } from '../data';
 import { applyBPVetoAction, buildBPSteps, type BPVetoSessionState } from '../engine/BPEngine';
-import { hasMapRotation, resolveMapTeam, validDraftAgents, validMapRotation } from '../engine/MapLineups';
+import { hasMapRotation, registerForMaps, resolveMapTeam, validDraftAgents, validMapRotation } from '../engine/MapLineups';
+import { repairMapDraft } from './matchEntry';
 import type { MatchMapDraftConfig, MatchPreparation } from '../types';
 
 export { preparationKey } from './benchRotation';
@@ -49,16 +50,20 @@ export function restorePreparation(
     }
     if (trail.length !== saved.undoSteps.length || !Number.isInteger(saved.activeMap) ||
       saved.activeMap < 0 || saved.activeMap >= (veto.completed ? veto.bestOf : 1)) return;
-    const drafts = canonicalSavedAgents(saved.drafts);
+    const drafts = {...canonicalSavedAgents(saved.drafts)};
     if (!drafts || Object.keys(drafts).length !== (veto.completed ? veto.bestOf : 0)) return;
     const openings: MatchPreparation['openings'] = {};
     if (veto.completed) for (const [index, {mapId}] of veto.pickedMaps.entries()) {
       const row = drafts[index];
-      if (!row || (veto.userSide==='A' ? row.teamBLineup!==undefined : row.teamALineup!==undefined) ||
-          !validMapRotation(initial.teamA,initial.teamB,row) ||
-          !validDraftAgents(resolveMapTeam(initial.teamA,row.teamALineup),row.teamAAgents) ||
-          !validDraftAgents(resolveMapTeam(initial.teamB,row.teamBLineup),row.teamBAgents)) return;
-      const order = saved.openings[mapId];
+      if (!row || (veto.userSide==='A' ? row.teamBLineup!==undefined : row.teamALineup!==undefined)) return;
+      const stale = (team:typeof initial.teamA, ids?:string[]) => Array.isArray(ids) && ids.length===5 &&
+        new Set(ids).size===5 && ids.some(id=>typeof id==='string' && !registerForMaps(team).some(p=>p.id===id));
+      if (stale(initial.teamA,row.teamALineup) || stale(initial.teamB,row.teamBLineup)) {
+        drafts[index] = repairMapDraft(row,initial.teamA,initial.teamB,mapId);
+      } else if (!validMapRotation(initial.teamA,initial.teamB,row) ||
+        !validDraftAgents(resolveMapTeam(initial.teamA,row.teamALineup),row.teamAAgents) ||
+        !validDraftAgents(resolveMapTeam(initial.teamB,row.teamBLineup),row.teamBAgents)) return;
+      const order = saved.openings?.[mapId];
       const map = MAPS_BY_ID[mapId];
       if (!map.scoreOnly && (order === 'AGGRO_INFO' || order === 'EXECUTE_A' || order === 'EXECUTE_B' ||
         (order === 'EXECUTE_C' && map.sites.includes('C')))) openings[mapId] = order;

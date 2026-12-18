@@ -47,9 +47,10 @@ export const crossTeamLock = (s: CareerState) => {
   return window.open ? '' : '当前名单锁定，跨队交易暂停。下次开窗：' + window.next + '。';
 };
 export const playableFive = (team: Team | undefined) =>
-  !!team && team.roster.length === 5 && new Set(team.roster.map(p => p.id)).size === 5;
+  !!team && Array.isArray(team.roster) && team.roster.length === 5 &&
+  team.roster.every(p=>p && typeof p.id==='string' && p.id.trim()) && new Set(team.roster.map(p => p.id)).size === 5;
 export function lineupNotice(s: Pick<CareerState, 'teams'|'userTeamId'>) {
   const home = s.userTeamId ? s.teams[s.userTeamId] : undefined;
   if (!home || playableFive(home)) return '';
-  return '首发仅 ' + home.roster.length + '/5 人。请先去自由市场签约，或从青训营、我队替补提拔；系统不会替你买人。';
+  return '首发仅 ' + (home.roster?.length ?? 0) + '/5 人。请先去自由市场签约，或从青训营、我队替补提拔；系统不会替你买人。';
 }

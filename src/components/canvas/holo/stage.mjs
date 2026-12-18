@@ -17,7 +17,7 @@ export function createHoloStage(host,labels,map,onUnavailable,onFocusChange) {
   const profile=proMapProfile(map.id,extraProfiles), yaw0=profile.overviewYaw??-.32;
   const pitch0=profile.overviewPitch??PITCH0, zoom0=profile.overviewZoom??1;
   const groundAt=(x,z)=>terrain?.heightAt?.(x,z)??0;
-  let renderer, terrain, bloom, dynamics, ro, observer;
+  let renderer, context, terrain, bloom, dynamics, ro, observer;
   let disposed=false;
   const pump=createFramePump(draw);
   const pixels=new PixelBudget();
@@ -77,7 +77,8 @@ export function createHoloStage(host,labels,map,onUnavailable,onFocusChange) {
       safe(()=>{if(!renderer.getContext().isContextLost())renderer.forceContextLoss()});
       safe(()=>renderer.domElement.remove());
     }
-    labels.replaceChildren();
+    else if(context)safe(()=>context.getExtension('WEBGL_lose_context')?.loseContext());
+    labels.textContent='';
   }
   function fallback(){if(disposed)return;try{dispose()}finally{onUnavailable()}}
   function goalFor(id){
@@ -215,11 +216,11 @@ export function createHoloStage(host,labels,map,onUnavailable,onFocusChange) {
       paused=frozen;
 
       effectsQuality();
-      const ratio=pixels.ratio(window.devicePixelRatio||1,narrow.matches);
+      const ratio=Math.min(pixels.ratio(window.devicePixelRatio||1,narrow.matches),2048/width,2048/height);
       if(host.dataset.renderDpr!==String(ratio))host.dataset.renderDpr=String(ratio);
       if(drawWidth!==width || drawHeight!==height || pixelRatio!==ratio){
         renderer.setDrawingBufferSize(width,height,ratio);
-        if(drawWidth!==width || drawHeight!==height)bloom.resize(width,height);
+        if(drawWidth!==width || drawHeight!==height)bloom.resize(Math.min(width,2048),Math.min(height,2048));
         drawWidth=width;
         drawHeight=height;
         pixelRatio=ratio;
@@ -255,7 +256,7 @@ export function createHoloStage(host,labels,map,onUnavailable,onFocusChange) {
   try {
     const canvas=document.createElement('canvas');
     const options={antialias:!narrow.matches,alpha:false,powerPreference:narrow.matches?'low-power':'high-performance'};
-    const context=canvas.getContext('webgl2',options);
+    context=canvas.getContext('webgl2',options);
     if(!context)throw new Error('WebGL 2 unavailable');
     renderer=new T.WebGLRenderer({...options,canvas,context});
     if(renderer.getContext().isContextLost() || renderer.capabilities.maxTextureSize<1024)throw new Error('WebGL resource limit');
@@ -277,7 +278,9 @@ export function createHoloStage(host,labels,map,onUnavailable,onFocusChange) {
     host.dataset.staticBatchSavings=String(batched.joined-batched.batches);
     host.dataset.gpuTier=lowGpu?'low':'normal';
     effectsQuality();
-    listen(narrow,'change',()=>pump.wake());
+    const qualityChanged=()=>pump.wake();
+    if(narrow.addEventListener)listen(narrow,'change',qualityChanged);
+    else if(narrow.addListener){narrow.addListener(qualityChanged);cleanups.push(()=>narrow.removeListener(qualityChanged))}
     scene.traverse(o=>{if(o.isMesh&&o.userData.holoSolid)obstructions.push(o)});
     scene.updateMatrixWorld(true);
     bloom=createAccentBloom(renderer,scene,INK);

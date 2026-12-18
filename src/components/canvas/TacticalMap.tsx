@@ -904,6 +904,14 @@ export function TacticalMap({
         [...state.tracers, ...state.damagePopups].some(event =>
           event.createdAtRoundSec === undefined && now < event.createdAtMs + (event.durationMs ?? 1100));
     };
+    function renderFailure() {
+      if(cancelled)return;
+      cancelPaint();
+      app.ticker?.stop();
+      if(!canvasOnly){setRecoverInCanvas(true);return;}
+      onScreen=false;
+      setAssetStatus('unavailable');
+    }
     function cancelPaint() {
       if (paintRaf !== null) cancelAnimationFrame(paintRaf);
       paintRaf = null;
@@ -916,7 +924,8 @@ export function TacticalMap({
       if (paintRaf !== null) return;
       paintRaf = requestAnimationFrame(() => {
         paintRaf = null;
-        if (canPaint()) { drawFrame?.(0); app.render(); }
+        try { if (canPaint()) { drawFrame?.(0); app.render(); } }
+        catch { renderFailure(); }
       });
     }
     function clearBase() {
@@ -1084,7 +1093,10 @@ export function TacticalMap({
       try {
         await app.init({...commonInitOptions,canvas:surface,preference:[canvasOnly?'canvas':'webgl']});
       } catch(err) {
-        if (cancelled) return;
+        if (cancelled) {
+          try {if(app.renderer)app.destroy({removeView:true},{children:true,texture:true});} catch { /* already disposed */ }
+          return;
+        }
         if (canvasOnly) throw err;
         if(app.renderer)app.destroy({removeView:true},{children:true});
         surface.remove();
@@ -1108,7 +1120,8 @@ export function TacticalMap({
       app.canvas.addEventListener('webglcontextlost', handleContextLost, false);
       app.canvas.addEventListener('webglcontextrestored', handleContextRestored, false);
       (app.canvas as HTMLCanvasElement).dataset.mapBackend=backend;
-      host.replaceChildren(app.canvas);
+      host.textContent='';
+      host.append(app.canvas);
       host.dataset.mapBackend=backend;
 
       worldContainer.addChild(
@@ -1947,7 +1960,7 @@ export function TacticalMap({
       };
       app.ticker.add(ticker => {
         if (!canPaint()) { app.ticker.stop(); return; }
-        drawFrame?.(ticker.deltaMS);
+        try {drawFrame?.(ticker.deltaMS);} catch {renderFailure();return;}
         if (!animate()) app.ticker.stop();
       });
       refreshMap.current = refresh;
@@ -1979,7 +1992,7 @@ export function TacticalMap({
         try {app.destroy({removeView:true},{children:true});} catch { /* still show the vector fallback */ }
       }
       initialized=false;
-      host.replaceChildren();
+      host.textContent='';
       viewportRef.current={width:1000,height:1000};
       transformRef.current={offsetX:0,offsetY:0,scale:1};
       setAssetStatus('unavailable');

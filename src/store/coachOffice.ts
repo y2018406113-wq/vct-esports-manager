@@ -1,5 +1,5 @@
 import type { Player, Team } from '../types';
-import { COACH_DUTIES, COACH_MARKET, coachFor, normalizeHeadCoach, retiredCoach, type CoachDuty, type HeadCoach } from '../engine/HeadCoach';
+import { COACH_DUTIES, COACH_MARKET, normalizeHeadCoach, retiredCoach, type CoachDuty, type HeadCoach } from '../engine/HeadCoach';
 import type { CareerState } from './useCareerStore';
 
 export interface CoachOffice {
@@ -48,5 +48,5 @@ export function staffEligible(s:CareerState,team?:Team){
 }
 export function managedByCoach(s:CareerState,duty:CoachDuty) {
  const team=s.userTeamId?s.teams[s.userTeamId]:undefined;
- return !!team&&!!coachFor(team)&&s.coachOffice.enabled[duty];
+ return s.coachOffice?.enabled?.[duty]===true && !!team && team.headCoach!==null;
 }

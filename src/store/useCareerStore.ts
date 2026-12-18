@@ -1,3 +1,4 @@
+import { sanitizeMatchEntryState } from './matchEntry';
 import { COACH_DUTIES, coachFor, coachSkill, defaultHeadCoach, normalizeHeadCoach, type CoachDuty } from '../engine/HeadCoach';
 import { careerRegenIds, readRegenIds, rememberRegenIds } from './regenRegistry';
 import { addRetiredCoaches, availableCoaches, coachOfficeDefaults, managedByCoach, normalizeCoachOffice, officeLog, staffEligible, type CoachOffice } from './coachOffice';
@@ -227,7 +228,7 @@ export interface CareerActions {
   startGrassrootsCareer: (config:GrassrootsStartInput)=>TransferResult;
   advanceGrassrootsSeason: ()=>TransferResult;
   simulateGrassrootsRetention: ()=>TransferResult;
-  simulateChallengersFixture: (fixtureId:string)=>TransferResult;
+  simulateChallengersFixture: (fixtureId:string,recoveryScope?:string)=>TransferResult;
   advanceChallengersRound: (region:RegionId)=>TransferResult;
   setAiTransferActivity: (activity: AiTransferActivity) => void;
   negotiateTransfer: (command: TransferCommand) => TransferResult;
@@ -263,7 +264,7 @@ export interface CareerActions {
   proceedHistoricalChampions: () => boolean;
   returnToLobby: () => void;
   dismissMigrationNotice: () => void;
-  simulateMatch: (matchId: string, rng?: RandomFn, prepared?: MatchPreparation) => ScheduleMatch | null;
+  simulateMatch: (matchId: string, rng?: RandomFn, prepared?: MatchPreparation, recoveryScope?: string) => ScheduleMatch | null;
   recordManualMatchResult: (
     matchId: string,
     mapResults: MapScoreRecord[],
@@ -2225,7 +2226,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       return {ok:true,message:home.shortName+' 已注册 5 名本土选手，从次级联赛开始征程。'};
     },
 
-    simulateChallengersFixture:fixtureId=>{
+    simulateChallengersFixture:(fixtureId,recoveryScope)=>{
       const s=get();
       const circuit=moveTier2World(s);
       const frozen=blockedByTier2(s)?.fixture;
@@ -2233,9 +2234,13 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       if (s.grassroots?.tier==='challengers' && match &&
           (match.teamAId===s.grassroots.teamId||match.teamBId===s.grassroots.teamId) && !grassrootsFive(s,circuit))
         return {ok:false,message:'草根队需要五名合法首发，请先补齐或核对名单。'};
-      if (frozen&&match&&[frozen.teamAId,frozen.teamBId].some(id=>!!id && (match.teamAId===id||match.teamBId===id)))
+      const recovering = !!recoveryScope && s.activeChallengersMatch?.scope===recoveryScope && frozen?.id===fixtureId && !s.activeChallengersMatch.checkpoint?.awaitingConfirmation;
+      if (recoveryScope && !recovering) return {ok:false,message:'当前次级赛程不能切换快算。'};
+      if (!recovering&&frozen&&match&&[frozen.teamAId,frozen.teamBId].some(id=>!!id && (match.teamAId===id||match.teamBId===id)))
         return {ok:false,message:'这支次级队伍还有已冻结的比赛或备战，请先结束。'};
-      return commitTier2(s,circuit&&simulateTier2(circuit,fixtureId),circuit,'次级比赛及选手战报已结算。');
+      const result=commitTier2(s,circuit&&simulateTier2(circuit,fixtureId),circuit,'次级比赛及选手战报已结算。');
+      if (result.ok&&recovering) {set({activeChallengersMatch:undefined});triggerAutoSave();}
+      return result;
     },
     advanceChallengersRound:region=>{
       const s=get();
@@ -2594,8 +2599,6 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
 
     prepareLeagueMatch: matchId => {
       const state=get(), fixture=findMatchById(state,matchId);
-      const missing=lineupNotice(state);
-      if (missing) return {ok:false,message:missing};
       if (!fixture||fixture.status!=='PENDING'||!fixture.teamAId||!fixture.teamBId||state.historical?.dynasty?.offseason)
         return {ok:false,message:'对阵尚未就绪，请返回赛历。'};
       if (state.activeLiveMatch?.isCareerMatch && state.activeLiveMatch.matchId!==matchId)
@@ -2605,6 +2608,14 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const patch=closeWindow(state);
       const teams = {...(patch.teams ?? state.teams)};
       let reseated = false;
+      for (const id of new Set([fixture.teamAId,fixture.teamBId,state.userTeamId])) {
+        if (!id||!teams[id]) continue;
+        const repaired=sanitizeMatchEntryState(teams[id]);
+        reseated ||= repaired!==teams[id];
+        teams[id]=repaired;
+      }
+      const missing=lineupNotice({...state,teams});
+      if (missing) return {ok:false,message:missing};
       // A resumed broadcast or saved BP has its own frozen five; the next fresh fixture is re-evaluated.
       if (!state.activeLiveMatch && state.preparation?.matchId !== matchId) {
         for (const [id, team] of Object.entries(teams)) {
@@ -2906,9 +2917,11 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       return record;
     },
 
-    simulateMatch: (matchId, rng, prepared) => {
+    simulateMatch: (matchId, rng, prepared, recoveryScope) => {
       let state = get();
-      if (liveFixture(state)?.matchId === matchId) return null;
+      const sameLive=liveFixture(state);
+      const recovering=!!recoveryScope&&recoveryScope===liveMatchScope(state)&&(!sameLive || sameLive.matchId===matchId&&!sameLive.awaitingConfirmation);
+      if ((recoveryScope&&!recovering) || (sameLive?.matchId===matchId&&!recovering)) return null;
       if(state.historical?.dynasty?.offseason) return null;
       if(state.historical&&!getActiveStageMatches(state).some(m=>m.id===matchId)) return null;
       const target = findMatchById(state, matchId);
@@ -2919,7 +2932,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       // session. Preserve c1c7502's independent scoreboard progression
       // without closing/opening the market or touching the frozen lineup.
       const live=liveFixture(state);
-      if(live){
+      if(live&&!recovering){
         if(live.matchId===matchId||target.teamAId===state.userTeamId||target.teamBId===state.userTeamId||
           lineupNotice(state)) return null;
         const a = state.teams[target.teamAId], b = state.teams[target.teamBId];
@@ -2940,7 +2953,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
 
       const pool = matchPoolForCareer(state, matchId);
       if (pool.kind === 'blocked') return null;
-      const draft=prepared ?? (state.preparation?.matchId===matchId ? state.preparation : undefined);
+      const draft=recovering ? undefined : prepared ?? (state.preparation?.matchId===matchId ? state.preparation : undefined);
       const replay=draft && (prepared || hasRotationDraft(draft)) ? replayMatchPreparation(state,target,draft) : undefined;
       const plans=replay && mapPlans(replay.veto,replay.drafts);
       if ((prepared || hasRotationDraft(draft)) && !plans) return null;
@@ -2981,6 +2994,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         activeLiveMatch:
           state.activeLiveMatch?.matchId === matchId ? null : state.activeLiveMatch,
       });
+      if (recovering) removeStoredCheckpoint(state,matchId);
       triggerAutoSave();
       return updatedMatch;
     },
@@ -3382,8 +3396,9 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       // Run after the workshop overlay. Only ages in the live career roster
       // change; never rewrite archived reports or the match input.
       for (const [id, team] of Object.entries(migrated.teams)) {
-        migrated.teams[id] = { ...team, roster: team.roster.map(restorePublishedBirth),
-          ...(team.reserves ? { reserves: team.reserves.map(restorePublishedBirth) } : {}) };
+        const safe=sanitizeMatchEntryState(team);
+        migrated.teams[id] = { ...safe, roster: safe.roster.map(restorePublishedBirth),
+          ...(safe.reserves ? { reserves: safe.reserves.map(restorePublishedBirth) } : {}) };
       }
       migrated.freeAgents = migrated.freeAgents.map(restorePublishedBirth);
       migrated.youthAcademy.reserves = migrated.youthAcademy.reserves

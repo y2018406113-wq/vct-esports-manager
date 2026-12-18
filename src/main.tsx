@@ -1,6 +1,7 @@
 import { Component, StrictMode, useEffect, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { MatchErrorBoundary } from './components/broadcast/MatchErrorBoundary';
 import './index.css';
 
 declare global {
@@ -24,7 +25,9 @@ function StartupComplete() {
   return null;
 }
 
-createRoot(document.getElementById('root')!).render(
+createRoot(document.getElementById('root')!, {onCaughtError:(error,info)=>{
+  if (!(info.errorBoundary instanceof MatchErrorBoundary)) console.error(error);
+}}).render(
   <StrictMode>
     <StartupBoundary>
       <App />

@@ -1,13 +1,15 @@
 import { managedByCoach } from '../../store/coachOffice';
 import { fixtureSeed } from '../../engine/SeededRng';
 import { broadcastPool, checkpointMatchesFixture, findMatchById, getActiveStageMatches, liveMatchScope, matchPoolForCareer } from '../../store/useCareerStore';
+import { MatchRecovery } from './MatchErrorBoundary';
+import { matchPlaybooks, repairMapDraft, sanitizeMatchEntryState } from '../../store/matchEntry';
 import { seriesTeam } from '../../store/playerRegions';
 import { careerInternationalExperience } from '../../store/internationalExperience';
 import { scopeForHistoricalFixture } from '../../store/historicalMatchPool';
 import type { ActiveChallengersMatch } from '../../store/challengersLive';
 import { resolveVctMapPool } from '../../data/eras/vctMapPools';
 import type { ReactNode } from 'react';
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import './MatchdayArena.css';
 import {
   ArrowLeft,
@@ -63,7 +65,7 @@ import type {
   WhiteboardPlan,
 } from '../../types';
 import { PreMatchBPStage, type PreMatchBPResult } from '../bp';
-import { LiveArenaMap } from '../canvas/LiveArenaMap';
+import { LiveArenaMap, preferredArenaView } from '../canvas/LiveArenaMap';
 import { followSeat } from '../canvas/holo/pov';
 import { CoachConsole, TacticalTimeoutModal } from '../coach';
 import { MatchNotebook, reasonName, withNotes } from '../coach/matchday';
@@ -194,10 +196,11 @@ function NativeLiveMatchView({
   onExitToCareer,
   mapPool, poolInfo,
 }: LiveMatchViewProps & { mapPool?: readonly MapId[]; poolInfo?: ReactNode }) {
+  const {fail:matchFailed}=useContext(MatchRecovery);
   const careerTeams = useCareerStore((s) => s.teams);
   const [scoreOnlyDraft,setScoreOnlyDraft] = useState<{matchId:string; draft:PreMatchBPResult} | null>(null);
   const userTeamId = useCareerStore((s) => s.userTeamId);
-  const customPlaybooks = useCareerStore((s) => s.customPlaybooks);
+  const savedPlaybooks = useCareerStore((s) => s.customPlaybooks);
   const savePlaybook = useCareerStore((s) => s.savePlaybook);
   const deletePlaybook = useCareerStore((s) => s.deletePlaybook);
   const hydrateStandalonePlaybooks = useCareerStore(
@@ -257,7 +260,7 @@ function NativeLiveMatchView({
       if (challengers) {
         const saved = challengers.checkpoint;
         return {
-          matchId: challengers.fixture.id, teamA: saved?.teamA ?? challengers.teamA, teamB: saved?.teamB ?? challengers.teamB,
+          matchId: challengers.fixture.id, teamA: sanitizeMatchEntryState(saved?.teamA ?? challengers.teamA), teamB: sanitizeMatchEntryState(saved?.teamB ?? challengers.teamB),
           bestOf: challengers.fixture.bestOf, isCareerMatch: true, userSide: challengers.controlledSide,
           upperBracketAdvantageTeamA: !!challengers.fixture.upperBracketAdvantage, bpCompleted: !!saved,
           mapOrder: saved?.bo3.mapOrder, mapDrafts: saved?.mapDrafts, restoreState: saved,
@@ -269,8 +272,8 @@ function NativeLiveMatchView({
         const fixture = scheduleMatch ?? (savedLive.isCareerMatch ? findMatchById(state, savedLive.matchId) : null);
         return {
           matchId: savedLive.matchId,
-          teamA: savedLive.teamA,
-          teamB: savedLive.teamB,
+          teamA: sanitizeMatchEntryState(savedLive.teamA),
+          teamB: sanitizeMatchEntryState(savedLive.teamB),
           bestOf: savedLive.bestOf,
           isCareerMatch: savedLive.isCareerMatch,
           userSide: savedLive.controlledSide,
@@ -298,6 +301,8 @@ function NativeLiveMatchView({
       };
     });
 
+  const playbookTeam=activeMatchConfig ? activeMatchConfig.userSide==='A'?activeMatchConfig.teamA:activeMatchConfig.teamB : undefined;
+  const customPlaybooks=useMemo(()=>!playbookTeam?savedPlaybooks:matchPlaybooks(savedPlaybooks,playbookTeam),[savedPlaybooks,playbookTeam]);
   const simRef = useRef<MatchSimulator | null>(null);
   const skipRef = useRef<SkipMode>(null);
   const wakeSimulation = useRef<(() => void) | null>(null);
@@ -342,7 +347,7 @@ function NativeLiveMatchView({
   const [muted, setMuted] = useState<boolean>(sharedAudioEngine.isMuted());
   const [volume, setVolume] = useState<number>(sharedAudioEngine.getVolume());
   const [commentaryExpanded, setCommentaryExpanded] = useState(false);
-  const [pingModeEnabled, setPingModeEnabled] = useState(true);
+  const [pingModeEnabled, setPingModeEnabled] = useState(()=>preferredArenaView()!=='holo');
   const [selectedCoachPlayerId, setSelectedCoachPlayerId] = useState<
     string | null
   >(null);
@@ -378,8 +383,10 @@ function NativeLiveMatchView({
       const internationalExperience = cfg.isCareerMatch && !challengerScope && !cfg.restoreState
         ? careerInternationalExperience(career, getActiveStageMatches(career).find(m => m.id === cfg.matchId), cfg.teamA, cfg.teamB,cfg.mapDrafts)
         : undefined;
+      const teamA=sanitizeMatchEntryState(cfg.teamA),teamB=sanitizeMatchEntryState(cfg.teamB);
+      if(teamA.roster.length!==5||teamB.roster.length!==5)throw new Error('比赛需要两支队伍各有五名合法首发。');
       const sim = cfg.restoreState
-        ? MatchSimulator.restore(cfg.restoreState, scoreOnlyMap)
+        ? MatchSimulator.restore({...cfg.restoreState,teamA,teamB}, scoreOnlyMap)
         : new MatchSimulator({
             matchId: cfg.matchId,
             seed: cfg.isCareerMatch
@@ -387,11 +394,11 @@ function NativeLiveMatchView({
               : JSON.stringify(['exhibition', cfg.teamA.id, cfg.teamB.id, cfg.bestOf]),
             historicalMapPool: challengerScope ? undefined : broadcastPool(career, cfg.matchId, cfg.isCareerMatch),
             internationalExperience,
-            teamA: cfg.teamA,
-            teamB: cfg.teamB,
+            teamA,
+            teamB,
             bestOf: cfg.bestOf,
             mapOrder: cfg.mapOrder,
-            mapDrafts: cfg.mapDrafts,
+            mapDrafts: cfg.mapDrafts?.map(row=>repairMapDraft(row,teamA,teamB,row.mapId)),
             scoreOnlyMap,
             controlledSide: cfg.userSide,
             buyPhaseDurationSec: BUY_PHASE_DURATION_SEC,
@@ -456,7 +463,10 @@ function NativeLiveMatchView({
   useEffect(() => {
     if (!activeMatchConfig || !activeMatchConfig.bpCompleted) return;
 
+    let failed = false;
     const flushCheckpoint = () => {
+      if(failed)return;
+      try {
       const sim = simRef.current;
       if (!sim) return;
       const exported = sim.exportSessionState(activeMatchConfig.isCareerMatch);
@@ -465,6 +475,7 @@ function NativeLiveMatchView({
       } else if (!historicalSlot) {
         clearActiveLiveMatch(activeMatchConfig.matchId);
       }
+      } catch(error){failed=true;matchFailed(error);}
     };
 
     const stopInBackground = () => {
@@ -507,9 +518,11 @@ function NativeLiveMatchView({
       }
     };
 
+    let progress='', stalled=0;
     const frame = (nowPerf: number) => {
+      try {
       rafId = null;
-      if (document.hidden) return;
+      if (document.hidden || failed) return;
       const realDt = Math.min(0.05, Math.max(0, (nowPerf - lastPerf) / 1000));
       lastPerf = nowPerf;
 
@@ -519,6 +532,12 @@ function NativeLiveMatchView({
         observedFixedTick = false;
         if (!skip) sim.step(realDt, observeRound);
         const snap = skip ? notebook.current.advanceSlice(sim) : notebook.current.read(sim);
+        if(!Number.isFinite(snap.round.phaseTimeRemainingSec)||!Number.isFinite(snap.round.roundElapsedSec))
+          throw new Error('比赛计时器损坏');
+        const nextProgress=[snap.bo3.currentMapIndex,snap.round.roundNumber,snap.phase,snap.round.phaseTimeRemainingSec,snap.round.roundElapsedSec].join(':');
+        stalled=nextProgress===progress&&!snap.paused&&snap.phase!=='TACTICAL_TIMEOUT'?stalled+(skip?0.05:realDt):0;
+        progress=nextProgress;
+        if(stalled>12)throw new Error('比赛计时器停止推进');
         const roundChanged = snap.round.roundNumber !== prevRoundNumber;
         const mapChanged = snap.bo3.currentMapIndex !== prevMapIndex;
         const phaseChanged = snap.phase !== prevPhase;
@@ -613,6 +632,7 @@ function NativeLiveMatchView({
 
       if (skipRef.current) enqueueSlice();
       else rafId = requestAnimationFrame(frame);
+      } catch(error){failed=true;simRef.current?.setPaused(true);matchFailed(error);}
     };
 
     const wake = () => {
@@ -650,6 +670,7 @@ function NativeLiveMatchView({
     applyTickSnapshot,
     saveActiveLiveMatch,
     clearActiveLiveMatch,
+    matchFailed,
   ]);
 
   // Keep checkpoint, commentary and replay state alive across pause/resume.
@@ -948,14 +969,15 @@ function NativeLiveMatchView({
       allTeams[exhibitionTeamBId] ??
       TEAMS_2026.find((t) => t.id !== tA.id) ??
       TEAMS_2026[1]!;
-    if (tA.roster.length!==5 || tB.roster.length!==5) {
+    const teamA=sanitizeMatchEntryState(tA),teamB=sanitizeMatchEntryState(tB);
+    if (teamA.roster.length!==5 || teamB.roster.length!==5) {
       showBoardNotice('参赛队伍须有五名首发。请先补齐阵容或更换热身赛队伍。');
       return;
     }
     setActiveMatchConfig({
       matchId: `exhibition-${tA.id}-${tB.id}-${Date.now()}`,
-      teamA: tA,
-      teamB: tB,
+      teamA,
+      teamB,
       bestOf: exhibitionBestOf,
       isCareerMatch: false,
       userSide: 'A',
@@ -986,6 +1008,7 @@ function NativeLiveMatchView({
   };
 
   const handleConfirmMatchEnd = () => {
+    try {
     const sim = simRef.current;
     if (!sim || !activeMatchConfig) return;
     if (activeMatchConfig.isCareerMatch && onFinishCareerMatch) {
@@ -1006,6 +1029,7 @@ function NativeLiveMatchView({
     }
     clearActiveLiveMatch(activeMatchConfig.matchId);
     setActiveMatchConfig(null);
+    } catch(error){matchFailed(error);}
   };
 
   const teamOptions = useMemo(

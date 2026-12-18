@@ -1,3 +1,4 @@
+import { sanitizeMatchEntryState } from './matchEntry';
 import { hasTacticalLayout } from '../data/maps';
 import type { MapId, MapScoreRecord, MatchPreparation, SerializedLiveMatchState, Team, TeamSide } from '../types';
 import type { ChallengersFixture, ChallengersState } from '../types/challengers';
@@ -39,8 +40,10 @@ export function prepareChallengersLive(s: Inputs, matchId: string): ActiveChalle
   const next = nextChallengersFixture(s.challengers, owned);
   if (next?.id !== fixture.id || (owned !== fixture.teamAId && owned !== fixture.teamBId)) return;
   const a = league.entries[fixture.teamAId]?.team, b = league.entries[fixture.teamBId]?.team;
-  if (!a || !b || !five(a, fixture.teamAId) || !five(b, fixture.teamBId)) return;
-  return { scope: challengersLiveScope(s, fixture.id), fixture, teamA: a, teamB: b,
+  if (!a || !b) return;
+  const teamA=sanitizeMatchEntryState(a),teamB=sanitizeMatchEntryState(b);
+  if (!five(teamA, fixture.teamAId) || !five(teamB, fixture.teamBId)) return;
+  return { scope: challengersLiveScope(s, fixture.id), fixture, teamA, teamB,
     controlledSide: owned === fixture.teamAId ? 'A' : 'B', mapPool: [...league.mapPool] };
 }
 

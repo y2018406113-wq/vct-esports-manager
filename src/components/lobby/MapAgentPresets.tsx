@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { sanitizeMatchEntryState } from '../../store/matchEntry';
+import { useMemo, useState } from 'react';
 import { TacticScripts } from './TacticScripts';
 import { AGENTS, MAPS_BY_ID } from '../../data';
 import { makeMapAgentPreset, mapPresetLocks, presetPoolConflicts } from '../../data/mapAgentPresets';
@@ -6,7 +7,8 @@ import { draftWithMapAgentPreset, recommendMapAgents } from '../../engine/BPEngi
 import { useCareerStore } from '../../store/useCareerStore';
 import type { MapId, Team } from '../../types';
 
-export function MapAgentPresets({ team, maps, scope, locked }: { team: Team; maps: MapId[]; scope: string; locked: boolean }) {
+export function MapAgentPresets({ team:raw, maps, scope, locked }: { team: Team; maps: MapId[]; scope: string; locked: boolean }) {
+  const team=useMemo(()=>sanitizeMatchEntryState(raw),[raw]);
   const [selected, setSelected] = useState<MapId>();
   const mapId = selected && maps.includes(selected) ? selected : maps[0];
   if (!mapId) return null;

@@ -1,7 +1,7 @@
 import { managedByCoach } from '../../store/coachOffice';
 import { VCT_MAP_META, vctComposition } from '../../data/vctMapMeta';
 import { adaptVctLineup } from '../../engine/BPEngine';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -54,6 +54,7 @@ import { hasUpperFinalist } from '../../store/tournamentEngine';
 import { registeredPlayers } from '../../store/playerRegions';
 import { presetPoolConflicts } from '../../data/mapAgentPresets';
 import { getActiveStageMatches, liveMatchScope, useCareerStore } from '../../store/useCareerStore';
+import { MatchRecovery } from '../broadcast/MatchErrorBoundary';
 import { defaultFive, hasMapRotation, legalMapLineup, lineupField, resolveMapTeam, validDraftAgents } from '../../engine/MapLineups';
 import { MapRosterEditor } from './MapRosterEditor';
 import { packPreparation, preparationKey, restorePreparation } from './preparation';
@@ -129,6 +130,8 @@ export function PreMatchBPStage({
   onLineupChange,
   preparationSlot,
 }: PreMatchBPStageProps) {
+  const {fail}=useContext(MatchRecovery);
+  const guard=(action:()=>void)=>()=>{try {action();} catch(error){fail(error);}};
   const separateFixture = preparationSlot?.fixture;
   const games = useMemo(() => separateFixture ? [separateFixture] : getActiveStageMatches(useCareerStore.getState()), [matchId, separateFixture]);
   const fixture = separateFixture ?? (isCareerMatch ? games.find(game => game.id === matchId) : undefined);
@@ -310,10 +313,10 @@ export function PreMatchBPStage({
 
   const activeDraftEntry = veto.pickedMaps[activeDraftMapIdx];
   const activeDraftMapId: MapId = activeDraftEntry?.mapId ?? 'abyss';
-  const activeDraftRow: MatchPreparation['drafts'][number] = draftsByMapIndex[activeDraftMapIdx] ?? {
+  const activeDraftRow = useMemo(() => draftsByMapIndex[activeDraftMapIdx] ?? (stageMode === 'AGENT_DRAFT' ? {
     teamAAgents: draftMapLineup(teamA, activeDraftMapId),
     teamBAgents: draftMapLineup(teamB, activeDraftMapId),
-  };
+  } : {teamAAgents:{},teamBAgents:{}}), [draftsByMapIndex,activeDraftMapIdx,stageMode,teamA,teamB,activeDraftMapId]);
   const userTeam=resolveMapTeam(baseUserTeam,activeDraftRow[lineupField(userSide)]);
   const rotation=Object.values(draftsByMapIndex).some(hasMapRotation);
   const userAgentMap =
@@ -325,7 +328,7 @@ export function PreMatchBPStage({
   const rosterLocked = useCareerStore(s=>!!s.transferMarket.loan || !!s.activeLiveMatch ||
     registeredPlayers(baseUserTeam,s.youthAcademy.reserves.map(r=>r.player)).length>7);
   const canRotate = canSave && isCareerMatch && !separateFixture && !rosterLocked && !!managed;
-  const advisorVisible=useCareerStore(s=>!s.coachOffice.hidden && Boolean(s.activeSlotId) && (isCareerMatch || !!separateFixture));
+  const advisorVisible=useCareerStore(s=>!s.coachOffice?.hidden && Boolean(s.activeSlotId) && (isCareerMatch || !!separateFixture));
   const opponent=userSide==='A'?teamB:teamA;
   const adviceTeam=canRotate?baseUserTeam:userTeam;
   const advice=useMemo(()=>advisorVisible&&activeDraftEntry&&stageMode==='AGENT_DRAFT'
@@ -542,7 +545,7 @@ export function PreMatchBPStage({
                   02 {scoreOnlyDraft ? '核对顺序' : '特工配阵'}
                 </button>
               </div>
-              <button type="button" onClick={veto.completed ? handleLockAndLaunch : handleQuickAutoBP}
+              <button type="button" onClick={guard(veto.completed ? handleLockAndLaunch : handleQuickAutoBP)}
                 data-testid="quick-auto-bp-btn" className={veto.completed ? 'circuit-cta' : 'mdm-secondary'}>
                 <Wand2 size={15} />
                 <span>{veto.completed ? scoreOnlyDraft ? '前往比分模拟' : '按当前配阵进场' : '一键自动进场'}</span>
@@ -841,7 +844,7 @@ export function PreMatchBPStage({
               <h3 className="break-words font-bold text-good">{advice.title}</h3>
               <p className="text-sm text-copy">{advice.detail}</p>
               {advice.facts.map(fact=><p key={fact} className="text-xs text-copy">{fact}</p>)}
-              <button type="button" className="circuit-link min-h-11" onClick={applyAdvisor}
+              <button type="button" className="circuit-link min-h-11" onClick={guard(applyAdvisor)}
                 disabled={userTeam.roster.length!==5}>一键采纳本图建议</button>
               <small className="block text-muted">只应用当前图的特工、合法轮换和首回合部署；不会开赛或改俱乐部默认阵容。</small>
             </section>}
@@ -1174,11 +1177,11 @@ export function PreMatchBPStage({
             <div className="mdm-launch">
                 {onQuickPrepared && draft && rotation && !scoreOnlyDraft && <button type="button"
                   className="mdm-secondary min-h-11" data-testid="quick-prepared-series"
-                  onClick={()=>setQuickError(!onQuickPrepared(draft))}>按本套配阵快算</button>}
+                  onClick={guard(()=>setQuickError(!onQuickPrepared(draft)))}>按本套配阵快算</button>}
                 <span>{scoreOnlyDraft ? '本系列仅模拟比分，配阵与战术均不生效' : `首回合已部署 ${veto.pickedMaps.filter(entry => openings[entry.mapId] && !MAPS_BY_ID[entry.mapId].scoreOnly).length} / ${veto.pickedMaps.filter(entry => !MAPS_BY_ID[entry.mapId].scoreOnly).length} 图 · 未部署的沿用默认安排`}</span>
                 <button
                   type="button"
-                  onClick={handleLockAndLaunch}
+                  onClick={guard(handleLockAndLaunch)}
                   data-testid="lock-draft-enter-live-btn"
                   className="circuit-cta flex min-h-11 w-full items-center justify-center gap-2 px-5 py-3 text-sm sm:w-auto"
                 >

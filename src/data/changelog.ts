@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v4.2.1';
+export const APP_VERSION = 'v4.2.2';
 
 export interface ChangelogRelease {
   version: string;
@@ -9,6 +9,9 @@ export interface ChangelogRelease {
 
 // Newest first. Add a release here and update APP_VERSION when publishing it.
 export const CHANGELOG: readonly ChangelogRelease[] = [
+  {version:'v4.2.2',title:'比赛稳定性修复',entries:[
+    {title:'进场数据检查与恢复',description:'进场检查旧阵容、轮换和战术引用；2.5D 初始化异常时切回 2D。比赛遇到异常时可尝试 2D 重试、快算或安全返回。'},
+  ]},
   {
     version:'v4.2.1',title:'更像职业选手的新秀 ID',
     entries:[
