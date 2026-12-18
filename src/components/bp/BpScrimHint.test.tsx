@@ -5,7 +5,9 @@ import { BpScrimHint } from './BpScrimHint';
 
 vi.mock('../../store/useCareerStore', async importOriginal => {
   const store = await importOriginal<typeof import('../../store/useCareerStore')>();
-  return { ...store, useCareerStore: Object.assign(() => store.useCareerStore.getState(), store.useCareerStore) };
+  return { ...store, useCareerStore: Object.assign((select?: (s: ReturnType<typeof store.useCareerStore.getState>) => unknown) => {
+    const state=store.useCareerStore.getState(); return select ? select(state) : state;
+  }, store.useCareerStore) };
 });
 
 const career = useCareerStore.getState;
