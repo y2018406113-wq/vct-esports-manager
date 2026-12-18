@@ -1,3 +1,4 @@
+import { careerRegenIds } from './regenRegistry';
 import { playerResidency } from '../data/residency';
 import type { Player, Team } from '../types';
 import type { ChallengersEntry, ChallengersState } from '../types/challengers';
@@ -11,6 +12,7 @@ import { playerKey } from './playerRegions';
 import { recordSecondTeamResult, secondTeamStart } from './secondTeam';
 import type { CareerState } from './useCareerStore';
 import { academyMentor, isYouth, secondTeamCandidates, trainFromChallengers } from './youthAcademy';
+
 
 export const academyTeamId = (parent: string) => 'academy-' + clubKey(parent);
 const roles = ['Duelist', 'Initiator', 'Controller', 'Sentinel', 'Flex'] as const;
@@ -51,12 +53,17 @@ export function academyChallengersEntry(state: CareerState): ChallengersEntry | 
   };
   // Keep generated reserves consistently identified per club/season, without
   // charging the club, exposing them in the market, or cloning any starter.
+  const used=careerRegenIds(state);
   for (const [i, role] of roles.entries()) {
     if (roster.length === 5) break;
     if (roster.some(p => p.role === role)) continue;
-    const cover = rookie(team, role, year, i);
-    roster.push({ ...cover, id: id + ':p:challengers-cover-' + year + '-' + club + '-' + i,
-      handle: '后备 ' + cover.handle, emergencyCallUp: true });
+    const coverId = id + ':p:challengers-cover-' + year + '-' + club + '-' + i;
+    const existing = current?.roster.find(p=>p.id===coverId);
+    if(existing){roster.push(existing);continue;}
+    const cover = rookie(team, role, year, i, used);
+    const past = Object.values(state.challengers?.regions[home.region].reports??{})
+      .map(r=>r.players.find(p=>p[0]===coverId)?.[1]).find(Boolean);
+    roster.push({ ...cover, id:coverId, ...(past?{handle:past,name:past}:{}), emergencyCallUp: true });
   }
   const average = Math.round(roster.reduce((sum, p) => sum + p.rating, 0) / 5);
   const frozen = current && JSON.stringify(current.roster) === JSON.stringify(roster);

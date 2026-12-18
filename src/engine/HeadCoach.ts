@@ -1,3 +1,4 @@
+import { proRegenId, reservedProIds } from '../data/proRegenIds';
 import catalog from '../data/vct-head-coaches.json';
 import { normalizeCountryRegion } from '../data/residency';
 import type { Player, Team } from '../types';
@@ -36,12 +37,13 @@ function verifiedCoach(profileId:number, snapshotYear?:number):HeadCoach {
 }
 export const COACH_MARKET:HeadCoach[]=[...GENERATED_MARKET,...catalog.market.map(id=>verifiedCoach(id))];
 
-export function defaultHeadCoach(team:Pick<Team,'id'|'shortName'>,year?:number):HeadCoach {
+export function defaultHeadCoach(team:Pick<Team,'id'|'shortName'>&Partial<Pick<Team,'region'>>,year?:number,used?:Set<string>):HeadCoach {
  const snapshotYear=year??Number(/^hist-(20[0-9]{2}):/.exec(team.id)?.[1]??2026);
  const binding=seasons[String(snapshotYear)]?.[canonicalCoachClub(team.id)];
  if(binding)return verifiedCoach(binding.profile,snapshotYear);
  const key=canonicalCoachClub(team.id), n=seedWord(key);
- return {id:'coach-default:'+key,name:team.shortName+' 教练组',style:style[n%4]!,source:'default',fee:0,
+ const name=proRegenId(team.region??'Pacific','coach/'+snapshotYear+'/'+key,used??reservedProIds()).handle;
+ return {id:'coach-default:'+key,name,style:style[n%4]!,source:'default',fee:0,
   skills:skills([72,72,72,72])};
 }
 export function normalizeHeadCoach(raw:unknown):HeadCoach|undefined {

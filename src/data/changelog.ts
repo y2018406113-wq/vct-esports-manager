@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v4.2.0';
+export const APP_VERSION = 'v4.2.1';
 
 export interface ChangelogRelease {
   version: string;
@@ -9,6 +9,12 @@ export interface ChangelogRelease {
 
 // Newest first. Add a release here and update APP_VERSION when publishing it.
 export const CHANGELOG: readonly ChangelogRelease[] = [
+  {
+    version:'v4.2.1',title:'更像职业选手的新秀 ID',
+    entries:[
+      {title:'新秀、青训与生成教练使用新 ID',description:'新增职业混排、短词和分赛区命名风格，大小写不重复，不再使用顺序编号。真实选手、真实教练及旧存档中已有的名字保持原样。'},
+    ],
+  },
   {
     version:'v4.2.0',title:'实时战术与经营导师',
     entries:[

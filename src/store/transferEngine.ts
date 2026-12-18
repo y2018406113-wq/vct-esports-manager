@@ -1,3 +1,5 @@
+import { proRegenId } from '../data/proRegenIds';
+import { careerRegenIds } from './regenRegistry';
 import type { Player, Team, ScheduleMatch, ClubFinanceState, FinanceEntry, FinancePart } from '../types';
 import { localSimulationNationality, playerResidency, withPlayerResidency } from '../data/residency';
 import { currentRequests, isListed, requestFor, restorePressure } from './departureRequests';
@@ -245,6 +247,7 @@ export function transferCrisisError(s:CareerState, kind:Talk['kind'], player?:Pl
 
 /** In a debt-bound save, make a real, modest, domestic FA choice available
  * without changing the classic pool or forcing any signing. */
+
 export function ensureCrisisFreeAgents(s:CareerState): Partial<CareerState> {
   const team=s.userTeamId ? s.teams[s.userTeamId] : undefined;
   if (!s.activeSlotId || !team || !isFinanceCrisis(s.clubFinance.balance)) return {};
@@ -253,6 +256,7 @@ export function ensureCrisisFreeAgents(s:CareerState): Partial<CareerState> {
     ...Object.values(s.teams).flatMap(t=>registeredPlayers(t,academy)).map(playerKey),...s.freeAgents.map(playerKey)]);
   const affordable=s.freeAgents.filter(p=>!p.emergencyCallUp && marketRegion(p)===team.region && !transferCrisisError(s,'free',p));
   const additions:Player[]=[];
+  let names:Set<string>|undefined;
   const agents={Duelist:'jett', Initiator:'sova', Controller:'omen', Sentinel:'killjoy', Flex:'sage'} as const;
   const contracts={...s.transferMarket.contracts};
   for (let i=1;i<=2 && affordable.length+additions.length<2;i++) {
@@ -261,7 +265,7 @@ export function ensureCrisisFreeAgents(s:CareerState): Partial<CareerState> {
     const rng=createSeededRng(id);
     const rating=65+Math.floor(rng()*5), age=25+Math.floor(rng()*5);
     const role=missingCoreRole([...team.roster,...affordable,...additions])??(i===1?'Controller':'Initiator');
-    const player=withPlayerResidency<Player>({id,teamId:'free-agent',handle:team.shortName+'-应急'+i,
+    const player=withPlayerResidency<Player>({id,teamId:'free-agent',handle:proRegenId(team.region,id,names??=careerRegenIds(s)).handle,
       name:'本区应急自由人（模拟）',nationality:localSimulationNationality[team.region],originRegion:team.region,role,
       agentPool:[agents[role]],traits:[],rating,aim:rating,gameSense:rating,clutch:rating,utility:rating,composure:rating,
       marketValue:35_000,development:{birthYear:s.seasonYear-age,potential:rating+2,simulatedAge:true}});

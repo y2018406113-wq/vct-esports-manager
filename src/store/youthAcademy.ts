@@ -1,3 +1,5 @@
+import { proRegenId } from '../data/proRegenIds';
+import { careerRegenIds } from './regenRegistry';
 import { AGENT_CATALOG, canonicalAgentPool } from '../data/agentCatalog';
 import { REGION_IDS } from '../data/regions';
 import { playerResidency, withPlayerResidency } from '../data/residency';
@@ -65,7 +67,7 @@ export const emptyAcademy = (): YouthAcademyState => ({
 const locations = {
   CN: ['CN'], Pacific: ['JP', 'KR', 'TH', 'SG'], Americas: ['BR', 'US', 'CA', 'AR'], EMEA: ['FR', 'DE', 'TR', 'ES'],
 };
-const names = ['Flux', 'Beryl', 'Mica', 'Taro', 'Echo', 'Rune', 'Onyx', 'Nori', 'Tide', 'Mizu', 'Prism', 'Nyx'];
+
 const talents = ['operator_ace', 'big_game', 'clutch_master', 'refrag_specialist', 'entry_aggro'] as const;
 export const PRODIGY_RATE = 1 / 12;
 const roles = ['Duelist', 'Controller', 'Initiator', 'Sentinel'] as const;
@@ -78,6 +80,7 @@ export function isYouth(p: Player): p is YouthPlayer {
     && Number.isInteger(y.salary) && y.salary > 0
     && Number.isInteger(y.xp) && y.xp >= 0 && y.xp < 100;
 }
+
 
 function discover(state: CareerState, team: Team, region: RegionId, serial: number): YouthPlayer {
   // Save-local rolls, independent of the match RNG. Reloading cannot re-roll a trip.
@@ -116,7 +119,8 @@ function discover(state: CareerState, team: Team, region: RegionId, serial: numb
   const rating = computeLegacyPlayerRating(skills);
   const ordinaryPotential = Math.min(94, 80 + roll(12) + roll(5));
   const potential = prodigy ? Math.max(ordinaryPotential, 89 + Math.floor(special() * 7)) : ordinaryPotential;
-  const handle = pick(names) + String(serial).padStart(2, '0');
+  roll(12); // Keep nationality, age and stipend on the established scout stream.
+  const handle = proRegenId(region,JSON.stringify(['academy',state.careerId,team.id,state.seasonYear,region,serial]),careerRegenIds(state)).handle;
   return withPlayerResidency<YouthPlayer>({
     id: team.id + ':p:academy-' + clubKey(team.id) + '-' + serial, handle, name: handle,
     teamId: team.id, originRegion: team.region, nationality: pick(locations[region]),

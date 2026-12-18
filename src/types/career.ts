@@ -519,6 +519,7 @@ export interface MatchPreparation {
 }
 
 export interface CareerSaveSnapshot {
+  regenIds?: string[];
   coachOffice?: import('../store/coachOffice').CoachOffice;
   grassroots?: GrassrootsCareer;
   challengers?: ChallengersState;

@@ -1,3 +1,4 @@
+import { proRegenId, reservedProIds } from '../data/proRegenIds';
 import { REGIONS_BY_ID } from '../data/regions';
 import { MAP_IDS } from '../data/maps';
 import { localSimulationNationality, withPlayerResidency } from '../data/residency';
@@ -30,7 +31,8 @@ const colour=(s:string)=>/^#[0-9a-f]{6}$/i.test(s);
 const roles=['Controller','Initiator','Sentinel','Duelist','Flex'] as const;
 const agents=[['omen','brimstone','viper'],['sova','fade','kayo'],['cypher','killjoy','vyse'],
   ['jett','raze','neon'],['sage','omen','skye']];
-const names=['老桥','青砚','薄暮','新星','云芽'];
+
+
 
 export function grassrootsNameError(config:GrassrootsStartInput) {
   const name=config.name.trim(), short=config.shortName.trim();
@@ -50,13 +52,14 @@ export function buildGrassrootsSquad(config:GrassrootsStartInput, year=2026) {
   const rng=createSeededRng(JSON.stringify([id,year,'founding']));
   const salaries=[5900,5700,5600,4000,3800] as const;
   const origins:('低薪自由人'|'本队青训')[]=[];
+  const used=reservedProIds();
   const roster=roles.map((role,i):Player=>{
     // Raise the floor without raising the ceiling of a free starting squad.
     const junior=i>=3, rating=junior?76+Math.floor(rng()*5):75+Math.floor(rng()*3);
     const birthYear=year-(junior?16+Math.floor(rng()*3):24+Math.floor(rng()*4));
     const potential=junior?89+Math.floor(rng()*6):Math.max(80,rating+4);
     const key='founding-'+id+'-'+(i+1);
-    const player:Player=withPlayerResidency({id:id+':p:'+key,teamId:id,role,handle:shortName+'-'+names[i]!,
+    const player:Player=withPlayerResidency({id:id+':p:'+key,teamId:id,role,handle:proRegenId(region,key,used).handle,
       name:junior?'本区青训新秀（模拟）':'本区低薪自由选手（模拟）',originRegion:region,
       nationality:localSimulationNationality[region],rating,aim:rating,gameSense:rating,clutch:rating,
       utility:rating,composure:rating,isIgl:i===1,agentPool:[...agents[i]!],traits:[],

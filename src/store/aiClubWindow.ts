@@ -1,3 +1,4 @@
+import { careerRegenIds } from './regenRegistry';
 import type { AiClubSeason, Player, Team } from '../types';
 import type { CareerState } from './useCareerStore';
 import { clubKey } from './dynasty';
@@ -20,6 +21,7 @@ function decision(team:Team, patch:Partial<Board>):Team {
  * close) use the same completed board review. All choices use this save's
  * salaries, cash and ratings; no club name, wall-clock or simulation RNG. */
 export function boardWindow(s:CareerState, window:number):CareerState {
+  let used: Set<string>|undefined;
   const year = s.seasonYear + Number(s.phase==='COMPLETED');
   const teams = {...s.teams};
   let freeAgents = [...s.freeAgents];
@@ -95,7 +97,7 @@ export function boardWindow(s:CareerState, window:number):CareerState {
       !locked.has(playerKey(q)) && q.role===player.role && marketRegion(q)===team.region &&
       defaultContract(q,false).salary<=maxSalary && profile(q,year).age<=22)
       .sort((p,q)=>q.rating-p.rating)[0];
-    const replacement = cheap ?? rookie(team,player.role,year,40);
+    const replacement = cheap ?? rookie(team,player.role,year,40,used??=careerRegenIds(s));
     const terms = defaultContract(replacement,false);
     const wage = cheap ? terms.salary : money(terms.salary*.52);
     const rebuilt = replace(team,player,replacement);

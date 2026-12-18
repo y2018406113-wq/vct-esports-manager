@@ -1,3 +1,5 @@
+import { proRegenId } from '../data/proRegenIds';
+import { careerRegenIds } from './regenRegistry';
 import { createSeededRng } from '../engine/SeededRng';
 import { AGENT_CATALOG } from '../data/agentCatalog';
 import { parseHistoricalYear } from '../data/eras/historicalSeasons';
@@ -225,16 +227,18 @@ function settlePlayer(p: Player, year: number, evidence: Evidence, edit?: Player
   } };
 }
 
-export function rookie(team: Team, role: Player['role'], year: number, seat: number): Player {
+
+export function rookie(team: Team, role: Player['role'], year: number, seat: number, used=careerRegenIds({teams:{[team.id]:team}})): Player {
   const key = 'rookie-' + year + '-' + clubKey(team.id) + '-' + seat;
   const rng = createSeededRng(key);
   const roll = (n: number) => Math.floor(rng() * n);
   const rating = 68 + roll(8);
-  const name = ['Lynx', 'Halo', 'Kite', 'Jade', 'Pico', 'Coda'][roll(6)] + String(year % 100) + seat;
+  roll(6); // Retain the old stat/agent RNG cursor; the name uses its own stream.
+  const name = proRegenId(team.region,key,used).handle;
   const agents = AGENT_CATALOG.filter(a => a.role === (role === 'Flex' ? 'Initiator' : role));
   const first = roll(agents.length);
   return withPlayerResidency<Player>({
-    id: team.id + ':p:' + key, name, handle: name + '-' + team.shortName, teamId: team.id, originRegion: team.region,
+    id: team.id + ':p:' + key, name, handle: name, teamId: team.id, originRegion: team.region,
     nationality: localSimulationNationality[team.region],
     role, rating, traits: [], agentPool: [...agents.slice(first), ...agents.slice(0, first)].slice(0, 3).map(a => a.id),
     aim: rating + 1, utility: rating, composure: rating, gameSense: rating - 1, clutch: rating,
@@ -245,16 +249,16 @@ export function rookie(team: Team, role: Player['role'], year: number, seat: num
 }
 
 /** Two new domestic free agents per region per season, separate from retiree replacements. */
-export function draftMarketRookies(teams: Record<string, Team>, year: number): Player[] {
+export function draftMarketRookies(teams: Record<string, Team>, year: number, used=careerRegenIds({teams})): Player[] {
   const clubs = Object.values(teams).sort((a,b) => a.id.localeCompare(b.id));
   const regions = [...new Set(clubs.map(t => t.region))];
   const roles = ['Duelist', 'Initiator', 'Controller', 'Sentinel'] as const;
   return regions.flatMap((region, i) => {
     const club = clubs.find(t => t.region === region)!;
     return [0, 1].map(j => {
-      const p = rookie(club, roles[(year + i + 2 * j) % roles.length]!, year, 20 + j);
+      const p = rookie(club, roles[(year + i + 2 * j) % roles.length]!, year, 20 + j, used);
       return { ...p, id: `market-prospect-${year}-${region.toLowerCase()}-${j + 1}`,
-        handle: p.handle.split('-')[0] + '-' + region, teamId: 'free-agent' };
+        teamId: 'free-agent' };
     });
   });
 }
@@ -267,6 +271,7 @@ export function settleDevelopment(state: CareerState) {
     retiredKeys: [...(state.seasonReview?.retiredKeys ?? [])],
   };
   const retiredPlayers: Player[] = [];
+  const used=careerRegenIds(state);
   function settle(p: Player, place: SeasonLine['place'], edit = state.playerPatches[p.id]) {
     const plan = state.youthAcademy.secondTeam?.[playerKey(p)];
     const program = plan?.year === year && plan.club === clubKey(p.teamId) && p.teamId === state.userTeamId ? plan : undefined;
@@ -297,7 +302,7 @@ export function settleDevelopment(state: CareerState) {
       const best = prospects.filter(q => q.teamId === team.id && playerResidency(q) === team.region &&
         (team.id === state.userTeamId || q.role === preferred))
         .sort((a, b) => Number(b.role === preferred) - Number(a.role === preferred) || b.rating - a.rating)[0];
-      const successor = best ?? rookie(team, preferred, year + 1, seat + 1);
+      const successor = best ?? rookie(team, preferred, year + 1, seat + 1, used);
       if (best) prospects.splice(prospects.indexOf(best), 1);
       const line = review.players.find(r => r.id === p.id);
       if (line) line.successor = successor.handle;

@@ -1,3 +1,4 @@
+import { careerRegenIds } from './regenRegistry';
 import type { Player, Team } from '../types';
 import type { FreeAuction, TransferBook } from '../types/transfer';
 import { currentRequests, requestFor } from './departureRequests';
@@ -67,6 +68,7 @@ function bidding(s:CareerState,teams:Record<string,Team>,origin:string,p:Player)
 /** Pay the final fixture first, then release out-of-contract professionals.
  * No automatic user renewal, no fee for emergency cover, no executed AI bid
  * until the coach has finished the offseason. */
+
 export function expireSeasonContracts(s:CareerState, timing:'all'|'final-whistle'|'academy-rollover'='all'):Partial<CareerState> {
   if (!s.userTeamId || s.phase!=='COMPLETED' || s.activeLiveMatch || s.preparation) return {};
   const year = s.seasonYear;
@@ -79,6 +81,7 @@ export function expireSeasonContracts(s:CareerState, timing:'all'|'final-whistle
   const released:{origin:string;p:Player}[] = [];
   const academy = {...s.youthAcademy,reserves:[...s.youthAcademy.reserves],players:[...s.youthAcademy.players]};
   const patches = {...s.playerPatches};
+  let used: Set<string>|undefined;
   const quota = windows[book.aiActivity ?? 'standard']*2;
   let cuts = 0;
   for (const original of Object.values(teams)) {
@@ -141,7 +144,7 @@ export function expireSeasonContracts(s:CareerState, timing:'all'|'final-whistle
           Number(b.role===p.role)-Number(a.role===p.role) || b.rating-a.rating)[0];
         const graduate = academy.players.filter(q=>q.teamId===team.id && marketRegion(q)===team.region &&
           !academy.listed.includes(q.id) && (contractOf(book,q).expiresAfter??Infinity)>year && !contractOf(book,q).renewal).sort((a,b)=>Number(b.role===p.role)-Number(a.role===p.role) || b.rating-a.rating)[0];
-        const incoming = reserve ?? graduate ?? rookie(team,p.role,year+1,60+i);
+        const incoming = reserve ?? graduate ?? rookie(team,p.role,year+1,60+i,used??=careerRegenIds(s));
         if (reserve) bench.splice(bench.indexOf(reserve),1);
         else {
           if (graduate) academy.players.splice(academy.players.indexOf(graduate),1);

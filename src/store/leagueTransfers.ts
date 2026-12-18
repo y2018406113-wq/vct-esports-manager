@@ -1,3 +1,5 @@
+import { proRegenId } from '../data/proRegenIds';
+import { careerRegenIds } from './regenRegistry';
 import { createSeededRng } from '../engine/SeededRng';
 import { missingCoreRole, roleFit } from './rosterRoleBalance';
 import { localSimulationNationality, withPlayerResidency } from '../data/residency';
@@ -143,9 +145,11 @@ function leagueDeals(s: CareerState, key: string, window: number, offseason: boo
 
 /** Finish AI registrations only at the closing bell. Never spend user's cash,
  * consume an in-flight free-agent quote, or auto-enrol a player for the coach. */
+
 export function completeAiRosters(s:CareerState): Partial<CareerState> {
   const teams={...s.teams}, contracts={...s.transferMarket.contracts};
   let freeAgents=s.freeAgents, book=s.transferMarket, changed=false;
+  let names:Set<string>|undefined;
   const held = new Set([...(book.freeAuctions??[]).map(a=>a.playerKey),
     ...(book.news??[]).filter(n=>n.operation==='expiry' && (book.window??0)-n.window<=2).flatMap(n=>n.players)]);
   for(const initial of Object.values(teams)) {
@@ -179,7 +183,7 @@ export function completeAiRosters(s:CareerState): Partial<CareerState> {
       let number=1, key='emergency-'+clubKey(team.id)+'-'+s.seasonYear+'-';
       while(used.has(key+number)) number++;
       const kid = withPlayerResidency<Player>({
-        id:team.id+':p:'+key+number,handle:team.shortName+'-青训'+number,name:'本区青训临时补位（模拟）',
+        id:team.id+':p:'+key+number,handle:proRegenId(team.region,key+number,names??=careerRegenIds(s)).handle,name:'本区青训临时补位（模拟）',
         teamId:team.id,originRegion:team.region,nationality:localSimulationNationality[team.region], role,agentPool:[roleAgent[role]],traits:[],
         rating:68,aim:68,gameSense:68,clutch:68,utility:68,composure:68,emergencyCallUp:true,
       });

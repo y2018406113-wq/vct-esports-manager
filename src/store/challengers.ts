@@ -1,3 +1,4 @@
+import { careerRegenIds } from './regenRegistry';
 import { ALL_MAP_IDS, MAP_IDS } from '../data/maps';
 import { REGION_IDS } from '../data/regions';
 import { createSeededRng, fixtureSeed } from '../engine/SeededRng';
@@ -11,6 +12,7 @@ import { rookie } from './playerDevelopment';
 import { importCount, playerKey } from './playerRegions';
 import { masteryAfterSeries } from './scrims';
 import { simulateSeriesResult } from './tournamentEngine';
+
 
 const CLUBS: Record<RegionId, readonly (readonly [string,string])[]> = {
   CN: [['NRST','北辰信号'],['CLDV','云脉竞技'],['DUSK','暮线电竞'],['GLIM','荧野战队'],['JDRF','玉潮竞技'],['LITE','微光社'],['ORBT','星轨工坊'],['SBRG','山桥电竞']],
@@ -50,7 +52,7 @@ export function challengersMapPool(year:number):MapId[] {
   return [...ALL_MAP_IDS.slice(offset),...ALL_MAP_IDS.slice(0,offset)].slice(0,7);
 }
 
-function independentTeam(year:number,region:RegionId,index:number, former?:ChallengersEntry):ChallengersEntry {
+function independentTeam(year:number,region:RegionId,index:number, used:Set<string>, former?:ChallengersEntry):ChallengersEntry {
   if (former?.kind==='independent' && legalEntry(former,region)) return former;
   const [shortName,name]=CLUBS[region][index]!;
   const code=region.toLowerCase(), id='challengers-'+code+'-'+shortName.toLowerCase();
@@ -64,7 +66,7 @@ function independentTeam(year:number,region:RegionId,index:number, former?:Chall
   };
   for (const map of ALL_MAP_IDS) team.mapMastery[map]=67+roll(13);
   team.roster=ROLES.map((role,seat)=>{
-    const prospect=rookie(team,role,year,seat+1);
+    const prospect=rookie(team,role,year,seat+1,used);
     // Club-specific skills favor different identities without seeding an automatic title winner.
     const strength=(index<3?5:index<6?2:0)+roll(4);
     const rating=prospect.rating+strength;
@@ -120,7 +122,7 @@ function archive(state:ChallengersState):ChallengersArchive {
 }
 
 /** Pure, deterministic, save-local. Real Tier 1 clubs/reports are never rewritten. */
-export function createChallengers(year:number,extras:readonly ChallengersEntry[]=[],previous?:ChallengersState):ChallengersState {
+export function createChallengers(year:number,extras:readonly ChallengersEntry[]=[],previous?:ChallengersState, used=careerRegenIds({challengers:previous,teams:Object.fromEntries(extras.map(e=>[e.team.id,e.team]))})):ChallengersState {
   if(!validYear(year)) throw new RangeError('无效的次级联赛赛季年份');
   if(previous?.year===year) return extras.reduce(putChallengersEntry,previous);
   const knownPlayers=new Set<string>(), knownTeams=new Set<string>();
@@ -137,10 +139,10 @@ export function createChallengers(year:number,extras:readonly ChallengersEntry[]
     const competitorIds=CLUBS[region].map(([code])=>'challengers-'+region.toLowerCase()+'-'+code.toLowerCase());
     const ai=competitorIds.flatMap((id,i)=>{
       const former=previous?.regions[region].entries[id];
-      const original=independentTeam(year,region,i,former);
+      const original=independentTeam(year,region,i,used,former);
       if(unique(original)) return [original];
       // A promoted/poached alumnus may now be registered for a human club.
-      const replacement=independentTeam(year,region,i);
+      const replacement=independentTeam(year,region,i,used);
       return unique(replacement)?[replacement]:[];
     });
     const entries=Object.fromEntries([...custom,...ai.slice(0,TIER2_CLUB_COUNT-custom.length)].map(e=>[e.team.id,e]));

@@ -1,4 +1,5 @@
 import { COACH_DUTIES, coachFor, coachSkill, defaultHeadCoach, normalizeHeadCoach, type CoachDuty } from '../engine/HeadCoach';
+import { careerRegenIds, readRegenIds, rememberRegenIds } from './regenRegistry';
 import { addRetiredCoaches, availableCoaches, coachOfficeDefaults, managedByCoach, normalizeCoachOffice, officeLog, staffEligible, type CoachOffice } from './coachOffice';
 import { secondTeamCandidates } from './youthAcademy';
 import { createInitialBPVetoState } from '../engine/BPEngine';
@@ -158,6 +159,7 @@ import {
 
 export interface CareerState {
   coachOffice:CoachOffice;
+  regenIds?:string[];
   challengers?: ChallengersState;
   grassroots?: GrassrootsCareer;
   leagueNews: LeagueNewsItem[];
@@ -361,7 +363,7 @@ function buildScrimQuota(saved?: ScrimQuotaState): ScrimQuotaState {
 
 export function createInitialState(): CareerState {
   return {
-    coachOffice:coachOfficeDefaults(),
+    coachOffice:coachOfficeDefaults(), regenIds:undefined,
     grassroots: undefined,
     challengers: undefined,
     leagueNews: [],
@@ -420,6 +422,7 @@ export function createSnapshotFromState(state: CareerState): CareerSaveSnapshot 
     version: state.historical ? 4 : 3,
     rosterVersion: 'v2.7',
     coachOffice:state.coachOffice,
+    ...(state.regenIds?.length?{regenIds:state.regenIds}:{}),
     ...(state.grassroots ? {grassroots:state.grassroots} : {}),
     ...(state.challengers ? {challengers:state.challengers} : {}),
     ...(state.leagueNews.length ? { leagueNews: state.leagueNews } : {}),
@@ -1850,10 +1853,18 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         updated.careerId !== state.careerId || updated.seasonYear !== state.seasonYear)) {
       patch = { ...patch, activeChallengersMatch: undefined };
     }
-    if (!updated.challengers || (!('challengers' in patch) && !('teams' in patch) &&
-        !('youthAcademy' in patch) && !('userTeamId' in patch))) return patch;
-    const league = initializeAcademyChallengers(updated);
-    return league && league !== updated.challengers ? { ...patch, challengers: league } : patch;
+    if (updated.challengers && ('challengers' in patch || 'teams' in patch || 'youthAcademy' in patch || 'userTeamId' in patch)) {
+      const league = initializeAcademyChallengers(updated);
+      if (league && league!==updated.challengers) patch={...patch,challengers:league};
+    }
+    if (!updated.activeSlotId) return patch;
+    if (patch.teams||patch.challengers||patch.freeAgents||patch.youthAcademy||patch.coachOffice) {
+      const next={...updated,...patch};
+      const previous=state.activeSlotId===next.activeSlotId&&state.careerId===next.careerId ? state : {};
+      const regenIds=rememberRegenIds(previous,next);
+      if(regenIds!==next.regenIds)patch={...patch,regenIds};
+    }
+    return patch;
   };
   // Reconcile every lineup write (including sales or a demotion) before subscribers or autosave.
   // Never mutate a source roster, a save on disk, or a frozen live-match snapshot.
@@ -1886,6 +1897,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
     const year = next.seasonYear ?? state.seasonYear;
     const teams = {...(next.teams ?? state.teams)};
     let iglNotice = sameSave ? state.iglNotice : undefined;
+    let names:Set<string>|undefined;
     for (const [key, team] of Object.entries(teams)) {
       const previous = sameSave ? state.teams[key] : undefined;
       const lineup = sameSave && key !== id && (phaseChanged || team.roster !== previous?.roster || team.reserves !== previous?.reserves)
@@ -1893,7 +1905,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const priorId = lineup.designatedIglId ?? previous?.designatedIglId;
       const pinned = pinTeamIgl(priorId && !lineup.designatedIglId ? { ...lineup, designatedIglId: priorId } : lineup);
       const bonded = reconcileCohesion(previous, pinned);
-      const staffed=bonded.headCoach===undefined ? {...bonded,headCoach:defaultHeadCoach(bonded,year)} : bonded;
+      const staffed=bonded.headCoach===undefined ? {...bonded,headCoach:defaultHeadCoach(bonded,year,names??=careerRegenIds(sameSave?{...state,...next,teams}:{...next,teams}))} : bonded;
       teams[key] = key===id ? staffed : withAiClub(staffed,year);
       if (key === id && priorId && priorId !== pinned.designatedIglId) {
         const prior = previous?.roster.find(p => p.id === priorId);
@@ -2124,14 +2136,15 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
     if (!field || !playableFive(field.teams[user])) return {ok:false,message:'首发或联赛名额不完整，暂不能跨年。'};
     const {teams,grassroots}=field;
     const home=teams[user]!, region=home.region;
-    const freeAgents=[...settled.freeAgents,...draftMarketRookies(teams,nextYear)];
+    const names=careerRegenIds({...settled,teams});
+    const freeAgents=[...settled.freeAgents,...draftMarketRookies(teams,nextYear,names)];
     const clubFinance=lower?settleGrassrootsFinance({...normalized,clubFinance:settled.clubFinance}):settled.clubFinance;
     const top=grassroots.tier==='vct';
     const kickoffBrackets=top?generateAllKickoffBrackets(teams):null;
     const phase=top?'KICKOFF' as const:'CHALLENGERS' as const;
     set({
       ...end,...growth,...released,teams,freeAgents,grassroots,seasonYear:nextYear,phase,currentWeek:1,
-      challengers:createChallengers(nextYear,top?[]:[grassrootsEntry(home)],s.challengers),
+      challengers:createChallengers(nextYear,top?[]:[grassrootsEntry(home)],s.challengers,names),
       clubFinance:applySeasonRescue(clubFinance,nextYear,user),transferMarket:transferBook(
         {...settled,teams,freeAgents,seasonYear:nextYear,phase},settled.transferMarket,true),
       kickoffBrackets,mastersSantiago:null,stage1Regular:[],stage1Playoffs:null,mastersLondon:null,
@@ -2204,7 +2217,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         phase:'CHALLENGERS',userTeamId:home.id,globalPlayerPatches:state.globalPlayerPatches,saveSlots:state.saveSlots,
         coachOffice:coachOfficeDefaults(0),
         grassroots:{teamId:home.id,region:home.region,tier:'challengers',foundedYear:year,history:[]},
-        challengers:createChallengers(year,[grassrootsEntry(home)]),
+        challengers:createChallengers(year,[grassrootsEntry(home)],undefined,careerRegenIds({...roster,teams})),
         transferMarket:{...transferMarket,aiActivity:state.transferMarket.aiActivity},
         clubFinance:buildInitialClubFinance(GRASSROOTS_OPENING_FUNDS,year),
         clubhouse:createClubhouseForRoster(home.id,buildMoraleRoster(home))});
@@ -2401,7 +2414,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         const kickoff = year===2024 ? kickoff2024(teams) : historicalKickoff(year, teams);
         set({
           ...defaults, ...roster, coachOffice:coachOfficeDefaults(0),globalPlayerPatches, saveSlots:get().saveSlots,
-          challengers:createChallengers(year),
+          challengers:createChallengers(year,[],undefined,careerRegenIds(roster)),
           transferMarket: { ...transferBook(roster), ...marketPreference },
           historical:year===2024?{...source.meta,editionVersion:source.meta.editionVersion+':circuit-v1'}:source.meta,
           activeSlotId:id, careerId, seasonYear:year, phase:kickoff?'KICKOFF':'STAGE_1_REGULAR',
@@ -2431,7 +2444,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
 
       set({
         coachOffice:coachOfficeDefaults(0),historicalMapPools: {}, historical: null, seasonReview: undefined, leagueNews: [],
-        grassroots:undefined,challengers:createChallengers(2026),
+        grassroots:undefined,regenIds:undefined,challengers:createChallengers(2026,[],undefined,careerRegenIds(roster)),
         activeSlotId: resolvedSlotId,
         careerId,
         seasonYear: 2026,
@@ -2531,9 +2544,10 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const inherited = carryDynastyRosters(previous.teams,
         cloneTeamsMap(source.teams.map(t => calibrateOpeningTeam(t,source.meta.year))), userTeamId, unavailable,
         settled.youthAcademy.reserves.map(s => s.player));
+      const names=careerRegenIds(settled,Object.values(inherited).flatMap(t=>[...t.roster,...(t.reserves??[])]));
       const roster = carryEdits({
         teams: inherited,
-        freeAgents: [...carryCustomMarket(previous, inherited), ...(projected ? draftMarketRookies(inherited, source.meta.year) : [])],
+        freeAgents: [...carryCustomMarket(previous, inherited), ...(projected ? draftMarketRookies(inherited, source.meta.year,names) : [])],
       }, growth.playerPatches);
       const { teams } = roster;
       const team = teams[userTeamId];
@@ -2548,7 +2562,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       set({
         historicalMapPools: {},
         historical: {...source.meta, playoffHonors:history.playoffHonors, dynasty:{openingYear:dynastyOpeningYear(history), offseason:true}},
-        challengers:createChallengers(source.meta.year,[],state.challengers),
+        challengers:createChallengers(source.meta.year,[],state.challengers,names),
         seasonYear:source.meta.year, userTeamId, ...roster, phase:'OFFSEASON',
         clubFinance:applySeasonRescue(state.clubFinance,source.meta.year,userTeamId),
         transferMarket: transferBook({ ...roster, youthAcademy, seasonYear:source.meta.year }, settled.transferMarket, true),
@@ -2767,7 +2781,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         if (!decision) return;
         if (decision.type==='retention') {
           if (g.retention) return;
-          let circuit=snapshot.challengers??createChallengers(snapshot.seasonYear);
+          let circuit=snapshot.challengers??createChallengers(snapshot.seasonYear,[],undefined,careerRegenIds(snapshot));
           // The opponent must come from actual regional Tier 2 results. If its
           // season wasn't watched, advance that region now, not the VCT slate.
           for (let n=0;n<24&&circuit.regions[g.region].phase!=='complete';n++) {
@@ -2805,7 +2819,8 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const kickoffBrackets = generateAllKickoffBrackets(state.teams);
       const userRegion = state.teams[state.userTeamId]?.region ?? 'CN';
 
-      const freeAgents = [...state.freeAgents, ...draftMarketRookies(state.teams, nextSeasonYear)];
+      const names=careerRegenIds(state);
+      const freeAgents = [...state.freeAgents, ...draftMarketRookies(state.teams, nextSeasonYear,names)];
       const transferMarket = transferBook({ ...state, freeAgents, seasonYear:nextSeasonYear }, state.transferMarket, true);
       set({
         ...end,
@@ -2816,7 +2831,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         transferMarket:current.phase==='COMPLETED'?{...transferMarket,closedWindow:nextSeasonYear+':KICKOFF'}:transferMarket,
         seasonYear: nextSeasonYear,
         grassroots:seat,
-        challengers:createChallengers(nextSeasonYear,[],state.challengers),
+        challengers:createChallengers(nextSeasonYear,[],state.challengers,names),
         playerHonors:retireHonoredPlayers(current.playerHonors,retiredPlayers,current.seasonYear,current.teams),coachOffice:addRetiredCoaches(current.coachOffice,retiredPlayers),
         matchReports: allMatchReports(state),
         phase: 'KICKOFF',
@@ -2846,7 +2861,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
 
     returnToLobby: () => {
       set({
-        coachOffice:coachOfficeDefaults(),phase: 'LOBBY', historical: null, activeSlotId: null, careerId: null, activeLiveMatch: null, leagueNews: [],
+        coachOffice:coachOfficeDefaults(), regenIds:undefined,phase: 'LOBBY', historical: null, activeSlotId: null, careerId: null, activeLiveMatch: null, leagueNews: [],
         grassroots:undefined,challengers:undefined,
         transferMarket: transferBook({ teams: {}, freeAgents: [] }),
         preparation: undefined, lastSavedAt: null, playerPatches: {}, matchReports: {}, seasonReview: undefined, playerHonors:undefined,
@@ -3268,6 +3283,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const restored = isHistory ? restoreHistorical(snapshot) : null;
       if (isHistory && !restored) return false;
       const migrated = restored ?? { ...createInitialState(), ...migrateLoadedSnapshot(snapshot) };
+      migrated.regenIds=readRegenIds(snapshot.regenIds);
       const circuit=validChallengersState(snapshot.challengers)?snapshot.challengers:undefined;
       const founded=migrated.grassroots?.tier==='challengers'&&migrated.teams[migrated.grassroots.teamId];
       const normalizedCircuit=circuit && {...circuit,regions:Object.fromEntries(
@@ -3278,7 +3294,8 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       ) as ChallengersState['regions']};
       migrated.challengers=normalizedCircuit?.year===migrated.seasonYear?normalizedCircuit
         : createChallengers(migrated.seasonYear,founded?[grassrootsEntry(founded)]:[],
-          normalizedCircuit && normalizedCircuit.year<migrated.seasonYear ? normalizedCircuit : undefined);
+          normalizedCircuit && normalizedCircuit.year<migrated.seasonYear ? normalizedCircuit : undefined,
+          careerRegenIds({...migrated,challengers:normalizedCircuit,matchReports:readMatchReports(snapshot.matchReports),playerHonors:snapshot.playerHonors}));
       migrated.matchReports = readMatchReports(snapshot.matchReports);
       migrated.seasonReview = normalizeSeasonReview(snapshot.seasonReview);
       migrated.leagueNews = normalizeLeagueNews(snapshot.leagueNews);
@@ -3390,8 +3407,9 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       }
 
       migrated.coachOffice=normalizeCoachOffice(snapshot.coachOffice);
+      const names=careerRegenIds(migrated);
       migrated.teams=Object.fromEntries(Object.entries(migrated.teams).map(([id,t])=>[id,
-        {...t,headCoach:t.headCoach===null?null:normalizeHeadCoach(t.headCoach)??defaultHeadCoach(t,migrated.seasonYear)}]));
+        {...t,headCoach:t.headCoach===null?null:normalizeHeadCoach(t.headCoach)??defaultHeadCoach(t,migrated.seasonYear,names)}]));
       migrated.transferMarket = transferBook(migrated, snapshot.transferMarket);
       if (migrated.grassroots?.tier==='challengers') migrated.clubFinance=settleGrassrootsFinance(migrated);
       if (migrated.userTeamId && snapshot.phase === 'COMPLETED' && migrated.seasonYear > snapshot.seasonYear) {
