@@ -1,8 +1,8 @@
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const {parseAst}=require('rolldown/parseAst');
 const dir=path.resolve(process.argv[2]||'dist'),html=fs.readFileSync(path.join(dir,'index.html'),'utf8');
-const compat=fs.readFileSync(path.join(dir,'compat-bootstrap-v410.js'),'utf8');
-assert(html.indexOf('compat-bootstrap-v410.js')>=0&&html.indexOf('compat-bootstrap-v410.js')<html.indexOf('type="module"'));
+const compat=fs.readFileSync(path.join(dir,'compat-bootstrap-v440.js'),'utf8');
+assert(html.indexOf('compat-bootstrap-v440.js')>=0&&html.indexOf('compat-bootstrap-v440.js')<html.indexOf('type="module"'));
 const files=fs.readdirSync(path.join(dir,'assets')).filter(x=>x.endsWith('.js')).sort();
 const violations=[],calls={},shims=['at','toSorted','toReversed','findLast','findLastIndex','hasOwn','structuredClone','randomUUID'];
 const inline=[...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(m=>m[1]).filter(Boolean);
@@ -30,6 +30,6 @@ function scan(text,file,bootstrap=false){
 }
 for(const n of files)scan(fs.readFileSync(path.join(dir,'assets',n),'utf8'),n);
 for(const [i,s] of inline.entries())scan(s,'inline-'+i+'.js');
-scan(compat,'compat-bootstrap-v410.js',true);
+scan(compat,'compat-bootstrap-v440.js',true);
 console.log(JSON.stringify({jsBundles:files.length,inlineScripts:inline.length,shimmedUses:calls,violations},null,2));
 if(violations.length)process.exitCode=1;
