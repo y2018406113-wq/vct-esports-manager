@@ -479,12 +479,18 @@ export interface ActiveTimeoutBuffState {
   buff: TimeoutBuffType;
   remainingRounds: number;
   skipNextRoundDecrement?: boolean;
+  startsAt?: number;
+  duringRound?: boolean;
+  delegated?: boolean;
 }
 
 export interface TacticalTimeoutState {
   teamATimeoutsLeft: number;
   teamBTimeoutsLeft: number;
   activeTimeoutTeam: TeamSide | null;
+  orderRound?: number;
+  orderAttack?: TeamSide;
+  unavailable?: boolean;
   selectedBuff: TimeoutBuffType | null;
   remainingPauseSec: number;
   teamABuff?: ActiveTimeoutBuffState | null;

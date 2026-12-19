@@ -15,6 +15,18 @@ type Phase='all'|'atk'|'def';
 type ReviewedMap={rows:ReviewRound[];ids:Set<string>};
 const seq=['A','B'] as const;
 
+export function timeoutReviews(rows:ReviewRound[]){
+  const names={ANTI_ECO_PROTOCOL:'复盘对手习惯',CLUTCH_COMPOSURE:'稳住队内心态',UTILITY_SYNC:'提速爆弹执行',PISTOL_EXECUTE_BOOST:'铁血回防纪律'};
+  return rows.flatMap(r=>(r.orders??[]).map(o=>{
+    const rate=(from:number)=>{
+      const sample=rows.filter(q=>q.n>=from&&q.n<from+3);
+      const wins=sample.filter(q=>q.winner===o.side).length;
+      return sample.length?Math.round(100*wins/sample.length)+'%（'+wins+'/'+sample.length+'）':'无样本';
+    };
+    return {n:r.n,during:o.duringRound,side:o.side,label:(o.delegated?'主教练':'手动')+' · '+names[o.buff],before:rate(r.n-3),after:rate(r.n+Number(!!o.duringRound))};
+  }));
+}
+
 export function moments(rows:ReviewRound[], team:(s:TeamSide)=>string){
   const out:Array<[number,string]>=[], keys=new Set<string>();
   const add=(n:number,t:string,k:string)=>{if(!keys.has(k)){keys.add(k);out.push([n,t]);}};
@@ -109,6 +121,12 @@ export function DeepMatchReview({report,onGo}:{report:MatchReport;onGo:(to:Revie
         {report.maps.map(([m,a,b],j)=><option key={j} value={j}>G{j+1} · {m?MAPS_BY_ID[m]?.nameZh??m:'未记录'} · {a}:{b}</option>)}
       </select></label>}
     </header>
+    <section className="deep-card" aria-label="战术暂停复盘"><h4>战术暂停 · 本图</h4>
+      {rows.some(r=>r.orders?.length)?timeoutReviews(rows).map(t=><p key={t.n+t.side}>
+        <b>R{t.n}{t.during?' 局中暂停，下回合起':' 起'} · {team(t.side)} · {t.label}</b>　执行前 {t.before} → 执行后 {t.after}
+      </p>):<p className="deep-muted">没有可核实的暂停记录。</p>}
+      <small>暂停前后各取最多 3 个完整回合，局中暂停排除当局。仅列实测胜率，样本不跨图。</small>
+    </section>
     <div className="deep-grid">
       <section className="deep-card" aria-label="回合经济走势"><h4>回合经济与转折</h4>
         {hasEcon?<><p className="deep-muted">纵轴：购枪后全队装备价值。圆点可悬停，手机可展开逐回合明细。</p>

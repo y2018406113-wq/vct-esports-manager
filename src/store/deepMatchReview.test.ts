@@ -56,6 +56,8 @@ it('records a genuine official live BO3 through checkpoint, final confirmation, 
   const initial=state(), g=initial.getNextUserMatch()!;
   const sim=new MatchSimulator({matchId:g.id,teamA:initial.teams[g.teamAId!]!,teamB:initial.teams[g.teamBId!]!,
     bestOf:g.bestOf,buyPhaseDurationSec:0,roundEndDurationSec:.1,rng:createSeededRng(918)});
+  expect(sim.previewTacticalTimeout('A')).toBe(true);
+  sim.applyTimeoutBuff('A','UTILITY_SYNC');
   sim.fastForwardRound();
   const saved=sim.exportResumeState(true)!;
   const scope=liveMatchScope(initial);
@@ -76,6 +78,8 @@ it('records a genuine official live BO3 through checkpoint, final confirmation, 
   expect(state().recordManualMatchResult(g.id,end.mapScoreRecords)?.status).toBe('COMPLETED');
   const key=reportKey(2026,g.id), report=state().matchReports[key]!;
   expect(report.review).toHaveLength(end.mapScoreRecords.length);
+  expect(decodeReview(report.review![0])[0]!.orders).toEqual([{side:'A',buff:'UTILITY_SYNC',delegated:false}]);
+  for(const other of report.review!.slice(1))expect(decodeReview(other).flatMap(r=>r.orders??[])).toEqual([]);
   const bytes=new TextEncoder().encode(JSON.stringify(report.review)).length;
   expect(bytes).toBeLessThan(8000);
   await state().saveCurrentCareer();

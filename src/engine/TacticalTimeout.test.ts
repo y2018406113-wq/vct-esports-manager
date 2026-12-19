@@ -38,7 +38,7 @@ describe('战术暂停等待确认', () => {
     const confirmed = sim.getSnapshot();
     expect(confirmed.phase).toBe('BUY_PHASE');
     expect(confirmed.paused).toBe(false);
-    expect(confirmed.timeout.teamABuff).toMatchObject({ buff: 'ANTI_ECO_PROTOCOL', remainingRounds: 2 });
+    expect(confirmed.timeout.teamABuff).toMatchObject({ buff: 'ANTI_ECO_PROTOCOL', remainingRounds: 3 });
     sim.applyTimeoutBuff('A', 'UTILITY_SYNC');
     expect(sim.getSnapshot()).toEqual(confirmed);
     const restored = MatchSimulator.restore(sim.exportResumeState()!);
@@ -61,7 +61,7 @@ describe('战术暂停等待确认', () => {
     expect(sim.getSnapshot().phase).toBe('BUY_PHASE');
   });
 
-  it('局中暂停不被普通恢复绕过，确认后沿用局中增益衰减规则', () => {
+  it('局中暂停不被普通恢复绕过，确认后从下一回合完整执行三回合', () => {
     const sim = createMatch();
     sim.skipBuyPhase();
     for (let i = 0; i < 150; i++) sim.stepFixedTick();
@@ -76,7 +76,7 @@ describe('战术暂停等待确认', () => {
     expect(sim.getSnapshot().phase).toBe('LIVE_ROUND');
     sim.fastForwardRound();
     expect(sim.getSnapshot().round.roundNumber).toBe(2);
-    expect(sim.getSnapshot().timeout.teamABuff?.remainingRounds).toBe(2);
+    expect(sim.getSnapshot().timeout.teamABuff?.remainingRounds).toBe(3);
   });
 
   it('半场结算待选时不提前补次数，确认后进入下半场', () => {
@@ -94,7 +94,7 @@ describe('战术暂停等待确认', () => {
     sim.fastForwardRound();
     expect(sim.getSnapshot().round.roundNumber).toBe(13);
     expect(sim.getSnapshot().timeout.teamATimeoutsLeft).toBe(2);
-    expect(sim.getSnapshot().timeout.teamABuff?.remainingRounds).toBe(1);
+    expect(sim.getSnapshot().timeout.teamABuff?.remainingRounds).toBe(3);
   });
 
   it('加时待选时不能跳过，确认后普通暂停仍允许手动快进', () => {
@@ -110,7 +110,7 @@ describe('战术暂停等待确认', () => {
     expect(next.round.roundNumber).toBe(26);
     expect(next.paused).toBe(true);
     expect(next.timeout.teamBTimeoutsLeft).toBe(2);
-    expect(next.timeout.teamBBuff?.remainingRounds).toBe(1);
+    expect(next.timeout.teamBBuff?.remainingRounds).toBe(2);
     sim.setPaused(false);
     expect(sim.getSnapshot().paused).toBe(false);
   });

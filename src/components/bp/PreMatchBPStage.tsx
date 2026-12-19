@@ -665,7 +665,7 @@ export function PreMatchBPStage({
             </p>
           )}
         </div>
-        {canSave && <LineupCohesion team={baseUserTeam} />}
+        {canSave && <LineupCohesion team={userTeam} />}
         {canSave && onLineupChange && !rotation && <BenchRotation team={baseUserTeam} pending={unsaved} onChange={syncRotation}
           session={{scope:session.scope,matchId,initial:{...session.initial,upperBracketAdvantageTeamA},
             maps:veto.completed?veto.pickedMaps.map(p=>p.mapId):[]}}/>}

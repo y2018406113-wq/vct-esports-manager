@@ -1,4 +1,4 @@
-import { coachFor, coachSkill, coachVctUtility } from './HeadCoach';
+import { coachFor, coachVctUtility } from './HeadCoach';
 import type { UltimateCastEvent } from '../types';
 import { vctTeamUtility } from '../data/vctMapMeta';
 import { POST_PLANT_CALIBRATION } from './SimulationCalibration';
@@ -501,6 +501,7 @@ export class MatchSimulator {
   private timeoutPreviewWasPaused?: boolean;
   private lastSelectedBuff: TimeoutBuffType | null = null;
   private autoCoachTimeout=false;
+  private restoredOrderRound?:number;
   private timeoutBuffStateA: ActiveTimeoutBuffState | null = null;
   private timeoutBuffStateB: ActiveTimeoutBuffState | null = null;
   private isHighStakesMatch = false;
@@ -531,6 +532,7 @@ export class MatchSimulator {
     if (this.mapDrafts?.some(row=>hasMapRotation(row) && !validMapRotation(this.baseTeamA,this.baseTeamB,row)))
       throw new Error('Invalid registered map lineup');
     const saved = options.restoreState;
+    this.autoCoachTimeout=saved?.autoCoachTimeout===true;
     const drafted = this.mapDrafts?.some(hasMapRotation);
     const allPlayers = selectedMapPlayers(this.baseTeamA,this.baseTeamB,this.mapDrafts);
     const experience = saved ? saved.internationalExperience : options.internationalExperience;
@@ -604,6 +606,8 @@ export class MatchSimulator {
         this.phase = 'TACTICAL_TIMEOUT';
         this.paused = true;
         this.activeTimeoutTeam = pendingTimeoutTeam;
+        const start=options.restoreState.pendingOrderRound;
+        if(start===this.roundNumber || start===this.roundNumber+1)this.restoredOrderRound=start;
         this.timeoutPreviewWasPaused = options.restoreState.timeoutPreviewWasPaused;
         this.resumedWhiteboardTimeoutForNext = options.restoreState.whiteboardTimeoutForNext === true;
       }
@@ -1028,7 +1032,6 @@ export class MatchSimulator {
       oppScore: this.teamBRounds,
       lossStreak: this.lossStreakA,
       wonPreviousRound: this.lastRoundWinner === 'A',
-      antiEcoBoost: this.timeoutBuffStateA?.buff === 'ANTI_ECO_PROTOCOL',
       overrideOrder: this.coachBuyOrderA,
       rng: roundBuyRng(this.pistolSeedA, roundNumber),
     });
@@ -1041,7 +1044,6 @@ export class MatchSimulator {
       oppScore: this.teamARounds,
       lossStreak: this.lossStreakB,
       wonPreviousRound: this.lastRoundWinner === 'B',
-      antiEcoBoost: this.timeoutBuffStateB?.buff === 'ANTI_ECO_PROTOCOL',
       overrideOrder: this.coachBuyOrderB,
       rng: roundBuyRng(this.pistolSeedB, roundNumber),
     });
@@ -1311,7 +1313,7 @@ export class MatchSimulator {
     if (this.currentMap.scoreOnly || this.hasMapWinner()) return null;
     const timeout = this.phase === 'TACTICAL_TIMEOUT' && this.activeTimeoutTeam === this.controlledSide;
     if (this.phase !== 'BUY_PHASE' && !timeout) return null;
-    const next = timeout && (this.phaseBeforeTimeout !== 'BUY_PHASE' ||
+    const next = timeout && (this.phaseBeforeTimeout !== 'BUY_PHASE' || this.orderRound()>this.roundNumber ||
       (forWhiteboard && this.resumedWhiteboardTimeoutForNext));
     if (next) {
       const round = this.roundNumber + 1;
@@ -1433,9 +1435,6 @@ export class MatchSimulator {
         oppScore: side === 'A' ? this.teamBRounds : this.teamARounds,
         lossStreak: side === 'A' ? this.lossStreakA : this.lossStreakB,
         wonPreviousRound: this.lastRoundWinner === side,
-        antiEcoBoost:
-          (side === 'A' ? this.timeoutBuffStateA : this.timeoutBuffStateB)?.buff ===
-          'ANTI_ECO_PROTOCOL',
         overrideOrder: order,
         rng: roundBuyRng(seedForSide, this.roundNumber),
       });
@@ -1652,8 +1651,9 @@ export class MatchSimulator {
     if(!coach||!recent.slice(-3).every(r=>r.winnerSide===opponent)||(recent.length===4&&recent[0]?.winnerSide===opponent))return;
     const active=side==='A'?this.timeoutBuffStateA:this.timeoutBuffStateB;
     if(active||!this.requestTacticalTimeout(side))return;
-    const buff=coach.style==='体系'?'UTILITY_SYNC':coach.style==='应变'?'PISTOL_EXECUTE_BOOST':'CLUTCH_COMPOSURE';
-    this.applyTimeoutBuff(side,buff);
+    const tempo=coach.style==='体系'||coach.style==='应变';
+    this.applyTimeoutBuff(side, !tempo?'CLUTCH_COMPOSURE':
+      side===this.attackingSide?'UTILITY_SYNC':'PISTOL_EXECUTE_BOOST', true);
     this.addCommentary('主教练 '+coach.name+' · 连丢三分，自动暂停调整。','TACTIC','highlight');
   }
 
@@ -1662,7 +1662,8 @@ export class MatchSimulator {
       return false;
     }
     const left = side === 'A' ? this.timeoutsLeftA : this.timeoutsLeftB;
-    if (left <= 0) return false;
+    if (left <= 0 || (side==='A'?this.timeoutBuffStateA:this.timeoutBuffStateB) ||
+        (this.phase==='ROUND_END' && this.hasMapWinner())) return false;
 
     this.timeoutPreviewWasPaused = this.paused;
     this.phaseBeforeTimeout = this.phase;
@@ -1708,13 +1709,29 @@ export class MatchSimulator {
     this.activeTimeoutTeam = null;
     this.timeoutPreviewWasPaused = undefined;
     this.resumedWhiteboardTimeoutForNext = false;
+    this.restoredOrderRound=undefined;
   }
 
-  public applyTimeoutBuff(side: TeamSide, buff: TimeoutBuffType): void {
+  private orderRound() {
+    if(this.restoredOrderRound)return this.restoredOrderRound;
+    const opening = this.phaseBeforeTimeout==='BUY_PHASE' ||
+      (this.phaseBeforeTimeout==='LIVE_ROUND' && this.roundElapsedSec===0);
+    return this.roundNumber + Number(!opening || this.resumedWhiteboardTimeoutForNext);
+  }
+
+  private runningOrder(side: TeamSide) {
+    const state = side==='A' ? this.timeoutBuffStateA : this.timeoutBuffStateB;
+    if (!state || (state.startsAt ?? 0)>this.roundNumber) return null;
+    if (state.buff==='UTILITY_SYNC' || state.buff==='PISTOL_EXECUTE_BOOST')
+      return side===this.attackingSide?'UTILITY_SYNC':'PISTOL_EXECUTE_BOOST';
+    return state.buff;
+  }
+
+  public applyTimeoutBuff(side: TeamSide, buff: TimeoutBuffType, delegated=false): void {
     if (this.phase !== 'TACTICAL_TIMEOUT' || this.activeTimeoutTeam !== side) return;
     const buffLabels: Record<TimeoutBuffType, string> = {
       ANTI_ECO_PROTOCOL: '复盘对手习惯（架枪反应与 Refrag 精准度↑）',
-      CLUTCH_COMPOSURE: '稳住队内心态（清零连败压力 · 残局与抗压枪法↑）',
+      CLUTCH_COMPOSURE: '稳住队内心态（残局与抗压枪法↑）',
       UTILITY_SYNC: '提速爆弹执行（道具同步与突破移速↑）',
       PISTOL_EXECUTE_BOOST: '铁血回防纪律（转点速度、回防同步与假拆↑）',
     };
@@ -1725,11 +1742,10 @@ export class MatchSimulator {
     }
     const buffObj: ActiveTimeoutBuffState = {
       buff,
-      remainingRounds: coachSkill(side==='A'?this.teamA:this.teamB,'timeout')>=84?3:2,
-      skipNextRoundDecrement:
-        this.phaseBeforeTimeout !== 'BUY_PHASE' &&
-        this.phaseBeforeTimeout !== 'ROUND_END' &&
-        this.roundElapsedSec > 2.0,
+      remainingRounds: 3,
+      startsAt: this.orderRound(),
+      duringRound:this.orderRound()>this.roundNumber && this.phaseBeforeTimeout!=='ROUND_END',
+      delegated,
     };
     if (side === 'A') {
       this.timeoutBuffStateA = buffObj;
@@ -2207,10 +2223,9 @@ export class MatchSimulator {
       this.lastRoundWinner === this.attackingSide;
     frame.whiteboard = this.whiteboard;
     frame.controlledSide = this.whiteboard ? this.controlledSide : undefined;
-    frame.utilitySyncBuffTeam = this.timeoutBuffStateA?.buff === 'UTILITY_SYNC' ? 'A' :
-      this.timeoutBuffStateB?.buff === 'UTILITY_SYNC' ? 'B' : null;
-    frame.retakeDisciplineBuffTeam = this.timeoutBuffStateA?.buff === 'PISTOL_EXECUTE_BOOST' ? 'A' :
-      this.timeoutBuffStateB?.buff === 'PISTOL_EXECUTE_BOOST' ? 'B' : null;
+    const defense = this.attackingSide==='A'?'B':'A';
+    frame.utilitySyncBuffTeam = this.runningOrder(this.attackingSide)==='UTILITY_SYNC' ? this.attackingSide : null;
+    frame.retakeDisciplineBuffTeam = this.runningOrder(defense)==='PISTOL_EXECUTE_BOOST' ? defense : null;
     return this.tacticalAI.step(frame);
   }
 
@@ -2249,8 +2264,8 @@ export class MatchSimulator {
     frame.roundTimeSec = this.roundElapsedSec;
     frame.firstBloodTaken = this.firstBloodTakenInRound;
     frame.clutchPlayerId = this.activeClutch?.playerId ?? null;
-    frame.timeoutBuffTeamA = this.timeoutBuffStateA?.buff ?? null;
-    frame.timeoutBuffTeamB = this.timeoutBuffStateB?.buff ?? null;
+    frame.timeoutBuffTeamA = this.runningOrder('A');
+    frame.timeoutBuffTeamB = this.runningOrder('B');
     frame.playerAgentFitBonus = this.playerAgentFitBonus;
     frame.attackingSide = this.attackingSide;
     frame.teamAMastery = this.teamA.mapMastery[this.currentMap.id] ?? 80;
@@ -2777,6 +2792,11 @@ export class MatchSimulator {
       number:this.roundNumber,winner:winnerSide,attack:this.attackingSide,
       tiers:[this.teamAEconomy.buyTier,this.teamBEconomy.buyTier],
       equipment:[this.teamAEconomy.equipmentValue,this.teamBEconomy.equipmentValue],
+      orders: (['A','B'] as const).flatMap(side=>{
+        const state=side==='A'?this.timeoutBuffStateA:this.timeoutBuffStateB;
+        if(!state?.startsAt || state.startsAt!==this.roundNumber+Number(!!state.duringRound))return [];
+        return [{side,buff:state.buff,delegated:!!state.delegated,duringRound:state.duringRound}];
+      }),
       kills:[...this.killFeed].reverse(),
     },this.players.map(p=>[p.playerId,p.teamSide]));
     const entry: RoundHistoryEntry = {
@@ -2866,6 +2886,7 @@ export class MatchSimulator {
       team: Team,
     ): ActiveTimeoutBuffState | null => {
       if (!state) return null;
+      if (state.startsAt && state.startsAt>this.roundNumber) return state;
       if (state.skipNextRoundDecrement) {
         return { ...state, skipNextRoundDecrement: false };
       }
@@ -2897,6 +2918,8 @@ export class MatchSimulator {
       return;
     }
 
+    this.timeoutBuffStateA = this.timeoutBuffStateB = null;
+    this.lastSelectedBuff = null;
     const mapRounds = this.teamARounds + this.teamBRounds;
     const roundsPlayed = this.roundHistory.length;
     const playerTotals = this.players.map(p => addCombatCounters<CombatPlayerTotals>({
@@ -3112,6 +3135,7 @@ export class MatchSimulator {
         ...m,
         position: { ...m.position },
       })),
+      autoCoachTimeout:this.autoCoachTimeout,
       timeoutsLeftA: this.timeoutsLeftA,
       timeoutsLeftB: this.timeoutsLeftB,
       timeoutBuffStateA: this.timeoutBuffStateA
@@ -3164,6 +3188,9 @@ export class MatchSimulator {
     if (this.roundStartCheckpoint) {
       return {
         ...this.roundStartCheckpoint,
+        autoCoachTimeout:this.autoCoachTimeout,
+        timeoutsLeftA:this.timeoutsLeftA, timeoutsLeftB:this.timeoutsLeftB,
+        timeoutBuffStateA:this.timeoutBuffStateA, timeoutBuffStateB:this.timeoutBuffStateB,
         queuedOpening: this.queuedOpening ? structuredClone(this.queuedOpening) : undefined,
         queuedWhiteboard: this.queuedWhiteboard ? structuredClone(this.queuedWhiteboard) : undefined,
         isCareerMatch,
@@ -3184,11 +3211,12 @@ export class MatchSimulator {
       : this.exportResumeState(isCareerMatch)!;
     return {
       ...base, paused: this.paused, simSpeed: this.simSpeed,
+      autoCoachTimeout:this.autoCoachTimeout,
       timeoutsLeftA: this.timeoutsLeftA,
       timeoutsLeftB: this.timeoutsLeftB,
       timeoutBuffStateA: this.timeoutBuffStateA ? { ...this.timeoutBuffStateA } : null,
       timeoutBuffStateB: this.timeoutBuffStateB ? { ...this.timeoutBuffStateB } : null,
-      ...(this.activeTimeoutTeam ? { pendingTimeoutTeam: this.activeTimeoutTeam } : {}),
+      ...(this.activeTimeoutTeam ? { pendingTimeoutTeam: this.activeTimeoutTeam, pendingOrderRound:this.orderRound() } : {}),
       ...(this.timeoutPreviewWasPaused !== undefined ? { timeoutPreviewWasPaused: this.timeoutPreviewWasPaused } : {}),
       ...(this.activeTimeoutTeam === this.controlledSide &&
         (phase !== 'BUY_PHASE' || this.resumedWhiteboardTimeoutForNext) ? { whiteboardTimeoutForNext: true } : {}),
@@ -3520,6 +3548,9 @@ export class MatchSimulator {
         teamBTimeoutsLeft: this.timeoutsLeftB,
         activeTimeoutTeam: this.activeTimeoutTeam,
         selectedBuff: this.lastSelectedBuff,
+        unavailable: !!(this.controlledSide==='A'?this.timeoutBuffStateA:this.timeoutBuffStateB) ||
+          (this.phase==='ROUND_END' && !!this.hasMapWinner()),
+        ...(this.activeTimeoutTeam && {orderRound:this.orderRound(),orderAttack:this.computeAttackingSideForRound(this.orderRound())}),
         remainingPauseSec: 0,
         teamABuff: this.timeoutBuffStateA ? { ...this.timeoutBuffStateA } : null,
         teamBBuff: this.timeoutBuffStateB ? { ...this.timeoutBuffStateB } : null,

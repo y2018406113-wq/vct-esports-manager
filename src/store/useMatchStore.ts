@@ -199,7 +199,9 @@ export const useMatchStore = create<MatchStore>((set, get) => ({
     if (side === 'A' && state.timeout.teamATimeoutsLeft <= 0) return false;
     if (side === 'B' && state.timeout.teamBTimeoutsLeft <= 0) return false;
 
-    const buffState = { buff, remainingRounds: 2 };
+    if (state.phase==='TACTICAL_TIMEOUT'||state.phase==='MATCH_END'||
+        (side==='A'?state.timeout.teamABuff:state.timeout.teamBBuff)) return false;
+    const buffState = { buff, remainingRounds: 3 };
     set({
       phase: 'TACTICAL_TIMEOUT',
       paused: true,

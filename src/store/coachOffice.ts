@@ -9,6 +9,7 @@ export interface CoachOffice {
  hidden:boolean;
  log:string[];
  lastTraining?:string;
+ decisions?:import('./managerDecisions').Decisions;
 }
 export const coachOfficeDefaults=(guide:CoachOffice['guide']=3):CoachOffice=>({
  enabled:{bp:false,training:false,academy:false,timeout:false},retired:[],guide,hidden:false,log:[],
@@ -19,6 +20,9 @@ export function normalizeCoachOffice(raw:unknown):CoachOffice{
  for(const k of COACH_DUTIES)result.enabled[k]=s.enabled?.[k]===true;
  result.guide=s.guide===0||s.guide===1||s.guide===2?s.guide:3;
  result.hidden=s.hidden===true;
+ const d=s.decisions;
+ if(d&&typeof d.stage==='string'&&d.stage.length<80&&Number.isInteger(d.done)&&d.done>=0&&d.done<=2&&typeof d.summary==='string')
+   result.decisions={auto:d.auto===true,stage:d.stage,done:d.done,summary:d.summary.slice(0,250)};
  result.retired=Array.isArray(s.retired)?s.retired.slice(0,72).flatMap(c=>{
   const row=normalizeHeadCoach(c);return row?.source==='retired'?[row]:[];
  }):[];

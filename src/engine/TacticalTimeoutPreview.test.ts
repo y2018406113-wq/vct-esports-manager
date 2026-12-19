@@ -58,6 +58,12 @@ describe('战术暂停：预览不是确认', () => {
       expect(game.cancelTacticalTimeout('B')).toBe(false);
       expect(game.getSnapshot()).toMatchObject({ phase: 'BUY_PHASE', paused: false,
         timeout: { teamATimeoutsLeft: 2, teamBTimeoutsLeft: left - 1, teamBBuff: { buff: 'UTILITY_SYNC' } } });
+      for(const remainingRounds of [3,2,1]){
+        expect(game.getSnapshot().timeout.teamBBuff?.remainingRounds).toBe(remainingRounds);
+        expect(game.previewTacticalTimeout('B')).toBe(false);
+        game.fastForwardRound();
+      }
+      expect(game.getSnapshot().timeout.teamBBuff).toBeNull();
     }
     expect(game.previewTacticalTimeout('B')).toBe(false);
   });

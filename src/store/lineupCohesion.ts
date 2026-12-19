@@ -6,7 +6,7 @@ import { playerKey } from '../utils/playerKey';
 const NEW_PAIR = 12;
 const registeredKeys = (team: Team) => [...team.roster, ...(team.reserves ?? [])].map(playerKey);
 
-function scoreLineup(team: Team, previous?: Team, practice = 0): Team {
+function scoreLineup(team: Team, previous?: Team, practice = 0, played?: Set<string>[]): Team {
   const known = previous && new Set(registeredKeys(previous));
   const saved = team.lineupBonds ?? previous?.lineupBonds;
   const bonds: Record<string, number> = {};
@@ -19,8 +19,10 @@ function scoreLineup(team: Team, previous?: Team, practice = 0): Team {
       const remaining = saved?.[pair];
       let units = known && (!known.has(a) || !known.has(b)) ? NEW_PAIR :
         remaining && Number.isInteger(remaining) && remaining > 0 ? Math.min(NEW_PAIR, remaining) : 0;
-      if (j < team.roster.length) {
+      const starting = j < Math.min(5, team.roster.length);
+      if (played ? played.some(five=>five.has(a)&&five.has(b)) : starting)
         units = Math.max(0, units - practice);
+      if (starting) {
         debt += units;
         pairs++;
       }
@@ -58,7 +60,13 @@ export function cohesionAfterSeries(teams: Record<string, Team>, match: Schedule
   let next = teams;
   for (const id of [match.teamAId, match.teamBId]) {
     if (!id || !teams[id]) continue;
-    const trained = cohesionAfterPractice(teams[id], 2);
+    const team=teams[id];
+    if(!team.lineupBonds || !Object.keys(team.lineupBonds).length) continue;
+    const side=id===match.teamAId?'A':'B';
+    // Credit a pair once per series, only if it shared at least one played map.
+    const played=match.mapResults.map(m=>new Set((m.participants?.[side] ?? team.roster.map(p=>p.id))
+      .map(id=>playerKey({id})))).filter(ids=>ids.size===5);
+    const trained = scoreLineup(team,undefined,2,played);
     if (trained !== teams[id]) {
       if (next === teams) next = { ...teams };
       next[id] = trained;

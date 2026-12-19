@@ -1,3 +1,4 @@
+import { LineupCohesion } from './LineupCohesion';
 import { sameClub } from '../../store/chronicleFacts';
 import type { ReviewScrim } from '../reports/MatchReportDialog';
 import { useEffect, useRef, useState } from 'react';
@@ -128,6 +129,8 @@ export function ScrimLab({reviewScrim}:{reviewScrim?:ReviewScrim}={}){
   return <section ref={target} className="scrim-lab circuit-panel" aria-label="训练赛与战术实验中心" data-testid="scrim-lab">
     <header className="scrim-lab-header"><div><small>俱乐部赛训 · SCRIM LAB</small><h2>职业训练赛与战术实验中心</h2></div>
       <strong>剩余 {state.scrimQuota.remainingThisWeek} 点</strong></header>
+    {state.userTeamId && state.teams[state.userTeamId] && <LineupCohesion team={state.teams[state.userTeamId]!} />}
+    <p className="scrim-lab-note">实验与试训不计入首发磨合。请在赛间训练赛确认约练。</p>
     {result&&<><label>实验记录<select aria-label="实验记录" value={result.key} onChange={e=>setActive(e.target.value)}>
       {list.slice().reverse().map(r=><option value={r.key} key={r.key}>{r.year} · {label(r.map)} · {r.foeName}</option>)}</select></label>
       <Result r={result}/></>}

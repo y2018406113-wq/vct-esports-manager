@@ -2,6 +2,29 @@ import { showModalCompat } from '../../utils/showModalCompat';
 import { Flame, HeartPulse, ShieldCheck, Sparkles, Timer, X, Zap } from 'lucide-react';
 import { useId, useLayoutEffect, useRef } from 'react';
 import type { Team, TeamSide, TimeoutBuffType } from '../../types';
+import type { SimulationSnapshot } from '../../engine/SimulationLoop';
+import { decodeReview } from '../../engine/MatchReviewTelemetry';
+
+export function recentEvidence(s:SimulationSnapshot,side:TeamSide){
+  const history=s.round.roundHistory.slice(-5);
+  const rows=decodeReview([s.players.map(p=>[p.playerId,p.teamSide]),history.map(r=>r.reviewRow)]);
+  return [true,false].map(attack=>{
+    const rounds=rows.filter(r=>(r.attack===side)===attack);
+    const lost=rounds.filter(r=>r.winner!==side);
+    const zones=new Map<string,number>();
+    for(const r of rounds)for(const k of r.kills){
+      if(k.victim[1]!==side||!k.dead)continue;
+      const d=k.dead;
+      const distance=(p:typeof d)=>Math.hypot(p.x-d.x,p.y-d.y);
+      const loc=s.map.calloutLabels?.slice().sort((a,b)=>distance(a.position)-distance(b.position))[0];
+      if(!loc||distance(loc.position)>120)continue;
+      const name=loc.textZh??loc.text;
+      zones.set(name,(zones.get(name)??0)+1);
+    }
+    const hot=[...zones].sort((a,b)=>b[1]-a[1])[0];
+    return {label:attack?'进攻':'防守',n:rounds.length,lost:lost.map(r=>'R'+r.n),hot};
+  });
+}
 
 export interface TimeoutBuffSpec {
   id: TimeoutBuffType;
@@ -16,33 +39,34 @@ export const COACH_TIMEOUT_BUFFS: TimeoutBuffSpec[] = [
     id: 'ANTI_ECO_PROTOCOL',
     title: '复盘对手习惯',
     subtitle: 'OPPONENT TENDENCY READ',
-    desc: '未来 2 回合全队架枪反应时间 -18%，卡点与 Refrag 补枪精准度显著提升。',
+    desc: '提前架枪，强化卡点与队友补枪。',
     accentCls: 'border-sky-400/50 bg-sky-500/12 hover:border-sky-300',
   },
   {
     id: 'CLUTCH_COMPOSURE',
     title: '稳住队内心态',
     subtitle: 'RESET MORALE & CLUTCH FOCUS',
-    desc: '清空连败心理压力，未来 2 回合残局（Clutch）与抗压枪法大幅提升（+10%~+18%）。',
+    desc: '稳定全队交火，单人残局获得更高命中修正。',
     accentCls: 'border-rose-400/50 bg-rose-500/12 hover:border-rose-300',
   },
   {
     id: 'UTILITY_SYNC',
     title: '提速爆弹执行',
     subtitle: 'FAST EXECUTE PROTOCOL',
-    desc: '未来 2 回合道具同步提前 0.25s，突破移速 +10%，强攻进点协同拉满。',
+    desc: '道具同步提前 0.25 秒，突破提速 10%。',
     accentCls: 'border-amber-400/50 bg-amber-500/12 hover:border-amber-300',
   },
   {
     id: 'PISTOL_EXECUTE_BOOST',
     title: '铁血回防纪律',
     subtitle: 'DISCIPLINED RETAKE & FAKE',
-    desc: '未来 2 回合防守转点移速 +12%，回防集结同步缩减 35%，假拆博弈强化。',
+    desc: '转点提速 12%，回防集结时间缩短 35%。',
     accentCls: 'border-[#00E5CC]/50 bg-[#00E5CC]/12 hover:border-[#00E5CC]',
   },
 ];
 
 export interface TacticalTimeoutModalProps {
+  snapshot: SimulationSnapshot;
   team: Team;
   side: TeamSide;
   timeoutsLeft: number;
@@ -56,7 +80,7 @@ export interface TacticalTimeoutModalProps {
 }
 
 export function TacticalTimeoutModal({
-  team,
+  team, side, snapshot,
   timeoutsLeft,
   roundNumber,
   onSelectBuff,
@@ -74,6 +98,9 @@ export function TacticalTimeoutModal({
     return close;
   }, []);
 
+  const attack=snapshot.timeout.orderAttack===side;
+  const recent=recentEvidence(snapshot,side);
+  const n=snapshot.round.roundHistory.slice(-5).length;
   const halfLabel =
     roundNumber <= 12 ? '上半场' : roundNumber <= 24 ? '下半场' : '加时赛';
 
@@ -105,7 +132,7 @@ export function TacticalTimeoutModal({
           (event.shiftKey ? last : first)?.focus();
         }
       }}
-      className="fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-2xl bg-transparent p-0 backdrop:bg-black/80 backdrop:backdrop-blur-md"
+      className="fixed inset-0 m-auto max-h-[calc(100vh-2rem)] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-2xl bg-transparent p-0 backdrop:bg-black/80 backdrop:backdrop-blur-md"
       data-testid="tactical-timeout-modal"
     >
       <div className="w-full max-w-2xl overflow-hidden rounded-2xl border border-purple-400/50 bg-[#0D131E] shadow-[0_0_50px_rgba(168,85,247,0.3)]">
@@ -121,7 +148,7 @@ export function TacticalTimeoutModal({
                   TACTICAL TIMEOUT · {team.shortName} 主教练请求暂停
                 </div>
                 <h2 id={titleId} className="text-lg font-black text-white">
-                  教练战术布置（4 选 1 · 未来 2 回合生效）
+                  暂停教练板 · R{snapshot.timeout.orderRound} 起执行 3 回合
                 </h2>
               </div>
             </div>
@@ -133,9 +160,17 @@ export function TacticalTimeoutModal({
               <X className="h-4 w-4" aria-hidden="true" />取消暂停
             </button>
           </div>
-          <p className="mt-2 text-xs leading-5 text-slate-300">选卡恢复比赛时才消耗 1 次。取消或按 Esc 不扣次数。</p>
+          <p className="mt-2 text-xs leading-5 text-slate-300">每半场各 2 次，R25 保留余次并加 1。确认扣 1 次，取消不扣。</p>
         </div>
 
+        <section className="mx-5 mt-4 rounded-xl border border-white/10 bg-black/20 p-3 text-xs text-slate-300" aria-label="本图失分证据">
+          <h3 className="mb-2 font-bold text-white">本图 · {n<3?'不足 3 回合，暂不判断热点':'最近 '+n+' 回合'}<span className="float-right text-teal-300">{attack?'进攻':'防守'}指令</span></h3>
+          {n>=3&&recent.map(r=><div key={r.label} className="flex flex-wrap gap-x-3 py-1">
+            <b>{r.label}</b>{r.n?<><span className="text-rose-200">失分 {r.lost.length}/{r.n}　{r.lost.join(' ')}</span>
+              <span>{r.hot?'阵亡热点 · '+r.hot[0]+' 附近 × '+r.hot[1]:'无可定位的阵亡记录'}</span></>:'无回合记录'}
+          </div>)}
+          {n>=3&&recent.reduce((v,r)=>v+r.n,0)<n&&<p>部分回合遥测缺失，已排除。</p>}
+        </section>
         {(onOpenCoach || onOpenWhiteboard) && (
           <div className="flex flex-wrap gap-2 px-5 pt-4">
             {onOpenCoach && <button type="button" data-testid="timeout-coach-open" onClick={onOpenCoach}
@@ -149,9 +184,9 @@ export function TacticalTimeoutModal({
           </div>
         )}
 
-        {/* 4 Buff Choices */}
-        <div className="grid grid-cols-1 gap-3 p-5 sm:grid-cols-2">
-          {COACH_TIMEOUT_BUFFS.map((b) => (
+        <p className="px-5 pt-3 text-xs text-slate-400">换边时提速爆弹与回防纪律互换。换图结束指令。</p>
+        <div className="grid grid-cols-1 gap-3 p-5 sm:grid-cols-3">
+          {COACH_TIMEOUT_BUFFS.filter(b=>b.id!==(attack?'PISTOL_EXECUTE_BOOST':'UTILITY_SYNC')).map((b) => (
             <button
               key={b.id}
               type="button"

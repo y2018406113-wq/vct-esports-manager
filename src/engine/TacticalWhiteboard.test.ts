@@ -298,7 +298,9 @@ describe('战术画板 / 真实 2D 对局', () => {
     expect(sim.requestTacticalTimeout('A')).toBe(true);
     const buy = sim.getWhiteboard()!;
     expect(buy).toMatchObject({ next: false, roundNumber: 25, attacking: true });
-    sim.applyTimeoutBuff('A', 'PISTOL_EXECUTE_BOOST');
+    // Release the buy preview. A confirmed three-round order locks a second timeout.
+    expect(sim.cancelTacticalTimeout('A')).toBe(true);
+    expect(sim.getSnapshot().timeout.teamATimeoutsLeft).toBe(3);
     sim.skipBuyPhase();
     step(sim, 15);
     expect(sim.getWhiteboard()).toBeNull();

@@ -1,6 +1,7 @@
 import { sanitizeMatchEntryState } from './matchEntry';
 import { COACH_DUTIES, coachFor, coachSkill, defaultHeadCoach, normalizeHeadCoach, type CoachDuty } from '../engine/HeadCoach';
 import { careerRegenIds, readRegenIds, rememberRegenIds } from './regenRegistry';
+import { decide, pendingDecision, type DecisionChoice } from './managerDecisions';
 import { addRetiredCoaches, availableCoaches, coachOfficeDefaults, managedByCoach, normalizeCoachOffice, officeLog, staffEligible, type CoachOffice } from './coachOffice';
 import { secondTeamCandidates } from './youthAcademy';
 import { bansFromVeto, createInitialBPVetoState } from '../engine/BPEngine';
@@ -234,6 +235,7 @@ export interface CareerActions {
   hireHeadCoach:(id:string)=>TransferResult;
   fireHeadCoach:()=>TransferResult;
   setCoachDuty:(duty:CoachDuty|'all',enabled:boolean)=>void;
+  manageDecision:(choice:boolean|DecisionChoice,key?:string)=>void;
   setSecretary:(action:'hide'|'show'|'step'|'skip')=>void;
 
   startGrassrootsCareer: (config:GrassrootsStartInput, preview?:GrassrootsFoundingSnapshot)=>TransferResult;
@@ -2021,6 +2023,14 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
   }
   const triggerAutoSave = () => {
     runCoachDuties();
+    const state=get();
+    if(state.coachOffice.decisions?.auto&&!state.activeLiveMatch&&!state.preparation&&!state.activeChallengersMatch){
+      for(let i=0;i<2;i++){
+        const patch=decide(get(),'team',true);
+        if(!patch)break;
+        set(patch);
+      }
+    }
     const snapshot = createSnapshotFromState(get());
     if (!snapshot) return;
     if (!snapshot.historical && !automaticBatchDepth) { persistAutoSave(snapshot); return; }
@@ -2230,6 +2240,20 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const map={...office.enabled};
       for(const key of duty==='all'?COACH_DUTIES:[duty])map[key]=enabled;
       set({coachOffice:{...office,enabled:map}});
+      triggerAutoSave();
+    },
+    manageDecision:(choice,key)=>{
+      const s=get();
+      if(!s.activeSlotId||s.activeLiveMatch||s.preparation||s.activeChallengersMatch)return;
+      if(typeof choice==='boolean'){
+        const decisions={stage:'',done:0,summary:'',...s.coachOffice.decisions,auto:choice};
+        set({coachOffice:{...s.coachOffice,decisions}});
+      }else{
+        if(!key||s.coachOffice.decisions?.auto||pendingDecision(s)?.key!==key)return;
+        const patch=decide(s,choice,false);
+        if(!patch)return;
+        set(patch);
+      }
       triggerAutoSave();
     },
     setSecretary:action=>{

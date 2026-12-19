@@ -78,6 +78,11 @@ export function BroadcastHeader({
   const reduceMotion = useReducedMotion();
   const mapsNeeded = Math.ceil(bo3.bestOf / 2);
   const isTeamAAtk = round.attackingSide === 'A';
+  function orderName(buff:TimeoutBuffType,attacking:boolean,startsAt?:number){
+    if((startsAt??0)<=round.roundNumber && (buff==='UTILITY_SYNC'||buff==='PISTOL_EXECUTE_BOOST'))
+      return TIMEOUT_BUFF_LABELS[attacking?'UTILITY_SYNC':'PISTOL_EXECUTE_BOOST'];
+    return TIMEOUT_BUFF_LABELS[buff];
+  }
   const winProbA = Math.round(round.winProbabilityTeamA * 100);
   const winProbB = 100 - winProbA;
 
@@ -193,7 +198,7 @@ export function BroadcastHeader({
                       data-testid="timeout-buff-badge-A"
                       className="rounded border border-purple-400/50 bg-purple-500/20 px-1.5 py-0.5 font-mono text-[11px] font-black text-purple-200"
                     >
-                      <Pause className="inline size-3" /> {TIMEOUT_BUFF_LABELS[timeout.teamABuff.buff]} · 剩{' '}
+                      <Pause className="inline size-3" /> {timeout.teamABuff.delegated?'托管 · ':''}{orderName(timeout.teamABuff.buff,isTeamAAtk,timeout.teamABuff.startsAt)} · {(timeout.teamABuff.startsAt??0)>round.roundNumber?'下回合起':'剩'}{' '}
                       {timeout.teamABuff.remainingRounds} 回合
                     </span>
                   )}
@@ -364,7 +369,7 @@ export function BroadcastHeader({
                       data-testid="timeout-buff-badge-B"
                       className="rounded border border-purple-400/50 bg-purple-500/20 px-1.5 py-0.5 font-mono text-[11px] font-black text-purple-200"
                     >
-                      <Pause className="inline size-3" /> {TIMEOUT_BUFF_LABELS[timeout.teamBBuff.buff]} · 剩{' '}
+                      <Pause className="inline size-3" /> {timeout.teamBBuff.delegated?'托管 · ':''}{orderName(timeout.teamBBuff.buff,!isTeamAAtk,timeout.teamBBuff.startsAt)} · {(timeout.teamBBuff.startsAt??0)>round.roundNumber?'下回合起':'剩'}{' '}
                       {timeout.teamBBuff.remainingRounds} 回合
                     </span>
                   )}

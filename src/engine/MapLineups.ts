@@ -2,6 +2,7 @@ import { AGENTS_BY_ID } from '../data/agents';
 import { playerResidency } from '../data/residency';
 import type { MapLineupOverrides, MapParticipants, MapScoreRecord, MatchMapDraftConfig, Player, SerializedLiveMatchState, Team, TeamSide } from '../types';
 import { playerKey } from '../utils/playerKey';
+import { reconcileCohesion } from '../store/lineupCohesion';
 import { pinTeamIgl } from './IglModifiers';
 
 export const lineupField = (side:TeamSide) => side === 'A' ? 'teamALineup' as const : 'teamBLineup' as const;
@@ -31,7 +32,7 @@ export function resolveMapTeam(team:Team, ids?:readonly string[]): Team {
   const roster=legalMapLineup(team,ids);
   if (!roster || roster.every((p,i)=>p===team.roster[i])) return team;
   // Benching the default captain cannot mutate the registered IGL. This map alone gets an acting IGL.
-  return pinTeamIgl({...team,roster,reserves:registerForMaps(team).filter(p=>!roster.includes(p))});
+  return reconcileCohesion(team,pinTeamIgl({...team,roster,reserves:registerForMaps(team).filter(p=>!roster.includes(p))}));
 }
 
 export function validDraftAgents(team:Team, agents?:Record<string,string>) {

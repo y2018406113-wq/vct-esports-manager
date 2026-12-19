@@ -364,7 +364,7 @@ describe('Phase 4: Coach Economy Override, Micro Orders, Map Pings, Timeouts & P
     expect(afterExec.round.tacticalPhase).toBe('EXECUTE');
   });
 
-  it('enforces 2 timeouts per half (+1 OT) and activates/expires 4-choose-1 buffs after 2 rounds', () => {
+  it('enforces 2 timeouts per half (+1 OT) and activates/expires 4-choose-1 buffs after 3 rounds', () => {
     const xlg = TEAMS_BY_ID.xlg!;
     const edg = TEAMS_BY_ID.edg!;
 
@@ -436,18 +436,22 @@ describe('Phase 4: Coach Economy Override, Micro Orders, Map Pings, Timeouts & P
     expect(snap.phase).toBe('LIVE_ROUND');
     expect(snap.paused).toBe(false);
     expect(snap.timeout.teamABuff?.buff).toBe('ANTI_ECO_PROTOCOL');
-    expect(snap.timeout.teamABuff?.remainingRounds).toBe(2);
+    expect(snap.timeout.teamABuff?.remainingRounds).toBe(3);
 
-    // Finish Round 1 -> Round 2 still has buff (remainingRounds = 1)
+    // Finish Round 1 -> Round 2 still has buff (remainingRounds = 2)
     sim.fastForwardRound();
     snap = sim.getSnapshot();
     expect(snap.round.roundNumber).toBe(2);
-    expect(snap.timeout.teamABuff?.remainingRounds).toBe(1);
+    expect(snap.timeout.teamABuff?.remainingRounds).toBe(2);
 
-    // Finish Round 2 -> Round 3 buff expired (null)
+    // Finish Round 2 -> Round 3 last active round
     sim.fastForwardRound();
     snap = sim.getSnapshot();
     expect(snap.round.roundNumber).toBe(3);
+    expect(snap.timeout.teamABuff?.remainingRounds).toBe(1);
+    sim.fastForwardRound();
+    snap = sim.getSnapshot();
+    expect(snap.round.roundNumber).toBe(4);
     expect(snap.timeout.teamABuff).toBeNull();
 
     // Timeout #2 in Half 1 -> succeeds; Timeout #3 in Half 1 -> blocked!

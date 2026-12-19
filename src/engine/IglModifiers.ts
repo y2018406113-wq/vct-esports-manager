@@ -10,6 +10,7 @@ export interface TeamIglStats {
   calling: number;
   /** Unfamiliarity of these five, not a change to the captain's ratings. */
   coordinationGap?: number;
+  familiarFive?: boolean;
 }
 
 export interface IglModifiersSummary {
@@ -42,6 +43,7 @@ export function pinTeamIgl(team: Team): Team {
 export function getTeamIglStats(team?: Team | null): TeamIglStats {
   const stats = getIglStats(getTeamIgl(team));
   const cohesion = team?.lineupCohesion ?? 100;
+  if (cohesion===100 && team?.roster.length===5) stats.familiarFive=true;
   if (Number.isFinite(cohesion) && cohesion < 100) stats.coordinationGap = Math.min(1, (100 - cohesion) / 60);
   return stats;
 }
@@ -125,7 +127,7 @@ export interface IglTeamCombatContext {
  */
 export function computeIglTeamCombatBonus(ctx: IglTeamCombatContext): number {
   const mods = getIglModifiersSummary(ctx.iglStats);
-  let bonus = 0;
+  let bonus = ctx.iglStats.familiarFive && (ctx.isRefragWindow || ctx.alliedAlive===1) ? .01 : 0;
 
   const isShooterIgl = ctx.iglStats.iglPlayer?.id === ctx.shooterPlayerId;
 
@@ -188,7 +190,7 @@ export function computeTournamentIglRoundEdge(params: {
   // breakdown is rarer, but after three losses even one missed adjustment
   // matters. At most 0.14 edge, scaled to 0.336 logit (~8 points at even odds).
   const gap = params.iglStats.coordinationGap ?? 0;
-  let edge = -0.14 * (params.consecutiveLosses >= 3 ? gap : gap ** 5);
+  let edge = params.iglStats.familiarFive ? .004 : -0.14 * (params.consecutiveLosses >= 3 ? gap : gap ** 5);
 
   // Baseline refrag + anti-throw macro discipline contributes steady round conversion
   edge += mods.refragBonus * 0.38;

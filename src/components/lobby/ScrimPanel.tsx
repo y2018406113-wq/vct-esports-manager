@@ -1,3 +1,4 @@
+import { LineupCohesion } from '../lobby/LineupCohesion';
 import { ScrimLabEntry } from './ScrimLabEntry';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Check, ClipboardList, Target } from 'lucide-react';
@@ -168,6 +169,7 @@ export function ScrimPanel({ readOnly = false, onOpenClub }: { readOnly?: boolea
         {open ? '收起训练安排' : '安排训练赛'}
       </button>}
     </div>
+    {plan && <LineupCohesion team={plan.team}/>}
     <ScrimLabEntry/>
     {open && <ScrimPlanner plan={plan} results={results} historical={Boolean(state.historical)}
       onCancel={() => closePlanner()} onPlay={closePlanner}/>}

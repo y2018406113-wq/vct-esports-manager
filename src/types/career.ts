@@ -496,6 +496,8 @@ export interface SerializedLiveMatchState {
   splitThroughMid?: boolean;
   awaitingConfirmation?: boolean;
   pendingTimeoutTeam?: TeamSide;
+  pendingOrderRound?: number;
+  autoCoachTimeout?: boolean;
   timeoutPreviewWasPaused?: boolean;
   paused?: boolean;
   simSpeed?: SimSpeed;

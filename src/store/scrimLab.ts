@@ -1,3 +1,4 @@
+import { reconcileCohesion } from './lineupCohesion';
 import { AGENTS_BY_ID } from '../data/agents';
 import { APP_VERSION } from '../data/changelog';
 import { parseHistoricalYear } from '../data/eras/historicalSeasons';
@@ -61,7 +62,7 @@ export function labRoster(team:Team,youth:readonly Player[],ids:readonly string[
   const all=[...team.roster,...(team.reserves??[]),...youth.filter(p=>p.teamId===team.id)];
   const roster=ids.map(id=>all.find(p=>p.id===id));
   if(!roster.every((p):p is Player=>!!p&&p.teamId===team.id))return;
-  return {...team,roster,reserves:[]};
+  return reconcileCohesion(team,{...team,roster,reserves:[]});
 }
 
 /** Tier-two teams can still invite eligible VCT first teams from the same season. */

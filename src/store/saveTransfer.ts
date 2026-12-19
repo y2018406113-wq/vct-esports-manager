@@ -217,6 +217,8 @@ function validLive(v: unknown) {
     obj(v.teamAEconomy) && obj(v.teamBEconomy) &&
     ['coachBuyOrderA','coachBuyOrderB','nextRoundBuyOrderA','nextRoundBuyOrderB']
       .every(k=>enumOf(v[k],['AUTO','FULL_BUY','FORCE_BUY','HALF_BUY','ECO'])) && dict(v.playerAgentFitBonus,n=>num(n,-100,100)) && dict(v.streakyStates,hasText) &&
+    optional(v.autoCoachTimeout,bool) && optional(v.pendingOrderRound,n=>side(v.pendingTimeoutTeam)&&
+      (n===v.roundNumber||n===Number(v.roundNumber)+1)) &&
     optional(v.timeoutPreviewWasPaused,paused=>bool(paused) && side(v.pendingTimeoutTeam) &&
       int(v.pendingTimeoutTeam === 'A' ? v.timeoutsLeftA : v.timeoutsLeftB,1,500)) &&
     optional(v.weaponRecovery, r => v.pendingAdvanceAfterRoundEnd === true && validWeaponRecovery(r, v.roundNumber)) &&

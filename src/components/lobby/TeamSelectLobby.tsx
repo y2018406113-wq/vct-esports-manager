@@ -201,7 +201,8 @@ export function TeamSelectLobby({ onInspectTeam, onEditionChange }: TeamSelectLo
   const [deleting, setDeleting] = useState<SaveSlotMeta | null>(null);
   const [showAll, setShowAll] = useState(false);
   const [offset, setOffset] = useState(0);
-  const [pageSize, setPageSize] = useState(12);
+  const [pageSize, setPageSize] = useState(() =>
+    typeof window !== 'undefined' && window.matchMedia?.('(max-width: 45rem)').matches ? 6 : 12);
   const listing = useRef<HTMLElement>(null);
   useEffect(() => {
     const narrow = window.matchMedia('(max-width: 45rem)');

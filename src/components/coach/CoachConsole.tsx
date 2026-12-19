@@ -44,6 +44,7 @@ export interface CoachConsoleProps {
   nextRoundBuyOrder: CoachBuyOrder;
   teamTactic: TeamTacticCommand;
   timeoutsLeft: number;
+  timeoutUnavailable?: boolean;
   selectedTargetPlayerId: string | null;
   pingModeEnabled: boolean;
   tacticalMarkers: TacticalMarker[];
@@ -104,7 +105,7 @@ export function CoachConsole({
   coachBuyOrder,
   nextRoundBuyOrder,
   teamTactic,
-  timeoutsLeft,
+  timeoutsLeft, timeoutUnavailable,
   selectedTargetPlayerId,
   pingModeEnabled,
   tacticalMarkers,
@@ -260,7 +261,7 @@ export function CoachConsole({
           <button
             type="button"
             disabled={
-              timeoutsLeft <= 0 ||
+              timeoutUnavailable || timeoutsLeft <= 0 ||
               phase === 'MATCH_END' ||
               phase === 'TACTICAL_TIMEOUT'
             }

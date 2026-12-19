@@ -17,6 +17,7 @@ export function ChangelogDialog({ manual, onDismiss }: { manual: boolean; onDism
   const dialogRef = useCoachDialog();
   const titleId = useId();
   const [release, ...history] = CHANGELOG;
+  const [expanded,setExpanded]=useState(manual);
   return <dialog ref={dialogRef} aria-labelledby={titleId}
     className="update-dialog" onCancel={event => { event.preventDefault(); onDismiss(); }}>
     <header className="update-header">
@@ -30,9 +31,9 @@ export function ChangelogDialog({ manual, onDismiss }: { manual: boolean; onDism
         {release!.note && <p className="update-preview">{release!.note}</p>}
         <ReleaseEntries entries={release!.entries}/>
       </section>
-      <details className="update-history" open={manual}>
+      <details className="update-history" open={expanded} onToggle={e=>setExpanded(e.currentTarget.open)}>
         <summary><ChevronDown size={17} aria-hidden="true"/>历史版本<span>{history.length} 个版本</span></summary>
-        {history.map(item => <section key={item.version} aria-label={item.version + ' ' + item.title}>
+        {expanded && history.map(item => <section key={item.version} aria-label={item.version + ' ' + item.title}>
           <h3><strong>{item.version}</strong> {item.title}</h3>
           <ReleaseEntries entries={item.entries}/>
         </section>)}

@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v5.1.0';
+export const APP_VERSION = 'v5.2.0';
 
 export interface ChangelogRelease {
   version: string;
@@ -9,6 +9,10 @@ export interface ChangelogRelease {
 
 // Newest first. Add a release here and update APP_VERSION when publishing it.
 export const CHANGELOG: readonly ChangelogRelease[] = [
+  {version:'v5.2.0',title:'临场博弈与更衣室风云',entries:[
+    {title:'暂停教练板',description:'根据近五回合失分下令，三回合后看复盘。可委托主教练在连丢三分时调整。'},
+    {title:'首发默契与经理人抉择',description:'按实际同场搭档培养默契。在教练组安排单谈、团建，或交给秘书全托管。'},
+  ]},
   {version:'v5.1.0',title:'王朝联动与观赛打磨',entries:[
     {title:'转会筛选与关注清单',description:'新增年龄、潜力、本季 ACS、外援状态、合同余期筛选与排序，在同一设备上按存档保留关注选手；AI 强队引援更重视补足缺失位置。'},
     {title:'从宿敌战报直接开练',description:'王朝编年史与宿敌页可直开深度复盘；从教练诊断一键带入对手与失分地图。秘书会提醒有效训练赛情报、宿敌热度、核心图托管及预计奢侈税。'},

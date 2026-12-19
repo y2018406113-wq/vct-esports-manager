@@ -1,5 +1,5 @@
 import { COUNTRY_REGION_LABEL, countryRegionLabel } from '../../data/residency';
-import { useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import { advisor, advisorRole, advisorTopic, credits, questions, type AdvisorTarget, type AdvisorTopic, type Signing } from '../../store/smartAdvisor';
 import { Bell, ClipboardCheck, GraduationCap, UserCog } from 'lucide-react';
 import { COACH_DUTIES, COACH_SKILLS, coachFor, type CoachDuty } from '../../engine/HeadCoach';
@@ -7,16 +7,17 @@ import { availableCoaches, staffEligible } from '../../store/coachOffice';
 import { expiringAcademy, expiringGrassroots, expiringCount } from '../../store/contractRenewal';
 import { lineupNotice, transferWindow } from '../../store/transferWindow';
 import { useCareerStore } from '../../store';
-import { ContractDesk } from './ContractDesk';
 import './coach-office.css';
-
+import { pendingDecision } from '../../store/managerDecisions';
+const ContractDesk=lazy(()=>import('./ContractDesk').then(m=>({default:m.ContractDesk})));
+const ManagerDecisions=lazy(()=>import('./ManagerDecisions'));
 const labels={bp:'BP 体系',timeout:'临场暂停',training:'赛训培养',locker:'更衣室管理'};
 const money=(n:number)=>n.toLocaleString('zh-CN');
 const instructions:Record<CoachDuty,[string,string]>={
  bp:['赛前 BP 与逐图选人','按实际图池选图；用熟练英雄配体系，若合法替补更适合该图才替换一人。'],
  training:['日常赛训','在有配额且下场赛程已知时，每周优先练一张薄弱地图。'],
  academy:['青训队管理','安排符合条件的青年选手参加二队；续约仍由经理确认。'],
- timeout:['临场战术暂停','一张地图首次连丢三分时，若有次数且没有生效中的战术卡，由教练暂停并复盘。'],
+ timeout:['临场战术暂停','实况每次新连丢三分，若有余次且无生效指令，教练自动暂停。每半场 2 次，首次加时追加 1 次。'],
 };
 
 function Ratings({skills}:{skills:NonNullable<ReturnType<typeof coachFor>>['skills']}){
@@ -53,6 +54,7 @@ export function HeadCoachOffice(){
     {message&&<p role="status" data-testid="head-coach-receipt">{message}</p>}
    </div>
   </section>
+  <Suspense fallback={null}><ManagerDecisions/></Suspense>
   {market&&<section className="circuit-panel coach-office-box" aria-label="教练市场">
    <h2>教练市场</h2><p>当前可用预算 {money(state.clubFinance.balance)}。签约只扣游戏币，备战和实况期间不能换教练。真实教练的市场可用性、执教风格与能力值均为游戏设定。</p>
    <div className="coach-market-grid">
@@ -87,7 +89,7 @@ export function HeadCoachOffice(){
    </div>
    {!!office.log.length&&<details open><summary>最近执行</summary><ul>{office.log.slice(0,6).map((log,i)=><li key={i}>{log}</li>)}</ul></details>}
   </section>
-  <div id="coach-contract-desk"><ContractDesk team={team} review/></div>
+  <div id="coach-contract-desk"><Suspense fallback={null}><ContractDesk team={team} review/></Suspense></div>
  </main>;
 }
 
@@ -102,6 +104,8 @@ export function secretaryTasks(state:ReturnType<typeof useCareerStore.getState>)
  if(lineup)list.push({id:'lineup',title:'先补齐首发',reason:lineup,urgent:true});
  if(state.clubFinance.balance<=30000)list.push({id:'finance',title:state.clubFinance.balance<=0?'俱乐部财政预警':'留出续约和运营预算',reason:'当前余额 '+money(state.clubFinance.balance)+'，先核对现金流。',urgent:true});
  if(n)list.push({id:'contracts',title:n+' 份合同待处理',reason:'检查一线、替补与到期青训，跨年前由你确认。',urgent:true});
+ if(!state.coachOffice.decisions?.auto&&pendingDecision(state))
+   list.push({id:'coach',title:'经理人抉择',reason:'安排更衣室沟通，或交给秘书全托管。'});
  const missing=(['Controller','Initiator','Sentinel','Duelist'] as const).filter(role=>!team.roster.some(p=>p.role===role));
  if(!lineup&&missing.length)list.push({id:'lineup',title:'首发体系有位置缺口',reason:'缺 '+missing.map(r=>({Controller:'控场',Initiator:'先锋',Sentinel:'哨位',Duelist:'决斗'}[r])).join('、')+'；赛前可核查配阵。'});
  if(transferWindow(state).open)list.push({id:'market',title:'转会窗口开放',reason:'可在名单锁定前完成引援与交易。'});

@@ -9,7 +9,7 @@ import { scopeForHistoricalFixture } from '../../store/historicalMatchPool';
 import type { ActiveChallengersMatch } from '../../store/challengersLive';
 import { resolveVctMapPool } from '../../data/eras/vctMapPools';
 import type { ReactNode } from 'react';
-import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import './MatchdayArena.css';
 import {
   ArrowLeft,
@@ -67,7 +67,7 @@ import type {
 import { PreMatchBPStage, type PreMatchBPResult } from '../bp';
 import { LiveArenaMap, preferredArenaView } from '../canvas/LiveArenaMap';
 import { followSeat } from '../canvas/holo/pov';
-import { CoachConsole, TacticalTimeoutModal } from '../coach';
+import { CoachConsole } from '../coach/CoachConsole';
 import { MatchNotebook, reasonName, withNotes } from '../coach/matchday';
 import { TeamBadge } from '../lobby/TeamBadge';
 import { rivalries } from '../../store/rivalryIndex';
@@ -90,6 +90,8 @@ import {
   SideSwapBannerOverlay,
 } from './RoundAndClutchOverlays';
 import { TeamRosterSidebar } from './TeamRosterSidebar';
+
+const TacticalTimeoutModal=lazy(()=>import('../coach/TacticalTimeoutModal').then(m=>({default:m.TacticalTimeoutModal})));
 
 export interface LiveMatchViewProps {
   scheduleMatch?: ScheduleMatch | null;
@@ -1673,6 +1675,7 @@ function NativeLiveMatchView({
           nextRoundBuyOrder={snapshot.nextRoundBuyOrder}
           teamTactic={snapshot.teamTactic}
           timeoutsLeft={timeoutsLeft}
+          timeoutUnavailable={snapshot.timeout.unavailable}
           selectedTargetPlayerId={
             selectedCoachPlayer ? selectedCoachPlayer.playerId : null
           }
@@ -1852,10 +1855,10 @@ function NativeLiveMatchView({
           </div>
         </div>
 
-        {/* Tactical Timeout 4-Choose-1 Broadcast Modal */}
+        {/* Tactical Timeout Broadcast Modal */}
         {snapshot.phase === 'TACTICAL_TIMEOUT' &&
           snapshot.timeout.activeTimeoutTeam && (
-            <TacticalTimeoutModal
+            <Suspense fallback={<p role="status">正在打开教练板…</p>}><TacticalTimeoutModal snapshot={snapshot}
               team={
                 snapshot.timeout.activeTimeoutTeam === 'A'
                   ? snapshot.teamA
@@ -1874,7 +1877,7 @@ function NativeLiveMatchView({
               onOpenWhiteboard={timeoutBoard ? openWhiteboard : undefined}
               nextRound={timeoutBoard?.next}
               whiteboardNextRound={whiteboardEditor?.board.next ?? simRef.current?.getWhiteboard()?.next}
-            />
+            /></Suspense>
           )}
         {coachEditor && (
           <CoachControlDialog board={coachEditor.board} map={snapshot.map} teamId={controlledTeam.id}

@@ -113,7 +113,7 @@ it('uses one real timeout on a fresh three-round losing streak and applies the r
  sim.setAutoCoachTimeout(true);
  sim['coachTimeoutAfterLosses']();
  expect(sim['timeoutsLeftA']).toBe(left-1);
- expect(sim['timeoutBuffStateA']).toMatchObject({remainingRounds:3,buff:'PISTOL_EXECUTE_BOOST'});
+ expect(sim['timeoutBuffStateA']).toMatchObject({remainingRounds:3,buff:'UTILITY_SYNC',delegated:true});
  expect(sim.getSnapshot().commentaryFeed.some(x=>x.text.includes('自动暂停'))).toBe(true);
  sim['roundHistory']=[...losses,{winnerSide:'B'} as RoundHistoryEntry];
  sim['coachTimeoutAfterLosses']();
