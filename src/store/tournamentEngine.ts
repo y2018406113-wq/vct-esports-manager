@@ -1479,8 +1479,8 @@ export function extractBracketTopPlacements(bracket: ScheduleMatch[]): {
   if (middleFinal) {
     const upperFinal = bySlot.get('UB_F');
     return {
-      first: upperFinal?.status === 'COMPLETED' ? upperFinal.winnerId : null,
-      second: middleFinal.status === 'COMPLETED' ? middleFinal.winnerId : null,
+      first: gf ? (gf.status === 'COMPLETED' ? gf.winnerId : null) : (upperFinal?.status === 'COMPLETED' ? upperFinal.winnerId : null),
+      second: gf ? getMatchLoserId(gf) : (middleFinal.status === 'COMPLETED' ? middleFinal.winnerId : null),
       third: lbF?.status === 'COMPLETED' ? lbF.winnerId : null,
       fourth: getMatchLoserId(lbF),
       fifthSixth: [],

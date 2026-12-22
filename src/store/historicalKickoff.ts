@@ -45,8 +45,8 @@ const TRIPLE_ELIMINATION: ReadonlyArray<readonly [BracketSide, number, Source, S
   ['MIDDLE', 10, 'W26', 'L25'], ['LOWER', 11, 'W28', 'L29'],
 ];
 
-function tripleElimination(region: RegionId, seeds: string[]): ScheduleMatch[] {
-  const id = (number: number) => `hist-2026:ko-${region.toLowerCase()}-m${number}`;
+function tripleElimination(region: RegionId, seeds: string[], year = 2026): ScheduleMatch[] {
+  const id = (number: number) => `hist-${year}:ko-${region.toLowerCase()}-m${number}`;
   const byes = new Map<Source, ResolvedSource>();
   const resolve = (source: Source): ResolvedSource => {
     if (byes.has(source)) return byes.get(source) ?? null;
@@ -58,7 +58,10 @@ function tripleElimination(region: RegionId, seeds: string[]): ScheduleMatch[] {
     ? `#${seeds.indexOf(source) + 1} 种子`
     : `M${source.matchId.split('-m').at(-1)} ${source.result === 'winner' ? '胜者' : '败者'}`;
 
-  return TRIPLE_ELIMINATION.flatMap(([side, round, first, second], index) => {
+  const routing: typeof TRIPLE_ELIMINATION = year >= 2027
+    ? [...TRIPLE_ELIMINATION, ['FINAL', 12, 'W25', 'W29']]
+    : TRIPLE_ELIMINATION;
+  return routing.flatMap(([side, round, first, second], index) => {
     const number = index + 1;
     const a = resolve(first);
     const b = resolve(second);
@@ -67,7 +70,7 @@ function tripleElimination(region: RegionId, seeds: string[]): ScheduleMatch[] {
       byes.set(`L${number}`, null);
       return [];
     }
-    const slot = number === 25 ? 'UB_F' : number === 29 ? 'MB_F' : number === 30 ? 'LB_F' : undefined;
+    const slot = number === 25 ? 'UB_F' : number === 29 ? 'MB_F' : number === 30 ? 'LB_F' : number === 31 ? 'GF' : undefined;
     const match = makeBracketMatch({
       idPrefix: id(number), stage: 'KICKOFF', tournamentId: 'KICKOFF', region, side, round,
       bestOf: slot ? 5 : 3,
@@ -79,6 +82,27 @@ function tripleElimination(region: RegionId, seeds: string[]): ScheduleMatch[] {
       bracketFeeds: [typeof a === 'string' ? null : a, typeof b === 'string' ? null : b] as ScheduleMatch['bracketFeeds'],
     }];
   });
+}
+
+// 22 December draw: exact 2027 CN seed slots, independent of roster strength.
+const CN_2027_DRAW = ['jdg', 'tyloo', 'xlg', 'edg', 'drg', 'aq', 'te', 'nova', 'wbg', 'blg', 'ag', 'at'] as const;
+
+/** Future seasons reuse the routing but seed via the preceding Champions field. */
+export function kickoff2027(year: number, teams: Record<string, Team>, previousQualifiers: readonly string[] = [], openingDraw = false): Record<RegionId, ScheduleMatch[]> {
+  if (year < 2027) throw new Error('2027 Kickoff requires the new format');
+  return Object.fromEntries(REGION_IDS.map(region => {
+    const field = Object.values(teams).filter(t => t.region === region);
+    if (field.length !== 12) throw new Error(`Kickoff ${year} ${region}: expected 12 teams, found ${field.length}`);
+    const byClub = new Map(field.map(t => [clubKey(t.id), t.id]));
+    const draw = openingDraw && year === 2027 && region === 'CN'
+      ? CN_2027_DRAW.map(key => byClub.get(key))
+      : [];
+    const previous = previousQualifiers.map(key => byClub.get(clubKey(key))).filter((id): id is string => !!id);
+    const seeds = draw.length === 12 && draw.every((id): id is string => !!id)
+      ? draw
+      : [...new Set([...previous, ...field.map(t => t.id).sort()])].slice(0, 12);
+    return [region, tripleElimination(region, seeds, year)];
+  })) as Record<RegionId, ScheduleMatch[]>;
 }
 
 export function historicalKickoff(
