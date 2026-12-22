@@ -168,6 +168,8 @@ export function createInitialBPVetoState(params: {
   mapPool?: readonly MapId[];
   upperBracketAdvantageTeamA?: boolean;
   firstPickSide?: TeamSide;
+  /** 2027 Skirmish winner becomes veto side A without swapping fixture teams. */
+  vetoFirstSide?: TeamSide;
 }): BPVetoSessionState {
   const {
     bestOf,
@@ -178,6 +180,11 @@ export function createInitialBPVetoState(params: {
   } = params;
 
   const pool = validateSeriesMapPool(params.mapPool);
+  const steps=buildBPSteps(bestOf,upperBracketAdvantageTeamA,params.firstPickSide);
+  const ordered=params.vetoFirstSide==='B'&&!upperBracketAdvantageTeamA
+    ? steps.map(step=>({...step,actor:step.actor==='A'?'B' as const:'A' as const,
+        labelZh:step.labelZh.replace(/\b[AB]\b/g,side=>side==='A'?'B':'A')}))
+    : steps;
 
   return {
     bestOf,
@@ -185,7 +192,7 @@ export function createInitialBPVetoState(params: {
     teamB,
     userSide,
     upperBracketAdvantageTeamA,
-    steps: buildBPSteps(bestOf, upperBracketAdvantageTeamA, params.firstPickSide),
+    steps: ordered,
     currentStepIndex: 0,
     availableMaps: [...pool],
     bannedMaps: [],

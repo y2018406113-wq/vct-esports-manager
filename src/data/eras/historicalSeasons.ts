@@ -249,6 +249,17 @@ const statusByYear = new Map(SEASON_YEARS.map((year) => [
 export const historicalEdition = (year: HistoricalYear) => isArchivedSeasonYear(year)
   ? statusByYear.get(year)! : inspectHistoricalEdition(year);
 
+let preload2027: Promise<HistoricalEditionStatus> | undefined;
+/** Load only on explicit selection; old saves need no preseason data to restore. */
+export function load2027Edition() {
+  if (!preload2027) preload2027 = import('./season2027').then(({build2027Edition})=>{
+    const edition=build2027Edition(historicalEdition(2026),[historicalEdition(2024),historicalEdition(2025)]);
+    statusByYear.set(2027,edition);
+    return edition;
+  }).catch(error=>{preload2027=undefined;throw error});
+  return preload2027;
+}
+
 export function historicalStartData(teamId: string) {
   const year = parseHistoricalYear(teamId);
   if (year === null || !isArchivedSeasonYear(year)) return null;
@@ -258,7 +269,7 @@ export function historicalStartData(teamId: string) {
   const stage1 = edition.regions.flatMap((region) => region.stage1?.fixtures ?? []);
   const stage2 = picked.stage2 ? edition.regions.flatMap((region) => region.stage2?.fixtures ?? []) : [];
   return {
-    meta: {year, editionVersion: edition.version, region:picked.region} as HistoricalCareerMeta,
+    meta: {year, editionVersion: edition.version, region:picked.region, ...(year===2027?{format:'cups-2027'}:{})} as HistoricalCareerMeta,
     teams: edition.playableTeams,
     stage1, stage2,
     stage2Groups: Object.assign({}, ...edition.regions.map((r) => r.stage2?.groups ?? {})) as Record<string, SeasonGroup>,

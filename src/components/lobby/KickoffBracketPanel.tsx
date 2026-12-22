@@ -33,7 +33,7 @@ export function KickoffBracketPanel({
 }: KickoffBracketPanelProps) {
   const seasonYear = useCareerStore((s) => s.seasonYear);
   const historical = useCareerStore((s) => s.historical);
-  const mastersCity = internationalVenue(seasonYear,'MASTERS_SANTIAGO').city;
+  const mastersCity = internationalVenue(seasonYear,'MASTERS_SANTIAGO',historical?.format==='cups-2027').city;
   const teams = useCareerStore((s) => s.teams);
   const userTeamId = useCareerStore((s) => s.userTeamId);
   const kickoffBrackets = useCareerStore((s) => s.kickoffBrackets);
@@ -56,7 +56,8 @@ export function KickoffBracketPanel({
   );
 
   if (!kickoffBrackets) return null;
-  const triple = historical?.year === 2026;
+  const newFormat=historical?.format==='cups-2027';
+  const triple = historical?.year === 2026 || newFormat;
   const bangkok = historical?.year === 2025;
   const placements = extractBracketTopPlacements(regionMatches);
   const totalCompleted = REGION_IDS.reduce(
@@ -100,7 +101,7 @@ export function KickoffBracketPanel({
           onInspectTeam={onInspectTeam}
           onWatchMatch={readOnly ? undefined : onWatchMatch}
           locked={readOnly}
-          labelOverride={triple ? `${match.bracketSide === 'UPPER' ? '胜者组' : match.bracketSide === 'MIDDLE' ? '中组' : '败者组'} · M${match.id.split('-m').at(-1)}${match.bestOf === 5 ? ' 决赛' : ''}` : undefined}
+          labelOverride={triple ? `${match.bracketSide === 'UPPER' ? '胜者组' : match.bracketSide === 'MIDDLE' ? (newFormat?'突围组':'中组') : match.bracketSide==='FINAL'?'种子总决赛':'败者组'} · M${match.id.split('-m').at(-1)}${match.bestOf === 5 ? ' 决赛' : ''}` : undefined}
           championLabel={`${REGIONS_BY_ID[selectedRegion].shortName} 启点赛冠军`}
         />
       ))}
@@ -156,15 +157,15 @@ export function KickoffBracketPanel({
         <div className="kickoff-control">
           <div className="kickoff-rules">
           <p className="text-xs leading-5 text-muted">
-            {triple
+            {newFormat ? `12 队三败淘汰。胜者组、突围组与败者组决赛胜者晋级${mastersCity}；胜者组与突围组冠军加赛争夺 1/2 号种子，冠军直通淘汰赛。` : triple
               ? `前三号种子由胜者组、中组、败者组的 BO5 决赛胜者依次取得，直通${mastersCity}大师赛。`
               : bangkok
                 ? `各赛区 12 队双败，败者组决赛和总决赛为 BO5，冠亚军晋级${mastersCity}大师赛。`
                 : `各赛区前 4 种子首轮轮空，12 队双败角逐前 3 名直通${mastersCity}大师赛，启点赛积分 +4 / +3 / +2 / +1。`}
           </p>
           {historical && <p className="text-xs leading-5 text-muted">
-            本档生成签表及赛果。首轮轮空按上季冠军赛席位安排，签位顺序简化。
-            {triple && selectedRegion === 'EMEA' ? 'ULF 缺可用阵容，按 11 队实装。Eternal Fire 自常规赛起参加。' : ''}
+            {newFormat&&seasonYear===2027&&selectedRegion==='CN'?'采用 12 月 22 日真实抽签：杭州 1/14–1/31。': '本档生成签表及赛果。首轮轮空按上季冠军赛席位安排，签位顺序简化。'}
+            {triple && !newFormat && selectedRegion === 'EMEA' ? 'ULF 缺可用阵容，按 11 队实装。Eternal Fire 自常规赛起参加。' : ''}
           </p>}
           </div>
           {!readOnly && <div className="kickoff-actions">
@@ -254,6 +255,20 @@ export function KickoffBracketPanel({
         </div>
       </div>
 
+      {newFormat && <section className="min-w-0 max-w-full rounded-board border border-line bg-panel p-3" aria-label="三败淘汰完整对阵图">
+        <h4 className="mb-2 text-xs font-black text-copy">完整签表 · 横向滑动查看各轮</h4>
+        <div className="max-w-full overflow-x-auto" data-testid="kickoff-2027-bracket" tabIndex={0}>
+          <div className="flex w-max gap-3">
+            {[...new Set(regionMatches.map(m=>m.round))].sort((a,b)=>a-b).map(round=><div key={round} className="w-64 shrink-0 space-y-2">
+              <h5 className="text-xs font-bold text-muted">第 {round} 轮</h5>
+              {regionMatches.filter(m=>m.round===round).map(m=><BracketMatchCard key={m.id} match={m} teams={teams} userTeamId={userTeamId}
+                activeMatchId={activeMatchId} onSimulate={id=>!readOnly&&simulateMatch(id)} onInspectTeam={onInspectTeam}
+                onWatchMatch={readOnly?undefined:onWatchMatch} locked={readOnly}
+                labelOverride={(m.bracketSide==='UPPER'?'胜者组':m.bracketSide==='MIDDLE'?'突围组':m.bracketSide==='FINAL'?'种子总决赛':'败者组')+' · M'+m.id.split('-m').at(-1)} />)}
+            </div>)}
+          </div>
+        </div>
+      </section>}
       {active && (
         <section className="space-y-3 border-t border-line pt-3">
           <h4 className="text-xs font-black text-good">

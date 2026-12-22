@@ -28,6 +28,7 @@ export function MastersTournamentPanel({
   activeMatchId,
   readOnly = false,
 }: MastersTournamentPanelProps) {
+  const cups2027=useCareerStore(s=>s.historical?.format==='cups-2027');
   const seasonYear = useCareerStore((s) => s.seasonYear);
   const teams = useCareerStore((s) => s.teams);
   const userTeamId = useCareerStore((s) => s.userTeamId);
@@ -42,7 +43,7 @@ export function MastersTournamentPanel({
   const rule = historicalMastersRule(year, masters.id);
   const fourTeamPlayoffs = masters.topSeeds.length === 0;
   const calendarYear = year ?? seasonYear;
-  const city = internationalVenue(calendarYear,masters.id).city;
+  const city = internationalVenue(calendarYear,masters.id,cups2027).city;
   const userQualified = !!userTeamId && (Boolean(masters.swissRecords[userTeamId]) || masters.topSeeds.some(seed => seed.teamId === userTeamId));
   const pointsHint = year === 2024 ? '冠军 +3' : year === 2025
     ? isSantiago ? '冠军 +5 · 亚军 +3 · 季军 +2 · 殿军 +1' : '冠军 +7 · 亚军 +5 · 季军 +4 · 殿军 +3 · 5–6 名 +2'
@@ -264,7 +265,7 @@ export function MastersTournamentPanel({
           <div className="flex flex-wrap items-center gap-2">
             <Trophy className="h-4 w-4 text-amber-400" />
             <h3 className="text-sm font-black text-white">
-              {mastersEventName(calendarYear,masters.id)} ({fourTeamPlayoffs ? '8 支启点赛冠亚军' : '12 支赛区前三强'})
+              {mastersEventName(calendarYear,masters.id,cups2027)} ({fourTeamPlayoffs ? '8 支启点赛冠亚军' : '12 支赛区前三强'})
             </h3>
             <span className="rounded bg-white/10 px-2 py-0.5 font-mono text-xs font-bold text-[#00E5CC] tabular-nums">
               瑞士轮 {swissCompleted}/{masters.swissMatches.length} · 淘汰赛 {playoffCompleted}/{fourTeamPlayoffs ? 6 : 14}

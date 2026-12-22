@@ -75,6 +75,7 @@ function ReportDialog({ report, close, onGo, startDeep }: { report: MatchReport;
         <button type="button" title="关闭战报" aria-label="关闭战报" data-dialog-start className="report-close" onClick={close}>
           <X size={20} />
         </button>
+        {report.skirmish&&<p className="text-center text-xs text-copy">Skirmish 1v1 · {report.skirmish.a[1]} {report.skirmish.score[0]}:{report.skirmish.score[1]} {report.skirmish.b[1]} · {report.skirmish.winner==='A'?report.teamA.shortName:report.teamB.shortName} 获 BP 先手</p>}
         <h2 className="report-score" aria-label={report.teamA.shortName + ' 对 ' + report.teamB.shortName}>
           <span data-win={report.score[0] > report.score[1]}>{report.teamA.shortName}</span>
           <strong>{report.score[0]} <b>:</b> {report.score[1]}</strong>

@@ -56,7 +56,7 @@ export function normalizeHeadCoach(raw:unknown):HeadCoach|undefined {
  return {id:c.id,name:c.name,style:c.style!,source:c.source!,fee:c.fee!,
   skills:{bp:v.bp,timeout:v.timeout,training:v.training,locker:v.locker},
   ...(Number.isInteger(c.profileId)&&c.profileId!>0&&c.profileId!<1000000?{profileId:c.profileId}:{}),
-  ...(Number.isInteger(c.snapshotYear)&&c.snapshotYear!>=2024&&c.snapshotYear!<=2026?{snapshotYear:c.snapshotYear}:{}),
+  ...(Number.isInteger(c.snapshotYear)&&c.snapshotYear!>=2024&&c.snapshotYear!<=2027?{snapshotYear:c.snapshotYear}:{}),
   ...(typeof c.nationality==='string'&&c.nationality.trim()&&c.nationality.length<=60?{nationality:normalizeCountryRegion(c.nationality)}:{})};
 }
 export function coachFor(team:Team):HeadCoach|null {

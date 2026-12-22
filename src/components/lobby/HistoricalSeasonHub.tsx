@@ -96,12 +96,13 @@ export function HistoricalSeasonHub({onInspectTeam,onWatchMatch,activeMatchId,on
 
 
   if(!history || !team) return null;
-  const finals = historicalChampionsRule(history.year);
+  const cups2027=history.format==='cups-2027';
+  const finals = cups2027?internationalVenue(history.year,'CHAMPIONS_SHANGHAI',true):historicalChampionsRule(history.year);
   const activeMasters = phase === 'MASTERS_SANTIAGO' ? mastersSantiago : phase === 'MASTERS_LONDON' ? mastersLondon : null;
   const activePlayoffs = phase === 'STAGE_1_PLAYOFFS' || phase === 'STAGE_2_PLAYOFFS';
   const activeStageLabel = activeMasters?.nameZh ?? (activeStage === 'KICKOFF' ? '赛区启点赛'
     : activeStage === 'CHAMPIONS_SHANGHAI' ? `${finals?.city ?? ''}全球冠军赛`
-    : (activeStage === 'STAGE_2' ? '第二赛段' : '第一赛段') + (activePlayoffs ? '季后赛' : '常规赛'));
+    : cups2027?(activeStage==='STAGE_2'?'Cup 2 第二杯赛':'Cup 1 第一杯赛'):(activeStage === 'STAGE_2' ? '第二赛段' : '第一赛段') + (activePlayoffs ? '季后赛' : '常规赛'));
   const protectedCareer = Boolean(activeMatchId);
   const isReviewing = viewedStage !== activeStage;
   const isSecond = viewedStage === 'STAGE_2';
@@ -161,13 +162,13 @@ export function HistoricalSeasonHub({onInspectTeam,onWatchMatch,activeMatchId,on
           <ChampionsTournamentPanel readOnly={protectedCareer} champions={worlds} onInspectTeam={onInspectTeam} onWatchMatch={onWatchMatch} activeMatchId={activeMatchId}/>
         </> : <>
         <div className="circuit-panel p-4 text-sm text-copy">
-          <p>使用当年的赛程和存档阵容。已核对局按赛事图池选图，图池待核的对局仍可模拟比分。</p>
+          <p>{cups2027?'12 队杯赛，前四号种子首轮轮空。图池使用游戏模拟配置，非已确认的官方 2027 图池。':'使用当年的赛程和存档阵容。已核对局按赛事图池选图，图池待核的对局仍可模拟比分。'}</p>
           {history.year > 2024 && <p className="mt-1">同分先比交手，再比较图差和回合差，完全同分按俱乐部编号排序。加赛简化为上述排序。</p>}
           {history.year === 2026 && inPlayoffs && <p className="mt-1">
             {isSecond ? '第二赛段缺少可用的挑战者阵容与附加赛结构。试玩由两组前四进入赛区季后赛。' : '中国赛区额外排位赛简化为直接按常规赛组内排名落位。'}
           </p>}
           {inPlayoffs && <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" className="circuit-link" onClick={()=>setRegularReview(!regularReview)}>{regularReview ? '返回季后赛' : '回顾常规赛'}</button>
+            {!cups2027&&<button type="button" className="circuit-link" onClick={()=>setRegularReview(!regularReview)}>{regularReview ? '返回季后赛' : '回顾常规赛'}</button>}
             {nextMasters && <button type="button" className="circuit-cta px-3 py-2" onClick={()=>{if (next()) setRegularReview(false);}}>进入{nextMasters.city}大师赛</button>}
             {playoffsDone && isSecond && <button type="button" className="circuit-cta px-3 py-2" onClick={()=>enterWorlds()}>进入{finals?.city}全球冠军赛</button>}
           </div>}
@@ -176,7 +177,7 @@ export function HistoricalSeasonHub({onInspectTeam,onWatchMatch,activeMatchId,on
           ? <Circuit2024Regional key={viewedStage} brackets={bracket} kind={isSecond ? 'S2' : 'S1'} onInspectTeam={onInspectTeam}
               onWatchMatch={onWatchMatch} activeMatchId={activeMatchId} readOnly={protectedCareer || isReviewing}/>
           : <PlayoffsBracketPanel key={viewedStage} stageType={isSecond ? 'STAGE_2_PLAYOFFS' : 'STAGE_1_PLAYOFFS'}
-              onGoToRegular={()=>setRegularReview(true)} onInspectTeam={onInspectTeam} onWatchMatch={onWatchMatch}
+              onGoToRegular={()=>{if(!cups2027)setRegularReview(true)}} onInspectTeam={onInspectTeam} onWatchMatch={onWatchMatch}
               activeMatchId={activeMatchId} readOnly={protectedCareer || isReviewing}/>
           : <RegularSeasonPanel
           key={viewedStage} stageType={isSecond?'STAGE_2_REGULAR':'STAGE_1_REGULAR'}

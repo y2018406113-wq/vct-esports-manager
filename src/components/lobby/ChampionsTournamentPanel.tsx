@@ -25,6 +25,7 @@ export function ChampionsTournamentPanel({
   activeMatchId,
   readOnly = false,
 }: ChampionsTournamentPanelProps) {
+  const cups2027=useCareerStore(s=>s.historical?.format==='cups-2027');
   const seasonYear = useCareerStore((s) => s.seasonYear);
   const historicalYear = useCareerStore((s) => s.historical?.year);
   const teams = useCareerStore((s) => s.teams);
@@ -38,7 +39,7 @@ export function ChampionsTournamentPanel({
   const startNextSeason = useCareerStore((s) => s.startNextSeason);
 
   const rule = historicalChampionsRule(historicalYear);
-  const { city, name:cityName } = internationalVenue(seasonYear,'CHAMPIONS_SHANGHAI');
+  const { city, name:cityName } = internationalVenue(seasonYear,'CHAMPIONS_SHANGHAI',cups2027);
   const invitationReplay = historicalYear === 2024 && !champions.circuit2024;
   const nextUserMatch = !readOnly ? getNextUserMatch() : null;
   const gslDone = champions.gslMatches.filter((m) => m.status === 'COMPLETED').length;

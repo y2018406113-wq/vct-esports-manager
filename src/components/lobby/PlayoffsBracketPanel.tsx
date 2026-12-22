@@ -5,10 +5,11 @@ import { internationalVenue } from '../../data/eras/internationalVenues';
 import {
   extractBracketTopPlacements,
   isDoubleEliminationBracket,
+  isKickoff12Bracket,
   useCareerStore,
 } from '../../store';
 import type { RegionId, ScheduleMatch, Team } from '../../types';
-import { DoubleElim8View } from './BracketMatchCard';
+import { DoubleElim8View, DoubleElim12View } from './BracketMatchCard';
 import { TeamBadge } from './TeamBadge';
 
 interface PlayoffsBracketPanelProps {
@@ -32,6 +33,7 @@ export function PlayoffsBracketPanel({
 }: PlayoffsBracketPanelProps) {
   const seasonYear = useCareerStore((s) => s.seasonYear);
   const historicalYear = useCareerStore((s) => s.historical?.year);
+  const cups2027=useCareerStore(s=>s.historical?.format==='cups-2027');
   const legacyTwo = useCareerStore(s => s.championsShanghai?.qualifiers.some(q =>
     q.seed === 3 && q.method === 'CHAMPIONSHIP_POINTS'));
   const teams = useCareerStore((s) => s.teams);
@@ -80,7 +82,7 @@ export function PlayoffsBracketPanel({
   }
 
   const regionMatches = regionalBrackets[selectedRegion] ?? [];
-  if (!isDoubleEliminationBracket(regionMatches)) {
+  if (!isDoubleEliminationBracket(regionMatches) && !(cups2027&&isKickoff12Bracket(regionMatches))) {
     return (
       <div className="flex flex-col items-center justify-center rounded-2xl border border-amber-500/30 bg-[#10161F] px-6 py-12 text-center">
         <h3 className="text-base font-black text-amber-300">
@@ -98,8 +100,8 @@ export function PlayoffsBracketPanel({
   }
 
   const isStage2 = stageType === 'STAGE_2_PLAYOFFS';
-  const mastersCity = internationalVenue(seasonYear,'MASTERS_LONDON').city;
-  const championsCity = internationalVenue(seasonYear,'CHAMPIONS_SHANGHAI').city;
+  const mastersCity = internationalVenue(seasonYear,'MASTERS_LONDON',cups2027).city;
+  const championsCity = internationalVenue(seasonYear,'CHAMPIONS_SHANGHAI',cups2027).city;
   const totalCompleted = REGION_IDS.reduce(
     (sum, r) =>
       sum + regionalBrackets[r].filter((m) => m.status === 'COMPLETED').length,
@@ -114,6 +116,7 @@ export function PlayoffsBracketPanel({
   const nextUserMatch = !readOnly ? getNextUserMatch() : null;
   const userQualified = regionalBrackets[userRegion].some((m) => m.teamAId === userTeamId || m.teamBId === userTeamId);
   const groupSeeds = regionMatches.length === 12;
+  const BracketView=cups2027?DoubleElim12View:DoubleElim8View;
   const hasOtherRegionsPending = REGION_IDS.some(
     (r) =>
       r !== userRegion &&
@@ -128,14 +131,14 @@ export function PlayoffsBracketPanel({
           <div className="flex flex-wrap items-center gap-2">
             <Trophy className="h-4 w-4 text-amber-400" />
             <h3 className="text-sm font-black text-white">
-              VCT {seasonYear} {isStage2 ? '第二赛段 Stage 2' : '第一赛段 Stage 1'} 赛区 8 强季后赛
+              VCT {seasonYear} {cups2027?(isStage2?'Cup 2 第二杯赛':'Cup 1 第一杯赛'):(isStage2 ? '第二赛段 Stage 2' : '第一赛段 Stage 1')} {cups2027?'12 队双败':'赛区 8 强季后赛'}
             </h3>
             <span className="rounded bg-white/10 px-2 py-0.5 font-mono text-xs font-bold text-[#00E5CC] tabular-nums">
               {totalCompleted} / {totalMatches} 场已完成
             </span>
           </div>
           <p className="mt-1 text-xs text-slate-400">
-            {historicalYear
+            {cups2027?(isStage2?`前二直通${championsCity}，其余积分前二晋级。`:`前 4 种子轮空，前三晋级${mastersCity}大师赛。`):historicalYear
               ? `本档常规赛生成签表，赛果来自游玩或模拟。两组各取前四。${groupSeeds ? '小组第一轮空，第二、第三名交叉对阵，小组第四从败者组打起。' : '八队从胜者组打起。'}`
               : isStage2
               ? legacyTwo ? '旧档：冠亚军直通，另取未直通队伍中全年积分前两名。'
@@ -283,7 +286,7 @@ export function PlayoffsBracketPanel({
       </div>
 
       {/* 8-Team Double Elimination Bracket */}
-      <DoubleElim8View
+      <BracketView
         matches={regionMatches}
         teams={teams}
         userTeamId={userTeamId}

@@ -79,7 +79,9 @@ import {
   carryCustomMarket, planCustomEdit, planWorkshopAcademyMove, planRegistration, settleCustomMarket,
   type CustomDraft, type CustomRegistration, type Destination, type RegistrationResult,
 } from './customPlayer';
-import { historicalKickoff } from './historicalKickoff';
+import { historicalKickoff, kickoff2027 } from './historicalKickoff';
+import { cup2027 } from './cup2027';
+import { playSkirmish, type SkirmishResult } from '../engine/Skirmish';
 import {
   FREE_AGENTS_2026,
   REGION_IDS,
@@ -290,6 +292,7 @@ export interface CareerActions {
 
   // Stage-agnostic & fast-forward controls
   getNextUserMatch: () => ScheduleMatch | null;
+  lockSkirmish: (matchId:string,selectedId?:string)=>SkirmishResult|null;
   simulateNextUserMatch: (rng?: RandomFn) => ScheduleMatch | null;
   simulateCurrentRound: (rng?: RandomFn) => ScheduleMatch[];
   skipNonUserRegionMatches: (rng?: RandomFn) => ScheduleMatch[];
@@ -781,7 +784,7 @@ function mastersFromRegionalResults(
   }
   return createMastersTournamentState({
     id,
-    nameZh: mastersEventName(state.seasonYear,id),
+    nameZh: mastersEventName(state.seasonYear,id,state.historical?.format==='cups-2027'),
     ...(year === 2024 ? { format2024: 'SHANGHAI' as const } : { historicalYear: year }),
     qualifiersByRegion: extractTop3ByRegion(brackets),
   });
@@ -825,6 +828,7 @@ function championshipPointsInput(state: CareerState, stage2Playoffs = state.stag
   return {
     teams: state.teams,
     historicalYear: state.historical?.year,
+    format2027: state.historical?.format==='cups-2027',
     kickoffBrackets: state.kickoffBrackets ?? undefined,
     mastersSantiago: state.mastersSantiago,
     stage1Regular: state.stage1Regular,
@@ -844,7 +848,7 @@ function championsForCareer(state: CareerState, stage2Playoffs: Record<RegionId,
 // have been restored. Do not write to the slot here or change any played series.
 function upgradeUnopenedChampions(state: CareerState) {
   const draw = state.championsShanghai;
-  if (state.phase !== 'CHAMPIONS_SHANGHAI' || !draw || state.activeLiveMatch || state.preparation ||
+  if (state.historical?.format==='cups-2027' || state.phase !== 'CHAMPIONS_SHANGHAI' || !draw || state.activeLiveMatch || state.preparation ||
       draw.championTeamId || draw.playoffMatches.length || draw.gslMatches.length !== 20 ||
       !regionalPlayoffsComplete(state.stage2Playoffs)) return;
   const legacy = state.historical?.year === 2024 ? !draw.circuit2024 :
@@ -912,16 +916,16 @@ function buildSeasonChampionshipRecord(
 
   const santiagoChamp = state.mastersSantiago?.championTeamId ?? null;
   if (santiagoChamp && santiagoChamp === state.userTeamId) {
-    const city = internationalVenue(state.seasonYear,'MASTERS_SANTIAGO').city;
+    const city = internationalVenue(state.seasonYear,'MASTERS_SANTIAGO',state.historical?.format==='cups-2027').city;
     userSeasonTrophies.push(`${city}大师赛冠军`);
   }
   const londonChamp = state.mastersLondon?.championTeamId ?? null;
   if (londonChamp && londonChamp === state.userTeamId) {
-    const city = internationalVenue(state.seasonYear,'MASTERS_LONDON').city;
+    const city = internationalVenue(state.seasonYear,'MASTERS_LONDON',state.historical?.format==='cups-2027').city;
     userSeasonTrophies.push(`${city}大师赛冠军`);
   }
   if (championTeamId === state.userTeamId) {
-    userSeasonTrophies.push(`${internationalVenue(state.seasonYear,'CHAMPIONS_SHANGHAI').city}全球冠军赛总冠军`);
+    userSeasonTrophies.push(`${internationalVenue(state.seasonYear,'CHAMPIONS_SHANGHAI',state.historical?.format==='cups-2027').city}全球冠军赛总冠军`);
   }
 
   return {
@@ -1092,6 +1096,11 @@ function applyCompletedMatchResult(
         playoffMatches: poUpdate.list,
       });
 
+      if(nextMasters.championTeamId && state.historical?.format==='cups-2027'){
+        const stage1Playoffs=cup2027({...state,mastersSantiago:nextMasters},1);
+        return {updatedMatch,nextState:{mastersSantiago:nextMasters,stage1Playoffs,
+          regularSchedule:[],playoffsBracket:stage1Playoffs[userRegion],currentWeek:1,phase:'STAGE_1_PLAYOFFS'}};
+      }
       if (nextMasters.championTeamId && (state.historical || state.stage1Regular.length === 0)) {
         const stage1Regular = state.historical ? state.stage1Regular : generateRegularSeasonSchedule(state.teams, {
           tournamentId: 'STAGE_1_REGULAR',
@@ -1225,6 +1234,11 @@ function applyCompletedMatchResult(
         playoffMatches: poUpdate.list,
       });
 
+      if(nextMasters.championTeamId && state.historical?.format==='cups-2027'){
+        const stage2Playoffs=cup2027({...state,mastersLondon:nextMasters},2);
+        return {updatedMatch,nextState:{mastersLondon:nextMasters,stage2Playoffs,
+          regularSchedule:[],playoffsBracket:stage2Playoffs[userRegion],currentWeek:1,phase:'STAGE_2_PLAYOFFS'}};
+      }
       if (nextMasters.championTeamId && (state.historical || state.stage2Regular.length === 0)) {
         const stage2TeamsGroupOverrides = state.historical ? state.stage2TeamsGroupOverrides : buildStage2GroupOverrides(
           state.teams,
@@ -1589,7 +1603,7 @@ export function matchPoolForCareer(state: CareerState, matchId: string): MatchPo
   const year = state.historical.year;
   const fixture = findMatchById(state, matchId);
   if (!fixture) return { kind: 'blocked', reason: 'invalid-snapshot' };
-  if (isSimulatedDynasty(state.historical)) return { kind: 'ready', maps: MAP_IDS };
+  if (state.historical.format==='cups-2027' || isSimulatedDynasty(state.historical)) return { kind: 'ready', maps: MAP_IDS };
   const pin = state.historicalMapPools[matchId];
   const bound = readHistoricalMatchPool(year, fixture, pin);
   if (bound.kind === 'ready') return {...bound, poolId: pin?.official?.id};
@@ -1619,7 +1633,7 @@ export function getScrimPlan(state: CareerState) {
 
 /** 同一份核验用于首次进场和写断点，不能到读档才切换比赛版本。 */
 export function broadcastPool(state: CareerState, matchId: string, isCareerMatch: boolean) {
-  if (!isCareerMatch || !state.historical || isSimulatedDynasty(state.historical) ||
+  if (!isCareerMatch || !state.historical || state.historical.format==='cups-2027' || isSimulatedDynasty(state.historical) ||
       matchPoolForCareer(state, matchId).kind !== 'ready') return;
   const fixture = findMatchById(state, matchId);
   if (!fixture) return;
@@ -1639,7 +1653,8 @@ function replayMatchPreparation(state:CareerState,fixture:ScheduleMatch,draft:Ma
   const flag=!!fixture.upperBracketAdvantage;
   const initial=createInitialBPVetoState({teamA,teamB,bestOf:fixture.bestOf,
     userSide:state.userTeamId===teamA.id?'A':'B', mapPool:pool.kind==='ready'?pool.maps:undefined,
-    upperBracketAdvantageTeamA:fixture.bestOf===5?hasUpperFinalist(fixture,getActiveStageMatches(state)):flag});
+    upperBracketAdvantageTeamA:fixture.skirmish?false:fixture.bestOf===5?hasUpperFinalist(fixture,getActiveStageMatches(state)):flag,
+    vetoFirstSide:fixture.skirmish?.winner});
   return restorePreparation(initial,liveMatchScope(state),fixture.id,
     preparationKey({...initial,upperBracketAdvantageTeamA:flag},state.phase,state.currentWeek),draft,flag);
 }
@@ -1825,7 +1840,7 @@ export function restoreHistorical(snapshot: CareerSaveSnapshot): CareerState | n
     ...[kickoffBrackets, stage1Playoffs, stage2Playoffs].flatMap((brackets) => brackets ? Object.values(brackets).flat() : []),
     ...[mastersSantiago, mastersLondon].flatMap((master) => master ? [...master.swissMatches, ...master.playoffMatches] : []),
   ];
-  if (!current.length || [...stage1,...stage2].some((m) =>
+  if ((!current.length && history.format!=='cups-2027') || [...stage1,...stage2].some((m) =>
     parseHistoricalYear(m.id) !== history.year || !m.teamAId || !m.teamBId ||
     !snapshot.teams[m.teamAId] || !snapshot.teams[m.teamBId])) return null;
   if (playoffMatches.some((m) => parseHistoricalYear(m.id) !== history.year ||
@@ -1859,7 +1874,7 @@ export function restoreHistorical(snapshot: CareerSaveSnapshot): CareerState | n
     clubhouse:normalizeClubhouseState(snapshot.clubhouse), lastSavedAt:snapshot.updatedAt,
   };
   const playoffPhase = first ? 'STAGE_1_PLAYOFFS' : 'STAGE_2_PLAYOFFS';
-  if (!inChampions && !inKickoff && !inMasters && !history.dynasty?.offseason && current.every((m) => m.status === 'COMPLETED')) {
+  if (history.format!=='cups-2027' && !inChampions && !inKickoff && !inMasters && !history.dynasty?.offseason && current.every((m) => m.status === 'COMPLETED')) {
     const brackets = (first ? stage1Playoffs : stage2Playoffs) ?? buildRegionalPlayoffs(restored, playoffPhase, current);
     if (first) restored.stage1Playoffs = brackets;
     else restored.stage2Playoffs = brackets;
@@ -2464,7 +2479,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         const defaults = createInitialState();
         const roster = applyLibrary({ teams: cloneTeamsMap(source.teams.map(t => calibrateOpeningTeam(t,year))), freeAgents: [] }, globalPlayerPatches);
         const { teams } = roster;
-        const kickoff = year===2024 ? kickoff2024(teams) : historicalKickoff(year, teams);
+        const kickoff = year===2027 ? kickoff2027(year,teams,[],true) : year===2024 ? kickoff2024(teams) : historicalKickoff(year, teams);
         set({
           ...defaults, ...roster, coachOffice:coachOfficeDefaults(0),globalPlayerPatches, saveSlots:get().saveSlots,
           challengers:createChallengers(year,[],undefined,careerRegenIds(roster)),
@@ -2574,7 +2589,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       if (!home) return blocked('当前俱乐部名单不存在（' + clubKey(owner) + '）。');
       const archive = nextDynastySeason(owner);
       const projection = history.year >= 2026 && !archive
-        ? simulatedDynastySeason(history.year + 1, owner, state.teams) : null;
+        ? simulatedDynastySeason(history.year + 1, owner, state.teams, history.format==='cups-2027',state.championsShanghai?.qualifiers.map(q=>q.teamId)) : null;
       if (projection && 'reason' in projection) return blocked(projection.reason);
       const projected = projection;
       let source = archive ?? projected;
@@ -3064,6 +3079,21 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       return record;
     },
 
+    lockSkirmish: (matchId,selectedId)=>{
+      const state=get();
+      if(state.historical?.format!=='cups-2027'||state.phase!=='KICKOFF'||!state.kickoffBrackets)return null;
+      const target=findMatchById(state,matchId);
+      if(!target||target.status!=='PENDING'||target.tournamentId!=='KICKOFF'||!target.region||!target.teamAId||!target.teamBId)return null;
+      if(target.skirmish)return target.skirmish;
+      const a=state.teams[target.teamAId],b=state.teams[target.teamBId];
+      if(!a||!b)return null;
+      if(selectedId && !(state.userTeamId===a.id?a.roster:state.userTeamId===b.id?b.roster:[]).some(p=>p.id===selectedId))return null;
+      const result=playSkirmish(matchId,a,b,state.userTeamId===a.id?selectedId:undefined,state.userTeamId===b.id?selectedId:undefined);
+      const bracket=state.kickoffBrackets[target.region].map(m=>m.id===matchId?{...m,skirmish:result}:m);
+      set({kickoffBrackets:{...state.kickoffBrackets,[target.region]:bracket},
+        ...(target.region===state.teams[state.userTeamId??'']?.region?{playoffsBracket:bracket}:{})});
+      triggerAutoSave();return result;
+    },
     simulateMatch: (matchId, rng, prepared, recoveryScope) => {
       let state = get();
       const sameLive=liveFixture(state);
@@ -3071,7 +3101,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       if ((recoveryScope&&!recovering) || (sameLive?.matchId===matchId&&!recovering)) return null;
       if(state.historical?.dynasty?.offseason) return null;
       if(state.historical&&!getActiveStageMatches(state).some(m=>m.id===matchId)) return null;
-      const target = findMatchById(state, matchId);
+      let target = findMatchById(state, matchId);
       if (!target || target.status === 'COMPLETED') return null;
       if (!target.teamAId || !target.teamBId) return null;
 
@@ -3098,6 +3128,10 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const teamB = state.teams[target.teamBId];
       if (!teamA || !teamB) return null;
 
+      if(state.historical?.format==='cups-2027'&&target.tournamentId==='KICKOFF'&&!target.skirmish){
+        if(!get().lockSkirmish(matchId))return null;
+        state=get();target=findMatchById(state,matchId)!;
+      }
       const pool = matchPoolForCareer(state, matchId);
       if (pool.kind === 'blocked') return null;
       const draft=recovering ? undefined : prepared ?? (state.preparation?.matchId===matchId ? state.preparation : undefined);
@@ -3113,8 +3147,9 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         mapPool: pool.kind === 'ready' ? pool.maps : state.historical?.year === 2024 && !plans ? periodPool2024(target) : undefined,
         ...(plans&&replay ? {mapDrafts:plans,bansBySide:bansFromVeto(replay.veto.vetoLog)} : {}),
         ...(delegate?{coachManagedSide:a.id===state.userTeamId?'A' as const:'B' as const}:{}),
-        upperBracketAdvantageTeamA: Boolean(target.upperBracketAdvantage),
-        doubleBan: target.bracketSlot === 'GF' && hasUpperFinalist(target, getActiveStageMatches(state)),
+        upperBracketAdvantageTeamA: !target.skirmish && Boolean(target.upperBracketAdvantage),
+        doubleBan: !target.skirmish && target.bracketSlot === 'GF' && hasUpperFinalist(target, getActiveStageMatches(state)),
+        vetoFirstSide:target.skirmish?.winner,
         reportSeed: seed,
         captureTrainingAgents:[a.id,b.id].includes(state.userTeamId??''),
       });

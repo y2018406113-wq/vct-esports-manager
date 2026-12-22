@@ -12,13 +12,13 @@ export const clubKey = (id: string) => id.replace(/^hist-\d+:/, '');
 
 export function nextDynastySeason(teamId: string) {
   const year = parseHistoricalYear(teamId);
-  return year ? historicalStartData(`hist-${year + 1}:${clubKey(teamId)}`) : null;
+  return year && year < 2026 ? historicalStartData(`hist-${year + 1}:${clubKey(teamId)}`) : null;
 }
 
 /** Next year's dataset itself, regardless of whether the user's club survived into it. */
 export function nextDynastyYearSource(teamId: string) {
   const year = parseHistoricalYear(teamId);
-  if (!year || year >= 2027) return null;
+  if (!year || year >= 2026) return null;
   const probe = historicalEdition(year + 1).playableTeams[0];
   return probe ? historicalStartData(probe.id) : null;
 }

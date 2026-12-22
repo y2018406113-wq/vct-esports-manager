@@ -54,10 +54,11 @@ export function ChampionshipPointsPanel({
   const seasonYear = archivedSeason?.seasonYear ?? state.seasonYear;
   const records = useMemo(() => seasonRecords(Object.values(allMatchReports(state)), seasonYear), [state, seasonYear]);
   const historicalYear = archivedSeason?.seasonYear ?? historical?.year;
+  const cups2027=!archivedSeason&&historical?.format==='cups-2027';
   const rule = historicalChampionsRule(historicalYear);
-  const city = internationalVenue(seasonYear,'CHAMPIONS_SHANGHAI').city;
-  const firstMasters = internationalVenue(seasonYear,'MASTERS_SANTIAGO').city;
-  const secondMasters = internationalVenue(seasonYear,'MASTERS_LONDON').city;
+  const city = internationalVenue(seasonYear,'CHAMPIONS_SHANGHAI',cups2027).city;
+  const firstMasters = internationalVenue(seasonYear,'MASTERS_SANTIAGO',cups2027).city;
+  const secondMasters = internationalVenue(seasonYear,'MASTERS_LONDON',cups2027).city;
   const invitationReplay = historicalYear === 2024 && (archivedSeason ? archivedSeason.invitationReplay : champions && !champions.circuit2024);
   const userTeamId = archivedSeason?.userTeamId ?? currentUserTeam;
   const userRegion = archivedSeason?.finalPoints?.find((row) => row.teamId === userTeamId)?.region || (userTeamId && teams[userTeamId]?.region) || 'CN';
@@ -87,7 +88,7 @@ export function ChampionshipPointsPanel({
           </div>
           <p className="mt-1 text-xs text-muted">
             {invitationReplay ? '积分与排名按本档赛果计算，首尔席位采用实录名单。' :
-              `每赛区四席，Stage 2 季后赛前 ${legacyTwo ? 2 : 3} 名直通${city}，剩余席位按积分顺延。`}
+              `每赛区四席，${cups2027?'Cup 2':'Stage 2 季后赛'}前 ${legacyTwo || cups2027 ? 2 : 3} 名直通${city}，剩余席位按积分顺延。`}
             {!rule && '同分按积分期内大场净胜、净胜图和净胜回合依次比较。'}
           </p>
           <p data-testid="season-record-scope" className="mt-1 text-xs leading-5 text-copy">

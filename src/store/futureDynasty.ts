@@ -4,6 +4,7 @@ import { TEAMS_2026 } from '../data/teams2026';
 import { createSeededRng } from '../engine/SeededRng';
 import type { HistoricalCareerMeta, RegionId, ScheduleMatch, SeasonGroup, Team } from '../types';
 import { clubKey, moveDynastyPlayer } from './dynasty';
+import { kickoff2027 } from './historicalKickoff';
 import { generateAllKickoffBrackets, generateRegularSeasonSchedule } from './tournamentEngine';
 
 export function isSimulatedDynasty(history: HistoricalCareerMeta | null | undefined) {
@@ -11,7 +12,7 @@ export function isSimulatedDynasty(history: HistoricalCareerMeta | null | undefi
 }
 
 /** Future careers extend the save, not the unverified real-world 2027 preview. */
-export function simulatedDynastySeason(year: number, userTeamId: string, previous: Record<string, Team>) {
+export function simulatedDynastySeason(year: number, userTeamId: string, previous: Record<string, Team>, cups2027=false, previousQualifiers:readonly string[]=[]) {
   const blocked = (reason: string) => ({ reason } as const);
   if (!Number.isInteger(year) || year < 2027 || year > 9999) return blocked('该存档年份超出可继续模拟的范围（2027–9999）。');
   const user = previous[userTeamId];
@@ -52,10 +53,10 @@ export function simulatedDynastySeason(year: number, userTeamId: string, previou
     region, kickoff[region].map(match => ({ ...match, id: yearPrefix + match.id })),
   ])) as Record<RegionId, ScheduleMatch[]>;
   return {
-    meta: { year, editionVersion: SIMULATED_DYNASTY, region: user.region } satisfies HistoricalCareerMeta,
-    teams: Object.values(teams), kickoffBrackets,
-    stage1: generateRegularSeasonSchedule(teams, { tournamentId: 'STAGE_1_REGULAR', idPrefix: yearPrefix + 's1-reg' }),
-    stage2: generateRegularSeasonSchedule(teams, { tournamentId: 'STAGE_2_REGULAR', idPrefix: yearPrefix + 's2-reg', groupOverrides: stage2Groups }),
+    meta: { year, editionVersion: SIMULATED_DYNASTY, region: user.region, ...(cups2027?{format:'cups-2027' as const}:{}) } satisfies HistoricalCareerMeta,
+    teams: Object.values(teams), kickoffBrackets:cups2027?kickoff2027(year,teams,previousQualifiers):kickoffBrackets,
+    stage1: cups2027?[]:generateRegularSeasonSchedule(teams, { tournamentId: 'STAGE_1_REGULAR', idPrefix: yearPrefix + 's1-reg' }),
+    stage2: cups2027?[]:generateRegularSeasonSchedule(teams, { tournamentId: 'STAGE_2_REGULAR', idPrefix: yearPrefix + 's2-reg', groupOverrides: stage2Groups }),
     stage2Groups,
   };
 }

@@ -116,8 +116,29 @@ const ROLE_SHORT_ZH: Record<AgentRole, string> = {
 
 import { mapAdvisor, squadRead } from '../../store/smartAdvisor';
 import { careerBpScouting } from '../../store/bpScouting';
+import { bestSkirmishPlayer } from '../../engine/Skirmish';
 
-export function PreMatchBPStage({
+export function PreMatchBPStage(props:PreMatchBPStageProps){
+  const required=useCareerStore(s=>props.isCareerMatch&&!props.preparationSlot&&s.historical?.format==='cups-2027'&&s.phase==='KICKOFF');
+  const result=useCareerStore(s=>required?Object.values(s.kickoffBrackets??{}).flat().find(m=>m.id===props.matchId)?.skirmish:undefined);
+  const lock=useCareerStore(s=>s.lockSkirmish);
+  const own=props.userSide==='B'?props.teamB:props.teamA;
+  const [selected,setSelected]=useState('');
+  if(required&&!result)return <section className="mx-auto max-w-lg space-y-4 rounded-board border border-line bg-panel p-4" aria-label="Skirmish 1v1 选边">
+    <h2 className="text-lg font-black text-ink">Skirmish 1v1 · 抢 5 选边</h2>
+    <p className="text-sm text-copy">派出一名首发，先抢到 5 分的队伍获得 BP 先手。结果锁定后不可重抽。</p>
+    <label className="block text-sm">出战选手<select className="block w-full rounded-control bg-raised p-2" value={selected} onChange={e=>setSelected(e.target.value)}>
+      <option value="">自动派出枪法最高选手（{bestSkirmishPlayer(own)?.handle}）</option>
+      {own.roster.map(p=><option key={p.id} value={p.id}>{p.handle} · 枪法 {p.aim}</option>)}
+    </select></label>
+    <button type="button" className="circuit-cta" onClick={()=>lock(props.matchId,selected||undefined)}>开始 1v1（抢 5）</button>
+    {props.onCancel&&<button type="button" className="circuit-link" onClick={props.onCancel}>返回赛程</button>}
+  </section>;
+  return <>{required&&result&&<p className="m-2 rounded-board border border-good/30 bg-panel p-2 text-sm">Skirmish · {result.a[1]} {result.score[0]}:{result.score[1]} {result.b[1]} · {result.winner==='A'?props.teamA.shortName:props.teamB.shortName} 获得 BP 先手</p>}
+    <PreMatchBPStageInner {...props}/></>;
+}
+
+function PreMatchBPStageInner({
   matchId,
   isCareerMatch = false,
   teamA,
@@ -138,7 +159,7 @@ export function PreMatchBPStage({
   const separateFixture = preparationSlot?.fixture;
   const games = useMemo(() => separateFixture ? [separateFixture] : getActiveStageMatches(useCareerStore.getState()), [matchId, separateFixture]);
   const fixture = separateFixture ?? (isCareerMatch ? games.find(game => game.id === matchId) : undefined);
-  const upperFinal = bestOf === 5 && (fixture && !separateFixture ? hasUpperFinalist(fixture, games) : upperBracketAdvantageTeamA);
+  const upperFinal = !fixture?.skirmish && bestOf === 5 && (fixture && !separateFixture ? hasUpperFinalist(fixture, games) : upperBracketAdvantageTeamA);
   const [session,setSession] = useState(() => {
     const initial = createInitialBPVetoState({
       bestOf,
@@ -146,7 +167,8 @@ export function PreMatchBPStage({
       teamB,
       userSide,
       mapPool,
-      upperBracketAdvantageTeamA: bestOf === 5 ? upperFinal : upperBracketAdvantageTeamA,
+      upperBracketAdvantageTeamA: fixture?.skirmish?false:bestOf === 5 ? upperFinal : upperBracketAdvantageTeamA,
+      vetoFirstSide:fixture?.skirmish?.winner,
     });
     const career = useCareerStore.getState();
     if(fixture&&career.activeSlotId) {

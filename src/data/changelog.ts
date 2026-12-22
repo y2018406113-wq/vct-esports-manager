@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v5.1.0';
+export const APP_VERSION = 'v5.3.0';
 
 export interface ChangelogRelease {
   version: string;
@@ -9,6 +9,11 @@ export interface ChangelogRelease {
 
 // Newest first. Add a release here and update APP_VERSION when publishing it.
 export const CHANGELOG: readonly ChangelogRelease[] = [
+  {version:'v5.3.0',title:'2027 启点新纪元',entries:[
+    {title:'独立 2027 赛季开局',description:'CN 12 队采用赛前名单，1 月待官宣席位配合法临时队员或教练。其他赛区为 2026 阵容模拟投影；历史剧本与老档原有名单保留。'},
+    {title:'启点赛三败与 Skirmish',description:'杭州启点赛三败淘汰、三组晋级、胜者组与突围组争夺大师赛头号种子；抢五 1v1 的获胜方享有 BP 先手。'},
+    {title:'双杯赛与国际赛历',description:'武汉 Cup 1、上海 Cup 2 双败淘汰，首尔、瓦伦西亚大师赛与奥斯汀全球冠军赛。杯赛二前二和未直通的积分前二晋级；2027 数据按需加载。'},
+  ]},
   {version:'v5.1.0',title:'王朝联动与观赛打磨',entries:[
     {title:'转会筛选与关注清单',description:'新增年龄、潜力、本季 ACS、外援状态、合同余期筛选与排序，在同一设备上按存档保留关注选手；AI 强队引援更重视补足缺失位置。'},
     {title:'从宿敌战报直接开练',description:'王朝编年史与宿敌页可直开深度复盘；从教练诊断一键带入对手与失分地图。秘书会提醒有效训练赛情报、宿敌热度、核心图托管及预计奢侈税。'},

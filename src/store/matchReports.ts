@@ -96,6 +96,7 @@ export function createMatchReport(
       m.teamAScore, m.teamBScore, evidence ? sourceMaps[i]?.source : undefined,
     ]),
     players: [], scoreOnly, competition: fixtureCompetition(match),
+    ...(match.skirmish?{skirmish:match.skirmish}:{}),
   };
   // A header has only declared tournament facts; an archive rebuild cannot invent a historical coach or five.
   const ours = report.userTeamId===report.teamA.id||report.userTeamId===report.teamB.id;
