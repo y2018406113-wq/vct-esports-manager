@@ -122,13 +122,13 @@ function correctSavedFinalAwards(saved:PlayerHonorBook,reports:Record<string,Mat
 
 type Competition = { key:string; name:string; kind:'champions'|'masters'|'regional'; matches:ScheduleMatch[] };
 type StageState = Pick<CareerState,'seasonYear'|'kickoffBrackets'|'stage1Regular'|'stage1Playoffs'|
-  'stage2Regular'|'stage2Playoffs'|'mastersSantiago'|'mastersLondon'|'championsShanghai'>;
+  'stage2Regular'|'stage2Playoffs'|'mastersSantiago'|'mastersLondon'|'championsShanghai'> & Partial<Pick<CareerState,'historical'>>;
 export function matchCompetition(s:StageState,m:ScheduleMatch):Competition|undefined {
   const id=m.tournamentId;
   const r=m.region;
   if (id==='CHAMPIONS_SHANGHAI' || m.stage==='CHAMPIONS_PLAYOFFS') {
     if (!s.championsShanghai) return;
-    const name=internationalVenue(s.seasonYear,'CHAMPIONS_SHANGHAI').city;
+    const name=internationalVenue(s.seasonYear,'CHAMPIONS_SHANGHAI',s.historical?.format==='cups-2027').city;
     return {key:'worlds',name:name+'全球冠军赛',kind:'champions',
       matches:[...s.championsShanghai.gslMatches,...s.championsShanghai.playoffMatches]};
   }
@@ -136,7 +136,7 @@ export function matchCompetition(s:StageState,m:ScheduleMatch):Competition|undef
     const masters = id==='MASTERS_SANTIAGO' ? s.mastersSantiago : id==='MASTERS_LONDON' ? s.mastersLondon
       : [s.mastersSantiago,s.mastersLondon].find(v=>v?.playoffMatches.some(match=>match.id===m.id));
     if (!masters) return;
-    return {key:masters.id,name:s.seasonYear >= 2027 ? mastersEventName(s.seasonYear,masters.id) : masters.nameZh,kind:'masters',matches:[...masters.swissMatches,...masters.playoffMatches]};
+    return {key:masters.id,name:s.seasonYear >= 2027 ? mastersEventName(s.seasonYear,masters.id,s.historical?.format==='cups-2027') : masters.nameZh,kind:'masters',matches:[...masters.swissMatches,...masters.playoffMatches]};
   }
   if (!r) return;
   if (id==='KICKOFF' || m.stage==='KICKOFF') {
@@ -146,7 +146,7 @@ export function matchCompetition(s:StageState,m:ScheduleMatch):Competition|undef
   if (m.stage==='STAGE_PLAYOFFS' || id==='STAGE_1_PLAYOFFS' || id==='STAGE_2_PLAYOFFS') {
     const second=id==='STAGE_2_PLAYOFFS' || s.stage2Playoffs?.[r]?.some(g=>g.id===m.id);
     const round=second?2:1, bracket=(second?s.stage2Playoffs:s.stage1Playoffs)?.[r];
-    if (bracket) return {key:'stage'+round+'-'+r,name:r+(second?' 第二赛段':' 第一赛段'),
+    if (bracket) return {key:'stage'+round+'-'+r,name:r+(s.historical?.format==='cups-2027'?(second?' Cup 2':' Cup 1'):(second?' 第二赛段':' 第一赛段')),
       kind:'regional',matches:[...(second?s.stage2Regular:s.stage1Regular).filter(g=>g.region===r),...bracket]};
   }
 }

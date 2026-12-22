@@ -45,6 +45,7 @@ export function HeadCoachOffice(){
     {coach&&<><small>{coach.style}型 · {coach.source==='retired'?'退役转型':coach.source==='default'?'模拟教练':coach.source==='verified'?(coach.snapshotYear?'初始档案基准：'+coach.snapshotYear+' 赛季':'真实教练 · 游戏聘任'):'教练市场签约'}</small>
       {coach.nationality&&<p>{COUNTRY_REGION_LABEL}：{countryRegionLabel(coach.nationality)}{coach.profileId&&<>
         {' · '}<a className="text-info underline" href={'https://www.vlr.gg/player/'+coach.profileId} target="_blank" rel="noreferrer">公开档案</a></>}</p>}<Ratings skills={coach.skills}/></>}
+    {!!team.assistantCoaches2027?.length&&<p className="text-xs text-copy">2027 登记教练组：{team.assistantCoaches2027.map(c=>c.name+'（'+countryRegionLabel(c.nationality)+'）').join('、')}</p>}
     <div className="coach-office-actions">
      <button type="button" className="circuit-link min-h-11" onClick={()=>showMarket(!market)}>{market?'收起教练市场':'打开教练市场'}</button>
      {coach&&<button type="button" disabled={!canStaff} className="circuit-link min-h-11 text-warn"

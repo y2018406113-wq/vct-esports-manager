@@ -21,7 +21,7 @@ import { useScrollToTopOnStageChange } from './TournamentStagePresentation';
 
 function SeasonHonors({ record, onInspectTeam }: {record: ChampionshipRecord; onInspectTeam: (team: Team) => void}) {
   const year = record.seasonYear;
-  const city = internationalVenue(year,'CHAMPIONS_SHANGHAI').city;
+  const city = internationalVenue(year,'CHAMPIONS_SHANGHAI',record.format2027).city;
   const names = new Map(record.finalPoints?.map((row) => [row.teamId, row.shortName]));
   const name = (id: string) => names.get(id) ?? id.replace(/^hist-\d+:/, '').toUpperCase();
   const regions = [record.kickoffChampions, record.stage1Champions, record.stage2Champions];
@@ -36,8 +36,8 @@ function SeasonHonors({ record, onInspectTeam }: {record: ChampionshipRecord; on
           return id ? [`${region.shortName} ${name(id)}`] : [];
         }).join(' / ')}
       </p>)}
-      {record.mastersSantiagoChampionId && <p>{internationalVenue(year,'MASTERS_SANTIAGO').city}大师赛冠军 {name(record.mastersSantiagoChampionId)}</p>}
-      {record.mastersLondonChampionId && <p>{internationalVenue(year,'MASTERS_LONDON').city}大师赛冠军 {name(record.mastersLondonChampionId)}</p>}
+      {record.mastersSantiagoChampionId && <p>{internationalVenue(year,'MASTERS_SANTIAGO',record.format2027).city}大师赛冠军 {name(record.mastersSantiagoChampionId)}</p>}
+      {record.mastersLondonChampionId && <p>{internationalVenue(year,'MASTERS_LONDON',record.format2027).city}大师赛冠军 {name(record.mastersLondonChampionId)}</p>}
       {record.finalPoints ? <ChampionshipPointsPanel archivedSeason={record} onInspectTeam={onInspectTeam}/>
         : <p className="text-xs text-muted">此存档版本仅保存了该年的荣誉记录。</p>}
     </div>

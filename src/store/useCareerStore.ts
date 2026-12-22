@@ -902,7 +902,7 @@ function buildSeasonChampionshipRecord(
       : null;
     stage1Champions[region] = s1Winner;
     if (s1Winner && s1Winner === state.userTeamId) {
-      userSeasonTrophies.push(`${REGIONS_BY_ID[region].shortName} Stage 1 冠军`);
+      userSeasonTrophies.push(`${REGIONS_BY_ID[region].shortName} ${state.historical?.format==='cups-2027'?'Cup 1':'Stage 1'} 冠军`);
     }
 
     const s2Winner = state.stage2Playoffs
@@ -910,7 +910,7 @@ function buildSeasonChampionshipRecord(
       : null;
     stage2Champions[region] = s2Winner;
     if (s2Winner && s2Winner === state.userTeamId) {
-      userSeasonTrophies.push(`${REGIONS_BY_ID[region].shortName} Stage 2 冠军`);
+      userSeasonTrophies.push(`${REGIONS_BY_ID[region].shortName} ${state.historical?.format==='cups-2027'?'Cup 2':'Stage 2'} 冠军`);
     }
   }
 
@@ -930,6 +930,7 @@ function buildSeasonChampionshipRecord(
 
   return {
     seasonYear: state.seasonYear,
+    ...(state.historical?.format==='cups-2027'?{format2027:true as const}:{}),
     championTeamId,
     championName: championTeam.name,
     championShortName: championTeam.shortName,
@@ -3196,7 +3197,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       }
       if(state.historical?.dynasty?.offseason) return null;
       if(state.historical&&!getActiveStageMatches(state).some(m=>m.id===matchId)) return null;
-      const target = findMatchById(state, matchId);
+      let target = findMatchById(state, matchId);
       if (!target || target.status === 'COMPLETED') return null;
       if (!target.teamAId || !target.teamBId) return null;
 
@@ -3224,6 +3225,10 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
 
       if (!get().prepareLeagueMatch(matchId).ok) return null;
       state = get();
+      if(state.historical?.format==='cups-2027'&&target.tournamentId==='KICKOFF'&&!target.skirmish){
+        if(!get().lockSkirmish(matchId))return null;
+        state=get();target=findMatchById(state,matchId)!;
+      }
       const { nextState, updatedMatch } = applyCompletedMatchResult(state, matchId, {
         teamAMapsWon,
         teamBMapsWon,

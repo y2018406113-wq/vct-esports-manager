@@ -290,6 +290,7 @@ export interface StandingRow {
 }
 
 export interface ChampionshipRecord {
+  format2027?: true;
   seasonYear: number;
   championTeamId: string;
   championName: string;

@@ -458,7 +458,7 @@ export function TeamSelectLobby({ onInspectTeam, onEditionChange }: TeamSelectLo
                       onClick={() => choose(team)} aria-pressed={isSelected}>
                       <ClubMark team={team}/>
                       <span className="min-w-0">
-                        <span className="card-region">{REGIONS_BY_ID[team.region].shortName} · {team.group}</span>
+                        <span className="card-region">{REGIONS_BY_ID[team.region].shortName} · {team.registration2027?({partner:'长期合作',temporary:'临时合作',national:'全国大赛突围'})[team.registration2027]:team.group}</span>
                         <span className="club-name">{team.name}</span>
                       </span>
                       <span className="ovr-stat"><strong>{getTeamAverageRating(team)}</strong><span>OVR</span></span>

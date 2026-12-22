@@ -56,11 +56,11 @@ export function build2027Edition(prior: HistoricalEditionStatus, earlier: readon
     const [handle,country]=club.coaches[0]!;
     const profile=coachProfiles.find(([,p])=>p.name.toLowerCase()===handle.toLowerCase());
     const headCoach:HeadCoach={id:profile?'coach-vct:'+profile[0]:'coach-2027:'+club.id,name:handle,
-      nationality:normalizeCountryRegion(country??profile?.[1].country??'CN'),snapshotYear:2027,source:profile?'verified':'default',
+      ...(country||profile?.[1].country?{nationality:normalizeCountryRegion(country??profile![1].country)}:{}),snapshotYear:2027,source:profile?'verified':'default',
       ...(profile?{profileId:Number(profile[0])}:{}),style:'体系',skills:{bp:72,timeout:72,training:72,locker:72},fee:profile?10000:0};
     return {...base,id:teamId(club.id),name:club.name,shortName:club.shortName,region:'CN',group:i<6?'Alpha':'Omega',
       ...(bases.has(club.id)?{}:{primaryColor:['#177bb0','#8c67d2','#d96938'][i%3]!,secondaryColor:'#f5f6fa'}),
-      isPartner:club.qualification==='partner',registration2027:club.qualification,assistantCoaches2027:club.coaches.slice(1).map(([name,nationality])=>({name,nationality:normalizeCountryRegion(nationality??coachProfiles.find(([,p])=>p.name.toLowerCase()===name.toLowerCase())?.[1].country??'CN')})),
+      isPartner:club.qualification==='partner',registration2027:club.qualification,assistantCoaches2027:club.coaches.slice(1).map(([name,nationality])=>({name,nationality:normalizeCountryRegion(nationality??coachProfiles.find(([,p])=>p.name.toLowerCase()===name.toLowerCase())?.[1].country??'待核实')})),
       roster,reserves,headCoach,designatedIglId:undefined,mapAgentPresets:undefined,tacticScripts:undefined,
       transferNotes:'2027 赛前名单（玩家指定版本，评分为模拟估计；待官宣项保留合法临时席位）'};
   });

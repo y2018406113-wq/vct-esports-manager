@@ -79,6 +79,7 @@ export function SeasonHub({
 }: SeasonHubProps) {
   const market = useContext(OpenMarket);
   const circuit2024=useCareerStore(s=>isCircuit2024(s.historical));
+  const cups2027=useCareerStore(s=>s.historical?.format==='cups-2027');
   const seasonYear = useCareerStore((s) => s.seasonYear);
   const userTeamId = useCareerStore((s) => s.userTeamId);
   const teams = useCareerStore((s) => s.teams);
@@ -256,7 +257,7 @@ export function SeasonHub({
 
             {viewedStage === 'STAGE_1' && (
               <div className="space-y-4">
-                <div className="season-split flex items-center gap-2">
+                {!cups2027&&<div className="season-split flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setStageSubView('REGULAR')}
@@ -280,9 +281,9 @@ export function SeasonHub({
                     <Trophy className="h-3.5 w-3.5" />
                     <span>Stage 1 赛区 {circuit2024?6:8} 强季后赛</span>
                   </button>
-                </div>
+                </div>}
 
-                {stageSubView === 'REGULAR' ? (
+                {!cups2027&&stageSubView === 'REGULAR' ? (
                   <RegularSeasonPanel
                     stageType="STAGE_1_REGULAR"
                     scheduleOverride={stage1Regular}
@@ -321,7 +322,7 @@ export function SeasonHub({
 
             {viewedStage === 'STAGE_2' && (
               <div className="space-y-4">
-                <div className="season-split flex items-center gap-2">
+                {!cups2027&&<div className="season-split flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setStageSubView('REGULAR')}
@@ -345,9 +346,9 @@ export function SeasonHub({
                     <Trophy className="h-3.5 w-3.5" />
                     <span>Stage 2 赛区 {circuit2024?6:8} 强季后赛</span>
                   </button>
-                </div>
+                </div>}
 
-                {stageSubView === 'REGULAR' ? (
+                {!cups2027&&stageSubView === 'REGULAR' ? (
                   <RegularSeasonPanel
                     stageType="STAGE_2_REGULAR"
                     scheduleOverride={stage2Regular}
@@ -420,7 +421,7 @@ export function SeasonHub({
                           {champTeam && <TeamBadge team={champTeam} size="sm" />}
                           <div>
                             <div className="font-mono text-xs font-black text-amber-300">
-                              {rec.seasonYear} CHAMPIONS {internationalVenue(rec.seasonYear,'CHAMPIONS_SHANGHAI').name.toUpperCase()}
+                              {rec.seasonYear} CHAMPIONS {internationalVenue(rec.seasonYear,'CHAMPIONS_SHANGHAI',rec.format2027).name.toUpperCase()}
                             </div>
                             <div className="text-sm font-black text-white">
                               总冠军：{rec.championName}
@@ -429,10 +430,10 @@ export function SeasonHub({
                         </div>
                         <div className="space-y-0.5 border-t border-white/10 pt-2 text-caption text-slate-400">
                           {santiagoTeam && (
-                            <div>{internationalVenue(rec.seasonYear,'MASTERS_SANTIAGO').city}大师赛：{santiagoTeam.shortName}</div>
+                            <div>{internationalVenue(rec.seasonYear,'MASTERS_SANTIAGO',rec.format2027).city}大师赛：{santiagoTeam.shortName}</div>
                           )}
                           {londonTeam && (
-                            <div>{internationalVenue(rec.seasonYear,'MASTERS_LONDON').city}大师赛：{londonTeam.shortName}</div>
+                            <div>{internationalVenue(rec.seasonYear,'MASTERS_LONDON',rec.format2027).city}大师赛：{londonTeam.shortName}</div>
                           )}
                           <div className="text-good">
                             我队成绩：{rec.userPlacement}

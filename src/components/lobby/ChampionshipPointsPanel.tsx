@@ -54,7 +54,7 @@ export function ChampionshipPointsPanel({
   const seasonYear = archivedSeason?.seasonYear ?? state.seasonYear;
   const records = useMemo(() => seasonRecords(Object.values(allMatchReports(state)), seasonYear), [state, seasonYear]);
   const historicalYear = archivedSeason?.seasonYear ?? historical?.year;
-  const cups2027=!archivedSeason&&historical?.format==='cups-2027';
+  const cups2027=archivedSeason?!!archivedSeason.format2027:historical?.format==='cups-2027';
   const rule = historicalChampionsRule(historicalYear);
   const city = internationalVenue(seasonYear,'CHAMPIONS_SHANGHAI',cups2027).city;
   const firstMasters = internationalVenue(seasonYear,'MASTERS_SANTIAGO',cups2027).city;
@@ -89,7 +89,7 @@ export function ChampionshipPointsPanel({
           <p className="mt-1 text-xs text-muted">
             {invitationReplay ? '积分与排名按本档赛果计算，首尔席位采用实录名单。' :
               `每赛区四席，${cups2027?'Cup 2':'Stage 2 季后赛'}前 ${legacyTwo || cups2027 ? 2 : 3} 名直通${city}，剩余席位按积分顺延。`}
-            {!rule && '同分按积分期内大场净胜、净胜图和净胜回合依次比较。'}
+            {cups2027?'积分数值沿用游戏内赛段模型；待 2027 正式积分细则后可校准。':!rule&&'同分按积分期内大场净胜、净胜图和净胜回合依次比较。'}
           </p>
           <p data-testid="season-record-scope" className="mt-1 text-xs leading-5 text-copy">
             胜负、图差和小分差统计全赛季已完赛大场（含全球冠军赛，不含轮空和训练赛），与赛季战报按场次去重。积分和晋级资格只算到第二赛段季后赛。

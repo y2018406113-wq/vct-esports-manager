@@ -146,6 +146,7 @@ export function SeasonTimelineStepper({
         <ChevronDown size={16} aria-hidden="true"/>
       </button>
       <h2 className="sr-only">VCT {seasonYear} 六阶段年度赛历{!historicalYear && seasonYear !== 2026 && ' · 经典数据库赛制'}</h2>
+      {cups2027&&seasonYear===2027&&<p className="px-2 text-xs text-muted">4 月北京石景山 Rivals · 7 月成都 Rivals（赛历热身节点，不影响正式赛程）</p>}
       <div className="stage-track" id={trackId} data-expanded={expanded}>
         {STAGES.map((id, idx) => {
           const node = labels[id];
