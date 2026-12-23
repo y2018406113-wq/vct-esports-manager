@@ -72,7 +72,9 @@ export class PixelBudget {
 
   sample(ms: number, speed = 1) {
     if (!Number.isFinite(ms) || ms<=0 || !Number.isFinite(speed) || speed<=0) return;
-    const expected = 1000 / (60 * Math.min(1, speed));
+    // Changed snapshots may arrive at 30Hz even with a healthy display.
+    // Treat that cadence as healthy rather than permanently lowering sharpness.
+    const expected = 1000 / (30 * Math.min(1, speed));
     // A sustained rendered cadence below 20fps should shed effects, not just DPR.
     // Clamp a single long event so one shader compilation cannot trip this.
     const severe=speed>=.75&&ms>50;
@@ -85,7 +87,7 @@ export class PixelBudget {
       this.level=Math.max(0,this.level-1);
       this.stable=0;
     }
-    this.slow = Math.max(0, this.slow + (ms > expected * 1.6 ? 1 : -2));
+    this.slow = Math.max(0, this.slow + (ms > expected * 1.25 ? 1 : -2));
     this.fastMs = ms <= expected * 1.15 ? this.fastMs + ms : 0;
     if (this.slow >= 16 || this.fastMs >= 4000) {
       this.reduction = Math.min(5, Math.max(0, this.reduction + (this.slow >= 16 ? 1 : -1)));
@@ -93,9 +95,11 @@ export class PixelBudget {
     }
   }
   resetSampling() { this.slow = this.fastMs = this.pressure = this.stable = 0; }
+  reset() { this.resetSampling(); this.reduction = this.level = 0; }
   ratio(native: number, narrow=false) {
-    const cap = Math.min(narrow?1:1.45, Number.isFinite(native)&&native>0?native:1);
-    if(this.level>0) return Math.min(cap,Math.max(.55,Math.min(1,cap)-(this.level===2?.32:.18)));
+    const cap = Math.min(narrow?1:1.5, Number.isFinite(native)&&native>0?native:1);
+    // Effects can degrade further, but never magnify a sub-1x framebuffer.
+    if(this.level>0) return Math.min(cap,1);
     return Math.max(Math.min(1, cap), cap - this.reduction * .1);
   }
 }

@@ -12,6 +12,7 @@ export const CHANGELOG: readonly ChangelogRelease[] = [
   {version:'v5.3.1',title:'教练市场移动端签约修复',entries:[
     {title:'教练签约与解雇确认',description:'改用游戏内确认弹窗，明确预算不足、教练不可用和比赛备战限制；签约扣费与结果即时提示，兼容内置浏览器。'},
     {title:'2027 赛季目标与选边按钮',description:'王朝目标与新赛历一致显示首尔、瓦伦西亚和奥斯汀；改善 Skirmish 抢五按钮左右留白。'},
+    {title:'实况画质稳定性',description:'修正画布像素密度同步、沙盘性能保护的过度降画质与恢复逻辑，连续比赛及切换视图保持清晰。'},
     {title:'2027 赛季 XLG 阵容补全',description:'Zeus（菲律宾）入队，替换临时第五人，使用原有职业选手身份，与 d4v41 组成合法双外援。'},
   ]},
   {version:'v5.3.0',title:'2027 启点新纪元',entries:[

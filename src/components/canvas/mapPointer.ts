@@ -18,10 +18,12 @@ export function tacticalDpr(native: number, handheld: boolean) {
   return Math.min(handheld ? 2 : Infinity, Number.isFinite(native) && native > 0 ? native : 1);
 }
 
-export function tacticalCanvasSize(width:number,height:number,native:number,handheld:boolean) {
+export function tacticalCanvasSize(width:number,height:number,native:number,_handheld:boolean) {
   if(!Number.isFinite(width)||!Number.isFinite(height)||width<1||height<1)return;
-  const w=Math.floor(width),h=Math.floor(height);
-  const dpr=Math.min(handheld?1.25:2,tacticalDpr(native,handheld),2048/Math.max(w,h),Math.sqrt(2_400_000/(w*h)));
+  const w=Math.round(width),h=Math.round(height);
+  // Match the panel's native density, bounded by the existing safe WebView
+  // texture dimensions and total pixel budget (including large desktops).
+  const dpr=Math.min(tacticalDpr(native,false),2048/Math.max(w,h),Math.sqrt(2_400_000/(w*h)));
   return {width:w,height:h,dpr};
 }
 

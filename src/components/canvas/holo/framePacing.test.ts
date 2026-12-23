@@ -82,15 +82,15 @@ describe('2.5D 沙盘按需绘制', () => {
       budget.sample(16);
       budget.sample(34, .5);
     }
-    expect(budget.ratio(2)).toBe(1.45);
-    for (const target of [1.35, 1.25, 1.15, 1.05, 1, 1]) {
-      for (let i = 0; i < 16; i++) budget.sample(36);
+    expect(budget.ratio(2)).toBe(1.5);
+    for (const target of [1.4, 1.3, 1.2, 1.1, 1, 1]) {
+      for (let i = 0; i < 16; i++) budget.sample(45);
       expect(budget.ratio(2)).toBeCloseTo(target);
     }
     for (let i = 0; i < 249; i++) budget.sample(16);
     expect(budget.ratio(2)).toBe(1);
     budget.sample(16);
-    expect(budget.ratio(2)).toBeCloseTo(1.05);
+    expect(budget.ratio(2)).toBeCloseTo(1.1);
     expect(budget.ratio(.9)).toBe(.9);
   });
 
@@ -105,13 +105,24 @@ describe('2.5D 沙盘按需绘制', () => {
     expect(b.quality).toBe(0);
     for(let i=0;i<17;i++)b.sample(60);
     expect(b.quality).toBe(1);
-    expect(b.ratio(3,true)).toBeCloseTo(.82);
+    expect(b.ratio(3,true)).toBe(1);
     for(let i=0;i<17;i++)b.sample(60);
     expect(b.quality).toBe(2);
-    expect(b.ratio(3,true)).toBeCloseTo(.68);
+    expect(b.ratio(3,true)).toBe(1);
     for(let i=0;i<250;i++)b.sample(16);
     expect(b.quality).toBe(2);
     for(let i=0;i<250;i++)b.sample(16);
     expect(b.quality).toBe(1);
+    // Pauses and a healthy 30Hz snapshot stream cannot strand an old low tier.
+    b.resetSampling();
+    for(let i=0;i<250;i++)b.sample(33);
+    expect(b.quality).toBe(0);
+    for(let i=0;i<600;i++)b.sample(33);
+    expect(b.ratio(3,false)).toBe(1.5);
+    for(let i=0;i<40;i++)b.sample(60);
+    expect(b.quality).toBe(2);
+    b.reset();
+    expect(b.quality).toBe(0);
+    expect(b.ratio(3,false)).toBe(1.5);
   });
 });

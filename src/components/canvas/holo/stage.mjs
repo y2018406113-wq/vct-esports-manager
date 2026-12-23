@@ -43,7 +43,7 @@ export function createHoloStage(host,labels,map,onUnavailable,onFocusChange) {
   const target={...orbit};
   const mark=v();
   let flight=null, hover=null, activePointer=null, activeFocus='overview';
-  let last, eventClock=0, width=0, height=0, inView=false;
+  let last, lastRound, eventClock=0, width=0, height=0, inView=false;
   let drawWidth=0, drawHeight=0, pixelRatio=0, paused=true, suspended=false;
 
   function visibility(){
@@ -210,7 +210,11 @@ export function createHoloStage(host,labels,map,onUnavailable,onFocusChange) {
       const dt=clamp(elapsed/1000,0,.071);
       last=now;
       const frozen=frame.paused||frame.roundPhase==='TACTICAL_TIMEOUT'||frame.roundPhase==='MATCH_END';
-      if(frozen || paused) pixels.resetSampling();
+      if(lastRound!==frame.roundNumber){
+        // A previous round's slow machine must not permanently soften this one.
+        pixels.reset();
+        lastRound=frame.roundNumber;
+      }else if(frozen || paused) pixels.resetSampling();
       else if(changed && elapsed>0) pixels.sample(elapsed,frame.simSpeed);
       if(!frozen && !paused)eventClock+=dt;
       paused=frozen;
@@ -219,7 +223,8 @@ export function createHoloStage(host,labels,map,onUnavailable,onFocusChange) {
       const ratio=Math.min(pixels.ratio(window.devicePixelRatio||1,narrow.matches),2048/width,2048/height);
       if(host.dataset.renderDpr!==String(ratio))host.dataset.renderDpr=String(ratio);
       if(drawWidth!==width || drawHeight!==height || pixelRatio!==ratio){
-        renderer.setDrawingBufferSize(width,height,ratio);
+        // Three floors fractional dimensions; use exact rounded backing pixels.
+        renderer.setDrawingBufferSize(Math.round(width*ratio),Math.round(height*ratio),1);
         if(drawWidth!==width || drawHeight!==height)bloom.resize(Math.min(width,2048),Math.min(height,2048));
         drawWidth=width;
         drawHeight=height;
@@ -332,6 +337,7 @@ export function createHoloStage(host,labels,map,onUnavailable,onFocusChange) {
       pump.wake();
     });
     listen(document,'visibilitychange',visibility);
+    listen(window,'resize',qualityChanged);
     ro=new ResizeObserver(([entry])=>{
       width=Math.round(entry.contentRect.width);
       height=Math.round(entry.contentRect.height);

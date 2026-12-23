@@ -37,7 +37,9 @@ it('高频手势每帧只发布最新点，抽稀 2 CSS px，取消后无待执�
 it('never allocates from hidden or invalid layout and caps a high-DPR WebView surface',()=>{
   expect(tacticalCanvasSize(0,390,3,true)).toBeUndefined();
   expect(tacticalCanvasSize(390,NaN,3,true)).toBeUndefined();
-  expect(tacticalCanvasSize(364,364,3,true)).toEqual({width:364,height:364,dpr:1.25});
+  expect(tacticalCanvasSize(364,364,3,true)).toEqual({width:364,height:364,dpr:3});
+  expect(tacticalCanvasSize(364.4,363.6,2,true)).toEqual({width:364,height:364,dpr:2});
+  expect(tacticalCanvasSize(600,600,2,false)).toEqual({width:600,height:600,dpr:2});
   const wide=tacticalCanvasSize(4000,3000,3,false)!;
   expect(wide.width*wide.dpr).toBeLessThanOrEqual(2048);
   expect(wide.width*wide.height*wide.dpr*wide.dpr).toBeLessThanOrEqual(2_400_000.000001);

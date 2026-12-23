@@ -1154,11 +1154,17 @@ export function TacticalMap({
       void loadMapBaseAndBlueprint(latestPropsRef.current.map);
       rebuildDebugOverlay();
 
+      let lastWidth=initial.width,lastHeight=initial.height,lastDpr=initial.dpr;
+      let nativeDpr=window.devicePixelRatio;
       const size=(w:number,h:number)=>{
         if(cancelled)return;
-        const measured=tacticalCanvasSize(w,h,window.devicePixelRatio,handheld);
+        nativeDpr=window.devicePixelRatio;
+        const measured=tacticalCanvasSize(w,h,nativeDpr,handheld);
         if(!measured)return;
+        if(measured.width===lastWidth&&measured.height===lastHeight&&measured.dpr===lastDpr)return;
         app.renderer.resize(measured.width,measured.height,measured.dpr);
+        lastWidth=measured.width;lastHeight=measured.height;lastDpr=measured.dpr;
+        app.canvas.style.width='100%';app.canvas.style.height='100%';
         fitWorldToScreen(measured.width,measured.height);
         refresh();
       };
@@ -1167,12 +1173,11 @@ export function TacticalMap({
           if(entry)size(entry.contentRect.width,entry.contentRect.height);
         });
         resizeObserver.observe(host);
-      }else{
-        const resize=()=>size(host.clientWidth,host.clientHeight);
-        window.addEventListener('resize',resize,{passive:true});
-        fallbackListeners.push(()=>window.removeEventListener('resize',resize));
       }
-      size(host.clientWidth,host.clientHeight);
+      const resize=()=>size(host.clientWidth,host.clientHeight);
+      window.addEventListener('resize',resize,{passive:true});
+      fallbackListeners.push(()=>window.removeEventListener('resize',resize));
+      resize();
 
       let visualClockSec = 0;
       let lastBadgeText = '';
@@ -1185,6 +1190,7 @@ export function TacticalMap({
       };
 
       drawFrame = deltaMs => {
+        if(nativeDpr!==window.devicePixelRatio)resize();
         const dtSec = Math.min(0.05, deltaMs / 1000);
         const nowMs = Date.now();
         const renderMs = performance.now();
@@ -1972,7 +1978,7 @@ export function TacticalMap({
         return r.width>0&&r.height>0&&r.top<window.innerHeight&&r.bottom>0&&r.left<window.innerWidth&&r.right>0;
       };
       onScreen=visibleNow();
-      const visibility=()=>{onScreen=visibleNow();refresh();};
+      const visibility=()=>{onScreen=visibleNow();if(!document.hidden)resize();refresh();};
       if(typeof IntersectionObserver==='function'){
         visibilityObserver=new IntersectionObserver(entries=>{
           onScreen=entries[entries.length-1]?.isIntersecting===true;
