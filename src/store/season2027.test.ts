@@ -3,6 +3,7 @@ import { historicalEdition, load2027Edition } from '../data/eras/historicalSeaso
 import { CN_2027_ROSTER } from '../data/eras/cn2027Roster';
 import { playerKey } from '../utils/playerKey';
 import { playerResidency } from '../data/residency';
+import { publishedBirth } from '../data/playerBiographies';
 import { useCareerStore, matchPoolForCareer } from './useCareerStore';
 import { loadCareerSnapshot } from './storage';
 import { playSkirmish } from '../engine/Skirmish';
@@ -26,6 +27,12 @@ describe('2027 opening and new cup circuit',()=>{
     expect(team.headCoach?.name).toBe(club.coaches[0]![0]);
     expect(team.roster.filter(p=>playerResidency(p)!=='CN').length).toBeLessThanOrEqual(2);
   }
+  const xlg=edition.playableTeams.find(t=>t.id==='hist-2027:xlg')!,zeus=xlg.roster.find(p=>playerKey(p)==='vlr-46135')!;
+  expect(zeus).toMatchObject({handle:'Zeus',name:'Jhian Zeus Dela Vega',nationality:'PH',role:'Duelist',residencyRegion:'Pacific'});
+  expect(publishedBirth(zeus)).toMatchObject({year:2008,date:'2008-04-19'});
+  expect(zeus.agentPool).toContain('neon');expect(zeus.development?.potential).toBeGreaterThanOrEqual(93);
+  expect(xlg.roster.filter(p=>playerResidency(p)!=='CN').map(p=>p.handle)).toEqual(['d4v41','Zeus']);
+  expect(players.filter(p=>playerKey(p)==='vlr-46135')).toHaveLength(1);
   expect(JSON.stringify(historicalEdition(2026))).toBe(old);
  });
  it('plays Kickoff, both international events and two cups, restores a save, then rolls into 2028', {timeout:120_000}, async()=>{

@@ -16,7 +16,6 @@ type Club = {
 // PENDING_2027_HOTFIX — Replace these slots only after January lineup announcements.
 // Temporary player IDs are deliberately not assigned a real person's VLR identity.
 export const PENDING_2027_HOTFIX = {
-  xlgFifth: ['XLG-待官宣', null, 'CN'] as Slot,
   tylooFifth: ['TYL-待官宣', null, 'CN'] as Slot,
   novaStarters: [['GuanG',41054],['Ezeir',46460],['Green',34181],['qiutiaN',43007],['cb',39697]] as const satisfies readonly Slot[],
   drgCoach: ['DRG-临时主教练', 'CN'] as Staff,
@@ -37,7 +36,7 @@ export const CN_2027_ROSTER: readonly Club[] = [
  {id:'wbg',shortName:'WBG',name:'Weibo Gaming',qualification:'partner',
   starters:[['Satoshi',46532,'CN'],['Lysoar',37489],['Erv',55085],['Yoyo',11843,'中国台湾'],['babybay',2170,'US']],reserves:[['Razziss',22291,'RU']],coaches:[['Milan','NL']]},
  {id:'xlg',shortName:'XLG',name:'Xi Lai Gaming',qualification:'partner',
-  starters:[['happywei',37927,'中国台湾'],['WsLeo',24308,'中国台湾'],['ZmjjKK',3520],['d4v41',9803,'MY'],PENDING_2027_HOTFIX.xlgFifth],coaches:[['steady','RU'],['Century']]},
+  starters:[['happywei',37927,'中国台湾'],['WsLeo',24308,'中国台湾'],['ZmjjKK',3520],['d4v41',9803,'MY'],['Zeus',46135,'PH']],coaches:[['steady','RU'],['Century']]},
  {id:'tyloo',shortName:'TYLOO',name:'TYLOO',qualification:'partner',
   starters:[['slowly',41739],['splash',36685,'ID'],['SiuFatBB',7849,'中国香港'],['Sharks',64849,'CN'],PENDING_2027_HOTFIX.tylooFifth],coaches:[['hypnotizing'],['Billyo']]},
  {id:'drg',shortName:'DRG',name:'Dragon Ranger Gaming',qualification:'temporary',

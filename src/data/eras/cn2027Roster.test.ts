@@ -10,7 +10,9 @@ describe('CN 2027 roster manifest',()=>{
   const players=CN_2027_ROSTER.flatMap(c=>[...c.starters,...(c.reserves??[])]);
   const ids=players.flatMap(p=>p[1]===null?[]:[p[1]]);
   expect(players).toHaveLength(66);
-  expect(ids).toHaveLength(64);
+  expect(ids).toHaveLength(65);
+  expect(CN_2027_ROSTER.find(c=>c.id==='xlg')!.starters[4]).toEqual(['Zeus',46135,'PH']);
+  expect(PENDING_2027_HOTFIX).not.toHaveProperty('xlgFifth');
   expect(new Set(ids).size).toBe(ids.length);
   expect(CN_2027_ROSTER.every(c=>c.starters.length===5&&c.coaches.length>=1)).toBe(true);
   expect(CN_2027_ROSTER.find(c=>c.id==='nova')!.starters).toBe(PENDING_2027_HOTFIX.novaStarters);

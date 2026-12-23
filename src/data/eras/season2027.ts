@@ -47,7 +47,14 @@ export function build2027Edition(prior: HistoricalEditionStatus, earlier: readon
       if(used.has(key)) throw new Error('2027 duplicate player '+key);
       used.add(key);
       const existing=registry.get(key);
-      if(existing) return moved(existing,club.id,country??existing.nationality,handle);
+      if(existing) {
+        const player=moved(existing,club.id,country??existing.nationality,handle);
+        // Preserve the actual TS/Historical identity; XLG's 2027 signing is a transfer, not a generated prospect.
+        if(vlrId===46135&&club.id==='xlg') return {...player,name:'Jhian Zeus Dela Vega',role:'Duelist',
+          agentPool:[...new Set([...player.agentPool,'neon','jett','raze','yoru','waylay'])],
+          development:{...player.development,birthYear:2008,potential:Math.max(player.rating,Math.min(96,player.development?.potential??96)),simulatedAge:false}};
+        return player;
+      }
       const [role,rating] = vlrId===null ? ['Sentinel',75] as const : projections[vlrId]??[roles[index%5]!,77];
       return modeled(club.id,key,handle,country??'CN',role,rating);
     };
