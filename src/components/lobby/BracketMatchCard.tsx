@@ -1,7 +1,5 @@
 import { Play, Radio, ShieldCheck } from 'lucide-react';
 import { MAPS_BY_ID, REGIONS_BY_ID } from '../../data';
-import { useCareerStore } from '../../store';
-import { internationalVenue } from '../../data/eras/internationalVenues';
 import type { BracketSlotId, ScheduleMatch, Team } from '../../types';
 import { ClubMark } from './ClubMark';
 import { SavedCoachReview } from '../coach/CoachReview';
@@ -533,7 +531,6 @@ export function DoubleElim12View({
   onWatchMatch?: (match: ScheduleMatch) => void;
   championLabel?: string;
 }) {
-  const seasonYear = useCareerStore(s => s.seasonYear);
   const slotMap = new Map<BracketSlotId, ScheduleMatch>();
   for (const m of matches) {
     if (m.bracketSlot) slotMap.set(m.bracketSlot, m);
@@ -566,7 +563,7 @@ export function DoubleElim12View({
             </h4>
           </div>
           <span className="text-[11px] text-muted">
-            12 队双败淘汰 · 第 1–3 名晋级{internationalVenue(seasonYear,'MASTERS_SANTIAGO').city}大师赛
+            12 队双败淘汰 · 前 4 种子轮空
           </span>
         </div>
 

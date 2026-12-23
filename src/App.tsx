@@ -1,5 +1,5 @@
 import { loadPanel, ViewBoundary } from './components/loadPanel';
-import { HeadCoachOffice, ClubSecretary, type SecretaryTarget } from './components/lobby/HeadCoachOffice';
+import type { SecretaryTarget } from './components/lobby/HeadCoachOffice';
 import { nextAdvisorMatch, type AdvisorTopic, type Signing } from './store/smartAdvisor';
 import { WorkshopButton } from './components/lobby/WorkshopButton';
 import { isArchivedSeasonYear, type CoachingEdition } from './data/eras/historicalSeasons';
@@ -22,6 +22,8 @@ import { isSimulatedDynasty } from './store/futureDynasty';
 import type { HeatmapKillPoint, MapScoreRecord, ScheduleMatch, Team } from './types';
 import { lineupNotice } from './store/transferWindow';
 
+const HeadCoachOffice = loadPanel(() => import('./components/lobby/HeadCoachOffice').then(m=>m.HeadCoachOffice));
+const ClubSecretary = lazy(() => import('./components/lobby/HeadCoachOffice').then(m=>({default:m.ClubSecretary})));
 const LiveMatchView = loadPanel(() => import('./components/broadcast/LiveMatchView').then(m => m.LiveMatchView));
 const MapLabView = loadPanel<{openPractice?:boolean;reviewScrim?:ReviewScrim}>(() => import('./components/canvas/MapLabView').then(m => m.MapLabView));
 const SeasonStats = loadPanel(() => import('./components/reports/SeasonStats').then(m => m.SeasonStats));
@@ -279,7 +281,7 @@ export function App() {
             <UpdateChangelog ready={noticeReady}/>
           </div>
           {activeSlotId&&workspaceView!=='LIVE_MATCH'&&workspaceView!=='CHALLENGERS_LIVE'&&workspaceView!=='MAP_LAB'&&
-            <ClubSecretary key={'secretary:'+scope} onGo={navigateSecretary} context={workspaceView==='MARKET'?marketTopic:workspaceView==='STATS'?'review':workspaceView==='COACH'?(workspace.contractFocus?'contracts':'coach'):lowerDesk&&grassroots?.tier!=='challengers'?'academy':'squad'}/>}
+            <Suspense fallback={null}><ClubSecretary key={'secretary:'+scope} onGo={navigateSecretary} context={workspaceView==='MARKET'?marketTopic:workspaceView==='STATS'?'review':workspaceView==='COACH'?(workspace.contractFocus?'contracts':'coach'):lowerDesk&&grassroots?.tier!=='challengers'?'academy':'squad'}/></Suspense>}
         </div>
       </nav>
       <FinanceNotice/>

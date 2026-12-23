@@ -1,0 +1,58 @@
+import { afterEach, expect, it } from 'vitest';
+import { load2027Edition } from '../data/eras/historicalSeasons';
+import { autoCompleteBPVeto, buildAutoMatchDrafts, createInitialBPVetoState } from '../engine/BPEngine';
+import { MatchSimulator } from '../engine/SimulationLoop';
+import { decodeReview } from '../engine/MatchReviewTelemetry';
+import { timeoutReviews } from '../components/reports/DeepMatchReview';
+import { reconcileCohesion } from './lineupCohesion';
+import { pendingDecision } from './managerDecisions';
+import { reportKey } from './matchReports';
+import { exportSaveJson, parseSaveTransfer } from './saveTransfer';
+import { createSnapshotFromState, liveMatchScope, useCareerStore } from './useCareerStore';
+
+const get=useCareerStore.getState;
+afterEach(()=>get().resetStore());
+it('2027 kickoff integrates decisions, Skirmish veto, real live timeout, report and pair progression', {timeout:45000}, async()=>{
+  await load2027Edition();
+  get().startNewCareer('hist-2027:nova','hist-2027:nova:career:v530-merged-smoke');
+  const fixture=get().getNextUserMatch()!;
+  expect(fixture.tournamentId).toBe('KICKOFF');
+  const own=get().teams[get().userTeamId!]!;
+  const unfamiliar=reconcileCohesion({...own,roster:own.roster.slice(1)},own);
+  expect(unfamiliar.lineupCohesion).toBeLessThan(100);
+  useCareerStore.setState({teams:{...get().teams,[own.id]:unfamiliar}});
+  const decision=pendingDecision(get())!;
+  get().manageDecision('focus',decision.key);
+  expect(get().coachOffice.decisions?.done).toBe(1);
+  expect(get().prepareLeagueMatch(fixture.id).ok).toBe(true);
+  const duel=get().lockSkirmish(fixture.id)!;
+  expect(Math.max(...duel.score)).toBe(5);
+  const a=get().teams[fixture.teamAId!]!,b=get().teams[fixture.teamBId!]!;
+  const side=a.id===own.id?'A':'B';
+  const veto=autoCompleteBPVeto(createInitialBPVetoState({teamA:a,teamB:b,bestOf:fixture.bestOf,userSide:side,vetoFirstSide:duel.winner}));
+  expect(veto.steps[0]!.actor).toBe(duel.winner);
+  const game=new MatchSimulator({matchId:fixture.id,teamA:a,teamB:b,bestOf:fixture.bestOf,controlledSide:side,seed:530, mapDrafts:buildAutoMatchDrafts(veto),buyPhaseDurationSec:0,roundEndDurationSec:.1});
+  game.setCareerMatchFlag(true);
+  expect(game.previewTacticalTimeout(side)).toBe(true);
+  game.applyTimeoutBuff(side,'UTILITY_SYNC');
+  game.fastForwardRound();
+  const scope=liveMatchScope(get());
+  get().saveActiveLiveMatch(game.exportResumeState(true)!,scope);
+  expect(get().activeLiveMatch?.matchId).toBe(fixture.id);
+  game.fastForwardMatch();
+  const end=game.exportSessionState(true)!;
+  get().saveActiveLiveMatch(end,scope);
+  expect(get().recordManualMatchResult(fixture.id,end.mapScoreRecords)?.status).toBe('COMPLETED');
+  expect(get().teams[own.id]!.lineupCohesion!).toBeGreaterThan(unfamiliar.lineupCohesion!);
+  const key=reportKey(2027,fixture.id),report=get().matchReports[key]!;
+  expect(report.skirmish).toEqual(duel);
+  expect(timeoutReviews(decodeReview(report.review![0]))).not.toHaveLength(0);
+  expect(get().activeLiveMatch).toBeNull();
+  for(let i=0;i<5&&!get().getNextUserMatch();i++)expect(get().simulateCurrentRound(()=>.42).length).toBeGreaterThan(0);
+  const next=get().getNextUserMatch();
+  expect(next?.id).not.toBe(fixture.id);
+  expect(next).toBeTruthy();
+  expect((await parseSaveTransfer(await exportSaveJson(createSnapshotFromState(get())!))).matchReports?.[key]).toEqual(report);
+});
+
+

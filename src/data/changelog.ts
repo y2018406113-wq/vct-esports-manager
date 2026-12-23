@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v5.2.0';
+export const APP_VERSION = 'v5.3.0';
 
 export interface ChangelogRelease {
   version: string;
@@ -9,6 +9,13 @@ export interface ChangelogRelease {
 
 // Newest first. Add a release here and update APP_VERSION when publishing it.
 export const CHANGELOG: readonly ChangelogRelease[] = [
+  {version:'v5.3.0',title:'2027 启点新纪元',entries:[
+    {title:'独立 2027 赛季开局',description:'CN 12 队采用赛前名单，1 月待官宣席位配合法临时队员或教练。其他赛区为 2026 阵容模拟投影；历史剧本与老档原有名单保留。'},
+    {title:'启点赛三败与 Skirmish',description:'杭州启点赛三败淘汰、三组晋级、胜者组与突围组争夺大师赛头号种子；抢五 1v1 的获胜方享有 BP 先手。'},
+    {title:'双杯赛与国际赛历',description:'武汉 Cup 1、上海 Cup 2 双败淘汰，首尔、瓦伦西亚大师赛与奥斯汀全球冠军赛。杯赛二前二和未直通的积分前二晋级；2027 数据按需加载。'},
+    {title:'临场暂停教练板',description:'每半场两次暂停；查看近期失分、阵亡热点，选择影响随后三回合的战术指令，赛后深度复盘核对暂停节点与表现。'},
+    {title:'更衣室化学反应与经理抉择',description:'首发十组搭档独立磨合，正式赛和训练赛积累默契；赛季情境事件显示收益与取舍，支持秘书托管。'},
+  ]},
   {version:'v5.2.0',title:'临场博弈与更衣室风云',entries:[
     {title:'暂停教练板',description:'根据近五回合失分下令，三回合后看复盘。可委托主教练在连丢三分时调整。'},
     {title:'首发默契与经理人抉择',description:'按实际同场搭档培养默契。在教练组安排单谈、团建，或交给秘书全托管。'},

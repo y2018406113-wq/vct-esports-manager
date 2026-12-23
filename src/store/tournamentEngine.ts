@@ -762,7 +762,7 @@ export function simulateSeriesResult(
   teamB: Team,
   bestOf: 3 | 5,
   rng?: RandomFn,
-  options?: { seed?: number | string; upperBracketAdvantageTeamA?: boolean; doubleBan?: boolean; mapPool?: readonly MapId[]; mapDrafts?: readonly MatchMapDraftConfig[]; reportSeed?: string; coachManagedSide?: TeamSide; captureTrainingAgents?: boolean; bansBySide?: import('../types').SeriesMapBans },
+  options?: { seed?: number | string; upperBracketAdvantageTeamA?: boolean; doubleBan?: boolean; mapPool?: readonly MapId[]; mapDrafts?: readonly MatchMapDraftConfig[]; reportSeed?: string; coachManagedSide?: TeamSide; captureTrainingAgents?: boolean; bansBySide?: import('../types').SeriesMapBans; vetoFirstSide?: TeamSide },
 ): {
   teamAMapsWon: number;
   teamBMapsWon: number;
@@ -777,8 +777,11 @@ export function simulateSeriesResult(
   const mapsToWin = Math.ceil(bestOf / 2);
   const doubleBan=!options?.mapDrafts && bestOf===5 && (options?.doubleBan??upperBracketAdvantageTeamA)
     ? upperFinalDraft(teamA,teamB,options?.mapPool) : undefined;
-  const drafts=options?.mapDrafts??doubleBan?.pickedMaps;
-  const bans=options?.bansBySide??(doubleBan?bansFromVeto(doubleBan.vetoLog):{});
+  const skirmishVeto=!options?.mapDrafts&&options?.vetoFirstSide
+    ? autoCompleteBPVeto(createInitialBPVetoState({teamA,teamB,bestOf,mapPool:options.mapPool,vetoFirstSide:options.vetoFirstSide})) : undefined;
+  const autoVeto=skirmishVeto??doubleBan;
+  const drafts=options?.mapDrafts??autoVeto?.pickedMaps;
+  const bans=options?.bansBySide??(autoVeto?bansFromVeto(autoVeto.vetoLog):{});
   const mapPool = drafts?.map(draft => draft.mapId) ??
     selectSeriesMaps(teamA, teamB, bestOf, false, options?.mapPool,bans);
   const allowed = validateSeriesMapPool(options?.mapPool);
@@ -1479,8 +1482,8 @@ export function extractBracketTopPlacements(bracket: ScheduleMatch[]): {
   if (middleFinal) {
     const upperFinal = bySlot.get('UB_F');
     return {
-      first: upperFinal?.status === 'COMPLETED' ? upperFinal.winnerId : null,
-      second: middleFinal.status === 'COMPLETED' ? middleFinal.winnerId : null,
+      first: gf ? (gf.status === 'COMPLETED' ? gf.winnerId : null) : (upperFinal?.status === 'COMPLETED' ? upperFinal.winnerId : null),
+      second: gf ? getMatchLoserId(gf) : (middleFinal.status === 'COMPLETED' ? middleFinal.winnerId : null),
       third: lbF?.status === 'COMPLETED' ? lbF.winnerId : null,
       fourth: getMatchLoserId(lbF),
       fifthSixth: [],
@@ -2017,6 +2020,7 @@ export function generateTop8PlayoffsBracket(
 export interface PointsComputationInput {
   teams: Record<string, Team>;
   historicalYear?: HistoricalYear;
+  format2027?: boolean;
   kickoffBrackets?: Record<RegionId, ScheduleMatch[]>;
   mastersSantiago?: MastersTournamentState | null;
   stage1Regular?: ScheduleMatch[];
@@ -2263,20 +2267,19 @@ function rankChampionshipPoints(
     : comparePoints);
 }
 
-// Career qualification is intentionally 3 + 1 for ALL editions. Only point
-// values and tie-breaks vary by year. The table and the draw share this selection.
+// Existing careers retain their 3+1 draw; new 2027-format cups qualify two direct and two on points.
 function championsSeeds(
-  region: RegionId, bracket: ScheduleMatch[], ranked: ChampionshipPointsRow[],
+  region: RegionId, bracket: ScheduleMatch[], ranked: ChampionshipPointsRow[], format2027=false,
 ): ChampionsQualifierEntry[] {
   if (!bracket.length || !bracket.every(m => m.status === 'COMPLETED')) return [];
   const { first, second, third } = extractBracketTopPlacements(bracket);
   if (!first || !second || !third || new Set([first, second, third]).size !== 3) return [];
-  const podium = [first, second, third];
-  const next = ranked.find(row => !podium.includes(row.teamId));
-  if (!next || !podium.every(id => ranked.some(r => r.teamId === id))) return [];
-  return [...podium, next.teamId].map((teamId, i) => ({
+  const podium = format2027 ? [first, second] : [first, second, third];
+  const next = ranked.filter(row => !podium.includes(row.teamId)).slice(0,4-podium.length);
+  if (next.length!==4-podium.length || !podium.every(id => ranked.some(r => r.teamId === id))) return [];
+  return [...podium, ...next.map(row=>row.teamId)].map((teamId, i) => ({
     teamId, region, seed: (i + 1) as ChampionsQualifierEntry['seed'],
-    method: i < 3 ? 'STAGE_2_DIRECT' : 'CHAMPIONSHIP_POINTS',
+    method: i < podium.length ? 'STAGE_2_DIRECT' : 'CHAMPIONSHIP_POINTS',
     totalPoints: ranked.find(row => row.teamId === teamId)!.totalPoints,
   }));
 }
@@ -2290,7 +2293,7 @@ export function computeChampionshipPointsBoard(
     const bracket = input.stage2Playoffs?.[region] ?? [];
     // Keep a started legacy tournament's actual tickets, not a retroactive redraw.
     const seeds = input.championsShanghai?.qualifiers.filter(q => q.region === region)
-      ?? championsSeeds(region, bracket, rows);
+      ?? championsSeeds(region, bracket, rows, input.format2027);
     const gf = bracket.find(m => m.bracketSlot === 'GF');
     const third = extractBracketTopPlacements(bracket).third;
     for (const row of rows) {
@@ -2298,7 +2301,7 @@ export function computeChampionshipPointsBoard(
         const ticket = seeds.find(q => q.teamId === row.teamId);
         row.qualificationStatus = !ticket ? 'ELIMINATED'
           : ticket.method === 'STAGE_2_DIRECT' ? 'STAGE_2_DIRECT' : 'POINTS_QUALIFIED';
-      } else if ([gf?.teamAId, gf?.teamBId, third].includes(row.teamId)) {
+      } else if ([gf?.teamAId, gf?.teamBId, ...(input.format2027?[]:[third])].includes(row.teamId)) {
         row.qualificationStatus = 'STAGE_2_DIRECT';
       }
     }
@@ -2318,7 +2321,7 @@ export function createChampionsShanghaiState(
   const allQualifiers: ChampionsQualifierEntry[] = [];
 
   for (const region of REGION_IDS) {
-    const entries = championsSeeds(region, input.stage2Playoffs?.[region] ?? [], rankChampionshipPoints(input, region));
+    const entries = championsSeeds(region, input.stage2Playoffs?.[region] ?? [], rankChampionshipPoints(input, region), input.format2027);
     if (entries.length !== 4) {
       if (unopenedDraw) return unopenedDraw; // Incomplete legacy playoff data: never discard the original draw.
       throw new Error('Stage 2 podium and points qualifier missing for ' + region);

@@ -68,7 +68,7 @@ export function getTeamMapMastery(team: Team, activeCareer?: CareerState) {
   const year = parseHistoricalYear(team.id);
   const career = activeCareer?.historical?.year === year && activeCareer.phase !== 'LOBBY' && !activeCareer.historical.dynasty?.offseason
     ? activeCareer : undefined;
-  const projected = isSimulatedDynasty(activeCareer?.historical) && activeCareer?.historical?.year === year;
+  const projected = (isSimulatedDynasty(activeCareer?.historical) || activeCareer?.historical?.format==='cups-2027') && activeCareer?.historical?.year === year || year===2027&&!activeCareer&&team.transferNotes?.includes('2027');
   const phase = career?.phase ?? 'KICKOFF';
   const masters = phase === 'MASTERS_SANTIAGO' || phase === 'MASTERS_LONDON';
   const champions = phase === 'CHAMPIONS_SHANGHAI' || phase === 'COMPLETED';
@@ -77,8 +77,8 @@ export function getTeamMapMastery(team: Team, activeCareer?: CareerState) {
   const week = regular ? career?.currentWeek : undefined;
   const region = REGIONS_BY_ID[team.region].shortName;
   const second = phase === 'STAGE_2_REGULAR' || phase === 'STAGE_2_PLAYOFFS';
-  const event = masters ? `${projected ? internationalVenue(year!, phase).city : historicalMastersRule(year ?? undefined, phase)?.city ?? ''}大师赛`
-    : champions ? `${projected ? internationalVenue(year!, 'CHAMPIONS_SHANGHAI').city : historicalChampionsRule(year ?? undefined)?.city ?? ''}全球冠军赛`
+  const event = masters ? `${projected ? internationalVenue(year!, phase,activeCareer?.historical?.format==='cups-2027').city : historicalMastersRule(year ?? undefined, phase)?.city ?? ''}大师赛`
+    : champions ? `${projected ? internationalVenue(year!, 'CHAMPIONS_SHANGHAI',activeCareer?.historical?.format==='cups-2027').city : historicalChampionsRule(year ?? undefined)?.city ?? ''}全球冠军赛`
     : phase === 'KICKOFF' ? `${region} 启点赛`
     : `${region} 第${second ? '二' : '一'}赛段${regular ? `常规赛 · 第 ${week} 周` : '季后赛'}`;
 

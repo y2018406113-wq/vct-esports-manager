@@ -427,6 +427,9 @@ export interface AiClubSeason {
 }
 
 export interface Team {
+  /** Only the 2027 preseason scenario; historical IDs remain unchanged. */
+  registration2027?: 'partner' | 'temporary' | 'national';
+  assistantCoaches2027?: Array<{name:string;nationality:string}>;
   /** Missing in an old immutable match: resolve the neutral staff without changing the fixture. */
   headCoach?: import('../engine/HeadCoach').HeadCoach | null;
   /** Mean familiarity of the active five. Pre-v3.3 teams are at full cohesion. */

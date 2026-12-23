@@ -53,26 +53,26 @@ function toSlotMeta(snapshot: CareerSaveSnapshot): SaveSlotMeta {
       break;
     case 'MASTERS_SANTIAGO':
       summaryLabel = snapshot.seasonYear < 2027 && snapshot.mastersSantiago?.nameZh
-        || internationalVenue(snapshot.seasonYear,'MASTERS_SANTIAGO').city + '大师赛';
+        || internationalVenue(snapshot.seasonYear,'MASTERS_SANTIAGO',snapshot.historical?.format==='cups-2027').city + '大师赛';
       break;
     case 'STAGE_1_REGULAR':
       summaryLabel = `Stage 1 第 ${snapshot.currentWeek} 周`;
       break;
     case 'STAGE_1_PLAYOFFS':
-      summaryLabel = 'Stage 1 赛区季后赛';
+      summaryLabel = snapshot.historical?.format==='cups-2027'?'Cup 1 第一杯赛':'Stage 1 赛区季后赛';
       break;
     case 'MASTERS_LONDON':
       summaryLabel = snapshot.seasonYear < 2027 && snapshot.mastersLondon?.nameZh
-        || internationalVenue(snapshot.seasonYear,'MASTERS_LONDON').city + '大师赛';
+        || internationalVenue(snapshot.seasonYear,'MASTERS_LONDON',snapshot.historical?.format==='cups-2027').city + '大师赛';
       break;
     case 'STAGE_2_REGULAR':
       summaryLabel = `Stage 2 第 ${snapshot.currentWeek} 周`;
       break;
     case 'STAGE_2_PLAYOFFS':
-      summaryLabel = 'Stage 2 赛区季后赛';
+      summaryLabel = snapshot.historical?.format==='cups-2027'?'Cup 2 第二杯赛':'Stage 2 赛区季后赛';
       break;
     case 'CHAMPIONS_SHANGHAI':
-      summaryLabel = internationalVenue(snapshot.seasonYear,'CHAMPIONS_SHANGHAI').city + '全球冠军赛';
+      summaryLabel = internationalVenue(snapshot.seasonYear,'CHAMPIONS_SHANGHAI',snapshot.historical?.format==='cups-2027').city + '全球冠军赛';
       break;
     case 'INTERNATIONAL_PLAYOFFS':
       summaryLabel = '8 强双败世界赛';

@@ -38,7 +38,7 @@ import { GrassrootsEntry } from './challengers/GrassrootsEntry';
 import { useCoachDialog } from './useCoachDialog';
 import './coachroom.css';
 import { getTeamMapMastery } from './teamMapMastery';
-import { historicalEdition, SEASON_YEARS, type CoachingEdition } from '../../data/eras/historicalSeasons';
+import { historicalEdition, load2027Edition, SEASON_YEARS, type CoachingEdition } from '../../data/eras/historicalSeasons';
 
 interface TeamSelectLobbyProps {
   onEditionChange?: (edition: CoachingEdition) => void;
@@ -138,7 +138,12 @@ function DeleteSaveDialog({ slot, onCancel, onConfirm }: {
 
 export function TeamSelectLobby({ onInspectTeam, onEditionChange }: TeamSelectLobbyProps) {
   const [edition, setEdition] = useState<CoachingEdition>('classic');
+  const [editionLoad, setEditionLoad] = useState<'idle'|'loading'|'ready'|'failed'>('idle');
   const historical = edition === 'classic' ? null : historicalEdition(edition);
+  const loadNewSeason=()=>{
+    setEditionLoad('loading');
+    void load2027Edition().then(()=>setEditionLoad('ready'),()=>setEditionLoad('failed'));
+  };
   useEffect(() => { onEditionChange?.(edition); }, [edition, onEditionChange]);
   const defaults = useCareerStore(s => s.globalPlayerPatches);
   const eraTeams = useMemo(() => {
@@ -148,6 +153,7 @@ export function TeamSelectLobby({ onInspectTeam, onEditionChange }: TeamSelectLo
   }, [historical, defaults]);
   const masteryByTeam = useMemo(() => new Map(eraTeams.map(team => [team.id, getTeamMapMastery(team)])), [eraTeams]);
   const changeEdition = (next: CoachingEdition) => {
+    if(next===2027 && !historicalEdition(2027).playableTeams.length) loadNewSeason();
     setOffset(0); setShowAll(false); setEdition(next); setRegionFilter('ALL'); setGroupFilter('ALL'); setSearchQuery(''); setSelectedTeamId(next==='classic'?'xlg':'');
   };
   const [regionFilter, setRegionFilter] = useState<RegionId | 'ALL'>('ALL');
@@ -306,13 +312,14 @@ export function TeamSelectLobby({ onInspectTeam, onEditionChange }: TeamSelectLo
             <p className="coach-kicker"><span aria-hidden="true" />新建生涯 · 选择执教年份</p>
             <h1>
               <span key={edition} className="hero-season">{year}</span>
-              {previewOnly ? '赛前资料' : historical ? '历史赛季' : '经典模式'}
+              {edition===2027?'启点新纪元':previewOnly ? '赛前资料' : historical ? '历史赛季' : '经典模式'}
             </h1>
             <p className="entry-summary">
-              {previewOnly ? '仅供查阅，阵容和赛历未核实完整，暂不开放执教。'
+              {edition===2027 ? (editionLoad==='loading'?'正在加载 2027 独立赛季数据…':editionLoad==='failed'?'2027 数据加载失败，请重试。':'CN 12 队赛前名单，其他赛区为 2026 数据模拟投影；1 月待官宣席位使用合法占位。') : previewOnly ? '仅供查阅，阵容和赛历未核实完整，暂不开放执教。'
                 : historical ? `从 ${year} 年启点赛开档，使用当年阵容与赛历。`
                 : '使用 2026 年底转会阵容，从启点赛一路执教到上海全球冠军赛。'}
             </p>
+            {edition===2027&&editionLoad==='failed'&&<button type="button" className="circuit-cta" onClick={loadNewSeason}>重试加载</button>}
           </div>
           <div className="year-rail" role="group" aria-label="执教年份">
             {(['classic', ...SEASON_YEARS] as const).map((id) => (
@@ -351,13 +358,13 @@ export function TeamSelectLobby({ onInspectTeam, onEditionChange }: TeamSelectLo
             </div>
           </div>}
           {historical ? <>
-            <p className="text-sm text-copy">可开档：{historical.playableTeams.length} 支队伍 / {historical.regions.filter((r)=>r.stage1).length} 个赛区。{historical.playableTeams.length>0?'从当年赛区启点赛开档。全球冠军赛每赛区由第二赛段季后赛前三和其余队伍中全年积分最高者晋级。':''}</p>
+            <p className="text-sm text-copy">可开档：{historical.playableTeams.length} 支队伍 / {historical.regions.filter((r)=>r.stage1).length} 个赛区。{edition===2027?'启点赛三败淘汰；两阶段杯赛；杯赛 II 前二及其余积分前二晋级奥斯汀。':historical.playableTeams.length>0?'从当年赛区启点赛开档。全球冠军赛每赛区由第二赛段季后赛前三和其余队伍中全年积分最高者晋级。':''}</p>
             <ul className="region-sheet grid gap-3 text-xs sm:grid-cols-2 xl:grid-cols-4">
               {historical.regions.map((r)=>(
                 <li key={r.region} className="min-w-0 wrap-anywhere">
                   <span className="font-semibold text-ink">{REGIONS_BY_ID[r.region].nameZh}</span>
                   <p className="mt-1 text-copy">
-                    {r.stage1 ? `可开档 · ${r.teams.length} 队 · 第一赛段 ${r.stage1.fixtures.length} 场${r.stage2 ? `，第二赛段 ${r.stage2.fixtures.length} 场` : '；第二赛段待核'}`
+                    {r.stage1 && edition===2027 ? `可开档 · ${r.teams.length} 队 · 启点赛与双杯赛` : r.stage1 ? `可开档 · ${r.teams.length} 队 · 第一赛段 ${r.stage1.fixtures.length} 场${r.stage2 ? `，第二赛段 ${r.stage2.fixtures.length} 场` : '；第二赛段待核'}`
                       : `${r.registration==='projected'?'赛前资料（非已完赛）':r.registration==='verified'?'已核参赛名单':'资料核验中'} · 已录 ${r.confirmedClubs.length || r.reportedTeamCount}${r.expectedTeamCount ? ` / ${r.expectedTeamCount}` : ''} 队 · ${r.reason}`}
                   </p>
                   {!r.stage1 && r.clubLabels.length > 0 && <p className="mt-1 text-xs text-muted">已录入：{r.clubLabels.join('、')}</p>}
@@ -452,7 +459,7 @@ export function TeamSelectLobby({ onInspectTeam, onEditionChange }: TeamSelectLo
                       onClick={() => choose(team)} aria-pressed={isSelected}>
                       <ClubMark team={team}/>
                       <span className="min-w-0">
-                        <span className="card-region">{REGIONS_BY_ID[team.region].shortName} · {team.group}</span>
+                        <span className="card-region">{REGIONS_BY_ID[team.region].shortName} · {team.registration2027?({partner:'长期合作',temporary:'临时合作',national:'全国大赛突围'})[team.registration2027]:team.group}</span>
                         <span className="club-name">{team.name}</span>
                       </span>
                       <span className="ovr-stat"><strong>{getTeamAverageRating(team)}</strong><span>OVR</span></span>

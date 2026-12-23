@@ -48,6 +48,7 @@ export interface HistoricalPlayoffHonor {
 export interface HistoricalCareerMeta {
   year: HistoricalYear;
   editionVersion: string;
+  format?: 'cups-2027';
   region: RegionId;
   dynasty?: { openingYear: HistoricalYear; offseason: boolean };
   playoffHonors?: HistoricalPlayoffHonor[];
@@ -174,6 +175,7 @@ export type MatchStageKind =
 export type SeriesMapBans = Partial<Record<TeamSide,MapId[]>>;
 
 export interface ScheduleMatch {
+  skirmish?: import('../engine/Skirmish').SkirmishResult;
   /** Ban owner, not the side receiving protection. Never inferred from unplayed maps. */
   bansBySide?: SeriesMapBans;
   id: string;
@@ -288,6 +290,7 @@ export interface StandingRow {
 }
 
 export interface ChampionshipRecord {
+  format2027?: true;
   seasonYear: number;
   championTeamId: string;
   championName: string;

@@ -12,7 +12,10 @@ const rotation = [
 ] as const;
 const offset = { MASTERS_SANTIAGO:0, MASTERS_LONDON:4, CHAMPIONS_SHANGHAI:8 };
 
-export function internationalVenue(year: number, event: InternationalEvent) {
+export function internationalVenue(year: number, event: InternationalEvent, cups2027=false) {
+  if(year===2027 && cups2027) {
+    return ({MASTERS_SANTIAGO:{city:'首尔',name:'Seoul'},MASTERS_LONDON:{city:'瓦伦西亚',name:'Valencia'},CHAMPIONS_SHANGHAI:{city:'奥斯汀',name:'Austin'}})[event];
+  }
   if (Number.isInteger(year) && year >= 2027) {
     const [city, name] = rotation[(((year - 2027) % rotation.length) * 5 + offset[event]) % rotation.length]!;
     return { city, name };
@@ -23,8 +26,8 @@ export function internationalVenue(year: number, event: InternationalEvent) {
   return { city, name };
 }
 
-export function mastersEventName(year: number, event: MastersEvent) {
-  const { city, name } = internationalVenue(year,event);
+export function mastersEventName(year: number, event: MastersEvent, cups2027=false) {
+  const { city, name } = internationalVenue(year,event,cups2027);
   return `${city}大师赛 Masters ${name}`;
 }
 
