@@ -20,7 +20,7 @@ export function DynastyRoadmap() {
   const rookies = market.filter(p => p.id.startsWith('market-prospect-' + year + '-')).length;
   return <section className="circuit-panel mx-gutter my-3 min-w-0 p-3 text-sm" aria-label="王朝赛季目标">
     <h2 className="vct-display text-lg text-ink">{year} 王朝赛季目标</h2>
-    <p className="mb-2 text-copy">本赛季沿用游戏内联赛格式，举办城市轮换，不代表官方赛历。</p>
+    <p className="mb-2 text-copy">{year===2027&&cups2027?'2027 赛季目标与本赛季赛历一致，后续赛季按游戏内规则模拟。':'本赛季沿用游戏内联赛格式，举办城市轮换，不代表官方赛历。'}</p>
     <ul className="flex flex-wrap gap-2">
       {entries.map(({title,ready,decided}) => <li key={title} className="rounded border border-rule px-2 py-1">
         {title} · {ready ? '已晋级' : decided ? '未晋级' : '争取晋级'}
