@@ -1,5 +1,6 @@
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { useCoachDialog } from './useCoachDialog';
+import { SiteComplianceFooter } from './SiteCompliance';
 
 const noticeKey = 'esports-manager:fan-notice-acknowledged';
 
@@ -52,6 +53,7 @@ export function FooterFanDisclaimer() {
         关于与声明
       </button>
       <FullDisclaimer />
+      <SiteComplianceFooter />
       {showAbout && (
         <NoticeDialog title="关于与声明" button="关闭" onDismiss={() => setShowAbout(false)}>
           <FullDisclaimer />

@@ -2,6 +2,8 @@ import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
 import postcss from 'postcss';
 import type { Plugin } from 'vite';
 
@@ -37,7 +39,15 @@ function ios14Styles():Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), ios14Styles()],
+  plugins: [react(), tailwindcss(), ios14Styles(), {
+    name:'site-police-filing-badge',
+    apply:'build',
+    configResolved(config) {
+      if (config.env.VITE_POLICE_FILING_NUMBER?.trim() && !existsSync(resolve(config.publicDir, 'police-filing-badge.png'))) {
+        throw new Error('公安备案已配置，请先放入 public/police-filing-badge.png 官方警徽图片。');
+      }
+    },
+  }],
   build: {target:['es2019','safari13'], cssTarget:'safari14', cssMinify:'lightningcss'},
   css: {lightningcss:{targets:{safari:14<<16,ios_saf:14<<16}}},
   test: {

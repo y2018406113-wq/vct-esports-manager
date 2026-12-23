@@ -27,6 +27,7 @@ import { projectTeam } from '../../store/playerEditor';
 import { calibrateOpeningTeam } from '../../data/prospectCalibration';
 import { isRecoverySlot } from '../../store/storage';
 import { SaveTransferButton } from './SaveTransfer';
+import { SaveMigrationGuide } from './SiteCompliance';
 import { AiTransferActivity } from './AiTransferActivity';
 import { CommunityGroup } from './CommunityGroup';
 import { getTeamIglStats } from '../../engine/IglModifiers';
@@ -272,6 +273,7 @@ export function TeamSelectLobby({ onInspectTeam, onEditionChange }: TeamSelectLo
               <h2 id="career-saves-title"><FolderOpen size={17}/>本地生涯存档 ({saveSlots.length})</h2>
               <SaveTransferButton mode="import" label="导入存档"/>
             </div>
+            <SaveMigrationGuide />
             {saveSlots.length ? <div className="save-scroll" role="list">
               {saveSlots.map(slot => (
                 <div role="listitem" key={slot.slotId} className="save-row">
@@ -287,7 +289,7 @@ export function TeamSelectLobby({ onInspectTeam, onEditionChange }: TeamSelectLo
                     onClick={() => setDeleting(slot)}><Trash2 size={16}/></button>
                 </div>
               ))}
-            </div> : <p className="text-sm text-copy">换设备或域名？用原站导出的 JSON 文件或存档码，找回你的生涯。</p>}
+            </div> : <p className="text-sm text-copy">此浏览器暂无已保存的生涯。</p>}
         </section>
         {deleting && <DeleteSaveDialog slot={deleting} onCancel={() => setDeleting(null)}
           onConfirm={async () => {
