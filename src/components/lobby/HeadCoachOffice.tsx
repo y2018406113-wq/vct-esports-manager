@@ -1,9 +1,11 @@
 import { COUNTRY_REGION_LABEL, countryRegionLabel } from '../../data/residency';
-import { lazy, Suspense, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { advisor, advisorRole, advisorTopic, credits, questions, type AdvisorTarget, type AdvisorTopic, type Signing } from '../../store/smartAdvisor';
 import { Bell, ClipboardCheck, GraduationCap, UserCog } from 'lucide-react';
 import { COACH_DUTIES, COACH_SKILLS, coachFor, type CoachDuty } from '../../engine/HeadCoach';
-import { availableCoaches, staffEligible } from '../../store/coachOffice';
+import { availableCoaches, coachHireBlock, staffBlockReason } from '../../store/coachOffice';
+import { createPortal } from 'react-dom';
+import { useCoachDialog } from './useCoachDialog';
 import { expiringAcademy, expiringGrassroots, expiringCount } from '../../store/contractRenewal';
 import { lineupNotice, transferWindow } from '../../store/transferWindow';
 import { useCareerStore } from '../../store';
@@ -26,15 +28,44 @@ function Ratings({skills}:{skills:NonNullable<ReturnType<typeof coachFor>>['skil
  </dl>;
 }
 
+type CoachAction={kind:'hire'|'fire';id:string;name:string;fee:number;slot:string;teamId:string;oldId:string|null;oldName?:string};
+type CoachReceipt={ok:boolean;message:string};
+function CoachConfirm({action,close,confirm}:{action:CoachAction;close:()=>void;confirm:()=>void}){
+ const dialog=useCoachDialog(),title=useId(),busy=useRef(false);
+ return createPortal(<dialog ref={dialog} className="coach-action-dialog" aria-labelledby={title} data-testid="coach-action-confirm" onCancel={e=>{e.preventDefault();close();}}>
+  <h2 id={title}>{action.kind==='hire'?'确认签约教练':'确认解雇教练'}</h2>
+  <p>{action.kind==='hire'?<>签约 <strong>{action.name}</strong>，花费 <strong>{money(action.fee)}</strong> 游戏币。{action.oldName?'将替换 '+action.oldName+'，原签约费不退。':'将填补主教练席位。'}</>:<>解雇 <strong>{action.name}</strong>？原签约费用不退；席位空缺期间教练托管暂停。</>}</p>
+  <div className="coach-office-actions"><button type="button" className="circuit-link min-h-11 px-4" data-dialog-start onClick={close}>取消</button><button type="button" className="circuit-cta min-h-11 px-4" data-testid="coach-action-accept" onClick={()=>{if(!busy.current){busy.current=true;confirm();}}}>{action.kind==='hire'?'确认签约':'确认解雇'}</button></div>
+ </dialog>,document.body);
+}
+
 export function HeadCoachOffice(){
  const state=useCareerStore();
- const [message,say]=useState('');
+ const [receipt,say]=useState<CoachReceipt>();
+ const [pending,setPending]=useState<CoachAction>();
  const [market,showMarket]=useState(false);
+ useEffect(()=>{if(!receipt)return;const timer=window.setTimeout(()=>say(undefined),6000);return ()=>window.clearTimeout(timer);},[receipt]);
  const team=state.userTeamId?state.teams[state.userTeamId]:undefined;
  if(!team||!state.activeSlotId)return null;
- const coach=coachFor(team), canStaff=staffEligible(state,team);
+ const coach=coachFor(team), blocked=staffBlockReason(state,team);
  const office=state.coachOffice;
  const roster=availableCoaches(state);
+ const ask=(kind:CoachAction['kind'],candidate:NonNullable<typeof coach>)=>{
+  const issue=kind==='hire'?coachHireBlock(state,team,candidate):blocked;
+  if(issue){say({ok:false,message:issue});return;}
+  setPending({kind,id:candidate.id,name:candidate.name,fee:kind==='hire'?candidate.fee:0,slot:state.activeSlotId!,teamId:team.id,oldId:coach?.id??null,oldName:coach?.name});
+ };
+ const confirm=()=>{
+  if(!pending)return;
+  const current=useCareerStore.getState(),own=current.userTeamId?current.teams[current.userTeamId]:undefined;
+  setPending(undefined);
+  if(!own||current.activeSlotId!==pending.slot||own.id!==pending.teamId||(coachFor(own)?.id??null)!==pending.oldId){say({ok:false,message:'当前存档或主教练已变化，请重新确认。'});return;}
+  if(pending.kind==='hire'){
+   const candidate=availableCoaches(current).find(c=>c.id===pending.id);
+   if(candidate&&candidate.fee!==pending.fee){say({ok:false,message:'签约费用已变化，请重新确认。'});return;}
+  }
+  say(pending.kind==='hire'?current.hireHeadCoach(pending.id):current.fireHeadCoach());
+ };
  return <main className="coach-office" aria-label="主教练办公室">
   <section className="coach-office-header circuit-panel" data-testid="head-coach-office">
    <div>
@@ -49,10 +80,10 @@ export function HeadCoachOffice(){
     {!!team.assistantCoaches2027?.length&&<p className="text-xs text-copy">2027 登记教练组：{team.assistantCoaches2027.map(c=>c.name+'（'+countryRegionLabel(c.nationality)+'）').join('、')}</p>}
     <div className="coach-office-actions">
      <button type="button" className="circuit-link min-h-11" onClick={()=>showMarket(!market)}>{market?'收起教练市场':'打开教练市场'}</button>
-     {coach&&<button type="button" disabled={!canStaff} className="circuit-link min-h-11 text-warn"
-       onClick={()=>{if(window.confirm('解雇 '+coach.name+'？原签约费用不退；席位空缺期间托管暂停。'))say(state.fireHeadCoach().message);}}>解雇主教练</button>}
+     {coach&&<button type="button" className="circuit-link min-h-11 text-warn" onClick={()=>ask('fire',coach)}>解雇主教练</button>}
     </div>
-    {message&&<p role="status" data-testid="head-coach-receipt">{message}</p>}
+    {blocked&&<p className="text-warn">{blocked}</p>}
+    {receipt&&<p className="coach-action-receipt" data-ok={receipt.ok} role={receipt.ok?'status':'alert'} data-testid="head-coach-receipt">{receipt.message}</p>}
    </div>
   </section>
   <Suspense fallback={null}><ManagerDecisions/></Suspense>
@@ -62,9 +93,8 @@ export function HeadCoachOffice(){
     {roster.map(candidate=><article className="coach-market-row" key={candidate.id}>
      <h3>{candidate.name} <small>{candidate.style}型 · {candidate.source==='retired'?'退役转型':candidate.source==='verified'?'真实教练 · 游戏候选':'模拟教练'}</small></h3>
      {candidate.nationality&&<p>{COUNTRY_REGION_LABEL}：{countryRegionLabel(candidate.nationality)}</p>}<Ratings skills={candidate.skills}/>
-     <button type="button" className="circuit-cta min-h-11 px-3" disabled={!canStaff||candidate.fee>state.clubFinance.balance}
-      onClick={()=>{if(window.confirm('花费 '+money(candidate.fee)+' 游戏币签约 '+candidate.name+'？'+(coach?'将替换当前主教练。':'')))
-       say(state.hireHeadCoach(candidate.id).message);}}>签约 · {money(candidate.fee)}</button>
+     <button type="button" className="circuit-cta min-h-11 px-3" data-testid="coach-sign" onClick={()=>ask('hire',candidate)}>签约 · {money(candidate.fee)}</button>
+     {coachHireBlock(state,team,candidate)&&<p className="text-warn">{coachHireBlock(state,team,candidate)}</p>}
     </article>)}
    </div>
   </section>}
@@ -90,6 +120,7 @@ export function HeadCoachOffice(){
    </div>
    {!!office.log.length&&<details open><summary>最近执行</summary><ul>{office.log.slice(0,6).map((log,i)=><li key={i}>{log}</li>)}</ul></details>}
   </section>
+  {pending&&<CoachConfirm action={pending} close={()=>setPending(undefined)} confirm={confirm}/>}
   <div id="coach-contract-desk"><Suspense fallback={null}><ContractDesk team={team} review/></Suspense></div>
  </main>;
 }

@@ -49,3 +49,7 @@
  .secretary-trigger-label{display:none}
  .secretary-trigger-count{position:absolute;top:-2px;right:-2px;padding:.08rem .24rem;min-width:1rem}
 }
+
+.coach-action-dialog{margin:auto;width:min(29rem,calc(100vw - 2rem));max-height:calc(100vh - 2rem);overflow:auto;box-sizing:border-box;background:var(--color-panel);color:var(--color-ink);border:1px solid var(--color-rule);border-radius:.7rem;padding:1.15rem;box-shadow:0 1rem 3rem #0009}
+.coach-action-dialog::backdrop{background:#050b15ce}.coach-action-dialog h2{font-size:1.25rem;font-weight:800;margin-bottom:.7rem}.coach-action-dialog p{line-height:1.6;overflow-wrap:anywhere;margin-bottom:1rem}.coach-action-dialog .coach-office-actions{justify-content:flex-end}
+.coach-office .coach-action-receipt{position:fixed;top:5rem;left:50%;transform:translateX(-50%);z-index:45;width:max-content;max-width:calc(100vw - 2rem);padding:.7rem 1rem;border:1px solid #4b8b87;border-radius:.55rem;background:#12242c;color:#d8fffa;box-shadow:0 .5rem 1rem #0008;pointer-events:none;overflow-wrap:anywhere}.coach-office .coach-action-receipt[data-ok=false]{border-color:#d58a52;background:#321d18;color:#ffe7d7}

@@ -7,7 +7,8 @@ import { legalMapLineup } from '../engine/MapLineups';
 import { MatchSimulator } from '../engine/SimulationLoop';
 import type { RoundHistoryEntry } from '../types';
 import { secretaryTasks } from '../components/lobby/HeadCoachOffice';
-import { addRetiredCoaches, availableCoaches } from './coachOffice';
+import { addRetiredCoaches, availableCoaches, coachHireBlock } from './coachOffice';
+import { load2027Edition } from '../data/eras/historicalSeasons';
 import { playerKey } from '../utils/playerKey';
 import { domesticTestRoster } from './residency.fixture';
 import { loadCareerSnapshot, saveCareerSnapshot } from './storage';
@@ -150,4 +151,26 @@ it('binds verified club snapshots by year and never offers an already appointed 
  get().startNewCareer('hist-2025:fnc','hist-2025:coach-verified-market');
  expect(availableCoaches(get()).some(c=>c.name==='mini'&&c.source==='verified')).toBe(true);
  expect(availableCoaches(get()).some(c=>c.name==='Milan')).toBe(false);
+});
+
+it('2027 interim coach can be replaced once, while budget and stale selections give precise errors and preserve finances',async()=>{
+ await load2027Edition();const slot='hist-2027:drg:career:coach-v531';get().startNewCareer('hist-2027:drg',slot);
+ const original=own().headCoach!,candidate=availableCoaches(get())[0]!,balance=get().clubFinance.balance,ledger=get().clubFinance.ledger.length;
+ expect(candidate.id).not.toBe(original.id);
+ set({clubFinance:{...get().clubFinance,balance:candidate.fee-1}});
+ expect(coachHireBlock(get(),own(),candidate)).toContain('预算不足');
+ expect(get().hireHeadCoach(candidate.id)).toMatchObject({ok:false,message:'预算不足，无法签约。'});
+ expect(own().headCoach).toEqual(original);expect(get().clubFinance.ledger).toHaveLength(ledger);
+ set({clubFinance:{...get().clubFinance,balance}});
+ expect(get().hireHeadCoach(candidate.id).ok).toBe(true);
+ expect(own().headCoach?.id).toBe(candidate.id);expect(get().clubFinance.balance).toBe(balance-candidate.fee);
+ expect(get().clubFinance.ledger.at(-1)).toMatchObject({amount:-candidate.fee});
+ expect(get().hireHeadCoach(candidate.id)).toMatchObject({ok:false,message:'该教练已被签约或不在当前市场，请重新选择。'});
+ expect(get().clubFinance.ledger).toHaveLength(ledger+1);
+ const fixture=get().getNextUserMatch()!;expect(get().prepareLeagueMatch(fixture.id).ok).toBe(true);
+ // A prepared draft locks personnel; verify the same blocking condition used by the market.
+ const patch={matchId:fixture.id} as NonNullable<ReturnType<typeof get>['preparation']>;
+ set({preparation:patch});expect(get().fireHeadCoach().message).toContain('赛前备战');
+ set({preparation:undefined});await get().saveCurrentCareer();get().returnToLobby();expect(await get().loadCareerFromSlot(slot)).toBe(true);
+ expect(own().headCoach?.id).toBe(candidate.id);expect(get().clubFinance.balance).toBe(balance-candidate.fee);
 });

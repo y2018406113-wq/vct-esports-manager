@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v5.3.0';
+export const APP_VERSION = 'v5.3.1';
 
 export interface ChangelogRelease {
   version: string;
@@ -9,6 +9,9 @@ export interface ChangelogRelease {
 
 // Newest first. Add a release here and update APP_VERSION when publishing it.
 export const CHANGELOG: readonly ChangelogRelease[] = [
+  {version:'v5.3.1',title:'教练市场移动端签约修复',entries:[
+    {title:'教练签约与解雇确认',description:'改用游戏内确认弹窗，明确预算不足、教练不可用和比赛备战限制；签约扣费与结果即时提示，兼容内置浏览器。'},
+  ]},
   {version:'v5.3.0',title:'2027 启点新纪元',entries:[
     {title:'独立 2027 赛季开局',description:'CN 12 队采用赛前名单，1 月待官宣席位配合法临时队员或教练。其他赛区为 2026 阵容模拟投影；历史剧本与老档原有名单保留。'},
     {title:'启点赛三败与 Skirmish',description:'杭州启点赛三败淘汰、三组晋级、胜者组与突围组争夺大师赛头号种子；抢五 1v1 的获胜方享有 BP 先手。'},

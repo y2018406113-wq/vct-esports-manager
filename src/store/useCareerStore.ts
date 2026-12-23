@@ -2,7 +2,7 @@ import { sanitizeMatchEntryState } from './matchEntry';
 import { COACH_DUTIES, coachFor, coachSkill, defaultHeadCoach, normalizeHeadCoach, type CoachDuty } from '../engine/HeadCoach';
 import { careerRegenIds, readRegenIds, rememberRegenIds } from './regenRegistry';
 import { decide, pendingDecision, type DecisionChoice } from './managerDecisions';
-import { addRetiredCoaches, availableCoaches, coachOfficeDefaults, managedByCoach, normalizeCoachOffice, officeLog, staffEligible, type CoachOffice } from './coachOffice';
+import { addRetiredCoaches, availableCoaches, coachOfficeDefaults, managedByCoach, normalizeCoachOffice, officeLog, staffEligible, staffBlockReason, coachHireBlock, type CoachOffice } from './coachOffice';
 import { secondTeamCandidates } from './youthAcademy';
 import { bansFromVeto, createInitialBPVetoState } from '../engine/BPEngine';
 import { equalRotationDrafts, registerForMaps, validCheckpointRotations } from '../engine/MapLineups';
@@ -2235,8 +2235,8 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
     hireHeadCoach:id=>{
       const s=get(),team=s.userTeamId?s.teams[s.userTeamId]:undefined;
       const coach=availableCoaches(s).find(x=>x.id===id);
-      if(!staffEligible(s,team)||!team||!coach)return {ok:false,message:'教练不可签约，或正在备战/比赛中。'};
-      if(s.clubFinance.balance<coach.fee||s.clubFinance.balance<=0)return {ok:false,message:'预算不足，不能签约。'};
+      const blocked=coachHireBlock(s,team,coach);
+      if(blocked||!team||!coach)return {ok:false,message:blocked??'教练已不可签约。'};
       const receipt={id:'coach:'+team.id+':'+newRecordId(),category:'TRANSFER' as const,kind:'salary' as const,
         date:new Date().toISOString(),seasonYear:s.seasonYear,amount:-coach.fee,note:'主教练签约 · '+coach.name};
       set({teams:{...s.teams,[team.id]:{...team,headCoach:coach}},
@@ -2246,7 +2246,8 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
     },
     fireHeadCoach:()=>{
       const s=get(),team=s.userTeamId?s.teams[s.userTeamId]:undefined;
-      if(!staffEligible(s,team)||!team||!coachFor(team))return {ok:false,message:'没有可解雇的主教练，或正在备战。'};
+      const blocked=staffBlockReason(s,team);
+      if(blocked||!team||!coachFor(team))return {ok:false,message:blocked??'当前没有可解雇的主教练。'};
       set({teams:{...s.teams,[team.id]:{...team,headCoach:null}},coachOffice:officeLog(s.coachOffice,'主教练席位已空缺；托管暂缓。')});
       triggerAutoSave();return {ok:true,message:'已解雇主教练。'};
     },

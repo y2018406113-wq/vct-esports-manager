@@ -50,6 +50,18 @@ export function officeLog(s:CoachOffice,message:string):CoachOffice {
 export function staffEligible(s:CareerState,team?:Team){
  return !!s.activeSlotId&&!!team&&team.id===s.userTeamId&&!s.activeLiveMatch&&!s.activeChallengersMatch&&!s.preparation;
 }
+export function staffBlockReason(s:CareerState,team?:Team):string|undefined {
+ if(!s.activeSlotId||!team||team.id!==s.userTeamId)return '当前没有可管理的俱乐部，请先读取生涯存档。';
+ if(s.activeLiveMatch||s.activeChallengersMatch)return '比赛尚未结束，请先结算当前比赛再更换教练。';
+ if(s.preparation)return '已进入赛前备战，请先完成或退出当前备战再更换教练。';
+}
+export function coachHireBlock(s:CareerState,team:Team|undefined,coach:HeadCoach|undefined):string|undefined {
+ const blocked=staffBlockReason(s,team);if(blocked)return blocked;
+ if(!coach)return '该教练已被签约或不在当前市场，请重新选择。';
+ const balance=s.clubFinance.balance;
+ if(!Number.isFinite(coach.fee)||coach.fee<0)return '该教练的签约费用异常，暂无法签约。';
+ if(!Number.isFinite(balance)||balance<=0||balance<coach.fee)return '预算不足，无法签约。';
+}
 export function managedByCoach(s:CareerState,duty:CoachDuty) {
  const team=s.userTeamId?s.teams[s.userTeamId]:undefined;
  return s.coachOffice?.enabled?.[duty]===true && !!team && team.headCoach!==null;
