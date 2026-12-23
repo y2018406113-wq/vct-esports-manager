@@ -1,12 +1,18 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { isPrimarySite, LEGACY_SITE_URL, readSiteCompliance } from '../../data/siteCompliance';
+import { ICP_FILING_NUMBER, isPrimarySite, LEGACY_SITE_URL, readSiteCompliance, SITE_COMPLIANCE } from '../../data/siteCompliance';
 import { SaveMigrationGuide, SiteComplianceFooter } from './SiteCompliance';
 
 describe('site compliance and migration', () => {
   it('keeps unissued or malformed filing numbers hidden', () => {
     expect(renderToStaticMarkup(<SiteComplianceFooter filing={readSiteCompliance()} />)).toBe('');
     expect(renderToStaticMarkup(<SiteComplianceFooter filing={readSiteCompliance('2030905027078','待填入')} />)).toBe('');
+    expect(renderToStaticMarkup(<SiteComplianceFooter filing={readSiteCompliance('浙ICP备00000000号-1')} />)).toBe('');
+  });
+  it('uses the owner-verified website filing, not the subject number or a test number, by default', () => {
+    expect(ICP_FILING_NUMBER).toBe('浙ICP备2026116465号-1');
+    expect(SITE_COMPLIANCE.icp).toBe(ICP_FILING_NUMBER);
+    expect(renderToStaticMarkup(<SiteComplianceFooter />)).toContain(ICP_FILING_NUMBER);
   });
   it('renders the ICP number as a safe official link and keeps police filing hidden until issued', () => {
     const html=renderToStaticMarkup(<SiteComplianceFooter filing={readSiteCompliance('浙ICP备12345678号-1')} />);

@@ -1,6 +1,8 @@
 // Run only against the reviewed, real-number build. A preview fixture must never pass.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),zlib=require('node:zlib');
-const root=path.resolve(process.argv[2]||'dist');const expected=(process.env.VITE_ICP_FILING_NUMBER||'').trim();
+const root=path.resolve(process.argv[2]||'dist');const config=fs.readFileSync(path.join(__dirname,'../src/data/siteCompliance.ts'),'utf8');
+const expected=/export const ICP_FILING_NUMBER = '([^']+)'/.exec(config)?.[1]||'';
+if(process.env.VITE_ICP_FILING_NUMBER)assert.equal(process.env.VITE_ICP_FILING_NUMBER.trim(),expected,'环境中的备案号与已核实配置不一致，禁止发布。');
 const match=/^[\u4e00-\u9fff]ICP备(\d{6,12})号-[1-9]\d*$/.exec(expected);
 assert(match&&!/^0+$/.test(match[1]),'缺少正式 ICP 备案号，或仍是全零测试占位，禁止部署 djmgr.cn。');
 const html=fs.readFileSync(path.join(root,'index.html'),'utf8');const scripts=[...html.matchAll(/<script[^>]+src="([^"]+)"/g)].map(m=>m[1]);
