@@ -11,6 +11,7 @@ export interface ChangelogRelease {
 export const CHANGELOG: readonly ChangelogRelease[] = [
   {version:'v5.3.1',title:'教练市场移动端签约修复',entries:[
     {title:'教练签约与解雇确认',description:'改用游戏内确认弹窗，明确预算不足、教练不可用和比赛备战限制；签约扣费与结果即时提示，兼容内置浏览器。'},
+    {title:'2027 赛季目标与选边按钮',description:'王朝目标与新赛历一致显示首尔、瓦伦西亚和奥斯汀；改善 Skirmish 抢五按钮左右留白。'},
   ]},
   {version:'v5.3.0',title:'2027 启点新纪元',entries:[
     {title:'独立 2027 赛季开局',description:'CN 12 队采用赛前名单，1 月待官宣席位配合法临时队员或教练。其他赛区为 2026 阵容模拟投影；历史剧本与老档原有名单保留。'},

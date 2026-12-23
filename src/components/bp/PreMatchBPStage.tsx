@@ -131,7 +131,7 @@ export function PreMatchBPStage(props:PreMatchBPStageProps){
       <option value="">自动派出枪法最高选手（{bestSkirmishPlayer(own)?.handle}）</option>
       {own.roster.map(p=><option key={p.id} value={p.id}>{p.handle} · 枪法 {p.aim}</option>)}
     </select></label>
-    <button type="button" className="circuit-cta" onClick={()=>lock(props.matchId,selected||undefined)}>开始 1v1（抢 5）</button>
+    <button type="button" className="circuit-cta min-h-11 px-4" data-testid="skirmish-start" onClick={()=>lock(props.matchId,selected||undefined)}>开始 1v1（抢 5）</button>
     {props.onCancel&&<button type="button" className="circuit-link" onClick={props.onCancel}>返回赛程</button>}
   </section>;
   return <>{required&&result&&<p className="m-2 rounded-board border border-good/30 bg-panel p-2 text-sm">Skirmish · {result.a[1]} {result.score[0]}:{result.score[1]} {result.b[1]} · {result.winner==='A'?props.teamA.shortName:props.teamB.shortName} 获得 BP 先手</p>}

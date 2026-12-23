@@ -3,7 +3,7 @@ import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'rea
 import { advisor, advisorRole, advisorTopic, credits, questions, type AdvisorTarget, type AdvisorTopic, type Signing } from '../../store/smartAdvisor';
 import { Bell, ClipboardCheck, GraduationCap, UserCog } from 'lucide-react';
 import { COACH_DUTIES, COACH_SKILLS, coachFor, type CoachDuty } from '../../engine/HeadCoach';
-import { availableCoaches, coachHireBlock, staffBlockReason } from '../../store/coachOffice';
+import { availableCoaches, coachHireBlock, staffBlockReason, confirmCoachAction, type CoachAction } from '../../store/coachOffice';
 import { createPortal } from 'react-dom';
 import { useCoachDialog } from './useCoachDialog';
 import { expiringAcademy, expiringGrassroots, expiringCount } from '../../store/contractRenewal';
@@ -28,7 +28,6 @@ function Ratings({skills}:{skills:NonNullable<ReturnType<typeof coachFor>>['skil
  </dl>;
 }
 
-type CoachAction={kind:'hire'|'fire';id:string;name:string;fee:number;slot:string;teamId:string;oldId:string|null;oldName?:string};
 type CoachReceipt={ok:boolean;message:string};
 function CoachConfirm({action,close,confirm}:{action:CoachAction;close:()=>void;confirm:()=>void}){
  const dialog=useCoachDialog(),title=useId(),busy=useRef(false);
@@ -57,14 +56,8 @@ export function HeadCoachOffice(){
  };
  const confirm=()=>{
   if(!pending)return;
-  const current=useCareerStore.getState(),own=current.userTeamId?current.teams[current.userTeamId]:undefined;
   setPending(undefined);
-  if(!own||current.activeSlotId!==pending.slot||own.id!==pending.teamId||(coachFor(own)?.id??null)!==pending.oldId){say({ok:false,message:'当前存档或主教练已变化，请重新确认。'});return;}
-  if(pending.kind==='hire'){
-   const candidate=availableCoaches(current).find(c=>c.id===pending.id);
-   if(candidate&&candidate.fee!==pending.fee){say({ok:false,message:'签约费用已变化，请重新确认。'});return;}
-  }
-  say(pending.kind==='hire'?current.hireHeadCoach(pending.id):current.fireHeadCoach());
+  say(confirmCoachAction(useCareerStore.getState(),pending));
  };
  return <main className="coach-office" aria-label="主教练办公室">
   <section className="coach-office-header circuit-panel" data-testid="head-coach-office">

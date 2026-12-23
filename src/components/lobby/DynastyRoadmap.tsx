@@ -3,6 +3,7 @@ import { useCareerStore } from '../../store';
 
 export function DynastyRoadmap() {
   const year = useCareerStore(s => s.seasonYear);
+  const cups2027 = useCareerStore(s => s.historical?.format === 'cups-2027');
   const teamId = useCareerStore(s => s.userTeamId);
   const masters1 = useCareerStore(s => s.mastersSantiago);
   const masters2 = useCareerStore(s => s.mastersLondon);
@@ -11,9 +12,9 @@ export function DynastyRoadmap() {
   if (!teamId || year < 2027) return null;
   const qualified = (m: typeof masters1) => !!m && (m.topSeeds.some(s => s.teamId === teamId) || !!m.swissRecords[teamId]);
   const entries = [
-    { title: internationalVenue(year, 'MASTERS_SANTIAGO').city + '大师赛', ready: qualified(masters1), decided: !!masters1 },
-    { title: internationalVenue(year, 'MASTERS_LONDON').city + '大师赛', ready: qualified(masters2), decided: !!masters2 },
-    { title: internationalVenue(year, 'CHAMPIONS_SHANGHAI').city + '全球冠军赛',
+    { title: internationalVenue(year, 'MASTERS_SANTIAGO', cups2027).city + '大师赛', ready: qualified(masters1), decided: !!masters1 },
+    { title: internationalVenue(year, 'MASTERS_LONDON', cups2027).city + '大师赛', ready: qualified(masters2), decided: !!masters2 },
+    { title: internationalVenue(year, 'CHAMPIONS_SHANGHAI', cups2027).city + '全球冠军赛',
       ready: !!champions?.qualifiers.some(q => q.teamId === teamId), decided: !!champions?.qualifiers.length },
   ];
   const rookies = market.filter(p => p.id.startsWith('market-prospect-' + year + '-')).length;

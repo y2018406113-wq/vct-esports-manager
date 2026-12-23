@@ -1,5 +1,5 @@
 import type { Player, Team } from '../types';
-import { COACH_DUTIES, COACH_MARKET, normalizeHeadCoach, retiredCoach, type CoachDuty, type HeadCoach } from '../engine/HeadCoach';
+import { COACH_DUTIES, COACH_MARKET, coachFor, normalizeHeadCoach, retiredCoach, type CoachDuty, type HeadCoach } from '../engine/HeadCoach';
 import type { CareerState } from './useCareerStore';
 
 export interface CoachOffice {
@@ -61,6 +61,17 @@ export function coachHireBlock(s:CareerState,team:Team|undefined,coach:HeadCoach
  const balance=s.clubFinance.balance;
  if(!Number.isFinite(coach.fee)||coach.fee<0)return '该教练的签约费用异常，暂无法签约。';
  if(!Number.isFinite(balance)||balance<=0||balance<coach.fee)return '预算不足，无法签约。';
+}
+export type CoachAction={kind:'hire'|'fire';id:string;name:string;fee:number;slot:string;teamId:string;oldId:string|null;oldName?:string};
+/** Revalidate the exact quote and current career when the in-game modal is accepted. */
+export function confirmCoachAction(current:CareerState,action:CoachAction):{ok:boolean;message:string}{
+ const own=current.userTeamId?current.teams[current.userTeamId]:undefined;
+ if(!own||current.activeSlotId!==action.slot||own.id!==action.teamId||(coachFor(own)?.id??null)!==action.oldId)return {ok:false,message:'当前存档或主教练已变化，请重新确认。'};
+ if(action.kind==='hire'){
+  const candidate=availableCoaches(current).find(c=>c.id===action.id);
+  if(candidate&&candidate.fee!==action.fee)return {ok:false,message:'签约费用已变化，请重新确认。'};
+ }
+ return action.kind==='hire'?current.hireHeadCoach(action.id):current.fireHeadCoach();
 }
 export function managedByCoach(s:CareerState,duty:CoachDuty) {
  const team=s.userTeamId?s.teams[s.userTeamId]:undefined;
