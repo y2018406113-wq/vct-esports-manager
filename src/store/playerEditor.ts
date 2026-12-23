@@ -26,19 +26,30 @@ const playersIn = ({ teams, freeAgents }: Roster) =>
 const identity = (id: string) => id.split(':p:').at(-1)!;
 const official = new Map<string, Player>();
 const byYear = new Map<number, Map<string, Player>>();
+function registerYear(year:number, teams:readonly Team[]) {
+  const roster=new Map<string,Player>();
+  for (const team of teams) for (const player of contractedPlayers(team)) {
+    // Generated future placeholders deliberately have no published profile.
+    if(year===2027 && !/^vlr-[1-9]\d*$/.test(identity(player.id))) continue;
+    official.set(player.id,player);
+    roster.set(identity(player.id),player);
+  }
+  byYear.set(year,roster);
+}
+let registered2027: readonly Team[]|undefined;
+function sync2027() {
+  const teams=historicalEdition(2027).playableTeams;
+  if(!teams.length || teams===registered2027) return;
+  registerYear(2027,teams);
+  registered2027=teams;
+}
 for (const player of [...CONTRACTED_PLAYERS_2026, ...FREE_AGENTS_2026]) official.set(player.id, player);
 for (const year of SEASON_YEARS) {
-  const roster = new Map<string, Player>();
-  for (const team of historicalEdition(year).playableTeams) {
-    for (const player of team.roster) {
-      official.set(player.id, player);
-      roster.set(identity(player.id), player);
-    }
-  }
-  byYear.set(year, roster);
+  if(year!==2027) registerYear(year,historicalEdition(year).playableTeams);
 }
 
 function sourcePlayer(id: string): Player | undefined {
+  sync2027();
   const exact = official.get(id);
   if (exact || !id.includes(':p:')) return exact;
   const year = parseHistoricalYear(id);
@@ -119,7 +130,8 @@ export function libraryOf(patches: PlayerPatches): PlayerLibrary {
   return { version: 1, players: Object.keys(patches).sort().map(id => ({ id, ...editOf(patches[id]!) })) };
 }
 
-export function readLibrary(input: unknown, slot?: Roster): PlayerPatches {
+export function readLibrary(input: unknown, slot?: Roster, deferStored2027 = false): PlayerPatches {
+  sync2027();
   if (typeof input === 'string') {
     if (input.length > MAX_PATCH_BYTES || new TextEncoder().encode(input).length > MAX_PATCH_BYTES) {
       throw new Error('补丁文件不能超过 512 KB。');
@@ -129,12 +141,23 @@ export function readLibrary(input: unknown, slot?: Roster): PlayerPatches {
   if (!record(input) || input.version !== 1 || !Array.isArray(input.players)) throw new Error('补丁版本或格式不支持。');
   requireFields(input, ['version', 'players']);
   const allowed = slot ? new Map(playersIn(slot).map(p => [p.id,p])) : official;
-  if (input.players.length > allowed.size) throw new Error('补丁中的选手数超出当前范围。');
+  const deferred=(id:unknown):id is string => deferStored2027 && !slot && !registered2027 &&
+    typeof id==='string' && /^hist-2027:[a-z0-9_-]+:p:vlr-[1-9]\d*$/.test(id);
+  // A previous session may have saved 2027 preferences before the lazy catalogue
+  // is available. Keep structurally valid records; exact IDs are checked on use.
+  if (input.players.length > allowed.size + (deferStored2027 && !registered2027 ? 300 : 0))
+    throw new Error('补丁中的选手数超出当前范围。');
   const seen = new Set<string>();
   const patches: PlayerPatches = {};
   for (const entry of input.players) {
     if (!record(entry) || !Object.prototype.hasOwnProperty.call(entry, 'id')) throw new Error('补丁中缺少选手 ID。');
     const { id, ...raw } = entry;
+    if (deferred(id)) {
+      if(seen.has(id)) throw new Error('选手 ID 不存在或重复。');
+      seen.add(id);
+      patches[id]=checkedEdit(raw);
+      continue;
+    }
     if (typeof id !== 'string' || !allowed.has(id)) throw new Error('补丁含有不属于当前范围的选手，请确认赛季与存档。');
     const base = sourcePlayer(id);
     if (!base || seen.has(id)) throw new Error('选手 ID 不存在或重复。');
@@ -150,7 +173,7 @@ export function readLibrary(input: unknown, slot?: Roster): PlayerPatches {
 export function readGlobalLibrary(): PlayerPatches {
   try {
     const raw = globalThis.localStorage?.getItem(globalKey);
-    return raw ? readLibrary(raw) : {};
+    return raw ? readLibrary(raw,undefined,true) : {};
   } catch {
     // Bad preferences or blocked localStorage must not prevent old saves from opening.
     return {};
@@ -258,6 +281,7 @@ export function originalDraft(team: Team): Team | undefined {
 }
 
 export function changeEdit(current: PlayerPatches, id: string, edit: PlayerEdit | null, slot?: Roster) {
+  sync2027();
   const allowed = slot ? playersIn(slot).some(p => p.id === id) : official.has(id);
   const source = sourcePlayer(id);
   if (!allowed || !source) throw new Error('该选手不属于当前范围，请重新选择。');

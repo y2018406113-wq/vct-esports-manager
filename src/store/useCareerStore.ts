@@ -28,7 +28,7 @@ import {
 import { hasTacticalLayout, MAP_IDS, MAPS_BY_ID } from '../data/maps';
 import { isPlayableMapId } from '../data/maps/seriesPool';
 import { completeMapProfile } from '../data/maps/simulationProfiles';
-import { historicalStartData, parseHistoricalYear, SIMULATED_DYNASTY } from '../data/eras/historicalSeasons';
+import { historicalStartData, load2027Edition, parseHistoricalYear, SIMULATED_DYNASTY } from '../data/eras/historicalSeasons';
 import { CLASSIC_RATINGS_VERSION } from '../data/playerRatingsV23';
 import { addMissingReserve, migrateClassicPlayerV23, migrateClassicPlayerV27 } from '../data/teams2026';
 import { calibrateEdition2026 } from '../data/roleCalibration';
@@ -2468,10 +2468,11 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
     resetPlayerEdit: (scope, id) => updateLibrary(scope, (current, slot) => changeEdit(current, id, null, slot)),
     resetPlayerLibrary: scope => updateLibrary(scope, () => ({})),
     exportPlayerLibrary: scope => JSON.stringify(libraryOf(libraryFor(scope))),
-    importPlayerLibrary: (scope, json) => updateLibrary(scope, (_, slot) => {
+    importPlayerLibrary: async (scope, json) => {
       if (typeof json !== 'string') throw new Error('请选择有效的 JSON 文件。');
-      return readLibrary(json, slot);
-    }),
+      if(json.includes('hist-2027:')) await load2027Edition();
+      return updateLibrary(scope, (_, slot) => readLibrary(json, slot));
+    },
 
     pinHistoricalMatchPool: (matchId) => {
       const state = get();
@@ -3500,6 +3501,10 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
     loadCareerFromSlot: async (slotId) => {
       const saved = await loadCareerSnapshot(slotId);
       if (!saved || saved.slotId !== slotId) return false;
+      if(parseHistoricalYear(slotId)===2027 || Array.isArray(saved.playerPatches?.players) && saved.playerPatches.players.some(p=>typeof p?.id==='string' && p.id.startsWith('hist-2027:'))) {
+        // The save carries its own roster. The lazy catalogue supplies the edit baseline.
+        try { await load2027Edition(); } catch { if(saved.playerPatches?.players.length) return false; }
+      }
       const snapshot = { ...saved,
         teams: canonicalSavedAgents(saved.teams),
         freeAgents: canonicalSavedAgents(saved.freeAgents),

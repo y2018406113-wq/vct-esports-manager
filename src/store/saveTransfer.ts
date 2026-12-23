@@ -12,7 +12,7 @@ import { validInternationalExperience } from '../engine/InternationalPressure';
 import { REPORT_COMPETITIONS } from '../types/report';
 import { isCareerDifficulty } from '../data/careerDifficulty';
 import { isAiTransferActivity } from '../types/transfer';
-import { parseHistoricalYear, SIMULATED_DYNASTY } from '../data/eras/historicalSeasons';
+import { load2027Edition, parseHistoricalYear, SIMULATED_DYNASTY } from '../data/eras/historicalSeasons';
 import { TRAIT_IDS } from '../data/traits';
 import { REGION_IDS } from '../data/regions';
 import { isPlayableMapId } from '../data/maps/seriesPool';
@@ -382,6 +382,12 @@ function validate(snapshot:unknown, inspectTree = true) {
   }
 }
 
+async function loadEditCatalogue(snapshot:unknown) {
+  if(obj(snapshot) && obj(snapshot.playerPatches) && Array.isArray(snapshot.playerPatches.players) &&
+      (typeof snapshot.slotId==='string'&&parseHistoricalYear(snapshot.slotId)===2027 ||
+       snapshot.playerPatches.players.some(p=>obj(p)&&typeof p.id==='string'&&p.id.startsWith('hist-2027:')))) await load2027Edition();
+}
+
 async function digest(text: string) {
   if (!globalThis.crypto?.subtle) return fail('此页面未启用安全连接，无法验证存档码。请使用 HTTPS 打开游戏。');
   const bytes = await crypto.subtle.digest('SHA-256', encoder.encode(text));
@@ -392,6 +398,7 @@ export async function exportSaveJson(snapshot: CareerSaveSnapshot): Promise<stri
   const payload = JSON.stringify(snapshot);
   const bytes=encoder.encode(payload);
   if(bytes.length>MAX_LOGICAL_BYTES)return fail('存档解压后超过 128 MiB。');
+  await loadEditCatalogue(snapshot);
   validate(JSON.parse(payload));
   if(bytes.length>8*1024*1024){
     const compressed=deflateSync(bytes,{level:6});
@@ -453,6 +460,7 @@ export async function parseSaveTransfer(raw: string): Promise<CareerSaveSnapshot
         const snapshot:unknown=inflateBounded(bytes,parsed.size,MAX_LOGICAL_BYTES);
         auditTree(snapshot);
         if(await digest(JSON.stringify(snapshot))!==parsed.sha256)return fail('压缩备份校验失败。');
+        await loadEditCatalogue(snapshot);
         return validate(snapshot,false);
       }catch(error){
         if(error instanceof SaveTransferError)throw error;
@@ -466,6 +474,7 @@ export async function parseSaveTransfer(raw: string): Promise<CareerSaveSnapshot
     if (typeof parsed.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(parsed.sha256) ||
         await digest(JSON.stringify(parsed.snapshot)) !== parsed.sha256)
       return fail('存档校验失败：文件不完整或内容已被修改。');
+    await loadEditCatalogue(parsed.snapshot);
     return validate(parsed.snapshot,false);
   }
   if(obj(parsed)&&'reportBlocks' in parsed){
@@ -486,9 +495,11 @@ export async function parseSaveTransfer(raw: string): Promise<CareerSaveSnapshot
       const joined=joinSave(stored as unknown as StoredSave,blocks);
       auditTree(joined);
       // Do not trust a downloaded local index, even after verifying its checksum.
+      await loadEditCatalogue(joined);
       return validate(JSON.parse(JSON.stringify(joined)));
     }catch{return fail('恢复备份损坏或分块超限。');}
   }
+  await loadEditCatalogue(parsed);
   return validate(parsed); // Existing raw v1–v4 exports still go through the same structural checks.
 }
 
