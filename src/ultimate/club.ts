@@ -1,0 +1,184 @@
+import { cards, draw, pool, type Card, type Pack } from './pool'
+
+export const key = 'vct_ut_club_v1'
+export const choices = ['24首尔Smoggy','25曼谷CHICHOO']
+export type Quest = 'cycle'|'clutch'|'demon'|'king'
+export interface Club {
+  revision:number
+  stock:Partial<Record<Pack,number>>
+  owned:Record<string,number>
+  progress:Record<Quest,number>
+  locked:string[]
+  squad:string[]
+  earned:string[]
+  muted:boolean
+  result?:{pack:Pack, ids:string[], duplicates:boolean[]}
+}
+export function initial():Club {
+  return {revision:0,stock:{league:3,gold:2,seoul:1},owned:{},progress:{cycle:0,clutch:0,demon:0,king:0},
+    locked:[], squad:['','','','',''],earned:[],muted:false}
+}
+export function read(store:Storage) {
+  const raw=store.getItem(key)
+  return raw ? JSON.parse(raw) as Club : initial()
+}
+// 单次写入包含整包/奖励/消耗。过期的界面操作不得覆盖后续进度。
+export function commit(store:Storage, previous:Club, next:Club) {
+  if(read(store).revision!==previous.revision) throw Error('进度已更新，请刷新查看')
+  const saved={...next,revision:previous.revision+1}
+  store.setItem(key,JSON.stringify(saved))
+  return saved
+}
+function add(owned:Club['owned'], id:string) {
+  owned[id]=(owned[id]||0)+1
+  return owned[id]!>1
+}
+export function openPack(c:Club,pack:Pack,random=Math.random):Club {
+  if(c.result || !c.stock[pack]) return c
+  const ids=draw(pack,random)
+  const owned={...c.owned}
+  const duplicates=ids.map(id=>add(owned,id))
+  return {...c,owned,stock:{...c.stock,[pack]:c.stock[pack]!-1},result:{pack,ids,duplicates}}
+}
+type Stage = { title:string, size:number, avg?:number, cn?:number, american?:boolean, guns?:boolean,
+  gold?:boolean, duplicates?:boolean, duel?:number, teams?:number }
+export const challenges:Record<Quest,{title:string,reward:string,stages:Stage[]}> = {
+  cycle:{title:'无限循环',reward:'国际赛金包 × 1',stages:[
+    {title:'再铸鎏金',size:5,duplicates:true}
+  ]},
+  clutch:{title:'CN 残局大师',reward:'Smoggy / CHICHOO 二选一',stages:[
+    {title:'初露锋芒',size:3,avg:76},
+    {title:'力挽狂澜',size:3,cn:1,avg:79}
+  ]},
+  demon:{title:'巅峰 Demon1',reward:'23 洛杉矶 · 97 专属包',stages:[
+    {title:'美洲新星',size:5,american:true,avg:78},
+    {title:'枪男试炼',size:5,guns:true,teams:3},
+    {title:'恶魔降临',size:5,avg:84,gold:true}
+  ]},
+  king:{title:'FMVP ZmjjKK',reward:'24 首尔 · 98 专属包',stages:[
+    {title:'CN 核心',size:5,cn:3,avg:78},
+    {title:'大狙决斗',size:5,duel:3,teams:3},
+    {title:'冠军拼图',size:5,cn:2,avg:84,gold:true}
+  ]},
+}
+export const quests=Object.keys(challenges) as Quest[]
+export function stageOf(c:Club,q:Quest){
+  return challenges[q].stages[q==='cycle'?0:c.progress[q]]
+}
+export function available(c:Club,s:Stage,id:string) {
+  const p=cards[id]
+  if(!p || c.locked.includes(id) || c.squad.includes(id))return 0
+  if(s.american && p.region!=='AMERICAS')return 0
+  if(s.guns && p.role!=='决斗' && p.role!=='控场')return 0
+  if(s.duplicates && p.ovr>=88)return 0
+  return Math.max(0,(c.owned[id]||0)-(s.duplicates?1:0))
+}
+const count=(ids:string[],id:string)=>ids.filter(v=>v===id).length
+export function canPick(c:Club,s:Stage,ids:string[],id:string) {
+  if(ids.length>=s.size || count(ids,id)>=available(c,s,id))return false
+  const role=cards[id]!.role
+  return !s.guns || ids.filter(x=>cards[x]!.role===role).length<(role==='决斗'?3:2)
+}
+export function checks(c:Club,s:Stage,ids:string[]) {
+  const a=ids.map(id=>cards[id]!)
+  const avg=a.reduce((v,p)=>v+p.ovr,0)/s.size
+  const duel=a.filter(p=>p.role==='决斗').length
+  const result:[string,boolean][]=[[ids.length+' / '+s.size+' 张'+(s.duplicates?' R / SR 重复卡':''),
+    ids.length===s.size && ids.every(id=>count(ids,id)<=available(c,s,id))]]
+  if(s.american)result.push(['全美洲',a.length===5 && a.every(p=>p.region==='AMERICAS')])
+  if(s.cn)result.push(['CN ≥ '+s.cn,a.filter(p=>p.region==='CN').length>=s.cn])
+  if(s.guns)result.push(['3 决斗 + 2 控场',duel===3 && a.filter(p=>p.role==='控场').length===2])
+  if(s.duel)result.push(['决斗 ≥ '+s.duel,duel>=s.duel])
+  if(s.teams)result.push(['战队 ≥ '+s.teams,new Set(a.map(p=>p.team)).size>=s.teams])
+  if(s.avg)result.push(['均评 ≥ '+s.avg+(a.length===s.size?' · '+avg.toFixed(1):''),avg>=s.avg])
+  if(s.gold)result.push(['88+ 金卡 ≥ 1',a.some(p=>p.ovr>=88)])
+  return result
+}
+export function atRisk(c:Club,ids:string[]){
+  return [...new Set(ids)].filter(id=>cards[id]!.ovr>=88 && count(ids,id)===c.owned[id])
+}
+// 按实体份数列出代价，优先保留最后一张，其次保留高分卡。枚举中对相同份数去重并用代价下界剪枝。
+export function solve(c:Club,s:Stage) {
+  const list=pool.flatMap(p=>{
+    const n=available(c,s,p.id)
+    return Array.from({length:Math.min(n,s.size)},(_,i)=>({
+      p, cost:p.ovr+(p.grade==='S'?40:0)+(i+1===c.owned[p.id]?1000:0)
+    }))
+  }).sort((a,b)=>a.cost-b.cost)
+  let best=Infinity, found:string[]=[]
+  const ids:string[]=[]
+  // 同一张卡可能有大量副本。提前排除缺少必要赛区、位置或金卡的库存。
+  if ((s.gold && !list.some(x=>x.p.ovr>=88)) ||
+      (s.cn && list.filter(x=>x.p.region==='CN').length<s.cn) ||
+      (s.duel && list.filter(x=>x.p.role==='决斗').length<s.duel) ||
+      (s.teams && new Set(list.map(x=>x.p.team)).size<s.teams)) return []
+  const max:number[][]=[]
+  let top:number[]=[]
+  for(let i=list.length-1;i>=0;i--){
+    top=[...top,list[i]!.p.ovr].sort((a,b)=>b-a).slice(0,s.size)
+    let sum=0
+    max[i]=top.map(v=>sum+=v)
+  }
+  function search(start:number,cost:number,total:number){
+    const left=s.size-ids.length
+    if(list.length-start<left || (left && total+max[start]![left-1]!<(s.avg||0)*s.size))return
+    if(!left){
+      if(cost<best && checks(c,s,ids).every(r=>r[1])){found=ids.slice();best=cost}
+      return
+    }
+    for(let i=start;i<=list.length-left;i++){
+      const item=list[i]!
+      const minCost=Math.max(item.cost*left, (s.avg||0)*s.size-total+(item.cost>=1000?1000*left:0))
+      if(cost+minCost>=best)break
+      if(i>start && list[i-1]!.p===item.p)continue
+      if(!canPick(c,s,ids,item.p.id))continue
+      ids.push(item.p.id)
+      search(i+1,cost+item.cost,total+item.p.ovr)
+      ids.pop()
+    }
+  }
+  search(0,0,0)
+  return found
+}
+export function submit(c:Club,q:Quest,step:number,ids:string[],choice?:string,confirmed=false):Club {
+  const s=stageOf(c,q)
+  if(!s || c.progress[q]!==step || c.result || ids.some(id=>!cards[id]) ||
+    !checks(c,s,ids).every(r=>r[1]) || (!confirmed && atRisk(c,ids).length))return c
+  const next={...c,owned:{...c.owned},progress:{...c.progress,[q]:step+1},stock:{...c.stock}}
+  ids.forEach(id=>{next.owned[id]=next.owned[id]!-1})
+  if(q==='cycle' || step+1===challenges[q].stages.length){
+    if(q==='clutch'){
+      if(!choice || !choices.includes(choice))return c
+      add(next.owned,choice)
+    }else{
+      const pack=q==='cycle'?'gold':q
+      next.stock[pack]=(c.stock[pack]||0)+1
+    }
+  }
+  return next
+}
+
+const champions=(team:string,event:string)=>pool.filter(p=>p.team===team && p.event===event).map(p=>p.id)
+export const bonds = [
+  {name:'首尔之巅',details:'24 EDG 五人',ids:champions('EDG','24首尔')},
+  {name:'洛杉矶恶魔',details:'23 EG 五人',ids:champions('EG','23洛杉矶')},
+  {name:'双冠银河战舰',details:'23 FNC 五人',ids:champions('FNC','23东京')},
+  {name:'残局双神',details:'首尔 Smoggy + 曼谷 CHICHOO',ids:choices},
+  {name:'中路禁行区',details:'东京 ZmjjKK + 巅峰 Demon1 或 22 yay',ids:['23东京ZmjjKK','23洛杉矶Demon1','22雷克雅未克yay']},
+  {name:'五决斗抽象阵',details:'五名决斗首发',ids:[]},
+]
+export function activeBonds(squad:string[]){
+  const has=(id:string)=>squad.includes(id)
+  return bonds.filter(({ids})=>ids.length===0 ? squad.filter(id=>cards[id]?.role==='决斗').length===5 :
+    ids.length===3 ? has(ids[0]!) && ids.slice(1).some(has) : ids.every(has)).map(b=>b.name)
+}
+export function place(c:Club,index:number,id:string){
+  if(index<0 || index>=5 || (id && (!c.owned[id] || c.squad.some((v,i)=>i!==index && cards[v]?.name===cards[id]?.name))))return c
+  const squad=c.squad.slice()
+  squad[index]=id
+  return {...c,squad,earned:[...new Set([...c.earned,...activeBonds(squad)])]}
+}
+export function buildUltimateTeamMatchPayload(c:Club) {
+  if(c.squad.some(id=>!id))return null
+  return {lineup:c.squad.map(id=>({...cards[id] as Card})),bonds:activeBonds(c.squad)}
+}

@@ -228,6 +228,8 @@ export function App() {
               <Trophy className="h-4 w-4" />
               <span>生涯大厅</span>
             </button>
+            {workspaceView === 'CAREER' && <a href="?legends" className="circuit-link" style={{color:'#edc679'}}
+              onClick={event=>{if(!canLeaveDraft(draftDirty.current))event.preventDefault()}}>传奇典藏</a>}
             <MarketEntry current={workspaceView === 'MARKET'} />
             {activeSlotId&&<button type="button" className="circuit-link" data-testid="nav-coach-office"
               aria-current={workspaceView==='COACH'?'page':undefined} onClick={()=>navigateSecretary('coach')}>教练组</button>}
