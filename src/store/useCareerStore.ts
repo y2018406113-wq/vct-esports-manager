@@ -71,7 +71,7 @@ import { readOrInitializeHonors, retireHonoredPlayers, settleMatchHonors } from 
 import { customAcademyAfterPractice, customAcademyAfterSeries } from './customAcademyProgress';
 import { planAgentStudy, playedAgentEvidence, studyAfterOfficialSeries } from './agentStudy';
 import { allMatchReports, metric, readMatchReports, reportKey, reportParticipation, withMatchReport } from './matchReports';
-import { matchPrize, settleClubFinance, settleHistoricalBoundary } from './clubFinance';
+import { matchPrize, settleClubFinance, settleHistoricalBoundary, withReceiptBalances } from './clubFinance';
 import { payAiFixture, settleAiPeriod, withAiClub } from './aiClubFinance';
 import { dateContracts, expireSeasonContracts } from './contractMarket';
 import { calibrateOpeningTeam, calibrateOpeningProspect, migrateOpeningProspect, prospectStableId } from '../data/prospectCalibration';
@@ -1931,6 +1931,8 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
     }
     if (state.activeSlotId && raw.challengers && !('activeSlotId' in raw))
       raw = {...raw,...grassrootsRequests(state,raw)};
+    if(state.activeSlotId && !('activeSlotId' in raw) && raw.clubFinance && raw.clubFinance!==state.clubFinance)
+      raw={...raw,clubFinance:withReceiptBalances(state.clubFinance,raw.clubFinance)};
     const stories = state.activeSlotId && !('activeSlotId' in raw)
       ? [...transferNewsEvents(state, raw), ...sponsorNewsEvents(state, raw), ...hallNewsEvents(state, raw), ...departureNewsEvents(state,raw)] : [];
     const next = stories.length ? { ...raw, leagueNews: addLeagueNews(raw.leagueNews ?? state.leagueNews, ...stories) } : raw;
@@ -2095,7 +2097,24 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
     const settled = { ...recorded, ...afterSeriesRequests({...state,...recorded},match) };
     const updated = { ...state, ...settled };
     const leagueNews = addLeagueNews(state.leagueNews, ...resultNewsEvents(state, settled, match, report, getActiveStageMatches(state)));
-    set({...settled,teams:payAiFixture(updated,match),leagueNews,clubFinance:settleClubFinance(state,updated,match),...(transferWindow(state).key!==transferWindow(updated).key &&
+    const clubFinance=settleClubFinance(state,updated,match);
+    const owner=state.userTeamId, room=updated.clubhouse.lastReport;
+    if(report && owner && room?.matchId===match.id && room.teamId===owner && room!==state.clubhouse.lastReport){
+      const points=(s:CareerState)=>computeChampionshipPointsBoard(championshipPointsInput(s),state.teams[owner]?.region)
+        .find(row=>row.teamId===owner)?.totalPoints;
+      const before=points(state), after=points(updated);
+      // 本场新建的战报尚未提交。只记实际到账及赛后（含周回归）的个人变化。
+      report.settlement={
+        prize:clubFinance.ledger.slice(state.clubFinance.ledger.length)
+          .reduce((n,r)=>n+(r.matchId===match.id&&r.category==='PRIZE'?r.amount:0),0),
+        points:before===undefined||after===undefined?undefined:after-before,
+        morale:room.changes.flatMap(c=>{
+          const current=updated.clubhouse.players[c.playerId];
+          return current?[[c.handle,Math.round((current.morale-c.moraleBefore)*10)/10] as [string,number]]:[];
+        }),
+      };
+    }
+    set({...settled,teams:payAiFixture(updated,match),leagueNews,clubFinance,...(transferWindow(state).key!==transferWindow(updated).key &&
       updated.phase!=='COMPLETED' && transferWindow(updated).open ? {transferMarket:openWindowOffers(updated)} : {})});
     maintainCoreAfterRound(state);
   };

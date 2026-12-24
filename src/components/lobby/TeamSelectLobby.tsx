@@ -92,7 +92,7 @@ function SelectionSheet({ team, historical, onInspect, onStart }: {
         <ul className="selection-roster">
           {team.roster.map((player, i) => <li key={player.id}>
             <span className="player-slot">{String(i + 1).padStart(2, '0')}</span>
-            <strong>{player.handle}{player.isIgl && <span>IGL</span>}</strong>
+            <strong>{player.handle}{player.isIgl && <> <span role="img" aria-label="队内指挥 IGL">IGL</span></>}</strong>
             <span>{roles[player.role]}</span>
             <b>{player.rating}</b>
           </li>)}

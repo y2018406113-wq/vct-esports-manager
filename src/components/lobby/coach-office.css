@@ -42,7 +42,13 @@
 
 /* Reserve a navigation slot for the launcher, never overlay a page action. */
 .club-secretary{position:relative;flex:none;z-index:1}
-.club-secretary-sheet{position:absolute;top:calc(100% + .5rem);right:0}
+.club-secretary-sheet{position:fixed;inset:0;margin:4rem max(.65rem,env(safe-area-inset-right)) auto auto;color:var(--color-ink);grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
+.club-secretary-sheet::backdrop{background:#04091399}
+.club-secretary-sheet header{position:sticky;top:-.85rem;padding-block:.5rem;background:#101b25;z-index:1}
+.secretary-guide{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem .8rem;overflow-wrap:anywhere}
+.secretary-guide strong{display:flex;align-items:center;gap:.4rem;color:var(--color-good)}
+.secretary-guide p{flex:1 1 15rem;color:var(--color-copy)}
+#coach-contract-desk{scroll-margin-top:4rem}
 .secretary-trigger{white-space:nowrap}
 @media(max-width:1350px){
  .secretary-trigger{position:relative;justify-content:center;width:44px;padding:0;box-shadow:none}

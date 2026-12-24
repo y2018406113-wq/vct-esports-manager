@@ -69,6 +69,7 @@ import { LiveArenaMap, preferredArenaView } from '../canvas/LiveArenaMap';
 import { followSeat } from '../canvas/holo/pov';
 import { CoachConsole } from '../coach/CoachConsole';
 import { MatchNotebook, reasonName, withNotes } from '../coach/matchday';
+import { useCoachDialog } from '../lobby/useCoachDialog';
 import { TeamBadge } from '../lobby/TeamBadge';
 import { rivalries } from '../../store/rivalryIndex';
 import { sameClub } from '../../store/chronicleFacts';
@@ -319,6 +320,8 @@ function NativeLiveMatchView({
   const simRef = useRef<MatchSimulator | null>(null);
   const skipRef = useRef<SkipMode>(null);
   const wakeSimulation = useRef<(() => void) | null>(null);
+  const [quick,setQuick]=useState<{index:number;paused:boolean}>();
+  const quickDialog=useCoachDialog(!!quick);
   const [skipMode, setSkipMode] = useState<SkipMode>(null);
   const changeSkip = useCallback((mode: SkipMode) => {
     skipRef.current = mode;
@@ -390,8 +393,11 @@ function NativeLiveMatchView({
       setActiveReplayClip(null);
       setLastRecordedRound(null);
 
-      const scoreOnlyMap = cfg.isCareerMatch ? (mapId: MapId, side: TeamSide, rng: () => number, a:Team, b:Team) =>
-        simulateSingleMapScore(a, b, mapId, rng, cfg.upperBracketAdvantageTeamA, {forceStartingAttackSide: side}) : undefined;
+      const scoreOnlyMap = (mapId: MapId, side: TeamSide, rng: () => number, a:Team, b:Team) =>
+        simulateSingleMapScore(a, b, mapId, rng, cfg.upperBracketAdvantageTeamA, {
+          forceStartingAttackSide: side,
+          ...(challengerScope?{reportSeed:fixtureSeed(career.seasonYear,cfg.matchId,a.id,b.id),captureTrainingAgents:true}:{}),
+        });
       const career = useCareerStore.getState();
       const internationalExperience = cfg.isCareerMatch && !challengerScope && !cfg.restoreState
         ? careerInternationalExperience(career, getActiveStageMatches(career).find(m => m.id === cfg.matchId), cfg.teamA, cfg.teamB,cfg.mapDrafts)
@@ -869,6 +875,23 @@ function NativeLiveMatchView({
     // 已收录的回合和高光不动，不把跳过的时间补成回放。
     highlightRecorderRef.current.discardUnfinishedRound();
     changeSkip(mode);
+  };
+
+  const closeQuick = (confirm:boolean) => {
+    const sim=simRef.current;
+    if (!quick || !sim) return;
+    setQuick(undefined);
+    sim.setPaused(quick.paused);
+    if (confirm && sim.quickSettleMap(quick.index)) {
+      highlightRecorderRef.current.reset();
+      setHighlights(clips=>clips.filter(c=>c.mapIndex!==quick.index));
+      setLastRecordedRound(null);
+      const notes=notebook.current.notes;
+      notebook.current=new MatchNotebook(notes.map((note,i)=>i===quick.index?
+        {mapId:note.mapId,side:note.side,orders:[]}:note));
+    }
+    syncImmediate();
+    if(!quick.paused)wakeSimulation.current?.();
   };
 
   const takeOver = () => {
@@ -1377,7 +1400,7 @@ function NativeLiveMatchView({
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <strong className="inline-flex items-center gap-1 text-good">
                 <FastForward className="size-4 motion-safe:animate-pulse" />
-                {skipMode === 'map' ? '本图模拟中' : '本回合模拟中'} · R{snapshot.round.roundNumber}
+                {skipMode === 'map' ? '自动模拟中 · 保留统计，可能需数十秒或更久' : '本回合模拟中'} · R{snapshot.round.roundNumber}
               </strong>
               <span>{lastRound
                 ? `R${lastRound.roundNumber} ${lastRound.winnerSide === controlledSide ? '我方' : '对方'}得分 · ${reasonName[lastRound.reason]}`
@@ -1483,12 +1506,32 @@ function NativeLiveMatchView({
             onClick={() => startSkip('map')}
             data-testid="skip-map-btn"
             disabled={Boolean(skipMode) || snapshot.phase === 'TACTICAL_TIMEOUT'}
-            title="本图快速模拟，可在下一回合接管。快进部分不录制高光。"
+            title="自动模拟本图剩余回合，保留详细统计，可能需要数十秒或更久。可在下一回合接管。"
             className="mdm-skip-map"
           >
             <FastForward className="h-3.5 w-3.5" />
-            <span>跳完本图</span>
+            <span>自动模拟</span>
           </button>
+          <button type="button" data-testid="quick-map-btn" aria-haspopup="dialog" className="mdm-skip-map"
+            disabled={!!skipMode || snapshot.phase==='TACTICAL_TIMEOUT' || snapshot.phase==='MATCH_END' ||
+              (snapshot.phase==='ROUND_END' && snapshot.timeout.unavailable)}
+            onClick={()=>{
+              const sim=simRef.current;
+              if(!sim || skipRef.current)return;
+              setQuick({index:snapshot.bo3.currentMapIndex,paused:snapshot.paused});
+              sim.setPaused(true);
+              setPaused(true);
+            }}>真·秒结算</button>
+          {quick&&<dialog ref={quickDialog} className="delete-save-dialog" aria-labelledby="quick-map-title"
+            onCancel={e=>{e.preventDefault();closeQuick(false);}}>
+            <h2 id="quick-map-title" className="text-lg font-bold">真·秒结算 · {snapshot.map.nameZh}</h2>
+            <p className="my-3">按整图从 0∶0 快算，替换本图当前比分 {snapshot.teamARounds}∶{snapshot.teamBRounds} 及回合记录。{challengerScope?'次级战报使用快算估算的选手数据':'只保留比分，不生成本图选手统计'}，无位置数据或回放。已完成地图保留，系列赛结束后仍需确认。</p>
+            <p className="text-copy">要保留当前进度和详细统计，请取消并选「自动模拟」。逐回合推演可能需要数十秒或更久，期间不录制高光。</p>
+            <div className="mt-4 flex flex-wrap justify-end gap-2">
+              <button type="button" className="circuit-link" data-dialog-start onClick={()=>closeQuick(false)}>取消</button>
+              <button type="button" className="circuit-cta min-h-11 px-3" onClick={()=>closeQuick(true)}>确认秒结算本图</button>
+            </div>
+          </dialog>}
           {/* Speed Controls */}
           <div className="speed-controls flex items-center gap-1" role="group" aria-label="播放速度">
             {SIM_SPEEDS.map((spd) => (
@@ -1901,6 +1944,7 @@ function NativeLiveMatchView({
           onReturnAfterError={onExitToCareer}
           seriesTotals={snapshot.seriesTotals}
           isCareerMatch={activeMatchConfig.isCareerMatch}
+          lowerTier={!!challengerScope}
           highlights={highlights}
           onWatchHighlight={setActiveReplayClip}
           onConfirmAndReturn={handleConfirmMatchEnd}

@@ -83,7 +83,7 @@ export function TeamChemistryPanel({ teamId }: { teamId: string }) {
       <div>
         <div className="flex items-center justify-end gap-1 text-[11px] text-slate-400">
           <HeartHandshake className="h-3.5 w-3.5 text-[#00E5CC]" />
-          <span>更衣室氛围</span>
+          <span>更衣室氛围（团队默契）</span>
         </div>
         <div className={`font-mono text-xl font-black tabular-nums ${tone}`}>
           {chemistry}

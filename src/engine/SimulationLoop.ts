@@ -685,6 +685,27 @@ export class MatchSimulator {
     }
   }
 
+  /** 用户确认放弃当前图的未结算进度。走原混合系列赛的整图比分分支。 */
+  public quickSettleMap(index: number): boolean {
+    if (!this.scoreOnlyMap || this.bo3.currentMapIndex !== index || this.currentMap.scoreOnly ||
+        this.phase === 'MATCH_END' || this.phase === 'TACTICAL_TIMEOUT' || this.hasMapWinner()) return false;
+    this.currentMap = { ...this.currentMap, scoreOnly: true };
+    this.heatmapPoints = this.heatmapPoints.filter(p => p.mapId !== this.currentMap.id);
+    this.roundHistory = [];
+    this.killFeed = [];
+    this.lastRoundBanner = null;
+    this.queuedOpening = undefined;
+    this.queuedWhiteboard = undefined;
+    // setupRound 在开局就记参赛回合，击杀等统计则只在整图打完后累计。
+    for (const {playerId} of this.players) {
+      const totals=this.priorMapsTotalsById.get(playerId);
+      if (!totals || totals.roundsPlayed<=this.roundNumber) this.priorMapsTotalsById.delete(playerId);
+      else totals.roundsPlayed-=this.roundNumber;
+    }
+    this.startMap(1);
+    return true;
+  }
+
   private startMap(roundNumber: number): void {
     this.initialAttackingSide = this.mapDrafts?.[this.bo3.currentMapIndex]?.startingAttackSide ?? 'A';
     this.timeoutsLeftA = 2;

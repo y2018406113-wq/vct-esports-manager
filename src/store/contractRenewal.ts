@@ -100,9 +100,12 @@ export function renewalBlock(s:CareerState, team:Team, p:Player, c:MarketContrac
   return '';
 }
 
-export function expiringCount(s:CareerState, team:Team) {
-  return s.phase==='COMPLETED' ? expiringAcademy(s,team).length : roster(s,team).filter(p=>
-    !p.emergencyCallUp && contractOf(s.transferMarket,p).expiresAfter===s.seasonYear).length;
+export function expiringPlayers(s:CareerState, team:Team) {
+  const held=new Set([...expiringAcademy(s,team),...expiringGrassroots(s,team)].map(p=>p.id));
+  return renewalRoster(s,team).filter(p=>{
+    const c=contractOf(s.transferMarket,p);
+    return held.has(p.id) || (s.phase!=='COMPLETED' && !p.emergencyCallUp && !c.renewal && c.expiresAfter===s.seasonYear);
+  });
 }
 
 export function championRenewalPremium(s:CareerState,team:Team,p:Player) {

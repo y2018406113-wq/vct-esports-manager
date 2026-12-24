@@ -68,10 +68,13 @@ export function challengersCheckpointFits(active: ActiveChallengersMatch, saved:
   if (!Array.isArray(order) || order.length !== saved.bestOf || new Set(order).size !== order.length ||
       order.some(map => !mapPool.includes(map)) || bo3.seriesId !== fixture.id || bo3.bestOf !== saved.bestOf ||
       !Number.isInteger(index) || index < 0 || index >= order.length || !Array.isArray(saved.players) ||
-      saved.players.length !== 10 || !Array.isArray(saved.priorMapsTotals)) return false;
+      !Array.isArray(saved.priorMapsTotals)) return false;
   const ids = new Set([...teamA.roster, ...teamB.roster].map(p => p.id));
-  if (new Set(saved.players.map(p => p?.playerId)).size !== 10 || !saved.players.every(p => ids.has(p?.playerId))) return false;
   const scores = saved.mapScoreRecords;
+  const scoreFinish = saved.awaitingConfirmation && saved.players.length===0 && !scores?.[index]?.playerTotals &&
+    scores?.[index]?.reportStats?.source==='quick' && scores[index]?.reportStats?.players?.length===10;
+  if (!scoreFinish && (saved.players.length !== 10 || new Set(saved.players.map(p => p?.playerId)).size !== 10 ||
+      !saved.players.every(p => ids.has(p?.playerId)))) return false;
   if (!Array.isArray(scores) || scores.length > index + 1 || scores.some((s,i) => s?.mapId !== order[i]) ||
       !Array.isArray(bo3.mapScores) || bo3.mapScores.length !== order.length ||
       bo3.mapScores.some((s,i) => s?.mapId !== order[i])) return false;
@@ -115,7 +118,8 @@ export function settleLiveChallengers(state: Inputs, active: ActiveChallengersMa
     const note = submitted[i]?.coachNote;
     return note ? { ...score, coachNote: note } : score;
   });
-  const next = recordChallengersResult(state.challengers, active.fixture.id, evidence, 'live',
+  const source=evidence.every(m=>m.playerTotals)?'live':evidence.some(m=>m.playerTotals)?'mixed':'quick';
+  const next = recordChallengersResult(state.challengers, active.fixture.id, evidence, source,
     { teams: [checkpoint.teamA, checkpoint.teamB], level: state.careerDifficulty, bansBySide:checkpoint.bansBySide });
   return next !== state.challengers ? next : undefined;
 }

@@ -6,19 +6,21 @@ export interface CoachOffice {
  enabled:Record<CoachDuty,boolean>;
  retired:HeadCoach[];
  guide:0|1|2|3;
+ inlineGuide?:true;
  hidden:boolean;
  log:string[];
  lastTraining?:string;
  decisions?:import('./managerDecisions').Decisions;
 }
 export const coachOfficeDefaults=(guide:CoachOffice['guide']=3):CoachOffice=>({
- enabled:{bp:false,training:false,academy:false,timeout:false},retired:[],guide,hidden:false,log:[],
+ enabled:{bp:false,training:false,academy:false,timeout:false},retired:[],guide,...(guide===0?{inlineGuide:true as const}:{}),hidden:false,log:[],
 });
 export function normalizeCoachOffice(raw:unknown):CoachOffice{
  if(!raw||typeof raw!=='object')return coachOfficeDefaults();
  const s=raw as Partial<CoachOffice>, result=coachOfficeDefaults();
  for(const k of COACH_DUTIES)result.enabled[k]=s.enabled?.[k]===true;
  result.guide=s.guide===0||s.guide===1||s.guide===2?s.guide:3;
+ if(s.inlineGuide===true)result.inlineGuide=true;
  result.hidden=s.hidden===true;
  const d=s.decisions;
  if(d&&typeof d.stage==='string'&&d.stage.length<80&&Number.isInteger(d.done)&&d.done>=0&&d.done<=2&&typeof d.summary==='string')

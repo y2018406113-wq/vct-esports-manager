@@ -41,6 +41,26 @@ const teamWins = (matches: readonly ScheduleMatch[], team: string) =>
   new Set(matches.filter(m=>m.status==='COMPLETED' && m.teamAId && m.teamBId &&
     m.winnerId===team && (m.teamAId===team || m.teamBId===team)).map(m=>m.id)).size;
 
+/** 仅标注本次追加的真实流水，保留原账本和一次性结算键。 */
+export function withReceiptBalances(previous:ClubFinanceState,next:ClubFinanceState) {
+  const start=previous.ledger.length;
+  if(next.ledger.length<=start || (start && next.ledger[start-1]?.id!==previous.ledger[start-1]?.id))return next;
+  const ledger=next.ledger.slice();
+  let balance=previous.balance;
+  const keep=ledger.length-64;
+  for(let i=Math.max(0,start-64);i<keep;i++){
+    if(ledger[i]?.balanceBefore===undefined)continue;
+    const {balanceBefore,...entry}=ledger[i]!;
+    ledger[i]=entry;
+  }
+  for(let i=start;i<ledger.length;i++){
+    const row=ledger[i]!;
+    if(i>=keep)ledger[i]={...row,balanceBefore:balance};
+    balance+=row.amount;
+  }
+  return balance===next.balance?{...next,ledger}:next;
+}
+
 export function fundingLines(row:FinanceEntry) {
   if (Array.isArray(row.parts) && row.parts.length>0 &&
       row.parts.every(p=>p && Object.prototype.hasOwnProperty.call(FINANCE_LABELS,p.kind) && Number.isSafeInteger(p.amount) && typeof p.note==='string') &&

@@ -41,7 +41,7 @@
 .finance-income-rules { display:grid; grid-template-columns:1fr 1fr; gap:.65rem; margin:.6rem 0; }
 .finance-income-rules dt { color:var(--color-good); font-size:.85rem; margin-bottom:.2rem; font-weight:700; }
 .finance-report li { font-size:.83rem; margin-top:.26rem; }
-.finance-notice { position:fixed; z-index:35; right:.75rem; bottom:calc(.75rem + env(safe-area-inset-bottom,0px));
+.finance-notice { max-height:45vh; overflow:auto; position:fixed; z-index:35; right:.75rem; bottom:calc(.75rem + env(safe-area-inset-bottom,0px));
   display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:.55rem;
   width:min(27rem,calc(100% - 1.5rem)); color:var(--color-good); background:#0c222c; border:1px solid #2e6867;
   border-radius:var(--radius-control); padding:.58rem .62rem; box-shadow:0 .6rem 1.8rem #070a11a6; }

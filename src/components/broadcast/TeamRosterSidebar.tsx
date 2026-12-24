@@ -146,7 +146,7 @@ export function TeamRosterSidebar({
                       </span>
                       {isIgl && (
                         <span
-                          title={`队内指挥 IGL · 阅读 ${iglStats.reading} / 战术 ${iglStats.calling}`}
+                          role="img" aria-label="队内指挥 IGL" title={`队内指挥 IGL · 阅读 ${iglStats.reading} / 战术 ${iglStats.calling}`}
                           className="inline-flex shrink-0 items-center gap-0.5 rounded border border-warn/70 bg-warn/20 px-1 py-0.2 font-mono text-[10px] font-black text-warn"
                         >
                           <Crown className="h-2.5 w-2.5" />

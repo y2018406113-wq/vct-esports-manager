@@ -11,9 +11,9 @@ export function SiteComplianceFooter({ filing = SITE_COMPLIANCE }: { filing?: ty
 }
 
 export function SaveMigrationGuide({ hostname = typeof window === 'undefined' ? '' : window.location?.hostname ?? '' }: { hostname?: string }) {
-  return <div className="save-migration-guide" role="note" data-testid="save-migration-guide">
-    <strong>换域名 / 换设备？旧档还在原浏览器。</strong>
+  return <details className="save-migration-guide" data-testid="save-migration-guide">
+    <summary>域名迁移 · 旧档仍在原浏览器，查看导出与导入步骤</summary>
     <span>回到原来玩的地址，先保存并导出 JSON，再在这里点「导入存档」校验、恢复。确认读档成功前，不要清理旧站浏览器数据。</span>
     {isPrimarySite(hostname) && <a href={LEGACY_SITE_URL} target="_blank" rel="noopener noreferrer">打开原 CloudBase 入口导出（若你之前使用其他入口，请回到对应地址）</a>}
-  </div>;
+  </details>;
 }

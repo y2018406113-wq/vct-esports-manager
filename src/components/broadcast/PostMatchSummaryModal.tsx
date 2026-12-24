@@ -28,6 +28,7 @@ interface PostMatchSummaryModalProps {
   mapScoreRecords: MapScoreRecord[];
   seriesTotals: SeriesPlayerTotals[];
   isCareerMatch: boolean;
+  lowerTier?: boolean;
   confirmError?: boolean;
   onReturnAfterError?: () => void;
   highlights?: HighlightClip[];
@@ -43,6 +44,7 @@ export function PostMatchSummaryModal({
   mapScoreRecords,
   seriesTotals,
   isCareerMatch,
+  lowerTier,
   confirmError,
   onReturnAfterError,
   highlights = [],
@@ -133,6 +135,7 @@ export function PostMatchSummaryModal({
           )}
 
           <div id={`${panelId}-stats`} hidden={panel !== 'stats'}>
+            {isCareerMatch&&<p className="mb-2 text-sm text-copy">{lowerTier?'次级联赛无单场冠军赛积分和士气结算，草根赛季奖金以年终流水为准。':'确认后按赛程结算，俱乐部奖金、积分和士气以战报为准。'}局内 $200 属于对局经济，不计入俱乐部资金。</p>}
             {/* Map Breakdown */}
             <div className="mdm-map-results">
               {mapScoreRecords.map((rec, idx) => {
@@ -147,7 +150,7 @@ export function PostMatchSummaryModal({
                   >
                     <div>
                       <div className="font-mono text-[11px] text-muted">
-                        MAP {idx + 1} · {mapMeta.scoreOnly ? '比分模拟' : mapMeta.sideBiasLabel ?? ''}
+                        MAP {idx + 1} · {rec.reportStats?.source==='quick'?'快算估算 · 无位置数据':!rec.playerTotals ? '仅比分 · 无位置数据' : mapMeta.sideBiasLabel ?? ''}
                       </div>
                       <div className="vct-display mt-0.5 text-base text-ink">
                         {mapMeta.nameZh}
@@ -179,9 +182,9 @@ export function PostMatchSummaryModal({
                 );
               })}
             </div>
-            {mapScoreRecords.some((rec) => MAPS_BY_ID[rec.mapId].scoreOnly) && (
+            {mapScoreRecords.some(rec => !rec.playerTotals) && (
               <p className="mt-2 text-xs text-muted">
-                {seriesTotals.length ? '选手交战统计只包含有战术画面的地图。' : '本场已打地图均为比分模拟，没有选手交战数据或精彩回放。'}
+                {lowerTier?'此处只展示实况统计，确认后次级战报会标出快算估算数据。':seriesTotals.length ? '选手交战统计只包含有战术画面的地图。' : '本场已打地图均为比分模拟，没有选手交战数据或精彩回放。'}
               </p>
             )}
             {seriesTotals.length > 0 && !awards && (

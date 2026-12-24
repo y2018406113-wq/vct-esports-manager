@@ -89,6 +89,15 @@ describe('career club prize and income settlement',()=>{
     expect(done?.mapResults).toEqual(finals);
     const won=get(), newRows=won.clubFinance.ledger.slice(stage.length);
     expect(won.phase).toBe('COMPLETED');
+    const receipt=won.matchReports[won.seasonYear+':'+game.id]?.settlement;
+    expect(receipt?.prize).toBe(220000);
+    expect(receipt?.morale.length).toBeGreaterThanOrEqual(5);
+    let running=before.clubFinance.balance;
+    for(const row of newRows){
+      expect(row.balanceBefore).toBe(running);
+      running+=row.amount;
+    }
+    expect(running).toBe(won.clubFinance.balance);
     expect(newRows.filter(r=>r.kind==='championsTitle')).toEqual([expect.objectContaining({matchId:game.id,amount:220000})]);
     expect(newRows.filter(r=>r.kind==='salary')).toHaveLength(1);
     expect(newRows.find(r=>r.kind==='salary')!.amount).toBeLessThan(0);
@@ -120,6 +129,8 @@ describe('career club prize and income settlement',()=>{
     expect([owner,rival]).toContain(done?.winnerId);
     const after=get(), ownChampion=done!.winnerId===owner;
     expect(after.phase).toBe('COMPLETED');
+    expect(after.matchReports[after.seasonYear+':'+game.id]?.settlement?.prize)
+      .toBe(after.clubFinance.prizeMoneyEarned-before.clubFinance.prizeMoneyEarned);
     expect(after.championsShanghai?.championTeamId).toBe(done!.winnerId);
     const ownPrize=PRIZES.champions[ownChampion?0:1], rivalPrize=PRIZES.champions[ownChampion?1:0];
     const awarded=after.clubFinance.ledger.slice(before.clubFinance.ledger.length).filter(row=>row.category==='PRIZE');

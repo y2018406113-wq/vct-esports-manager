@@ -5,7 +5,8 @@ import { FIXED_DT, MatchSimulator } from '../engine/SimulationLoop';
 import { packPreparation, preparationKey, restorePreparation } from '../components/bp/preparation';
 import { academyTeamId } from './academyChallengers';
 import { getChallengersFixture, nextChallengersFixture } from './challengers';
-import { restoreChallengersLive, type ActiveChallengersMatch } from './challengersLive';
+import { simulateSingleMapScore } from './tournamentEngine';
+import { restoreChallengersLive, settleLiveChallengers, type ActiveChallengersMatch } from './challengersLive';
 import { metric } from './matchReports';
 import { playerKey } from './playerRegions';
 import { exportSaveJson, parseSaveTransfer } from './saveTransfer';
@@ -93,7 +94,23 @@ describe('共用次级联赛实况接线', () => {
     const resumed = MatchSimulator.restore(saved);
     expect(resumed.getSnapshot().paused).toBe(true);
     resumed.setPaused(false);
-    for (let i = 0; i < 110 && resumed.getSnapshot().phase !== 'MATCH_END'; i++) resumed.fastForwardRound();
+    let checkedMixed=false;
+    for (let i = 0; i < 110 && resumed.getSnapshot().phase !== 'MATCH_END'; i++) {
+      resumed.fastForwardRound();
+      if(!checkedMixed && resumed.getSeriesMapResults().length===1){
+        // 从首图结束的真实断点分支，不改变原实况或写入生涯。
+        const branch=MatchSimulator.restore(resumed.exportSessionState(true)!,(map,side,rng,a,b)=>
+          simulateSingleMapScore(a,b,map,rng,false,{forceStartingAttackSide:side,reportSeed:next.id}));
+        for(let j=1;j<next.bestOf&&branch.getSnapshot().phase!=='MATCH_END';j++)expect(branch.quickSettleMap(j)).toBe(true);
+        const checkpoint=branch.exportSessionState(true)!;
+        const mixed=settleLiveChallengers(get(),{...active,checkpoint},checkpoint.mapScoreRecords);
+        const maps=mixed?.regions.CN.reports[next.id]?.maps;
+        expect(maps?.[0]?.[3]).toBe('live');
+        expect(maps?.at(-1)?.[3]).toBe('quick');
+        checkedMixed=true;
+      }
+    }
+    expect(checkedMixed).toBe(true);
     expect(resumed.getSnapshot().phase).toBe('MATCH_END');
     const review = resumed.exportSessionState(true)!;
     const played = resumed.getSeriesMapResults();

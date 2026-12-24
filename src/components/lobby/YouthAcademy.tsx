@@ -7,6 +7,7 @@ import { ageStage } from '../../store/playerDevelopment';
 import { PROSPECT_ROLES,SCOUT_ROLE_LABELS } from '../../data/prospectRoles';
 import { AgentTraining, GenerationalBadge } from './AgentTraining';
 import { useState } from 'react';
+import { useCoachDialog } from './useCoachDialog';
 import { GraduationCap, Radar, TrendingUp } from 'lucide-react';
 import { REGION_IDS, TRAIT_DEFINITIONS } from '../../data';
 import { AGENT_META_BY_ID } from '../../data/agentCatalog';
@@ -119,6 +120,8 @@ function Academy({ team, onOpenChallengers }: { team: Team; onOpenChallengers?: 
   const { youthAcademy: a, seasonYear, clubFinance } = state;
   const [region, choose] = useState<RegionId>(team.region);
   const [notice, setNotice] = useState('');
+  const [confirmScout,setConfirmScout]=useState(false);
+  const scoutDialog=useCoachDialog(confirmScout);
   const [targetRole,setTargetRole]=useState<(typeof PROSPECT_ROLES)[number]|''>('');
   const run: Run = action => setNotice(useCareerStore.getState().academyAction(action).message);
   const own = academyPlayers(a, team.id);
@@ -166,7 +169,7 @@ function Academy({ team, onOpenChallengers }: { team: Team; onOpenChallengers?: 
             {PROSPECT_ROLES.map(role=><option key={role} value={role}>定向寻访：{SCOUT_ROLE_LABELS[role]}</option>)}
           </select>
         </label>
-        <button type="button" disabled={!!unavailable} onClick={() => run({kind:'scout',region,...(targetRole?{role:targetRole}:{})})}
+        <button type="button" disabled={!!unavailable} aria-haspopup="dialog" onClick={()=>setConfirmScout(true)}
           className="circuit-cta min-h-11 px-4 sm:ml-auto">{unavailable || '派出球探 · ' + amount(SCOUT_FEE)}</button>
       </div>
       <p className="leading-6 text-muted">
@@ -181,6 +184,18 @@ function Academy({ team, onOpenChallengers }: { team: Team; onOpenChallengers?: 
       {loanLocked && <p className="text-warn">短租期间不可替换首发，其他青训操作仍可进行。</p>}
       {cost > clubFinance.balance && <p className="text-warn">余额不足以支付青训津贴，下场训练暂停。</p>}
       {(own.length > 0 || a.reserves.length > 0) && <p className="text-muted">调整首发后重新磨合阵容，原选手保留在替补席或青训营。</p>}
+      {confirmScout&&<dialog ref={scoutDialog} className="delete-save-dialog" aria-labelledby="scout-title" onCancel={()=>setConfirmScout(false)}>
+        <h3 id="scout-title" className="text-lg font-bold">确认派出球探？</h3>
+        <p className="my-3">{region} · {targetRole?SCOUT_ROLE_LABELS[targetRole]:'均衡寻访'} · 派遣费 {amount(SCOUT_FEE)} 游戏币</p>
+        <p>可用资金 {amount(clubFinance.balance)} → {amount(clubFinance.balance-SCOUT_FEE)}</p>
+        <div className="mt-4 flex justify-end gap-2">
+          <button type="button" data-dialog-start className="circuit-link" onClick={()=>setConfirmScout(false)}>取消</button>
+          <button type="button" className="circuit-cta min-h-11 px-4" disabled={!!unavailable} onClick={()=>{
+            setConfirmScout(false);
+            run({kind:'scout',region,...(targetRole?{role:targetRole}:{})});
+          }}>{unavailable||'确认派遣'}</button>
+        </div>
+      </dialog>}
       <p role="status" className="font-semibold text-ink empty:hidden">{notice}</p>
       {own.length > 0 && <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {own.map(p => {

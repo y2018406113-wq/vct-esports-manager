@@ -35,6 +35,7 @@ export interface ReportTeam {
 /** Per-map IDs and capped, base64-packed round samples. Missing is unrecorded evidence. */
 export type MatchReviewTrace = [actors: Array<[id:string,side:TeamSide]>, rows: string[]];
 export interface MatchReport {
+  settlement?: { prize:number; points?:number; morale:Array<[handle:string,delta:number]> };
   skirmish?: import('../engine/Skirmish').SkirmishResult;
   story?: import('../store/chronicleFacts').MatchStory;
   review?: Array<MatchReviewTrace | null>;

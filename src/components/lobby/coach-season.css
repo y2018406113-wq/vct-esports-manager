@@ -7,8 +7,9 @@
 .season-stack > * { min-width: 0; }
 .coach-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 1.8rem;
+  gap: .8rem 1.8rem;
   padding: 1.1rem 1.45rem;
   border: var(--border-board);
   border-radius: var(--radius-board);
@@ -17,7 +18,7 @@
     repeating-linear-gradient(119deg, #ffffff04 0 1px, transparent 1px 12px),
     #101a27;
 }
-.coach-identity { display: flex; align-items: center; gap: 1.2rem; min-width: 0; flex: 1; }
+.coach-identity { display: flex; align-items: center; gap: 1.2rem; min-width: 0; flex: 1 1 16rem; }
 .coach-identity .club-mark { --mark-size: 4.25rem; flex-shrink: 0; }
 .coach-competition { color: var(--color-muted); font-weight: 600; font-size: var(--text-caption); letter-spacing: .04em; }
 .coach-identity h1 { overflow-wrap: anywhere; margin-block: .18rem .32rem; font-size: clamp(1.6rem, 2.5vw, 2.25rem); }
@@ -34,8 +35,8 @@
 .coach-numbers span { color: var(--color-muted); font-size: var(--text-caption); }
 .coach-numbers strong { font: 800 1.65rem/1.1 var(--font-display); }
 .coach-numbers small { font: 600 .78rem/1 var(--font-sans); color: var(--color-warn); margin-left: .55rem; }
-.coach-operations { display: flex; flex-direction: column; align-items: end; gap: .38rem; }
-.coach-actions { display: flex; gap: .4rem; }
+.coach-operations { display: flex; flex-direction: column; align-items: end; gap: .38rem; min-width: 0; max-width: 100%; margin-left: auto; }
+.coach-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
 .coach-actions button { border: var(--border-board); background: #111c29; color: var(--color-copy); }
 .coach-actions button:hover { background: var(--color-hover); }
 .coach-actions button:disabled { opacity: .65; }

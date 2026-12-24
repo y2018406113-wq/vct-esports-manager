@@ -332,6 +332,8 @@ export interface FinanceEntry {
   kind?: FinanceEntryKind;
   seasonYear?: number;
   matchId?: string;
+  /** 仅最近 64 笔且与真实余额对账成功时保留。 */
+  balanceBefore?: number;
   /** A single signed transfer receipt remains atomic; its displayed lines sum to amount. */
   parts?: FinancePart[];
 }

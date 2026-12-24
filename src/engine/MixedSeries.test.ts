@@ -42,6 +42,21 @@ function series(order: MapId[], seed: number, simulateScore = scoreOnlyMap, head
 }
 
 describe('比分地图与实况地图混合的系列赛', () => {
+  it('秒结算沿用原比分流程，同图不能重复，确认页恢复不补造统计',()=>{
+    const sim=series(['ascent','haven','lotus'],42,scriptedScore({ascent:'A',haven:'A'}));
+    expect(sim.quickSettleMap(0)).toBe(true);
+    const first=sim.getSeriesMapResults()[0];
+    expect(sim.quickSettleMap(0)).toBe(false);
+    expect(sim.quickSettleMap(1)).toBe(true);
+    expect(sim.quickSettleMap(1)).toBe(false);
+    const saved=sim.exportSessionState(true)!;
+    expect(saved.mapScoreRecords).toHaveLength(2);
+    expect(saved.mapScoreRecords[0]).toEqual(first);
+    expect(MatchSimulator.restore(saved,scoreOnlyMap).getSnapshot()).toMatchObject({
+      phase:'MATCH_END',players:[],seriesTotals:[],heatmapPoints:[],bo3:{teamAMapsWon:2},
+    });
+  });
+
   it('旧版深海明珠已按比分结算，升级后重开确认页不重打或补造选手', () => {
     MAPS_BY_ID.pearl = { ...MAPS_BY_ID.icebox, id: 'pearl' };
     const old = series(['icebox', 'pearl', 'haven'], 2, scriptedScore({ icebox: 'A', pearl: 'A' })).exportSessionState(true)!;
@@ -125,6 +140,24 @@ describe('比分地图与实况地图混合的系列赛', () => {
     expect(snap.seriesTotals.every(p => p.roundsPlayed === 1)).toBe(true);
     expect(snap.mapScoreRecords).toEqual(before.mapScoreRecords);
     expect(snap.bo3).toEqual(before.bo3);
+  });
+
+  it('从第二图实况秒结算只保留第一图的参赛回合、击杀和位置',()=>{
+    const sim=series(['lotus','ascent','haven'],1,scoreOnlyMap,true);
+    sim.fastForwardMap();
+    const first=sim.getSnapshot();
+    expect(first.bo3.currentMapIndex).toBe(1);
+    sim.fastForwardRound();
+    expect(sim.quickSettleMap(1)).toBe(true);
+    if(sim.getSnapshot().phase!=='MATCH_END')expect(sim.quickSettleMap(2)).toBe(true);
+    const end=sim.getSnapshot();
+    expect(end.mapScoreRecords[0]).toEqual(first.mapScoreRecords[0]);
+    expect(end.heatmapPoints).toEqual(first.heatmapPoints);
+    expect(end.seriesTotals).toHaveLength(10);
+    for(const row of end.seriesTotals){
+      expect(row.roundsPlayed).toBe(first.mapScoreRecords[0]!.teamAScore+first.mapScoreRecords[0]!.teamBScore);
+      expect(row.kills).toBe(first.seriesTotals.find(t=>t.playerId===row.playerId)?.kills);
+    }
   });
 
   it('比分图收尾时保留实况汇总，不沿用上一图的场上数据', () => {

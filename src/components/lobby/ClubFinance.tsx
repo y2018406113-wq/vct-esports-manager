@@ -4,7 +4,8 @@ import { createPortal } from 'react-dom';
 import { CASH_RESERVE, DEFAULT_ANNUAL_UPKEEP, FINANCE_LABELS, fundingLines, PRIZES, settlementIncome, SHARES, vctPayroll } from '../../store/clubFinance';
 import { CRISIS_REPUTATION_LOSS, isFinanceCrisis, MIN_RESCUE_BALANCE } from '../../store/financeCrisis';
 import { useCareerStore } from '../../store';
-import type { FinanceEntry } from '../../types';
+import { reportKey } from '../../store/matchReports';
+import type { FinanceEntry, MatchReport } from '../../types';
 import { useCoachDialog } from './useCoachDialog';
 import { advisor } from '../../store/smartAdvisor';
 import { SeasonSponsor } from './SeasonSponsor';
@@ -18,7 +19,13 @@ const oldLabels:Record<FinanceEntry['category'],string> = {
   SPONSOR:'启动预算／赞助旧账', PRIZE:'赛事奖金', TRANSFER:'转会与合约收支（旧账）', SALARY:'全队薪资', UPKEEP:'俱乐部运营', SCRIM:'训练支出',
 };
 const columns=['冠军','亚军','季军','四强','5–6 名','7–8 名'];
-type DisplayLine = Pick<FinanceEntry,'id'|'date'|'amount'|'kind'|'note'> & {label:string};
+type DisplayLine = Pick<FinanceEntry,'id'|'date'|'amount'|'kind'|'note'> & {label:string; receipt:FinanceEntry};
+
+function balanceChange(row:FinanceEntry) {
+  return Number.isSafeInteger(row.balanceBefore)
+    ? amount(row.balanceBefore!)+' → '+amount(row.balanceBefore!+row.amount)
+    : '余额未记录';
+}
 
 function FinanceRules({upkeep}:{upkeep:number}) {
   return <details className="finance-rules">
@@ -56,12 +63,12 @@ export function FinanceDialog({close}:{close:()=>void}) {
   const [filter,setFilter]=useState<'all'|'in'|'out'|'partner'>('all');
   const rows=useMemo(()=>(filter==='partner'
     ? summary.ledger.filter(row=>row.kind==='sponsorBase'||row.kind==='sponsorBonus'||row.kind==='sponsorPenalty'||row.kind==='crisisRescue')
-    : summary.ledger.slice(-36)).reverse().flatMap<DisplayLine>(row=>{
+    : summary.ledger.slice(-64)).reverse().flatMap<DisplayLine>(row=>{
     const parts=fundingLines(row);
-    return parts.length?parts.map((p,i)=>({...p,id:row.id+':'+i,date:row.date,label:FINANCE_LABELS[p.kind]})):
-      [{id:row.id,date:row.date,kind:undefined,amount:row.amount,note:row.note,label:oldLabels[row.category]}];
+    return parts.length?parts.map((p,i)=>({...p,receipt:row,id:row.id+':'+i,date:row.date,label:FINANCE_LABELS[p.kind]})):
+      [{receipt:row,id:row.id,date:row.date,kind:undefined,amount:row.amount,note:row.note,label:oldLabels[row.category]}];
   }),[summary.ledger,filter]);
-  const visible=filter==='partner'?rows:rows.filter(r=>filter==='all'||(filter==='in'?r.amount>0:r.amount<0)).slice(0,18);
+  const visible=filter==='partner'?rows:rows.filter(r=>filter==='all'||(filter==='in'?r.amount>0:r.amount<0));
   return <dialog ref={ref} className="finance-dialog" aria-labelledby="club-finance-title" onCancel={e=>{e.preventDefault();close();}}>
     <header className="finance-head">
       <div><p><Wallet size={15} aria-hidden="true"/>生涯管理 · 资金账本</p><h2 id="club-finance-title">俱乐部财务</h2></div>
@@ -84,12 +91,12 @@ export function FinanceDialog({close}:{close:()=>void}) {
       <SeasonSponsor finance/>
       <FinanceRules upkeep={summary.weeklyUpkeep}/>
       <section aria-labelledby="club-finance-recent">
-        <div className="finance-recent-head"><h3 id="club-finance-recent">最近收支流水</h3>
+        <div className="finance-recent-head"><h3 id="club-finance-recent">最近收支流水 · 最多 64 笔</h3>
           <div role="group" aria-label="流水筛选">{([['all','全部'],['in','收入'],['out','支出'],['partner','历年赞助']] as const).map(([id,label])=>
             <button type="button" key={id} className="circuit-link" aria-pressed={filter===id} onClick={()=>setFilter(id)}>{label}</button>)}</div></div>
         {visible.length ? <ol className="finance-recent" aria-label="最近收支流水">
           {visible.map(x=><li key={x.id} data-finance-kind={x.kind} data-finance-amount={x.amount}>
-            <div><strong>{x.label}</strong><p>{x.note}</p></div>
+            <div><strong>{x.label}</strong><p>{x.note}</p><small>{x.receipt.parts?.length?'整笔 ':''}{balanceChange(x.receipt)}</small></div>
             <div className="finance-right"><b data-flow={x.amount>0?'in':x.amount<0?'out':'none'}>{signed(x.amount)}</b>
               <time>{Number.isFinite(Date.parse(x.date))?dateFormat.format(new Date(x.date)):'时间未记载'}</time></div>
           </li>)}
@@ -113,37 +120,45 @@ export function ClubFinanceButton({compact=false}:{compact?:boolean}) {
   </>;
 }
 
-export function FinanceNotice() {
+export function SettlementDetails({report}:{report:MatchReport}){
+  const data=report.settlement;
+  if(!data || !Number.isSafeInteger(data.prize) || !Array.isArray(data.morale))
+    return <p className="text-copy">本场奖金、积分和士气明细不可用。</p>;
+  return <div aria-label="赛后结算" className="text-sm wrap-anywhere">
+    <strong>本场奖金 {signed(data.prize)} 游戏币 · 冠军赛积分 {Number.isFinite(data.points)?signed(data.points!):'不可用'}</strong>
+    <p>士气变化 · {data.morale.filter(row=>Array.isArray(row)&&typeof row[0]==='string'&&Number.isFinite(row[1]))
+      .map(([name,value])=>name+' '+signed(value)).join('、')||'不可用'}</p>
+    <small>局内 $200 属于对局经济，与俱乐部资金分开。</small>
+  </div>;
+}
+
+export function FinanceNotice({onOpen}:{onOpen:()=>void}) {
   const ledger=useCareerStore(s=>s.clubFinance.ledger);
   const scope=useCareerStore(s=>s.activeSlotId);
-  const last=useRef({scope,ledger});
-  const [receipt,setReceipt]=useState<{scope:string;lines:FinanceEntry[];income:number;spent:number}>();
+  const room=useCareerStore(s=>s.clubhouse.lastReport);
+  const last=useRef({scope,ledger,room});
+  const [receipt,setReceipt]=useState<{scope:string;lines:FinanceEntry[];report?:MatchReport}>();
   useEffect(()=>{
     const previous=last.current;
-    last.current={scope,ledger};
-    if(!scope||scope!==previous.scope||ledger.length<=previous.ledger.length||
-        (previous.ledger.length>0 && ledger[previous.ledger.length-1]?.id!==previous.ledger.at(-1)?.id)) return;
-    const additions=ledger.slice(previous.ledger.length);
-    const lines=additions.filter(settlementIncome);
-    if (lines.length) setReceipt({scope,lines,
-      income:additions.reduce((n,e)=>n+Math.max(0,e.amount),0),
-      spent:additions.reduce((n,e)=>n+Math.min(0,e.amount),0),
-    });
-  },[ledger,scope]);
+    last.current={scope,ledger,room};
+    if(!scope||scope!==previous.scope){setReceipt(undefined);return;}
+    const s=useCareerStore.getState();
+    const report=room&&room!==previous.room?s.matchReports[reportKey(s.seasonYear,room.matchId)]:undefined;
+    const lines=ledger.slice(previous.ledger.length).filter(row=>row.amount && row.balanceBefore!==undefined);
+    if(lines.length||report?.settlement)setReceipt({scope,lines:lines.slice(-3),report});
+  },[ledger,scope,room]);
   useEffect(()=>{
     if(!receipt) return;
     const t=setTimeout(()=>setReceipt(undefined),8500);
     return ()=>clearTimeout(t);
   },[receipt]);
   if(!receipt || receipt.scope!==scope) return null;
-  const main=receipt.lines.reduce((a,b)=> (a.category===b.category?b.amount>a.amount:b.category==='PRIZE') ? b:a);
-  const {income,spent}=receipt;
-  return <aside className="finance-notice" role="status" aria-label="奖金到账提示">
+  return <aside className="finance-notice" role="status" aria-label="俱乐部结算提示">
     <CircleDollarSign size={23} aria-hidden="true"/>
-    <div><strong>{main.category==='PRIZE'?'赛事奖金到账':'经营分成到账'}</strong>
-      <p>{main.note} {signed(main.amount)}</p>
-      {spent<0 ? <small>收入 {signed(income)} · 支出 {signed(spent)} · 净变动 {signed(income+spent)}</small>
-        : receipt.lines.length>1 && <small>本次入账合计 {signed(income)}</small>}
+    <div className="wrap-anywhere">
+      {receipt.report&&<SettlementDetails report={receipt.report}/>}
+      {receipt.lines.map(row=><p key={row.id}>{row.note} <b>{signed(row.amount)}</b> · {balanceChange(row)}</p>)}
+      <button type="button" className="text-sm font-bold underline" onClick={()=>{setReceipt(undefined);onOpen();}}>查看财务流水</button>
     </div>
     <button type="button" className="circuit-link" aria-label="关闭到账提示" onClick={()=>setReceipt(undefined)}><X size={17}/></button>
   </aside>;

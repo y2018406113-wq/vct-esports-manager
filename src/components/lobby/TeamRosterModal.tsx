@@ -113,7 +113,7 @@ function PlayerCard({ player, team, onPin, locked, onEditCustom }: {
               </h4>
               {isIgl && (
                 <span
-                  title={`队内指挥 IGL · 阅读 ${player.iglReading ?? player.gameSense} / 战术 ${player.iglCalling ?? player.gameSense}`}
+                  role="img" aria-label="队内指挥 IGL" title={`队内指挥 IGL · 阅读 ${player.iglReading ?? player.gameSense} / 战术 ${player.iglCalling ?? player.gameSense}`}
                   className="inline-flex items-center gap-1 rounded border border-warn/70 bg-warn/20 px-1.5 py-0.5 font-mono text-[11px] font-black text-warn"
                 >
                   <Crown className="h-3 w-3" />

@@ -23,6 +23,7 @@ import type { HeatmapKillPoint, MapScoreRecord, ScheduleMatch, Team } from './ty
 import { lineupNotice } from './store/transferWindow';
 
 const HeadCoachOffice = loadPanel(() => import('./components/lobby/HeadCoachOffice').then(m=>m.HeadCoachOffice));
+const CareerGuide = lazy(() => import('./components/lobby/HeadCoachOffice').then(m=>({default:m.CareerGuide})));
 const ClubSecretary = lazy(() => import('./components/lobby/HeadCoachOffice').then(m=>({default:m.ClubSecretary})));
 const LiveMatchView = loadPanel(() => import('./components/broadcast/LiveMatchView').then(m => m.LiveMatchView));
 const MapLabView = loadPanel<{openPractice?:boolean;reviewScrim?:ReviewScrim}>(() => import('./components/canvas/MapLabView').then(m => m.MapLabView));
@@ -54,6 +55,7 @@ export function App() {
   const activeLiveMatch = useCareerStore((s) => s.activeLiveMatch);
   const activeChallengersMatch = useCareerStore((s) => s.activeChallengersMatch);
   const grassroots = useCareerStore((s) => s.grassroots);
+  const inlineGuide=useCareerStore(s=>s.coachOffice.inlineGuide && s.coachOffice.guide<3);
   const shortLineup=useCareerStore(lineupNotice);
   const [matchNotice,setMatchNotice] = useState('');
   const [secretaryFinance,setSecretaryFinance]=useState<string>();
@@ -87,6 +89,15 @@ export function App() {
     if (workspace.scope !== scope) setWorkspace({ scope, view: 'CAREER', match: null });
     if (workspaceView !== 'LIVE_MATCH' && workspaceView !== 'CHALLENGERS_LIVE') useMatchStore.getState().resetMatchSession();
   }, [scope, workspace.scope, workspaceView]);
+
+  useEffect(()=>{
+    const row=document.querySelector<HTMLElement>('.circuit-links');
+    const active=row?.querySelector<HTMLElement>('[aria-current="page"]');
+    if(!row||!active)return;
+    const bounds=row.getBoundingClientRect(), link=active.getBoundingClientRect();
+    if(link.left<bounds.left || link.right>bounds.right)
+      row.scrollLeft+=link.left-bounds.left-(bounds.width-link.width)/2;
+  },[workspaceView,activeSlotId]);
 
   const handleWatchMatch = (match: ScheduleMatch | null) => {
     // A schedule row can be stale after restoring a slot. The persisted
@@ -284,7 +295,8 @@ export function App() {
             <Suspense fallback={null}><ClubSecretary key={'secretary:'+scope} onGo={navigateSecretary} context={workspaceView==='MARKET'?marketTopic:workspaceView==='STATS'?'review':workspaceView==='COACH'?(workspace.contractFocus?'contracts':'coach'):lowerDesk&&grassroots?.tier!=='challengers'?'academy':'squad'}/></Suspense>}
         </div>
       </nav>
-      <FinanceNotice/>
+      {activeSlotId&&inlineGuide&&workspaceView==='CAREER'&&<Suspense fallback={null}><CareerGuide onGo={navigateSecretary}/></Suspense>}
+      <FinanceNotice onOpen={()=>setSecretaryFinance(scope)}/>
       <FinanceCrisisNotice key={'crisis:' + scope} active={!!activeSlotId && (workspaceView==='CAREER' || workspaceView==='MARKET')}
         onMarket={()=>setWorkspace({scope,view:'MARKET',match:null,marketFocus:'free'})}
         onAcademy={()=>setWorkspace({scope,view:'MARKET',match:null,marketFocus:'youth'})}
@@ -306,7 +318,7 @@ export function App() {
       {workspaceView === 'CAREER' && activeSlotId && <ChronicleEntry/>}
       {workspaceView === 'CAREER' && activeSlotId && <CareerAwardsNotice onOpen={()=>showWorkspace('STATS')}/>}
       {workspaceView === 'CAREER' && activeSlotId && grassroots?.tier === 'vct' && <GrassrootsSeatPanel/>}
-      {workspaceView==='COACH' ? <HeadCoachOffice key={'coach:'+scope}/> : workspaceView === 'MARKET' ? (
+      {workspaceView==='COACH' ? <HeadCoachOffice key={'coach:'+scope} contractFocus={workspace.contractFocus}/> : workspaceView === 'MARKET' ? (
         <Suspense fallback={<p className="p-6" role="status">正在打开转会市场…</p>}>
           <TransferHub key={scope+':'+(workspace.signing?.player.id??workspace.marketFocus??'home')} onAdvisorContext={setMarketTopic} advisorSigning={workspace.signing} onExit={handleExitToCareer} initialCustomId={workspace.customId}
             focus={workspace.marketFocus} onOpenChallengers={openChallengers} />

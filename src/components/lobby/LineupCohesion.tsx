@@ -12,7 +12,7 @@ export function LineupCohesion({ team }: { team: Team }) {
     className="mb-3 flex min-w-0 flex-wrap items-center gap-x-5 gap-y-1.5 rounded-control border border-rule bg-raised px-4 py-3 text-copy">
     <div className="flex min-w-0 flex-1 basis-64 items-center gap-2 text-sm font-bold">
       <Users size={16} aria-hidden="true" className={tone} />
-      <span className="text-ink">更衣室默契 · {value===100?'心领神会':value>=85?'默契':value>=65?'磨合':'重组'}</span>
+      <span className="text-ink">首发协同 · {value===100?'心领神会':value>=85?'默契':value>=65?'磨合':'重组'}</span>
       <div role="meter" aria-label="首发配合" aria-valuemin={0} aria-valuemax={100} aria-valuenow={value}
         className="h-1.5 min-w-4 flex-1 overflow-hidden rounded-full bg-line">
         <div className={'h-full rounded-full bg-current ' + tone} style={{ width: value + '%' }} />

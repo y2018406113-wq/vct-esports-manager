@@ -269,7 +269,7 @@ function afterResult(l:ChallengersLeague,legacy=legacyChallengersBracket(l)):Cha
     phase:ascension.length?'ascension':'complete',fixtures:[...l.fixtures,...ascension]};
 }
 
-export type ChallengersEvidenceSource = 'live' | 'simulated' | 'quick';
+export type ChallengersEvidenceSource = 'live' | 'simulated' | 'quick' | 'mixed';
 type ResultOptions = { teams?:readonly [Team,Team]; level?:CareerDifficulty; bansBySide?:import('../types').SeriesMapBans };
 const isCount=(value:unknown,max=1_000_000):value is number =>
   typeof value==='number' && Number.isSafeInteger(value) && value>=0 && value<=max;
@@ -286,20 +286,21 @@ function compatibleMap(m:MapScoreRecord,pool:readonly MapId[]) {
 }
 
 /** Ingest accepted, complete map evidence exactly once. Reject partial series, fabricated
- * score-only rows, wrong map, duplicate map, mixed telemetry and mismatched lineups. */
+ * score-only rows, wrong map, duplicate map, undeclared mixed telemetry and mismatched lineups. */
 export function recordChallengersResult(s:ChallengersState,matchId:string,mapResults:readonly MapScoreRecord[],
   source:ChallengersEvidenceSource,options?:ResultOptions):ChallengersState {
   const hit=getChallengersFixture(s,matchId);
   if(!hit) return s;
   const {league,fixture:f}=hit;
   if(f.status!=='PENDING'||f.tierStage!==league.phase||league.reports[matchId]||
-    (source!=='live'&&source!=='simulated'&&source!=='quick')||!Array.isArray(mapResults)||
+    (source!=='live'&&source!=='simulated'&&source!=='quick'&&source!=='mixed')||!Array.isArray(mapResults)||
     !f.teamAId||!f.teamBId||mapResults.length>f.bestOf) return s;
   const ea=league.entries[f.teamAId], eb=league.entries[f.teamBId];
   if(!ea||!eb||f.tierStage==='ascension'&&(!canEnterAscension(ea)||!canEnterAscension(eb))) return s;
   const teams=options?.teams??[ea.team,eb.team] as const, [a,b]=teams;
   if(a.id!==f.teamAId||b.id!==f.teamBId||!legalEntry({...ea,team:a},f.region)||!legalEntry({...eb,team:b},f.region)||
     new Set([...registered(a),...registered(b)].map(playerKey)).size!==registered(a).length+registered(b).length) return s;
+  const expected=(m:MapScoreRecord)=>source==='quick'||(source==='mixed'&&!m.playerTotals)?'quick':'live';
   const pool=league.mapPool, clinch=Math.ceil(f.bestOf/2), ids=new Set<MapId>();
   let aw=0,bw=0;
   for(const m of mapResults){
@@ -308,7 +309,7 @@ export function recordChallengersResult(s:ChallengersState,matchId:string,mapRes
     if(m.winnerId!==(aWon?a.id:b.id)) return s;
     const rows=m.playerTotals ?? m.reportStats?.players;
     if(!Array.isArray(rows)||rows.length!==10 ||
-      (m.playerTotals?'live':m.reportStats?.source)!==(source==='quick'?'quick':'live')) return s;
+      (m.playerTotals?'live':m.reportStats?.source)!==expected(m)) return s;
     ids.add(m.mapId); if(aWon) aw++; else bw++;
   }
   if(Math.max(aw,bw)!==clinch) return s;
@@ -317,7 +318,7 @@ export function recordChallengersResult(s:ChallengersState,matchId:string,mapRes
     mapResults:mapResults.slice(),...(options?.bansBySide?{bansBySide:options.bansBySide}:{})};
   const report=createMatchReport({seasonYear:s.year,teams:{[a.id]:a,[b.id]:b},userTeamId:null},done,mapResults);
   if(!report||report.scoreOnly||report.players.length!==10||report.players.some(p=>p[3]!==mapResults.reduce((n,m)=>n+m.teamAScore+m.teamBScore,0))||
-    report.maps.some(m=>m[3]!==(source==='quick'?'quick':'live'))) return s;
+    report.maps.some((m,i)=>m[3]!==expected(mapResults[i]!))) return s;
   // Store combat totals once, in the compact report. Fixtures retain authoritative map scores.
   done.mapResults=mapResults.map(map=>{
     const {mapId,teamAScore,teamBScore,winnerId,mvpPlayerId,startingAttackTeamId,

@@ -5,7 +5,7 @@ import { createMatchReport, metric, newestReport, reportCombatAwards, reportKey,
 import { useCareerStore } from '../../store';
 import type { MapId, MatchReport, ReportSource, ScheduleMatch } from '../../types';
 import { useCoachDialog } from '../lobby/useCoachDialog';
-import { MatchFinanceCredits } from '../lobby/ClubFinance';
+import { MatchFinanceCredits, SettlementDetails } from '../lobby/ClubFinance';
 import { loadPanel, ViewBoundary } from '../loadPanel';
 import './reports.css';
 
@@ -92,6 +92,7 @@ function ReportDialog({ report, close, onGo, startDeep }: { report: MatchReport;
           <button type="button" className="circuit-link" aria-pressed={deep} onClick={()=>setDeep(true)}>深度复盘</button>
         </nav>
         {deep ? <ViewBoundary exit={()=>setDeep(false)}><DeepMatchReview report={report} onGo={onGo}/></ViewBoundary> : <>
+        {sameTeamInReport(report,report.userTeamId)&&<SettlementDetails report={report}/>}
         <MatchFinanceCredits season={report.year} matchId={report.id}/>
         {!report.players.length ? <p role="status" className="report-empty">
           {report.scoreOnly === 'legacy' ? '旧存档未保留选手统计。' : report.scoreOnly === 'manual' ? '这场只录入了比分，没有选手统计。' : '这场仅模拟比分，没有选手统计。'}

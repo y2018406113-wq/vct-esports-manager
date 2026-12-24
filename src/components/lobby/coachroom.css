@@ -285,8 +285,8 @@
   font-size: .78rem;
   border-top: var(--border-board);
 }
-.selection-roster strong { color: var(--color-ink); font-size: .92rem; overflow-wrap: anywhere; }
-.selection-roster strong span { font-size: .7rem; color: var(--color-warn); margin-left: .45rem; }
+.selection-roster strong { display:flex; flex-wrap:wrap; align-items:center; min-width:0; color: var(--color-ink); font-size: .92rem; overflow-wrap: anywhere; }
+.selection-roster strong span { flex:none; padding:.05rem .32rem; border:1px solid currentColor; border-radius:.3rem; font-size: .7rem; color: var(--color-warn); margin-left: .45rem; }
 .selection-roster b { text-align: right; color: var(--color-good); font: 800 1.23rem/1.2 var(--font-display); }
 .player-slot { font-variant-numeric: tabular-nums; }
 .club-notes { background: var(--color-raised); margin-top: .4rem; color: var(--color-copy); padding: .65rem .8rem; font-size: var(--text-caption); line-height: 1.6; }

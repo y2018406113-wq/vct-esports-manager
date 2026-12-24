@@ -6,7 +6,7 @@ import { COACH_DUTIES, COACH_SKILLS, coachFor, type CoachDuty } from '../../engi
 import { availableCoaches, coachHireBlock, staffBlockReason, confirmCoachAction, type CoachAction } from '../../store/coachOffice';
 import { createPortal } from 'react-dom';
 import { useCoachDialog } from './useCoachDialog';
-import { expiringAcademy, expiringGrassroots, expiringCount } from '../../store/contractRenewal';
+import { expiringPlayers } from '../../store/contractRenewal';
 import { lineupNotice, transferWindow } from '../../store/transferWindow';
 import { useCareerStore } from '../../store';
 import './coach-office.css';
@@ -38,7 +38,7 @@ function CoachConfirm({action,close,confirm}:{action:CoachAction;close:()=>void;
  </dialog>,document.body);
 }
 
-export function HeadCoachOffice(){
+export function HeadCoachOffice({contractFocus}:{contractFocus?:boolean}){
  const state=useCareerStore();
  const [receipt,say]=useState<CoachReceipt>();
  const [pending,setPending]=useState<CoachAction>();
@@ -114,7 +114,7 @@ export function HeadCoachOffice(){
    {!!office.log.length&&<details open><summary>最近执行</summary><ul>{office.log.slice(0,6).map((log,i)=><li key={i}>{log}</li>)}</ul></details>}
   </section>
   {pending&&<CoachConfirm action={pending} close={()=>setPending(undefined)} confirm={confirm}/>}
-  <div id="coach-contract-desk"><Suspense fallback={null}><ContractDesk team={team} review/></Suspense></div>
+  <div id="coach-contract-desk"><Suspense fallback={null}><ContractDesk team={team} review focus={contractFocus}/></Suspense></div>
  </main>;
 }
 
@@ -124,11 +124,11 @@ export function secretaryTasks(state:ReturnType<typeof useCareerStore.getState>)
  const team=state.userTeamId?state.teams[state.userTeamId]:undefined;
  if(!team||!state.activeSlotId)return [];
  const list:Task[]=[];
- const n=Math.max(expiringCount(state,team),expiringAcademy(state,team).length+expiringGrassroots(state,team).length);
+ const due=expiringPlayers(state,team);
  const lineup=lineupNotice(state);
  if(lineup)list.push({id:'lineup',title:'先补齐首发',reason:lineup,urgent:true});
  if(state.clubFinance.balance<=30000)list.push({id:'finance',title:state.clubFinance.balance<=0?'俱乐部财政预警':'留出续约和运营预算',reason:'当前余额 '+money(state.clubFinance.balance)+'，先核对现金流。',urgent:true});
- if(n)list.push({id:'contracts',title:n+' 份合同待处理',reason:'检查一线、替补与到期青训，跨年前由你确认。',urgent:true});
+ if(due.length)list.push({id:'contracts',title:due.length+' 份合同待处理',reason:due.map(p=>p.handle).join('、')+' · 打开合同台核对，不会自动续约。',urgent:true});
  if(!state.coachOffice.decisions?.auto&&pendingDecision(state))
    list.push({id:'coach',title:'经理人抉择',reason:'安排更衣室沟通，或交给秘书全托管。'});
  const missing=(['Controller','Initiator','Sentinel','Duelist'] as const).filter(role=>!team.roster.some(p=>p.role===role));
@@ -142,9 +142,29 @@ export function secretaryTasks(state:ReturnType<typeof useCareerStore.getState>)
  if(list.length<2)list.push({id:'coach',title:'检查赛前安排',reason:'查看教练执行记录和剩余职责。'});
  return list.slice(0,4);
 }
-const guide=[['认识管理中心','先看合同、名单和资金。不知道先做什么，就从高亮待办开始。','contracts'],
- ['安排教练职责','四项职权可单独委派；赛前留一拍，可切回手动。','coach'],
- ['看青训与续约','青训可以代管比赛，但签约与跨年放人始终由你决定。','academy']] as const;
+export function CareerGuide({onGo}:{onGo:(to:SecretaryTarget)=>boolean}){
+ const state=useCareerStore();
+ const office=state.coachOffice;
+ const team=state.userTeamId&&state.teams[state.userTeamId];
+ if(!team||office.hidden||office.guide===3)return null;
+ const due=expiringPlayers(state,team);
+ const guide=[
+  ['检查阵容',team.shortName+' 首发 '+team.roster.length+' 人。先看看位置与队内指挥。','lineup'],
+  ['核对预算','可用资金 '+money(state.clubFinance.balance)+'，签约前先查看收支与薪资。','finance'],
+  ['查看合同',due.length?'本季待处理：'+due.map(p=>p.handle).join('、'):'目前没有到期合同，可以先了解续约条件。','contracts'],
+ ] as const;
+ const step=guide[office.guide];
+ return <div className="mx-auto max-w-7xl px-3 text-sm">
+   <section className="secretary-guide" aria-label="新手三步引导">
+    <strong><GraduationCap size={17} aria-hidden="true"/> 第 {office.guide+1}/3 步 · {step[0]}</strong>
+    <p>{step[1]}</p><div className="coach-office-actions">
+     <button type="button" className="circuit-link min-h-11" onClick={()=>{if(onGo(step[2])){state.setSecretary('step');}}}>前往{step[0]}</button>
+     <button type="button" className="circuit-link min-h-11" onClick={()=>state.setSecretary('step')}>{office.guide===2?'完成引导':'下一步'}</button>
+     <button type="button" className="circuit-link min-h-11" onClick={()=>state.setSecretary('skip')}>跳过引导</button>
+    </div>
+   </section>
+ </div>;
+}
 
 export function ClubSecretary({onGo,context}:{onGo:(to:SecretaryTarget,signing?:Signing)=>boolean;context:AdvisorTopic}){
  const state=useCareerStore();
@@ -153,6 +173,7 @@ export function ClubSecretary({onGo,context}:{onGo:(to:SecretaryTarget,signing?:
  const [asked,setAsked]=useState<AdvisorTopic>();
  const [unmatched,setUnmatched]=useState(false);
  const office=state.coachOffice;
+ const sheet=useCoachDialog(open&&!office.hidden);
  const tasks=secretaryTasks(state);
  const answer=useMemo(()=>open&&!office.hidden?advisor(state,asked??context):undefined,[open,office.hidden,state,asked,context]);
  const go=(to:AdvisorTarget,signing?:Signing)=>{if(onGo(to,signing)){setAsked(undefined);setUnmatched(false);setOpen(false);}};
@@ -163,11 +184,10 @@ export function ClubSecretary({onGo,context}:{onGo:(to:SecretaryTarget,signing?:
   if(topic)ask(topic);else setUnmatched(true);
  };
  if(office.hidden||!tasks.length)return null;
- const step=office.guide!==3?guide[office.guide]:null;
  return <aside className="club-secretary" data-open={open} aria-label="俱乐部秘书">
-  {open&&<section id="club-secretary-sheet" className="club-secretary-sheet" data-testid="secretary-sheet">
+  {open&&<dialog ref={sheet} aria-label="战术与经营导师" onCancel={()=>setOpen(false)} id="club-secretary-sheet" className="club-secretary-sheet" data-testid="secretary-sheet">
    <header><div><p className="circuit-eyebrow">CLUB ADVISOR · 只读取本地存档</p><h2>战术与经营导师</h2></div>
-    <button type="button" className="circuit-link min-h-11" onClick={()=>setOpen(false)}>折叠</button></header>
+    <button type="button" data-dialog-start className="circuit-link min-h-11" onClick={()=>setOpen(false)}>折叠</button></header>
    {answer&&<section className="secretary-advice" aria-live="polite" data-testid="advisor-answer">
      <strong>{answer.title}</strong><p>{answer.detail}</p>
      {answer.facts?.map(fact=><p className="secretary-fact" key={fact}>{fact}</p>)}
@@ -188,21 +208,14 @@ export function ClubSecretary({onGo,context}:{onGo:(to:SecretaryTarget,signing?:
    </form>
    {unmatched&&<p role="status">没识别出主题，试试「谁要续约」或点一个快捷问题。</p>}
    {asked&&<button type="button" className="circuit-link min-h-11" onClick={()=>{setAsked(undefined);setUnmatched(false);}}>返回本页诊断</button>}
-   {step&&<section className="secretary-guide" aria-label="新手三步引导">
-    <strong><GraduationCap size={17} aria-hidden="true"/> 第 {office.guide+1}/3 步 · {step[0]}</strong>
-    <p>{step[1]}</p><div className="coach-office-actions">
-     <button type="button" className="circuit-link min-h-11" onClick={()=>{if(onGo(step[2])){state.setSecretary('step');setOpen(false);}}}>前往查看</button>
-     <button type="button" className="circuit-link min-h-11" onClick={()=>state.setSecretary('step')}>下一步</button>
-     <button type="button" className="circuit-link min-h-11" onClick={()=>state.setSecretary('skip')}>跳过引导</button>
-    </div>
-   </section>}
+   {!office.inlineGuide&&<CareerGuide onGo={to=>{if(!onGo(to))return false;setOpen(false);return true;}}/>}
    <ul>{tasks.map((task,i)=><li key={task.id+':'+i} data-urgent={task.urgent===true}>
     <div><strong>{task.title}</strong><p>{task.reason}</p></div>
     <button type="button" className="circuit-link min-h-11" aria-label={'直达：'+task.title}
       onClick={()=>{if(onGo(task.id))setOpen(false);}}>直达</button>
    </li>)}</ul>
    <button type="button" className="circuit-link min-h-11" onClick={()=>state.setSecretary('hide')}>隐藏秘书</button>
-  </section>}
+  </dialog>}
   <button type="button" className="secretary-trigger" aria-expanded={open} aria-controls={open?'club-secretary-sheet':undefined}
     aria-label="俱乐部秘书" data-testid="secretary-trigger" onClick={()=>setOpen(!open)}><Bell size={18} aria-hidden="true"/><span className="secretary-trigger-label">俱乐部秘书</span><span className="secretary-trigger-count">{tasks.length}</span></button>
  </aside>;

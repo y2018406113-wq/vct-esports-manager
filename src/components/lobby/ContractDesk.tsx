@@ -1,7 +1,7 @@
 import { FileCheck2, X } from 'lucide-react';
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { academyRenewalPlayer, contractYearsLeft, expiringAcademy, expiringGrassroots, renewalBlock, renewalQuote, renewalRoster } from '../../store/contractRenewal';
+import { academyRenewalPlayer, contractYearsLeft, expiringPlayers, renewalBlock, renewalQuote, renewalRoster } from '../../store/contractRenewal';
 import { playerKey } from '../../store/playerRegions';
 import { contractOf } from '../../store/transferEngine';
 import { useCareerStore } from '../../store';
@@ -95,14 +95,16 @@ export function PlayerRenewal({playerId,prominent=false}:{playerId:string;promin
   </div>;
 }
 
-export function ContractDesk({team,review=false}:{team:Team;review?:boolean}) {
+export function ContractDesk({team,review=false,focus=false}:{team:Team;review?:boolean;focus?:boolean}) {
+  const desk=useRef<HTMLElement>(null);
+  useEffect(()=>{if(focus)desk.current?.scrollIntoView({block:'start'});},[focus]);
   const state=useCareerStore();
   const [selected,select]=useState<string>();
   if (!state.activeSlotId||state.userTeamId!==team.id) return null;
-  const expiry=new Set([...expiringAcademy(state,team),...expiringGrassroots(state,team)].map(p=>p.id));
+  const expiry=new Set(expiringPlayers(state,team).map(p=>p.id));
   const players=renewalRoster(state,team);
   if(review)players.sort((a,b)=>Number(expiry.has(b.id))-Number(expiry.has(a.id)));
-  return <section className="circuit-panel min-w-0 space-y-2 p-3 text-sm text-copy" aria-label="俱乐部合同管理">
+  return <section ref={desk} className="circuit-panel min-w-0 scroll-mt-16 space-y-2 p-3 text-sm text-copy" aria-label="俱乐部合同管理">
     <h3 className="flex items-center gap-2 font-bold text-ink"><FileCheck2 size={17} aria-hidden="true"/> 合同管理</h3>
     <p className="text-xs text-muted">合同最后一年可续约。{state.grassroots?.tier==='challengers'
       ? '草根队和青训到期合同会保留至跨年前确认。'
@@ -112,7 +114,7 @@ export function ContractDesk({team,review=false}:{team:Team;review?:boolean}) {
         const contract=contractOf(state.transferMarket,p);
         const block=renewalBlock(state,team,p,contract);
         const academy=academyRenewalPlayer(state,team,p);
-        const expiring=expiry.has(p.id) || !contract.renewal && contract.expiresAfter===state.seasonYear && !p.emergencyCallUp;
+        const expiring=expiry.has(p.id);
         const status=p.emergencyCallUp?'临时补位':contract.expiresAfter===undefined?'未载到期季':
           `${contract.expiresAfter} 赛季末到期 · 剩 ${contractYearsLeft(contract,state.seasonYear)} 季（含本季）`;
         return <li key={p.id} className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-control border border-rule bg-raised p-2.5">
