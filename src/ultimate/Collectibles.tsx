@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import { cards, packKeys, packs, roles, type Card, type Pack } from './pool'
+import { cards, packKeys, packs, roles, type Pack } from './pool'
 import type { Club } from './club'
 import { play, silence } from './sound'
 
@@ -29,29 +29,18 @@ export function Foil({pack}:{pack:Pack}){
     <span className="ut-stamp">III　·　{packs[pack].name}</span><span className="ut-seam"/>
   </span>
 }
-function Silhouette({role}:{role:Card['role']}){
-  return <svg className="ut-shadow" viewBox="0 0 200 280" aria-hidden="true">
-    <g fill="none" stroke="currentColor" opacity=".6">
-      <circle cx="110" cy="115" r="65" strokeDasharray="80 10 6 5"/>
-      <path d="M110 36V212M29 115H194M18 154 77 50M36 164 95 60"/>
-    </g>
-    <g stroke="currentColor" strokeWidth="1.3" fill="#0b131f">
-      <path d="M4 279 10 196 24 175 75 155 84 141 77 126 71 118 69 95 76 91 72 76 87 53 122 47 146 61 151 82 146 96 150 105 144 126 138 127 131 145 141 157 186 178 201 220 201 279Z"/>
-      <path d="M77 138 110 165 139 143 161 157 148 193 67 188 54 153Z"/>
-      <path d="M20 191 66 167 86 204 51 221ZM187 189 153 171 128 206 170 221Z"/>
-      {role==='决斗' && <path d="M72 92 81 71 113 54 141 61 129 45 92 40 75 57 61 63Z M76 130 106 142 136 123 129 150 109 159Z"/>}
-      {role==='哨卫' && <path d="M65 95 69 63 87 43 129 40 156 61 159 86 140 80 120 89 84 85 81 123 66 116Z M83 66 147 56M77 72 142 65M137 98H155L150 117H133Z M74 128 108 117 133 134 124 155H93Z"/>}
-      {role==='先锋' && <path d="M74 96 65 84 76 55 110 40 136 51 163 76 175 88 138 84 92 88Z M62 109 48 54 68 97H80V123H62Z M72 129 100 139 134 121 121 153 97 153Z M148 144 180 110 167 152Z"/>}
-      {role==='控场' && <path d="M36 176 55 133 56 89 73 49 111 27 147 50 166 101 158 139 183 176 143 153 137 100 104 79 71 106 81 142 103 169Z M62 139 99 172 145 150 169 163 119 191 77 184Z"/>}
-    </g>
-    <path fill="currentColor" opacity=".18" d="M27 183 55 174 37 210H18ZM118 169 149 149 122 189H96Z M78 91 110 77 140 91 108 88 84 136Z"/>
-    <path fill="currentColor" opacity=".7" d={({决斗:'M85 119 140 95 117 119 124 104Z',先锋:'M77 96H144L132 108H88Z',控场:'M72 92 92 109 81 118ZM141 96 134 113 116 110Z',哨卫:'M128 88 131 103 145 105 131 108 129 124 126 109 110 107 126 103Z'})[role]}/>
-  </svg>
+function Portrait({image,name}:{image?:string,name:string}){
+  const [format,setFormat]=useState<'auto'|'jpeg'|'missing'>('auto')
+  if(!image || format==='missing')return <span className="ut-no-photo">{image?'照片不可用':'实拍待补'}</span>
+  return <picture key={format}>
+    {format==='auto' && <source srcSet={image} type="image/webp"/>}
+    <img src={image.replace('.webp','.jpg')} alt={name} draggable={false}
+      onError={e=>setFormat(format==='auto' && !e.currentTarget.currentSrc.endsWith('.jpg')?'jpeg':'missing')}/>
+  </picture>
 }
 export function Player({id}:{id:string}){
   const p=cards[id]!
-  const [failed,setFailed]=useState('')
-  return <span className={'ut-card grade'+p.grade} aria-label={p.id+' '+p.ovr+' '+p.grade}
+  return <span className={'ut-card grade'+p.grade} data-card={id} aria-label={p.id+' '+p.ovr+' '+p.grade}
     onMouseMove={e=>{
       if(p.grade!=='S')return
       const el=e.currentTarget, rect=el.getBoundingClientRect()
@@ -60,10 +49,7 @@ export function Player({id}:{id:string}){
       el.style.setProperty('--light',x*100+'%')
     }}
     onMouseLeave={e=>{e.currentTarget.style.transform='';e.currentTarget.style.removeProperty('--light')}}>
-    {p.image && failed!==id ? <picture>
-      <source srcSet={p.image} type="image/webp"/>
-      <img src={p.image.replace('.webp','.jpg')} alt="" draggable={false} onError={()=>setFailed(id)}/>
-    </picture>:<Silhouette role={p.role}/>}
+    <Portrait key={id} image={p.image} name={p.name}/>
     <span className="ut-number"><strong>{p.ovr}</strong>{p.role}<small>{p.region}</small></span>
     {p.grade==='S' && <span className="ut-sash">{p.event}</span>}
     <span className="ut-id">{p.name}<small>{p.trait}</small></span>
