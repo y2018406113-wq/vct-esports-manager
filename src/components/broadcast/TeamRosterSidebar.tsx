@@ -50,7 +50,7 @@ export function TeamRosterSidebar({
   const alignRight = side === 'B';
 
   return (
-    <div className="border border-line bg-panel">
+    <div className="mdm-team-roster border border-line bg-panel">
       {/* Team Sidebar Header */}
       <div
         className={`flex flex-wrap items-center justify-between gap-1 bg-raised px-3 py-2 ${
@@ -194,7 +194,7 @@ export function TeamRosterSidebar({
                           <span
                             key={tid}
                             title={`${def.name}: ${def.description}`}
-                            className="rounded px-1 py-0 text-[10px] font-bold"
+                            className="mdm-density-detail rounded px-1 py-0 text-[10px] font-bold"
                             style={{
                               backgroundColor: `${def.color}22`,
                               color: def.color,
@@ -264,7 +264,7 @@ export function TeamRosterSidebar({
 
                 {/* Ult Pips */}
                 <div
-                  className="flex items-center gap-0.5"
+                  className="mdm-density-detail flex items-center gap-0.5"
                   title={`大招充能 ${p.ultPoints}/${p.maxUltPoints}`}
                 >
                   {ultReady ? (

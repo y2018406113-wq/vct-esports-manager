@@ -223,6 +223,16 @@ function NativeLiveMatchView({
   const historicalSlot = useCareerStore((s) => s.historical ? s.activeSlotId ?? undefined : undefined);
   const scope = useCareerStore(liveMatchScope);
   const notebook = useRef(new MatchNotebook());
+  // Presentation preference only: never enters simulation config or career state.
+  const [viewDensity, setViewDensity] = useState<'full'|'simple'>(() => {
+    try { return localStorage.getItem('vct:live-view-density') === 'simple' ? 'simple' : 'full'; }
+    catch { return 'full'; }
+  });
+  function toggleViewDensity() {
+    const next = viewDensity === 'full' ? 'simple' : 'full';
+    setViewDensity(next);
+    try { localStorage.setItem('vct:live-view-density', next); } catch { /* Storage may be unavailable. */ }
+  }
   const [buyCollapsed, setBuyCollapsed] = useState(true);
   const [coachEditor, setCoachEditor] = useState<{
     board: CoachBoard; playerId?: string; wasPaused: boolean;
@@ -1355,6 +1365,7 @@ function NativeLiveMatchView({
   return (
     <div
       className="mdm-live broadcast-grid-bg min-h-[calc(100vh-52px)] px-3 pt-2 pb-4 sm:px-5"
+      data-view-density={viewDensity}
       onMouseDown={handleUnlockAudio}
     >
       {/* Tactical Board Toast Notification */}
@@ -1369,6 +1380,14 @@ function NativeLiveMatchView({
       )}
 
       {!snapshot.map.scoreOnly && <div ref={arenaRef} className="mdm-arena mx-auto max-w-[1440px]">
+        <div className="live-density-controls">
+          <span>观战视图</span>
+          <button type="button" data-testid="live-view-density-toggle" aria-pressed={viewDensity === 'simple'}
+            className="mdm-console-jump" onClick={toggleViewDensity}
+            title="简洁视图保留比分、地图、选手、暂停和基本战术，隐藏进阶信息；比赛不中断">
+            {viewDensity === 'simple' ? '简洁 · 切换完整' : '完整 · 切换简洁'}
+          </button>
+        </div>
         {/* Top Official VCT Broadcast Header */}
         <BroadcastHeader
           teamA={snapshot.teamA}
@@ -1664,7 +1683,7 @@ function NativeLiveMatchView({
               />
             </div>
             {/* Keep the court visible even at shorter desktop heights. */}
-            <div className="mdm-pov mt-2 w-full">
+            <div className="mdm-density-detail mdm-pov mt-2 w-full">
               <PovFocusCard
                 player={povPlayer}
                 team={povTeam}
@@ -1674,7 +1693,7 @@ function NativeLiveMatchView({
                 onResetAutoDirector={handleResetAutoDirector}
               />
             </div>
-            {!skipMode && <BroadcastTrendPanel snapshot={snapshot} />}
+            {!skipMode && <div className="mdm-density-detail"><BroadcastTrendPanel snapshot={snapshot} /></div>}
           </div>
 
           {/* Right Team B 5v5 Sidebar */}
@@ -1775,7 +1794,7 @@ function NativeLiveMatchView({
             <button
               type="button"
               onClick={() => setCommentaryExpanded((v) => !v)}
-              className="flex min-h-11 shrink-0 items-center gap-1 rounded-control border border-line bg-raised px-2.5 py-1 text-[11px] font-semibold text-copy transition hover:border-rule hover:bg-hover hover:text-ink"
+              className="mdm-density-detail flex min-h-11 shrink-0 items-center gap-1 rounded-control border border-line bg-raised px-2.5 py-1 text-[11px] font-semibold text-copy transition hover:border-rule hover:bg-hover hover:text-ink"
             >
               <span>解说记录 ({snapshot.commentaryFeed.length})</span>
               {commentaryExpanded ? (
@@ -1787,7 +1806,7 @@ function NativeLiveMatchView({
           </div>
 
           {commentaryExpanded && (
-            <div className="vct-inset my-2.5 max-h-56 divide-y divide-line overflow-y-auto rounded-board p-2.5 text-xs">
+            <div className="mdm-density-detail vct-inset my-2.5 max-h-56 divide-y divide-line overflow-y-auto rounded-board p-2.5 text-xs">
               {snapshot.commentaryFeed.map((item) => (
                 <div
                   key={item.id}
@@ -1808,7 +1827,7 @@ function NativeLiveMatchView({
 
           {/* Broadcast Controls Toolbar */}
           <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="mdm-density-detail flex flex-wrap items-center gap-2">
               {/* Telestrator Toggle */}
               <button
                 type="button"

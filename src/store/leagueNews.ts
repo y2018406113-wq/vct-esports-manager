@@ -118,7 +118,7 @@ function resultArticles(event:Moment & ResultEvent): LeagueNewsItem[] {
       acs=points/rounds;
       handle=p[1]; side=p[2];
     }
-    if (acs>=285) out.push(article('star-acs',`${handle} 单场轰出 ${acs.toFixed(1)} ACS`,
+    if (acs>=300) out.push(article('star-acs',`${handle} 单场轰出 ${acs.toFixed(1)} ACS`,
       `${side==='A' ? r.teamA.shortName : r.teamB.shortName} 的 ${handle} 在 ${rounds} 回合拿到 ${acs.toFixed(1)} ACS。${score}。`));
   }
   const streak = history ? consecutiveWins(r,winner.id,history) : 1;

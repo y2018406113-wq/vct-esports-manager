@@ -159,3 +159,15 @@
   width: 100%; height: 1.2rem; padding: 0 .35rem; gap: .3rem; font-size: .72rem;
   justify-content: center; box-shadow: none; background: #23334385;
 }
+
+/* UI-only density; the court and map retain the exact same React tree and key. */
+.live-density-controls { display:flex; justify-content:flex-end; align-items:center; gap:.5rem; margin-bottom:.35rem; color:var(--color-copy); font-size:.75rem; }
+.live-density-controls button { min-height:var(--spacing-tap); font-weight:700; }
+.live-density-controls button[aria-pressed="true"] { border-color:var(--color-good); color:var(--color-good); }
+.mdm-live[data-view-density="simple"] .mdm-density-detail { display:none !important; }
+.mdm-live[data-view-density="simple"] .mdm-team-roster [data-testid^="roster-player-"] { padding:.4rem .55rem; }
+.mdm-live[data-view-density="simple"] .mdm-team-roster .live-handle { font-size:.8125rem; }
+@media (min-width:80rem) {
+  .mdm-live[data-view-density="simple"] [data-testid="coach-console"] > div:nth-child(2) { grid-template-columns:minmax(0,1fr) minmax(0,1.4fr); }
+  .mdm-live[data-view-density="simple"] [data-testid="coach-console"] > div:nth-child(2) > div { grid-column:auto; }
+}

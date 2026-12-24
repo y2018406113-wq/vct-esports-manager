@@ -384,7 +384,7 @@ export function CoachConsole({
         </div>
 
         {/* 3. Single-Player Micro Orders (3 cols) */}
-        <div className="rounded-xl border border-white/10 bg-black/30 p-2.5 xl:col-span-3">
+        <div className="mdm-density-detail rounded-xl border border-white/10 bg-black/30 p-2.5 xl:col-span-3">
           <div className="flex items-center justify-between gap-1">
             <span className="flex items-center gap-1 font-mono text-[10px] font-black text-sky-300 uppercase">
               <Sliders className="h-3 w-3" />
@@ -472,7 +472,7 @@ export function CoachConsole({
         </div>
 
         {/* 4. Custom Playbook (2 cols) */}
-        <div className="rounded-xl border border-white/10 bg-black/30 p-2.5 xl:col-span-2">
+        <div className="mdm-density-detail rounded-xl border border-white/10 bg-black/30 p-2.5 xl:col-span-2">
           <div className="flex items-center justify-between gap-1">
             <span className="flex items-center gap-1 font-mono text-[10px] font-black text-emerald-300 uppercase">
               <Flag className="h-3 w-3" />

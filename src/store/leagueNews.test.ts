@@ -48,6 +48,18 @@ describe('league news from committed career evidence', () => {
     expect(rows[3]!.title).toBe('EDG 把连胜推到 3 场');
   });
 
+  it('only publishes an ACS headline at 300 or above, without changing match statistics', () => {
+    const newsFor = (points:number) => {
+      const r=report('threshold-'+points);
+      r.players[0]![12]=points;
+      return addLeagueNews([], {...moment(r.id),kind:'result',report:r}).filter(row=>row.kind==='star-acs');
+    };
+    expect(newsFor(43*285)).toHaveLength(0);
+    expect(newsFor(43*300-1)).toHaveLength(0);
+    expect(newsFor(43*300)).toHaveLength(1);
+    expect(newsFor(43*305)).toHaveLength(1);
+  });
+
   it('does not invent data for missing or incomplete combat evidence and skips a drawn result', () => {
     const manual = {...report('manual'),scoreOnly:'manual' as const};
     const incomplete = {...report('partial'),players:[['p','玩家','A',7,9,8,4,null,null,null,null,null,2100]] as MatchReport['players']};
