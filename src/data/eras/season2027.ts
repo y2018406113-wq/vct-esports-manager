@@ -2,6 +2,7 @@
 import type { Player, PlayerRole, Team } from '../../types';
 import type { HistoricalEditionStatus } from './historicalSeasons';
 import { CN_2027_ROSTER } from './cn2027Roster';
+import { cn2027Profile } from './cn2027Profiles';
 import { playerKey } from '../../utils/playerKey';
 import { AGENT_CATALOG } from '../agentCatalog';
 import { normalizeCountryRegion, playerResidency, withPlayerResidency, localSimulationNationality } from '../residency';
@@ -12,14 +13,6 @@ export const SCENARIO_2027 = '2027-preseason-cups-v1';
 const bare = (id: string) => id.replace(/^hist-\d+:/, '');
 const teamId = (club: string) => 'hist-2027:' + club;
 const playerId = (club: string, key: string) => teamId(club) + ':p:' + key;
-const roles: PlayerRole[] = ['Duelist','Initiator','Controller','Sentinel','Flex'];
-// New profiles are explicitly modeled preseason estimates until real season statistics exist.
-const projections: Record<number, [PlayerRole, number]> = {
-  17770:['Flex',80],46532:['Duelist',78],22291:['Duelist',79],64849:['Sentinel',77],34181:['Sentinel',78],
-  39060:['Initiator',76],47101:['Controller',77],58958:['Flex',76],56305:['Duelist',77],7107:['Sentinel',80],
-  8240:['Duelist',78],14440:['Flex',77],42513:['Initiator',76],
-};
-
 function modeled(club: string, key: string, handle: string, nationality: string, role: PlayerRole, rating: number): Player {
   const agentPool = AGENT_CATALOG.filter(a => role === 'Flex' ? a.role === 'Initiator' || a.role === 'Controller' : a.role === role).slice(0, 3).map(a => a.id);
   return withPlayerResidency({id:playerId(club,key), teamId:teamId(club), handle, name:handle,
@@ -41,7 +34,7 @@ export function build2027Edition(prior: HistoricalEditionStatus, earlier: readon
   const cn = CN_2027_ROSTER.map((club,i): Team => {
     // New clubs inherit neutralized financial/map parameters, not the old club identity or roster.
     const base = bases.get(club.id) ?? bases.get('nova')!;
-    const convert = (slot: typeof club.starters[number], index:number):Player => {
+    const convert = (slot: typeof club.starters[number]):Player => {
       const [handle,vlrId,country] = slot;
       const key = vlrId === null ? 'pending-2027-'+club.id : 'vlr-'+vlrId;
       if(used.has(key)) throw new Error('2027 duplicate player '+key);
@@ -55,8 +48,11 @@ export function build2027Edition(prior: HistoricalEditionStatus, earlier: readon
           development:{...player.development,birthYear:2008,potential:Math.max(player.rating,Math.min(96,player.development?.potential??96)),simulatedAge:false}};
         return player;
       }
-      const [role,rating] = vlrId===null ? ['Sentinel',75] as const : projections[vlrId]??[roles[index%5]!,77];
-      return modeled(club.id,key,handle,country??'CN',role,rating);
+      if(vlrId===null) return modeled(club.id,key,handle,country??'CN','Sentinel',75);
+      const profile=cn2027Profile(vlrId);
+      if(!profile) throw new Error('Missing published or reviewed 2027 player '+key);
+      return withPlayerResidency({...profile,id:playerId(club.id,key),teamId:teamId(club.id),handle,
+        nationality:country??profile.nationality,agentPool:[...profile.agentPool],traits:[...profile.traits]});
     };
     const roster=club.starters.map(convert);
     const reserves=(club.reserves??[]).map(convert);

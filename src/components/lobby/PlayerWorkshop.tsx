@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Check, ChevronRight, Download, Pencil, RotateCcw, Search,
@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { AGENT_CATALOG } from '../../data/agentCatalog';
 import { AGENTS_BY_ID, contractedPlayers, FREE_AGENTS_2026, REGIONS, TEAMS_2026 } from '../../data';
-import { historicalEdition, isArchivedSeasonYear, parseHistoricalYear, type CoachingEdition } from '../../data/eras/historicalSeasons';
+import { historicalEdition, isArchivedSeasonYear, load2027Edition, parseHistoricalYear, type CoachingEdition } from '../../data/eras/historicalSeasons';
 import { useCareerStore } from '../../store';
 import {
   MAX_PATCH_BYTES, editOf, editedPlayer, officialPlayer, projectTeam, ratingForEdit,
@@ -237,6 +237,10 @@ function Library({ scope, edition, setEdition }: {
   const [club, setClub] = useState('');
   const [query, setQuery] = useState('');
   const [customOnly, setCustomOnly] = useState(false);
+  const [loadedEdition, setLoadedEdition] = useState(()=>historicalEdition(2027).playableTeams.length>0);
+  useEffect(()=>{
+    if(edition===2027 && !loadedEdition) void load2027Edition().then(()=>setLoadedEdition(true),err=>setNotice(failure(err)));
+  },[edition,loadedEdition]);
   const [entry, setEntry] = useState<Entry>();
   const [notice, setNotice] = useState<Notice>();
   const [pending, setPending] = useState<'reset' | File>();
@@ -253,7 +257,7 @@ function Library({ scope, edition, setEdition }: {
   const count = Object.keys(patches).length;
   const teams = useMemo(() => global ? publishedTeams(edition).map(t => projectTeam(t, patches)) :
     Object.values(activeTeams).sort((a, b) => Number(b.id === userTeamId) - Number(a.id === userTeamId)),
-    [global, edition, patches, activeTeams, userTeamId]);
+    [global, edition, loadedEdition, patches, activeTeams, userTeamId]);
   const free = global ? (edition === 'classic' ? FREE_AGENTS_2026.map(p => editedPlayer(p, patches)) : []) : activeFree;
   const clubs = teams.filter(t => !region || t.region === region);
   const players: Entry[] = clubs.filter(t => !club || t.id === club)
@@ -304,7 +308,7 @@ function Library({ scope, edition, setEdition }: {
         {global && <select data-testid="workshop-edition" value={edition} aria-label="选择赛季"
           onChange={e => { clear(); setEdition(e.target.value === 'classic' ? 'classic' : Number(e.target.value) as CoachingEdition); }}>
           <option value="classic">经典模式</option>
-          {[2024, 2025, 2026].map(year => <option key={year} value={year}>{year} 赛季</option>)}
+          {[2024, 2025, 2026, 2027].map(year => <option key={year} value={year}>{year} 赛季</option>)}
         </select>}
         <select data-testid="workshop-region" value={region} aria-label="选择赛区" onChange={e => { setRegion(e.target.value); setClub(''); }}>
           <option value="">全部赛区</option>
@@ -376,7 +380,7 @@ function Library({ scope, edition, setEdition }: {
 export default function Workshop({ initialEdition, onClose }: { initialEdition: CoachingEdition; onClose: () => void }) {
   const active = useCareerStore(s => !!s.activeSlotId);
   const [scope, setScope] = useState<EditorScope>(active ? 'slot' : 'global');
-  const [edition, setEdition] = useState<CoachingEdition>(initialEdition === 2027 ? 'classic' : initialEdition);
+  const [edition, setEdition] = useState<CoachingEdition>(initialEdition);
   const locked = useSlotLocked();
   return <Sheet variant="library" name="选手数据工坊" onClose={onClose}>
     <header className="pw-head">
