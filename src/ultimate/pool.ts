@@ -8,24 +8,24 @@ const events = {
   '22伊斯坦布尔':'2022-istanbul', '25曼谷':'2025-bangkok', '24马德里':'2024-madrid',
   '22雷克雅未克':'2022-reykjavik', '24上海':'2024-shanghai',
 }
-type Row = [string, string, keyof typeof roles, number, string, (keyof typeof events)?, boolean?]
+type Row = [string, string, keyof typeof roles, number, string, (keyof typeof events)?]
 function roster(region:Region, rows:Row[]) {
-  return rows.map(([name, team, role, ovr, trait, event, photo]) => ({
+  return rows.map(([name, team, role, ovr, trait, event]) => ({
     name, team, role, ovr, trait, event, region,
     id: (event || '') + name,
     grade: (ovr >= 94 ? 'S' : ovr >= 88 ? 'SSR' : ovr >= 80 ? 'SR' : 'R') as Grade,
-    image: photo && event ? import.meta.env.BASE_URL + 'portraits/gacha/' + events[event] + '-' + name.toLowerCase() + '.webp' : undefined,
+    image: import.meta.env.BASE_URL + 'portraits/gacha/' + (event ? events[event] : 'base') + '-' + name.toLowerCase() + '.webp',
   }))
 }
 export const pool = [
   ...roster('CN', [
-    ['ZmjjKK','EDG','决斗',98,'冠军狙神','24首尔',true],
-    ['ZmjjKK','EDG','决斗',95,'东京惊雷','23东京',true],
-    ['Smoggy','EDG','控场',96,'烟中孤胆','24首尔',true],
-    ['CHICHOO','EDG','哨卫',96,'残局之王','25曼谷',true],
-    ['nobody','EDG','先锋',94,'破局奇兵','24首尔',true],
-    ['CHICHOO','EDG','哨卫',92,'铁壁防线','24首尔',true],
-    ['S1Mon','EDG','先锋',91,'点金闪光','24首尔',true],
+    ['ZmjjKK','EDG','决斗',98,'冠军狙神','24首尔'],
+    ['ZmjjKK','EDG','决斗',95,'东京惊雷','23东京'],
+    ['Smoggy','EDG','控场',96,'烟中孤胆','24首尔'],
+    ['CHICHOO','EDG','哨卫',96,'残局之王','25曼谷'],
+    ['nobody','EDG','先锋',94,'破局奇兵','24首尔'],
+    ['CHICHOO','EDG','哨卫',92,'铁壁防线','24首尔'],
+    ['S1Mon','EDG','先锋',91,'点金闪光','24首尔'],
     ['Life','FPX','决斗',85,'闪电突进'],
     ['FengF','TE','决斗',83,'绝境猎手'],
     ['Lysoar','FPX','控场',82,'烟幕穿行'],
@@ -36,11 +36,11 @@ export const pool = [
     ['yosemite','BLG','哨卫',74,'绕后奇袭'],
   ]),
   ...roster('AMERICAS', [
-    ['Demon1','EG','决斗',97,'恶魔降临','23洛杉矶',true],
-    ['aspas','LOUD','决斗',96,'猎豹出笼','22伊斯坦布尔',true],
-    ['TenZ','SEN','控场',95,'瞬影无踪','24马德里',true],
-    ['Boostio','EG','哨卫',94,'冠军大脑','23洛杉矶',true],
-    ['C0M','EG','先锋',90,'绕后鬼才','23洛杉矶',true],
+    ['Demon1','EG','决斗',97,'恶魔降临','23洛杉矶'],
+    ['aspas','LOUD','决斗',96,'猎豹出笼','22伊斯坦布尔'],
+    ['TenZ','SEN','控场',95,'瞬影无踪','24马德里'],
+    ['Boostio','EG','哨卫',94,'冠军大脑','23洛杉矶'],
+    ['C0M','EG','先锋',90,'绕后鬼才','23洛杉矶'],
     ['yay','OPTC','决斗',93,'白色死神','22雷克雅未克'],
     ['Jawgemo','EG','控场',91,'双修暴徒','23洛杉矶'],
     ['Ethan','EG','先锋',87,'闪光大师','23洛杉矶'],
@@ -53,9 +53,9 @@ export const pool = [
     ['mada','NRG','决斗',75,'先手开道'],
   ]),
   ...roster('EMEA', [
-    ['Derke','FNC','决斗',96,'北境锋刃','23东京',true],
-    ['Chronicle','FNC','先锋',95,'全能基石','23东京',true],
-    ['Boaster','FNC','控场',94,'战术指挥','23东京',true],
+    ['Derke','FNC','决斗',96,'北境锋刃','23东京'],
+    ['Chronicle','FNC','先锋',95,'全能基石','23东京'],
+    ['Boaster','FNC','控场',94,'战术指挥','23东京'],
     ['Alfajer','FNC','哨卫',93,'单点堡垒','23东京'],
     ['Leo','FNC','先锋',92,'信息猎人','23东京'],
     ['cNed','NAVI','决斗',86,'一枪定音'],
