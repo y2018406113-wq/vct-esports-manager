@@ -1,3 +1,4 @@
+import { applyOpeningCalibration } from './openingCalibration';
 import { PEARL_VOID_WALLS, PEARL_WALKABLE_GRID } from './expansionGrids';
 import { buildExpansionMap } from './expansionFactory';
 import { smoke } from './smokes';
@@ -228,3 +229,5 @@ export const PEARL_MAP = buildExpansionMap({
     { id: 'lbl-pearl-mid', text: 'COURTYARD', textZh: '中庭广场', position: { x: 500, y: 510 }, zone: 'Mid' },
   ],
 });
+
+applyOpeningCalibration(PEARL_MAP);

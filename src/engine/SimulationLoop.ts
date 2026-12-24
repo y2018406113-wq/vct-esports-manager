@@ -1,3 +1,4 @@
+import { openingRegion } from './OpeningSetup';
 import { coachFor, coachVctUtility } from './HeadCoach';
 import type { UltimateCastEvent } from '../types';
 import { vctTeamUtility } from '../data/vctMapMeta';
@@ -1214,6 +1215,9 @@ export class MatchSimulator {
             : `备战购买 · ${assignedZone} 区屏障后布防`;
       }
 
+      // Actual buy-phase staging, including AI, must remain in the closed side region.
+      const legalPose = openingRegion(this.currentMap,isAtk).snap(p.position);
+      if (legalPose) p.position = legalPose;
       const st = this.priorMapsTotalsById.get(p.playerId);
       if (st) st.roundsPlayed += 1;
     }

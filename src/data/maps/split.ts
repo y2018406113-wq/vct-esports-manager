@@ -1,3 +1,4 @@
+import { applyOpeningCalibration } from './openingCalibration';
 import { SPLIT_VOID_WALLS, SPLIT_WALKABLE_GRID } from './expansionGrids';
 import { buildExpansionMap } from './expansionFactory';
 import { smoke } from './smokes';
@@ -250,3 +251,5 @@ export const SPLIT_MAP = buildExpansionMap({
     { id: 'lbl-split-mid', text: 'MID', textZh: '中路', position: { x: 555, y: 535 }, zone: 'Mid' },
   ],
 });
+
+applyOpeningCalibration(SPLIT_MAP);

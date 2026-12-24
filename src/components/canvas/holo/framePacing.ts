@@ -5,7 +5,7 @@ import type { HoloFrame } from './projection';
 export function visualKey(f: HoloFrame): string {
   return JSON.stringify([
     f.map.id, f.roundNumber, f.roundPhase, f.roundElapsedSec, f.replayRevision, f.paused,
-    f.povPlayerId, f.following, f.attackingSide, f.spikePlanted, f.spikePosition, f.spikeTimerSec,
+    f.openingSetup?.selectedId, f.openingSetup?.attacking, f.povPlayerId, f.following, f.attackingSide, f.spikePlanted, f.spikePosition, f.spikeTimerSec,
     f.players.map(p => [
       p.playerId, p.handle, p.teamSide, p.position.x, p.position.y, p.facingRad, p.alive, p.deaths,
       p.hp, p.ultPoints, p.maxUltPoints, p.hasSpike, p.blindTimer, f.positionCuts?.[p.playerId], p.ledgeJump?.progress,

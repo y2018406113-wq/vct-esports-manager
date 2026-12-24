@@ -78,6 +78,7 @@ import { BroadcastHeader } from './BroadcastHeader';
 import { BroadcastTrendPanel } from './BroadcastTrendPanel';
 import { BuyPhasePanel } from './BuyPhasePanel';
 import { CoachControlDialog } from './CoachControlDialog';
+import { halfOpeningKey, openingRegion, readHalfOpening } from '../../engine/OpeningSetup';
 import type { CoachBoard } from '../../engine/CoachControl';
 import type { WhiteboardState } from '../../engine/TacticalWhiteboard';
 import { TacticalWhiteboardDialog } from './TacticalWhiteboardDialog';
@@ -234,8 +235,16 @@ function NativeLiveMatchView({
     try { localStorage.setItem('vct:live-view-density', next); } catch { /* Storage may be unavailable. */ }
   }
   const [buyCollapsed, setBuyCollapsed] = useState(true);
+  const [autoOpeningPause,setAutoOpeningPause]=useState(()=>{
+    try{return localStorage.getItem('vct:opening-auto-pause')==='1'}catch{return false}
+  });
+  const appliedOpeningRound=useRef('');
+  const toggleAutoOpeningPause=()=>{
+    const next=!autoOpeningPause;setAutoOpeningPause(next);
+    try{localStorage.setItem('vct:opening-auto-pause',next?'1':'0')}catch{}
+  };
   const [coachEditor, setCoachEditor] = useState<{
-    board: CoachBoard; playerId?: string; wasPaused: boolean;
+    board: CoachBoard; playerId?: string; wasPaused: boolean; setupOnly?: boolean; halfKey?: string;
   } | null>(null);
   const [whiteboardEditor, setWhiteboardEditor] = useState<{ board: WhiteboardState; wasPaused: boolean } | null>(null);
   const [confirmError, setConfirmError] = useState(false);
@@ -821,7 +830,8 @@ function NativeLiveMatchView({
     const sim = simRef.current;
     const board = sim?.getCoachBoard();
     if (!sim || !board || skipRef.current) return;
-    setCoachEditor({ board, playerId: playerId ?? selectedCoachPlayerId ?? undefined, wasPaused: sim.getSnapshot().paused });
+    const halfKey=halfOpeningKey(scope,activeMatchConfig?.matchId??'exhibition',board.mapId,board.roundNumber,board.attacking);
+    setCoachEditor({ board, playerId: playerId ?? selectedCoachPlayerId ?? undefined, wasPaused: sim.getSnapshot().paused, setupOnly:!playerId, halfKey });
     sim.setPaused(true);
     setStorePaused(true);
     setPaused(true);
@@ -839,6 +849,29 @@ function NativeLiveMatchView({
     setCoachEditor(null);
     syncImmediate();
   };
+
+  useEffect(()=>{
+    if(snapshot?.phase!=='BUY_PHASE'||skipRef.current||!activeMatchConfig)return;
+    const sim=simRef.current,board=sim?.getCoachBoard();
+    if(!sim||!board)return;
+    const roundKey=[scope,activeMatchConfig.matchId,board.mapId,board.roundNumber,board.attacking].join(':');
+    if(appliedOpeningRound.current===roundKey)return;
+    appliedOpeningRound.current=roundKey;
+    const halfKey=halfOpeningKey(scope,activeMatchConfig.matchId,board.mapId,board.roundNumber,board.attacking);
+    const stored=readHalfOpening(halfKey);
+    if(stored.length){
+      const region=openingRegion(snapshot.map,board.attacking),next=[...board.orders];
+      for(const saved of stored){
+        const row=board.players.find(p=>p.playerId===saved.playerId&&p.agentId===saved.agentId);
+        if(!row||!saved.pose||!region.contains(saved.pose.position))continue;
+        const i=next.findIndex(o=>o.playerId===row.playerId);
+        if(i>=0){if(!next[i]!.pose)next[i]={...next[i]!,pose:saved.pose};}
+        else next.push(saved);
+      }
+      if(sim.setCoachPlan({...board,orders:next}))syncImmediate();
+    }
+    if(autoOpeningPause)openCoach();
+  },[scope,activeMatchConfig?.matchId,snapshot?.phase,snapshot?.round.roundNumber,snapshot?.bo3.currentMapIndex,skipMode]);
 
   const openWhiteboard = () => {
     const sim = simRef.current;
@@ -1591,6 +1624,8 @@ function NativeLiveMatchView({
             coachBuyOrder={snapshot.coachBuyOrder}
             onSetCoachBuyOrder={handleSetCoachBuyOrder}
             onOpenCoach={openCoach}
+            autoOpeningPause={autoOpeningPause}
+            onToggleAutoOpeningPause={toggleAutoOpeningPause}
             onOpenWhiteboard={openWhiteboard}
             onSelectPov={handleSelectPov}
           />
@@ -1943,7 +1978,7 @@ function NativeLiveMatchView({
           )}
         {coachEditor && (
           <CoachControlDialog board={coachEditor.board} map={snapshot.map} teamId={controlledTeam.id}
-            initialPlayerId={coachEditor.playerId} onApply={applyCoach} onDismiss={closeCoach}/>
+            initialPlayerId={coachEditor.playerId} setupOnly={coachEditor.setupOnly} halfKey={coachEditor.halfKey} onApply={applyCoach} onDismiss={closeCoach}/>
         )}
         {whiteboardEditor && (
           <TacticalWhiteboardDialog board={whiteboardEditor.board} map={snapshot.map}

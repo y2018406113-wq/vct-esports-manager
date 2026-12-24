@@ -1,17 +1,14 @@
+import { openingRegion } from './OpeningSetup';
 import { AGENTS_BY_ID, WEAPONS } from '../data';
 import type {
   CoachDefault, CoachLoadout, CoachOrder, CoachPlan, CoachPose, LivePlayerState,
-  Player, PlayerBuyDetail, Point2D, TacticalMapData,
+  Player, PlayerBuyDetail, TacticalMapData,
 } from '../types';
 import {
   HEAVY_ARMOR_COST, LIGHT_ARMOR_COST, MAX_CREDITS, getWeaponCost, initializeAbilityCharges,
   canAcquireOperators, openingInventory, operatorBuyPolicy, shareSavedPrimaries, withDropCost,
   type OperatorBuyPolicy,
 } from './EconomyManager';
-import {
-  distance, findNearestWalkablePoint, isPointWalkable, isSegmentWalkable, segmentsIntersect,
-} from './Navigation';
-
 export const OPENING_HOLD_SEC = 4;
 export const BUY_SLOTS = ['C', 'Q', 'E'] as const;
 
@@ -193,20 +190,7 @@ export function quoteTeam(board: CoachBoard, orders: CoachOrder[]): Map<string, 
 
 // 仅开放己方出生与备战点周围可直达、未越屏障的地面；与编辑器共用同一判定。
 export function openingArea(map: TacticalMapData, attacking: boolean) {
-  const { buyBarriers, spawnZones } = map;
-  const spawn = attacking ? spawnZones.attack : spawnZones.defense;
-  const own = attacking ? buyBarriers.attackPrepSpots : buyBarriers.defensePrepSpots;
-  const enemy = attacking ? buyBarriers.defensePrepSpots : buyBarriers.attackPrepSpots;
-  const anchors = [...spawn.defaultPositions, ...own.map(s => s.position)]
-    .map(pt => findNearestWalkablePoint(map, pt, 3)).filter((pt): pt is Point2D => !!pt);
-  const barriers = [...buyBarriers.attack, ...buyBarriers.defense];
-  return (pos: Point2D) => !!pos && Number.isFinite(pos.x) && Number.isFinite(pos.y) &&
-    isPointWalkable(map, pos, 3) && anchors.some(origin => {
-      const d = distance(origin, pos);
-      return d <= 105 && !enemy.some(s => distance(s.position, pos) < d) &&
-        !barriers.some(b => segmentsIntersect(origin, pos, b.from, b.to)) &&
-        isSegmentWalkable(map, origin, pos, 3);
-    });
+  return openingRegion(map, attacking).contains;
 }
 
 export function validateOpening(

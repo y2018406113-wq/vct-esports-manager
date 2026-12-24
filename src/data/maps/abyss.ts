@@ -1,3 +1,4 @@
+import { applyOpeningCalibration } from './openingCalibration';
 import type { TacticalMapData } from '../../types';
 import { smoke } from './smokes';
 import {
@@ -756,3 +757,5 @@ export const ABYSS_MAP: TacticalMapData = {
     },
   ],
 };
+
+applyOpeningCalibration(ABYSS_MAP);

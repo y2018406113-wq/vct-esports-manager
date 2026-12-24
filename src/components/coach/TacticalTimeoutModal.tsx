@@ -175,7 +175,7 @@ export function TacticalTimeoutModal({
           <div className="flex flex-wrap gap-2 px-5 pt-4">
             {onOpenCoach && <button type="button" data-testid="timeout-coach-open" onClick={onOpenCoach}
               className="min-h-11 rounded-lg border border-good/50 bg-good/10 px-4 text-sm font-bold text-good hover:bg-good/20">
-              教练接管 · {nextRound ? '下回合预案' : '本回合配装与站位'}
+              开局站位 · {nextRound ? '下回合预案' : '本回合站位'}
             </button>}
             {onOpenWhiteboard && <button type="button" data-testid="timeout-whiteboard-open" onClick={onOpenWhiteboard}
               className="min-h-11 rounded-lg border border-sky-300/50 bg-sky-400/10 px-4 text-sm font-bold text-sky-100 hover:bg-sky-400/20">

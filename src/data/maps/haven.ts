@@ -1,3 +1,4 @@
+import { applyOpeningCalibration } from './openingCalibration';
 import type { TacticalMapData } from '../../types';
 import { smoke } from './smokes';
 import {
@@ -878,3 +879,5 @@ export const HAVEN_MAP: TacticalMapData = {
     },
   ],
 };
+
+applyOpeningCalibration(HAVEN_MAP);

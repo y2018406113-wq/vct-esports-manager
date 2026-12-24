@@ -1,3 +1,4 @@
+import { applyOpeningCalibration } from './openingCalibration';
 import type { TacticalMapData } from '../../types';
 import { smoke } from './smokes';
 import {
@@ -702,3 +703,5 @@ export const CORRODE_MAP: TacticalMapData = {
     { id: 'lbl-corrode-b-tower', text: 'B TOWER', textZh: 'B 二楼塔台', position: { x: 320, y: 725 }, zone: 'B' },
   ],
 };
+
+applyOpeningCalibration(CORRODE_MAP);

@@ -1,3 +1,4 @@
+import { applyOpeningCalibration } from './openingCalibration';
 import type { TacticalMapData } from '../../types';
 import { smoke } from './smokes';
 import {
@@ -809,3 +810,5 @@ export const SUMMIT_MAP: TacticalMapData = {
     { id: 'lbl-summit-a-main', text: 'A MAIN', textZh: 'A 主道', position: { x: 745, y: 560 }, zone: 'A' },
   ],
 };
+
+applyOpeningCalibration(SUMMIT_MAP);

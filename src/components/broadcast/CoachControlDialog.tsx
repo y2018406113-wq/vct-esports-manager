@@ -1,9 +1,10 @@
-import { useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useMemo, useRef, useState } from 'react';
+import { formationOrders, openingRegion, storeHalfOpening, type OpeningPreset } from '../../engine/OpeningSetup';
 import { surfacePoint, useMapPointer } from '../canvas/mapPointer';
 import { Crosshair, MapPin, RotateCcw } from 'lucide-react';
 import { AGENTS_BY_ID, WEAPONS } from '../../data';
 import {
-  BUY_SLOTS, OPENING_HOLD_SEC, loadoutFrom, manualOperatorOrdersFit, openingArea, quoteBuy, quoteTeam,
+  BUY_SLOTS, OPENING_HOLD_SEC, loadoutFrom, manualOperatorOrdersFit, quoteBuy, quoteTeam,
   validateOpening, type CoachBoard,
 } from '../../engine/CoachControl';
 import { HEAVY_ARMOR_COST, LIGHT_ARMOR_COST } from '../../engine/EconomyManager';
@@ -17,6 +18,8 @@ interface Props {
   map: TacticalMapData;
   teamId: string;
   initialPlayerId?: string;
+  setupOnly?: boolean;
+  halfKey?: string;
   onApply: (plan: CoachPlan) => boolean;
   onDismiss: () => void;
 }
@@ -24,32 +27,11 @@ interface Props {
 export const openingPresetKey = (teamId: string, board: CoachBoard) =>
   ['coach-opening-v1', teamId, board.mapId, board.attacking ? 'attack' : 'defense'].join(':');
 
-// 绿色范围是可用区域的近似轮廓。实际点击与引擎均按 1000 × 1000 原坐标复核。
-function areaPath(allowed: (pos: Point2D) => boolean) {
-  let d = '';
-  for (let y = 4; y < 1000; y += 8) {
-    let start = -1;
-    for (let x = 4; x <= 1004; x += 8) {
-      if (allowed({ x, y })) {
-        if (start < 0) start = x;
-      } else if (start >= 0) {
-        d += 'M' + (start - 4) + ' ' + (y - 4) + 'h' + (x - start) + 'v8H' + (start - 4) + 'Z';
-        start = -1;
-      }
-    }
-  }
-  return d;
-}
-
-const masks = new WeakMap<TacticalMapData, Map<boolean, string>>();
-function openingMask(map: TacticalMapData, attacking: boolean, area: (point: Point2D) => boolean) {
-  let bySide = masks.get(map);
-  if (!bySide) masks.set(map, bySide = new Map());
-  if (!bySide.has(attacking)) bySide.set(attacking, areaPath(area));
-  return bySide.get(attacking)!;
-}
-
-export function CoachControlDialog({ board, map, teamId, initialPlayerId, onApply, onDismiss }: Props) {
+const OpeningSetupHolo=lazy(()=>import('./OpeningSetupHolo'));
+export function CoachControlDialog({ board, map, teamId, initialPlayerId, setupOnly=false, halfKey, onApply, onDismiss }: Props) {
+  const [setupView,setSetupView]=useState(setupOnly);
+  const [mapView,setMapView]=useState<'2d'|'holo'>('2d');
+  const holoUnavailable=useCallback(()=>setMapView('2d'),[]);
   const [selected, select] = useState(initialPlayerId ?? board.players[0]!.playerId);
   const [orders, setOrders] = useState(board.orders);
   const [aim, setAim] = useState(false);
@@ -77,8 +59,9 @@ export function CoachControlDialog({ board, map, teamId, initialPlayerId, onAppl
   }, [board, orders, playerId, agentId, stock.weaponId, buy, teammates]);
   const recipients = teammates.filter(p => ledger.get(p.playerId)?.primaryPayerId === playerId);
   const pose = active?.pose ?? player.autoPose;
-  const area = useMemo(() => openingArea(map, board.attacking), [map, board.attacking]);
-  const mask = useMemo(() => openingMask(map, board.attacking, area), [area, board.attacking, map]);
+  const region=useMemo(()=>openingRegion(map,board.attacking),[map,board.attacking]);
+  const area=region.contains;
+  const mask=region.path;
   const key = openingPresetKey(teamId, board);
   const side = board.attacking ? '进攻' : '防守';
   const forRound = board.next ? '下回合预案' : '本回合';
@@ -116,29 +99,50 @@ export function CoachControlDialog({ board, map, teamId, initialPlayerId, onAppl
     edit(next, active?.pose);
   }
 
-  function position(point: Point2D, facing = aim) {
-    const target = facing ? pose.position : point;
-    if (!area(target)) return setNotice('只能站在绿色备战区内，请避开墙体与屏障。');
-    if (facing && Math.hypot(point.x - x, point.y - y) < 1) return;
-    edit(active?.buy, {
-      position: target,
-      facingRad: facing ? Math.atan2(point.y - y, point.x - x) : pose.facingRad,
-    });
+  function position(point: Point2D, facing = aim, id = playerId) {
+    const row=board.players.find(p=>p.playerId===id);if(!row)return;
+    const old=orders.find(o=>o.playerId===id);
+    const current=old?.pose??row.autoPose;
+    const target=facing?current.position:region.snap(point);
+    if(!target)return setNotice('没有可用的合法站位。');
+    if(facing&&Math.hypot(point.x-current.position.x,point.y-current.position.y)<1)return;
+    const next=orders.filter(o=>o.playerId!==id);
+    next.push({playerId:id,agentId:row.agentId,buy:old?.buy,pose:{
+      position:target,facingRad:facing?Math.atan2(point.y-current.position.y,point.x-current.position.x):current.facingRad,
+    }});
+    select(id);
+    apply(next,!facing&&!area(point)?'已吸附至最近合法站位':'');
+  }
+  function formation(preset:OpeningPreset) {
+    const next=formationOrders(map,board.attacking,board.players,preset).map(o=>({...o,buy:orders.find(v=>v.playerId===o.playerId)?.buy}));
+    apply(next,'阵型已应用，本回合生效。');
+  }
+  function saveHalf() {
+    if(halfKey&&storeHalfOpening(halfKey,orders))setNotice('已设为本图本半场默认，后续买枪期自动应用站位。');
+    else setNotice('无法保存本半场默认。');
+  }
+  function resetHalf() {
+    if(halfKey)storeHalfOpening(halfKey,[]);
+    apply(orders.filter(o=>o.buy).map(o=>({...o,pose:undefined})),'已恢复 AI 默认站位，配装保留。');
   }
 
   const gesture = useMapPointer<SVGSVGElement>({
     scope: [map.id, board.roundNumber, playerId, board.attacking, aim].join(':'),
-    project: box => (x, y) => surfacePoint(box, x, y, 1000),
+    project: box => (x,y) => surfacePoint(box,Math.max(box.left,Math.min(box.left+box.width,x)),Math.max(box.top,Math.min(box.top+box.height,y)),1000),
     preview: aim ? undefined : point => {
       const g = ghost.current;
       if (!g) return;
       g.setAttribute('visibility', point ? 'visible' : 'hidden');
       if (point) {
-        g.setAttribute('transform', 'translate(' + point.x + ' ' + point.y + ')');
-        g.setAttribute('color', area(point) ? '#62f2cd' : '#ff827b');
+        const snapped=region.snap(point);
+        if(snapped)g.setAttribute('transform','translate('+snapped.x+' '+snapped.y+')');
+        g.setAttribute('color','#62f2cd');
       }
     },
-    commit: point => position(point),
+    commit: (point,_start,_moved,target) => {
+      const id=target instanceof Element?target.closest('[data-player]')?.getAttribute('data-player'):null;
+      position(point,aim,id??playerId);
+    },
   });
 
   function save() {
@@ -166,23 +170,28 @@ export function CoachControlDialog({ board, map, teamId, initialPlayerId, onAppl
 
   return (
     <MatchdayDialog label="教练接管" testId="coach-control-dialog" onDismiss={onDismiss}>
-      <div className="coach-sheet">
+      <div className="coach-sheet" data-setup={setupView}>
         <header>
           <div>
-            <h2>教练接管 <span>R{board.roundNumber} · {map.nameZh} · {side}</span></h2>
+            <h2>{setupView?'开局站位':'教练接管'} <span>R{board.roundNumber} · {map.nameZh} · {side}</span></h2>
             <p>{forRound} · {board.next ? '不改当前战局，下一局按实际余额执行。' : '调整时已停表，未手改的选手仍由 AI 负责。'}</p>
           </div>
           <button type="button" className="coach-done" data-testid="coach-done" onClick={onDismiss}>完成</button>
         </header>
         <div className="coach-scroll">
+          <div className="coach-tools">
+            <button type="button" aria-pressed={setupView} onClick={()=>setSetupView(true)}>开局站位</button>
+            <button type="button" aria-pressed={!setupView} onClick={()=>setSetupView(false)}>装备购买</button>
+          </div>
           <div className="coach-roster" role="group" aria-label="我方选手">
             {board.players.map((p, i) => {
               const override = orders.find(o => o.playerId === p.playerId);
+              const a=AGENTS_BY_ID[p.agentId];
               return (
                 <button type="button" key={p.playerId} data-testid={'coach-player-' + p.playerId}
                   aria-pressed={playerId === p.playerId} onClick={() => { select(p.playerId); setNotice(''); }}>
                   <b>{i + 1} · {p.handle}</b>
-                  <small>{override ? [override.buy && '配装', override.pose && '站位'].filter(Boolean).join(' + ') : 'AI 自动'}</small>
+                  <small>{a?.nameZh??p.agentId} · {override ? [override.buy && '配装', override.pose && '站位'].filter(Boolean).join(' + ') : 'AI 自动'}</small>
                 </button>
               );
             })}
@@ -283,15 +292,26 @@ export function CoachControlDialog({ board, map, teamId, initialPlayerId, onAppl
             </section>
             <section>
               <div className="coach-row">
-                <h3>开局布置</h3>
+                <h3>开局站位 · {side}</h3>
                 <button type="button" disabled={!active?.pose} onClick={() => edit(active?.buy)}>还原站位</button>
+              </div>
+              <div className="coach-tools opening-formations">
+                {(board.attacking ? [['control','1-3-1 控图'],['rush-a','5人 Rush A'],['rush-b','5人 Rush B'],['split','分推夹击']] : [['standard','2-1-2 标准'],['one-three','1-1-3'],['stack-a','4A 赌点'],['stack-b','4B 赌点']]).map(([id,label])=>
+                  <button key={id} type="button" data-testid={'opening-preset-'+id} onClick={()=>formation(id as OpeningPreset)}>{label}</button>)}
+              </div>
+              <div className="coach-tools">
+                <button type="button" aria-pressed={mapView==='2d'} data-testid="opening-view-2d" onClick={()=>setMapView('2d')}>2D</button>
+                <button type="button" aria-pressed={mapView==='holo'} data-testid="opening-view-holo" onClick={()=>setMapView('holo')}>2.5D</button>
               </div>
               <div className="coach-tools">
                 <button type="button" data-testid="coach-place" aria-pressed={!aim} onClick={() => setAim(false)}><MapPin/> 拖拽站位</button>
                 <button type="button" data-testid="coach-aim" aria-pressed={aim} onClick={() => setAim(true)}><Crosshair/> 架枪朝向</button>
                 {longA && <button type="button" onClick={() => position(longA.position, true)}>看 A 大</button>}
               </div>
-              <svg className="coach-map" viewBox="0 0 1000 1000" role="img" tabIndex={0}
+              {mapView==='holo'?<Suspense fallback={<p role="status">正在加载 2.5D 沙盘…</p>}>
+                <OpeningSetupHolo map={map} board={board} orders={orders} selectedId={playerId}
+                  onMove={(id,point)=>position(point,false,id)} onSelect={select} onUnavailable={holoUnavailable}/>
+              </Suspense>:<svg className="coach-map" viewBox="0 0 1000 1000" role="img" tabIndex={0}
                 aria-label="我方 2D 开局图，拖拽、点击或用方向键调整" data-testid="coach-map"
                  {...gesture}
                 onKeyDown={event => {
@@ -307,7 +327,7 @@ export function CoachControlDialog({ board, map, teamId, initialPlayerId, onAppl
                 <path d={mask} fill="#28ecc8" opacity=".4"/>
                 {(board.attacking ? map.buyBarriers.attack : map.buyBarriers.defense).map(b =>
                   <line key={b.id} x1={b.from.x} y1={b.from.y} x2={b.to.x} y2={b.to.y}
-                    stroke="#ffd391" strokeWidth="6" strokeLinecap="round"/>)}
+                    stroke="#68ffdf" strokeWidth="7" strokeLinecap="round"/>)}
                 {map.siteZones.map(s => <text key={s.site} x={s.center.x} y={s.center.y}
                   fontSize="45" fontWeight="900" fill="white" textAnchor="middle">{s.site}</text>)}
                 {markers.map(({ i, id, chosen, pos }) => {
@@ -324,13 +344,14 @@ export function CoachControlDialog({ board, map, teamId, initialPlayerId, onAppl
                     {shift !== 0 && <line x2={shift} stroke="white" strokeWidth="2"/>}
                     <circle cx={shift} r={chosen ? 25 : 19} stroke={chosen ? '#a3ffef' : 'white'} strokeWidth="4" fill={chosen ? '#26e8bc' : '#17263b'}/>
                     <text x={shift} y="10" fontSize="28" fontWeight="900" textAnchor="middle" fill={chosen ? '#001b18' : 'white'}>{i + 1}</text>
+                    <text x={shift} y="-29" fontSize="21" fontWeight="800" textAnchor="middle" fill="white" stroke="#1a2530" strokeWidth="3" paintOrder="stroke">{board.players[i]?.handle}</text>
                   </g>;
                 })}
                  <g ref={ghost} data-testid="coach-drag-preview" visibility="hidden" pointerEvents="none">
                    <circle r="27" fill="currentColor" fillOpacity=".22" stroke="currentColor" strokeWidth="5" strokeDasharray="9 6"/>
                    <path d="M-10 0H10M0 -10V10" stroke="currentColor" strokeWidth="4"/>
                  </g>
-               </svg>
+               </svg>}
                <p>{findNearestCallout(map, pose.position)?.calloutZh} · {Math.round(pose.facingRad * 180 / Math.PI)}° · {aim ? '点击目标调整朝向' : '拖拽或点击绿色区域移动'}，开局架枪 {OPENING_HOLD_SEC} 秒。</p>
             </section>
           </div>
@@ -340,6 +361,9 @@ export function CoachControlDialog({ board, map, teamId, initialPlayerId, onAppl
           <div className="coach-tools">
             <button type="button" data-testid="coach-reset" onClick={() => apply([], '已恢复全队 AI 默认。')}><RotateCcw/> 恢复 AI 默认</button>
             <button type="button" data-testid="coach-load" onClick={load}>套用预设</button>
+            {halfKey&&<button type="button" data-testid="opening-half-save" onClick={saveHalf} disabled={!orders.some(o=>o.pose)}>设为本图本半场默认</button>}
+            {halfKey&&<button type="button" data-testid="opening-half-reset" onClick={resetHalf}>重置本半场默认</button>}
+            <button type="button" data-testid="opening-only-round" onClick={()=>setNotice('本次调整仅本回合生效，不改半场默认。')}>仅本回合生效</button>
             <button type="button" data-testid="coach-save" disabled={!orders.length} onClick={save}>保存{side}预设</button>
           </div>
         </footer>

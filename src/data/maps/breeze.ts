@@ -1,3 +1,4 @@
+import { applyOpeningCalibration } from './openingCalibration';
 import { buildExpansionMap } from './expansionFactory';
 import { floorPlan, routes, site, startingFive } from './authoredLayout';
 import { rectPoly } from './helpers';
@@ -150,3 +151,5 @@ export const BREEZE_MAP = buildExpansionMap({
     ['br-bp1','B','Ruin','遗迹',136,257,1.57], ['br-bp2','B','Tunnel','隧道',221,241,1.57],
   ],
 });
+
+applyOpeningCalibration(BREEZE_MAP);

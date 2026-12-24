@@ -2,10 +2,18 @@ import type { Point2D, SiteId, TacticalMapData } from '../../../types';
 import type { TacticalMapProps } from '../TacticalMap';
 
 export type HoloFocus = SiteId | 'overview';
+export interface HoloOpeningSetup {
+  attacking:boolean;
+  rects:readonly [number,number,number,number][];
+  selectedId:string;
+  onMove:(id:string,point:Point2D)=>void;
+  onSelect:(id:string)=>void;
+  snap:(point:Point2D)=>Point2D|null;
+}
 export type HoloFrame = Pick<TacticalMapProps,
   'positionCuts' | 'replayRevision' | 'simSpeed' | 'map' | 'players' | 'activeUtilities' | 'tracers' | 'damagePopups' | 'ultimateCasts' | 'killFeed' |
   'povPlayerId' | 'attackingSide' | 'spikePlanted' | 'spikePosition' | 'roundNumber' | 'roundPhase' | 'roundElapsedSec' | 'paused' | 'renderSuspended'
-> & { following?: boolean; abilityHighlights?: readonly { playerId: string; label: string }[]; spikeTimerSec?: number };
+> & { following?: boolean; abilityHighlights?: readonly { playerId: string; label: string }[]; spikeTimerSec?: number; openingSetup?: HoloOpeningSetup };
 
 export function mapToStage(point: Point2D, space: number, height = 0) {
   return [point.x - space / 2, height, point.y - space / 2] as const;

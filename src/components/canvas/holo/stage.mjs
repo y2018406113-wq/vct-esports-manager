@@ -44,6 +44,37 @@ export function createHoloStage(host,labels,map,onUnavailable,onFocusChange) {
   const mark=v();
   let flight=null, hover=null, activePointer=null, activeFocus='overview';
   let last, lastRound, eventClock=0, width=0, height=0, inView=false;
+  let setupFrame,setupGroup,setupGhost,setupDrag,setupSide;
+  const setupRay=new T.Raycaster(),setupPlane=new T.Plane(new T.Vector3(0,1,0),0),setupHit=v();
+  function makeSetupOverlay(edit){
+    if(setupGroup&&setupSide===edit.attacking)return;
+    if(setupGroup){scene.remove(setupGroup);disposeTree(setupGroup)}
+    setupSide=edit.attacking;setupGroup=new T.Group();
+    const floor=[],walls=[];
+    const pt=(x,y,h)=>[x-map.coordinateSpace/2,groundAt(x,y)+h,y-map.coordinateSpace/2];
+    const quad=(out,a,b,c,d)=>out.push(...a,...b,...c,...a,...c,...d);
+    for(const [x,y,w,h] of edit.rects)quad(floor,pt(x,y,2.2),pt(x+w,y,2.2),pt(x+w,y+h,2.2),pt(x,y+h,2.2));
+    const side=edit.attacking?'attack':'defense';
+    for(const {from,to} of map.buyBarriers[side])quad(walls,pt(from.x,from.y,2),pt(to.x,to.y,2),pt(to.x,to.y,13),pt(from.x,from.y,13));
+    const mesh=(vertices,opacity)=>{const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
+      return new T.Mesh(geo,new T.MeshBasicMaterial({color:0x40f5db,opacity,transparent:true,depthWrite:false,side:T.DoubleSide}))};
+    setupGroup.add(mesh(floor,.28),mesh(walls,.68));
+    setupGhost=new T.Mesh(new T.RingGeometry(11,16,28),new T.MeshBasicMaterial({color:0x75ffdf,transparent:true,opacity:.9,side:T.DoubleSide,depthWrite:false}));
+    setupGhost.rotation.x=-Math.PI/2;setupGhost.visible=false;setupGroup.add(setupGhost);
+    scene.add(setupGroup);
+  }
+  function setupPoint(event){
+    const b=renderer.domElement.getBoundingClientRect();
+    if(!b.width||!b.height)return null;
+    mouse.set(clamp((event.clientX-b.left)/b.width,0,1)*2-1,1-clamp((event.clientY-b.top)/b.height,0,1)*2);
+    setupRay.setFromCamera(mouse,camera);
+    let h=0;
+    for(let i=0;i<4;i++){
+      setupPlane.constant=-h;if(!setupRay.ray.intersectPlane(setupPlane,setupHit))return null;
+      h=groundAt(setupHit.x+map.coordinateSpace/2,setupHit.z+map.coordinateSpace/2);
+    }
+    return setupFrame?.openingSetup?.snap({x:setupHit.x+map.coordinateSpace/2,y:setupHit.z+map.coordinateSpace/2})??null;
+  }
   let drawWidth=0, drawHeight=0, pixelRatio=0, paused=true, suspended=false;
 
   function visibility(){
@@ -242,6 +273,7 @@ export function createHoloStage(host,labels,map,onUnavailable,onFocusChange) {
       updateCutaway();
       camera.updateProjectionMatrix();
       camera.updateMatrixWorld();
+      if(frame.openingSetup)renderer.domElement.dataset.setupSeats=JSON.stringify(frame.players.map(p=>({id:p.playerId,...project(new T.Vector3(...mapToStage(p.position,map.coordinateSpace,groundAt(p.position.x,p.position.y)+12)))})));
       const reserved=positionSites();
       const zoom=pose ? 3.7 : orbit.zoom;
       const stats=dynamics.update(frame,{dt,time:eventClock,frozen,width,height,changed,zoom,hover,reserved,isOccluded});
@@ -306,10 +338,27 @@ export function createHoloStage(host,labels,map,onUnavailable,onFocusChange) {
     };
     listen(canvas,'pointerdown',event=>{
       if(pose||!event.isPrimary||event.button!==0)return;
+      if(setupFrame?.openingSetup){
+        const here=pointer(event);
+        let best=null,dist=29;
+        for(const p of setupFrame.players){
+          const at=project(new T.Vector3(...mapToStage(p.position,map.coordinateSpace,groundAt(p.position.x,p.position.y)+12)));
+          const d=Math.hypot(here.x-at.x,here.y-at.y);
+          if(d<dist){dist=d;best=p}
+        }
+        if(best){
+          canvas.setPointerCapture(event.pointerId);setupDrag={id:best.playerId,pointer:event.pointerId};
+          setupFrame.openingSetup.onSelect(best.playerId);event.preventDefault();return;
+        }
+      }
       canvas.setPointerCapture(event.pointerId);
       activePointer={x:event.clientX,y:event.clientY};
     });
     listen(canvas,'pointermove',event=>{
+      if(setupDrag?.pointer===event.pointerId){
+        const pt=setupPoint(event);if(pt&&setupGhost){setupGhost.position.set(...mapToStage(pt,map.coordinateSpace,groundAt(pt.x,pt.y)+3));setupGhost.visible=true}
+        pump.wake();event.preventDefault();return;
+      }
       hover=pointer(event);
       if(!activePointer||!canvas.hasPointerCapture(event.pointerId)){
         dynamics.hover(hover);
@@ -322,7 +371,15 @@ export function createHoloStage(host,labels,map,onUnavailable,onFocusChange) {
       activePointer={x:event.clientX,y:event.clientY};
     });
     listen(canvas,'pointerleave',()=>{hover=null;dynamics.hover(null)});
-    listen(canvas,'lostpointercapture',()=>{activePointer=null});
+    const cancelSetup=()=>{setupDrag=null;if(setupGhost)setupGhost.visible=false;pump.wake()};
+    listen(canvas,'pointerup',event=>{
+      if(setupDrag?.pointer!==event.pointerId)return;
+      const id=setupDrag.id,pt=setupPoint(event);cancelSetup();
+      if(pt)setupFrame?.openingSetup?.onMove(id,pt);
+      if(canvas.hasPointerCapture(event.pointerId))canvas.releasePointerCapture(event.pointerId);
+    });
+    listen(canvas,'pointercancel',cancelSetup);
+    listen(canvas,'lostpointercapture',()=>{activePointer=null;cancelSetup()});
     listen(canvas,'keydown',event=>{
       const amount=event.key==='+'||event.key==='=' ? 1 : event.key==='-' ? -1 : 0;
       const turn=event.key==='ArrowLeft' ? -.14 : event.key==='ArrowRight' ? .14 : 0;
@@ -353,6 +410,9 @@ export function createHoloStage(host,labels,map,onUnavailable,onFocusChange) {
     observer.observe(host);
     return {
       update(frame){
+        setupFrame=frame;
+        if(frame.openingSetup)makeSetupOverlay(frame.openingSetup);
+        if(setupGroup)setupGroup.visible=!!frame.openingSetup;
         if(suspended!==!!frame.renderSuspended){
           suspended=!!frame.renderSuspended;
           visibility();

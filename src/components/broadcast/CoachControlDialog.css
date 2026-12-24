@@ -62,3 +62,18 @@
   .coach-sheet header p, .coach-sheet h2 span { display: none; }
   .coach-sheet header, .coach-sheet footer { padding-block: .2rem; }
 }
+
+.coach-sheet[data-setup="true"] .coach-columns {grid-template-columns:1fr;}
+.coach-sheet[data-setup="true"] .coach-columns>section:first-child {display:none;}
+.coach-sheet[data-setup="true"] .coach-map {width:min(100%,65vh);}
+.coach-sheet .opening-holo-board {width:min(100%,65vh);margin:auto;aspect-ratio:1;}
+.coach-sheet .opening-formations button {white-space:nowrap;}
+.coach-sheet .opening-holo-board canvas {touch-action:none;cursor:grab;}
+.coach-sheet .opening-holo-board canvas:active {cursor:grabbing;}
+@media(max-width:48rem) {
+  .coach-sheet[data-setup="true"] .coach-map,.coach-sheet .opening-holo-board {width:100%;max-width:100%;}
+  .coach-sheet .coach-roster {grid-template-columns:repeat(3,minmax(0,1fr))}
+  .coach-sheet .opening-formations button {flex:1 1 40%;}
+  .mdm-buy-detail:has([data-testid="opening-auto-pause"]) {display:grid;grid-template-columns:1fr 1fr;max-width:100%;}
+  .mdm-buy-detail:has([data-testid="opening-auto-pause"]) button {padding-inline:.3rem;min-width:0;}
+}

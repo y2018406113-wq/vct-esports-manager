@@ -71,7 +71,7 @@ export function HoloMap({ frame, onUnavailable, onFollowPov }: Props) {
           aria-label="选手视角（POV）" aria-pressed={!!following}
           onClick={() => onFollowPov(following ? null : seat?.playerId ?? null)}>选手视角</button>}
       </div>
-      <p>{following ? '点击选手切换 · 阵亡自动跟随队友' : '拖动旋转 · 滚轮缩放'}</p>
+      <p>{frame.openingSetup?'拖拽任意己方棋子 · 非法点位自动吸附':following ? '点击选手切换 · 阵亡自动跟随队友' : '拖动旋转 · 滚轮缩放'}</p>
     </div>
   </section>;
 }

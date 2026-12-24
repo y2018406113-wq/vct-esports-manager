@@ -3,6 +3,7 @@ import { MAPS_BY_ID, TEAMS_BY_ID } from '../data';
 import type { ActiveUtilityInstance, LivePlayerState, MapId, TeamSide } from '../types';
 import { CombatResolver } from './CombatResolver';
 import { planControl } from './DefaultControl';
+import { openingRegion } from './OpeningSetup';
 import { getTeamIglStats } from './IglModifiers';
 import { FIXED_DT, MatchSimulator } from './SimulationLoop';
 import { TacticalAI } from './TacticalAI';
@@ -117,11 +118,14 @@ describe('长枪局默认分线与二次呼叫', () => {
     for (const p of d.allies) {
       const spot = staged.get(p.playerId)!;
       expect(d.map.buyBarriers.attackPrepSpots).toContain(spot);
+      expect(openingRegion(d.map,true).contains(spot.position)).toBe(true);
       p.position = { ...spot.position };
       p.facingRad = spot.facingRad;
     }
+    const forward = d.allies.find(p => staged.get(p.playerId)?.id === 'lotus-atk-prep-2')!;
+    // The calibrated barrier is farther back. Test the same short approach after it drops.
+    forward.position = { x:720, y:645 };
     d.ai.syncPositionsToCurrent(d.allies);
-    const forward = d.allies.find(p => p.position.x === 720 && p.position.y === 645)!;
     const initial = { ...forward.position };
     for (let tick = 1; tick <= 120; tick++) d.step(tick * FIXED_DT);
     expect(forward.position.x).toBeLessThan(initial.x);

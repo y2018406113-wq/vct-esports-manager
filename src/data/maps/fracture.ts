@@ -1,3 +1,4 @@
+import { applyOpeningCalibration } from './openingCalibration';
 import { FRACTURE_VOID_WALLS, FRACTURE_WALKABLE_GRID } from './expansionGrids';
 import { buildExpansionMap } from './expansionFactory';
 import { smoke } from './smokes';
@@ -203,3 +204,5 @@ export const FRACTURE_MAP = buildExpansionMap({
     { id: 'lbl-fracture-atk-n', text: 'ATK NORTH', textZh: '北进攻点', position: { x: 504, y: 142 }, zone: 'Spawn' },
   ],
 });
+
+applyOpeningCalibration(FRACTURE_MAP);

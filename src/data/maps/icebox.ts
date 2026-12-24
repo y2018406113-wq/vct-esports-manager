@@ -1,3 +1,4 @@
+import { applyOpeningCalibration } from './openingCalibration';
 import { buildExpansionMap } from './expansionFactory';
 import { floorPlan, routes, site, startingFive } from './authoredLayout';
 import { rectPoly } from './helpers';
@@ -164,3 +165,5 @@ export const ICEBOX_MAP = buildExpansionMap({
     ['ib-10','B','Site','黄箱后',181,300,1.57],
   ],
 });
+
+applyOpeningCalibration(ICEBOX_MAP);

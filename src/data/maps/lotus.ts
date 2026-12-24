@@ -1,3 +1,4 @@
+import { applyOpeningCalibration } from './openingCalibration';
 import type { TacticalMapData } from '../../types';
 import { smoke } from './smokes';
 import {
@@ -870,3 +871,5 @@ export const LOTUS_MAP: TacticalMapData = {
     },
   ],
 };
+
+applyOpeningCalibration(LOTUS_MAP);
