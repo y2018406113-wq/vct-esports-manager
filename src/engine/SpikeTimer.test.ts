@@ -75,3 +75,18 @@ it('five seconds of delayed access changes a viable late retake into a real deto
   expect(delayed.round.roundHistory[0]).toMatchObject({ reason: 'SPIKE_DETONATED', winnerSide: 'A' });
   expect(delayed.round.spikeTimerSec).toBe(0);
 });
+
+it('a safe carrier starts immediately with 5.6 seconds left but cannot extend an expired round', () => {
+  for (const time of [5.6, 3.5]) {
+    const {sim,frame,atk,def}=setup();
+    def.position={...map.defenderSpawn};
+    sim.setPlayerMicroCommand(def.playerId,'HOLD_ANGLE');
+    sim.setPlayerMicroCommand(atk.playerId,'AUTO');
+    atk.position={...spike};atk.hasSpike=true;
+    frame.phaseTimeRemainingSec=time;
+    for(let i=0;i<400&&!sim.getSnapshot().round.spikePlanted&&!sim.getSnapshot().round.roundHistory.length;i++)sim.stepFixedTick(FIXED_DT);
+    const snap=sim.getSnapshot();
+    if(time>4)expect(snap.round.spikePlanted).toBe(true);
+    else expect(snap.round.roundHistory[0]).toMatchObject({reason:'TIME_EXPIRED',winnerSide:'B'});
+  }
+});

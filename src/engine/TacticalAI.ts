@@ -434,6 +434,11 @@ export class TacticalAI {
   private plantingPlayerId: string | null = null;
   private plantingSite?: SiteId;
   private whiteboardPlantPoint?: Point2D;
+  // A clear site is an objective, not another transient combat target.
+  private securePlant?: {
+    carrierId: string; site: SiteId; point: Point2D;
+    guards: Map<string, { position: Point2D; watchPoint: Point2D }>;
+  };
   private spikeTrips: Record<'plant' | 'recover' | 'defuse', SpikeTrip | undefined> = {
     plant: undefined, recover: undefined, defuse: undefined,
   };
@@ -1138,6 +1143,7 @@ export class TacticalAI {
     this.plantingPlayerId = null;
     this.plantingSite = undefined;
     this.whiteboardPlantPoint = undefined;
+    this.securePlant = undefined;
     this.spikePlantProgress = 0;
   }
 
@@ -3559,8 +3565,86 @@ export class TacticalAI {
         attackers.filter(a => distance(a.position, dropped) <= 180 && !redirected(a) && !attackThreat(a, dropped)),
         [{ position: dropped }], SPIKE_PICKUP_RADIUS, roundTimeSec, phaseTimeRemainingSec - PLANT_DURATION_SEC, dt)
       : undefined;
+    // A carrier already on a cleared site must not be sent back through an
+    // old rotate, execute gate, or distant duel. Keep one immutable point.
+    const carrier = !spikePlanted ? attackers.find(p => p.hasSpike) : undefined;
+    const directThreatAt = (point: Point2D) => defenders.some(d =>
+      distance(d.position, point) < 180 &&
+      checkLineOfSight(map, point, d.position, utilities.activeUtilities) === 'clear');
+    const zoneSafe = (zone: TacticalMapData['siteZones'][number], actor: LivePlayerState) =>
+      !defenders.some(d => pointInPolygon(d.position, zone.plantPolygon)) &&
+      !directThreatAt(actor.position) && !directThreatAt(zone.plantPoint);
+    if (this.securePlant && (!carrier || carrier.playerId !== this.securePlant.carrierId ||
+        redirected(carrier) || plantThreat(carrier) ||
+        (!this.plantingPlayerId && directThreatAt(this.securePlant.point)))) {
+      this.cancelPlant();
+    }
+    if (carrier && !this.securePlant && !redirected(carrier) && defenders.length &&
+        !carrier.ledgeJump && phaseTimeRemainingSec + dt >= PLANT_DURATION_SEC - this.spikePlantProgress) {
+      const zone = map.siteZones.find(z => pointInPolygon(carrier.position, z.plantPolygon) &&
+        isPointWalkable(map, carrier.position, 1) && zoneSafe(z, carrier));
+      const move = this.movements.get(carrier.playerId);
+      const leaving = zone && move && distance(move.rawGoal, zone.plantPoint) > 100 &&
+        distance(move.rawGoal, zone.plantPoint) > distance(carrier.position, zone.plantPoint) + 55;
+      const priority = zone && (zone.site !== activeTargetSite ||
+        this.plan.executeStartSec === null || !!rotate || !!leaving || phaseTimeRemainingSec <= 6);
+      // Do not replace a normal, already-running correct-site channel. A
+      // genuinely stale/alternate objective or the last possible window is
+      // the intervention, not every routine plant.
+      if (zone && priority && !this.plantingPlayerId && !move?.evacuation) {
+        this.securePlant = { carrierId: carrier.playerId, site: zone.site,
+          point: { ...carrier.position }, guards: new Map() };
+        this.syncPositionsToCurrent([carrier]);
+      }
+    }
+    const securedPlant = this.securePlant;
+    const securedZone = securedPlant && getSiteZone(map, securedPlant.site);
     for (const atk of attackers) {
       if (atk.ledgeJump && this.advanceLedgeJump(dt, atk)) continue;
+      if (securedPlant && securedZone && !spikePlanted) {
+        if (dodge?.(atk, attackers, atk.hasSpike && phaseTimeRemainingSec <= PLANT_DURATION_SEC + .85)) {
+          if (atk.playerId === securedPlant.carrierId) this.cancelPlant();
+          continue;
+        }
+        const hasBoard = this.whiteboardPlayers.has(atk.playerId);
+        if (atk.playerId === securedPlant.carrierId) {
+          if (hasBoard) this.releaseWhiteboard(atk, utilities);
+          if (distance(atk.position, securedPlant.point) <= 7 &&
+              pointInPolygon(atk.position, securedZone.plantPolygon)) {
+            if (!this.plantingPlayerId) this.syncPositionsToCurrent([atk]);
+            securedPlant.point = { ...atk.position };
+            this.advancePlant(atk, securedZone.site, securedPlant.point, map, dt, output);
+          } else {
+            atk.aiState = 'EXECUTE';
+            atk.intentLabel = '安全下包 · 前往掩体落点';
+            this.setGoal(map, atk, securedPlant.point, securedZone.center, SPIKE_RUN_SPEED);
+            this.advancePlayerMovement(dt, map, atk);
+          }
+          continue;
+        }
+        // Cover the near retake lanes. Do not send the entire group hunting
+        // deeper while the carrier has no gun; retain explicit coach orders.
+        if (!redirected(atk) && !hasBoard) {
+          let guard = securedPlant.guards.get(atk.playerId);
+          if (!guard) {
+            const local = map.postPlantSpots.filter(s => s.site === securedZone.site &&
+              distance(s.position, securedPlant.point) <= 125 && isPointWalkable(map, s.position, 2) &&
+              !Array.from(securedPlant.guards.values()).some(g => distance(g.position, s.position) < 24));
+            const choices = local.sort((a,b)=>distance(atk.position,a.position)-distance(atk.position,b.position));
+            const best = choices[0];
+            guard = distance(atk.position,securedPlant.point) <= 125
+              ? {position:{...atk.position},watchPoint:best?.watchPoint ?? securedZone.center}
+              : best ?? {position:securedZone.plantPoint,watchPoint:securedZone.center};
+            securedPlant.guards.set(atk.playerId,guard);
+            this.syncPositionsToCurrent([atk]);
+          }
+          atk.aiState = 'TRADE';
+          atk.intentLabel = '掩护下包 · 架住回防口';
+          this.setGoal(map, atk, guard.position, guard.watchPoint, distance(atk.position,guard.position)<2?0:.94);
+          this.advancePlayerMovement(dt, map, atk, false, findClearDuelTarget(atk,defenders,160));
+          continue;
+        }
+      }
       const hasWhiteboard = hasPaintedOrders && this.whiteboardPlayers.has(atk.playerId);
       if (openingOrders && !hasWhiteboard && holdingOpening(atk)) continue;
       if (dodge?.(atk, attackers, atk.hasSpike && phaseTimeRemainingSec <= PLANT_DURATION_SEC + 0.85)) continue;

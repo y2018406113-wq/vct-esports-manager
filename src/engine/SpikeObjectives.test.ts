@@ -116,3 +116,36 @@ describe('爆能器实现的残局优先级', () => {
     expect(ai.getSnapshotState(true, 'A', spike).defuseProgress).toBe(1);
   });
 });
+
+describe('safe site objective priority', () => {
+  it('plants early on the cleared alternate site and escorts rather than continuing the old A plan', () => {
+    const carrier = actor('carrier', 'A', siteB.plantPoint);
+    const escort = actor('escort', 'A', siteB.defaultPostPlantPositions[0]!);
+    const guard = actor('guard', 'B', haven.defenderSpawn);
+    const {step, ai} = frameSetup([carrier, escort, guard]);
+    carrier.hasSpike = true;
+    let landed;
+    for (let t=0; t<=245 && !landed; t++) {
+      landed = step(15 + t*FIXED_DT, 85 - t*FIXED_DT).spikePlantedNow;
+      if (t===0) {
+        expect(ai.isPlayerBusyWithSpike(carrier.playerId)).toBe(true);
+        expect(escort.intentLabel).toContain('掩护下包');
+      }
+    }
+    expect(landed?.site).toBe('B');
+    expect(distance(carrier.position,siteB.plantPoint)).toBeLessThan(8);
+  });
+
+  it('does not let a near visible defender cancel survival decisions just for an already clear objective', () => {
+    const carrier = actor('carrier', 'A', siteA.plantPoint);
+    const guard = actor('guard', 'B', haven.defenderSpawn);
+    const {step, ai} = frameSetup([carrier, guard]);
+    carrier.hasSpike = true;
+    step(15,85);
+    expect(ai.isPlayerBusyWithSpike(carrier.playerId)).toBe(true);
+    guard.position = {...carrier.position};
+    const next=step(15+FIXED_DT,85-FIXED_DT);
+    expect(next.spikePlantedNow).toBeUndefined();
+    expect(ai.isPlayerBusyWithSpike(carrier.playerId)).toBe(false);
+  });
+});
