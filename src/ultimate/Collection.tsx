@@ -2,12 +2,13 @@ import { lazy, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft, Volume2, VolumeX, Trophy, Lock, Check, Plus, Layers, Sparkles } from 'lucide-react'
 import { FirstVisitFanNotice, FooterFanDisclaimer } from '../components/lobby/FanWorkDisclaimer'
 import { packs, packKeys, pool, regions, type Pack } from './pool'
-import { activeBonds, atRisk, bonds, canPick, challenges, checks, choices, commit, initial, key,
+import { activeBonds, atRisk, bonds, canPick, challenges, checks, choices, commit, key,
   openPack, place, quests, read, solve, stageOf, submit, type Club, type Quest } from './club'
 import { Foil, Opening, Player, tierOf } from './Collectibles'
 import { play, silence, unlock } from './sound'
 import './collection.css'
 
+import { useWriter, mayWrite } from './writer'
 import { ViewBoundary } from '../components/loadPanel'
 
 const CupDesk=lazy(()=>import('./CupDesk'))
@@ -32,19 +33,20 @@ function Warehouse({c,save,notify,select,cup}:Props & {cup:()=>void,select:(pack
   return <>
     <div className="ut-heading">
       <div><small>COLLECTION　/　01</small><h1>卡包仓库 <em>{amount(c)}</em></h1></div>
-      <button className="ut-main" onClick={cup}>CN 挑战杯</button><button className="ut-main" onClick={()=>setCups(true)}><Trophy size={18}/>模拟赢下杯赛领包<span>（阶段一试玩专用）</span></button>
+      <button className="ut-main" onClick={cup}><Trophy size={18}/>{c.cup?.status==='active'?'继续征程':'CN 挑战杯'}　→</button>
+      {import.meta.env.DEV && <button onClick={()=>setCups(true)}>模拟赢下杯赛领包</button>}
     </div>
     <section className={'ut-shelf'+(keys.length>5?' extended':'')}>
       {keys.map(k=><button key={k} className={'ut-product tier'+tierOf(k)+(c.stock[k]?'':' empty')}
-        onClick={()=>c.stock[k]?select(k):setCups(true)}>
+        onClick={()=>c.stock[k]?select(k):cup()}>
         <Foil pack={k}/>
         <strong>{packs[k].name}</strong>
         <span>{packs[k].info}　·　S {+(packs[k].s*100).toFixed(1)}%</span>
-        <b>{c.stock[k]?'× '+c.stock[k]:'领包 +'}</b>
+        <b>{c.stock[k]?'× '+c.stock[k]:'暂无库存'}</b>
       </button>)}
     </section>
     <div className="ut-note"><Layers size={18}/> 每包 3 张　·　整包概率　·　重复卡可用于 SBC</div>
-    {cups && <Modal close={()=>setCups(false)}>
+    {import.meta.env.DEV && cups && <Modal close={()=>setCups(false)}>
       <small>PLAYTEST　/　奖杯室</small><h2>模拟赢下杯赛</h2>
       {regular.map(k=><button key={k} className={'ut-cup tier'+tierOf(k)} onClick={()=>win(k)}>
         <Trophy size={19}/><strong>{packs[k].cup}</strong><span>{packs[k].name}</span><b>× {c.stock[k]||0}　＋</b>
@@ -134,15 +136,15 @@ function Library({c,mode,onPick,picked=[]}:{c:Club,mode:'sbc'|'team'|'book',onPi
     <div className="ut-filters">{['全部',...regions].map(r=><button key={r} aria-pressed={r===region} onClick={()=>setRegion(r)}>{r}</button>)}</div>
     {list.length===0 && <p className="ut-note">暂无藏卡，拆包后再来</p>}
     <div className="ut-library">{list.map(p=>{
-      const id=p.id,locked=c.locked.includes(id),first=c.squad.includes(id),num=left(id)
+      const id=p.id,locked=c.locked.includes(id),first=c.squad.includes(id),frozen=c.cup?.status==='active'&&c.cup.lineup.includes(id),num=left(id)
       const known=c.owned[id]!==undefined
-      return <button key={id} disabled={!num || (mode==='sbc' && (locked||first))}
+      return <button key={id} disabled={!num || (mode==='sbc' && (locked||first||frozen))}
         className={known?'':'unknown'} draggable={mode==='team'} onDragStart={e=>e.dataTransfer.setData('text/plain',id)}
         onClick={()=>onPick(id)}>
         <Player id={id}/>
         <span>{p.team} · {p.grade}　{known?'×'+num:'未获'}</span>
         {book && <small>{p.event || p.region}</small>}
-        <b>{locked && <Lock size={13}/>}{first?'首发':num>1?'重复':''}</b>
+        <b>{locked && <Lock size={13}/>}{frozen?'杯赛':first?'首发':num>1?'重复':''}</b>
       </button>
     })}</div>
   </div>
@@ -177,7 +179,15 @@ function Team({c,save,notify}:Props){
   </div>
 }
 export default function Collection(){
-  const [c,setClub]=useState(()=>{try{return read(localStorage)}catch{return initial()}})
+  const status=useWriter()
+  if(status!=='ready')return <div className="ut"><div className="ut-body" role="status">
+    {status==='waiting'?'正在等候写入权，请先关闭其他典藏标签页。':'无法安全保存，请检查浏览器本地存储后重试。'}
+    <a href="./">　返回大厅</a>
+  </div></div>
+  return <ViewBoundary exit={()=>location.reload()}><ClubHome/></ViewBoundary>
+}
+function ClubHome(){
+  const [c,setClub]=useState(()=>read(localStorage))
   const [desk,setDesk]=useState(false)
   const [view,setView]=useState(0)
   const [stage,setStage]=useState<Pack|undefined>(c.result?.pack)
@@ -194,6 +204,7 @@ export default function Collection(){
     const n=change(latest.current)
     if(n===latest.current)return true
     try{
+      if(!mayWrite())throw Error('写入权已过期')
       latest.current=commit(localStorage,latest.current,n)
       setClub(latest.current)
       return true
@@ -208,7 +219,7 @@ export default function Collection(){
     return ()=>{window.removeEventListener('storage',changed);silence();window.clearTimeout(timeout.current)}
   },[])
   if(desk && !stage)return <ViewBoundary exit={()=>setDesk(false)}>
-    <CupDesk club={c} update={update} exit={()=>setDesk(false)} team={()=>{setDesk(false);setView(2)}}/>
+    <CupDesk open={pack=>{setDesk(false);setStage(pack);window.scrollTo(0,0)}} club={c} update={update} exit={()=>setDesk(false)} team={()=>{setDesk(false);setView(2)}}/>
   </ViewBoundary>
   const props={c,save,notify}
   return <>
@@ -227,7 +238,7 @@ export default function Collection(){
           }}>{c.muted?<VolumeX/>:<Volume2/>}</button>
         </header>
         <div className="ut-body">
-          {view===0 && <Warehouse {...props} cup={()=>setDesk(true)} select={setStage}/>}
+          {view===0 && <Warehouse {...props} cup={()=>{setDesk(true);window.scrollTo(0,0)}} select={setStage}/>}
           {view===1 && <SBC {...props}/>}
           {view===2 && <Team {...props}/>}
           {view===3 && <><small>ARCHIVE　/　04</small><h1>俱乐部图鉴 <em>{Object.keys(c.owned).length} / {pool.length}</em></h1>

@@ -100,7 +100,7 @@ export interface IndependentSession {
   saveDraft: (scope: string, draft?: MatchPreparation) => Promise<boolean>;
   checkpoint: (live: SerializedLiveMatchState) => void;
   finish: (snapshot: SimulationSnapshot) => void;
-  observe?: (frame: ReplayObservation) => void;
+  observe?: (frame: ReplayObservation, source: 'live' | 'skip') => void;
   audio: typeof sharedAudioEngine;
   mute: (muted: boolean) => void;
   matchStore: typeof useMatchStore;
@@ -429,9 +429,9 @@ function NativeLiveMatchView({
       const teamA=sanitizeMatchEntryState(cfg.teamA),teamB=sanitizeMatchEntryState(cfg.teamB);
       if(teamA.roster.length!==5||teamB.roster.length!==5)throw new Error('比赛需要两支队伍各有五名合法首发。');
       const sim = cfg.restoreState
-        ? MatchSimulator.restore({...cfg.restoreState,teamA,teamB}, scoreOnlyMap)
+        ? MatchSimulator.restore({...cfg.restoreState,teamA,teamB}, scoreOnlyMap, !!session)
         : new MatchSimulator({
-            matchId: cfg.matchId,
+            matchId: cfg.matchId, neutralMorale: !!session,
             seed: session ? cfg.matchId : cfg.isCareerMatch
               ? fixtureSeed(career.seasonYear, cfg.matchId, cfg.teamA.id, cfg.teamB.id)
               : JSON.stringify(['exhibition', cfg.teamA.id, cfg.teamB.id, cfg.bestOf]),
@@ -552,7 +552,7 @@ function NativeLiveMatchView({
     let lastPublishedRound: HighlightClip | null = null;
     const observeRound = (observation: ReplayObservation) => {
       observedFixedTick = true;
-      session?.observe?.(observation);
+      session?.observe?.(observation, 'live');
       const recorder = highlightRecorderRef.current;
       const clips = recorder.observe(observation);
       if (clips.length > 0) setHighlights(previous => [...previous, ...clips]);
@@ -587,6 +587,7 @@ function NativeLiveMatchView({
         const mapChanged = snap.bo3.currentMapIndex !== prevMapIndex;
         const phaseChanged = snap.phase !== prevPhase;
         if (skip) {
+          session?.observe?.(snap, 'skip');
           const done = mapChanged || snap.phase === 'MATCH_END' || snap.phase === 'TACTICAL_TIMEOUT' ||
             (roundChanged && skip !== 'map');
           if (!done && !roundChanged) {
@@ -691,6 +692,7 @@ function NativeLiveMatchView({
       if (rafId !== null) cancelAnimationFrame(rafId);
       rafId = null;
       stopInBackground();
+      if (session && !skipRef.current) flushCheckpoint();
     };
     channel.port1.onmessage = () => {
       pendingSlice = false;
@@ -733,6 +735,7 @@ function NativeLiveMatchView({
     sim.setPaused(next);
     setPaused(next);
     setStorePaused(next);
+    if (session) syncImmediate();
     setSnapshot(sim.getSnapshot());
   };
 
@@ -751,6 +754,7 @@ function NativeLiveMatchView({
     sim.setSimSpeed(speed);
     setSimSpeed(speed);
     setStoreSimSpeed(speed);
+    if (session) syncImmediate();
     setSnapshot(sim.getSnapshot());
   };
 

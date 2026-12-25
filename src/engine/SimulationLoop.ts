@@ -136,6 +136,7 @@ function cloneMapScore(score: MapScoreRecord): MapScoreRecord {
 }
 
 export interface MatchSimulatorOptions {
+  neutralMorale?: boolean;
   bansBySide?:import('../types').SeriesMapBans;
   matchId: string;
   teamA: Team;
@@ -567,7 +568,7 @@ export class MatchSimulator {
     for (const team of [options.teamA, options.teamB]) {
       const participants = drafted ? allPlayers.filter(p=>p.teamId===team.id) : team.roster;
       // 士气 / 状态 / 化学反应只作用于本场运行时副本，绝不写回 Player 基础属性
-      const modifiers = resolveTeamMoraleModifiers({
+      const modifiers = options.neutralMorale ? {} : resolveTeamMoraleModifiers({
         matchId: options.matchId,
         teamId: team.id,
         playerIds: participants.map((p) => p.id),
@@ -649,10 +650,10 @@ export class MatchSimulator {
     this.startMap(options.initialScore?.roundNumber ?? 1);
   }
 
-  public static restore(saved: SerializedLiveMatchState, scoreOnlyMap?: ScoreOnlyMap): MatchSimulator {
+  public static restore(saved: SerializedLiveMatchState, scoreOnlyMap?: ScoreOnlyMap, neutralMorale = false): MatchSimulator {
     saved = canonicalSavedAgents(saved);
     return new MatchSimulator({
-      matchId: saved.matchId,
+      matchId: saved.matchId, neutralMorale,
       teamA: saved.teamA,
       teamB: saved.teamB,
       bestOf: saved.bestOf,
