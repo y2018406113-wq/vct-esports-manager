@@ -1,16 +1,24 @@
 import type { ReplayObservation } from '../engine/HighlightRecorder'
-import type { KillFeedEvent, TeamSide } from '../types'
+import type { KillFeedEvent, TeamSide, Bo3ProgressState } from '../types'
 import type { Cup } from './cup'
 import { cards } from './pool'
 
-type Frame=Pick<ReplayObservation,'matchId'|'bo3'|'round'|'players'|'killFeed'>
+type Frame=Pick<ReplayObservation,'matchId'|'round'|'players'|'killFeed'|'phase'|'lastRoundBanner'|'teamARounds'|'teamBRounds'> & {
+  bo3:ReplayObservation['bo3'] & Partial<Bo3ProgressState>
+}
 type BroadcastSource='live'|'replay'|'skip'
-type Spotlight={key:string,card:string,player:string,rank:1|2|3,expires:number}
+export type Spotlight={key:string,card:string,player:string,rank:1|2|3|4,expires:number}
 
 // 仅消费实时固定步。队伍归属固定，不随攻守方轮换。界面只需要一个当前横幅。
 export function spotlightFeed(match:Cup['match'],side:TeamSide='A'){
   let round='',current:Spotlight|undefined
   const seen=new Set<string>(),kills=new Map<string,number>()
+  let lone='',revived=false
+  function show(player:string,rank:Spotlight['rank'],now:number){
+    if(current && current.rank>=rank)return
+    const key=round+'-'+player
+    current={key,card:match.versions[player]!,player,rank,expires:current?.key===key?current.expires:now+2000}
+  }
   function record(k:KillFeedEvent,frame:Frame,now:number){
     if(k.roundNumber!==frame.round.roundNumber || seen.has(k.id))return
     seen.add(k.id)
@@ -21,9 +29,7 @@ export function spotlightFeed(match:Cup['match'],side:TeamSide='A'){
     const n=(kills.get(k.killerId)||0)+1
     kills.set(k.killerId,n)
     if((n===1 && !k.isFirstBlood) || n>3)return
-    const key=round+'-'+k.killerId
-    if(current && current.rank>=n)return
-    current={key,card,player:k.killerId,rank:n as Spotlight['rank'],expires:current?.key===key?current.expires:now+2000}
+    show(k.killerId,n as 1|2|3,now)
   }
   return (frame:Frame,now:number,source:BroadcastSource)=>{
     if(frame.matchId!==match.id || source==='replay')return
@@ -31,6 +37,8 @@ export function spotlightFeed(match:Cup['match'],side:TeamSide='A'){
     if(round!==id){
       round=id
       current=undefined
+      lone=''
+      revived=false
       seen.clear()
       kills.clear()
     }
@@ -40,6 +48,25 @@ export function spotlightFeed(match:Cup['match'],side:TeamSide='A'){
       if(source==='skip')seen.add(k.id)
       else record(k,frame,now)
     }
+    if(source==='skip'){lone='';kills.clear();return}
+    const alive=frame.players.filter(p=>p.alive)
+    const own=alive.filter(p=>p.teamSide===side)
+    const solo=own[0]?.playerId
+    if(lone && (own.length>1 || (solo && solo!==lone)))revived=true
+    if(!lone && solo && own.length===1 && alive.length>=3 &&
+      cards[match.versions[solo]!]?.grade==='S')lone=solo
+    if(lone && !revived && frame.phase==='ROUND_END' &&
+      frame.lastRoundBanner?.roundNumber===frame.round.roundNumber && frame.lastRoundBanner.winnerSide===side){
+      show(lone,4,now)
+      lone=''
+    }
     return current
   }
+}
+
+// 依据固定队的系列胜图数判断赛点，BO1 不把首图当成决胜图。
+export function morale(frame:Frame,bestOf:1|3){
+  if(frame.phase!=='BUY_PHASE')return
+  if(bestOf===3 && frame.bo3.currentMapIndex===2 && frame.round.roundNumber===1)return '决胜图'
+  if((bestOf===1 || frame.bo3.teamAMapsWon===1) && frame.teamARounds>=12 && frame.teamARounds>frame.teamBRounds)return '赛点'
 }

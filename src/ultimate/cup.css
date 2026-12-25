@@ -93,3 +93,25 @@
 .ut-tours button[aria-pressed=false]:disabled{opacity:.52}
 .ut-bounty .ut-foil:only-child{transform:rotate(7deg)}
 .ut-tourney .ut-bracket{padding-top:22px}
+
+.ut-air{position:relative;height:52px;margin:0 0 5px;display:flex;align-items:center;color:#ffd49a;background:linear-gradient(110deg,#441924,#19131e 48%,transparent)}
+.ut-insignia,.ut-moment{display:flex;align-items:center}
+.ut-insignia{flex-wrap:wrap;font-size:13px}
+.ut-insignia>*{margin-left:12px}
+.ut-insignia b{letter-spacing:.08em}
+.ut-moment{position:absolute;right:0;top:0;width:min(100%,390px);height:100%;isolation:isolate;overflow:hidden;
+  border-left:3px solid #ffdb8a;border-right:1px solid #ffbb694d;background:linear-gradient(115deg,#5a1727,#bd273b 30%,#3b121e 72%,#180f16);
+  box-shadow:inset 0 -1px #ffa65e77;animation:ut-strike .22s ease-out}
+.ut-moment:after{content:'';position:absolute;z-index:-1;left:67%;transform:skew(-28deg);width:5px;height:100%;background:#ffe19466;box-shadow:9px 0 #ffa84544,18px 0 #fff1}
+.ut-moment picture{width:82px;height:100%;mask-image:linear-gradient(to right,transparent,#000 15%,#000 75%,transparent)}
+.ut-moment img{width:100%;height:100%;object-fit:cover;object-position:50% 23%}
+.ut-moment strong{font:bold 23px/1 "Barlow Condensed",sans-serif;color:#ffedcd;margin-left:10px}
+.ut-moment small{display:block;font:11px/1.3 sans-serif;letter-spacing:.06em;margin-top:3px}
+.ut-moment em{margin-left:auto;padding-right:12px;font:italic 800 23px "Barlow Condensed",sans-serif}
+@keyframes ut-strike{from{opacity:.1;transform:translateX(-10px)}}
+@media(max-width:720px){
+  .ut-insignia{font-size:11px}
+  .ut-moment{width:100%}
+  .ut-moment em{font-size:19px}
+}
+@media(prefers-reduced-motion:reduce){.ut-moment{animation:none}}

@@ -50,6 +50,7 @@ export interface Cup {
   lineup:string[]
   status:'active'|'won'|'out'
   match:ReturnType<typeof fixture>
+  aired?:Record<string,number>
   preparation?:MatchPreparation
   live?:SerializedLiveMatchState
   winPacks:Pack[]
@@ -103,6 +104,6 @@ export function settle(c:Club,s:Final):Club{
   const next=won && !champion ? fixture(cup.runId,round+1,cup.lineup,tour) : cup.match
   const level=champion?Math.max(unlocked(c),Math.min(order.length-1,order.indexOf(tour)+1)):unlocked(c)
   return {...c,stock,unlocked:level,titles:(c.titles||0)+Number(champion),cup:{
-    ...cup,results,match:next,status:champion?'won':won?'active':'out',live:undefined,preparation:undefined,
+    ...cup,results,aired:undefined,match:next,status:champion?'won':won?'active':'out',live:undefined,preparation:undefined,
   }}
 }

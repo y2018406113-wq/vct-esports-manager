@@ -5,6 +5,9 @@ import { createMatchStore } from '../store/useMatchStore'
 import type { Club } from './club'
 import { Foil } from './Collectibles'
 import { packs, type Pack } from './pool'
+import { activeBonds } from './club'
+import { Broadcast, createRelay, type Bulletin } from './Broadcast'
+import { silence, unlock } from './sound'
 import { spotlightFeed } from './events'
 import { format, settle } from './cup'
 
@@ -12,7 +15,9 @@ export type Update=(change:(current:Club)=>Club)=>boolean
 
 export default function Session({club,update,exit,open}:{club:Club,update:Update,exit:()=>void,open:(pack:Pack)=>void}){
   // 断点更新不能改变会话引用，否则 React 会重建模拟器。
-  const [session]=useState<IndependentSession>(()=>{
+  const [bulletin,display]=useState<Bulletin>()
+  const [active]=useState(()=>activeBonds(club.cup!.lineup))
+  const [session]=useState<IndependentSession & {relay:ReturnType<typeof createRelay>}>(()=>{
     const {match,preparation,live}=club.cup!
     const {id:matchId,teamA,teamB,firstBan}=match
     const bestOf=format(club.cup!.tour??'cn',club.cup!.results.length)
@@ -20,12 +25,15 @@ export default function Session({club,update,exit,open}:{club:Club,update:Update
       live.isCareerMatch || live.bestOf!==bestOf || live.bo3.mapOrder.length!==bestOf))throw Error('续播记录不匹配')
     const feed=spotlightFeed(match)
     const current=(c:Club)=>c.cup?.match.id===matchId && c.cup.status==='active'
+    const relay=createRelay(feed,bestOf,active.includes('首尔之巅'),club.muted,club.cup!.aired,display,
+      aired=>update(c=>current(c)?{...c,cup:{...c.cup!,aired}}:c))
     return {
+      relay,
       config:{matchId,teamA,teamB,bestOf,isCareerMatch:false,userSide:'A',upperBracketAdvantageTeamA:false,
         bpCompleted:!!live,restoreState:live,mapOrder:live?.bo3.mapOrder,mapDrafts:live?.mapDrafts,coachNotes:live?.coachNotes},
       firstBan,preparation,matchStore:createMatchStore(),audio:new AudioEngine({initialMuted:club.muted}),
-      observe:(frame,source)=>{feed(frame,performance.now(),source)},
-      mute:muted=>update(c=>({...c,muted})),
+      observe:relay.observe,
+      mute:muted=>{relay.mute(muted);update(c=>({...c,muted}))},
       saveDraft:async(scope,draft)=>scope===matchId && update(c=>current(c)&&!c.cup?.live?
         {...c,cup:{...c.cup!,preparation:draft}}:c),
       checkpoint:state=>{
@@ -37,11 +45,21 @@ export default function Session({club,update,exit,open}:{club:Club,update:Update
       },
     }
   })
-  useEffect(()=>()=>session.audio.dispose(),[session])
+  useEffect(()=>{
+    const clear=()=>{if(document.hidden)session.relay.clear()}
+    document.addEventListener('visibilitychange',clear)
+    return ()=>{
+      document.removeEventListener('visibilitychange',clear)
+      session.relay.dispose()
+      session.audio.dispose()
+      silence()
+    }
+  },[session])
   const result=club.cup!.results.find(r=>r.id===session.config.matchId)
   const rewards=result?.receipts.flatMap(r=>r.packs)??[]
   const first=rewards[rewards.length-1]
-  return <div className="ut-match"><LiveMatchView session={session} onExitToCareer={exit}
+  return <div className="ut-match" onPointerDownCapture={()=>{if(!club.muted)unlock()}} onKeyDownCapture={()=>{if(!club.muted)unlock()}}>
+    <LiveMatchView session={session} broadcastSlot={<Broadcast active={active} bulletin={bulletin}/>} onExitToCareer={exit}
     resultFooter={<div className="ut-drops">
       <div className="ut-bundle">{rewards.map((p,i)=><Foil key={i} pack={p}/>)}</div>
       <strong>{first?(rewards.length>1?'冠军加奖 · ':'胜利 · ')+rewards.length+' 包已入仓':'本届结束 · 保留已获卡包'}</strong>

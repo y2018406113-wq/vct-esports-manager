@@ -29,7 +29,7 @@ export function Foil({pack}:{pack:Pack}){
     <span className="ut-stamp">III　·　{packs[pack].name}</span><span className="ut-seam"/>
   </span>
 }
-function Portrait({image,name}:{image?:string,name:string}){
+export function Portrait({image,name}:{image?:string,name:string}){
   const [format,setFormat]=useState<'auto'|'jpeg'|'missing'>('auto')
   if(!image || format==='missing')return <span className="ut-no-photo">{image?'照片不可用':'实拍待补'}</span>
   return <picture key={format}>

@@ -5,7 +5,7 @@ import type { KillFeedEvent } from '../types'
 import { activeBonds,bonds,buildUltimateTeamMatchPayload,initial } from './club'
 import { attributes,buildSide,signature } from './roster'
 import { cards,pool } from './pool'
-import { spotlightFeed } from './events'
+import { morale, spotlightFeed } from './events'
 
 const edg=bonds[0]!.ids
 const home=buildSide('run-one','A',edg,'梦之队')
@@ -110,4 +110,30 @@ it('实况证据只认玩家出场 S 卡，拦住对方同卡、非 S、旧局�
   expect(feed(snap,2007,'live')).toBeUndefined()
   expect(feed(event(1,'k'),2100,'skip')).toBeUndefined()
   expect(feed(event(1,'k'),2200,'live')).toBeUndefined()
+})
+
+it('单人面对两敌且获胜才报残局，复活、非 S 和败局不触发',()=>{
+  const snap=new MatchSimulator(init).getSnapshot()
+  const alone=(idx:number,enemies:number)=>({...snap,players:snap.players.map((p,i)=>({...p,alive:i===idx||i>=5&&i<5+enemies}))})
+  const end={...alone(0,0),phase:'ROUND_END' as const,lastRoundBanner:{roundNumber:1,winnerSide:'A' as const,winnerShortName:'UT',reason:'ELIMINATION' as const}}
+  for(const invalid of ['复活','非S','1v1','输','跳过','有效']){
+    const feed=spotlightFeed(match)
+    feed(alone(invalid==='非S'?4:0,invalid==='1v1'?1:2),0,'live')
+    if(invalid==='复活')feed(snap,1,'live')
+    if(invalid==='输')expect(feed({...end,lastRoundBanner:{...end.lastRoundBanner,winnerSide:'B'}},2,'live')).toBeUndefined()
+    else expect(feed(end,2,invalid==='跳过'?'skip':'live')?.rank).toBe(invalid==='有效'?4:undefined)
+  }
+})
+it('首尔士气只认真实决胜图开局或我方系列赛点，平分和普通地图点不播',()=>{
+  const frame=new MatchSimulator(init).getSnapshot()
+  expect(morale(frame,1)).toBeUndefined()
+  frame.teamARounds=12
+  expect(morale(frame,1)).toBe('赛点')
+  expect(morale(frame,3)).toBeUndefined()
+  frame.bo3.teamAMapsWon=1
+  expect(morale(frame,3)).toBe('赛点')
+  frame.teamBRounds=12
+  expect(morale(frame,3)).toBeUndefined()
+  frame.bo3.currentMapIndex=2
+  expect(morale(frame,3)).toBe('决胜图')
 })

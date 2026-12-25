@@ -49,7 +49,7 @@ it.each(['tokyo','la','seoul'] as const)('%s 决赛只按系列记一次，胜�
 })
 it('BO3 双页冲突、终场和撕封写失败可恢复，重载不重抽',()=>{
   let raw=JSON.stringify(finals('la')),reject=true
-  const store={getItem:()=>raw,setItem:(_:string,v:string)=>{if(reject)throw Error('quota');raw=v}} as Storage
+  const store:Storage={length:1,clear(){},removeItem(){},key:()=>null,getItem:()=>raw,setItem:(_:string,v:string)=>{if(reject)throw Error('quota');raw=v}}
   const c=read(store),s=end(c,'ABA')
   expect(()=>commit(store,c,settle(c,s))).toThrow('quota')
   expect(read(store)).toEqual(c)
