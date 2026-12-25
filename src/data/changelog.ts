@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v5.3.1';
+export const APP_VERSION = 'v5.3.2';
 
 export interface ChangelogRelease {
   version: string;
@@ -9,6 +9,12 @@ export interface ChangelogRelease {
 
 // Newest first. Add a release here and update APP_VERSION when publishing it.
 export const CHANGELOG: readonly ChangelogRelease[] = [
+  {version:'v5.3.2',title:'职业下包与开局站位升级',entries:[
+    {title:'安全下包优先',description:'清空包点后带包人优先下包，队友掩护回防口；残秒立即就近安装，遵守4秒下包时限。'},
+    {title:'13图开局站位',description:'校准双方屏障与合法站位区，买枪期或战术暂停可用2D/2.5D拖拽摆位、快捷阵型及半场默认。自动暂停默认关闭，不打断观战。'},
+    {title:'观战与生涯体验',description:'简洁/完整观战切换、自动模拟/秒结算、新手引导、合约跳转、球探扣费确认及财务流水；300+ ACS才触发爆发新闻。'},
+    {title:'2027档案与玩家社区',description:'修正5CM及12名CN选手档案和编辑持久化，更新玩家微信群二维码与域名迁档引导。'},
+  ]},
   {version:'v5.3.1',title:'教练市场移动端签约修复',entries:[
     {title:'教练签约与解雇确认',description:'改用游戏内确认弹窗，明确预算不足、教练不可用和比赛备战限制；签约扣费与结果即时提示，兼容内置浏览器。'},
     {title:'2027 赛季目标与选边按钮',description:'王朝目标与新赛历一致显示首尔、瓦伦西亚和奥斯汀；改善 Skirmish 抢五按钮左右留白。'},

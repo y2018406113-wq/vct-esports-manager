@@ -38,6 +38,17 @@ describe('version announcement', () => {
     expect(renderToStaticMarkup(<UpdateChangelog ready/>)).not.toContain('<dialog');
   });
 
+  it('announces the opening setup update to players who already viewed v5.3.1', () => {
+    const localStorage = fakeStorage('v5.3.1');
+    vi.stubGlobal('window', { localStorage });
+    expect(initialChangelogMode()).toBe('auto');
+    const html = renderToStaticMarkup(<UpdateChangelog ready/>);
+    expect(html).toContain('安全下包优先');
+    expect(html).toContain('13图开局站位');
+    nextChangelogMode('auto', 'dismiss');
+    expect(initialChangelogMode()).toBeNull();
+  });
+
   it('opens the entire version history by hand even if the release was already seen', () => {
     const localStorage = fakeStorage(APP_VERSION);
     vi.stubGlobal('window', { localStorage });

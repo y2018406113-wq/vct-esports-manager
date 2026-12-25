@@ -22,7 +22,7 @@ export function CommunityGroup() {
       </header>
       <p className="my-3 text-sm text-copy">扫码加入玩家交流群 · 反馈建议与获取最新更新</p>
       <img width={339} height={512} className="mx-auto block h-auto max-w-full rounded-md bg-white"
-        src={import.meta.env.BASE_URL + 'wechat-group-qr.png'} alt="《电竞经理》微信玩家交流群二维码"/>
+        src={import.meta.env.BASE_URL + 'wechat-group-qr.png?v=20261225'} alt="《电竞经理》微信玩家交流群二维码"/>
       <p className="mt-3 text-xs text-muted">打开微信扫一扫。手机也可以长按二维码识别。</p>
     </dialog>}
   </section>;
