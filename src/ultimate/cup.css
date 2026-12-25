@@ -85,3 +85,11 @@
   .ut-match .mdm-live .live-actions .speed-controls button{padding:0;font-size:11px}
   .ut-match .mdm-live .live-actions [data-testid="exit-to-career-btn"] svg{display:none}
 }
+
+.ut-tours{display:grid;grid-template-columns:repeat(4,1fr);margin-top:14px;border-bottom:1px solid #ffffff23}
+.ut-tours button{padding:12px 0;font-size:clamp(12px,2vw,18px);font-weight:700;border-bottom:2px solid transparent}
+.ut-tours small{display:block;color:#b3acb3;font-size:11px;letter-spacing:.05em}
+.ut-tours button[aria-pressed=true]{background:linear-gradient(transparent,#ff455529);border-color:#ff596a;color:#ffcb97}
+.ut-tours button[aria-pressed=false]:disabled{opacity:.52}
+.ut-bounty .ut-foil:only-child{transform:rotate(7deg)}
+.ut-tourney .ut-bracket{padding-top:22px}

@@ -33,7 +33,7 @@ function Warehouse({c,save,notify,select,cup}:Props & {cup:()=>void,select:(pack
   return <>
     <div className="ut-heading">
       <div><small>COLLECTION　/　01</small><h1>卡包仓库 <em>{amount(c)}</em></h1></div>
-      <button className="ut-main" onClick={cup}><Trophy size={18}/>{c.cup?.status==='active'?'继续征程':'CN 挑战杯'}　→</button>
+      <button className="ut-main" onClick={cup}><Trophy size={18}/>{c.cup?.status==='active'?'继续征程':c.titles?'传奇杯赛':'CN 挑战杯'}　→</button>
       {import.meta.env.DEV && <button onClick={()=>setCups(true)}>模拟赢下杯赛领包</button>}
     </div>
     <section className={'ut-shelf'+(keys.length>5?' extended':'')}>

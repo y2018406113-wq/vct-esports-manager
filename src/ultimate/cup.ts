@@ -1,6 +1,6 @@
 import type { MatchPreparation, SerializedLiveMatchState, TeamSide } from '../types'
 import type { SimulationSnapshot } from '../engine/SimulationLoop'
-import { buildUltimateTeamMatchPayload, type Club } from './club'
+import { bonds, buildUltimateTeamMatchPayload, type Club } from './club'
 import type { Pack } from './pool'
 import { buildSide } from './roster'
 
@@ -9,9 +9,32 @@ export const opponents=[
   {name:'先锋',ids:['Life','FengF','Lysoar','Biank','Knight']},
   {name:'星火',ids:['Life','FengF','Lysoar','Biank','24首尔CHICHOO']},
 ]
-export function fixture(runId:string,round:number,lineup:string[]){
-  const id=runId+'-cn-'+round
-  const enemy=opponents[round]!
+export type Tour='cn'|'tokyo'|'la'|'seoul'
+type Tournament={name:string,tag:string,field:typeof opponents,bonus:Pack[],reward?:Pack}
+export const order:Tour[]=['cn','tokyo','la','seoul']
+export const tours:Record<Tour,Tournament>={
+  cn:{name:'CN 挑战杯',tag:'CN CHALLENGE',field:opponents,bonus:['league','league','gold']},
+  tokyo:{name:'东京大师赛',tag:'MASTERS TOKYO',reward:'league',bonus:['gold','gold','elite'],field:[
+    {name:'疾风',ids:['Wo0t','Karon','trent','leaf','Lakia']},
+    {name:'破晓',ids:['Jinggg','Karon','Less','Biank','f0rsakeN']},
+    {name:'极光',ids:['24上海t3xture','MaKo','f0rsakeN','nAts','Lakia']},
+  ]},
+  la:{name:'洛杉矶冠军赛',tag:'LOS ANGELES 23',reward:'gold',bonus:['laWinner'],field:[
+    {name:'逆流',ids:['zekken','Karon','Less','Lakia','f0rsakeN']},
+    {name:'锋刃',ids:['22雷克雅未克yay','MaKo','24首尔Meteor','23东京Leo','Biank']},
+    {name:'23 EG',ids:bonds[1]!.ids},
+  ]},
+  seoul:{name:'首尔殿堂',tag:'SEOUL 24',reward:'gold',bonus:['seoulWinner'],field:[
+    {name:'无畏',ids:['something','MaKo','nAts','f0rsakeN','Lakia']},
+    {name:'银河',ids:['23东京Derke','23东京Boaster','23东京Alfajer','23东京Leo','Biank']},
+    {name:'24 EDG',ids:bonds[0]!.ids},
+  ]},
+}
+export const unlocked=(c:Club)=>c.unlocked??(c.titles?1:0)
+export const format=(tour:Tour,round:number)=>tour!=='cn' && round===2?3:1
+export function fixture(runId:string,round:number,lineup:string[],tour:Tour='cn'){
+  const id=runId+'-'+tour+'-'+round
+  const enemy=tours[tour].field[round]!
   const home=buildSide(id,'A',lineup,'梦之队')
   const away=buildSide(id,'B',enemy.ids,enemy.name)
   return {id,teamA:home.team,teamB:away.team,versions:{...home.versions,...away.versions},
@@ -22,6 +45,7 @@ export interface Receipt {
   packs:Pack[]
 }
 export interface Cup {
+  tour?:Tour
   runId:string
   lineup:string[]
   status:'active'|'won'|'out'
@@ -31,13 +55,13 @@ export interface Cup {
   winPacks:Pack[]
   results:{id:string,score:string,winner:TeamSide,receipts:Receipt[]}[]
 }
-export function enter(c:Club, runId:string,random=Math.random):Club{
+export function enter(c:Club, runId:string,random=Math.random,tour:Tour='cn'):Club{
   const payload=buildUltimateTeamMatchPayload(c)
-  if(!payload || c.cup?.status==='active' || c.result)return c
+  if(order.indexOf(tour)>unlocked(c) || !payload || c.cup?.status==='active' || c.result)return c
   const lineup=payload.lineup.map(p=>p.id)
   // 开赛就固定单胜掉率，断点重播和写入重试不重新抽奖。
-  const winPacks=opponents.map(():Pack=>random()<.7?'basic':'league')
-  return {...c,cup:{runId,lineup,winPacks,status:'active',match:fixture(runId,0,lineup),results:[]}}
+  const winPacks=tours[tour].field.map(():Pack=>tours[tour].reward??(random()<.7?'basic':'league'))
+  return {...c,cup:{tour,runId,lineup,winPacks,status:'active',match:fixture(runId,0,lineup,tour),results:[]}}
 }
 
 type Final=Pick<SimulationSnapshot,'matchId'|'phase'|'teamA'|'teamB'|'bo3'|'mapScoreRecords'>
@@ -47,16 +71,23 @@ export function settle(c:Club,s:Final):Club{
   const {teamA,teamB}=cup.match
   const round=cup.results.length
   if(cup.results.some(row=>row.id===s.matchId))return c
-  const map=s.mapScoreRecords[0]
-  if(s.teamA.id!==teamA.id || s.teamB.id!==teamB.id || s.bo3.bestOf!==1 ||
-    s.bo3.seriesId!==s.matchId || s.bo3.mapOrder.length!==1 ||
-    s.mapScoreRecords.length!==1 || !map || map.mapId!==s.bo3.mapOrder[0] ||
-    ![map.teamAScore,map.teamBScore].every(n=>Number.isInteger(n)&&n>=0) || Math.max(map.teamAScore,map.teamBScore)<13 ||
-    Math.abs(map.teamAScore-map.teamBScore)<2)throw Error('终场记录不完整')
-  const winner=map.teamAScore>map.teamBScore?'A':'B'
-  const won=winner==='A'
-  if(map.winnerId!==(won?teamA:teamB).id || s.bo3.teamAMapsWon!==Number(won) ||
-    s.bo3.teamBMapsWon!==Number(!won))throw Error('胜方不一致')
+  const tour=cup.tour??'cn'
+  const bestOf=format(tour,round),needed=Math.ceil(bestOf/2)
+  const {bo3, mapScoreRecords:maps}=s
+  if(s.teamA.id!==teamA.id || s.teamB.id!==teamB.id || bo3.bestOf!==bestOf ||
+    bo3.seriesId!==s.matchId || bo3.mapOrder.length!==bestOf || new Set(bo3.mapOrder).size!==bestOf ||
+    maps.length<needed || maps.length>bestOf || bo3.currentMapIndex!==maps.length-1)throw Error('终场记录不完整')
+  let a=0,b=0
+  maps.forEach(({teamAScore:x,teamBScore:y,winnerId,mapId},i)=>{
+    if(a===needed || b===needed || mapId!==bo3.mapOrder[i] ||
+      ![x,y].every(n=>Number.isInteger(n)&&n>=0) || Math.max(x,y)!==Math.max(13,Math.min(x,y)+2) ||
+      winnerId!==(x>y?teamA:teamB).id)throw Error('地图胜方不一致')
+    if(x>y)a++
+    else b++
+  })
+  if(Math.max(a,b)!==needed || a!==bo3.teamAMapsWon || b!==bo3.teamBMapsWon)throw Error('系列胜方不一致')
+  const won=a===needed,winner=won?'A':'B'
+  const score=bestOf===1?maps[0]!.teamAScore+' : '+maps[0]!.teamBScore:a+' : '+b
   const champion=won && round===opponents.length-1
   const receipts:Receipt[]=[]
   const stock={...c.stock}
@@ -67,10 +98,11 @@ export function settle(c:Club,s:Final):Club{
     for(const pack of packs)stock[pack]=(stock[pack]||0)+1
   }
   if(won)grant('win',[cup.winPacks[round]!])
-  if(champion)grant('title',['league','league','gold'])
-  const results:Cup['results']=[...cup.results,{id:s.matchId,score:map.teamAScore+' : '+map.teamBScore,winner,receipts}]
-  const next=won && !champion ? fixture(cup.runId,round+1,cup.lineup) : cup.match
-  return {...c,stock,titles:(c.titles||0)+Number(champion),cup:{
+  if(champion)grant('title',tours[tour].bonus)
+  const results:Cup['results']=[...cup.results,{id:s.matchId,score,winner,receipts}]
+  const next=won && !champion ? fixture(cup.runId,round+1,cup.lineup,tour) : cup.match
+  const level=champion?Math.max(unlocked(c),Math.min(order.length-1,order.indexOf(tour)+1)):unlocked(c)
+  return {...c,stock,unlocked:level,titles:(c.titles||0)+Number(champion),cup:{
     ...cup,results,match:next,status:champion?'won':won?'active':'out',live:undefined,preparation:undefined,
   }}
 }

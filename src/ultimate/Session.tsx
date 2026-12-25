@@ -6,7 +6,7 @@ import type { Club } from './club'
 import { Foil } from './Collectibles'
 import { packs, type Pack } from './pool'
 import { spotlightFeed } from './events'
-import { settle } from './cup'
+import { format, settle } from './cup'
 
 export type Update=(change:(current:Club)=>Club)=>boolean
 
@@ -15,12 +15,13 @@ export default function Session({club,update,exit,open}:{club:Club,update:Update
   const [session]=useState<IndependentSession>(()=>{
     const {match,preparation,live}=club.cup!
     const {id:matchId,teamA,teamB,firstBan}=match
+    const bestOf=format(club.cup!.tour??'cn',club.cup!.results.length)
     if(live && (live.matchId!==matchId || live.teamAId!==teamA.id || live.teamBId!==teamB.id ||
-      live.isCareerMatch || live.bestOf!==1 || live.bo3.mapOrder.length!==1))throw Error('续播记录不匹配')
+      live.isCareerMatch || live.bestOf!==bestOf || live.bo3.mapOrder.length!==bestOf))throw Error('续播记录不匹配')
     const feed=spotlightFeed(match)
     const current=(c:Club)=>c.cup?.match.id===matchId && c.cup.status==='active'
     return {
-      config:{matchId,teamA,teamB,bestOf:1,isCareerMatch:false,userSide:'A',upperBracketAdvantageTeamA:false,
+      config:{matchId,teamA,teamB,bestOf,isCareerMatch:false,userSide:'A',upperBracketAdvantageTeamA:false,
         bpCompleted:!!live,restoreState:live,mapOrder:live?.bo3.mapOrder,mapDrafts:live?.mapDrafts,coachNotes:live?.coachNotes},
       firstBan,preparation,matchStore:createMatchStore(),audio:new AudioEngine({initialMuted:club.muted}),
       observe:(frame,source)=>{feed(frame,performance.now(),source)},

@@ -6,6 +6,7 @@ export type Quest = 'cycle'|'clutch'|'demon'|'king'
 export interface Club {
   cup?:import('./cup').Cup
   titles?:number
+  unlocked?:number
   revision:number
   stock:Partial<Record<Pack,number>>
   owned:Record<string,number>

@@ -96,6 +96,8 @@ export const packs = {
   elite:{name:'88+ 巅峰精选', cup:'全球邀请赛', info:'保底 88+', s:0.25, gold:0.75},
   la:{name:'23 洛杉矶', cup:'洛杉矶冠军赛', info:'主题 S 优先', s:0.5, gold:0.5, event:'23洛杉矶'},
   seoul:{name:'24 首尔', cup:'首尔冠军赛', info:'主题 S 优先', s:0.5, gold:0.5, event:'24首尔'},
+  laWinner:{name:'23 洛杉矶 · 冠军',cup:'',info:'Demon1 27.5%',s:.5,gold:.5,event:'23洛杉矶'},
+  seoulWinner:{name:'24 首尔 · 冠军',cup:'',info:'首尔 EDG 87.92%',s:.5,gold:.5,event:'24首尔'},
   demon:{name:'Demon1 专属', cup:'', info:'必出 97 S', s:1, gold:0, target:'23洛杉矶Demon1'},
   king:{name:'ZmjjKK 专属', cup:'', info:'必出 98 S', s:1, gold:0, target:'24首尔ZmjjKK'},
 }
@@ -107,9 +109,20 @@ export function draw(pack: Pack, random=Math.random) {
   const p = packs[pack]
   const pick = (a:Card[])=>a[Math.floor(random()*a.length)]!.id
   const roll = random()
-  const star = 'target' in p ? p.target : roll < p.s
+  const champion=pack==='laWinner'||pack==='seoulWinner'
+  const star = champion ? pick(championPool(pack,roll<.5,random())) : 'target' in p ? p.target : roll < p.s
     ? pick('event' in p && random()<0.8 ? byGrade.S.filter(c=>c.event===p.event) : byGrade.S)
     : pick(roll<p.s+p.gold ? byGrade.SSR : byGrade.SR)
   const extra = ()=>pick(random()<0.65 ? byGrade.R : byGrade.SR)
   return [star, extra(), extra()].sort((a,b)=>cards[b]!.ovr-cards[a]!.ovr)
+}
+
+// 仅冠军库存使用加权池。两种冠军包都保留整包 50% S。
+export function championPool(pack:'laWinner'|'seoulWinner',s:boolean,roll:number){
+  const all=s?byGrade.S:byGrade.SSR
+  if(pack==='laWinner'){
+    const demon=cards['23洛杉矶Demon1']!
+    return s && roll<.8?[demon,demon,cards['23洛杉矶Boostio']!]:all
+  }
+  return roll<(s?.9:.8)?all.filter(c=>c.team==='EDG' && c.event==='24首尔'):all
 }
