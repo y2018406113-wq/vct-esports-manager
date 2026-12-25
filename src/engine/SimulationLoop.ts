@@ -140,7 +140,7 @@ export interface MatchSimulatorOptions {
   matchId: string;
   teamA: Team;
   teamB: Team;
-  bestOf: 3 | 5;
+  bestOf: 1 | 3 | 5;
   mapOrder?: MapId[];
   mapDrafts?: MatchMapDraftConfig[];
   controlledSide?: TeamSide;
@@ -276,7 +276,7 @@ export function selectTeamAgents(team: Team, mapId?: MapId): Record<string, stri
 export function pickSeriesMaps(
   teamA: Team,
   teamB: Team,
-  bestOf: 3 | 5,
+  bestOf: 1 | 3 | 5,
 ): MapId[] {
   const byMasteryA = [...MAP_IDS].sort(
     (a, b) => (teamA.mapMastery[b] ?? 75) - (teamA.mapMastery[a] ?? 75),
@@ -291,6 +291,7 @@ export function pickSeriesMaps(
     (a, b) => (teamB.mapMastery[a] ?? 75) - (teamB.mapMastery[b] ?? 75),
   );
 
+  if (bestOf === 1) return [byMasteryA[0]!];
   if (bestOf === 3) {
     // 7-map pool BO3: Ban A -> Ban B -> Pick A -> Pick B -> Ban A -> Ban B -> remaining 1 map Decider (zero duplicates)
     const banned = new Set<MapId>();
@@ -624,6 +625,7 @@ export class MatchSimulator {
         ? options.mapOrder
         : pickSeriesMaps(options.teamA, options.teamB, options.bestOf));
 
+    if (options.bestOf === 1 && mapOrder.length !== 1) throw new Error('BO1 必须且只能选择一张地图');
     this.validateMapOrder(mapOrder);
     this.bo3 = {
       seriesId: options.matchId,

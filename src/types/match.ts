@@ -261,7 +261,7 @@ export interface Bo3MapScore {
 
 export interface Bo3ProgressState {
   seriesId: string | null;
-  bestOf: 3 | 5;
+  bestOf: 1 | 3 | 5;
   currentMapIndex: number;
   mapOrder: MapId[];
   teamAMapsWon: number;

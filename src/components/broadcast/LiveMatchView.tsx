@@ -93,7 +93,23 @@ import { TeamRosterSidebar } from './TeamRosterSidebar';
 
 const TacticalTimeoutModal=lazy(()=>import('../coach/TacticalTimeoutModal').then(m=>({default:m.TacticalTimeoutModal})));
 
+export interface IndependentSession {
+  config: ActiveMatchConfig;
+  firstBan: TeamSide;
+  preparation?: MatchPreparation;
+  saveDraft: (scope: string, draft?: MatchPreparation) => Promise<boolean>;
+  checkpoint: (live: SerializedLiveMatchState) => void;
+  finish: (snapshot: SimulationSnapshot) => void;
+  observe?: (frame: ReplayObservation) => void;
+  audio: typeof sharedAudioEngine;
+  mute: (muted: boolean) => void;
+  matchStore: typeof useMatchStore;
+}
+
 export interface LiveMatchViewProps {
+  session?: IndependentSession;
+  resultFooter?: ReactNode;
+  broadcastSlot?: ReactNode;
   scheduleMatch?: ScheduleMatch | null;
   challengers?: ActiveChallengersMatch;
   onDraftChange?: (dirty: boolean) => void;
@@ -111,7 +127,7 @@ interface ActiveMatchConfig {
   matchId: string;
   teamA: Team;
   teamB: Team;
-  bestOf: 3 | 5;
+  bestOf: 1 | 3 | 5;
   isCareerMatch: boolean;
   userSide: TeamSide;
   upperBracketAdvantageTeamA: boolean;
@@ -126,6 +142,7 @@ const SIM_SPEEDS: SimSpeed[] = [0.5, 1, 2, 4];
 type SkipMode = 'map' | 'round' | 'takeover' | null;
 
 export function LiveMatchView(props: LiveMatchViewProps) {
+  if (props.session) return <NativeLiveMatchView key={props.session.config.matchId} {...props} />;
   const sidecar = props.challengers;
   if (sidecar) return (
     <div data-testid="challengers-live-desk">
@@ -195,7 +212,7 @@ function CareerLiveMatchView(props: LiveMatchViewProps) {
 }
 
 function NativeLiveMatchView({
-  scheduleMatch = null,
+  scheduleMatch = null, session, resultFooter, broadcastSlot,
   challengers,
   onDraftChange,
   onFinishCareerMatch,
@@ -213,9 +230,17 @@ function NativeLiveMatchView({
     if(!foe)return;
     return rivalries(useCareerStore.getState(),userTeamId).find(r=>sameClub(r.id,foe)&&r.heat>=30);
   },[contextFixture,userTeamId]);
-  const savedPlaybooks = useCareerStore((s) => s.customPlaybooks);
-  const savePlaybook = useCareerStore((s) => s.savePlaybook);
-  const deletePlaybook = useCareerStore((s) => s.deletePlaybook);
+  const careerBooks = useCareerStore((s) => s.customPlaybooks);
+  const saveCareerBook = useCareerStore((s) => s.savePlaybook);
+  const deleteCareerBook = useCareerStore((s) => s.deletePlaybook);
+  const [localBooks, setLocalBooks] = useState<TacticalPlaybook[]>([]);
+  const savedPlaybooks = session ? localBooks : careerBooks;
+  const savePlaybook: typeof saveCareerBook = !session ? saveCareerBook : input => {
+    const book = {...input, id: input.id ?? String(Date.now())};
+    setLocalBooks(all => [...all.filter(b => b.id !== book.id), book]);
+    return book;
+  };
+  const deletePlaybook = session ? (id:string) => setLocalBooks(all => all.filter(b => b.id !== id)) : deleteCareerBook;
   const hydrateStandalonePlaybooks = useCareerStore(
     (s) => s.hydrateStandalonePlaybooks,
   );
@@ -237,22 +262,26 @@ function NativeLiveMatchView({
     saveChallengersPreparation(id,draft), [saveChallengersPreparation]);
   const saveActiveLiveMatch = useCallback((live: SerializedLiveMatchState) => {
     const snapshot = { ...live, coachNotes: [...notebook.current.notes] };
+    if (session) return session.checkpoint(snapshot);
     if (challengerScope) persistChallengers(challengerScope, snapshot);
     else persistLive(snapshot, scope);
-  }, [scope, persistLive, challengerScope, persistChallengers]);
+  }, [scope, persistLive, challengerScope, persistChallengers, session]);
   const clearActiveLiveMatch = useCallback((id: string) => {
-    if (!challengerScope) removeLive(id, scope);
-  }, [scope, removeLive, challengerScope]);
+    if (!session && !challengerScope) removeLive(id, scope);
+  }, [scope, removeLive, challengerScope, session]);
   const allTeams = Object.keys(careerTeams).length > 0 ? careerTeams : TEAMS_BY_ID;
 
   useEffect(() => {
-    hydrateStandalonePlaybooks();
-  }, [hydrateStandalonePlaybooks]);
+    if (!session) hydrateStandalonePlaybooks();
+  }, [hydrateStandalonePlaybooks, session]);
 
-  const initMatchSession = useMatchStore((s) => s.initMatchSession);
-  const applyTickSnapshot = useMatchStore((s) => s.applyTickSnapshot);
-  const setStorePaused = useMatchStore((s) => s.togglePause);
-  const setStoreSimSpeed = useMatchStore((s) => s.setSimSpeed);
+  const useLiveStore = session?.matchStore ?? useMatchStore;
+  const audio = session?.audio ?? sharedAudioEngine;
+
+  const initMatchSession = useLiveStore((s) => s.initMatchSession);
+  const applyTickSnapshot = useLiveStore((s) => s.applyTickSnapshot);
+  const setStorePaused = useLiveStore((s) => s.togglePause);
+  const setStoreSimSpeed = useLiveStore((s) => s.setSimSpeed);
 
   // Exhibition match picker defaults (used if no scheduleMatch is passed)
   const defaultTeamA =
@@ -270,6 +299,7 @@ function NativeLiveMatchView({
 
   const [activeMatchConfig, setActiveMatchConfig] =
     useState<ActiveMatchConfig | null>(() => {
+      if (session) return session.config;
       if (challengers) {
         const saved = challengers.checkpoint;
         return {
@@ -357,10 +387,10 @@ function NativeLiveMatchView({
   const [showKillFeed, setShowKillFeed] = useState(true);
   const [showTelestrator, setShowTelestrator] = useState(true);
   const [cameraDirectorEnabled, setCameraDirectorEnabled] = useState(true);
-  const [muted, setMuted] = useState<boolean>(sharedAudioEngine.isMuted());
-  const [volume, setVolume] = useState<number>(sharedAudioEngine.getVolume());
+  const [muted, setMuted] = useState<boolean>(audio.isMuted());
+  const [volume, setVolume] = useState<number>(audio.getVolume());
   const [commentaryExpanded, setCommentaryExpanded] = useState(false);
-  const [pingModeEnabled, setPingModeEnabled] = useState(()=>preferredArenaView()!=='holo');
+  const [pingModeEnabled, setPingModeEnabled] = useState(()=>!session && preferredArenaView()!=='holo');
   const [selectedCoachPlayerId, setSelectedCoachPlayerId] = useState<
     string | null
   >(null);
@@ -378,7 +408,7 @@ function NativeLiveMatchView({
   }, []);
 
   const handleUnlockAudio = useCallback(() => {
-    sharedAudioEngine.unlock();
+    audio.unlock();
   }, []);
 
   // Initialize MatchSimulator whenever activeMatchConfig completes BP (or restore mid-match checkpoint)
@@ -402,10 +432,10 @@ function NativeLiveMatchView({
         ? MatchSimulator.restore({...cfg.restoreState,teamA,teamB}, scoreOnlyMap)
         : new MatchSimulator({
             matchId: cfg.matchId,
-            seed: cfg.isCareerMatch
+            seed: session ? cfg.matchId : cfg.isCareerMatch
               ? fixtureSeed(career.seasonYear, cfg.matchId, cfg.teamA.id, cfg.teamB.id)
               : JSON.stringify(['exhibition', cfg.teamA.id, cfg.teamB.id, cfg.bestOf]),
-            historicalMapPool: challengerScope ? undefined : broadcastPool(career, cfg.matchId, cfg.isCareerMatch),
+            historicalMapPool: session || challengerScope ? undefined : broadcastPool(career, cfg.matchId, cfg.isCareerMatch),
             internationalExperience,
             teamA,
             teamB,
@@ -522,6 +552,7 @@ function NativeLiveMatchView({
     let lastPublishedRound: HighlightClip | null = null;
     const observeRound = (observation: ReplayObservation) => {
       observedFixedTick = true;
+      session?.observe?.(observation);
       const recorder = highlightRecorderRef.current;
       const clips = recorder.observe(observation);
       if (clips.length > 0) setHighlights(previous => [...previous, ...clips]);
@@ -566,6 +597,7 @@ function NativeLiveMatchView({
           }
           if (done) changeSkip(null);
         }
+        if (snap.phase === 'MATCH_END') session?.finish(snap);
         setSnapshot(snap);
 
         // 手动落屏障或暂停可能没有固定步；仍可用同一只读观察器领到起始帧。
@@ -573,37 +605,37 @@ function NativeLiveMatchView({
 
         // Play discrete audio cues
         const cues = sim.consumeAudioCues();
-        for (const cue of cues) {
+        for (const cue of session && skip ? [] : cues) {
           switch (cue.type) {
             case 'SHOT':
-              sharedAudioEngine.playShot(cue.weaponId);
+              audio.playShot(cue.weaponId);
               break;
             case 'HEADSHOT':
-              sharedAudioEngine.playHeadshot();
+              audio.playHeadshot();
               break;
             case 'SPIKE_PLANTED':
-              sharedAudioEngine.playSpikePlant();
+              audio.playSpikePlant();
               break;
             case 'FAKE_DEFUSE':
-              sharedAudioEngine.playFakeDefuseTap();
+              audio.playFakeDefuseTap();
               break;
             case 'BARRIERS_DOWN':
-              sharedAudioEngine.playBarriersDrop();
+              audio.playBarriersDrop();
               break;
             case 'CLUTCH_START':
-              sharedAudioEngine.playClutchHeartbeat();
+              audio.playClutchHeartbeat();
               break;
             case 'CROWD_CHEER':
-              sharedAudioEngine.playCrowdCheer(cue.intensity);
+              audio.playCrowdCheer(cue.intensity);
               break;
             case 'ROUND_WIN':
-              sharedAudioEngine.playRoundWin(cue.positive);
+              audio.playRoundWin(cue.positive);
               break;
           }
         }
 
         // Ambient spike beep + clutch heartbeat
-        sharedAudioEngine.tickAmbient(realDt, {
+        audio.tickAmbient(realDt, {
           active:
             !snap.paused &&
             (snap.phase === 'LIVE_ROUND' || snap.phase === 'POST_PLANT'),
@@ -725,16 +757,18 @@ function NativeLiveMatchView({
   const handleToggleMute = () => {
     handleUnlockAudio();
     const next = !muted;
-    sharedAudioEngine.setMuted(next);
+    audio.setMuted(next);
+    session?.mute(next);
     setMuted(next);
   };
 
   const handleVolumeChange = (val: number) => {
     handleUnlockAudio();
-    sharedAudioEngine.setVolume(val);
+    audio.setVolume(val);
     setVolume(val);
     if (val > 0 && muted) {
-      sharedAudioEngine.setMuted(false);
+      audio.setMuted(false);
+      session?.mute(false);
       setMuted(false);
     }
   };
@@ -856,7 +890,7 @@ function NativeLiveMatchView({
     sim.skipBuyPhase();
     for (const cue of sim.consumeAudioCues()) {
       if (cue.type === 'BARRIERS_DOWN') {
-        sharedAudioEngine.playBarriersDrop();
+        audio.playBarriersDrop();
       }
     }
     syncImmediate();
@@ -1002,7 +1036,7 @@ function NativeLiveMatchView({
 
   const handleCompleteBP = (bpRes: PreMatchBPResult) => {
     window.scrollTo(0, 0);
-    if (activeMatchConfig && bpRes.mapOrder.every(id=>!hasTacticalLayout(id))) {
+    if (!session && activeMatchConfig && bpRes.mapOrder.every(id=>!hasTacticalLayout(id))) {
       setScoreOnlyDraft({matchId:activeMatchConfig.matchId,draft:bpRes});
       return;
     }
@@ -1069,7 +1103,7 @@ function NativeLiveMatchView({
   // ============================================================================
   // Pre-Match BO3 / BO5 BP & Agent Draft Stage
   // ============================================================================
-  if (activeMatchConfig && !activeMatchConfig.bpCompleted && scoreOnlyDraft?.matchId === activeMatchConfig.matchId) {
+  if (!session && activeMatchConfig && activeMatchConfig.bestOf !== 1 && !activeMatchConfig.bpCompleted && scoreOnlyDraft?.matchId === activeMatchConfig.matchId) {
     const {draft}=scoreOnlyDraft;
     const missing=draft.mapOrder.filter(id=>!hasTacticalLayout(id));
     return <section className="mx-auto my-5 max-w-3xl space-y-3 p-4">
@@ -1079,6 +1113,7 @@ function NativeLiveMatchView({
         <p>{missing.map(id=>MAPS_BY_ID[id].nameZh).join('、')}均无战术画面。按选图顺序和先攻方模拟，特工阵容不参与计算。确认模拟后写入赛程，可在对阵卡查看结果。</p>
         <ol className="list-inside list-decimal">{draft.mapDrafts.map(d=><li key={d.mapId}>{MAPS_BY_ID[d.mapId].nameZh} · {d.startingAttackSide==='A'?activeMatchConfig.teamA.shortName:activeMatchConfig.teamB.shortName} 先攻</li>)}</ol>
         <button type="button" className="circuit-cta mr-3 min-h-11 px-4" onClick={()=>{
+          if (activeMatchConfig.bestOf === 1) return;
           const result=simulateSeriesResult(activeMatchConfig.teamA,activeMatchConfig.teamB,activeMatchConfig.bestOf,undefined,{
             seed: fixtureSeed(useCareerStore.getState().seasonYear, activeMatchConfig.matchId,
               activeMatchConfig.teamA.id, activeMatchConfig.teamB.id),
@@ -1104,10 +1139,11 @@ function NativeLiveMatchView({
         mapPool={mapPool}
         matchId={activeMatchConfig.matchId}
         isCareerMatch={activeMatchConfig.isCareerMatch && !challengers}
-        preparationSlot={challengers ? { scope: challengers.scope, fixture: challengers.fixture,
+        preparationSlot={session ? {scope:activeMatchConfig.matchId, draft:session.preparation,
+          firstBan:session.firstBan, save:session.saveDraft} : challengers ? { scope: challengers.scope, fixture: challengers.fixture,
           draft: challengers.preparation, save: separatePreparation } : undefined}
         onDraftChange={onDraftChange}
-        onLineupChange={team => setActiveMatchConfig(cfg => cfg && !cfg.bpCompleted ?
+        onLineupChange={session ? undefined : team => setActiveMatchConfig(cfg => cfg && !cfg.bpCompleted ?
           {...cfg,[cfg.userSide==='A'?'teamA':'teamB']:seriesTeam(team,useCareerStore.getState().youthAcademy.reserves.map(r=>r.player))} : cfg)}
         teamA={activeMatchConfig.teamA}
         teamB={activeMatchConfig.teamB}
@@ -1123,7 +1159,7 @@ function NativeLiveMatchView({
           return !!result;
         } : undefined}
         onCancel={() => {
-          if (activeMatchConfig.isCareerMatch && onExitToCareer) {
+          if ((session || activeMatchConfig.isCareerMatch) && onExitToCareer) {
             onExitToCareer();
           } else {
             setActiveMatchConfig(null);
@@ -1346,6 +1382,7 @@ function NativeLiveMatchView({
       )}
 
       {!snapshot.map.scoreOnly && <div ref={arenaRef} className="mdm-arena mx-auto max-w-[1440px]">
+        {broadcastSlot}
         {/* Top Official VCT Broadcast Header */}
         <BroadcastHeader
           teamA={snapshot.teamA}
@@ -1411,7 +1448,7 @@ function NativeLiveMatchView({
               className="flex min-h-11 items-center gap-1.5 rounded-board border border-line bg-raised px-3 py-1.5 text-xs font-semibold text-copy transition hover:border-rule hover:bg-hover hover:text-ink"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              <span>回大厅</span>
+              <span>{session ? '暂离比赛' : '回大厅'}</span>
             </button>
           )}
           <button
@@ -1567,7 +1604,7 @@ function NativeLiveMatchView({
               killFeed={snapshot.killFeed}
             />
             <div className="relative" data-testid="live-map-surface">
-              {activeReplayClip || snapshot.phase === 'MATCH_END' ? <div className="aspect-square w-full rounded-xl bg-panel" /> : <LiveArenaMap
+              {activeReplayClip || snapshot.phase === 'MATCH_END' ? <div className="aspect-square w-full rounded-xl bg-panel" /> : <LiveArenaMap privateView={!!session}
                 key={snapshot.bo3.currentMapIndex}
                 map={snapshot.map}
                 abilityHighlights={snapshot.abilityHighlights}
@@ -1880,7 +1917,7 @@ function NativeLiveMatchView({
             /></Suspense>
           )}
         {coachEditor && (
-          <CoachControlDialog board={coachEditor.board} map={snapshot.map} teamId={controlledTeam.id}
+          <CoachControlDialog privateSession={!!session} board={coachEditor.board} map={snapshot.map} teamId={controlledTeam.id}
             initialPlayerId={coachEditor.playerId} onApply={applyCoach} onDismiss={closeCoach}/>
         )}
         {whiteboardEditor && (
@@ -1892,7 +1929,7 @@ function NativeLiveMatchView({
 
       {/* Post-Match MVP & Scoreboard Modal */}
       {snapshot.phase === 'MATCH_END' && (
-        <PostMatchSummaryModal
+        <PostMatchSummaryModal footer={resultFooter}
           teamA={snapshot.teamA}
           teamB={snapshot.teamB}
           bo3={snapshot.bo3}
@@ -1905,7 +1942,7 @@ function NativeLiveMatchView({
           onWatchHighlight={setActiveReplayClip}
           onConfirmAndReturn={handleConfirmMatchEnd}
           onRematch={
-            activeMatchConfig.isCareerMatch
+            session || activeMatchConfig.isCareerMatch
               ? undefined
               : () =>
                   setActiveMatchConfig({

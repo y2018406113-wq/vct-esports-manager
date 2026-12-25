@@ -83,7 +83,7 @@ export interface PreMatchBPStageProps {
   isCareerMatch?: boolean;
   teamA: Team;
   teamB: Team;
-  bestOf: 3 | 5;
+  bestOf: 1 | 3 | 5;
   userSide?: TeamSide;
   mapPool?: readonly MapId[];
   upperBracketAdvantageTeamA?: boolean;
@@ -94,7 +94,8 @@ export interface PreMatchBPStageProps {
   onLineupChange?: (team: Team) => void;
   preparationSlot?: {
     scope: string;
-    fixture: ScheduleMatch;
+    fixture?: ScheduleMatch;
+    firstBan?: TeamSide;
     draft?: MatchPreparation;
     save: (scope: string, draft?: MatchPreparation) => Promise<boolean>;
   };
@@ -157,7 +158,7 @@ function PreMatchBPStageInner({
   const {fail}=useContext(MatchRecovery);
   const guard=(action:()=>void)=>()=>{try {action();} catch(error){fail(error);}};
   const separateFixture = preparationSlot?.fixture;
-  const games = useMemo(() => separateFixture ? [separateFixture] : getActiveStageMatches(useCareerStore.getState()), [matchId, separateFixture]);
+  const games = useMemo(() => separateFixture ? [separateFixture] : preparationSlot ? [] : getActiveStageMatches(useCareerStore.getState()), [matchId, separateFixture, !!preparationSlot]);
   const fixture = separateFixture ?? (isCareerMatch ? games.find(game => game.id === matchId) : undefined);
   const upperFinal = !fixture?.skirmish && bestOf === 5 && (fixture && !separateFixture ? hasUpperFinalist(fixture, games) : upperBracketAdvantageTeamA);
   const [session,setSession] = useState(() => {
@@ -168,7 +169,7 @@ function PreMatchBPStageInner({
       userSide,
       mapPool,
       upperBracketAdvantageTeamA: fixture?.skirmish?false:bestOf === 5 ? upperFinal : upperBracketAdvantageTeamA,
-      vetoFirstSide:fixture?.skirmish?.winner,
+      vetoFirstSide:preparationSlot?.firstBan ?? fixture?.skirmish?.winner,
     });
     const career = useCareerStore.getState();
     if(fixture&&career.activeSlotId) {
@@ -178,7 +179,7 @@ function PreMatchBPStageInner({
     const scope = preparationSlot?.scope ?? liveMatchScope(career);
     // Use the original fixture flag in the key, including pre-2.3.1 four-team playoff saves.
     const signature = preparationKey({ ...initial, upperBracketAdvantageTeamA },
-      separateFixture ? 'CHALLENGERS' : career.phase, separateFixture?.round ?? career.currentWeek);
+      preparationSlot ? 'CHALLENGERS' : career.phase, separateFixture?.round ?? (preparationSlot ? 1 : career.currentWeek));
     const saved = preparationSlot ? preparationSlot.draft : isCareerMatch && career.activeSlotId ? career.preparation : undefined;
     const restored = restorePreparation(initial, scope, matchId, signature, saved, upperBracketAdvantageTeamA);
     return { initial, scope, signature, restored };
@@ -197,7 +198,7 @@ function PreMatchBPStageInner({
 
   const scoreOnly = mapPool?.filter(id => MAPS_BY_ID[id].scoreOnly) ?? [];
   const dirty = trail.length > 0;
-  const canSave = (isCareerMatch || !!preparationSlot) && session.scope !== 'preview' && fixture?.status === 'PENDING';
+  const canSave = (isCareerMatch || !!preparationSlot) && session.scope !== 'preview' && (fixture ? fixture.status === 'PENDING' : !!preparationSlot);
   const draft = useMemo(() => dirty && canSave ? packPreparation(session.scope, matchId, session.signature,
     veto, trail, draftsByMapIndex, openings, activeDraftMapIdx) : undefined,
   [session, matchId, dirty, canSave, veto, trail, draftsByMapIndex, openings, activeDraftMapIdx]);
@@ -354,7 +355,7 @@ function PreMatchBPStageInner({
   const aiAgentMap =
     userSide === 'A' ? activeDraftRow.teamBAgents : activeDraftRow.teamAAgents;
 
-  const managed = useCareerStore(s => !separateFixture && s.userTeamId === baseUserTeam.id ? s.teams[baseUserTeam.id] : undefined);
+  const managed = useCareerStore(s => !preparationSlot && s.userTeamId === baseUserTeam.id ? s.teams[baseUserTeam.id] : undefined);
   const rosterLocked = useCareerStore(s=>!!s.transferMarket.loan || !!s.activeLiveMatch ||
     registeredPlayers(baseUserTeam,s.youthAcademy.reserves.map(r=>r.player)).length>7);
   const canRotate = canSave && isCareerMatch && !separateFixture && !rosterLocked && !!managed;
@@ -687,7 +688,7 @@ function PreMatchBPStageInner({
             </p>
           )}
         </div>
-        {canSave && <LineupCohesion team={userTeam} />}
+        {canSave && fixture && <LineupCohesion team={userTeam} />}
         {canSave && onLineupChange && !rotation && <BenchRotation team={baseUserTeam} pending={unsaved} onChange={syncRotation}
           session={{scope:session.scope,matchId,initial:{...session.initial,upperBracketAdvantageTeamA},
             maps:veto.completed?veto.pickedMaps.map(p=>p.mapId):[]}}/>}

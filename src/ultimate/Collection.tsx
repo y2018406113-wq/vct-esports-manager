@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { lazy, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft, Volume2, VolumeX, Trophy, Lock, Check, Plus, Layers, Sparkles } from 'lucide-react'
 import { FirstVisitFanNotice, FooterFanDisclaimer } from '../components/lobby/FanWorkDisclaimer'
 import { packs, packKeys, pool, regions, type Pack } from './pool'
@@ -8,6 +8,9 @@ import { Foil, Opening, Player, tierOf } from './Collectibles'
 import { play, silence, unlock } from './sound'
 import './collection.css'
 
+import { ViewBoundary } from '../components/loadPanel'
+
+const CupDesk=lazy(()=>import('./CupDesk'))
 type Props={c:Club,save:(next:Club)=>boolean,notify:(text:string)=>void}
 const views=['卡包仓库','传奇 SBC','梦之队编队','俱乐部图鉴']
 const amount=(c:Club)=>packKeys.reduce((n,p)=>n+(c.stock[p]||0),0)
@@ -16,7 +19,7 @@ function Modal({close,children}:{close:()=>void,children:ReactNode}){
     <button className="ut-x" onClick={close} aria-label="关闭">×</button>{children}
   </div></div>
 }
-function Warehouse({c,save,notify,select}:Props & {select:(pack:Pack)=>void}){
+function Warehouse({c,save,notify,select,cup}:Props & {cup:()=>void,select:(pack:Pack)=>void}){
   const [cups,setCups]=useState(false)
   const regular=packKeys.filter(k=>packs[k].cup)
   const keys=[...packKeys.filter(k=>!packs[k].cup && c.stock[k]),...regular.filter(k=>k!=='la' || c.stock.la)]
@@ -29,7 +32,7 @@ function Warehouse({c,save,notify,select}:Props & {select:(pack:Pack)=>void}){
   return <>
     <div className="ut-heading">
       <div><small>COLLECTION　/　01</small><h1>卡包仓库 <em>{amount(c)}</em></h1></div>
-      <button className="ut-main" onClick={()=>setCups(true)}><Trophy size={18}/>模拟赢下杯赛领包<span>（阶段一试玩专用）</span></button>
+      <button className="ut-main" onClick={cup}>CN 挑战杯</button><button className="ut-main" onClick={()=>setCups(true)}><Trophy size={18}/>模拟赢下杯赛领包<span>（阶段一试玩专用）</span></button>
     </div>
     <section className={'ut-shelf'+(keys.length>5?' extended':'')}>
       {keys.map(k=><button key={k} className={'ut-product tier'+tierOf(k)+(c.stock[k]?'':' empty')}
@@ -175,6 +178,7 @@ function Team({c,save,notify}:Props){
 }
 export default function Collection(){
   const [c,setClub]=useState(()=>{try{return read(localStorage)}catch{return initial()}})
+  const [desk,setDesk]=useState(false)
   const [view,setView]=useState(0)
   const [stage,setStage]=useState<Pack|undefined>(c.result?.pack)
   const [message,setMessage]=useState('')
@@ -185,10 +189,12 @@ export default function Collection(){
     setMessage(text)
     timeout.current=window.setTimeout(()=>setMessage(''),2200)
   }
-  const save=(n:Club)=>{
-    if(n===c || c!==latest.current)return false
+  const save=(n:Club)=>c===latest.current && n!==c && update(()=>n)
+  function update(change:(current:Club)=>Club){
+    const n=change(latest.current)
+    if(n===latest.current)return true
     try{
-      latest.current=commit(localStorage,c,n)
+      latest.current=commit(localStorage,latest.current,n)
       setClub(latest.current)
       return true
     }catch{notify('保存失败，请检查本地存储后刷新');return false}
@@ -201,6 +207,9 @@ export default function Collection(){
     window.addEventListener('storage',changed)
     return ()=>{window.removeEventListener('storage',changed);silence();window.clearTimeout(timeout.current)}
   },[])
+  if(desk && !stage)return <ViewBoundary exit={()=>setDesk(false)}>
+    <CupDesk club={c} update={update} exit={()=>setDesk(false)} team={()=>{setDesk(false);setView(2)}}/>
+  </ViewBoundary>
   const props={c,save,notify}
   return <>
     <FirstVisitFanNotice/>
@@ -218,7 +227,7 @@ export default function Collection(){
           }}>{c.muted?<VolumeX/>:<Volume2/>}</button>
         </header>
         <div className="ut-body">
-          {view===0 && <Warehouse {...props} select={setStage}/>}
+          {view===0 && <Warehouse {...props} cup={()=>setDesk(true)} select={setStage}/>}
           {view===1 && <SBC {...props}/>}
           {view===2 && <Team {...props}/>}
           {view===3 && <><small>ARCHIVE　/　04</small><h1>俱乐部图鉴 <em>{Object.keys(c.owned).length} / {pool.length}</em></h1>

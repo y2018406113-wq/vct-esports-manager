@@ -38,7 +38,7 @@ const DynastyRoadmap = loadPanel(() => import('./components/lobby/DynastyRoadmap
 const CareerNews = loadPanel(() => import('./components/lobby/CareerNews').then(m => m.CareerNews));
 const ChallengersHub = lazy(() => import('./components/lobby/challengers/ChallengersHub').then(m => ({default:m.ChallengersHub})));
 const GrassrootsSeatPanel = lazy(() => import('./components/lobby/challengers/ChallengersHub').then(m => ({default:m.GrassrootsSeatPanel})));
-import { ChronicleEntry } from './components/reports/ChronicleEntry';
+const ChronicleEntry = loadPanel(() => import('./components/reports/ChronicleEntry').then(m => m.ChronicleEntry));
 const CareerAwardsNotice = loadPanel(() => import('./components/reports/PlayerHonors').then(m => m.CareerAwardsNotice));
 
 type AppWorkspaceView = 'CAREER' | 'LIVE_MATCH' | 'MAP_LAB' | 'STATS' | 'MARKET' | 'CHALLENGERS' | 'CHALLENGERS_LIVE' | 'COACH';

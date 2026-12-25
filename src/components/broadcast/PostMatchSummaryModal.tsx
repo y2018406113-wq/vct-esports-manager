@@ -33,6 +33,7 @@ interface PostMatchSummaryModalProps {
   highlights?: HighlightClip[];
   onWatchHighlight?: (clip: HighlightClip) => void;
   onConfirmAndReturn: () => void;
+  footer?: import('react').ReactNode;
   onRematch?: () => void;
 }
 
@@ -49,6 +50,7 @@ export function PostMatchSummaryModal({
   onWatchHighlight,
   onConfirmAndReturn,
   onRematch,
+  footer,
 }: PostMatchSummaryModalProps) {
   const [panel, setPanel] = useState<'stats' | 'locker'>('stats');
   const panelId = useId();
@@ -397,6 +399,7 @@ export function PostMatchSummaryModal({
 
         </div>
         <div className="mdm-result-footer">
+          {footer ?? <>
           {confirmError && <p role="alert" className="mr-auto text-xs text-warn">赛程或图池已变化，赛果未写入，请返回大厅核对。</p>}
           {confirmError && onReturnAfterError && (
             <button className="circuit-link" type="button" onClick={onReturnAfterError}>返回大厅核对</button>
@@ -422,6 +425,7 @@ export function PostMatchSummaryModal({
               {isCareerMatch ? '确认赛果并返回赛事中心' : '返回对阵选择 / 赛事中心'}
             </span>
           </button>
+          </>}
         </div>
       </div>
     </MatchdayDialog>

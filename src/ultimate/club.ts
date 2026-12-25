@@ -4,6 +4,8 @@ export const key = 'vct_ut_club_v1'
 export const choices = ['24首尔Smoggy','25曼谷CHICHOO']
 export type Quest = 'cycle'|'clutch'|'demon'|'king'
 export interface Club {
+  cup?:import('./cup').Cup
+  titles?:number
   revision:number
   stock:Partial<Record<Pack,number>>
   owned:Record<string,number>
@@ -67,7 +69,7 @@ export function stageOf(c:Club,q:Quest){
 }
 export function available(c:Club,s:Stage,id:string) {
   const p=cards[id]
-  if(!p || c.locked.includes(id) || c.squad.includes(id))return 0
+  if(!p || c.locked.includes(id) || c.squad.includes(id) || (c.cup?.status==='active' && c.cup.lineup.includes(id)))return 0
   if(s.american && p.region!=='AMERICAS')return 0
   if(s.guns && p.role!=='决斗' && p.role!=='控场')return 0
   if(s.duplicates && p.ovr>=88)return 0
@@ -179,6 +181,10 @@ export function place(c:Club,index:number,id:string){
   return {...c,squad,earned:[...new Set([...c.earned,...activeBonds(squad)])]}
 }
 export function buildUltimateTeamMatchPayload(c:Club) {
-  if(c.squad.some(id=>!id))return null
-  return {lineup:c.squad.map(id=>({...cards[id] as Card})),bonds:activeBonds(c.squad)}
+  if(c.squad.length!==5 || c.squad.some(id=>!cards[id] || !c.owned[id]) ||
+    new Set(c.squad.map(id=>cards[id]!.name)).size!==5)return null
+  return Object.freeze({
+    lineup:Object.freeze(c.squad.map(id=>Object.freeze({...cards[id] as Card}))),
+    bonds:Object.freeze(activeBonds(c.squad)),
+  })
 }

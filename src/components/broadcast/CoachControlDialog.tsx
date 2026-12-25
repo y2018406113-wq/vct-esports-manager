@@ -13,6 +13,7 @@ import { MatchdayDialog } from './MatchdayDialog';
 import './CoachControlDialog.css';
 
 interface Props {
+  privateSession?: boolean;
   board: CoachBoard;
   map: TacticalMapData;
   teamId: string;
@@ -49,7 +50,7 @@ function openingMask(map: TacticalMapData, attacking: boolean, area: (point: Poi
   return bySide.get(attacking)!;
 }
 
-export function CoachControlDialog({ board, map, teamId, initialPlayerId, onApply, onDismiss }: Props) {
+export function CoachControlDialog({ privateSession, board, map, teamId, initialPlayerId, onApply, onDismiss }: Props) {
   const [selected, select] = useState(initialPlayerId ?? board.players[0]!.playerId);
   const [orders, setOrders] = useState(board.orders);
   const [aim, setAim] = useState(false);
@@ -336,11 +337,11 @@ export function CoachControlDialog({ board, map, teamId, initialPlayerId, onAppl
           </div>
         </div>
         <footer>
-          <p role="status">{notice || (board.next ? '仅下一回合生效，不改变当前装备或站位。' : '实时生效 · 预设按地图、攻守方与战队分别保存。')}</p>
+          <p role="status">{notice || (privateSession ? '仅限本场比赛' : board.next ? '仅下一回合生效，不改变当前装备或站位。' : '实时生效 · 预设按地图、攻守方与战队分别保存。')}</p>
           <div className="coach-tools">
             <button type="button" data-testid="coach-reset" onClick={() => apply([], '已恢复全队 AI 默认。')}><RotateCcw/> 恢复 AI 默认</button>
-            <button type="button" data-testid="coach-load" onClick={load}>套用预设</button>
-            <button type="button" data-testid="coach-save" disabled={!orders.length} onClick={save}>保存{side}预设</button>
+            {!privateSession && <><button type="button" data-testid="coach-load" onClick={load}>套用预设</button>
+            <button type="button" data-testid="coach-save" disabled={!orders.length} onClick={save}>保存{side}预设</button></>}
           </div>
         </footer>
       </div>
