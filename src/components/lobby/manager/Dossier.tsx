@@ -13,6 +13,8 @@ import { ClubMark } from '../ClubMark';
 import { playerRoleLabel } from '../TransferMarket';
 import { CustomMark } from '../PlayerWorkshop';
 import { attributes, type Listing } from './market';
+import { MarketAgeBadge } from './MarketAgeBadge';
+import { useCareerStore } from '../../../store';
 
 export const clubColor = (team: Team | null) =>
   ({ '--crest': team?.primaryColor || '#52b6b5' }) as CSSProperties;
@@ -45,6 +47,7 @@ export function Kit({ club, handle }: { club: Team|null; handle:string }) {
 
 export function Dossier({ listing, home }: {listing: Listing; home?: Team}) {
   const { player, seller } = listing;
+  const year = useCareerStore(s=>s.seasonYear);
   const pool = player.agentPool.map(k => AGENT_CATALOG.find(a => a.id === k));
   return <>
     <div className="mx-identity" style={clubColor(seller)}>
@@ -54,6 +57,7 @@ export function Dossier({ listing, home }: {listing: Listing; home?: Team}) {
         <h3>{player.handle}</h3><GenerationalBadge player={player}/>
         <div className="mx-line">{seller && <ClubMark team={seller} size="sm"/>}
           {seller?.shortName ?? '自由身'} · {playerRoleLabel[player.role]}{player.isIgl ? ' / 指挥' : ''}</div>
+        <MarketAgeBadge player={player} year={year} detailed/>
       </div>
     </div>
     <div className="mx-profile">

@@ -5,6 +5,7 @@ import { isFinanceCrisis } from '../../../store/financeCrisis';
 import { clubPlayers, teamSales } from '../../../store/transferEngine';
 import type { Team } from '../../../types';
 import { ClubMark } from '../ClubMark';
+import { marketAgeLabel } from './marketAge';
 import { engineFor, marketHelpers, marketLock, money, pendingOffers, type Bid } from './market';
 
 export function IncomingOffers({ home, disabled }: { home?:Team; disabled:boolean }) {
@@ -28,6 +29,7 @@ export function IncomingOffers({ home, disabled }: { home?:Team; disabled:boolea
 function OfferCard({ home, buyer, bid, disabled, crisis, onResult }:{
   home:Team; buyer:Team; bid:Bid; disabled:boolean; crisis:boolean; onResult:(message:string)=>void;
 }) {
+  const year = useCareerStore(s=>s.seasonYear);
   const target = teamSales(useCareerStore.getState(),home).find(p => p.id === bid.playerId)!;
   const swap = clubPlayers(buyer).find(p => p.id === bid.swapId);
   const [cash, setCash] = useState(bid.cash);
@@ -50,8 +52,8 @@ function OfferCard({ home, buyer, bid, disabled, crisis, onResult }:{
     review(undefined); onResult(result.message);
   }
   return <section className="mx-bid">
-    <h3 className="mx-line"><ClubMark team={buyer} size="sm"/>{buyer.shortName} 求购 {target.handle}</h3>
-    <p>来价 {money(bid.cash)} {swap && ' + ' + swap.handle} · 本转会窗有效
+    <h3 className="mx-line"><ClubMark team={buyer} size="sm"/>{buyer.shortName} 求购 {target.handle} · {marketAgeLabel(target,year)}</h3>
+    <p>来价 {money(bid.cash)} {swap && ' + ' + swap.handle + ' · ' + marketAgeLabel(swap,year)} · 本转会窗有效
       {bid.acs != null && ' · ACS ' + Math.round(bid.acs) + (bid.estimated ? '（快算估算）' : '')}</p>
     {crisis&&<p className="mx-tip">资金危机期间暂停互换。仍可拒绝报价、纯现金还价或卖人。</p>}
     <fieldset disabled={disabled} className="mx-line">
@@ -66,8 +68,8 @@ function OfferCard({ home, buyer, bid, disabled, crisis, onResult }:{
           onChange={e => setCash(Number(e.target.value))}/></label>
         <label>要求互换<select value={swapId} onChange={e => setSwap(e.target.value)}>
           <option value="">无</option>{buyer.roster.filter(p=>!crisis||p.id===swapId)
-            .map(p => <option value={p.id} key={p.id} disabled={crisis}>{p.handle} · {p.rating}</option>)}
-          {swapId&&swap&&!buyer.roster.includes(swap)&&<option value={swap.id} disabled={crisis}>{swap.handle} · 替补</option>}</select></label>
+            .map(p => <option value={p.id} key={p.id} disabled={crisis}>{p.handle} · {marketAgeLabel(p,year)} · {p.rating}</option>)}
+          {swapId&&swap&&!buyer.roster.includes(swap)&&<option value={swap.id} disabled={crisis}>{swap.handle} · {marketAgeLabel(swap,year)} · 替补</option>}</select></label>
         <button className="mx-secondary" onClick={() => reply('reject')}>拒绝</button>
         <button className="mx-primary" disabled={blocked || !Number.isSafeInteger(cash) || cash < 0 || (!edited && !replacement)}
           onClick={() => edited ? reply('counter') : review(replacement?.reviewId)}>{edited ? '提交还价' : '接受报价'}</button>

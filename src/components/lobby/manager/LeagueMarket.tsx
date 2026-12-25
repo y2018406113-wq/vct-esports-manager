@@ -10,6 +10,7 @@ import { ClubMark } from '../ClubMark';
 import { useCoachDialog } from '../useCoachDialog';
 import { playerRoleLabel } from '../TransferMarket';
 import { Dossier } from './Dossier';
+import { marketAgeLabel } from './marketAge';
 import { marketHelpers, money } from './market';
 
 const actions = { free:'联盟免签', swap:'队际互换', sign:'我队签约', sale:'我队转出' };
@@ -69,7 +70,7 @@ export function Sales({home, disabled}: {home:Team; disabled:boolean}) {
         <label>推销选手<select value={player?.id ?? ''} onChange={e => {pick(e.target.value);reset();}}>
           <option value="">请选择一名选手</option>
           {players.map(p => <option key={p.id} value={p.id}>
-            {home.roster.some(x => x.id === p.id) ? '首发' : '替补'} · {p.handle} / {playerRoleLabel[p.role]} {p.rating}
+            {home.roster.some(x => x.id === p.id) ? '首发' : '替补'} · {p.handle} / {marketAgeLabel(p,state.seasonYear)} / {playerRoleLabel[p.role]} {p.rating}
           </option>)}</select></label>
         <label>买方赛区<select value={region} onChange={e => {filter(e.target.value);target('');reset();}}>
           <option value="ALL">全部赛区</option>{REGION_IDS.map(r => <option key={r}>{r}</option>)}</select></label>

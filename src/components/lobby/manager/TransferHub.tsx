@@ -19,6 +19,8 @@ import { playerRoleLabel } from '../TransferMarket';
 import type { MarketRegion } from '../transferPreview';
 import { marketHelpers, engineFor, listPlayers, marketLock, money, pendingListing, pendingOffers, type DepartureFilter, type Listing } from './market';
 import { Dossier } from './Dossier';
+import { MarketAgeBadge } from './MarketAgeBadge';
+import { filterMarketAge, type AgeBand } from './marketAge';
 import { OfferCount } from './MarketEntry';
 import { NegotiationRoom, type NegotiationDraft } from './NegotiationRoom';
 import { IncomingOffers } from './IncomingOffers';
@@ -163,7 +165,7 @@ function OurRequests({home, disabled}: {home:Team; disabled:boolean}) {
     {applicants.map(p=>{
       const request = requestFor(state.transferMarket,p)!;
       return <div key={p.id}>
-        <span><b>{p.handle}</b> <em data-listed={request.listed}>{request.listed?'已挂牌':'想离队'}</em>
+        <span><b>{p.handle}</b> <MarketAgeBadge player={p} year={state.seasonYear}/> <em data-listed={request.listed}>{request.listed?'已挂牌':'想离队'}</em>
           <small>{departureReasons[request.reason]}</small></span>
         <button className="mx-secondary" disabled={disabled}
           onClick={()=>setNotice(state.negotiateTransfer({type:'list',playerId:p.id,listed:!request.listed}).message)}>
@@ -190,7 +192,8 @@ function Directory({ home, disabled, onTalk, resume, initialClub, advisorSigning
   const [selected, select] = useState(advisorSigning?.player.id??'');
   const [page, go] = useState(0);
   const [order, sort] = useState('OVR');
-  const [limit, setLimit] = useState({age:0, potential:0, acs:0, years:0, residency:''});
+  const [ageBand, setAgeBand] = useState<AgeBand>('all');
+  const [limit, setLimit] = useState({potential:0, acs:0, years:0, residency:''});
   const [shortOnly, setShortOnly] = useState(false);
   const shortKey = state.activeSlotId ? 'vct-shortlist:'+state.activeSlotId : '';
   const [shortlist, setShortlist] = useState<string[]>([]);
@@ -209,13 +212,11 @@ function Directory({ home, disabled, onTalk, resume, initialClub, advisorSigning
   const results = useMemo(() => {
     const visible=listPlayers(state,region,role,query,club==='CRISIS_FREE'?'FREE':club,filter,shortOnly);
     const stats=(order==='acs'||limit.acs)?currentPlayerSeasonStats(state):undefined;
-    const age=(p:Listing['player'])=>p.development?state.seasonYear-p.development.birthYear:undefined;
     const years=(row:Listing)=>row.seller?contractYearsLeft(marketHelpers.contractOf(state.transferMarket,row.player),state.seasonYear):0;
     const acs=(p:Listing['player'])=>stats?.get(playerKey(p))?.acs;
     const list=visible.filter(row=>{
-      const p=row.player, a=age(p), imported=home&&isImport(p,home);
+      const p=row.player, imported=home&&isImport(p,home);
       return (!shortOnly||shortlist.includes(playerKey(p))) &&
-        (!limit.age||(a!==undefined&&a<=limit.age)) &&
         (!limit.potential||(p.development?.potential??0)>=limit.potential) &&
         (!limit.acs||(acs(p)??-1)>=limit.acs) &&
         (!limit.years||years(row)<=limit.years) &&
@@ -225,12 +226,11 @@ function Directory({ home, disabled, onTalk, resume, initialClub, advisorSigning
     if (order === 'price') list.sort((a,b)=>a.value-b.value);
     if (order === 'local' && home) list.sort((a,b)=>Number(isImport(a.player,home))-Number(isImport(b.player,home)));
     if (order === 'role') list.sort((a,b)=>a.player.role.localeCompare(b.player.role));
-    if (order === 'age') list.sort((a,b)=>(age(a.player)??Infinity)-(age(b.player)??Infinity));
     if (order === 'potential') list.sort((a,b)=>(b.player.development?.potential??0)-(a.player.development?.potential??0));
     if (order === 'years') list.sort((a,b)=>years(a)-years(b));
     if (order === 'acs') list.sort((a,b)=>(acs(b.player)??-1)-(acs(a.player)??-1));
-    return list;
-  }, [state, region, role, query, order, home, club, filter, limit, shortOnly, shortlist]);
+    return filterMarketAge(list,state.seasonYear,ageBand,order);
+  }, [state, region, role, query, order, home, club, filter, limit, ageBand, shortOnly, shortlist]);
   const total = Math.ceil(results.length / pageSize);
   const index = Math.min(page, Math.max(0, total - 1));
   const rows = results.slice(index * pageSize, (index + 1) * pageSize);
@@ -308,10 +308,14 @@ function Directory({ home, disabled, onTalk, resume, initialClub, advisorSigning
             <option value="ALL">全部位置</option>
             {Object.entries(playerRoleLabel).map(([key,name]) => <option key={key} value={key}>{name}</option>)}
           </select>
+          <select aria-label="年龄段" value={ageBand} onChange={e=>{setAgeBand(e.target.value as AgeBand);reset();}}>
+            <option value="all">全部年龄</option><option value="u20">≤20岁</option>
+            <option value="21-24">21–24岁</option><option value="25+">25岁+</option>
+          </select>
           <select aria-label="排序" value={order} onChange={e => {sort(e.target.value); reset();}}>
             <option value="OVR">评分优先</option><option value="price">低价优先</option>
             {home && <option value="local">本土优先</option>}
-            <option value="role">位置</option><option value="age">年轻优先</option>
+            <option value="role">位置</option><option value="age">年龄升序</option><option value="age-desc">年龄降序</option>
             <option value="potential">潜力优先</option><option value="acs">本季 ACS 优先</option>
             <option value="years">到期优先</option>
           </select>
@@ -319,7 +323,6 @@ function Directory({ home, disabled, onTalk, resume, initialClub, advisorSigning
             <summary>高级筛选</summary>
             <div className="mx-filter">
               {([
-                ['age','最高年龄',[20,23,26]],
                 ['potential','最低潜力',[80,85,90,95]],
                 ['acs','最低本季 ACS',[180,200,225,250]],
                 ['years','合同最多剩余年数',[1,2,3]],
@@ -333,7 +336,7 @@ function Directory({ home, disabled, onTalk, resume, initialClub, advisorSigning
             </div>
           </details>
           {shortKey&&<button type="button" className="mx-secondary" aria-pressed={shortOnly}
-            onClick={()=>{setShortOnly(!shortOnly);if(!shortOnly){setClub('ALL');setRegion('ALL');setFilter('all');setRole('ALL');setQuery('');setLimit({age:0,potential:0,acs:0,years:0,residency:''});}reset();}}>关注清单 · {shortlist.length}</button>}
+            onClick={()=>{setShortOnly(!shortOnly);if(!shortOnly){setClub('ALL');setRegion('ALL');setFilter('all');setRole('ALL');setQuery('');setAgeBand('all');setLimit({potential:0,acs:0,years:0,residency:''});}reset();}}>关注清单 · {shortlist.length}</button>}
         </div>
         {focus ? <>
           <div className="mx-row mx-row-title" aria-hidden="true">
@@ -344,7 +347,12 @@ function Directory({ home, disabled, onTalk, resume, initialClub, advisorSigning
             return <button key={player.id} type="button" className="mx-row" aria-pressed={player.id === focus.player.id}
               onClick={() => inspect(player.id)}>
               <b>{player.rating}</b>
-              <span className="mx-name">{player.handle} {auctions.some(a=>a.playerKey===playerKey(player)) && <small>到期</small>} {row.bench && <small>替补</small>} {player.isIgl && <small>IGL</small>}
+              <span className="mx-name"><span className="mx-handle">{player.handle}</span>
+                <span className="mx-name-labels">
+                  <MarketAgeBadge player={player} year={state.seasonYear}/>
+                  <span className="mx-mobile-role">{playerRoleLabel[player.role]}</span>
+                  {auctions.some(a=>a.playerKey===playerKey(player)) && <small>到期</small>} {row.bench && <small>替补</small>} {player.isIgl && <small>IGL</small>}
+                </span>
                 {(row.listed || row.wants) && <span className="mx-intent-badges">
                   {row.listed && <small data-listed="true">已挂牌</small>}
                   {row.wants && <small data-listed="false">想离队</small>}
@@ -363,7 +371,7 @@ function Directory({ home, disabled, onTalk, resume, initialClub, advisorSigning
             <button className="mx-secondary" disabled={index+1 >= total} aria-label="下一页" onClick={() => reset(index+1)}><ChevronRight size={17}/></button>
           </div>
         </> : <div className="mx-empty"><p>没有符合条件的选手。</p><button className="mx-secondary" onClick={() => {
-          setRegion('ALL'); setClub('ALL'); setRole('ALL'); setQuery(''); setFilter('all'); reset();
+          setRegion('ALL'); setClub('ALL'); setRole('ALL'); setQuery(''); setFilter('all'); setAgeBand('all'); setLimit({potential:0,acs:0,years:0,residency:''}); setShortOnly(false); reset();
         }}>重置筛选</button></div>}
       </div>
       {focus && <aside className="mx-panel" ref={details} tabIndex={-1} aria-label="球探报告">
