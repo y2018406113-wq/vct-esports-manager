@@ -5,7 +5,7 @@ import { cards,championPool,draw,pool } from './pool'
 import { MatchSimulator } from '../engine/SimulationLoop'
 
 function start(tour:Tour){
-  const c={...initial(),unlocked:3,stock:{},squad:tours[tour].field[2]!.ids,owned:Object.fromEntries(pool.map(p=>[p.id,1]))}
+  const c={...initial(),unlocked:4,stock:{},squad:tour==='cn'?tours.cn.field[0]!.ids:tours[tour].field[2]!.ids,owned:Object.fromEntries(pool.map(p=>[p.id,1]))}
   return enter(c,'test-1',Math.random,tour)
 }
 function end(c:Club,outcomes:string):Parameters<typeof settle>[1]{
@@ -19,7 +19,7 @@ function end(c:Club,outcomes:string):Parameters<typeof settle>[1]{
 }
 function finals(tour:Tour){
   let c=start(tour)
-  for(let i=0;i<2;i++)c=settle(c,end(c,'A'))
+  for(let i=0;i<2;i++)c=settle(c,end(c,tour==='world'?'AA':'A'))
   return c
 }
 it('沿用旧首冠解锁东京，逐级解锁且重打低档不降级',()=>{
@@ -28,10 +28,10 @@ it('沿用旧首冠解锁东京，逐级解锁且重打低档不降级',()=>{
   expect(enter(base,'test-2',Math.random,'tokyo')).toBe(base)
   order.forEach((t,i)=>{
     const c={...finals(t),unlocked:i}
-    expect(settle(c,end(c,t==='cn'?'A':'AA')).unlocked).toBe(Math.min(3,i+1))
+    expect(settle(c,end(c,t==='cn'?'A':'AA')).unlocked).toBe(Math.min(4,i+1))
   })
 })
-it.each(['tokyo','la','seoul'] as const)('%s 决赛只按系列记一次，胜奖与冠军另计，败者保留两包',tour=>{
+it.each(['tokyo','la','seoul','world'] as const)('%s 决赛只按系列记一次，胜奖与冠军另计，败者保留两包',tour=>{
   const c=finals(tour)
   expect(settle(c,{...end(c,'AA'),phase:'ROUND_END'})).toBe(c)
   expect(()=>settle(c,end(c,'A'))).toThrow()
@@ -42,7 +42,7 @@ it.each(['tokyo','la','seoul'] as const)('%s 决赛只按系列记一次，胜�
     const won=line.endsWith('A')
     expect(next.cup!.status).toBe(won?'won':'out')
     expect(settle(next,s)).toBe(next)
-    expect(next.unlocked).toBe(3)
+    expect(next.unlocked).toBe(4)
     expect(next.cup!.results[2]!.receipts.map(r=>r.packs)).toEqual(won?[[tours[tour].reward],tours[tour].bonus]:[])
     expect(next.stock[tours[tour].reward!]).toBe(won?3:2)
   }
@@ -116,4 +116,18 @@ it.each(['la','seoul'] as const)('%s 真引擎同卡镜像换图续播，技能�
   expect(report.seriesTotals.map(p=>p.playerId).sort()).toEqual(ids.sort())
   for(const map of report.mapScoreRecords)expect(map.playerTotals!.every(p=>sides.get(p.playerId)===p.teamSide)).toBe(true)
   expect(settle(c,report).cup!.results.length).toBe(3)
+})
+
+it('全明星首冠和重夺都只发一份巅峰精选，重播不重复领奖',()=>{
+  let c=start('world')
+  for(let run=1;run<=2;run++){
+    if(run===2)c=enter(c,'test-2',Math.random,'world')
+    for(const result of ['AA','ABA','BAA']){
+      const report=end(c,result)
+      c=settle(c,report)
+      expect(settle(c,report)).toBe(c)
+    }
+    expect(c.stock).toEqual({gold:3*run,legend:run})
+    expect(c.titles).toBe(run)
+  }
 })

@@ -37,7 +37,8 @@ describe('传奇典藏',()=>{
     const data=new Map<string,string>()
     const store={getItem:(k:string)=>data.get(k),setItem:(k:string,v:string)=>data.set(k,v)} as unknown as Storage
     const c=read(store)
-    expect(c.stock).toEqual({league:3,gold:2,seoul:1})
+    expect(c.stock).toEqual({basic:3,league:2})
+    c.stock.gold=1
     const n=commit(store,c,openPack(c,'gold',()=>0))
     expect(n.result!.duplicates).toEqual([false,false,true])
     expect(read(store)).toEqual(n)
@@ -59,7 +60,7 @@ describe('传奇典藏',()=>{
     }
     const n=submit(c,'cycle',0,solve(c,s))
     expect(n.owned[id]).toBe(1)
-    expect(n.stock.gold).toBe(3)
+    expect(n.stock.gold).toBe(1)
     expect(submit(n,'cycle',0,ids)).toBe(n)
   })
   it('三阶段条件、唯一金卡警告与一次性专属发奖',()=>{
@@ -122,7 +123,7 @@ describe('传奇典藏',()=>{
     expect(submit(n,'clutch',1,ids,choices[0],true)).toBe(n)
     expect(canPick(place(n,0,choices[1]!),s,[],choices[1]!)).toBe(false)
   })
-  it('首赠 6 包和追加 2 包常规后的二选一可达率',()=>{
+  it('旧档首赠 6 包和追加 2 包常规后的二选一可达率',()=>{
     const rand=seeded(711)
     let six=0,eight=0,safeSix=0,safeEight=0
     for(let i=0;i<5000;i++){

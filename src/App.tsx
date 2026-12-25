@@ -16,7 +16,6 @@ import { SeasonSponsor } from './components/lobby/SeasonSponsor';
 import { DisplayDensity } from './components/lobby/DisplayDensity';
 import { MatchReportProvider, type ReviewScrim } from './components/reports/MatchReportDialog';
 import { FinanceDialog, FinanceNotice } from './components/lobby/ClubFinance';
-import { FinanceCrisisNotice } from './components/lobby/FinanceCrisisNotice';
 import { getActiveStageMatches, liveMatchScope, useCareerStore, useMatchStore } from './store';
 import { isSimulatedDynasty } from './store/futureDynasty';
 import type { HeatmapKillPoint, MapScoreRecord, ScheduleMatch, Team } from './types';
@@ -38,6 +37,7 @@ const DynastyRoadmap = loadPanel(() => import('./components/lobby/DynastyRoadmap
 const CareerNews = loadPanel(() => import('./components/lobby/CareerNews').then(m => m.CareerNews));
 const ChallengersHub = lazy(() => import('./components/lobby/challengers/ChallengersHub').then(m => ({default:m.ChallengersHub})));
 const GrassrootsSeatPanel = lazy(() => import('./components/lobby/challengers/ChallengersHub').then(m => ({default:m.GrassrootsSeatPanel})));
+const FinanceCrisisNotice = lazy(() => import('./components/lobby/FinanceCrisisNotice').then(m => ({default:m.FinanceCrisisNotice})));
 const ChronicleEntry = loadPanel(() => import('./components/reports/ChronicleEntry').then(m => m.ChronicleEntry));
 const CareerAwardsNotice = loadPanel(() => import('./components/reports/PlayerHonors').then(m => m.CareerAwardsNotice));
 
@@ -287,10 +287,10 @@ export function App() {
         </div>
       </nav>
       <FinanceNotice/>
-      <FinanceCrisisNotice key={'crisis:' + scope} active={!!activeSlotId && (workspaceView==='CAREER' || workspaceView==='MARKET')}
+      {activeSlotId && <Suspense fallback={null}><FinanceCrisisNotice key={'crisis:' + scope} active={workspaceView==='CAREER' || workspaceView==='MARKET'}
         onMarket={()=>setWorkspace({scope,view:'MARKET',match:null,marketFocus:'free'})}
         onAcademy={()=>setWorkspace({scope,view:'MARKET',match:null,marketFocus:'youth'})}
-        onSell={()=>setWorkspace({scope,view:'MARKET',match:null,marketFocus:'sell'})}/>
+        onSell={()=>setWorkspace({scope,view:'MARKET',match:null,marketFocus:'sell'})}/></Suspense>}
 
       {activeSlotId && workspaceView!=='MARKET' && ((!lowerDesk && shortLineup)||matchNotice) && <aside className="circuit-panel mx-auto my-3 max-w-7xl space-y-2 p-4"
         role="status" aria-label="开赛阵容检查">

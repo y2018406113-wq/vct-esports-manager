@@ -41,13 +41,17 @@ export function attributes(card:Card,active:string[]):PlayerAttributes{
   return bonus
 }
 
-export function buildSide(fixture:string,side:TeamSide,lineup:string[],name:string) {
+export function buildSide(fixture:string,side:TeamSide,lineup:string[],name:string,target?:number) {
   if(lineup.length!==5 || new Set(lineup.map(id=>cards[id]!.name)).size!==5)throw Error('出场名单无效')
   const teamId=fixture+'-'+side
   const active=activeBonds(lineup)
   const versions:Record<string,string>={}
+  // 赛事阵容有独立的训练评级。保留个人差异，临近 99 时按剩余空间同比分配。
+  const average=lineup.reduce((n,id)=>n+cards[id]!.ovr,0)/5
+  const scale=target && target>average?(99-target)/(99-average):1
   const roster:Player[]=lineup.map((version,i)=>{
-    const card=cards[version]!
+    const base=cards[version]!
+    const card=target?{...base,ovr:target+(base.ovr-average)*scale}:base
     const id=teamId+'-'+i
     versions[id]=version
     const role=roles[card.role][0]
@@ -57,7 +61,7 @@ export function buildSide(fixture:string,side:TeamSide,lineup:string[],name:stri
       agentPool:AGENTS.filter(a=>a.role===role).map(a=>a.id),
     }
   })
-  const rating=Math.round(roster.reduce((sum,p)=>sum+p.rating,0)/5)
+  const rating=target??Math.round(roster.reduce((sum,p)=>sum+p.rating,0)/5)
   const team:Team={
     id:teamId,name,shortName:side==='A'?'UT':name,region:'CN',group:'Alpha',roster,
     designatedIglId:roster.reduce((p,q)=>p.gameSense>=q.gameSense?p:q).id,

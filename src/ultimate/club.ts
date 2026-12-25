@@ -5,6 +5,8 @@ export const choices = ['24首尔Smoggy','25曼谷CHICHOO']
 export type Quest = 'cycle'|'clutch'|'demon'|'king'
 export interface Club {
   cup?:import('./cup').Cup
+  gifts?:Partial<Record<Pack,number>>
+  picks?:import('../types').MapId[]
   titles?:number
   unlocked?:number
   revision:number
@@ -18,7 +20,7 @@ export interface Club {
   result?:{pack:Pack, ids:string[], duplicates:boolean[]}
 }
 export function initial():Club {
-  return {revision:0,stock:{league:3,gold:2,seoul:1},owned:{},progress:{cycle:0,clutch:0,demon:0,king:0},
+  return {revision:0,stock:{basic:3,league:2},gifts:{basic:3,league:2},owned:{},progress:{cycle:0,clutch:0,demon:0,king:0},
     locked:[], squad:['','','','',''],earned:[],muted:false}
 }
 export function read(store:Storage) {
@@ -36,12 +38,25 @@ function add(owned:Club['owned'], id:string) {
   owned[id]=(owned[id]||0)+1
   return owned[id]!>1
 }
+// 仅首赠使用新秀池。优先补齐不同选手，普通同档库存和旧档仍按原概率抽取。
+function drawRookies(c:Club,random:()=>number){
+  const drawn:string[]=[]
+  for(const grade of ['SR','R','R']){
+    const group=pool.filter(p=>p.ovr>=77 && p.ovr<=82 && p.grade===grade && !drawn.includes(p.id))
+    const fresh=group.filter(p=>!c.owned[p.id])
+    const list=fresh.length?fresh:group
+    drawn.push(list[Math.floor(random()*list.length)]!.id)
+  }
+  return drawn
+}
 export function openPack(c:Club,pack:Pack,random=Math.random):Club {
   if(c.result || !c.stock[pack]) return c
-  const ids=draw(pack,random)
+  // 同档混存时先拆比赛所得，赛后直接开包也按正常掉率。
+  const left=c.gifts?.[pack]===c.stock[pack]?c.gifts?.[pack]:0
+  const ids=left?drawRookies(c,random):draw(pack,random)
   const owned={...c.owned}
   const duplicates=ids.map(id=>add(owned,id))
-  return {...c,owned,stock:{...c.stock,[pack]:c.stock[pack]!-1},result:{pack,ids,duplicates}}
+  return {...c,owned,gifts:left?{...c.gifts,[pack]:left-1}:c.gifts,stock:{...c.stock,[pack]:c.stock[pack]!-1},result:{pack,ids,duplicates}}
 }
 type Stage = { title:string, size:number, avg?:number, cn?:number, american?:boolean, guns?:boolean,
   gold?:boolean, duplicates?:boolean, duel?:number, teams?:number }

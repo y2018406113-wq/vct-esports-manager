@@ -99,6 +99,7 @@ export const packs = {
   laWinner:{name:'23 洛杉矶 · 冠军',cup:'',info:'Demon1 27.5%',s:.5,gold:.5,event:'23洛杉矶'},
   seoulWinner:{name:'24 首尔 · 冠军',cup:'',info:'首尔 EDG 87.92%',s:.5,gold:.5,event:'24首尔'},
   demon:{name:'Demon1 专属', cup:'', info:'必出 97 S', s:1, gold:0, target:'23洛杉矶Demon1'},
+  legend:{name:'S 级巅峰精选',cup:'',info:'保底 SSR',s:.90,gold:.10},
   king:{name:'ZmjjKK 专属', cup:'', info:'必出 98 S', s:1, gold:0, target:'24首尔ZmjjKK'},
 }
 export type Pack = keyof typeof packs

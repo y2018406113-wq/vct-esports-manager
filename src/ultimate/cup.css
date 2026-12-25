@@ -88,7 +88,7 @@
   .ut-match .mdm-live .live-actions [data-testid="exit-to-career-btn"] svg{display:none}
 }
 
-.ut-tours{display:grid;grid-template-columns:repeat(4,1fr);margin-top:14px;border-bottom:1px solid #ffffff23}
+.ut-tours{display:grid;grid-template-columns:repeat(5,1fr);margin-top:14px;border-bottom:1px solid #ffffff23}
 .ut-tours button{padding:12px 0;font-size:clamp(12px,2vw,18px);font-weight:700;border-bottom:2px solid transparent}
 .ut-tours small{display:block;color:#b3acb3;font-size:11px;letter-spacing:.05em}
 .ut-tours button[aria-pressed=true]{background:linear-gradient(transparent,#ff455529);border-color:#ff596a;color:#ffcb97}
@@ -118,3 +118,15 @@
   .ut-moment em{font-size:19px}
 }
 @media(prefers-reduced-motion:reduce){.ut-moment{animation:none}}
+
+.ut-rival{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:12px 2%;font-size:14px;color:#ffcf93;background:linear-gradient(90deg,#59212c88,transparent)}
+.ut-rival span{font-size:12px;color:#e9d6c7}
+.ut-tourney p.ut-over{color:#ff737f;font-weight:bold}
+.ut-checkin>div:last-child{max-width:32%}
+@media(max-width:720px){
+  .ut-checkin>div:last-child{max-width:100%}
+  .ut-tours small{font-size:10px;letter-spacing:0}
+  .ut-road strong{font-size:15px}
+  .ut-bracket h1{font-size:clamp(24px,7vw,34px)}
+  .ut-rival{padding:8px;font-size:13px}
+}

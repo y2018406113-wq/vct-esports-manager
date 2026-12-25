@@ -41,7 +41,7 @@ function Warehouse({c,save,notify,select,cup}:Props & {cup:()=>void,select:(pack
         onClick={()=>c.stock[k]?select(k):cup()}>
         <Foil pack={k}/>
         <strong>{packs[k].name}</strong>
-        <span>{packs[k].info}　·　S {+(packs[k].s*100).toFixed(1)}%</span>
+        <span>{c.gifts?.[k]&&c.gifts[k]===c.stock[k]?'首赠 ×'+c.gifts[k]+' · 77–82 保底 SR':packs[k].info+' · S '+ +(packs[k].s*100).toFixed(1)+'%'}</span>
         <b>{c.stock[k]?'× '+c.stock[k]:'暂无库存'}</b>
       </button>)}
     </section>

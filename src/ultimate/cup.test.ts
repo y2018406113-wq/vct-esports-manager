@@ -3,7 +3,7 @@ import { available,commit,initial,key,openPack,read,stageOf,submit,type Club } f
 import { enter,settle } from './cup'
 import { pool } from './pool'
 
-const lineup=['Life','FengF','Lysoar','Biank','24首尔CHICHOO']
+const lineup=['Life','FengF','Lysoar','Biank','whzy']
 function start(){
   return enter({...initial(),stock:{},squad:lineup,owned:Object.fromEntries(pool.map(p=>[p.id,1]))},'ut-test1',()=>.699999)
 }

@@ -94,7 +94,9 @@ import { TeamRosterSidebar } from './TeamRosterSidebar';
 const TacticalTimeoutModal=lazy(()=>import('../coach/TacticalTimeoutModal').then(m=>({default:m.TacticalTimeoutModal})));
 
 export interface IndependentSession {
+  rules?: import('../../engine/SimulationLoop').MatchRules;
   config: ActiveMatchConfig;
+  scout?: import('../../engine/BPEngine').BpScoutTarget;
   firstBan: TeamSide;
   preparation?: MatchPreparation;
   saveDraft: (scope: string, draft?: MatchPreparation) => Promise<boolean>;
@@ -429,9 +431,9 @@ function NativeLiveMatchView({
       const teamA=sanitizeMatchEntryState(cfg.teamA),teamB=sanitizeMatchEntryState(cfg.teamB);
       if(teamA.roster.length!==5||teamB.roster.length!==5)throw new Error('比赛需要两支队伍各有五名合法首发。');
       const sim = cfg.restoreState
-        ? MatchSimulator.restore({...cfg.restoreState,teamA,teamB}, scoreOnlyMap, !!session)
+        ? MatchSimulator.restore({...cfg.restoreState,teamA,teamB}, scoreOnlyMap, !!session, session?.rules)
         : new MatchSimulator({
-            matchId: cfg.matchId, neutralMorale: !!session,
+            matchId: cfg.matchId, neutralMorale: !!session, rules:session?.rules,
             seed: session ? cfg.matchId : cfg.isCareerMatch
               ? fixtureSeed(career.seasonYear, cfg.matchId, cfg.teamA.id, cfg.teamB.id)
               : JSON.stringify(['exhibition', cfg.teamA.id, cfg.teamB.id, cfg.bestOf]),
@@ -1144,7 +1146,7 @@ function NativeLiveMatchView({
         matchId={activeMatchConfig.matchId}
         isCareerMatch={activeMatchConfig.isCareerMatch && !challengers}
         preparationSlot={session ? {scope:activeMatchConfig.matchId, draft:session.preparation,
-          firstBan:session.firstBan, save:session.saveDraft} : challengers ? { scope: challengers.scope, fixture: challengers.fixture,
+          firstBan:session.firstBan, scout:session.scout, save:session.saveDraft} : challengers ? { scope: challengers.scope, fixture: challengers.fixture,
           draft: challengers.preparation, save: separatePreparation } : undefined}
         onDraftChange={onDraftChange}
         onLineupChange={session ? undefined : team => setActiveMatchConfig(cfg => cfg && !cfg.bpCompleted ?

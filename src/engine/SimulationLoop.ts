@@ -135,7 +135,14 @@ function cloneMapScore(score: MapScoreRecord): MapScoreRecord {
   };
 }
 
+/** Optional rules for independent exhibitions. No globals or career save dependencies. */
+export interface MatchRules {
+  contact: (frame: CombatStepContext, series: Bo3ProgressState) => void;
+  onBuy: (sim: MatchSimulator, history: readonly RoundHistoryEntry[], attacking: TeamSide) => void;
+}
+
 export interface MatchSimulatorOptions {
+  rules?: MatchRules;
   neutralMorale?: boolean;
   bansBySide?:import('../types').SeriesMapBans;
   matchId: string;
@@ -516,7 +523,9 @@ export class MatchSimulator {
   private internationalPressure?: ReadonlyMap<string,OpeningPressure>;
   private internationalPressureRows?: readonly OpeningPressure[];
 
+  private readonly rules?: MatchRules;
   constructor(options: MatchSimulatorOptions) {
+    this.rules = options.rules;
     this.matchId = options.matchId;
     this.historicalMapPool = options.restoreState?.historicalMapPool ?? options.historicalMapPool;
     // Combat and utility IDs share the checkpointed match sequence, including after a reload.
@@ -650,10 +659,10 @@ export class MatchSimulator {
     this.startMap(options.initialScore?.roundNumber ?? 1);
   }
 
-  public static restore(saved: SerializedLiveMatchState, scoreOnlyMap?: ScoreOnlyMap, neutralMorale = false): MatchSimulator {
+  public static restore(saved: SerializedLiveMatchState, scoreOnlyMap?: ScoreOnlyMap, neutralMorale = false, rules?: MatchRules): MatchSimulator {
     saved = canonicalSavedAgents(saved);
     return new MatchSimulator({
-      matchId: saved.matchId, neutralMorale,
+      matchId: saved.matchId, neutralMorale, rules,
       teamA: saved.teamA,
       teamB: saved.teamB,
       bestOf: saved.bestOf,
@@ -2291,6 +2300,7 @@ export class MatchSimulator {
     frame.internationalPressure = this.internationalPressure;
     frame.compositionRelaySec = this.compositionRelaySec;
     frame.aceSupport = aceSupport;
+    this.rules?.contact(frame, this.bo3);
     return this.combatResolver.step(dt, frame, this.observeEnemy);
   }
 
@@ -2918,6 +2928,7 @@ export class MatchSimulator {
       this.decrementTimeoutBuffsAtRoundEnd();
       this.setupRound(this.roundNumber + 1);
       this.coachTimeoutAfterLosses();
+      this.rules?.onBuy(this, this.roundHistory, this.attackingSide);
       return;
     }
 

@@ -96,6 +96,7 @@ export interface PreMatchBPStageProps {
     scope: string;
     fixture?: ScheduleMatch;
     firstBan?: TeamSide;
+    scout?: import('../../engine/BPEngine').BpScoutTarget;
     draft?: MatchPreparation;
     save: (scope: string, draft?: MatchPreparation) => Promise<boolean>;
   };
@@ -172,6 +173,7 @@ function PreMatchBPStageInner({
       vetoFirstSide:preparationSlot?.firstBan ?? fixture?.skirmish?.winner,
     });
     const career = useCareerStore.getState();
+    if(preparationSlot?.scout)initial.scoutTarget=preparationSlot.scout;
     if(fixture&&career.activeSlotId) {
       initial.scoutTarget=careerBpScouting(career,userSide==='A'?teamA:teamB,
         userSide==='A'?teamB:teamA,userSide,initial.availableMaps);
