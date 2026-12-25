@@ -9,13 +9,14 @@ import { activeBonds } from './club'
 import { Broadcast, createRelay, type Bulletin } from './Broadcast'
 import { silence, unlock } from './sound'
 import { spotlightFeed } from './events'
-import { format, settle } from './cup'
+import { format, settle, stages, tours } from './cup'
 
 export type Update=(change:(current:Club)=>Club)=>boolean
 
 export default function Session({club,update,exit,open}:{club:Club,update:Update,exit:()=>void,open:(pack:Pack)=>void}){
   // 断点更新不能改变会话引用，否则 React 会重建模拟器。
   const [bulletin,display]=useState<Bulletin>()
+  const [badge]=useState(()=>tours[club.cup!.tour??'cn'].name+' · '+stages[club.cup!.results.length])
   const [active]=useState(()=>activeBonds(club.cup!.lineup))
   const [session]=useState<IndependentSession & {relay:ReturnType<typeof createRelay>}>(()=>{
     const {match,preparation,live}=club.cup!
@@ -59,7 +60,7 @@ export default function Session({club,update,exit,open}:{club:Club,update:Update
   const rewards=result?.receipts.flatMap(r=>r.packs)??[]
   const first=rewards[rewards.length-1]
   return <div className="ut-match" onPointerDownCapture={()=>{if(!club.muted)unlock()}} onKeyDownCapture={()=>{if(!club.muted)unlock()}}>
-    <LiveMatchView session={session} broadcastSlot={<Broadcast active={active} bulletin={bulletin}/>} onExitToCareer={exit}
+    <LiveMatchView session={session} broadcastSlot={<Broadcast badge={badge} active={active} bulletin={bulletin}/>} onExitToCareer={exit}
     resultFooter={<div className="ut-drops">
       <div className="ut-bundle">{rewards.map((p,i)=><Foil key={i} pack={p}/>)}</div>
       <strong>{first?(rewards.length>1?'冠军加奖 · ':'胜利 · ')+rewards.length+' 包已入仓':'本届结束 · 保留已获卡包'}</strong>

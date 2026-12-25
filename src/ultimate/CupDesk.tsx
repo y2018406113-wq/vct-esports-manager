@@ -2,7 +2,7 @@ import { lazy, Suspense, useState } from 'react'
 import { ArrowLeft, Trophy, Check } from 'lucide-react'
 import { MatchErrorBoundary } from '../components/broadcast/MatchErrorBoundary'
 import { buildUltimateTeamMatchPayload, type Club } from './club'
-import { enter, format, order, tours, unlocked } from './cup'
+import { enter, format, order, stages, tours, unlocked } from './cup'
 import { cards, packs, type Pack } from './pool'
 import { Player, Foil } from './Collectibles'
 import type { Update } from './Session'
@@ -10,7 +10,6 @@ import './cup.css'
 
 const Session=lazy(()=>import('./Session'))
 type Props={club:Club,update:Update,exit:()=>void,team:()=>void,open:(pack:Pack)=>void}
-const stages=['八强赛','半决赛','总决赛']
 export default function CupDesk({club,update,exit,team,open}:Props){
   const [watch,setWatch]=useState(false)
   const [error,setError]=useState('')
@@ -53,7 +52,7 @@ export default function CupDesk({club,update,exit,team,open}:Props){
         <div>
           <small>VCT　/　{event.tag}</small>
           <h1>{title}</h1>
-          <p>{status==='out'?'已赢取的卡包全部保留，下一届从八强赛开始。':status==='won'?(3+event.bonus.length)+' 包已发放，随时可以再战。':tour==='cn'?'单败淘汰　·　三轮 BO1　·　免费参赛':'单败淘汰　·　决赛三图两胜　·　免费参赛'}</p>
+          <p>{status==='out'?'已赢取的卡包全部保留，下一届从八强赛开始。':status==='won'?(3+event.bonus.length)+' 包已发放，随时可以再战。':tour==='cn'?'单败淘汰　·　三轮 BO1　·　免费参赛':'免费参赛　·　决赛三图两胜'}</p>
         </div>
         <div className="ut-bounty"><div>{event.bonus.map((pack,i)=><Foil pack={pack} key={i}/>)}</div>
           <strong>冠军加奖</strong><p>{extra}</p></div>

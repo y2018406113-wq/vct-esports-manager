@@ -45,10 +45,10 @@ export function createRelay(feed:ReturnType<typeof spotlightFeed>,bestOf:1|3,seo
   return {observe,clear,mute:(value:boolean)=>{muted=value;if(value)silence()},dispose:()=>window.clearTimeout(timer)}
 }
 
-export function Broadcast({active,bulletin:b}:{active:string[],bulletin?:Bulletin}){
+export function Broadcast({badge,active,bulletin:b}:{badge:string,active:string[],bulletin?:Bulletin}){
   const card=b && 'card' in b?cards[b.card]:undefined
   return <div className="ut-air">
-    <div className="ut-insignia"><b>VCT　//　传奇典藏</b>
+    <div className="ut-insignia"><b>VCT　//　{badge}</b>
       {active.map(name=><span key={name}>◆ {name}</span>)}
     </div>
     {b && <div role="status" key={b.key} className="ut-moment" data-event={b.key}>

@@ -141,7 +141,7 @@ function Library({c,mode,onPick,picked=[]}:{c:Club,mode:'sbc'|'team'|'book',onPi
       return <button key={id} disabled={!num || (mode==='sbc' && (locked||first||frozen))}
         className={known?'':'unknown'} draggable={mode==='team'} onDragStart={e=>e.dataTransfer.setData('text/plain',id)}
         onClick={()=>onPick(id)}>
-        <Player id={id}/>
+        <Player id={id} lazy/>
         <span>{p.team} · {p.grade}　{known?'×'+num:'未获'}</span>
         {book && <small>{p.event || p.region}</small>}
         <b>{locked && <Lock size={13}/>}{frozen?'杯赛':first?'首发':num>1?'重复':''}</b>

@@ -29,16 +29,27 @@ export function Foil({pack}:{pack:Pack}){
     <span className="ut-stamp">III　·　{packs[pack].name}</span><span className="ut-seam"/>
   </span>
 }
-export function Portrait({image,name}:{image?:string,name:string}){
+export function Portrait({image,name,lazy=false}:{image?:string,name:string,lazy?:boolean}){
+  const anchor=useRef<HTMLPictureElement>(null)
+  const [ready,show]=useState(()=>!lazy || 'loading' in HTMLImageElement.prototype || !window.IntersectionObserver)
+  useEffect(()=>{
+    if(ready || !anchor.current)return
+    const observer=new IntersectionObserver(entries=>{
+      if(entries.some(e=>e.isIntersecting)){observer.disconnect();show(true)}
+    },{rootMargin:'480px'})
+    observer.observe(anchor.current)
+    return ()=>observer.disconnect()
+  },[ready])
   const [format,setFormat]=useState<'auto'|'jpeg'|'missing'>('auto')
   if(!image || format==='missing')return <span className="ut-no-photo">{image?'照片不可用':'实拍待补'}</span>
+  if(!ready)return <picture ref={anchor} style={{position:'absolute',top:0,left:0,width:'100%',height:'100%'}}/>
   return <picture key={format}>
     {format==='auto' && <source srcSet={image} type="image/webp"/>}
-    <img src={image.replace('.webp','.jpg')} alt={name} draggable={false}
+    <img src={image.replace('.webp','.jpg')} alt={name} loading={lazy?'lazy':'eager'} decoding="async" draggable={false}
       onError={e=>setFormat(format==='auto' && !e.currentTarget.currentSrc.endsWith('.jpg')?'jpeg':'missing')}/>
   </picture>
 }
-export function Player({id}:{id:string}){
+export function Player({id,lazy=false}:{id:string,lazy?:boolean}){
   const p=cards[id]!
   return <span className={'ut-card grade'+p.grade} data-card={id} aria-label={p.id+' '+p.ovr+' '+p.grade}
     onMouseMove={e=>{
@@ -49,7 +60,7 @@ export function Player({id}:{id:string}){
       el.style.setProperty('--light',x*100+'%')
     }}
     onMouseLeave={e=>{e.currentTarget.style.transform='';e.currentTarget.style.removeProperty('--light')}}>
-    <Portrait key={id} image={p.image} name={p.name}/>
+    <Portrait lazy={lazy} key={id} image={p.image} name={p.name}/>
     <span className="ut-number"><strong>{p.ovr}</strong>{p.role}<small>{p.region}</small></span>
     {p.grade==='S' && <span className="ut-sash">{p.event}</span>}
     <span className="ut-id">{p.name}<small>{p.trait}</small></span>

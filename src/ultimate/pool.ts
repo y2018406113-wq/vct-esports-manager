@@ -14,7 +14,7 @@ function roster(region:Region, rows:Row[]) {
     name, team, role, ovr, trait, event, region,
     id: (event || '') + name,
     grade: (ovr >= 94 ? 'S' : ovr >= 88 ? 'SSR' : ovr >= 80 ? 'SR' : 'R') as Grade,
-    image: import.meta.env.BASE_URL + 'portraits/gacha/' + (event ? events[event] : 'base') + '-' + name.toLowerCase() + '.webp',
+    image: import.meta.env.BASE_URL + 'portraits/gacha/b/' + (event ? events[event] : 'base') + '-' + name.toLowerCase() + '.webp',
   }))
 }
 export const pool = [

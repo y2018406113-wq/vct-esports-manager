@@ -11,6 +11,7 @@ export const opponents=[
 ]
 export type Tour='cn'|'tokyo'|'la'|'seoul'
 type Tournament={name:string,tag:string,field:typeof opponents,bonus:Pack[],reward?:Pack}
+export const stages=['八强赛','半决赛','总决赛']
 export const order:Tour[]=['cn','tokyo','la','seoul']
 export const tours:Record<Tour,Tournament>={
   cn:{name:'CN 挑战杯',tag:'CN CHALLENGE',field:opponents,bonus:['league','league','gold']},
