@@ -27,6 +27,7 @@ interface BroadcastHeaderProps {
   teamBRounds: number;
   timeout?: TacticalTimeoutState;
   paused?: boolean;
+  fog?: boolean;
 }
 
 const TIMEOUT_BUFF_LABELS: Record<TimeoutBuffType, string> = {
@@ -74,6 +75,7 @@ export function BroadcastHeader({
   teamBRounds,
   timeout,
   paused = false,
+  fog=false,
 }: BroadcastHeaderProps) {
   const reduceMotion = useReducedMotion();
   const mapsNeeded = Math.ceil(bo3.bestOf / 2);
@@ -88,8 +90,8 @@ export function BroadcastHeader({
 
   const ecoA = round.teamAEconomy;
   const ecoB = round.teamBEconomy;
-  const buyBadgeA = ecoA ? BUY_STRATEGY_LABELS[ecoA.buyStrategy] : BUY_STRATEGY_LABELS.PISTOL;
-  const buyBadgeB = ecoB ? BUY_STRATEGY_LABELS[ecoB.buyStrategy] : BUY_STRATEGY_LABELS.PISTOL;
+  const buyBadgeA = ecoA ? BUY_STRATEGY_LABELS[ecoA.buyStrategy] : fog?{text:'购买未公开',color:'border-line text-muted'}:BUY_STRATEGY_LABELS.PISTOL;
+  const buyBadgeB = ecoB ? BUY_STRATEGY_LABELS[ecoB.buyStrategy] : fog?{text:'购买未公开',color:'border-line text-muted'}:BUY_STRATEGY_LABELS.PISTOL;
   const phaseMeta = TACTICAL_PHASE_LABELS[round.tacticalPhase ?? 'DEFAULT'];
   const buyRemaining = round.buyPhaseRemainingSec ?? 0;
   const buyTotal = Math.max(0.1, round.buyPhaseTotalSec ?? 10);
@@ -421,7 +423,7 @@ export function BroadcastHeader({
                 </span>
               )}
             </div>
-          ) : <>
+          ) : fog?<div className="text-center text-xs text-muted">竞技迷雾 · 隐藏实时胜率</div>:<>
           <div className="flex items-center justify-between gap-2 wrap-anywhere text-[11px] font-bold">
             <span className="font-mono text-copy tabular-nums">
               {teamA.shortName}{' '}

@@ -271,7 +271,7 @@ export function createHoloDynamics({scene,map,labelLayer,project,heightAt}) {
         const pos=newPlace(u.position);
         item=u.utilityType==='smoke' ? smoke(u,pos) : signal(u,pos,asPoint(u.endPosition)?newPlace(u.endPosition):null);
         utilities.set(u.id,item);
-        if (u.utilityType==='smoke') item.label=createLabel(labelLayer,'holo-pro-smoke-label');
+        if (u.utilityType==='smoke'||u.utilityType==='last-known') item.label=createLabel(labelLayer,'holo-pro-smoke-label');
         group.add(item.root);
       }
       item.src=u;
@@ -334,14 +334,14 @@ export function createHoloDynamics({scene,map,labelLayer,project,heightAt}) {
         const zEdge=project(point.setX(item.root.position.x).setZ(point.z+u.radius));
         hover=hoverInSmoke(pointer,center,xEdge,zEdge);
       }
-      if (hover || zoom>=1.85) smokeLabels.push({item,u,hover});
+      if (u.utilityType==='last-known'||hover || zoom>=1.85) smokeLabels.push({item,u,hover});
     }
     smokeLabels.sort((a,b)=>Number(b.hover)-Number(a.hover));
     for (const {item,u,hover} of smokeLabels) {
       point.copy(item.root.position);
       point.y+=u.radius*.78;
       const at=project(point);
-      const timer='烟幕 '+(Math.ceil(u.remainingSec*10)/10).toFixed(1)+'s';
+      const timer=u.utilityType==='last-known'?'最后已知':'烟幕 '+(Math.ceil(u.remainingSec*10)/10).toFixed(1)+'s';
       if (item.label.textContent!==timer) item.label.textContent=timer;
       presentLabel(item.label,at,ctx,busy,hover ? 84 : 78,17);
     }

@@ -27,6 +27,7 @@ interface TeamRosterSidebarProps {
   selectedCoachPlayerId?: string | null;
   onSelectCoachPlayer?: (playerId: string | null) => void;
   onSelectPov: (playerId: string) => void;
+  povLocked?: boolean;
   onUnlockPov?: () => void;
 }
 
@@ -42,6 +43,7 @@ export function TeamRosterSidebar({
   selectedCoachPlayerId = null,
   onSelectCoachPlayer,
   onSelectPov,
+  povLocked=false,
   onUnlockPov,
 }: TeamRosterSidebarProps) {
   const iglStats = getTeamIglStats(team);
@@ -107,7 +109,10 @@ export function TeamRosterSidebar({
               key={p.playerId}
               type="button"
               data-testid={`roster-player-${p.playerId}`}
+              disabled={povLocked}
+              title={povLocked?'竞技迷雾：对手视角已锁定':undefined}
               data-igl={isIgl}
+              data-pov={isPov}
               data-ult-emphasis={ult ? (ult.side===attackingSide?'gold':'mint') : undefined}
               data-weapon-id={p.weaponId}
               data-armor={Math.round(p.armor)}
@@ -351,6 +356,7 @@ export function TeamRosterSidebar({
             </button>
           );
         })}
+        {povLocked&&team.roster.filter(p=>!players.some(v=>v.playerId===p.id)).map(p=><div key={p.id} className="border-l-2 border-l-transparent border-b border-line px-3 py-3 text-copy"><span className="font-semibold">{p.handle}</span><span className="ml-2 text-xs text-muted">未发现 · POV 锁定</span></div>)}
       </div>
     </div>
   );

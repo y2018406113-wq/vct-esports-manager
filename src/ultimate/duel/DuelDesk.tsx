@@ -9,6 +9,7 @@ import { read,type Club } from '../club'
 import { Portrait } from '../Collectibles'
 import { average,buffs,buys,defaultIntent,emotes,lineupIssue,rentals,tactics,type Intent,type RoomState,type Rules,type ServerMessage,type Side,type WireFrame } from './model'
 import { FrameFeed } from './feed'
+import { applyPatch,mergeState } from './codec'
 import { FirstVisitFanNotice, FooterFanDisclaimer } from '../../components/lobby/FanWorkDisclaimer'
 import './duel.css'
 
@@ -40,9 +41,11 @@ export default function DuelDesk({exit}:{exit:()=>void}){
  const [resume,setResume]=useState(storedResume)
  const [code,setCode]=useState(()=>new URLSearchParams(location.search).get('room')||'')
  const [name,setName]=useState('传奇队')
- const [rules,setRules]=useState<Rules>({bestOf:1,fair:false,bpSeconds:15})
+ const [rules,setRules]=useState<Rules>({bestOf:1,fair:false,bpSeconds:15,vision:'fog'})
  const [state,setState]=useState<RoomState>()
  const stateRef=useRef<RoomState|undefined>(undefined)
+ const previousFrame=useRef<WireFrame|undefined>(undefined)
+ const [opponentCredits,setOpponentCredits]=useState<number|undefined>(undefined)
  const socketRef=useRef<WebSocket|undefined>(undefined)
  const resumeRef=useRef(resume)
  const [error,setError]=useState('')
@@ -63,7 +66,7 @@ export default function DuelDesk({exit}:{exit:()=>void}){
  }
  function connect(request:Record<string,unknown>){
    if(socketRef.current&&(socketRef.current.readyState===WebSocket.CONNECTING||socketRef.current.readyState===WebSocket.OPEN))return
-   setError('');const ws=new WebSocket(relayURL());socketRef.current=ws
+   setError('');const ws=new WebSocket(relayURL());socketRef.current=ws;previousFrame.current=undefined
    ws.onopen=()=>{if(stopped.current){ws.close();return}setConnected(true);ws.send(JSON.stringify({v:1,...request}))}
    ws.onmessage=e=>{
      if(socketRef.current!==ws)return
@@ -72,16 +75,18 @@ export default function DuelDesk({exit}:{exit:()=>void}){
        const info={token:m.token,code:m.code,side:m.side};resumeRef.current=info;setResume(info);setCode(m.code)
        try{sessionStorage.setItem(resumeKey,JSON.stringify(info));history.replaceState(null,'','?legends&room='+m.code)}catch{}
      }else if(m.type==='STATE'){
-       stateRef.current=m.state;setState(m.state);if(m.state.result)honor(m.state)
-     }else if(m.type==='FRAME'){
+       const next=mergeState(stateRef.current,m.state);if(next.matchId!==stateRef.current?.matchId)setFinal(undefined);stateRef.current=next;setState(next);if(next.result)honor(next)
+     }else if(m.type==='FRAME'||m.type==='FRAME_DELTA'){
        const s=stateRef.current;if(!s)return
-       feed.accept(m.frame,s);setFrameReady(m.frame.matchId)
-       if(m.frame.phase==='MATCH_END')setFinal(m.frame)
-       const k=m.frame.killFeed[0],id=k&&[m.frame.matchId,m.frame.bo3.currentMapIndex,k.id].join('/')
+       if(m.type==='FRAME_DELTA'&&previousFrame.current?.seq!==m.base){ws.close();return}
+       const frame=m.type==='FRAME'?m.frame:applyPatch(previousFrame.current,m.delta) as WireFrame
+       previousFrame.current=frame;feed.accept(frame,s);setFrameReady(frame.matchId);setOpponentCredits(frame.opponentStartCredits)
+       if(frame.phase==='MATCH_END')setFinal(frame)
+       const k=frame.killFeed[0],id=k&&[frame.matchId,frame.bo3.currentMapIndex,k.id].join('/')
        if(k&&id!==lastKill.current){
          lastKill.current=id;const card=s.versions[k.killerId]
          if(cards[card??'']?.grade==='S'){
-           const count=m.frame.killFeed.filter(x=>x.killerId===k.killerId&&x.roundNumber===k.roundNumber).length
+           const count=frame.killFeed.filter(x=>x.killerId===k.killerId&&x.roundNumber===k.roundNumber).length
            if(k.isFirstBlood||count>=2){setFlash({side:k.killerSide,card:card!,text:k.isFirstBlood?'首杀高光':count+'K 高光'});window.clearTimeout(flashTimer.current);flashTimer.current=window.setTimeout(()=>setFlash(undefined),2600)}
          }
        }
@@ -112,7 +117,9 @@ export default function DuelDesk({exit}:{exit:()=>void}){
  const localCards=useMemo(()=>pool.filter(p=>!!club?.owned[p.id]),[club])
  const report=state?.result
  const board=state&&<section className="duel-control" data-testid="duel-control">
-   <div className="duel-line"><strong>房间 {state.code} · {state.side==='A'?'A队 / 红':'B队 / 青'} · {connected?'在线':'重连中…'}</strong><Countdown state={state}/><span>同步 {state.speed}x</span></div>
+   <div className="duel-line"><strong>房间 {state.code} · {state.side==='A'?'A队 / 红':'B队 / 青'} · {connected?'在线':'重连中…'}</strong><Countdown state={state}/><span>同步 {state.speed}x</span><strong data-testid="duel-vision-mode">{state.vision==='fog'?'竞技迷雾':'双方上帝视角'}</strong></div>
+   {state.vision==='fog'&&opponentCredits!==undefined&&<span>对手回合初经济：${opponentCredits.toLocaleString()} · 未暴露站位及购买不公开</span>}
+   {state.stage!=='FINISHED'&&<VisionControl state={state} send={send}/>}
    <div className="duel-line">{(['A','B'] as const).map(s=><span key={s} className={'duel-team-'+s}>{state.seats[s]?.name}　暂停 {state.timeouts[s]}/2　{state.bonds[s].map(b=><b key={b}>◆ {b} </b>)}</span>)}</div>
    <div className="duel-line duel-peak-strip">{(['A','B'] as const).map(s=><div key={s} className={'duel-team-'+s}>{state.seats[s]?.lineup.filter(id=>cards[id]?.grade==='S').map(id=><span key={id}><Portrait image={cards[id]!.image} name={cards[id]!.name}/> S · {cards[id]!.name}</span>)}</div>)}</div>
    {state.disconnected&&<div className="duel-alert">对手掉线，60秒重连保护中。{state.now>=state.disconnected.deadline&&state.disconnected.side!==state.side&&<>
@@ -155,13 +162,14 @@ export default function DuelDesk({exit}:{exit:()=>void}){
      <div className="duel-intents">
        <label>赛制<select aria-label="联机赛制" value={rules.bestOf} onChange={e=>setRules({...rules,bestOf:Number(e.target.value) as 1|3})}><option value={1}>BO1</option><option value={3}>BO3</option></select></label>
        <label>房规<select aria-label="联机房规" value={rules.fair?'fair':'peak'} onChange={e=>setRules({...rules,fair:e.target.value==='fair'})}><option value="peak">无限制巅峰战</option><option value="fair">蓝紫公平房 ≤84</option></select></label>
+       <label>视野<select aria-label="视野模式" value={rules.vision??'fog'} onChange={e=>setRules({...rules,vision:e.target.value==='observer'?'observer':'fog'})}><option value="fog">竞技迷雾（默认）</option><option value="observer">双方上帝视角</option></select></label>
        <label>BP 时长<select aria-label="BP时长" value={rules.bpSeconds} onChange={e=>setRules({...rules,bpSeconds:Number(e.target.value) as 15|30})}><option value={15}>15 秒</option><option value={30}>30 秒</option></select></label>
        <button className="duel-primary" data-testid="duel-create" disabled={connected} onClick={()=>connect({type:'CREATE',name,rules})}>创建房间</button>
      </div><div className="duel-line"><input aria-label="6位房间号" value={code} maxLength={6} inputMode="numeric" onChange={e=>setCode(e.target.value.replace(/\D/g,''))}/><button data-testid="duel-join" disabled={connected||!/^\d{6}$/.test(code)} onClick={()=>connect({type:'JOIN',code,name})}>加入房间</button></div>
      {resume&&<button onClick={()=>connect({type:'RESUME',code:resume.code,token:resume.token})}>恢复房间 {resume.code}</button>}
    </section>:state.stage==='LOBBY'?<section className="duel-stage">
      <h1 data-testid="duel-room-code">{state.code}</h1><button onClick={()=>copy(roomInvite)}>复制邀请链接</button><input readOnly value={roomInvite} aria-label="邀请链接"/>
-     <p>BO{state.rules.bestOf} · {state.rules.fair?'蓝紫公平':'无限制巅峰'} · BP {state.rules.bpSeconds}s</p>
+     <p>BO{state.rules.bestOf} · {state.rules.fair?'蓝紫公平':'无限制巅峰'} · BP {state.rules.bpSeconds}s · <strong>{state.vision==='fog'?'竞技迷雾':'双方上帝视角'}</strong></p>
      <p>我方 {seat?.ready?'已就绪':'未就绪'} · 好友 {foe?foe.ready?'已就绪':'已加入':'等待加入'}</p>
      <div className="duel-line"><button data-testid="duel-rental-fair" onClick={()=>{setLineup([...rentals.fair]);send('LINEUP',{rental:'fair'})}}>租借 84 分蓝紫队</button><button data-testid="duel-rental-peak" disabled={state.rules.fair} onClick={()=>{setLineup([...rentals.peak]);send('LINEUP',{rental:'peak'})}}>租借 93 分巅峰队</button></div>
      <div className="duel-line"><strong>自选首发：{lineup.length}/5 · 均评 {average(lineup).toFixed(1)}</strong><button onClick={()=>setLineup([])}>清空</button></div>
@@ -175,11 +183,17 @@ export default function DuelDesk({exit}:{exit:()=>void}){
    <FooterFanDisclaimer/>
  </main>
 }
+function VisionControl({state,send}:{state:RoomState;send:Send}){
+ const p=state.visionProposal, [clock,setClock]=useState(state.now)
+ useEffect(()=>{const start=performance.now();const update=()=>setClock(state.now+performance.now()-start);update();const id=window.setInterval(update,200);return()=>window.clearInterval(id)},[state.now])
+ const cooldown=Math.max(0,Math.ceil((state.visionCooldownUntil-clock)/1000)),pending=p&&Math.max(0,Math.ceil((p.deadline-clock)/1000))
+ return <div className="duel-line duel-vision" data-testid="duel-vision-control">{p?<><span>{p.by===state.side?'已申请':'对手申请'}切换为{p.mode==='fog'?'竞技迷雾':'双方上帝视角'} · {pending}s</span>{p.by!==state.side&&<><button data-testid="duel-vision-accept" onClick={()=>send('VISION_RESPOND',{id:p.id,accept:true})}>同意</button><button data-testid="duel-vision-reject" onClick={()=>send('VISION_RESPOND',{id:p.id,accept:false})}>拒绝</button></>}</>:<button data-testid="duel-vision-propose" disabled={cooldown>0||!!state.disconnected||!!state.seats[state.side==='A'?'B':'A']?.ai} onClick={()=>send('VISION_PROPOSE',{mode:state.vision==='fog'?'observer':'fog'})}>{cooldown>0?'视野申请冷却 '+cooldown+'s':'申请切换'+(state.vision==='fog'?'双方视角':'竞技迷雾')}</button>}</div>
+}
 function BpDesk({state,send}:{state:RoomState;send:Send}){
  const bp=state.bp!,step=bp.steps[bp.currentStepIndex],mine=step?.actor===state.side
  const maps=step?.kind.startsWith('DECIDER')?bp.deciderPool:bp.availableMaps
  return <section className="duel-stage" data-testid="duel-bp">
-  <div className="duel-line"><h1>实时 BP · {step?.labelZh}</h1><Countdown state={state}/></div><p>{mine?'轮到我方':'等待对手'} · 超时自动选择</p>
+  <div className="duel-line"><h1>实时 BP · {step?.labelZh}</h1><Countdown state={state}/></div><p>{mine?'轮到我方':'等待对手'} · 超时自动选择 · {state.vision==='fog'?'竞技迷雾':'双方上帝视角'}</p>
   {step?.kind==='SIDE'?<div className="duel-line">{(['ATTACK','DEFEND'] as const).map(stance=><button data-testid={'duel-side-'+stance} key={stance} disabled={!mine} onClick={()=>send('BP_ACTION',{step:bp.currentStepIndex,stance})}>{stance==='ATTACK'?'先攻':'先守'}</button>)}</div>:
     <div className="duel-maps">{maps.map(id=><button data-testid={'duel-map-'+id} key={id} disabled={!mine} onClick={()=>send('BP_ACTION',{step:bp.currentStepIndex,mapId:id})}>{MAPS_BY_ID[id].nameZh}<small>{id}</small></button>)}</div>}
   <ol>{bp.vetoLog.map((log,i)=><li key={i}>{log.reasonZh}</li>)}</ol>

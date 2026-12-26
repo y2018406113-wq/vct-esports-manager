@@ -1,16 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import { DuelRoom } from './authority'
-import { lineupIssue, rentals, type ServerMessage, type Side } from './model'
+import { lineupIssue, rentals, type ServerMessage, type Side, type WireFrame } from './model'
+
+import { applyPatch } from './codec'
+import { SeatVision } from './vision'
 
 function room(bestOf:1|3=1,fair=false){
   let id=0,now=1000
-  const frames:Record<Side,ServerMessage[]>={A:[],B:[]};const frameTimes:number[]=[]
-  const r=new DuelRoom('123456',{bestOf,fair,bpSeconds:15},(side,m)=>{if(side==='A'&&m.type==='FRAME')frameTimes.push(now);frames[side].push(m);if(frames[side].length>30)frames[side].shift()},()=>`match-${++id}`,s=>s,()=>.2,now)
+  const frames:Record<Side,ServerMessage[]>={A:[],B:[]};const frameTimes:number[]=[];const decoded:Partial<Record<Side,WireFrame>>={};const bytes:number[]=[]
+  const r=new DuelRoom('123456',{bestOf,fair,bpSeconds:15},(side,m)=>{if(side==='A'&&(m.type==='FRAME'||m.type==='FRAME_DELTA'))frameTimes.push(now);if(m.type==='FRAME')decoded[side]=m.frame;else if(m.type==='FRAME_DELTA'){expect(decoded[side]?.seq).toBe(m.base);decoded[side]=applyPatch(decoded[side],m.delta) as WireFrame;if(side==='A')bytes.push(JSON.stringify(m).length)}frames[side].push(m);if(frames[side].length>30)frames[side].shift()},()=>`match-${++id}`,s=>s,()=>.2,now)
   r.join('A','alpha','token-a',now);r.join('B','beta','token-b',now)
   const cmd=(side:Side,type:string,extra={})=>r.command(side,{type,epoch:r.commandEpoch,...extra},now)
   const advance=(ms:number,steps=1)=>{now+=ms;r.tick(now,steps)}
   const start=()=>{for(const side of ['A','B'] as const){cmd(side,'LINEUP',{rental:fair?'fair':'peak'});cmd(side,'READY')};for(let i=0;i<20&&r.stage==='BP';i++)advance(16000);expect(r.stage).toBe('BUY')}
-  return {r,frames,frameTimes,cmd,advance,start,get now(){return now}}
+  return {r,frames,frameTimes,decoded,bytes,cmd,advance,start,get now(){return now}}
 }
 
 describe('authoritative friend duel',()=>{
@@ -30,6 +33,22 @@ describe('authoritative friend duel',()=>{
     const times=x.frameTimes.slice(start);expect(times.length).toBeGreaterThanOrEqual(11)
     const gaps=times.slice(1).map((t,i)=>t-times[i]!).sort((a,b)=>a-b);expect(gaps[Math.floor(gaps.length/2)]).toBeLessThanOrEqual(105)
   })
+  it('defaults to fog, handles timeout, denial, cooldown and consensual switch in both directions',()=>{
+    const x=room();x.start();expect(x.r.vision).toBe('fog');expect(x.decoded.A?.players.every(p=>p.teamSide==='A')).toBe(true);expect(x.decoded.B?.players.every(p=>p.teamSide==='B')).toBe(true)
+    x.cmd('A','VISION_PROPOSE',{mode:'observer'});const id=x.r.state('B',x.now).visionProposal!.id;expect(()=>x.cmd('A','VISION_RESPOND',{id,accept:true})).toThrow();x.cmd('B','VISION_RESPOND',{id,accept:false});expect(x.r.vision).toBe('fog');expect(()=>x.cmd('A','VISION_PROPOSE',{mode:'observer'})).toThrow()
+    x.cmd('B','VISION_PROPOSE',{mode:'observer'});x.advance(16000);expect(x.r.state('A',x.now).visionProposal).toBeUndefined();expect(x.r.vision).toBe('fog');x.advance(15000)
+    x.cmd('A','VISION_PROPOSE',{mode:'observer'});x.cmd('B','VISION_RESPOND',{id:x.r.state('B',x.now).visionProposal!.id,accept:true});expect(x.decoded.A?.players).toHaveLength(10)
+    x.cmd('A','VISION_PROPOSE',{mode:'fog'});x.cmd('B','VISION_RESPOND',{id:x.r.state('B',x.now).visionProposal!.id,accept:true});expect(x.r.vision).toBe('fog');expect(x.decoded.A?.vision).toBe('fog')
+  })
+  it('strips unexposed opponent coordinates and loadout, then holds only the last legitimately seen point',()=>{
+    const x=room();x.start();const snapshot=x.r.sim!.getSnapshot(),{map,teamA,teamB,playersById,...rest}=snapshot
+    const raw:WireFrame={...rest,mapId:map.id,seq:1,cues:[]};raw.phase='LIVE_ROUND';raw.players=raw.players.map(p=>p.teamSide==='A'?{...p,blindTimer:100}:{...p,revealedTimer:0,position:{x:987654,y:876543},weaponId:'UNEXPOSED_WEAPON'})
+    const view=new SeatVision(),enemy=raw.players.find(p=>p.teamSide==='B')!;raw.tracers=[]
+    let f=view.project(raw,map,'A','fog',1000,false);expect(f.players).toHaveLength(5);expect(JSON.stringify(f)).not.toContain('UNEXPOSED_WEAPON');expect(JSON.stringify(f)).not.toContain('987654')
+    enemy.revealedTimer=1;f=view.project(raw,map,'A','fog',1100,false);expect(f.players.some(p=>p.playerId===enemy.playerId)).toBe(true)
+    enemy.revealedTimer=0;enemy.position={x:123456,y:234567};f=view.project(raw,map,'A','fog',1200,false);expect(f.lastKnown?.[0]?.x).toBe(987654);expect(JSON.stringify(f)).not.toContain('123456');expect(JSON.stringify(f)).not.toContain('UNEXPOSED_WEAPON')
+    f=view.project(raw,map,'A','fog',2601,false);expect(f.lastKnown).toEqual([])
+  })
   it('preserves a live tactical pause buy order into the next round and rejects stale intent',()=>{
     const x=room();x.start();x.cmd('A','ROUND_READY');x.cmd('B','ROUND_READY');expect(x.r.stage).toBe('LIVE');const epoch=x.r.commandEpoch
     x.cmd('A','TIMEOUT');expect(()=>x.r.command('B',{type:'ROUND_READY',epoch},x.now)).toThrow()
@@ -45,7 +64,7 @@ describe('authoritative friend duel',()=>{
     const x=room(bestOf);x.start();const id=x.r.matchId
     for(let i=0;i<18000&&x.r.stage!=='FINISHED';i++)x.advance(1000,240)
     expect(x.r.stage).toBe('FINISHED');expect(x.r.ledger.length).toBeGreaterThanOrEqual(13);expect(x.r.result?.rounds).toEqual(x.r.ledger)
-    const a=x.frames.A.filter(m=>m.type==='FRAME').pop(),b=x.frames.B.filter(m=>m.type==='FRAME').pop();expect(a?.type).toBe('FRAME');expect(b?.type).toBe('FRAME');if(a?.type==='FRAME'&&b?.type==='FRAME'){expect(a.frame.seriesTotals).toEqual(b.frame.seriesTotals);expect(a.frame.round.roundHistory).toEqual(b.frame.round.roundHistory)}
+    const a=x.frames.A.filter(m=>m.type==='FRAME').pop(),b=x.frames.B.filter(m=>m.type==='FRAME').pop();expect(a?.type).toBe('FRAME');expect(b?.type).toBe('FRAME');if(a?.type==='FRAME'&&b?.type==='FRAME'){expect(a.frame.seriesTotals).toEqual(b.frame.seriesTotals);expect(a.frame.seriesTotals).toEqual(x.r.sim!.getSnapshot().seriesTotals);expect(a.frame.round.roundHistory).toEqual(b.frame.round.roundHistory)}
     x.cmd('A','REMATCH');x.cmd('B','REMATCH');expect(x.r.matchId).not.toBe(id);expect(x.r.stage).toBe('BP')
   },120000)
 })

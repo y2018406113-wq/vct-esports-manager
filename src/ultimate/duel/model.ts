@@ -4,7 +4,9 @@ import type { BPVetoSessionState } from '../../engine/BPEngine'
 import { cards } from '../pool'
 
 export type Side = TeamSide
-export type Rules = {bestOf:1|3; fair:boolean; bpSeconds:15|30}
+export type VisionMode='fog'|'observer'
+export type VisionProposal={id:number;by:Side;mode:VisionMode;deadline:number}
+export type Rules = {bestOf:1|3; fair:boolean; bpSeconds:15|30; vision?:VisionMode}
 export const sides = ['A','B'] as const
 export const other=(side:Side):Side=>side==='A'?'B':'A'
 export const buys:CoachBuyOrder[]=['AUTO','FULL_BUY','FORCE_BUY','HALF_BUY','ECO']
@@ -25,7 +27,7 @@ export function lineupIssue(ids:unknown,fair:boolean):string{
 export function validRules(v:unknown):v is Rules {
   if(!v||typeof v!=='object')return false
   const r=v as Rules
-  return (r.bestOf===1||r.bestOf===3)&&typeof r.fair==='boolean'&&(r.bpSeconds===15||r.bpSeconds===30)
+  return (r.bestOf===1||r.bestOf===3)&&typeof r.fair==='boolean'&&(r.bpSeconds===15||r.bpSeconds===30)&&(r.vision===undefined||r.vision==='fog'||r.vision==='observer')
 }
 export type Intent={buy:CoachBuyOrder;tactic:TeamTacticCommand;buff:TimeoutBuffType}
 export const defaultIntent=():Intent=>({buy:'AUTO',tactic:'DEFAULT',buff:'CLUTCH_COMPOSURE'})
@@ -37,10 +39,11 @@ export function validIntent(v:unknown):v is Intent {
 export type Stage='LOBBY'|'BP'|'BUY'|'LIVE'|'TIMEOUT'|'FINISHED'
 export type Seat={name:string;lineup:string[];rental?:'fair'|'peak';connected:boolean;ai:boolean;ready:boolean;speed:1|2;rematch:boolean}
 export type RoundReceipt={map:number;round:number;winner:Side;score:[number,number];economy:unknown;stats:unknown}
-export type WireFrame=Omit<SimulationSnapshot,'map'|'teamA'|'teamB'|'playersById'> & {mapId:SimulationSnapshot['map']['id'];cues:SimAudioCue[];seq:number}
+export type WireFrame=Omit<SimulationSnapshot,'map'|'teamA'|'teamB'|'playersById'> & {mapId:SimulationSnapshot['map']['id'];cues:SimAudioCue[];seq:number;vision?:VisionMode;lastKnown?:{id:string;x:number;y:number;remaining:number}[];opponentStartCredits?:number}
 export type RoomState={code:string;matchId:string;stage:Stage;rules:Rules;seats:Record<Side,Seat|null>;deadline:number;
-  now:number;commandEpoch:number;bp?:Pick<BPVetoSessionState,'steps'|'currentStepIndex'|'availableMaps'|'deciderPool'|'pickedMaps'|'vetoLog'|'completed'>;
+  now:number;commandEpoch:number;vision:VisionMode;visionProposal?:VisionProposal;visionCooldownUntil:number;bp?:Pick<BPVetoSessionState,'steps'|'currentStepIndex'|'availableMaps'|'deciderPool'|'pickedMaps'|'vetoLog'|'completed'>;
   teams?:Pick<SimulationSnapshot,'teamA'|'teamB'>;versions:Record<string,string>;bonds:Record<Side,string[]>;
   timeouts:Record<Side,number>;timeoutSide?:Side;speed:1|2;disconnected?:{side:Side;deadline:number};
   result?:{winner:Side;forfeit:boolean;score:[number,number];rounds:RoundReceipt[];digest:string};intent:Intent;side:Side}
-export type ServerMessage={type:'WELCOME';code:string;side:Side;token:string}|{type:'STATE';state:RoomState}|{type:'FRAME';frame:WireFrame}|{type:'EMOTE';side:Side;text:string}|{type:'ERROR';message:string}|{type:'PONG'}
+export type WireState=Omit<RoomState,'teams'|'versions'|'bonds'> & Partial<Pick<RoomState,'teams'|'versions'|'bonds'>>
+export type ServerMessage={type:'WELCOME';code:string;side:Side;token:string}|{type:'STATE';state:WireState}|{type:'FRAME';frame:WireFrame}|{type:'FRAME_DELTA';base:number;seq:number;delta:import('./codec').Patch}|{type:'EMOTE';side:Side;text:string}|{type:'ERROR';message:string}|{type:'PONG'}

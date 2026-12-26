@@ -11,6 +11,7 @@ type Props = TacticalMapProps & Pick<HoloFrame,'abilityHighlights' | 'spikeTimer
   onEnableHolo?: () => void;
   following?: boolean;
   onFollowPov?: (id: string | null) => void;
+  povRestrictedSide?: 'A'|'B';
 };
 const preferenceKey='vct_live_map_view';
 type View='2d'|'holo';
@@ -37,7 +38,7 @@ class HoloBoundary extends Component<{ fallback: ReactNode; fail: () => void; ch
   render() { return this.state.failed ? this.props.fallback : this.props.children; }
 }
 
-function ProMapToggle({ privateView, following, onFollowPov, abilityHighlights, spikeTimerSec, onEnableHolo, ...props }: Props) {
+function ProMapToggle({ privateView, following, onFollowPov, povRestrictedSide, abilityHighlights, spikeTimerSec, onEnableHolo, ...props }: Props) {
   const {force2D}=useContext(MatchRecovery);
   const [manual,setManual]=useState(false);
   const lowMemory=(globalThis.navigator as (Navigator & {deviceMemory?:number})|undefined)?.deviceMemory;
@@ -53,7 +54,7 @@ function ProMapToggle({ privateView, following, onFollowPov, abilityHighlights, 
       {hologram ? (
         <HoloBoundary key="tactical-2.5d" fallback={loading} fail={fallback}>
           <Suspense fallback={loading}>
-            <HoloMap key="webgl-diorama" frame={{ ...props, following, abilityHighlights, spikeTimerSec }} onFollowPov={onFollowPov} onUnavailable={fallback} />
+            <HoloMap key="webgl-diorama" frame={{ ...props, following, abilityHighlights, spikeTimerSec }} onFollowPov={onFollowPov} povRestrictedSide={povRestrictedSide} onUnavailable={fallback} />
           </Suspense>
         </HoloBoundary>
       ) : tactical}
@@ -70,6 +71,6 @@ function ProMapToggle({ privateView, following, onFollowPov, abilityHighlights, 
 
 export function LiveArenaMap(props: Props) {
   if (supportsProMap(props.map)) return <ProMapToggle key={props.map.id} {...props} />;
-  const { following, onFollowPov, abilityHighlights, spikeTimerSec, onEnableHolo, ...tactical } = props;
+  const { following, onFollowPov, povRestrictedSide, abilityHighlights, spikeTimerSec, onEnableHolo, ...tactical } = props;
   return <LazyTacticalMap {...tactical} />;
 }

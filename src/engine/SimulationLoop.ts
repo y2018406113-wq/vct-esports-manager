@@ -179,6 +179,8 @@ export type SimAudioCue =
 export type SeriesPlayerTotals = CombatPlayerTotals;
 
 export interface SimulationSnapshot {
+  /** Optional remote view policy; offline simulators never set it. */
+  vision?: 'fog' | 'observer';
   matchId: string;
   teamA: Team;
   teamB: Team;

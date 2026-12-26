@@ -1,7 +1,9 @@
 import { MatchSimulator, FIXED_DT, type SimulationSnapshot, type SimAudioCue } from '../../engine/SimulationLoop'
 import { applyBPVetoAction, buildAutoMatchDrafts, createInitialBPVetoState, type BPVetoSessionState } from '../../engine/BPEngine'
 import { buildSide } from '../roster'
-import { sides, other, lineupIssue, rentals, defaultIntent, validIntent, emotes, type Rules, type Seat, type Side, type Stage, type Intent, type RoundReceipt, type WireFrame, type RoomState, type ServerMessage } from './model'
+import { sides, other, lineupIssue, rentals, defaultIntent, validIntent, emotes, type Rules, type Seat, type Side, type Stage, type Intent, type RoundReceipt, type WireFrame, type RoomState, type ServerMessage, type VisionMode, type VisionProposal } from './model'
+import { SeatVision } from './vision'
+import { compact,diff } from './codec'
 import type { MapId, TacticalStance } from '../../types'
 
 type Emit=(side:Side,msg:ServerMessage)=>void
@@ -36,8 +38,15 @@ export class DuelRoom {
   private lastStateAt=0
   private lastFrameAt=0
   matchId:string
+  vision:VisionMode
+  private proposal?:VisionProposal
+  private proposalSeq=0
+  private visionCooldown:Record<Side,number>={A:0,B:0}
+  private views={A:new SeatVision(),B:new SeatVision()}
+  private sentFrames:Partial<Record<Side,WireFrame>>={}
+  private sentMeta:Partial<Record<Side,string>>={}
   constructor(readonly code:string,readonly rules:Rules,private emit:Emit,private uuid:()=>string,private digest:(s:string)=>string,private random:()=>number,now=Date.now()){
-    this.matchId=uuid();this.lastTouched=now
+    this.matchId=uuid();this.lastTouched=now;this.vision=rules.vision??'fog'
   }
   join(side:Side,name:string,token:string,now:number){
     if(this.seats[side])throw Error('房间已满')
@@ -47,7 +56,7 @@ export class DuelRoom {
   }
   resume(side:Side,now:number){
     const seat=this.seats[side];if(!seat||seat.ai||this.disconnected[side]===undefined||now-this.disconnected[side]!>60000)throw Error('重连已失效')
-    seat.connected=true;delete this.disconnected[side]
+    seat.connected=true;delete this.disconnected[side];delete this.sentFrames[side];delete this.sentMeta[side]
     if(!this.blocked()&&this.pauseStarted){this.deadline+=this.deadline?now-this.pauseStarted:0;this.pauseStarted=0}
     this.lastTouched=now
     this.emit(side,{type:'WELCOME',code:this.code,side,token:this.tokens[side]!})
@@ -55,22 +64,44 @@ export class DuelRoom {
   }
   leave(side:Side,now:number){
     const seat=this.seats[side];if(!seat||!seat.connected)return
-    seat.connected=false;this.disconnected[side]=now;this.pauseStarted ||= now;this.lastTouched=now;this.broadcast(now);if(this.sim)this.emitSnapshot(this.sim.getSnapshot(),now,true)
+    seat.connected=false;this.disconnected[side]=now;this.rejectVision(now);this.pauseStarted ||= now;this.lastTouched=now;this.broadcast(now);if(this.sim)this.emitSnapshot(this.sim.getSnapshot(),now,true)
   }
   private blocked(){return sides.some(s=>this.seats[s]&&!this.seats[s]!.connected&&!this.seats[s]!.ai)}
   state(side:Side,now:number):RoomState{
     const bp=this.bp
     const dc=sides.find(s=>this.disconnected[s]!==undefined&&!this.seats[s]?.ai)
-    return {code:this.code,matchId:this.matchId,stage:this.stage,rules:this.rules,seats:this.seats,deadline:this.deadline,now,commandEpoch:this.commandEpoch,
+    return {code:this.code,matchId:this.matchId,stage:this.stage,rules:this.rules,seats:this.seats,deadline:this.deadline,now,commandEpoch:this.commandEpoch,vision:this.vision,visionProposal:this.proposal,visionCooldownUntil:this.visionCooldown[side],
       ...(bp?{bp:{steps:bp.steps,currentStepIndex:bp.currentStepIndex,availableMaps:bp.availableMaps,deciderPool:bp.deciderPool,pickedMaps:bp.pickedMaps,vetoLog:bp.vetoLog,completed:bp.completed}}:{}),
       teams:this.teams,versions:this.versions,bonds:this.bonds,timeouts:this.timeouts,timeoutSide:this.timeoutSide,speed:this.speed,
       disconnected:dc?{side:dc,deadline:this.disconnected[dc]!+60000}:undefined,result:this.result,intent:this.intents[side],side}
   }
-  broadcast(now:number){this.lastStateAt=now;for(const s of sides)if(this.seats[s]?.connected)this.emit(s,{type:'STATE',state:this.state(s,now)})}
-  private sendFrame(side:Side,frame:WireFrame){
+  broadcast(now:number){this.lastStateAt=now;for(const s of sides)if(this.seats[s]?.connected){
+    const state=this.state(s,now),key=this.teams?this.matchId:'lobby:'+this.matchId
+    if(this.sentMeta[s]===key){const {teams,versions,bonds,...rest}=state;this.emit(s,{type:'STATE',state:rest})}
+    else {this.sentMeta[s]=key;this.emit(s,{type:'STATE',state})}
+  }}
+  private rejectVision(now:number){if(this.proposal){this.visionCooldown[this.proposal.by]=now+30000;this.proposal=undefined}}
+  private changeVision(side:Side,msg:Record<string,unknown>,now:number){
+    if(!['BUY','LIVE','TIMEOUT'].includes(this.stage)||this.blocked()||this.seats[other(side)]?.ai)throw Error('当前不能申请视野切换')
+    if(this.proposal&&now>=this.proposal.deadline){this.rejectVision(now);this.broadcast(now)}
+    if(msg.type==='VISION_PROPOSE'){
+      if(this.proposal||now<this.visionCooldown[side]||(msg.mode!=='fog'&&msg.mode!=='observer')||msg.mode===this.vision)throw Error('已有申请或冷却中')
+      this.proposal={id:++this.proposalSeq,by:side,mode:msg.mode,deadline:now+15000}
+    }else{
+      const p=this.proposal;if(!p||p.by===side||p.id!==msg.id||typeof msg.accept!=='boolean')throw Error('申请无效或已过期')
+      if(msg.accept){this.vision=p.mode;this.proposal=undefined;this.sentFrames={};for(const v of Object.values(this.views))v.clear();this.broadcast(now);this.snapshot(now,true);return}
+      this.rejectVision(now)
+    }
+    this.broadcast(now)
+  }
+  private sendFrame(side:Side,frame:WireFrame,map:SimulationSnapshot['map'],now:number){
     const own=this.intents[side]
-    this.emit(side,{type:'FRAME',frame:{...frame,controlledSide:side,teamTactic:own.tactic,coachBuyOrder:own.buy,nextRoundBuyOrder:own.buy,
-      timeout:{...frame.timeout,unavailable:this.timeouts[side]<=0||!!(side==='A'?frame.timeout.teamABuff:frame.timeout.teamBBuff)}}})
+    const projected=this.views[side].project({...frame,controlledSide:side,teamTactic:own.tactic,coachBuyOrder:own.buy,nextRoundBuyOrder:own.buy,
+      timeout:{...frame.timeout,unavailable:this.timeouts[side]<=0||!!(side==='A'?frame.timeout.teamABuff:frame.timeout.teamBBuff)}},map,side,this.vision,now,this.stage==='BUY'||(this.stage==='TIMEOUT'&&this.priorStage==='BUY'))
+    const current=compact(projected),prev=this.sentFrames[side]
+    if(!prev||prev.matchId!==current.matchId||prev.mapId!==current.mapId||prev.phase!==current.phase||prev.vision!==current.vision||prev.round.roundNumber!==current.round.roundNumber||current.phase==='MATCH_END')this.emit(side,{type:'FRAME',frame:current})
+    else{const delta=diff(prev,current);if(delta)this.emit(side,{type:'FRAME_DELTA',base:prev.seq,seq:current.seq,delta})}
+    this.sentFrames[side]=current
   }
   private snapshot(now:number,force=false){
     if(!this.sim)return
@@ -95,7 +126,7 @@ export class DuelRoom {
       timeout:{...s.timeout,teamATimeoutsLeft:this.timeouts.A,teamBTimeoutsLeft:this.timeouts.B,remainingPauseSec:this.stage==='TIMEOUT'?Math.max(0,(this.deadline-now)/1000):0},
       round:{...s.round,...(this.stage==='BUY'?{buyPhaseRemainingSec:Math.max(0,(this.deadline-now)/1000),phaseTimeRemainingSec:Math.max(0,(this.deadline-now)/1000)}:{})}}
     this.lastFrame=frame
-    for(const side of sides)if(this.seats[side]?.connected)this.sendFrame(side,frame)
+    for(const side of sides)if(this.seats[side]?.connected)this.sendFrame(side,frame,map,now)
   }
   private beginBP(now:number){
     const a=buildSide(this.matchId,'A',this.seats.A!.lineup,this.seats.A!.name),b=buildSide(this.matchId,'B',this.seats.B!.lineup,this.seats.B!.name)
@@ -130,19 +161,20 @@ export class DuelRoom {
     this.broadcast(now);this.snapshot(now,true)
   }
   private finish(winner:Side,forfeit:boolean,now:number,s=this.sim?.getSnapshot()){
-    this.stage='FINISHED';this.deadline=0;this.lastTouched=now
+    this.rejectVision(now);this.stage='FINISHED';this.deadline=0;this.lastTouched=now
     const score:[number,number]=s?[s.bo3.teamAMapsWon,s.bo3.teamBMapsWon]:[0,0]
     this.result={winner,forfeit,score,rounds:this.ledger,digest:this.digest(JSON.stringify({match:this.matchId,winner,forfeit,score,rounds:this.ledger,final:s?.seriesTotals??[]}))}
     this.broadcast(now);if(s&&!forfeit)this.emitSnapshot(s,now,true)
   }
   private reset(now:number){
-    this.matchId=this.uuid();this.sim=undefined;this.bp=undefined;this.lastFrame=undefined;this.seq=0;this.result=undefined;this.ledger=[];this.roundKey='';this.observedKey='';this.cues=[];this.timeouts={A:2,B:2};this.pendingBuy={A:'AUTO',B:'AUTO'};this.speed=1
+    this.proposal=undefined;this.visionCooldown={A:0,B:0};this.sentFrames={};this.sentMeta={};for(const v of Object.values(this.views))v.clear();this.matchId=this.uuid();this.sim=undefined;this.bp=undefined;this.lastFrame=undefined;this.seq=0;this.result=undefined;this.ledger=[];this.roundKey='';this.observedKey='';this.cues=[];this.timeouts={A:2,B:2};this.pendingBuy={A:'AUTO',B:'AUTO'};this.speed=1
     for(const side of sides){const p=this.seats[side]!;p.ready=false;p.rematch=false;p.speed=1}
     this.beginBP(now)
   }
   command(side:Side,msg:Record<string,unknown>,now:number){
     const seat=this.seats[side];if(!seat||!seat.connected||seat.ai)throw Error('席位失效')
     this.lastTouched=now
+    if(msg.type==='VISION_PROPOSE'||msg.type==='VISION_RESPOND'){this.changeVision(side,msg,now);return}
     if(msg.type==='PING'){this.emit(side,{type:'PONG'});return}
     if(msg.type==='EMOTE'){if(typeof msg.text!=='string'||!(emotes as readonly string[]).includes(msg.text))throw Error('无效快捷互动');for(const s of sides)if(this.seats[s]?.connected)this.emit(s,{type:'EMOTE',side,text:msg.text});return}
     if(msg.type==='DISCONNECT_DECISION'){
@@ -188,6 +220,7 @@ export class DuelRoom {
     this.broadcast(now)
   }
   tick(now:number,steps=1){
+    if(this.proposal&&now>=this.proposal.deadline){this.rejectVision(now);this.broadcast(now)}
     if(this.blocked()){if(now-this.lastStateAt>=1000)this.broadcast(now);return}
     if(this.stage==='BP'&&this.bp){
       const step=this.bp.steps[this.bp.currentStepIndex]!
