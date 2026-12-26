@@ -414,6 +414,7 @@ export class DuelRoom {
   }
 
   private reset(now: number) {
+    this.intents = { A: defaultIntent(), B: defaultIntent() }
     this.sentFrames = {}
     this.sentMeta = {}
     for (const v of Object.values(this.views)) v.clear()
@@ -469,13 +470,14 @@ export class DuelRoom {
       return
     }
     if (msg.type === 'DISCONNECT_DECISION') {
+      if (this.stage === 'LOBBY' || this.stage === 'FINISHED') throw Error('当前阶段不可判定断线赛果')
       const foe = other(side)
       if (this.disconnected[foe] === undefined || now - this.disconnected[foe]! < 60000) throw Error('对手仍在重连保护期')
       if (msg.action === 'win') {
         this.finish(side, true, now)
         return
       }
-      if (msg.action !== 'ai' || !this.seats[foe] || this.stage === 'LOBBY') throw Error('不能接管当前房间')
+      if (msg.action !== 'ai' || !this.seats[foe]) throw Error('不能接管当前房间')
       this.seats[foe]!.ai = true
       this.seats[foe]!.ready = true
       delete this.disconnected[foe]
@@ -490,6 +492,8 @@ export class DuelRoom {
       throw Error('回合状态已更新，请重试')
     }
     if (this.blocked()) throw Error('等待对手重连')
+    if ((this.stage === 'BUY' || this.stage === 'TIMEOUT') && now >= this.deadline &&
+        ['INTENT', 'ROUND_READY', 'TIMEOUT'].includes(String(msg.type))) throw Error('本回合指令窗口已结束')
     if (msg.type === 'LINEUP' && this.stage === 'LOBBY') {
       const rental = msg.rental === 'fair' || msg.rental === 'peak' ? msg.rental : undefined
       const ids = rental ? [...rentals[rental]] : msg.ids

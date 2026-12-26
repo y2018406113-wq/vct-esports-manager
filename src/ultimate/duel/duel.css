@@ -134,6 +134,7 @@
 .duel-badge-observer{padding:3px 9px;border-radius:4px;background:#18364a;border:1px solid #4cc9f0;color:#a5ebff;font-size:12px}
 .duel-period-tag{padding:3px 8px;border-radius:4px;background:#242c3e;border:1px solid #637391;color:#d6deec;font-size:12px}
 .duel-queued-tag{font-style:normal;color:#f5d18c;font-weight:700}
+.duel-copy-success{padding:10px 12px;color:#89ffde;background:#10322e;border-radius:6px;margin:8px 0}
 .duel-alert{padding:10px 12px;background:#4e2235;border:1px solid #ff6b8188;border-radius:6px;margin:8px 0}
 
 /* Timeout 30s Dynamic Progress Bar + Blind-Pick Confidentiality Glow */

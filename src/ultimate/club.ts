@@ -51,7 +51,12 @@ export function initial():Club {
 export function read(store:Storage):Club {
   const raw=store.getItem(key)
   if(!raw)return initial()
-  const club=JSON.parse(raw) as Club
+  const club=migrateClub(JSON.parse(raw) as Club)
+  club.squad=legalSlots(club,club.squad)
+  if(club.trialBackup)club.trialBackup.squad=legalSlots(club,club.trialBackup.squad)
+  return club
+}
+function migrateClub(club:Club):Club {
   if(club.schemaVersion===1&&club.poolVersion==='ut-beta-20261227-v1'&&club.economyVersion===1)
     return {...club,poolVersion:POOL_VERSION,economyVersion:ECONOMY_VERSION,
       peak:undefined,peaksOwned:[],peaksFused:[],training:{},trainingVersion:3,played:0,wins:0,awayWins:0,laPlusWins:0,shards:0}
@@ -277,6 +282,32 @@ export function placeIssue(c:Club,index:number,id:string):string{
   if(c.squad.some((v,i)=>i!==index && edition(v)?.name===edition(id)?.name))return '同一选手只能上场一个版本'
   if(pinnacle(id) && c.squad.some((v,i)=>i!==index && !!pinnacle(v)))return '单套杯赛阵容最多同时上阵 1 张巅峰卡，请先移出当前巅峰卡或点击替换'
   return ''
+}
+export function legalSlots(c:Club,ids:string[]){
+  const squad=['','','','','']
+  for(let i=0;i<5;i++){
+    const id=ids[i]
+    if(id&&!placeIssue({...c,squad},i,id))squad[i]=id
+  }
+  return squad
+}
+
+// 分别枚举不带巅峰和每个单巅峰方案，按培养后总评比较，同名只留最高分。
+export function strongestSquad(c:Club):Club {
+  if(c.trialBackup||c.cup?.status==='active')return c
+  const ranked=pool.filter(p=>c.owned[p.id]).map(p=>trained(p.id,c.training)).sort((a,b)=>b.ovr-a.ovr)
+  let best:string[]=[],score=0
+  for(const peak of ['',...ownedPeaks(c)]){
+    const squad=peak?[peak]:[]
+    for(const p of ranked){
+      if(!squad.some(id=>edition(id)!.name===p.name))squad.push(p.id)
+      if(squad.length===5)break
+    }
+    const total=squad.reduce((sum,id)=>sum+trained(id,c.training).ovr,0)
+    if(squad.length===5&&total>score){best=squad;score=total}
+  }
+  if(!best.length)return c
+  return {...c,squad:best,earned:[...new Set([...c.earned,...activeBonds(best)])]}
 }
 export function place(c:Club,index:number,id:string){
   if(placeIssue(c,index,id))return c

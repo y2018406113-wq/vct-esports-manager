@@ -3,7 +3,7 @@ import { ArrowLeft, Volume2, VolumeX, Trophy, Lock, Check, Plus, Layers, Sparkle
 import { FirstVisitFanNotice, FooterFanDisclaimer } from '../components/lobby/FanWorkDisclaimer'
 import { packs, packKeys, pool, regions, type Pack } from './pool'
 import { activeBonds, applySbcSwaps, requiredGames, bonds, canPick, challenges, checks, choices, commit, key,
-  openPack, place, placeIssue, precheckSbc, quests, read, solve, stageOf, submit, type Club, type Quest, type SbcBlockerReason, type SbcPrecheck } from './club'
+  openPack, strongestSquad, place, placeIssue, precheckSbc, quests, read, solve, stageOf, submit, type Club, type Quest, type SbcBlockerReason, type SbcPrecheck } from './club'
 import { PhotoMode, Foil, Opening, Player, tierOf } from './Collectibles'
 import { AceCardModal, LegendaryExchangePanel } from './AceCard'
 import { Academy } from './Academy'
@@ -231,6 +231,11 @@ function Team({c,save,notify}:Props){
         if(save(restoreTrialSquad(c)))notify('已取消试阵并还原原 5 人首发')
       }}>取消试阵并还原原阵</button>}
     </div>}
+    <button className="ut-main" disabled={!!c.trialBackup||c.cup?.status==='active'} onClick={()=>{
+      const next=strongestSquad(c)
+      if(next===c){notify('请先收集 5 名不同选手');return}
+      if(save(next)){setSlot(-1);notify('已按培养后总评排出最强首发')}
+    }}>一键最强编队</button>
     <p>点选或拖入卡牌　·　点击首发移出　·　单套杯赛阵容限上 1 张巅峰卡{activePeak?'（当前已上阵：'+activePeak+'）':''}</p>
     <Slots size={5} training={c.training} legacy={c.legacy} ids={c.squad} focus={slot} remove={i=>c.squad[i]?put(i,''):setSlot(i)} drop={put}/>
     {filledStarters.length>0 && <div className="ut-team-ace-bar" data-testid="ut-team-ace-bar">
@@ -308,9 +313,9 @@ function ClubHome({duel}:{duel:()=>void}){
       }}/>:<>
         <header>
           <a href="./" aria-label="返回生涯大厅"><ArrowLeft size={19}/></a>
-          <strong><i>VCT</i>　传奇典藏 <small>公测 · BETA 2.4</small></strong>
+          <strong><i>VCT</i>　传奇典藏 <small>公测 · 2.5 RC</small></strong>
           <button className="ut-main" onClick={duel}>好友实时对决</button>
-          <nav>{views.map((v,i)=><button key={v} aria-pressed={view===i} onClick={()=>{silence();setView(i);window.scrollTo(0,0)}}>{v}</button>)}</nav>
+          <nav>{views.map((v,i)=><button key={v} aria-pressed={view===i} onClick={()=>{silence();setMessage('');setView(i);window.scrollTo(0,0)}}>{v}</button>)}</nav>
           <button aria-label={c.muted?'打开音效':'静音'} onClick={()=>{
             if(c.muted){unlock();play('lock')}else silence()
             save({...c,muted:!c.muted})

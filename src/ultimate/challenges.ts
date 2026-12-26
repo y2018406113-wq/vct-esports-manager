@@ -1,7 +1,7 @@
 import type { Club } from './club'
-import { activeBonds } from './club'
+import { activeBonds, legalSlots } from './club'
 import { canEnterTour, type Tour } from './cup'
-import { edition, held, ownedPeaks, pinnacle, trained } from './development'
+import { edition, ownedPeaks, pinnacle, trained } from './development'
 import { cnIssue } from './eligibility'
 import { pool, regions, type Card } from './pool'
 
@@ -377,7 +377,7 @@ export function evaluateThemeChallenges(c: Club, tour: Tour): EvaluatedThemeChal
  * Switching between theme trials before entering a cup preserves the ORIGINAL backup.
  */
 export function startThemeTrial(c: Club, challengeId: ThemeChallengeId, tour: Tour): Club {
-  if (c.cup?.status === 'active' || c.result) return c
+  if (c.cup?.status === 'active' || c.result || !canEnterTour(c, tour)) return c
   if (challengeId === 'underdog' && tour === 'cn') return c
   const squad = buildThemeSquad(c, challengeId, tour)
   if (!squad) return c
@@ -401,28 +401,9 @@ export function startThemeTrial(c: Club, challengeId: ThemeChallengeId, tour: To
  */
 export function restoreTrialSquad(c: Club): Club {
   if (!c.trialBackup) return c
-  const restored: string[] = []
-  const seenNames = new Set<string>()
-  let peakUsed = false
-  for (let i = 0; i < 5; i++) {
-    const id = c.trialBackup.squad[i] || ''
-    if (!id) {
-      restored.push('')
-      continue
-    }
-    const card = edition(id)
-    const isPk = !!pinnacle(id)
-    if (!card || !held(c, id) || seenNames.has(card.name) || (isPk && peakUsed)) {
-      restored.push('')
-      continue
-    }
-    seenNames.add(card.name)
-    if (isPk) peakUsed = true
-    restored.push(id)
-  }
   return {
     ...c,
-    squad: restored,
+    squad: legalSlots(c,c.trialBackup.squad),
     trialBackup: undefined,
   }
 }

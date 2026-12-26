@@ -77,7 +77,7 @@
 .ut-cup b{margin-left:10px}
 .ut-cup:hover{background:#ffffff08}
 .ut-modal>.ut-main{width:100%;margin-top:24px}
-.ut-toast{position:fixed;bottom:10vh;left:50%;transform:translateX(-50%);color:#181409;background:var(--gold);padding:11px 20px;z-index:30;pointer-events:none;max-width:92vw;white-space:normal;text-align:center;line-height:1.4;font-weight:bold;box-shadow:0 8px 20px #0009}
+.ut-toast{position:fixed;width:max-content;bottom:10vh;left:50%;transform:translateX(-50%);color:#181409;background:var(--gold);padding:11px 20px;z-index:30;pointer-events:none;max-width:92vw;white-space:normal;text-align:center;line-height:1.4;font-weight:bold;box-shadow:0 8px 20px #0009}
 
 .ut-card{background:linear-gradient(141deg,#101523,var(--shade) 46%,#040610);box-shadow:0 12px 25px -10px #000;transition:transform .15s;clip-path:polygon(0 0,88% 0,100% 9%,100% 100%,12% 100%,0 91%)}
 .ut-card:before{content:"";display:block;padding-top:140%;background:repeating-linear-gradient(116deg,transparent 0,transparent 11%,#ffffff0c 11.5%,transparent 12%)}
@@ -256,6 +256,7 @@
   .ut-number small,.ut-id small{margin-top:2px}
   .ut-slots .ut-number small,.ut-slots .ut-id small,.ut-slots .ut-sash{font-size:7px}
   .ut-slots .ut-number{font-size:7px}
+  .ut-slots .ut-number small{width:max-content;font-size:6px;letter-spacing:0}
   .ut-slots .ut-number strong{font-size:14px}
   .ut-slots .ut-card:after{box-shadow:inset 0 0 0 1px var(--metal)}
   .ut-rules span{font-size:13px;margin:3px 6px}

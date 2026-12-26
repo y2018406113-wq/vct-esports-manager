@@ -6,7 +6,7 @@ import { evaluateThemeChallenges, restoreTrialSquad, startThemeTrial, THEME_BY_I
 import { cnIssue, fitCN, rating } from './eligibility'
 import { cupShards, cupXp, trained, pinnacle } from './development'
 import { plans } from './pressure'
-import { abandonCup, canEnterTour, enter, format, levels, order, stages, tourRequirements, tours, unlocked } from './cup'
+import { validCupLineup, abandonCup, canEnterTour, enter, format, levels, order, stages, tourRequirements, tours, unlocked } from './cup'
 import { packs, type Pack } from './pool'
 import { Player, Foil } from './Collectibles'
 import type { Update } from './Session'
@@ -32,10 +32,11 @@ export default function CupDesk({club,update,exit,team,open}:Props){
     world:'S 级巅峰精选 · S 25% / 巅峰 0.5%',
   }[tour]
   const running=cup?.status==='active'
-  const lineup=running?cup.lineup:club.squad
+  const invalidRun=running&&!validCupLineup(cup)
+  const lineup=invalidRun?[]:running?cup.lineup:club.squad
   const peakCount=lineup.filter(id=>!!pinnacle(id)).length
   const ready=running||!!buildUltimateTeamMatchPayload(club)
-  const issue=peakCount>1?'单套杯赛阵容最多同时上阵 1 张巅峰卡，请返回编队调整':tour==='cn'&&!running?cnIssue(lineup):''
+  const issue=invalidRun?'旧档报名阵容无效或与比赛记录不符，请放弃本届后重新报名':peakCount>1?'单套杯赛阵容最多同时上阵 1 张巅峰卡，请返回编队调整':tour==='cn'&&!running?cnIssue(lineup):''
   const evaluatedChallenges=evaluateThemeChallenges(club,tour)
   const playableChallenges=evaluatedChallenges.filter(ch=>ch.playable)
   const unavailableChallenges=evaluatedChallenges.filter(ch=>!ch.playable)
@@ -134,10 +135,10 @@ export default function CupDesk({club,update,exit,team,open}:Props){
         <div className="ut-five">{lineup.map((id,i)=><div key={i}>{id?<Player id={id} training={club.training} foil={!!club.legacy?.[id]?.foil}/>:<span>＋</span>}</div>)}</div>
         <div>
           <p>{running?'本届首发已锁定':!tourOpen?'满足上方全部解锁条件后开放报名':ready?'报名后锁定本届首发':'先在梦之队选满五人'}</p>
-          {ready&&<p>基础 {rating(lineup).toFixed(1)} · 培养后 {(lineup.reduce((sum,id)=>sum+trained(id,club.training).ovr,0)/5).toFixed(1)}</p>}
+          {ready&&!invalidRun&&<p>基础 {rating(lineup).toFixed(1)} · 培养后 {(lineup.reduce((sum,id)=>sum+trained(id,club.training).ovr,0)/5).toFixed(1)}</p>}
           {!tourOpen?<button className="ut-main" disabled>尚未解锁 {event.name}</button>:
           issue?<><p className="ut-over" role="alert">{issue}</p>
-            {tour==='cn'&&peakCount<=1?<button className="ut-main" onClick={matchSquad}>一键匹配合规阵容</button>:<button className="ut-main" onClick={team}>前往编队调整</button>}</>:
+            {invalidRun?null:tour==='cn'&&peakCount<=1?<button className="ut-main" onClick={matchSquad}>一键匹配合规阵容</button>:<button className="ut-main" onClick={team}>前往编队调整</button>}</>:
           <button className="ut-main" onClick={ready?start:team}>{!ready?'前往编队':locked?'继续比赛':running?'进入'+stages[round]:cup?'再战一届':'进入比赛'}　→</button>}
           {running?<button className="ut-dropout" onClick={()=>{
             if(window.confirm('确定退出本届杯赛？已赢得的卡包会保留。'+(club.trialBackup?'主题试阵原首发将自动还原。':'')))update(c=>abandonCup(c))

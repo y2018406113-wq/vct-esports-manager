@@ -166,7 +166,7 @@ function Summit({c,save,notify,team,cup,onInspect}:{team:()=>void,cup:()=>void,o
       </div>
     </div>}
 
-    <p>三张 98 至尊巅峰卡均可长期集齐（每张限融合 1 次，亦可在金包 0.15% / 精选包 0.50% 极低概率直出）　·　融合需持有对应母卡并练至 Lv.4 满级专精（保留母卡不扣卡）　·　单套杯赛阵容限上 1 张巅峰卡（好友联机禁巅峰）。</p>
+    <p>三张 98 至尊巅峰卡均可长期集齐（按实际融合次数递进，已收藏不可重复融合，直出不提高门槛。可在金包 0.15% / 精选包 0.50% 极低概率直出）　·　融合需持有对应母卡并练至 Lv.4 满级专精（保留母卡不扣卡）　·　单套杯赛阵容限上 1 张巅峰卡（好友联机禁巅峰）。</p>
 
     <div className="ut-peak-tiers">
       {peakFusionTiers.map((t,idx)=><div key={idx} className={'ut-peak-tier'+(idx<fused.length?' done':idx===fused.length&&!allOwned?' current':'')}>

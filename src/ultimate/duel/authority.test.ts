@@ -354,6 +354,37 @@ describe('authoritative friend duel (Beta 2.2: full 2.5D observer, VCT timeouts,
     expect(gaps[Math.floor(gaps.length / 2)]).toBeLessThanOrEqual(105)
   })
 
+  it('在截止时间与下一次 tick 之间拒绝迟到的战术、锁定和续暂停指令', () => {
+    const x = room()
+    x.start()
+    for (const stage of ['BUY', 'TIMEOUT']) {
+      if (stage === 'TIMEOUT') x.cmd('A', 'TIMEOUT')
+      const deadline = x.r.deadline
+      for (const type of ['INTENT', 'ROUND_READY', 'TIMEOUT']) {
+        expect(() => x.r.command('B', { type, epoch: x.r.commandEpoch }, deadline)).toThrow('窗口已结束')
+      }
+      expect(x.r.deadline).toBe(deadline)
+      expect(x.r.timeouts.B).toBe(2)
+      expect(x.r.seats.B?.ready).toBe(false)
+    }
+  })
+
+  it('拒绝在大厅判胜或在结算后利用掉线改写赛果', () => {
+    const lobby = room()
+    lobby.r.leave('B', lobby.now)
+    lobby.advance(61000)
+    expect(() => lobby.cmd('A', 'DISCONNECT_DECISION', { action: 'win' })).toThrow('当前阶段')
+    expect(lobby.r.result).toBeUndefined()
+    const x = room()
+    x.start()
+    x.r.leave('B', x.now)
+    x.advance(61000)
+    x.cmd('A', 'DISCONNECT_DECISION', { action: 'win' })
+    const result = x.r.result
+    for (const action of ['ai', 'win']) expect(() => x.cmd('A', 'DISCONNECT_DECISION', { action })).toThrow('当前阶段')
+    expect(x.r.result).toBe(result)
+  })
+
   it('freezes on disconnect, resumes same match, and exposes decision after sixty seconds', () => {
     const x = room()
     x.start()
@@ -388,9 +419,11 @@ describe('authoritative friend duel (Beta 2.2: full 2.5D observer, VCT timeouts,
       expect(a.frame.seriesTotals).toEqual(x.r.sim!.getSnapshot().seriesTotals)
       expect(a.frame.round.roundHistory).toEqual(b.frame.round.roundHistory)
     }
+    x.r.intents.A.tactic = 'EXECUTE_B'
     x.cmd('A', 'REMATCH')
     x.cmd('B', 'REMATCH')
     expect(x.r.matchId).not.toBe(id)
+    expect(x.r.state('A', x.now).intent.tactic).toBe('DEFAULT')
     expect(x.r.stage).toBe('BP')
   }, 120000)
 })

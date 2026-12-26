@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict')
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright')
-const base = process.env.BETA_BASE_URL || 'http://127.0.0.1:4299/'
+const base = process.env.BETA_BASE_URL || 'http://127.0.0.1:4302/'
 
 async function check(browser, width, format) {
   const mobile = width === 390
@@ -63,6 +63,14 @@ async function check(browser, width, format) {
   const toggle = page.locator('.ut-photo-toggle')
   const boaster = page.locator('.ut-library [data-card="23东京Boaster"]')
   const detail = page.locator('.ut-card-detail .ut-card')
+  await toggle.waitFor()
+  assert.equal(await page.locator('.ut header small').innerText(), '公测 · 2.5 RC')
+  assert(!await page.locator('script[src*="vercount"]').count(), '离线预览不得加载外部统计')
+  await page.getByRole('button',{name:'梦之队编队',exact:true}).click()
+  await page.getByRole('button',{name:'一键最强编队'}).click()
+  await page.getByText('请先收集 5 名不同选手').waitFor()
+  await page.getByRole('button',{name:'卡包仓库',exact:true}).click()
+  assert.equal(await page.locator('.ut-toast').count(),0)
   await toggle.click()
   await page.getByRole('button', {name: '俱乐部图鉴', exact: true}).click()
   await boaster.click()

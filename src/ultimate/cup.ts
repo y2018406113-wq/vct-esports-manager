@@ -5,7 +5,7 @@ import type { Pack } from './pool'
 import { cnIssue } from './eligibility'
 import { prepareTeam } from './pressure'
 import { develop, level as cardLevel, MAX_XP, type Training } from './development'
-import { earnedThemeStamps, restoreTrialSquad } from './challenges'
+import { isValidLineup, earnedThemeStamps, restoreTrialSquad } from './challenges'
 import { recordSeriesLegacy } from './legacy'
 import { buildSide } from './roster'
 
@@ -111,9 +111,15 @@ export function abandonCup(c:Club):Club{
   if(!c.cup || c.cup.status!=='active')return restoreTrialSquad(c)
   return restoreTrialSquad({...c,cup:{...c.cup,status:'out',live:undefined,preparation:undefined}})
 }
+export function validCupLineup(cup:Cup){
+  return isValidLineup(cup.lineup,cup.tour??'cn') &&
+    cup.match.teamA.roster.length===5 &&
+    cup.match.teamA.roster.every((p,i)=>cup.match.versions[p.id]===cup.lineup[i])
+}
 export function settle(c:Club,s:Final):Club{
   const cup=c.cup
   if(!cup || cup.status!=='active' || cup.match.id!==s.matchId || s.phase!=='MATCH_END')return c
+  if(!validCupLineup(cup))throw Error('报名阵容与锁定阵容不符')
   const {teamA,teamB}=cup.match
   const round=cup.results.length
   if(cup.results.some(row=>row.id===s.matchId))return c

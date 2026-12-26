@@ -50,6 +50,7 @@ function getClub(): Club | undefined {
 function relayURL() {
   const local = ['localhost', '127.0.0.1'].includes(location.hostname)
   if (!local) return (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/duel'
+  if (location.port === '4302') return 'ws://' + location.hostname + ':8802/ws/duel'
   const port =
     location.port === '4301'
       ? ':8801'
@@ -209,11 +210,17 @@ export default function DuelDesk({ exit }: { exit: () => void }) {
   const socketRef = useRef<WebSocket | undefined>(undefined)
   const resumeRef = useRef(resume)
   const [error, setError] = useState('')
+  useEffect(() => {
+    if (!error) return
+    const timer = window.setTimeout(() => setError(''), 4000)
+    return () => window.clearTimeout(timer)
+  }, [error])
   const [connected, setConnected] = useState(false)
   const [frameReady, setFrameReady] = useState('')
   const [final, setFinal] = useState<WireFrame>()
   const [emote, setEmote] = useState('')
   const [flash, setFlash] = useState<{ side: Side; card: string; text: string }>()
+  const emoteTimer = useRef<number | undefined>(undefined)
   const flashTimer = useRef<number | undefined>(undefined)
   const lastKill = useRef<string | undefined>(undefined)
   const [feed] = useState(() => new FrameFeed())
@@ -228,6 +235,7 @@ export default function DuelDesk({ exit }: { exit: () => void }) {
       setError('连接未就绪')
       return
     }
+    setError('')
     ws.send(JSON.stringify({ v: DUEL_PROTOCOL_VERSION, poolVersion: POOL_VERSION, type, room: s.code, match: s.matchId, epoch: s.commandEpoch, ...fields }))
   }
 
@@ -235,6 +243,7 @@ export default function DuelDesk({ exit }: { exit: () => void }) {
     if (socketRef.current && (socketRef.current.readyState === WebSocket.CONNECTING || socketRef.current.readyState === WebSocket.OPEN)) return
     setError('')
     const ws = new WebSocket(relayURL())
+    let welcomed = false
     socketRef.current = ws
     previousFrame.current = undefined
     ws.onopen = () => {
@@ -262,6 +271,7 @@ export default function DuelDesk({ exit }: { exit: () => void }) {
           ws.close()
           return
         }
+        welcomed = true
         const info = { token: m.token, code: m.code, side: m.side }
         resumeRef.current = info
         setResume(info)
@@ -272,7 +282,17 @@ export default function DuelDesk({ exit }: { exit: () => void }) {
         } catch {}
       } else if (m.type === 'STATE') {
         const next = mergeState(stateRef.current, m.state)
-        if (next.matchId !== stateRef.current?.matchId) setFinal(undefined)
+        if (stateRef.current && next.matchId !== stateRef.current.matchId) {
+          previousFrame.current = undefined
+          setFrameReady('')
+          setLiveMeta(undefined)
+          setFinal(undefined)
+          window.clearTimeout(emoteTimer.current)
+          window.clearTimeout(flashTimer.current)
+          setFlash(undefined)
+          setEmote('')
+          setError('')
+        }
         stateRef.current = next
         setState(next)
         if (next.result) honor(next)
@@ -309,15 +329,21 @@ export default function DuelDesk({ exit }: { exit: () => void }) {
         }
       } else if (m.type === 'ERROR') {
         setError(m.message)
-        if (!stateRef.current) {
+        if (!welcomed) {
+          stateRef.current = undefined
+          setState(undefined)
           resumeRef.current = undefined
           setResume(undefined)
-          sessionStorage.removeItem(resumeKey)
           ws.close()
+          try {
+            sessionStorage.removeItem(resumeKey)
+            history.replaceState(null, '', '?legends')
+          } catch {}
         }
       } else if (m.type === 'EMOTE') {
         setEmote((m.side === stateRef.current?.side ? '我方' : '对手') + '：' + m.text)
-        window.setTimeout(() => setEmote(''), 2200)
+        window.clearTimeout(emoteTimer.current)
+        emoteTimer.current = window.setTimeout(() => setEmote(''), 2200)
       }
     }
     ws.onerror = () => setError('无法连接对决服务，检查本地服务是否已启动')
@@ -347,6 +373,7 @@ export default function DuelDesk({ exit }: { exit: () => void }) {
       stopped.current = true
       window.clearInterval(interval)
       window.clearTimeout(reconnectTimer.current)
+      window.clearTimeout(emoteTimer.current)
       window.clearTimeout(flashTimer.current)
       socketRef.current?.close()
       socketRef.current = undefined
@@ -490,7 +517,7 @@ export default function DuelDesk({ exit }: { exit: () => void }) {
         ))}
       </div>
 
-      {state.disconnected && (
+      {state.stage !== 'FINISHED' && state.disconnected && (
         <div className="duel-alert">
           对手掉线，60秒重连保护中。
           {state.now >= state.disconnected.deadline && state.disconnected.side !== state.side && (
@@ -629,8 +656,8 @@ export default function DuelDesk({ exit }: { exit: () => void }) {
       </p>
       <p>不掉卡包、不推进 SBC/杯赛 · {report.digest.slice(0, 12)}</p>
       {final && <Mvp frame={final} state={state} />}
-      <button className="duel-primary" data-testid="duel-rematch" disabled={seat?.rematch} onClick={() => send('REMATCH')}>
-        {seat?.rematch ? '等待好友确认' : '原阵再来一局'}
+      <button className="duel-primary" data-testid="duel-rematch" disabled={seat?.rematch || !!state.disconnected || !!state.seats.A?.ai || !!state.seats.B?.ai} onClick={() => send('REMATCH')}>
+        {state.disconnected || state.seats.A?.ai || state.seats.B?.ai ? '好友离线，暂不可重赛' : seat?.rematch ? '等待好友确认' : '原阵再来一局'}
       </button>
       <button onClick={() => void exportReport(state, final)}>保存战报图片</button>
       <button
@@ -684,7 +711,7 @@ export default function DuelDesk({ exit }: { exit: () => void }) {
         <span className={'duel-status-chip ' + (connected ? 'online' : '')}>{connected ? '● 演播室已连线' : '○ 待创建/加入'}</span>
       </header>
       {error && (
-        <div role="status" className="duel-alert">
+        <div role="status" className={error==='已复制到剪贴板'?'duel-copy-success':'duel-alert'}>
           {error}
         </div>
       )}

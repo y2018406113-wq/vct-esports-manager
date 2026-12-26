@@ -129,3 +129,12 @@ it('新档拆首赠按长线杯赛成长，CN 夺冠解锁东京但不速成满�
   // Still cannot fuse peak early (needs 60 matches, 180 shards, Lv.4 mother card)
   expect(fuse(c,id)).toBe(c)
 })
+
+it('拒绝旧档多巅峰、重复选手或与已锁定名单不一致的杯赛结算',()=>{
+  for(const head of [['巅峰Demon1','巅峰aspas'],['巅峰Demon1','23洛杉矶Demon1'],['Karon','Less']]){
+    const c=start()
+    c.cup!.lineup=[...head,...lineup.slice(2)]
+    expect(()=>settle(c,final(c))).toThrow('报名阵容')
+    expect(c.played).toBeUndefined()
+  }
+})
