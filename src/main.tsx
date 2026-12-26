@@ -1,8 +1,10 @@
-import { Component, StrictMode, useEffect, type ReactNode } from 'react';
+import { Component, lazy, StrictMode, Suspense, useEffect, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { MatchErrorBoundary } from './components/broadcast/MatchErrorBoundary';
 import './index.css';
+
+const Collection = lazy(() => import('./ultimate/Collection'));
 
 declare global {
   interface Window {
@@ -30,7 +32,7 @@ createRoot(document.getElementById('root')!, {onCaughtError:(error,info)=>{
 }}).render(
   <StrictMode>
     <StartupBoundary>
-      <App />
+      {location.search.split('&')[0] === '?legends' ? <Suspense><Collection /></Suspense> : <App />}
       <StartupComplete />
     </StartupBoundary>
   </StrictMode>,

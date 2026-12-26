@@ -1,0 +1,23 @@
+param([switch]$Build)
+$ErrorActionPreference='Stop'
+Set-Location (Split-Path $PSScriptRoot)
+if($Build -or !(Test-Path "dist/index.html")){npm run build;if($LASTEXITCODE -ne 0){throw 'Build failed'}}
+node server/duel-relay/build.mjs
+if($LASTEXITCODE -ne 0){throw 'Relay build failed'}
+# Use loopback only; never allow test-clock acceleration in actual play.
+$env:DUEL_LOCAL_TEST='0'
+$env:DUEL_TEST_CLOCK_RATE='1'
+$env:DUEL_PORT='8787'
+$node=(Get-Command node).Source
+$relay=Start-Process $node -ArgumentList 'server/duel-relay/.local-build/server.mjs' -WorkingDirectory (Get-Location).Path -WindowStyle Hidden -PassThru
+$preview=Start-Process $node -ArgumentList 'node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port 4202 --strictPort' -WorkingDirectory (Get-Location).Path -WindowStyle Hidden -PassThru
+try {
+  Start-Sleep 2
+  if($relay.HasExited -or $preview.HasExited){throw 'Local port in use or service could not start'}
+  $health=Invoke-RestMethod http://127.0.0.1:8787/health -TimeoutSec 5
+  if($health.poolVersion -ne 'ut-beta-20261227-v1' -or $health.clockRate -ne 1){throw 'Wrong relay version'}
+  Start-Process 'http://127.0.0.1:4202/?legends'
+  Write-Host 'Local beta: http://127.0.0.1:4202/?legends'
+  Write-Host 'Keep this window open. Ctrl+C to stop local servers.'
+  while(!$relay.HasExited -and !$preview.HasExited){Start-Sleep 1}
+} finally {Stop-Process -Id $relay.Id,$preview.Id -ErrorAction SilentlyContinue}

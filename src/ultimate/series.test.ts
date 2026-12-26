@@ -1,0 +1,133 @@
+import { expect,it } from 'vitest'
+import { bonds,commit,initial,openPack,read,type Club } from './club'
+import { enter,order,settle,tours,unlocked,type Tour } from './cup'
+import { cards,championPool,draw,pool } from './pool'
+import { MatchSimulator } from '../engine/SimulationLoop'
+
+function start(tour:Tour){
+  const c={...initial(),unlocked:4,stock:{},squad:tour==='cn'?tours.cn.field[0]!.ids:tours[tour].field[2]!.ids,owned:Object.fromEntries(pool.map(p=>[p.id,1]))}
+  return enter(c,'test-1',Math.random,tour)
+}
+function end(c:Club,outcomes:string):Parameters<typeof settle>[1]{
+  const {id,teamA,teamB}=c.cup!.match
+  const mapOrder=outcomes.length===1?['haven'] as const:['haven','bind','sunset'] as const
+  const wins=outcomes.split('').filter(s=>s==='A').length
+  return {matchId:id,teamA,teamB,phase:'MATCH_END',bo3:{bestOf:mapOrder.length,mapOrder:[...mapOrder],seriesId:id,
+    currentMapIndex:outcomes.length-1,mapScores:[],teamAMapsWon:wins,teamBMapsWon:outcomes.length-wins},
+    mapScoreRecords:[...outcomes].map((v,i)=>({mapId:mapOrder[i]!,teamAScore:v==='A'?15:13,teamBScore:v==='A'?13:15,
+      winnerId:v==='A'?teamA.id:teamB.id,mvpPlayerId:teamA.roster[0]!.id}))}
+}
+function finals(tour:Tour){
+  let c=start(tour)
+  for(let i=0;i<2;i++)c=settle(c,end(c,tour==='world'?'AA':'A'))
+  return c
+}
+it('沿用旧首冠解锁东京，逐级解锁且重打低档不降级',()=>{
+  expect(unlocked({...initial(),titles:3})).toBe(1)
+  const base={...start('cn'),cup:undefined,unlocked:undefined}
+  expect(enter(base,'test-2',Math.random,'tokyo')).toBe(base)
+  order.forEach((t,i)=>{
+    const c={...finals(t),unlocked:i}
+    expect(settle(c,end(c,t==='cn'?'A':'AA')).unlocked).toBe(Math.min(4,i+1))
+  })
+})
+it.each(['tokyo','la','seoul','world'] as const)('%s 决赛只按系列记一次，胜奖与冠军另计，败者保留两包',tour=>{
+  const c=finals(tour)
+  expect(settle(c,{...end(c,'AA'),phase:'ROUND_END'})).toBe(c)
+  expect(()=>settle(c,end(c,'A'))).toThrow()
+  expect(()=>settle(c,end(c,'AAB'))).toThrow()
+  for(const line of ['AA','ABA','BAA','ABB','BB']){
+    const s=end(c,line)
+    const next=settle(JSON.parse(JSON.stringify(c)),s)
+    const won=line.endsWith('A')
+    expect(next.cup!.status).toBe(won?'won':'out')
+    expect(settle(next,s)).toBe(next)
+    expect(next.unlocked).toBe(4)
+    expect(next.cup!.results[2]!.receipts.map(r=>r.packs)).toEqual(won?[[tours[tour].reward],tours[tour].bonus]:[])
+    expect(next.stock[tours[tour].reward!]).toBe(won?3:2)
+  }
+})
+it('BO3 双页冲突、终场和撕封写失败可恢复，重载不重抽',()=>{
+  let raw=JSON.stringify(finals('la')),reject=true
+  const store:Storage={length:1,clear(){},removeItem(){},key:()=>null,getItem:()=>raw,setItem:(_:string,v:string)=>{if(reject)throw Error('quota');raw=v}}
+  const c=read(store),s=end(c,'ABA')
+  expect(()=>commit(store,c,settle(c,s))).toThrow('quota')
+  expect(read(store)).toEqual(c)
+  reject=false
+  const paid=commit(store,c,settle(c,s))
+  expect(()=>commit(store,c,settle(c,s))).toThrow()
+  expect(settle(read(store),s).stock).toEqual({gold:3,laWinner:1})
+  reject=true
+  expect(()=>commit(store,paid,openPack(paid,'laWinner'))).toThrow()
+  expect(read(store)).toEqual(paid)
+  reject=false
+  const opened=commit(store,paid,openPack(paid,'laWinner'))
+  expect(openPack(read(store),'laWinner')).toEqual(opened)
+  expect(opened.stock.laWinner).toBe(0)
+  expect(opened.result?.ids).toHaveLength(3)
+})
+it.each(['laWinner','seoulWinner'] as const)('%s 冠军分支边界、穷举权重及十万次实抽',pack=>{
+  const la=pack==='laWinner'
+  const target=(id:string)=>la?id==='23洛杉矶Demon1':bonds[0]!.ids.includes(id)
+  let prob=0
+  for(const s of [true,false]){
+    const t=la?(s?.8:0):s?.9:.8
+    const special=championPool(pack,s,0),all=championPool(pack,s,t)
+    expect(all).toHaveLength(s?12:13)
+    for(const list of [special,all])expect(list.every(c=>c.grade===(s?'S':'SSR'))).toBe(true)
+    const rate=(a:typeof all)=>a.filter(c=>target(c.id)).length/a.length
+    prob+=.5*(t*rate(special)+(1-t)*rate(all))
+  }
+  expect(prob).toBeCloseTo(la?.275:(0.9+0.1*3/12+0.8+0.2*2/13)/2,10)
+  let seed=569,hits=0
+  for(let i=0;i<100000;i++){
+    const id=draw(pack,()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296))[0]!
+    if(target(id))hits++
+  }
+  console.log(pack,prob,hits)
+  expect(Math.abs(hits/100000-prob)).toBeLessThan(.005)
+})
+it.each(['la','seoul'] as const)('%s 真引擎同卡镜像换图续播，技能击杀与战报不串队',tour=>{
+  const c=finals(tour),m=c.cup!.match
+  const ids=Object.keys(m.versions)
+  expect(new Set(ids).size).toBe(10)
+  expect(new Set(Object.values(m.versions)).size).toBe(5)
+  const sides=new Map([...m.teamA.roster,...m.teamB.roster].map(p=>[p.id,p.teamId===m.teamA.id?'A':'B']))
+  expect(m.teamA.roster.every(p=>cards[m.versions[p.id]!]!.ovr===p.rating)).toBe(true)
+  const sim=new MatchSimulator({teamA:m.teamA,teamB:m.teamB,matchId:m.id,bestOf:3,mapOrder:['bind','haven','sunset'],
+    initialScore:{teamARounds:12,teamBRounds:0,roundNumber:13}})
+  sim.fastForwardMap()
+  const state=sim.exportSessionState(false)!
+  expect(state.bo3.currentMapIndex).toBe(1)
+  // 第二图也从换边赛点断点开始，完整三图由浏览器另测。
+  Object.assign(state,{teamARounds:12,teamBRounds:0,roundNumber:13,attackingSide:'B'})
+  const game=MatchSimulator.restore(JSON.parse(JSON.stringify(state)))
+  game.skipBuyPhase()
+  game.setSimSpeed(4)
+  let skills=0,kills=0,bad=false
+  for(let i=0;i<1000 && (!skills||!kills);i++)game.step(.1,s=>{
+    for(const a of s.activeUtilities){skills++;if(!sides.has(a.ownerPlayerId)||a.ownerSide&&sides.get(a.ownerPlayerId)!==a.ownerSide)bad=true}
+    for(const k of s.killFeed){kills++;if(sides.get(k.killerId)!==k.killerSide||sides.get(k.victimId)!==k.victimSide)bad=true}
+  })
+  expect(skills*kills).toBeGreaterThan(0)
+  expect(bad).toBe(false)
+  game.fastForwardMatch()
+  const report=game.getSnapshot()
+  expect(report.seriesTotals.map(p=>p.playerId).sort()).toEqual(ids.sort())
+  for(const map of report.mapScoreRecords)expect(map.playerTotals!.every(p=>sides.get(p.playerId)===p.teamSide)).toBe(true)
+  expect(settle(c,report).cup!.results.length).toBe(3)
+})
+
+it('全明星首冠和重夺都只发一份巅峰精选，重播不重复领奖',()=>{
+  let c=start('world')
+  for(let run=1;run<=2;run++){
+    if(run===2)c=enter(c,'test-2',Math.random,'world')
+    for(const result of ['AA','ABA','BAA']){
+      const report=end(c,result)
+      c=settle(c,report)
+      expect(settle(c,report)).toBe(c)
+    }
+    expect(c.stock).toEqual({gold:3*run,legend:run})
+    expect(c.titles).toBe(run)
+  }
+})

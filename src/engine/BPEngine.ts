@@ -54,7 +54,7 @@ export type BpScoutTarget = { victim:TeamSide; maps:readonly MapId[]; weight:num
 
 export interface BPVetoSessionState {
   scoutTarget?: BpScoutTarget;
-  bestOf: 3 | 5;
+  bestOf: 1 | 3 | 5;
   teamA: Team;
   teamB: Team;
   userSide: TeamSide;
@@ -112,11 +112,18 @@ export interface CompositionDiagnostic {
 }
 
 export function buildBPSteps(
-  bestOf: 3 | 5,
+  bestOf: 1 | 3 | 5,
   upperBracketAdvantageTeamA = false,
   firstPickSide: TeamSide = 'A',
 ): BPStepSpec[] {
   const deciderSideActor: TeamSide = upperBracketAdvantageTeamA ? 'A' : 'B';
+
+  if (bestOf === 1) {
+    const bans = Array.from({ length: 6 }, (_, index): BPStepSpec => ({
+      index, kind: 'BAN', actor: index % 2 ? 'B' : 'A', labelZh: '禁图 ' + (index + 1),
+    }));
+    return [...bans, { index: 6, kind: 'SIDE', actor: 'A', mapSlotIndex: 0, labelZh: '余图选边' }];
+  }
 
   if (bestOf === 3) {
     return [
@@ -161,7 +168,7 @@ export function buildBPSteps(
 }
 
 export function createInitialBPVetoState(params: {
-  bestOf: 3 | 5;
+  bestOf: 1 | 3 | 5;
   teamA: Team;
   teamB: Team;
   userSide?: TeamSide;
@@ -310,7 +317,7 @@ export function applyBPVetoAction(
     });
 
     // In 7-map BO3 (Ban A -> Ban B -> Pick A -> Pick B -> Ban A -> Ban B), the 1 remaining map automatically locks as Decider Map 3
-    if (state.bestOf === 3 && nextPicked.length === 2 && nextAvailable.length === 1) {
+    if (state.bestOf !== 5 && nextPicked.length === state.bestOf - 1 && nextAvailable.length === 1) {
       const autoMap = nextAvailable.shift()!;
       nextPicked.push({
         mapId: autoMap,
@@ -322,7 +329,7 @@ export function applyBPVetoAction(
         actor: step.actor,
         kind: 'PICK',
         mapId: autoMap,
-        reasonZh: `剩余地图 ${MAPS_BY_ID[autoMap].nameZh} 自动成为决胜图 Map 3`,
+        reasonZh: `剩余地图 ${MAPS_BY_ID[autoMap].nameZh} 自动成为决胜图 Map ${state.bestOf}`,
       });
     }
   } else if (step.kind === 'PICK') {

@@ -1,0 +1,77 @@
+import { AGENTS } from '../data/agents'
+import type { AgentRole, Player, PlayerAttributes, Team, TeamSide } from '../types'
+import { activeBonds, bonds } from './club'
+import { cards, type Card } from './pool'
+
+type Stat=keyof PlayerAttributes
+const roles:Record<Card['role'],[AgentRole,Stat]>={
+  决斗:['Duelist','aim'],控场:['Controller','utility'],先锋:['Initiator','gameSense'],哨卫:['Sentinel','composure'],
+}
+// 每张卡的词条只作用一次，不再套生涯特质。
+const traits:Record<Stat,string>={
+  aim:'24首尔ZmjjKK 23东京ZmjjKK Life whzy 23洛杉矶Demon1 22伊斯坦布尔aspas 22雷克雅未克yay zekken Less 23东京Derke cNed Wo0t Keiko 24上海t3xture something Jinggg BuZz Dep',
+  gameSense:'24首尔nobody Biank heybay yosemite 23洛杉矶Boostio 23洛杉矶C0M leaf trent 23东京Chronicle 23东京Boaster nAts 23东京Leo ANGE1 Enzo Magnum Lakia Zest Laz',
+  clutch:'24首尔Smoggy 25曼谷CHICHOO FengF s0m Shao mindfreak',
+  utility:'24首尔S1Mon Lysoar Knight 23洛杉矶Ethan bang MaKo f0rsakeN Karon d4v41 SugarZ3ro',
+  composure:'24首尔CHICHOO 24马德里TenZ 23洛杉矶Jawgemo mada 23东京Alfajer Boo benjyfishy 24首尔Meteor',
+}
+const stats=Object.keys(traits) as Stat[]
+export const signature=new Map(stats.flatMap(stat=>traits[stat].split(' ').map(id=>[id,stat] as const)))
+const boosts:Record<string,[Stat,number]>={
+  首尔之巅:['composure',2],洛杉矶恶魔:['aim',2],双冠银河战舰:['utility',2],
+  残局双神:['clutch',2],中路禁行区:['gameSense',2],五决斗抽象阵:['aim',1],
+}
+
+export function attributes(card:Card,active:string[]):PlayerAttributes{
+  const trait=signature.get(card.id)
+  if(!trait)throw Error('未配置卡牌词条')
+  const bonus:PlayerAttributes={aim:0,gameSense:0,utility:0,clutch:0,composure:0}
+  let budget=3
+  for(const b of bonds){
+    if(!active.includes(b.name) || (b.ids.length && !b.ids.includes(card.id)))continue
+    const [stat,points]=boosts[b.name]!
+    const add=Math.min(budget,Math.max(0,points-bonus[stat]))
+    bonus[stat]+=add
+    budget-=add
+  }
+  for(const key of stats){
+    // Role/signature identity is already included in the approved five dimensions.
+    bonus[key]=Math.min(99,card[key]+bonus[key])
+  }
+  return bonus
+}
+
+export function buildSide(fixture:string,side:TeamSide,lineup:string[],name:string,target?:number) {
+  if(lineup.length!==5 || new Set(lineup.map(id=>cards[id]!.name)).size!==5)throw Error('出场名单无效')
+  const teamId=fixture+'-'+side
+  const active=activeBonds(lineup)
+  const versions:Record<string,string>={}
+  // 赛事阵容有独立的训练评级。保留个人差异，临近 99 时按剩余空间同比分配。
+  const average=lineup.reduce((n,id)=>n+cards[id]!.ovr,0)/5
+  const scale=target && target>average?(99-target)/(99-average):1
+  const roster:Player[]=lineup.map((version,i)=>{
+    const base=cards[version]!
+    const ovr=target?target+(base.ovr-average)*scale:base.ovr
+    const card={...base,ovr}
+    if(target)for(const key of stats)card[key]=Math.max(1,Math.min(99,ovr+(base[key]-base.ovr)*Math.min(1,scale)))
+    const id=teamId+'-'+i
+    versions[id]=version
+    const role=roles[card.role][0]
+    return {
+      id,teamId,role,name:card.name,handle:card.name,nationality:'',rating:card.ovr,
+      ...attributes(card,active),traits:[],iglReading:card.iglReading,iglCalling:card.iglCalling,
+      agentPool:AGENTS.filter(a=>a.role===role).map(a=>a.id),
+    }
+  })
+  const rating=target??Math.round(roster.reduce((sum,p)=>sum+p.rating,0)/5)
+  const captain=roster.reduce((p,q)=>(p.iglReading!+p.iglCalling!)>=(q.iglReading!+q.iglCalling!)?p:q)
+  captain.isIgl=true
+  const team:Team={
+    id:teamId,name,shortName:side==='A'?'UT':name,region:'CN',group:'Alpha',roster,
+    designatedIglId:captain.id,
+    primaryColor:side==='A'?'#4ddbc9':'#ff586b',secondaryColor:'#1c212e',
+    budget:0,attackRating:rating,defenseRating:rating,headCoach:null,
+    mapMastery:{abyss:80,bind:80,corrode:80,haven:80,lotus:80,summit:80,sunset:80,ascent:80},
+  }
+  return {team,versions,active}
+}

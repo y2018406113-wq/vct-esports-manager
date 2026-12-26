@@ -1403,10 +1403,11 @@ export function TacticalMap({
           const progress = 1 - ratio;
           const pos = util.position;
 
-          if (util.utilityType === 'smoke') {
-            drawSmoke(utilityLayer, util, elapsedSec);
-            const timeLabel = `${(Math.ceil(util.remainingSec * 10) / 10).toFixed(1)}s`;
-            smokeLabels.push(timeLabel);
+          if (util.utilityType === 'smoke'||util.utilityType==='last-known') {
+            if(util.utilityType==='smoke')drawSmoke(utilityLayer, util, elapsedSec);
+            else utilityLayer.circle(pos.x,pos.y,util.radius).stroke({width:2,color:0xfacc15,alpha:0.8});
+            const timeLabel = util.utilityType==='last-known'?'最后已知': `${(Math.ceil(util.remainingSec * 10) / 10).toFixed(1)}s`;
+            if(util.utilityType==='smoke')smokeLabels.push(timeLabel);
 
             activeLabelIds.add(util.id);
             let label = utilityLabelNodes.get(util.id);

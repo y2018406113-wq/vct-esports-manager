@@ -7,9 +7,10 @@ interface Props {
   frame: HoloFrame;
   onUnavailable: () => void;
   onFollowPov?: (id: string | null) => void;
+  povRestrictedSide?:'A'|'B';
 }
 
-export function HoloMap({ frame, onUnavailable, onFollowPov }: Props) {
+export function HoloMap({ frame, onUnavailable, onFollowPov, povRestrictedSide }: Props) {
   const canvasHost = useRef<HTMLDivElement>(null);
   const labelHost = useRef<HTMLDivElement>(null);
   const instance = useRef<ReturnType<typeof createHoloStage> | null>(null);
@@ -45,7 +46,7 @@ export function HoloMap({ frame, onUnavailable, onFollowPov }: Props) {
       <label className="holo-ident holo-follow" data-side={seat.teamSide === frame.attackingSide ? 'attack' : 'defense'}>
         <span><i /> {seat.alive ? 'POV · ' + map.nameZh : '本队已淘汰 · 等待复活'}</span>
         <select data-testid="holo-pov-picker" aria-label="切换跟随选手" value={seat.playerId} onChange={e => onFollowPov?.(e.target.value)}>
-          {players.map(p => <option key={p.playerId} value={p.playerId} disabled={!p.alive}>
+          {players.map(p => <option key={p.playerId} value={p.playerId} disabled={!p.alive||!!povRestrictedSide&&p.teamSide!==povRestrictedSide}>
             {p.teamSide === frame.attackingSide ? '攻' : '守'} · {p.handle}{!p.alive ? ' (阵亡)' : ''}
           </option>)}
         </select>

@@ -441,7 +441,7 @@ export interface SerializedLiveMatchState {
   teamBId: string;
   teamA: Team;
   teamB: Team;
-  bestOf: 3 | 5;
+  bestOf: 1 | 3 | 5;
   controlledSide: TeamSide;
   isHighStakesMatch: boolean;
   buyPhaseDurationSec: number;

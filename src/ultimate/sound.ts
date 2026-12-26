@@ -1,0 +1,62 @@
+// 瞬态反馈。所有声源共用可淡出的总线，用户手势前不创建音频上下文。
+type Cue='tear'|'hit'|'drop'|'lock'|'fusion'|'bond'|'spotlight'
+let ctx:AudioContext|undefined
+let bus:GainNode|undefined
+export function unlock(){
+  const Context=window.AudioContext || (window as typeof window & {webkitAudioContext?:typeof AudioContext}).webkitAudioContext
+  if(!Context)return
+  try{
+    if(!ctx)ctx=new Context()
+    if(ctx.state!=='running')void ctx.resume().catch(()=>{})
+  }catch{ /* 音频不可用时不影响开包。 */ }
+}
+export function silence(){
+  if(!ctx || !bus)return
+  const t=ctx.currentTime
+  bus.gain.setTargetAtTime(0,t,.005)
+  const old=bus
+  window.setTimeout(()=>old.disconnect(),50)
+  bus=undefined
+}
+export function play(cue:Cue){
+  const ac=ctx
+  if(!ac)return
+  silence()
+  const master=ac.createGain()
+  bus=master
+  master.gain.value=.34
+  master.connect(ac.destination)
+  const t=ac.currentTime
+  function pulse(from:number,to:number,duration:number,volume:number,shape:OscillatorType='sine',delay=0){
+    const osc=ac!.createOscillator(),gain=ac!.createGain(),start=t+delay
+    osc.type=shape
+    osc.frequency.setValueAtTime(from,start)
+    osc.frequency.exponentialRampToValueAtTime(to,start+duration)
+    gain.gain.setValueAtTime(.0001,start)
+    gain.gain.linearRampToValueAtTime(volume,start+(to>from?duration*.8:.007))
+    gain.gain.exponentialRampToValueAtTime(.0001,start+duration)
+    osc.connect(gain).connect(master)
+    osc.start(start)
+    osc.stop(start+duration)
+  }
+  if(cue==='spotlight'){
+    pulse(225,60,.28,.58)
+    pulse(1750,710,.18,.18,'triangle')
+  }else if(cue==='tear'){
+    pulse(95,930,.72,.52,'triangle')
+    for(let i=0;i<14;i++)pulse(800+i*155,240,.046,.12,'sawtooth',i*.021)
+  }else if(cue==='drop'){
+    pulse(176,34,1.4,.94)
+    for(let i=0;i<5;i++){
+      pulse(1477,1363,.53,.18/(i+1),'triangle',.084*i)
+      pulse(3470,3220,.45,.11/(i+1),'sine',.095*i)
+    }
+  }else if(cue==='lock' || cue==='hit'){
+    pulse(430,65,cue==='lock' ? 0.085 : 0.34,.62,'triangle')
+    pulse(2750,780,.08,.18,'square',.036)
+  }else{
+    // 分别用于融合与羁绊的单次和弦提示，无旋律或进行。
+    const tones=cue==='bond'?[440,554.37,659.25]:[329.63,392,493.88]
+    tones.forEach(f=>pulse(f,f,.82,.26,'triangle'))
+  }
+}
