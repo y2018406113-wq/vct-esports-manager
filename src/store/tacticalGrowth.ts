@@ -6,19 +6,21 @@ const clamp=(n:number,min:number,max:number)=>Math.min(max,Math.max(min,n));
 
 // Club system development is independent from the starting five's OVR. The yearly
 // normal allowance is based on awarded growth (not attempted training points).
-export function growTactics(team:Team,year:number,attack:number,defense:number,title=0):Team {
+export function growTactics(team:Team,year:number,attack:number,defense:number,title=0,titleFloor=0):Team {
   const old=team.tacticalGrowth;
   const record=old?.year===year&&[old.attack,old.defense,old.title].every(n=>Number.isFinite(n)&&n>=0)?old:{year,attack:0,defense:0,title:0};
-  const award=Math.max(0,title-record.title);
+  // A legacy title floor is recognition only: do not grant old growth or award it twice.
+  const earned=Math.max(record.title,titleFloor),award=Math.max(0,title-earned);
+  const settledTitle=Math.max(title,earned);
   const gain=(rating:number,requested:number,spent:number)=>{
     const rate=rating>=90?.1:rating>=85?.25:1,room=Math.max(0,92-rating);
     const normal=clamp(Math.min(2.5-spent,requested)*rate,0,room);
     return {normal,total:normal+Math.min(room-normal,award*rate)};
   };
   const a=gain(team.attackRating,attack,record.attack),d=gain(team.defenseRating,defense,record.defense);
-  if(!a.total&&!d.total&&!award)return team;
+  if(!a.total&&!d.total&&settledTitle===record.title)return team;
   return {...team,attackRating:team.attackRating+a.total,defenseRating:team.defenseRating+d.total,
-    tacticalGrowth:{...(old?.roster?{roster:old.roster}:{}),year,attack:record.attack+a.normal,defense:record.defense+d.normal,title:Math.max(title,record.title)}};
+    tacticalGrowth:{...(old?.roster?{roster:old.roster}:{}),year,attack:record.attack+a.normal,defense:record.defense+d.normal,title:settledTitle}};
 }
 
 export function practiceTactics(team:Team,year:number,count:number,side:'attack'|'defense'|'both') {
@@ -28,7 +30,7 @@ export function practiceTactics(team:Team,year:number,count:number,side:'attack'
 
 // Only newly committed official matches call this. Never infer a half from overall
 // map score or from old results with no side evidence; unknown sides get base .03.
-export function officialTactics(team:Team,year:number,match:ScheduleMatch,ai=false,title=0):Team {
+export function officialTactics(team:Team,year:number,match:ScheduleMatch,ai=false,title=0,titleFloor=0):Team {
   if(match.status!=='COMPLETED'||!match.mapResults.length)return team;
   const a=match.teamAId===team.id;
   if(!a&&match.teamBId!==team.id)return team;
@@ -54,7 +56,7 @@ export function officialTactics(team:Team,year:number,match:ScheduleMatch,ai=fal
     const setback=(rating:number)=>rating>=85&&rating<=92?Math.max(85,rating-(.25+.15*(departed-3))):rating;
     team={...team,attackRating:setback(team.attackRating),defenseRating:setback(team.defenseRating)};
   }
-  let trained=growTactics(team,year,rate(totals[0]!),rate(totals[1]!),title);
+  let trained=growTactics(team,year,rate(totals[0]!),rate(totals[1]!),title,titleFloor);
   if(ai)trained=practiceTactics(trained,year,2/3,'both');
   return trained.tacticalGrowth&&ids.length===5?{...trained,tacticalGrowth:{...trained.tacticalGrowth,roster:{year,ids}}}:trained;
 }

@@ -16,8 +16,8 @@ interface ClubComparisonProps {
 type Metric = { label: string; value: (team: Team) => number | null; format?: (n: number) => string };
 const metrics: Metric[] = [
   { label: '首发均分', value: getTeamAverageRating },
-  { label: '进攻', value: t => t.attackRating },
-  { label: '防守', value: t => t.defenseRating },
+  { label: '进攻', value: t => t.attackRating, format: n => n.toFixed(1) },
+  { label: '防守', value: t => t.defenseRating, format: n => n.toFixed(1) },
   { label: '指挥阅读', value: t => getTeamIglStats(t).iglPlayer ? getTeamIglStats(t).reading : null },
   { label: '指挥战术', value: t => getTeamIglStats(t).iglPlayer ? getTeamIglStats(t).calling : null },
   { label: '图池均熟', value: t => getTeamMapMastery(t).average },

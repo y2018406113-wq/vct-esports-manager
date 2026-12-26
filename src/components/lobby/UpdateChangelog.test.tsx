@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { APP_VERSION, ARCHIVE_COUNT, LATEST_CHANGELOG, loadChangelogArchive } from '../../data/changelog';
+import archiveData from '../../data/changelogArchive.json';
 import { ChangelogDialog, HistoryEntries, UpdateChangelog } from './UpdateChangelog';
 import { CHANGELOG_SEEN_KEY, initialChangelogMode, nextChangelogMode } from './changelogState';
 
@@ -15,7 +16,45 @@ function fakeStorage(initial?: string) {
 }
 
 describe('version announcement', () => {
+  beforeEach(() => vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(archiveData)))));
   afterEach(() => vi.unstubAllGlobals());
+
+  it('keeps a failed archive local, retries 404/offline, and shares its successful cache', async () => {
+    vi.resetModules();
+    const { loadChangelogArchive: load } = await import('../../data/changelog');
+    const request = vi.fn()
+      .mockResolvedValueOnce(new Response('not found', { status: 404 }))
+      .mockRejectedValueOnce(new TypeError('offline'))
+      .mockResolvedValueOnce(new Response(JSON.stringify(archiveData)));
+    vi.stubGlobal('fetch', request);
+    expect(request).not.toHaveBeenCalled();
+    await expect(load()).rejects.toThrow('History unavailable');
+    await expect(load()).rejects.toThrow('offline');
+    const pending = load();
+    expect(load()).toBe(pending);
+    expect(await pending).toEqual(archiveData);
+    expect(await load()).toHaveLength(44);
+    expect(request).toHaveBeenCalledTimes(3);
+  });
+
+  it('ends a stalled request and allows a new fetch', async () => {
+    vi.resetModules();
+    const { loadChangelogArchive: load } = await import('../../data/changelog');
+    vi.useFakeTimers();
+    try {
+      const request = vi.fn()
+        .mockImplementationOnce((_url: string, options: RequestInit) => new Promise((_resolve, reject) => {
+          options.signal?.addEventListener('abort', () => reject(new Error('timeout')));
+        }))
+        .mockResolvedValueOnce(new Response(JSON.stringify(archiveData)));
+      vi.stubGlobal('fetch', request);
+      const rejected = expect(load()).rejects.toThrow('timeout');
+      await vi.advanceTimersByTimeAsync(15000);
+      await rejected;
+      expect(await load()).toHaveLength(44);
+      expect(request).toHaveBeenCalledTimes(2);
+    } finally { vi.useRealTimers(); }
+  });
 
   it('opens automatically only after the first-visit disclaimer is dismissed', () => {
     vi.stubGlobal('window', { localStorage: fakeStorage() });

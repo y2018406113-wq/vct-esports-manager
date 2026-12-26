@@ -94,6 +94,7 @@ export function MapPracticeEntry({startOpen=false,reviewScrim}:{startOpen?:boole
 
 export function MapPractice({ career, activeMaps }: { career: CareerStore; activeMaps?: MapId[] }) {
   const [selection, setSelection] = useState<{ token: string; maps: MapId[] }>();
+  const [start,setStart]=useState<'attack'|'defense'>('attack');
   const [receipt, setReceipt] = useState<ScrimRecord[] | null>();
   const [tacticsReceipt,setTacticsReceipt]=useState<{attack:number;defense:number}>();
   const recent = seasonPractice(career).filter(r => r.masteryGain > 0).slice(0, 2);
@@ -115,7 +116,7 @@ export function MapPractice({ career, activeMaps }: { career: CareerStore; activ
     setTacticsReceipt(undefined);
   }
   function train() {
-    const records=career.trainMaps({ token, teamId: team.id, partnerId: partner.id, mapIds: selected, start: 'attack' });
+    const records=career.trainMaps({ token, teamId: team.id, partnerId: partner.id, mapIds: selected, start });
     setReceipt(records);
     const updated=useCareerStore.getState().teams[team.id];
     setTacticsReceipt(records&&updated?{attack:updated.attackRating-team.attackRating,defense:updated.defenseRating-team.defenseRating}:undefined);
@@ -155,10 +156,16 @@ export function MapPractice({ career, activeMaps }: { career: CareerStore; activ
         </button>;
       })}
     </div>}
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="text-caption text-copy">训练侧重</span>
+      {(['attack','defense'] as const).map(side=><button key={side} type="button" aria-pressed={start===side}
+        className="circuit-link min-h-11 border border-rule px-3 aria-pressed:border-good aria-pressed:bg-good/10"
+        onClick={()=>setStart(side)}>{side==='attack'?'偏攻（先攻）':'偏守（先守）'}</button>)}
+    </div>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <p className="text-caption text-copy">
         {!left ? '训练点已用完' : !maps.some(id => trainingGain(team, id, career.careerDifficulty)) ? '暂无可提升的地图'
-          : '陪练 ' + partner.shortName + ' · 我队先攻 · 已选 ' + selected.length + ' 张'}
+          : '陪练 ' + partner.shortName + (start==='attack'?' · 我队先攻':' · 我队先守') + ' · 已选 ' + selected.length + ' 张'}
       </p>
       <button type="button" className="circuit-cta min-h-11 w-full px-4 sm:w-auto" disabled={!selected.length} onClick={train}>
         约训练赛{selected.length > 0 && ' · 消耗 ' + selected.length + ' 点'}

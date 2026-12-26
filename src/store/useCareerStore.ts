@@ -2088,6 +2088,17 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
     if(patch.scrimQuota)set(patch);
   }
 
+  // These arrays belong to the current season. A completed GF is an existing
+  // title even if the save predates tacticalGrowth. Read only the pre-match
+  // schedules: the new GF is not a prior title, and seed finishes aren't titles.
+  const priorTacticalTitle = (state:CareerState,id:string) => {
+    const region=state.teams[id]?.region;
+    const won=(matches:ScheduleMatch[]|undefined)=>matches?.some(m=>m.status==='COMPLETED'&&m.bracketSlot==='GF'&&m.winnerId===id);
+    if(won(state.championsShanghai?.playoffMatches))return 1.25;
+    if(won(state.mastersSantiago?.playoffMatches)||won(state.mastersLondon?.playoffMatches))return .75;
+    return region&&(won(state.kickoffBrackets?.[region])||won(state.stage1Playoffs?.[region])||won(state.stage2Playoffs?.[region]))?.35:0;
+  };
+
   const finishSeries = (state: CareerState, match: ScheduleMatch, next: Partial<CareerState>) => {
     const teams = { ...cohesionAfterSeries(masteryAfterSeries(next.teams ?? state.teams, match,state.careerDifficulty), match) };
     const completed = { ...state, ...next, teams };
@@ -2095,7 +2106,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       if(!id||!teams[id])continue;
       const prize=matchPrize(completed,match,id)??matchPrize(state,match,id);
       const title=prize?.kind==='championsTitle'?1.25:prize?.kind==='mastersTitle'?.75:prize?.kind==='regionalTitle'||(match.stage==='KICKOFF'&&match.bracketSlot==='GF'&&match.winnerId===id)?.35:0;
-      teams[id]=officialTactics(teams[id]!,state.seasonYear,match,id!==state.userTeamId,title);
+      teams[id]=officialTactics(teams[id]!,state.seasonYear,match,id!==state.userTeamId,title,title?priorTacticalTitle(state,id):0);
     }
     const honors = settleMatchHonors(state,completed,match,true);
     const report = completed.matchReports[reportKey(state.seasonYear, match.id)];

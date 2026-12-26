@@ -1266,7 +1266,7 @@ function NativeLiveMatchView({
                     <span className="font-mono text-muted">{previewA.region}</span>
                   )}
                   <span className="font-mono text-copy tabular-nums">
-                    攻 {previewA.attackRating} / 防 {previewA.defenseRating}
+                    攻 {previewA.attackRating.toFixed(1)} / 防 {previewA.defenseRating.toFixed(1)}
                   </span>
                 </div>
               </div>
@@ -1307,7 +1307,7 @@ function NativeLiveMatchView({
                     <span className="font-mono text-muted">{previewB.region}</span>
                   )}
                   <span className="font-mono text-copy tabular-nums">
-                    攻 {previewB.attackRating} / 防 {previewB.defenseRating}
+                    攻 {previewB.attackRating.toFixed(1)} / 防 {previewB.defenseRating.toFixed(1)}
                   </span>
                 </div>
               </div>

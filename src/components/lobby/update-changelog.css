@@ -17,6 +17,7 @@
   margin: auto;
   width: min(43rem, calc(100% - 1.5rem));
   max-width: none;
+  max-height: min(52rem, calc(100vh - 1.5rem));
   max-height: min(52rem, calc(100dvh - 1.5rem));
   overflow: hidden;
   border: 1px solid var(--color-rule);
@@ -110,7 +111,7 @@
 .update-dismiss { min-height: 2.75rem; min-width: 6.4rem; }
 
 @media (max-width: 25rem) {
-  .update-dialog { max-height: calc(100dvh - .8rem); width: calc(100% - .8rem); }
+  .update-dialog { max-height: calc(100vh - .8rem); max-height: calc(100dvh - .8rem); width: calc(100% - .8rem); }
   .update-footer span { display: none; }
   .update-dismiss { width: 100%; }
 }

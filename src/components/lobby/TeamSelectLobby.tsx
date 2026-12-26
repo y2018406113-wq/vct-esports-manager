@@ -83,8 +83,8 @@ function SelectionSheet({ team, historical, onInspect, onStart }: {
       </div>
       <div className="selection-detail">
         <dl className="selection-numbers">
-          <div><dt>进攻</dt><dd>{team.attackRating}</dd></div>
-          <div><dt>防守</dt><dd>{team.defenseRating}</dd></div>
+          <div><dt>进攻</dt><dd>{team.attackRating.toFixed(1)}</dd></div>
+          <div><dt>防守</dt><dd>{team.defenseRating.toFixed(1)}</dd></div>
           <div><dt>图池均熟</dt><dd>{mastery.average ?? '—'}</dd></div>
           <div><dt>预算</dt><dd>${(team.budget / 1000).toFixed(0)}K</dd></div>
         </dl>

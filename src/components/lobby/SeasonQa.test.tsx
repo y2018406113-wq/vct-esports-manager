@@ -6,6 +6,8 @@ import { useCareerStore } from '../../store';
 import { allMatchReports } from '../../store/matchReports';
 import type { MatchReport, ScheduleMatch } from '../../types';
 import { ScoutBrief, OpponentFile } from '../bp/ScoutBrief';
+import { ClubComparison } from './ClubComparison';
+import { MapPractice } from './MapPractice';
 import { scoutVeto } from '../bp/scouting';
 import { mapComparisons, VetoBoard } from '../bp/VetoBoard';
 import { customStarterLock } from './customDraftLock';
@@ -64,5 +66,25 @@ describe('生涯界面 QA', () => {
     expect(customStarterLock(get())).toBe('');
     expect(get().closeTransferWindow().ok).toBe(true);
     expect(customStarterLock(get())).toMatch(/名单锁定期.*自由市场.*下次开窗/);
+  });
+
+
+  it('formats team tactical ratings everywhere in the comparison and exposes compact focus buttons', () => {
+    const get = useCareerStore.getState;
+    get().startNewCareer(us.id, 'qa-tactical-display');
+    const state=get();
+    const first={...state.teams[us.id]!,attackRating:75.10000000000003,defenseRating:75.04};
+    const second={...them,attackRating:91.52064335418,defenseRating:89.4006738761};
+    useCareerStore.setState({teams:{...state.teams,[first.id]:first}});
+    const comparison=renderToStaticMarkup(<ClubComparison team={first} challenger={second} onChoose={()=>{}} onClose={()=>{}}/>);
+    expect(comparison).toContain('75.1</dd>');
+    expect(comparison).toContain('75.0</dd>');
+    expect(comparison).toContain('91.5</dd>');
+    expect(comparison).toContain('89.4</dd>');
+    expect(comparison).not.toContain('75.10000000000003');
+    const training=renderToStaticMarkup(<MapPractice career={get()}/>);
+    expect(training).toMatch(/aria-pressed="true"[^>]*>偏攻（先攻）<\/button>/);
+    expect(training).toMatch(/aria-pressed="false"[^>]*>偏守（先守）<\/button>/);
+    expect(first.attackRating).toBe(75.10000000000003);
   });
 });

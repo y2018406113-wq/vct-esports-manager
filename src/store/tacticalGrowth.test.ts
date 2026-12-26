@@ -218,3 +218,38 @@ it('three-year low/high/AI controlled same-seed route shows the different develo
   expect(report[0]!.years[2]!.defense).toBeGreaterThan(77);
   expect(report.every(r=>r.years.every(y=>y.attack<=92&&y.defense<=92))).toBe(true);
 });
+
+it('real grassroots season training can specialize in attack or defense without extra quota',()=>{
+  const run=(start:'attack'|'defense')=>{
+    get().resetStore();
+    expect(get().startGrassrootsCareer({region:'CN',name:'Side Focus Test',shortName:'SFT',primaryColor:'#123456',secondaryColor:'#654321'}).ok).toBe(true);
+    const id=get().userTeamId!;let trained=0,attack=0,defense=0;
+    let after12:[number,number]|undefined;
+    for(let round=0;round<40&&get().challengers!.regions.CN.phase!=='complete';round++){
+      const current=get(),pending=getScrimPlan(current);
+      if(trained<12&&!('reason' in pending)&&current.scrimQuota.remainingThisWeek){
+        const mapIds=pending.maps.slice(0,Math.min(2,12-trained,current.scrimQuota.remainingThisWeek));
+        const before=current.teams[id]!;
+        const logs=get().trainMaps({teamId:id,token:pending.token,partnerId:pending.partners[0]!.id,mapIds,start});
+        expect(logs?.length).toBe(mapIds.length);
+        expect(logs!.every(r=>r.report?.score.startingAttackTeamId===(start==='attack'?id:r.opponentTeamId))).toBe(true);
+        const after=get().teams[id]!;
+        attack+=after.attackRating-before.attackRating;defense+=after.defenseRating-before.defenseRating;
+        expect(get().scrimQuota.remainingThisWeek).toBe(current.scrimQuota.remainingThisWeek-mapIds.length);
+        trained+=mapIds.length;
+        if(trained===12)after12=[after.attackRating,after.defenseRating];
+      }
+      expect(get().advanceChallengersRound('CN').ok).toBe(true);
+    }
+    expect(get().challengers!.regions.CN.phase).toBe('complete');
+    expect(trained).toBe(12);
+    const home=get().teams[id]!;
+    return {trained,training:[attack,defense],after12,final:[home.attackRating,home.defenseRating]};
+  };
+  const attack=run('attack'),defense=run('defense');
+  console.log('TACTICAL_SIDE_FOCUS',JSON.stringify({attack,defense}));
+  expect(attack.training[0]!).toBeCloseTo(defense.training[1]!);
+  expect(attack.training[1]!).toBeCloseTo(defense.training[0]!);
+  expect(attack.final[0]!).toBeGreaterThan(defense.final[0]!);
+  expect(attack.final[1]!).toBeLessThan(defense.final[1]!);
+},120000);
