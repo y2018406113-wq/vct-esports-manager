@@ -1806,6 +1806,39 @@ export class MatchSimulator {
     }
   }
 
+  /** Authoritative friend-duel helper: applies a validated 3-round timeout buff during BUY_PHASE without touching career timeout state. */
+  public applyExternalTimeoutBuff(side: TeamSide, buff: TimeoutBuffType): boolean {
+    if (this.phase !== 'BUY_PHASE') return false;
+    const buffLabels: Record<TimeoutBuffType, string> = {
+      ANTI_ECO_PROTOCOL: '复盘对手习惯（架枪反应与 Refrag 精准度↑）',
+      CLUTCH_COMPOSURE: '稳住队内心态（残局与抗压枪法↑）',
+      UTILITY_SYNC: '提速爆弹执行（道具同步与突破移速↑）',
+      PISTOL_EXECUTE_BOOST: '铁血回防纪律（转点速度、回防同步与假拆↑）',
+    };
+    if (!Object.prototype.hasOwnProperty.call(buffLabels, buff)) return false;
+    const buffObj: ActiveTimeoutBuffState = {
+      buff,
+      remainingRounds: 3,
+      startsAt: this.roundNumber,
+      duringRound: false,
+      delegated: false,
+    };
+    if (side === 'A') {
+      this.timeoutBuffStateA = buffObj;
+    } else {
+      this.timeoutBuffStateB = buffObj;
+    }
+    this.lastSelectedBuff = buff;
+    const team = side === 'A' ? this.teamA : this.teamB;
+    this.addCommentary(
+      `🔥 ${team.shortName} 战术暂停布置完成：【${buffLabels[buff]}】，未来 ${buffObj.remainingRounds} 回合强力生效！`,
+      'TACTIC',
+      'highlight',
+    );
+    this.captureRoundStartCheckpoint();
+    return true;
+  }
+
   public consumeAudioCues(): SimAudioCue[] {
     if (this.pendingAudioCues.length === 0) return [];
     const copy = [...this.pendingAudioCues];

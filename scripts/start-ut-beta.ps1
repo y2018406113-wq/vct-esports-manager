@@ -2,9 +2,10 @@ param([switch]$Build,[switch]$Packaged,[switch]$NoBrowser)
 $ErrorActionPreference='Stop'
 Set-Location (Split-Path $PSScriptRoot)
 if($Packaged){
-  $previewPort=4298
-  $env:DUEL_PORT='8798'
-  $env:DUEL_ORIGIN='http://127.0.0.1:4298'
+  $previewPort=4299
+  $env:PREVIEW_PORT='4299'
+  $env:DUEL_PORT='8799'
+  $env:DUEL_ORIGIN='http://127.0.0.1:4299'
   $previewArgs='scripts/preview-ut-beta.mjs'
 } else {
   $previewPort=4202
@@ -24,7 +25,7 @@ try {
   Start-Sleep 2
   if($relay.HasExited -or $preview.HasExited){throw 'Local port in use or service could not start'}
   $health=Invoke-RestMethod "http://127.0.0.1:$env:DUEL_PORT/health" -TimeoutSec 5
-  if($health.poolVersion -ne 'ut-beta-20261227-v2' -or $health.clockRate -ne 1){throw 'Wrong relay version'}
+  if($health.poolVersion -ne 'ut-beta-20261227-v2' -or $health.protocolVersion -ne 2 -or $health.clockRate -ne 1){throw 'Wrong relay version'}
   $url="http://127.0.0.1:$previewPort/?legends"
   if(!$NoBrowser){Start-Process $url}
   Write-Host "Local beta: $url"
