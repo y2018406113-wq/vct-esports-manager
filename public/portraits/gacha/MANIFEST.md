@@ -1,7 +1,5 @@
-# VCT Ultimate public beta: original card artwork only
+# 传奇典藏公测候选 · 仅限本地试玩
 
-All card art is created as inline geometric graphics with no real person's photograph or likeness. No portrait image asset is distributed with the beta.
+本地构建需在 b/ 放入 60 对经核验的 WebP、JPEG。照片不提交 Git。卡牌映射见 src/ultimate/portraits.json，文件哈希见 scripts/ut-portrait-hashes.json。缺失、替换、多余图片均会阻止构建。关闭实拍时只显示原创几何图案。
 
-The 120 former reference portrait files (60 WebP + 60 JPEG) were retained unchanged in the private local reference archive, with SHA-256 verification. They are not public-release assets. Restoration requires appropriate written rights and any necessary likeness/brand permission, and a new signed-off release whitelist.
-
-The build guard rejects new raster files absent from the existing ordinary-game baseline and all raster assets under this directory. This photo guard is not a clearance opinion for other ordinary-game IP.
+本地白名单不构成公开发布许可。未核实照片、肖像、商标及其他第三方权利前，禁止公开分发。

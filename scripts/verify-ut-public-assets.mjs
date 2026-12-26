@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative, extname, resolve } from 'node:path'
 
-// Existing ordinary-career raster assets at main fefea1f only; new UT art is inline SVG.
+// Existing ordinary-career raster assets at main fefea1f plus exact local beta portraits.
 // This is a strict release-diff whitelist, not a license determination for ordinary assets.
 const allowed = {
   "wechat-group-qr.png": "e3e78043f2b2a24573e62ca23e20bacd6022032ba6afb8816ff8321fee001004",
@@ -21,6 +21,16 @@ const allowed = {
   "assets/maps/sunset.png": "1188642e2f94f4fbb17d6c61feb9071d349dec21c9749349db710afbc1bbb228",
   "assets/ui/arena.webp": "035c311984ba4b3e340e52102cd1159f1d07496a6a1e7b91b9f6269cc691d84e"
 }
+const photos = JSON.parse(readFileSync(new URL('./ut-portrait-hashes.json',import.meta.url),'utf8'))
+const stems = Object.values(JSON.parse(readFileSync(new URL('../src/ultimate/portraits.json',import.meta.url),'utf8')))
+if (stems.length!==60 || new Set(stems).size!==60 || Object.keys(photos).length!==120)
+  throw Error('Expected 60 unique portrait pairs')
+const portraits=new Map()
+for (const stem of stems) for (const ext of ['webp','jpg']) {
+  const file=stem+'.'+ext
+  if (!/^[a-z0-9-]+$/.test(stem) || !/^[a-f0-9]{64}$/.test(photos[file])) throw Error('Invalid portrait entry: '+file)
+  portraits.set('portraits/gacha/b/'+file,photos[file])
+}
 const extensions = new Set(['.webp','.jpg','.jpeg','.png','.gif','.avif','.bmp','.tiff','.tif','.ico'])
 function raster(bytes) {
   return bytes[0]===0xff&&bytes[1]===0xd8
@@ -29,13 +39,19 @@ function raster(bytes) {
     || bytes.subarray(0,3).toString()==='GIF'
     || bytes.subarray(4,8).toString()==='ftyp'&&/avif|avis/.test(bytes.subarray(8,32).toString())
 }
-function walk(root, dir=root) {
+function walk(root, missing, dir=root) {
   for (const entry of readdirSync(dir,{withFileTypes:true})) {
     const file=join(dir,entry.name), name=relative(root,file).replace(/\\/g,'/')
     if (entry.isSymbolicLink()) throw Error('Unexpected symbolic link in release: '+name)
-    if (entry.isDirectory()) {walk(root,file);continue}
+    if (entry.isDirectory()) {walk(root,missing,file);continue}
     if (!entry.isFile()) throw Error('Unexpected file kind in release: '+name)
     const bytes=readFileSync(file)
+    if (portraits.has(name)) {
+      if (createHash('sha256').update(bytes).digest('hex')!==portraits.get(name))
+        throw Error('Wrong portrait content: '+name)
+      missing.delete(name)
+      continue
+    }
     if (/(?:^|\/)portraits\/gacha\//i.test(name) && !/\/(?:\.gitignore|MANIFEST\.md)$/.test(name))
       throw Error('Forbidden portrait payload: '+name)
     if (extensions.has(extname(name).toLowerCase()) || raster(bytes)){
@@ -46,5 +62,9 @@ function walk(root, dir=root) {
       throw Error('Embedded raster image not authorized: '+name)
   }
 }
-for(const dir of (process.argv.slice(2).length?process.argv.slice(2):['public','dist'])) walk(resolve(dir))
-console.log('UT asset guard PASS: no external/portrait raster payload; ordinary raster hashes unchanged')
+for(const dir of (process.argv.slice(2).length?process.argv.slice(2):['public','dist'])) {
+  const missing=new Set(portraits.keys())
+  walk(resolve(dir),missing)
+  if (missing.size) throw Error('Missing portraits in '+dir+': '+[...missing].join(', '))
+}
+console.log('UT asset guard PASS: 60 exact local WebP/JPEG pairs; ordinary raster hashes unchanged')

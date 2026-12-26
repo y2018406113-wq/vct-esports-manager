@@ -16,6 +16,7 @@
 .ut header,.ut nav,.ut-heading,.ut-main,.ut-actions,.ut-note,.ut-cup,.ut-choices,.ut-rules,.ut-steps,.ut-slots,.ut-filters,.ut-actions button,.ut header a,.ut header>button {display:flex;align-items:center}
 .ut header{padding:0 5%;height:76px;background:#08090ed9;border-bottom:1px solid var(--line)}
 .ut header a,.ut header>button{width:44px;height:44px;justify-content:center;color:#d7d5d0}
+.ut header>.ut-main{width:auto;white-space:nowrap;padding:0 14px;margin-left:16px}
 .ut header strong{font-size:18px;margin-left:12px}
 .ut header i,.ut h1 em{color:var(--gold);font:italic 800 1.38em/1 var(--display)}
 .ut nav{margin:auto;padding-right:120px;height:100%}
@@ -81,11 +82,18 @@
 .ut-card{background:linear-gradient(141deg,#101523,var(--shade) 46%,#040610);box-shadow:0 12px 25px -10px #000;transition:transform .15s;clip-path:polygon(0 0,88% 0,100% 9%,100% 100%,12% 100%,0 91%)}
 .ut-card:before{content:"";display:block;padding-top:140%;background:repeating-linear-gradient(116deg,transparent 0,transparent 11%,#ffffff0c 11.5%,transparent 12%)}
 .ut-card:after{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none}
-.ut-original-art{display:block;overflow:hidden;color:var(--metal,#b1d7f7);background:#101824}
+.ut-photo-toggle{display:block;margin:0 0 10px auto;min-height:44px;padding:0 14px;border:1px solid var(--line);color:var(--mist);font-size:14px}
+.ut-photo-toggle[aria-pressed=true]{color:var(--gold);border-color:#d5b07680}
+.ut-original-art{position:relative;display:block;overflow:hidden;color:var(--metal,#b1d7f7);background:#101824}
 .ut-original-art svg{display:block;width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 0 8px #78bff355)}
-.ut-card .ut-original-art{position:absolute;top:12%;left:9%;width:82%;height:67%;background:none;z-index:0}
-.ut-card .ut-original-art svg{filter:drop-shadow(0 0 12px var(--flare))}
-.ut-captain{position:absolute;z-index:2;left:6%;top:32%;background:#101923eb;border:1px solid #c4a65e;border-radius:2px;color:#ffe2a2;padding:2px 5px;font:800 .34em/1.15 "Microsoft YaHei",sans-serif;white-space:nowrap;letter-spacing:0}
+.ut-card .ut-original-art{position:absolute;top:0;left:0;width:100%;height:100%;background:none;z-index:0}
+.ut-photo,.ut-photo img{display:block;width:100%;height:100%}
+.ut-photo{position:absolute;top:0;left:0;opacity:0}
+.ut-photo.ready{opacity:1}
+.ut-photo img{object-fit:cover;object-position:50% 30%}
+.ut-card .ut-photo:after{content:"";position:absolute;top:0;left:0;width:100%;height:100%;background:linear-gradient(transparent 55%,#050819b8 84%),linear-gradient(120deg,#060915bf,transparent 39%)}
+.ut-card .ut-original-art svg{position:absolute;top:12%;left:9%;width:82%;height:67%;filter:drop-shadow(0 0 12px var(--flare))}
+.ut-captain{position:absolute;z-index:2;left:6%;top:62%;background:#101923eb;border:1px solid #c4a65e;border-radius:2px;color:#ffe2a2;padding:2px 5px;font:800 .34em/1.15 "Microsoft YaHei",sans-serif;white-space:nowrap;letter-spacing:0}
 .ut-card-detail .ut-card{max-width:210px;margin:0 auto;font-size:32px}
 .ut-card-detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 12px;text-align:left;margin:18px 0}
 .ut-card-detail-grid span{padding:6px 8px;background:#ffffff0b;border-bottom:1px solid #ffffff25;display:flex;justify-content:space-between;gap:5px;font-size:13px}
@@ -93,7 +101,7 @@
 .ut-card-detail p{margin-top:10px}
 .ut-card-detail .ut-actions{margin-bottom:0}
 .ut-card-detail .ut-captain{font-size:11px}
-@media(max-width:580px){.ut-captain{padding:1px 3px;font-size:7px}.ut-slots .ut-captain{font-size:5px;padding:1px 2px}.ut-prize .ut-captain{font-size:9px}}
+@media(max-width:580px){.ut-captain{padding:1px 3px;font-size:9px}.ut-slots .ut-captain{font-size:5px;padding:1px 2px}.ut-prize .ut-captain{font-size:9px}}
 .ut-card:after{content:"";box-shadow:inset 0 0 0 2px var(--metal),inset 0 0 25px #0008;
   background:linear-gradient(116deg,#080b12ee,transparent 43%),linear-gradient(transparent 55%,#060711e0 89%),linear-gradient(140deg,transparent 83%,var(--flare))}
 .ut-card.gradeS:after{background:linear-gradient(114deg,#11080bef,transparent 40%),linear-gradient(transparent 54%,#400517c9 76%,#150811 96%),linear-gradient(123deg,transparent 79%,var(--flare)),linear-gradient(112deg,transparent calc(var(--light,90%) - 14%),#fffffe44 var(--light,90%),transparent calc(var(--light,90%) + 12%));box-shadow:inset 0 0 0 2px #ffd991,inset 0 0 0 5px #411b0e,inset 0 0 0 6px #ffd991ac,inset 0 0 38px #a40113}
@@ -202,7 +210,9 @@
 }
 @media(max-width:800px){
   .ut header{height:100px;flex-wrap:wrap;justify-content:space-between;padding:0 3%}
-  .ut header strong{margin:0}
+  .ut header strong{margin:0;font-size:16px}
+  .ut header strong small{display:block;font-size:10px;letter-spacing:.12em}
+  .ut header>.ut-main{margin:0;padding:0 10px;font-size:13px;min-height:44px}
   .ut nav{order:3;height:46px;width:100%;justify-content:space-between}
   .ut nav button{font-size:14px;padding:0 5px}
   .ut-body{padding-top:28px;width:92%}
@@ -256,6 +266,8 @@
   .ut-filters button{font-size:14px;padding:12px 5px}
   .ut-library{grid-template-columns:repeat(3,1fr);grid-gap:16px 9px}
   .ut-library button{font-size:5vw}
+  .ut-library .ut-number small{font-size:7px}
+  .ut-library .ut-id small{font-size:10px}
   .ut-library button>span:not(.ut-card){font-size:11px}
   .ut-skip{top:1.5%;right:3%;padding:10px 15px}
   .ut-prize.prize0{width:30vh;max-width:58vw;top:29%;font-size:min(5.5vh,10.5vw)}

@@ -4,7 +4,7 @@ import { FirstVisitFanNotice, FooterFanDisclaimer } from '../components/lobby/Fa
 import { packs, packKeys, pool, regions, type Pack } from './pool'
 import { activeBonds, atRisk, bonds, canPick, challenges, checks, choices, commit, key,
   openPack, place, quests, read, solve, stageOf, submit, type Club, type Quest } from './club'
-import { Foil, Opening, Player, tierOf } from './Collectibles'
+import { PhotoMode, Foil, Opening, Player, tierOf } from './Collectibles'
 import { play, silence, unlock } from './sound'
 import './collection.css'
 
@@ -189,9 +189,13 @@ function Team({c,save,notify}:Props){
     {banner && <div className="ut-flash"><strong>羁绊激活　//　{banner}</strong></div>}
   </div>
 }
+const photoKey='vct_ut_beta_photos'
+function photosEnabled(){
+  try{return localStorage.getItem(photoKey)!=='off'}catch{return true}
+}
 export default function Collection(){
   const [duel,setDuel]=useState(()=>new URLSearchParams(location.search).has('room'))
-  if(duel)return <ViewBoundary exit={()=>{location.href='?legends'}}><DuelDesk exit={()=>{history.replaceState(null,'','?legends');setDuel(false)}}/></ViewBoundary>
+  if(duel)return <ViewBoundary exit={()=>{location.href='?legends'}}><PhotoMode.Provider value={photosEnabled()}><DuelDesk exit={()=>{history.replaceState(null,'','?legends');setDuel(false)}}/></PhotoMode.Provider></ViewBoundary>
   return <WritableCollection duel={()=>setDuel(true)}/>
 }
 function WritableCollection({duel}:{duel:()=>void}){
@@ -203,6 +207,7 @@ function WritableCollection({duel}:{duel:()=>void}){
   return <ViewBoundary exit={()=>location.reload()}><ClubHome duel={duel}/></ViewBoundary>
 }
 function ClubHome({duel}:{duel:()=>void}){
+  const [photos,setPhotos]=useState(photosEnabled)
   const [c,setClub]=useState(()=>read(localStorage))
   const [desk,setDesk]=useState(false)
   const [view,setView]=useState(0)
@@ -234,11 +239,11 @@ function ClubHome({duel}:{duel:()=>void}){
     window.addEventListener('storage',changed)
     return ()=>{window.removeEventListener('storage',changed);silence();window.clearTimeout(timeout.current)}
   },[])
-  if(desk && !stage)return <ViewBoundary exit={()=>setDesk(false)}>
+  if(desk && !stage)return <PhotoMode.Provider value={photos}><ViewBoundary exit={()=>setDesk(false)}>
     <CupDesk open={pack=>{setDesk(false);setStage(pack);window.scrollTo(0,0)}} club={c} update={update} exit={()=>setDesk(false)} team={()=>{setDesk(false);setView(2)}}/>
-  </ViewBoundary>
+  </ViewBoundary></PhotoMode.Provider>
   const props={c,save,notify}
-  return <>
+  return <PhotoMode.Provider value={photos}>
     <FirstVisitFanNotice/>
     <main className="ut" onPointerDownCapture={()=>{if(!c.muted)unlock()}} onKeyDownCapture={()=>{if(!c.muted)unlock()}}>
       {stage?<Opening key={stage+(c.revision-(c.result?1:0))} pack={stage} club={c} tear={()=>{if(!save(openPack(c,stage)))setStage(undefined)}} finish={next=>{
@@ -255,6 +260,10 @@ function ClubHome({duel}:{duel:()=>void}){
           }}>{c.muted?<VolumeX/>:<Volume2/>}</button>
         </header>
         <div className="ut-body">
+          <button className="ut-photo-toggle" aria-pressed={photos} onClick={()=>{
+            setPhotos(!photos)
+            try{localStorage.setItem(photoKey,photos?'off':'on')}catch{notify('本次切换仅在当前页面生效')}
+          }}>实拍卡面 · {photos?'开':'关'}</button>
           {view===0 && <Warehouse {...props} cup={()=>{setDesk(true);window.scrollTo(0,0)}} select={setStage}/>}
           {view===1 && <SBC {...props}/>}
           {view===2 && <Team {...props}/>}
@@ -270,5 +279,5 @@ function ClubHome({duel}:{duel:()=>void}){
       {message && <div className="ut-toast" role="status">{message}</div>}
     </main>
     {!stage && <FooterFanDisclaimer/>}
-  </>
+  </PhotoMode.Provider>
 }

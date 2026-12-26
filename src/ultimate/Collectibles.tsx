@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { cards, packKeys, packs, roles, type Pack } from './pool'
 import type { Club } from './club'
+import portraits from './portraits.json'
 import { play, silence } from './sound'
 
 export function crest(tier:number) {
@@ -29,15 +30,35 @@ export function Foil({pack}:{pack:Pack}){
     <span className="ut-stamp">III　·　{packs[pack].name}</span><span className="ut-seam"/>
   </span>
 }
-// Original identity emblem: never resolves an image URL or uses a real person's likeness.
-export function Portrait({name}:{image?:string,name:string,lazy?:boolean}){
+export const PhotoMode=createContext(false)
+const photos:Record<string,string>=portraits
+
+function Photo({stem}:{stem:string}){
+  const [ready,setReady]=useState(false)
+  const base=import.meta.env.BASE_URL+'portraits/gacha/b/'+stem
+  return <picture className={ready?'ut-photo ready':'ut-photo'}>
+    <source type="image/webp" srcSet={base+'.webp'}/>
+    <img loading="lazy" alt="" src={base+'.jpg'} onError={()=>setReady(false)}
+      onLoad={async e=>{
+        const img=e.currentTarget
+        try {
+          if(img.decode)await img.decode()
+          setReady(img.complete && img.naturalWidth>0)
+        } catch {setReady(false)}
+      }}/>
+  </picture>
+}
+
+export function Portrait({name,image}:{image?:string,name:string,lazy?:boolean}){
+  const id=image?.startsWith('art:')?image.slice(4):''
+  const stem=useContext(PhotoMode) && cards[id]?.name===name && photos[id]
   let hash=0
   for(let i=0;i<name.length;i++)hash=(Math.imul(hash,31)+name.charCodeAt(i))>>>0
   const initials=name.replace(/[^a-z0-9]/gi,'').slice(0,2).toUpperCase()
   const hue=[184,213,270,36,9,152][hash%6]
   const shape=['M48 67 100 30 152 67 152 139 100 178 48 139Z','M100 21 164 62 147 148 100 184 53 148 36 62Z','M37 55 163 55 163 140 100 182 37 140Z'][hash%3]
   const color='hsl('+hue+',65%,72%)'
-  return <span className="ut-original-art" data-original-art="true" role="img" aria-label={name+' original geometric emblem'}>
+  return <span className="ut-original-art" data-original-art="true" role="img" aria-label={name}>
     <svg viewBox="0 0 200 210" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
       <path d="M5 50 75 5H195V150L125 205H5Z" fill="#101824"/>
       <g stroke={color} fill="none">
@@ -55,6 +76,7 @@ export function Portrait({name}:{image?:string,name:string,lazy?:boolean}){
       <path d="M30 180h35m70 0h35M84 192h32" stroke={color} strokeWidth="2" opacity=".8"/>
       <text x="100" y="201" textAnchor="middle" fill={color} fontSize="7" fontFamily="Arial,sans-serif" letterSpacing="4">ORIGINAL</text>
     </svg>
+    {stem && <Photo key={stem} stem={stem}/>}
   </span>
 }
 
@@ -72,7 +94,7 @@ export function Player({id,lazy=false}:{id:string,lazy?:boolean}){
       el.style.setProperty('--light',x*100+'%')
     }}
     onMouseLeave={e=>{e.currentTarget.style.transform='';e.currentTarget.style.removeProperty('--light')}}>
-    <Portrait lazy={lazy} key={id} name={p.name}/>
+    <Portrait image={p.image} lazy={lazy} key={id} name={p.name}/>
     <CaptainBadge calling={p.iglCalling}/>
     <span className="ut-number"><strong>{p.ovr}</strong>{p.role}<small>{p.region}</small></span>
     {p.grade==='S' && <span className="ut-sash">{p.event}</span>}

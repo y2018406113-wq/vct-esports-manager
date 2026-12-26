@@ -3,6 +3,9 @@
 - 启动（Windows PowerShell）：`powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-ut-beta.ps1`。开启本地静态预览 4202 与权威联机 8787（1x 正常时钟）。浏览器打开 http://127.0.0.1:4202/?legends。好友对决另开无痕窗口，同机输入房间号。
 - 公测集合键 vct_ut_beta_v1（schema=1 / poolVersion=ut-beta-20261227-v1 / economyVersion=1）；荣誉、重连与独立视图偏好另键，拒绝版本不匹配。旧典藏和普通经理生涯不自动迁移、不覆盖。联机不奖励卡包。
 - 60卡真实五维方案、42/20/13/13/12 OVR、独立 IGL 阅读/指挥，Ethan SSR，公平租借 Biank；14 场 BO3 / 36 图 / 747 回合验证。
-- Card image art: 60 original geometric designs, no player photography. 120 former reference files remain outside candidate public/dist. npm run build enforces raster allowlist and startup gzip <=598066 B.
-- 本地复测：完整全仓1561项首轮1558通过、3条旧用例超时；保持原门槛单独复跑对应三文件12/12全部通过。Safari13静态扫描83 JS/2 inline 0违规。浏览器双端普通首页不请求典藏/WS；镜像BO1 20:18、双暂停、重连、Rematch，双端终局统计一致、旧档2个SHA不变。活动中真实计时和服务器压力仍应在正式公测前另外跑。
+- 本地实拍候选包解压后，已安装 Node.js 22.12+ 的 Windows 电脑双击“启动传奇典藏公测.cmd”。独立包使用 127.0.0.1:4296 与 8796，入口 http://127.0.0.1:4296/?legends 。端口不同，浏览器存储独立。原工作树启动方式不变。
+- 在卡包仓库、图鉴等典藏页面右上角点“实拍卡面 · 开/关”即时切换。默认开，偏好单独保存在 vct_ut_beta_photos，刷新沿用。关闭时不创建图片节点。开启时优先 WebP，不支持则选 JPEG，实际选中图片加载或解码失败保留原创几何图。恢复文件后刷新重试。
+- 仅本地构建时将已核验的 120 个文件置于 public/portraits/gacha/b/，不提交照片。npm run build 校验 public 和 dist；解包后运行 node scripts/verify-ut-public-assets.mjs public dist "<解包目录>/dist"。卡牌映射测试为 npm test -- src/ultimate/Collectibles.test.tsx。首屏自有 JS gzip 上限仍为 598066 B。
+- 本地来源记录有三张跨时期基础卡，Life 卡面 FPX / 照片 DRG，heybay 卡面 TE / 照片 Nova，Magnum 卡面 KC / 照片 FNC。均沿用同一人的留档照片，待决定是否更换。
+- 82670e9 几何版历史复测：完整全仓1561项首轮1558通过、3条旧用例超时；保持原门槛单独复跑对应三文件12/12全部通过。Safari13静态扫描83 JS/2 inline 0违规。浏览器双端普通首页不请求典藏/WS；镜像BO1 20:18、双暂停、重连、Rematch，双端终局统计一致、旧档2个SHA不变。活动中真实计时和服务器压力仍应在正式公测前另外跑。
 - 原创卡面并不自动解决游戏整体第三方 IP 授权。未获得发布确认，不得公开部署原照片或候选；需单独评估公开分发权。
