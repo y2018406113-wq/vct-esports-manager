@@ -1,6 +1,6 @@
 import { cards, draw, pool, type Pack } from './pool'
 
-import { edition, held, trained, type Training } from './development'
+import { edition, held, migrateTraining, trained, type Training } from './development'
 import { BETA_KEY, BETA_SCHEMA, POOL_VERSION, ECONOMY_VERSION } from './version'
 
 export const key = BETA_KEY
@@ -9,6 +9,7 @@ export type Quest = 'cycle'|'clutch'|'demon'|'king'
 export interface Club {
   peak?:string
   training?:Training
+  trainingVersion?:2
   played?:number
   wins?:number
   awayWins?:number
@@ -33,17 +34,19 @@ export interface Club {
 }
 export function initial():Club {
   return {schemaVersion:BETA_SCHEMA,poolVersion:POOL_VERSION,economyVersion:ECONOMY_VERSION,revision:0,stock:{basic:3,league:2},gifts:{basic:3,league:2},owned:{},progress:{cycle:0,clutch:0,demon:0,king:0},
-    locked:[], squad:['','','','',''],earned:[],muted:false}
+    locked:[], squad:['','','','',''],earned:[],muted:false,trainingVersion:2}
 }
-export function read(store:Storage) {
+export function read(store:Storage):Club {
   const raw=store.getItem(key)
   if(!raw)return initial()
   const club=JSON.parse(raw) as Club
   if(club.schemaVersion===1&&club.poolVersion==='ut-beta-20261227-v1'&&club.economyVersion===1)
     return {...club,poolVersion:POOL_VERSION,economyVersion:ECONOMY_VERSION,
-      peak:undefined,training:{},played:0,wins:0,awayWins:0,shards:0}
+      peak:undefined,training:{},trainingVersion:2,played:0,wins:0,awayWins:0,shards:0}
   if(club.schemaVersion!==BETA_SCHEMA||club.poolVersion!==POOL_VERSION||club.economyVersion!==ECONOMY_VERSION)
     throw Error('Unsupported beta save version')
+  if(club.trainingVersion===undefined)return {...club,trainingVersion:2,training:migrateTraining(club.training??{})}
+  if(club.trainingVersion!==2)throw Error('Unsupported training version')
   return club
 }
 // 单次写入包含整包/奖励/消耗。过期的界面操作不得覆盖后续进度。

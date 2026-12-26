@@ -19,7 +19,7 @@ function storedResume():Resume|undefined{
   try{const raw=JSON.parse(sessionStorage.getItem(resumeKey)||'null');return raw&&/^\d{6}$/.test(raw.code)&&typeof raw.token==='string'?raw:undefined}catch{return undefined}
 }
 function getClub():Club|undefined{try{return read(localStorage)}catch{return undefined}}
-function relayURL(){const local=['localhost','127.0.0.1'].includes(location.hostname);return local?'ws://'+location.hostname+(location.port==='4297'?':8797':':8787')+'/ws/duel':(location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws/duel'}
+function relayURL(){const local=['localhost','127.0.0.1'].includes(location.hostname);return local?'ws://'+location.hostname+(location.port==='4298'?':8798':':8787')+'/ws/duel':(location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws/duel'}
 type Send=(type:string,fields?:Record<string,unknown>)=>void
 const labelBuy:Record<string,string>={AUTO:'自动配枪',FULL_BUY:'全起',FORCE_BUY:'强起',HALF_BUY:'半起',ECO:'存钱'}
 const labelTactic:Record<string,string>={DEFAULT:'默认控图',EXECUTE_A:'速攻 A',EXECUTE_B:'速攻 B',EXECUTE_C:'速攻 C',FAKE_ROTATE:'假打转点',AGGRO_INFO:'前压抢信息',SAVE:'保枪'}

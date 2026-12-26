@@ -2,14 +2,54 @@ import { useEffect, useRef, useState } from 'react'
 import { showModalCompat } from '../utils/showModalCompat'
 import type { Club } from './club'
 import { Player } from './Collectibles'
-import { cards, pool } from './pool'
-import { fuse, level, milestones, paths, peaks, pinnacle, redeem, requirements, specialize, specialties, trained } from './development'
+import { cards, pool, type Card } from './pool'
+import { certify, fuse, level, milestones, paths, peaks, pinnacle, preview, redeem, requirements, specialize, specialties, trained } from './development'
 import { play } from './sound'
 import './academy.css'
 
 type Props={c:Club,save:(next:Club)=>boolean,notify:(text:string)=>void}
 const stats=['aim','gameSense','clutch','utility','composure'] as const
 const labels=['枪法','意识','残局','道具','抗压']
+
+function changes(from:Card,to:Card){
+  return stats.map((k,i)=>to[k]>from[k]?labels[i]+' '+from[k]+'→'+to[k]+' (+'+(to[k]-from[k])+')':'')
+    .filter(Boolean).join('　')||'五维已达本阶段上限'
+}
+function Routes({c,id,save}:{c:Club,id:string,save:Props['save']}){
+  const t=c.training?.[id]??{xp:0},lv=level(t.xp),p=trained(id,c.training)
+  const busy=c.cup?.status==='active'&&c.cup.lineup.includes(id)
+  const next=milestones[lv]
+  const progress=next&&trained(id,{[id]:{...t,xp:next}})
+  const choices=(['strike','support'] as const).map((path,i)=>({
+    path,name:specialties[p.role][i]+' · '+paths[path],...preview(id,t,path),
+  }))
+  if(t.certified)return <div className="ut-routes"><strong>封顶结业 · 已计入满级专精</strong><p>旧档五维完整保留。</p></div>
+  if(t.path)return <div className="ut-routes">
+    <strong>已专精 · {choices.find(r=>r.path===t.path)!.name}</strong>
+    <p>{progress?'下一级　'+changes(p,progress):'满级 · 已计入融合条件'}</p>
+    {t.legacy&&<small>已保留旧档属性，升级不会扣点。</small>}
+  </div>
+  if(lv===4&&choices.every(r=>!r.gain))return <div className="ut-routes">
+    <strong>旧档五维已封顶</strong>
+    <p>两条路线均无法再加点。结业会保留现有属性，计入满级专精，不扣材料。</p>
+    <button disabled={busy} onClick={()=>{
+      if(window.confirm('确认封顶结业？保留五维，不选择路线，计入满级专精。'))save(certify(c,id))
+    }}>{busy?'本届结束后可结业':'确认封顶结业'}</button>
+  </div>
+  return <div className="ut-routes">
+    <strong>{busy?'本届结束后选择':lv<2?'达到 Lv.2 后选择':'选择专精 · 确认后固定'}</strong>
+    {choices.map(({path,name,after,max,gain})=>{
+      const delta=changes(p,after)
+      return <button key={path} disabled={lv<2||busy||!gain} onClick={()=>{
+        if(window.confirm(id+' · '+name+'\n'+delta+'\n确认后此版本专精无法更换。'))save(specialize(c,id,path))
+      }}>
+        <b>{name}</b>
+        <small>{lv<2?'练到二级并选择':'选择后'}　{delta}</small>
+        <small>总评 {p.ovr}→{after.ovr}{after.ovr===97?'（上限）':''}{lv<4?'　满级 '+max.ovr:''}</small>
+      </button>
+    })}
+  </div>
+}
 
 export function Academy({c,save,notify,team,cup}:{team:()=>void,cup:()=>void}&Props){
   const [show,setShow]=useState(false)
@@ -21,7 +61,6 @@ export function Academy({c,save,notify,team,cup}:{team:()=>void,cup:()=>void}&Pr
   const base=id&&cards[id], t=id?c.training?.[id]:undefined
   const lv=level(t?.xp??0),xp=t?.xp??0
   const player=id&&trained(id,c.training)
-  const busy=c.cup?.status==='active'&&id&&c.cup.lineup.includes(id)
   return <section className="ut-academy">
     <small>梦之队　/　{c.played??0} 场　·　{c.wins??0} 胜　·　{c.shards??0} 碎片</small>
     <div className="ut-switch">
@@ -36,23 +75,12 @@ export function Academy({c,save,notify,team,cup}:{team:()=>void,cup:()=>void}&Pr
           <div>
             <h2>{id}　<em>Lv.{lv}</em></h2>
             <p>基础 {base.ovr} → 杯赛 {player.ovr}　·　{xp} / 600 经验</p>
+            {player.ovr===97&&<small>总评已达上限 · 单项最高 99</small>}
             <progress max={600} value={xp}/>
             <p>{lv===4?'满级 · 可继续培养其他版本':'距下一级还差 '+(milestones[lv]!-xp)+' 经验'}　·　{c.squad.includes(id)?'首发':'候补'}</p>
-            <div className="ut-stats">{stats.map((k,i)=><span key={k}>{labels[i]}<b>{player[k]}</b>+{player[k]-base[k]}</span>)}</div>
+            <div className="ut-stats">{stats.map((k,i)=><span key={k}>{labels[i]}<b>{player[k]}</b>{player[k]===99?'已满':'+'+(player[k]-base[k])}</span>)}</div>
           </div>
-          <div className="ut-routes">
-            <strong>{t?.path?'已专精':busy?'本届结束后选择':lv<2?'达到 Lv.2 后选择':'二选一 · 确认后固定'}</strong>
-            {(['strike','support'] as const).map((path,i)=>{
-              const preview=trained(id,{[id]:{path,xp:600}})
-              return <button key={path} disabled={lv<2||!!t?.path||!!busy} aria-pressed={path===t?.path}
-                onClick={()=>{
-                  if(window.confirm('确定为 '+id+' 选择「'+specialties[base.role][i]+'」？此版本专精无法更换。'))save(specialize(c,id,path))
-                }}>
-                <b>{specialties[base.role][i]} · {paths[path]}</b>
-                <small>满级 {preview.ovr}　{stats.filter(k=>preview[k]>base[k]).map(k=>labels[stats.indexOf(k)]+' +'+(preview[k]-base[k])).join('　')}</small>
-              </button>
-            })}
-          </div>
+          <Routes c={c} id={id} save={save}/>
         </div>
         <p>杯赛首发每轮胜 +120 / 负 +100。每多持有一张同版，完赛额外 +40，按历史最高重复数计，累计最多 +120，已计 {t?.boost??0}。不扣卡。</p>
         <p>单人杯赛中，S 卡选本职特工时命中修正 +2%，巅峰 +6%。低稀有度成长更快，普通卡上限 97。首发锁定期间自动升级，退赛不计。</p>

@@ -237,7 +237,7 @@ function ClubHome({duel}:{duel:()=>void}){
       }}/>:<>
         <header>
           <a href="./" aria-label="返回生涯大厅"><ArrowLeft size={19}/></a>
-          <strong><i>VCT</i>　传奇典藏 <small>公测 · BETA 2</small></strong>
+          <strong><i>VCT</i>　传奇典藏 <small>公测 · BETA 2.1</small></strong>
           <button className="ut-main" onClick={duel}>好友实时对决</button>
           <nav>{views.map((v,i)=><button key={v} aria-pressed={view===i} onClick={()=>{silence();setView(i);window.scrollTo(0,0)}}>{v}</button>)}</nav>
           <button aria-label={c.muted?'打开音效':'静音'} onClick={()=>{

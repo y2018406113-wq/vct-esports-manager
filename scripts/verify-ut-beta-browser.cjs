@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict')
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright')
-const base = 'http://127.0.0.1:4297/'
+const base = 'http://127.0.0.1:4298/'
 
 async function check(browser, width, format) {
   const mobile = width === 390

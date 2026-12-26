@@ -19,9 +19,12 @@
 .ut-stats b{display:block;font:800 24px var(--display);color:white}
 .ut-routes button{display:block;text-align:left;padding:12px;width:100%;border:1px solid var(--line);margin-top:10px;background:#10121d}
 .ut-routes button small,.ut-trio button>small{display:block;font-size:12px;color:var(--mist);margin:6px 0}
-.ut-routes button[aria-pressed=true],.ut-academy .ut-library button[aria-pressed=true],.ut-trio button[aria-pressed=true]{box-shadow:0 0 0 2px var(--gold);opacity:1}
+.ut-academy .ut-library button[aria-pressed=true],.ut-trio button[aria-pressed=true]{box-shadow:0 0 0 2px var(--gold);opacity:1}
 .ut-routes button:disabled{opacity:.86}
 .ut-training .ut-routes small{line-height:1.6}
+.ut-training .ut-routes button small:first-of-type{color:#80f0d9}
+.ut-training .ut-routes>strong,.ut-training>div>small{color:var(--gold)}
+.ut-training .ut-routes button:enabled:hover{border-color:var(--gold)}
 .ut-summit{grid-template-columns:2.3fr 1fr;margin-top:16px}
 .ut-trio{grid-template-columns:repeat(3,1fr);grid-gap:14px;align-items:stretch}
 .ut-trio button{text-align:left;background:#10121ec9;padding:14px}
