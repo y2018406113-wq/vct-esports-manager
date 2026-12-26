@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
+import { RotateCw } from 'lucide-react'
 import { showModalCompat } from '../utils/showModalCompat'
 import type { Club } from './club'
+import { AceCardModal } from './AceCard'
 import { Player } from './Collectibles'
 import { cards, pool, type Card } from './pool'
 import {
@@ -79,6 +81,7 @@ function Routes({c,id,save}:{c:Club,id:string,save:Props['save']}){
 export function Academy({c,save,notify,team,cup}:{team:()=>void,cup:()=>void}&Props){
   const [show,setShow]=useState(false)
   const [pick,select]=useState('')
+  const [inspectId,setInspectId]=useState<string|undefined>()
   const list=pool.filter(p=>c.owned[p.id]).sort((a,b)=>
     Number(c.squad.includes(b.id))-Number(c.squad.includes(a.id))||
     (c.training?.[b.id]?.xp??0)-(c.training?.[a.id]?.xp??0)||b.ovr-a.ovr)
@@ -94,11 +97,16 @@ export function Academy({c,save,notify,team,cup}:{team:()=>void,cup:()=>void}&Pr
       <button aria-pressed={!show} onClick={()=>setShow(false)}>选手培养</button>
       <button aria-pressed={show} onClick={()=>setShow(true)}>巅峰融合 {peaksList.length?`(${peaksList.length}/3)`:''}</button>
     </div>
-    {show?<Summit {...{c,save,notify,team,cup}}/>:!id||!player||!base?
+    {show?<Summit {...{c,save,notify,team,cup,onInspect:setInspectId}}/>:!id||!player||!base?
       <p>先在仓库拆开首赠包，再让五位选手报名杯赛。赢 3–4 场即可升至 Lv.1，达成 Lv.2 解锁专精。</p>:
       <>
         <div className="ut-training">
-          <div><Player id={id} training={c.training}/></div>
+          <div className="ut-training-card-col">
+            <Player id={id} training={c.training} foil={!!c.legacy?.[id]?.foil}/>
+            <button type="button" className="ut-academy-flip-btn" data-testid="ut-academy-flip-btn" onClick={()=>setInspectId(id)}>
+              <RotateCw size={13}/> 翻转查看王牌履历
+            </button>
+          </div>
           <div>
             <h2>{id}　<em>Lv.{lv}</em></h2>
             <p>基础 {base.ovr} → 杯赛 {player.ovr}（{base.grade} 级上限 {cap}）　·　{xp} / {MAX_XP} 经验</p>
@@ -116,13 +124,14 @@ export function Academy({c,save,notify,team,cup}:{team:()=>void,cup:()=>void}&Pr
         <p>重复卡加速：每多持有 1 份同版 +{DUPLICATE_BOOST_STEP}（上限 +{DUPLICATE_BOOST_CAP}，已计 {t?.boost??0}，不扣卡）。分稀有度封顶：R ≤ 85 / SR ≤ 90 / SSR ≤ 95 / S ≤ 97 / 巅峰 98（基础 95–96 特殊卡至少保留 +1 成长空间）。</p>
         <div className="ut-actions"><button onClick={team}>调整首发</button><button className="ut-main" onClick={cup}>前往杯赛 →</button></div>
         <div className="ut-library">{list.map(p=><button key={p.id} aria-pressed={id===p.id} onClick={()=>{select(p.id);window.scrollTo(0,0)}}>
-          <Player id={p.id} training={c.training}/><span>{c.squad.includes(p.id)?'首发 · ':''}Lv.{level(c.training?.[p.id]?.xp??0)}　{c.training?.[p.id]?.xp??0} / {MAX_XP}</span>
+          <Player id={p.id} training={c.training} foil={!!c.legacy?.[p.id]?.foil}/><span>{c.squad.includes(p.id)?'首发 · ':''}Lv.{level(c.training?.[p.id]?.xp??0)}　{c.training?.[p.id]?.xp??0} / {MAX_XP}</span>
         </button>)}</div>
       </>}
+    {inspectId && <AceCardModal c={c} id={inspectId} initialFlipped save={save} notify={notify} onClose={()=>setInspectId(undefined)}/>}
   </section>
 }
 
-function Summit({c,save,notify,team,cup}:{team:()=>void,cup:()=>void}&Props){
+function Summit({c,save,notify,team,cup,onInspect}:{team:()=>void,cup:()=>void,onInspect:(id:string)=>void}&Props){
   const owned=ownedPeaks(c)
   const fused=fusedPeaks(c)
   const defaultTarget=peaks.find(h=>!owned.includes(h.id))?.id ?? peaks[0]!.id
@@ -172,7 +181,7 @@ function Summit({c,save,notify,team,cup}:{team:()=>void,cup:()=>void}&Props){
         const mId=hero.baseId
         const mOk=isMastered(c,mId)
         return <button key={hero.id} aria-pressed={hero.id===id} className={isHeld?'owned-peak':''} onClick={()=>select(hero.id)}>
-          <Player id={hero.id}/>
+          <Player id={hero.id} foil={!!c.legacy?.[hero.id]?.foil}/>
           <b>{hero.name} {isHeld?'✓ 已收藏':''}</b>
           <small>{hero.style}</small>
           <div className={'ut-mother-pill'+(mOk?' ready':c.owned[mId]?' progress':'')}>
@@ -182,11 +191,18 @@ function Summit({c,save,notify,team,cup}:{team:()=>void,cup:()=>void}&Props){
         </button>
       })}</div>
 
-      <div className="ut-goals">
+      <div className="ut-goals" data-testid="ut-peak-goals">
         <h2>{allOwned?'三巅峰已全收集':alreadyOwned?p.name+' 已收藏':'第 '+(tierIndex+1)+' 张融合条件 · '+p.name}</h2>
-        {!allOwned && !alreadyOwned && goals.map(([label,n,total])=><div key={label}>
-          <span>{label}<b>{n} / {total}　{n>=total?'✓':'差 '+(total-n)}</b></span><progress value={Math.min(n,total)} max={total}/>
-        </div>)}
+        {!allOwned && !alreadyOwned && goals.map(([label,n,total])=>{
+          const isMother=label.startsWith('母卡 ')
+          return <div key={label} className={'ut-goal-item'+(isMother?' is-mother':'')}>
+            <div className="ut-goal-row">
+              <span className="ut-goal-label">{isMother?'母卡 '+motherId+' · Lv.4 满级':label}</span>
+              <b className="ut-goal-val">{n}/{total} · {n>=total?'✓':'差 '+(total-n)}</b>
+            </div>
+            <progress value={Math.min(n,total)} max={total}/>
+          </div>
+        })}
         {!allOwned && !alreadyOwned && <p>
           母卡校验：需持有 <strong>{motherId}</strong> 且达 Lv.4 满级专精（当前：{motherMastered?'已达标 ✓':motherOwned?'已持有，继续杯赛升级并选专精':'尚未获得母卡'}）。融合保留母卡不扣卡，消耗 {tier.shards} 碎片。
         </p>}
@@ -194,6 +210,9 @@ function Summit({c,save,notify,team,cup}:{team:()=>void,cup:()=>void}&Props){
         {ready&&c.cup?.status!=='active'?<button className="ut-main" onClick={()=>ask(true)}>融合 {p.name}（-{tier.shards} 碎片）→</button>:
           alreadyOwned?<button className="ut-main" onClick={()=>{team();window.scrollTo(0,0)}}>前往编队上阵 →</button>:
           <button className="ut-main" onClick={cup}>{c.cup?.status==='active'?'先完成本届杯赛':'前往杯赛冲刺 →'}</button>}
+        {alreadyOwned && <div className="ut-redeem-box">
+          <button type="button" onClick={()=>onInspect(p.id)}><RotateCw size={14} className="inline mr-1"/>翻转查看 {p.name} 王牌履历</button>
+        </div>}
         {owned.length>0 && <div className="ut-redeem-box">
           <button disabled={(c.shards??0)<30} onClick={()=>{if(save(redeem(c)))notify('88+ 巅峰精选包已入仓')}}>30 碎片兑换 88+ 巅峰精选包</button>
         </div>}

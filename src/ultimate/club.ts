@@ -33,6 +33,10 @@ export interface Club {
   squad:string[]
   earned:string[]
   muted:boolean
+  legacy?:import('./legacy').LegacyMap
+  legacyRecorded?:string[]
+  trialBackup?:import('./challenges').TrialBackup
+  exchanges?:{S:number,SSR:number}
   result?:{
     pack:Pack
     ids:string[]
@@ -131,7 +135,7 @@ export function openPack(c:Club,pack:Pack,random=Math.random):Club {
     result:{pack,ids,duplicates,...(peakCompensation?{peakCompensation}:{})},
   }
 }
-type Stage = { title:string, size:number, avg?:number, cn?:number, american?:boolean, guns?:boolean,
+export type Stage = { title:string, size:number, avg?:number, cn?:number, american?:boolean, guns?:boolean,
   gold?:boolean, duplicates?:boolean, duel?:number, teams?:number }
 export const challenges:Record<Quest,{title:string,reward:string,stages:Stage[]}> = {
   cycle:{title:'重复回收',reward:'国际赛金包 × 1',stages:[
@@ -161,7 +165,7 @@ export function stageOf(c:Club,q:Quest){
 }
 export function available(c:Club,s:Stage,id:string) {
   const p=cards[id]
-  if(!p || c.locked.includes(id) || c.squad.includes(id) || (c.cup?.status==='active' && c.cup.lineup.includes(id)))return 0
+  if(!p || c.locked.includes(id) || c.squad.includes(id) || (c.trialBackup?.squad.includes(id)??false) || (c.cup?.status==='active' && c.cup.lineup.includes(id)))return 0
   if(s.american && p.region!=='AMERICAS')return 0
   if(s.guns && p.role!=='决斗' && p.role!=='控场')return 0
   if(s.duplicates && (p.ovr>=88 || p.grade==='SSR' || p.grade==='S'))return 0
@@ -288,4 +292,149 @@ export function buildUltimateTeamMatchPayload(c:Club) {
     lineup:Object.freeze(c.squad.map(id=>Object.freeze({...trained(id,c.training)}))),
     bonds:Object.freeze(activeBonds(c.squad)),
   })
+}
+
+export type SbcBlockerReason = 'cup' | 'trial' | 'locked' | 'squad' | 'last'
+export interface SbcBlocker {
+  id: string
+  owned: number
+  reasons: SbcBlockerReason[]
+}
+export interface SbcSwap {
+  slot: number
+  outId: string
+  inId: string
+}
+export interface SbcPrecheck {
+  status: 'ready' | 'resolvable' | 'blocked'
+  ids: string[]
+  projectedIds: string[]
+  swaps: SbcSwap[]
+  blockers: SbcBlocker[]
+  note?: string
+}
+
+function matchesStageFilter(s: Stage, id: string): boolean {
+  const p = cards[id]
+  if (!p) return false
+  if (s.american && p.region !== 'AMERICAS') return false
+  if (s.guns && p.role !== '决斗' && p.role !== '控场') return false
+  if (s.duplicates && (p.ovr >= 88 || p.grade === 'SSR' || p.grade === 'S')) return false
+  return true
+}
+
+function isSquadUnlockableForSbc(c: Club, id: string): boolean {
+  if (!id || !cards[id]) return false
+  if ((c.owned[id] || 0) <= 1) return false
+  if (c.locked.includes(id)) return false
+  if (c.trialBackup?.squad.includes(id)) return false
+  if (c.cup?.status === 'active' && c.cup.lineup.includes(id)) return false
+  return true
+}
+
+/**
+ * Two-stage SBC conflict precheck:
+ * 1) Try direct solve using immediately available spares.
+ * 2) Diagnose blockers (cup / trialBackup / locked / squad / last-copy) and check if
+ *    explicitly substituting squad starter(s) with legal club bench players unlocks a full solution.
+ * Never mutates club state automatically.
+ */
+export function precheckSbc(c: Club, s: Stage): SbcPrecheck {
+  const direct = solve(c, s)
+  if (direct.length === s.size) {
+    return { status: 'ready', ids: direct, projectedIds: direct, swaps: [], blockers: [] }
+  }
+
+  const blockers: SbcBlocker[] = []
+  for (const p of pool) {
+    const ownedCount = c.owned[p.id] || 0
+    if (ownedCount <= 0 || !matchesStageFilter(s, p.id)) continue
+    if (available(c, s, p.id) > 0) continue
+    const reasons: SbcBlockerReason[] = []
+    if (c.cup?.status === 'active' && c.cup.lineup.includes(p.id)) reasons.push('cup')
+    if (c.trialBackup?.squad.includes(p.id)) reasons.push('trial')
+    if (c.locked.includes(p.id)) reasons.push('locked')
+    if (c.squad.includes(p.id)) reasons.push('squad')
+    if (ownedCount <= 1) reasons.push('last')
+    if (reasons.length) blockers.push({ id: p.id, owned: ownedCount, reasons })
+  }
+
+  const relaxedSquad = c.squad.map(id => (isSquadUnlockableForSbc(c, id) ? '' : id))
+  const hasUnlockableStarter = relaxedSquad.some((id, i) => id !== c.squad[i])
+  if (!hasUnlockableStarter) {
+    return { status: 'blocked', ids: [], projectedIds: [], swaps: [], blockers }
+  }
+
+  const relaxedIds = solve({ ...c, squad: relaxedSquad }, s)
+  if (relaxedIds.length !== s.size) {
+    return { status: 'blocked', ids: [], projectedIds: [], swaps: [], blockers }
+  }
+
+  const conflictSlots: { slot: number; outId: string }[] = []
+  for (let i = 0; i < c.squad.length; i++) {
+    const outId = c.squad[i]
+    if (outId && relaxedIds.includes(outId) && isSquadUnlockableForSbc(c, outId)) {
+      conflictSlots.push({ slot: i, outId })
+    }
+  }
+  if (!conflictSlots.length) {
+    return { status: 'blocked', ids: [], projectedIds: [], swaps: [], blockers }
+  }
+
+  const reservedForSbc = new Set(relaxedIds)
+  const benchIds = [
+    ...pool.filter(p => (c.owned[p.id] || 0) > 0).map(p => p.id),
+    ...ownedPeaks(c),
+  ].filter(id => !reservedForSbc.has(id))
+
+  let tempClub: Club = c
+  const swaps: SbcSwap[] = []
+  for (const { slot, outId } of conflictSlots) {
+    const outRole = edition(outId)?.role
+    const ranked = benchIds
+      .filter(id => id !== outId && !tempClub.squad.includes(id) && placeIssue(tempClub, slot, id) === '')
+      .sort((a, b) => {
+        const ra = edition(a)?.role === outRole ? 1 : 0
+        const rb = edition(b)?.role === outRole ? 1 : 0
+        if (ra !== rb) return rb - ra
+        return trained(b, c.training).ovr - trained(a, c.training).ovr
+      })
+    const subId = ranked[0]
+    if (!subId) {
+      return {
+        status: 'blocked',
+        ids: [],
+        projectedIds: [],
+        swaps: [],
+        blockers,
+        note: '首发中有多余副本，但俱乐部暂无合规替补可替换下场',
+      }
+    }
+    swaps.push({ slot, outId, inId: subId })
+    tempClub = place(tempClub, slot, subId)
+  }
+
+  if (!checks(tempClub, s, relaxedIds).every(r => r[1])) {
+    return { status: 'blocked', ids: [], projectedIds: [], swaps: [], blockers }
+  }
+
+  return {
+    status: 'resolvable',
+    ids: [],
+    projectedIds: relaxedIds,
+    swaps,
+    blockers,
+  }
+}
+
+export function applySbcSwaps(c: Club, swaps: SbcSwap[]): Club {
+  if (!swaps.length || c.result) return c
+  let next: Club = c
+  for (const { slot, outId, inId } of swaps) {
+    if (next.squad[slot] !== outId) return c
+    if (!isSquadUnlockableForSbc(next, outId)) return c
+    if (placeIssue(next, slot, inId) !== '') return c
+    next = place(next, slot, inId)
+  }
+  return next
 }

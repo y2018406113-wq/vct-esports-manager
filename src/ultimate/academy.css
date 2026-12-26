@@ -25,12 +25,18 @@
 .ut-training .ut-routes button small:first-of-type{color:#80f0d9}
 .ut-training .ut-routes>strong,.ut-training>div>small{color:var(--gold)}
 .ut-training .ut-routes button:enabled:hover{border-color:var(--gold)}
-.ut-summit{grid-template-columns:2.3fr 1fr;margin-top:16px}
+.ut-summit{grid-template-columns:minmax(0,1.95fr) minmax(310px,1.08fr);margin-top:16px}
 .ut-trio{grid-template-columns:repeat(3,1fr);grid-gap:14px;align-items:stretch}
 .ut-trio button{text-align:left;background:#10121ec9;padding:14px}
 .ut-trio b{display:block;font:bold 24px var(--display);margin-top:12px}
 .ut-trio button>small{min-height:36px}
 .ut-goals span,.ut-trio button>span:not(.ut-card){display:flex;justify-content:space-between;font-size:13px}
+.ut-goals .ut-goal-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:baseline;font-size:13px}
+.ut-goals .ut-goal-label{display:block;color:#efe9dc;line-height:1.35;word-break:keep-all}
+.ut-goals .ut-goal-val{color:var(--gold);white-space:nowrap;flex-shrink:0}
+.ut-training-card-col{display:flex;flex-direction:column;gap:8px}
+.ut-academy-flip-btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;width:100%;min-height:36px;padding:4px 8px;border:1px solid #f0cb8366;background:#161a28;color:var(--gold);font-size:12px;font-weight:700}
+.ut-academy-flip-btn:hover{border-color:var(--gold);background:#2b2316}
 .ut-trio button>span:not(.ut-card){padding:4px 0;border-top:1px solid var(--line)}
 .ut-trio button>span:not(.ut-card) strong,.ut-goals b{color:var(--gold)}
 .ut-goals .ut-main{margin-top:16px;width:100%}

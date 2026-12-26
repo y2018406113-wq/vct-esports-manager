@@ -98,11 +98,11 @@ export function Portrait({name,image}:{image?:string,name:string,lazy?:boolean})
 export function CaptainBadge({calling}:{calling:number}){
   return calling>=90?<span className="ut-captain" title={'指挥能力 '+calling}>指挥 · {calling}</span>:null
 }
-export function Player({id,lazy=false,training}:{id:string,lazy?:boolean,training?:Training}){
+export function Player({id,lazy=false,training,foil=false}:{id:string,lazy?:boolean,training?:Training,foil?:boolean}){
   const p=trained(id,training), peak=pinnacle(id)
-  return <span className={'ut-card grade'+p.grade+(peak?' ut-peak peak-'+p.name:'')} data-card={id} aria-label={p.id+' '+p.ovr+' '+p.grade}
+  return <span className={'ut-card grade'+p.grade+(peak?' ut-peak peak-'+p.name:'')+(foil?' ut-foil-framed':'')} data-card={id} data-foil={foil?'true':undefined} aria-label={p.id+' '+p.ovr+' '+p.grade}
     onMouseMove={e=>{
-      if(p.grade!=='S')return
+      if(p.grade!=='S' && !foil)return
       const el=e.currentTarget, rect=el.getBoundingClientRect()
       const x=(e.clientX-rect.left)/rect.width,y=(e.clientY-rect.top)/rect.height
       el.style.transform='perspective(700px) rotateY('+(x-.5)*18+'deg) rotateX('+(y-.5)*-15+'deg)'
@@ -111,6 +111,7 @@ export function Player({id,lazy=false,training}:{id:string,lazy?:boolean,trainin
     onMouseLeave={e=>{e.currentTarget.style.transform='';e.currentTarget.style.removeProperty('--light')}}>
     <Portrait image={p.image} lazy={lazy} key={id} name={p.name}/>
     <CaptainBadge calling={p.iglCalling}/>
+    {foil && <span className="ut-foil-seal" aria-label="纪念烫印">✦ 烫印</span>}
     <span className="ut-number"><strong>{p.ovr}</strong>{p.role}<small>{p.region}</small></span>
     {p.grade==='S' && <span className="ut-sash">{peak?'至尊巅峰':p.event}</span>}
     <span className="ut-id">{p.name}<small>{p.trait}</small></span>
@@ -229,7 +230,7 @@ export function Opening({pack,club,tear,finish}:StageProps){
 
       {phase>=4 && hero && <div className={'ut-result'+(isPeak?' peak-result':'')}>
         <div className="ut-tier-plaque" data-testid="ut-walkout-plaque">
-          <span>{tierLabel}</span>
+          <span className="ut-tier-plaque-line">{tierLabel}</span>
           {isPeak && <b>{hero.id} · {hero.trait}</b>}
         </div>
         {result.ids.map((id,i)=>{

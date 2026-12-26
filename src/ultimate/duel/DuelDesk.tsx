@@ -51,13 +51,15 @@ function relayURL() {
   const local = ['localhost', '127.0.0.1'].includes(location.hostname)
   if (!local) return (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/duel'
   const port =
-    location.port === '4300'
-      ? ':8800'
-      : location.port === '4299'
-        ? ':8799'
-        : location.port === '4298'
-          ? ':8798'
-          : ':8787'
+    location.port === '4301'
+      ? ':8801'
+      : location.port === '4300'
+        ? ':8800'
+        : location.port === '4299'
+          ? ':8799'
+          : location.port === '4298'
+            ? ':8798'
+            : ':8787'
   return 'ws://' + location.hostname + port + '/ws/duel'
 }
 

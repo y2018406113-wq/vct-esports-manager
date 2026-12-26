@@ -5,6 +5,8 @@ import type { Pack } from './pool'
 import { cnIssue } from './eligibility'
 import { prepareTeam } from './pressure'
 import { develop, level as cardLevel, MAX_XP, type Training } from './development'
+import { earnedThemeStamps, restoreTrialSquad } from './challenges'
+import { recordSeriesLegacy } from './legacy'
 import { buildSide } from './roster'
 
 export const opponents=[
@@ -102,7 +104,13 @@ export function enter(c:Club, runId:string,random=Math.random,tour:Tour='cn'):Cl
   return {...c,unlocked:tierCleared(c),cup:{tour,runId,lineup,winPacks,status:'active',match:fixture(runId,0,lineup,tour,c.training),results:[]}}
 }
 
-type Final=Pick<SimulationSnapshot,'matchId'|'phase'|'teamA'|'teamB'|'bo3'|'mapScoreRecords'>
+type Final=Pick<SimulationSnapshot,'matchId'|'phase'|'teamA'|'teamB'|'bo3'|'mapScoreRecords'> & {
+  seriesTotals?:SimulationSnapshot['seriesTotals']
+}
+export function abandonCup(c:Club):Club{
+  if(!c.cup || c.cup.status!=='active')return restoreTrialSquad(c)
+  return restoreTrialSquad({...c,cup:{...c.cup,status:'out',live:undefined,preparation:undefined}})
+}
 export function settle(c:Club,s:Final):Club{
   const cup=c.cup
   if(!cup || cup.status!=='active' || cup.match.id!==s.matchId || s.phase!=='MATCH_END')return c
@@ -144,7 +152,11 @@ export function settle(c:Club,s:Final):Club{
   const cleared=champion?Math.max(tierCleared(c),Math.min(order.length-1,order.indexOf(tour)+1)):tierCleared(c)
   const selected=cup.live?.coachNotes?.find(note=>note.pickedBy==='A')?.mapId
   const picks=selected?[...(c.picks||[]),selected].slice(-6):c.picks
-  return {...c,...growth,picks,stock,unlocked:cleared,titles:(c.titles||0)+Number(champion),cup:{
-    ...cup,results,aired:undefined,match:next,status:champion?'won':won?'active':'out',live:undefined,preparation:undefined,
+  const nextStatus:'active'|'won'|'out'=champion?'won':won?'active':'out'
+  const stampsEarned=earnedThemeStamps(c,cup.lineup,tour,won)
+  const legacyUpdate=recordSeriesLegacy(c,cup,s,won,champion,score,stampsEarned)
+  const settled:Club={...c,...growth,...legacyUpdate,picks,stock,unlocked:cleared,titles:(c.titles||0)+Number(champion),cup:{
+    ...cup,results,aired:undefined,match:next,status:nextStatus,live:undefined,preparation:undefined,
   }}
+  return nextStatus==='active'?settled:restoreTrialSquad(settled)
 }

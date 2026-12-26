@@ -13,6 +13,8 @@ const localOrigins = new Set([
   'http://localhost:4299',
   'http://127.0.0.1:4300',
   'http://localhost:4300',
+  'http://127.0.0.1:4301',
+  'http://localhost:4301',
   'http://127.0.0.1:5173',
   'http://localhost:5173',
   ...(process.env.DUEL_ORIGIN || '').split(',').filter(Boolean),

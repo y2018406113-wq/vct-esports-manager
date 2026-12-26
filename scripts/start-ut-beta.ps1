@@ -2,10 +2,10 @@ param([switch]$Build,[switch]$Packaged,[switch]$NoBrowser)
 $ErrorActionPreference='Stop'
 Set-Location (Split-Path $PSScriptRoot)
 if($Packaged){
-  $previewPort=4300
-  $env:PREVIEW_PORT='4300'
-  $env:DUEL_PORT='8800'
-  $env:DUEL_ORIGIN='http://127.0.0.1:4300'
+  $previewPort=4301
+  $env:PREVIEW_PORT='4301'
+  $env:DUEL_PORT='8801'
+  $env:DUEL_ORIGIN='http://127.0.0.1:4301'
   $previewArgs='scripts/preview-ut-beta.mjs'
 } else {
   $previewPort=4202
