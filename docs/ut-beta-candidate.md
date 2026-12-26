@@ -9,3 +9,19 @@
 - 本地来源记录有三张跨时期基础卡，Life 卡面 FPX / 照片 DRG，heybay 卡面 TE / 照片 Nova，Magnum 卡面 KC / 照片 FNC。均沿用同一人的留档照片，待决定是否更换。
 - 82670e9 几何版历史复测：完整全仓1561项首轮1558通过、3条旧用例超时；保持原门槛单独复跑对应三文件12/12全部通过。Safari13静态扫描83 JS/2 inline 0违规。浏览器双端普通首页不请求典藏/WS；镜像BO1 20:18、双暂停、重连、Rematch，双端终局统计一致、旧档2个SHA不变。活动中真实计时和服务器压力仍应在正式公测前另外跑。
 - 原创卡面并不自动解决游戏整体第三方 IP 授权。未获得发布确认，不得公开部署原照片或候选；需单独评估公开分发权。
+
+## 本地浏览器回归守卫
+
+在仓库根目录运行。保留已运行的独立包 4296 服务。若端口空闲，也可在生产构建后单独开一个终端运行 `node scripts/preview-ut-beta.mjs`，只提供当前 dist，不启动联机服务。浏览器守卫只访问该回环端口，使用全新临时浏览器上下文。
+
+沿用仓库 QA 的 Playwright。若本地模块和浏览器已可直接解析，只需运行最后一行。以下 PowerShell 示例从现有 npm 缓存和 Edge 安装目录定位，均不下载依赖。
+
+```powershell
+$env:PLAYWRIGHT_MODULE = (Get-Item "$env:LOCALAPPDATA/npm-cache/_npx/*/node_modules/playwright" | Select-Object -First 1).FullName
+$env:EDGE_EXE = "${env:ProgramFiles(x86)}/Microsoft/Edge/Application/msedge.exe"
+node scripts/verify-ut-beta-browser.cjs
+```
+
+- 1440×900 与 390×844 各冷启一次。仅允许首页入口、兼容脚本、主样式、场景底图和字体，检查无典藏界面加载、无典藏存档初始化、无 WebSocket 构造或连接。
+- 先关闭实拍并截取 Boaster 的几何卡面，再开启实拍。桌面拦截已选 WebP 返回 404，手机模拟不支持 WebP 并给 JPEG 返回损坏字节。断言真实请求发生、坏图隐藏、几何 SVG 可见、详情卡截图与纯几何完全一致。失败时脚本以非零状态退出。
+- 此守卫验证浏览器行为。逐卡映射、文件哈希及首屏体积仍由上文单测和生产构建校验。
