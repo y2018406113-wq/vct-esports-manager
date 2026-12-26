@@ -92,7 +92,18 @@
 .ut-tours button{padding:12px 0;font-size:clamp(12px,2vw,18px);font-weight:700;border-bottom:2px solid transparent}
 .ut-tours small{display:block;color:#b3acb3;font-size:11px;letter-spacing:.05em}
 .ut-tours button[aria-pressed=true]{background:linear-gradient(transparent,#ff455529);border-color:#ff596a;color:#ffcb97}
+.ut-tours button.tour-locked{color:#9a98a8}
 .ut-tours button[aria-pressed=false]:disabled{opacity:.52}
+.ut-gate-card{margin:0 0 18px;padding:16px 20px;background:linear-gradient(115deg,#2c1c28e6,#121521e6);border:1px solid #f0b86c55}
+.ut-gate-card>strong{display:flex;align-items:center;gap:8px;color:var(--gold);font-size:15px;margin-bottom:10px}
+.ut-gate-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+.ut-gate-list>div span{display:flex;justify-content:space-between;font-size:13px;margin-bottom:5px;color:#e6e2da}
+.ut-gate-list>div.done span b{color:#73ebae}
+.ut-gate-list>div b{color:#ffcb87}
+.ut-gate-list progress{width:100%;height:6px;border:0;background:#ffffff1a;display:block}
+.ut-gate-list progress::-webkit-progress-bar{background:#ffffff1a}
+.ut-gate-list progress::-webkit-progress-value{background:linear-gradient(90deg,#e09b52,#ffdf98)}
+.ut-gate-list>div.done progress::-webkit-progress-value{background:#73ebae}
 .ut-bounty .ut-foil:only-child{transform:rotate(7deg)}
 .ut-tourney .ut-bracket{padding-top:22px}
 

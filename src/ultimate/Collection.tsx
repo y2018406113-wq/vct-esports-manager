@@ -3,10 +3,10 @@ import { ArrowLeft, Volume2, VolumeX, Trophy, Lock, Check, Plus, Layers, Sparkle
 import { FirstVisitFanNotice, FooterFanDisclaimer } from '../components/lobby/FanWorkDisclaimer'
 import { packs, packKeys, pool, regions, type Pack } from './pool'
 import { activeBonds, requiredGames, bonds, canPick, challenges, checks, choices, commit, key,
-  openPack, place, quests, read, solve, stageOf, submit, type Club, type Quest } from './club'
+  openPack, place, placeIssue, quests, read, solve, stageOf, submit, type Club, type Quest } from './club'
 import { PhotoMode, Foil, Opening, Player, tierOf } from './Collectibles'
 import { Academy } from './Academy'
-import { pinnacle, trained, type Training } from './development'
+import { ownedPeaks, pinnacle, trained, type Training } from './development'
 import { play, silence, unlock } from './sound'
 import './collection.css'
 
@@ -31,18 +31,18 @@ function Warehouse({c,select,cup,grow}:Props & {cup:()=>void,grow:()=>void,selec
       <div><small>COLLECTION　/　01</small><h1>卡包仓库 <em>{amount(c)}</em></h1></div>
       <button className="ut-main" onClick={cup}><Trophy size={18}/>{c.cup?.status==='active'?'继续征程':c.titles?'传奇杯赛':'CN 挑战杯'}　→</button>
     </div>
-    <button className="ut-goal-link" onClick={grow}><Sparkles size={18}/>{c.peak?'已签约 '+c.peak:(c.played??0)?'巅峰三选一　·　已完赛 '+c.played+' 场':'开包组队，首场完赛升一级'}　·　成长中心 →</button>
+    <button className="ut-goal-link" onClick={grow}><Sparkles size={18}/>{ownedPeaks(c).length?'已收藏巅峰 '+ownedPeaks(c).length+'/3 · '+ownedPeaks(c).join(' / '):(c.played??0)?'巅峰三卡融合　·　已完赛 '+c.played+' 场':'开包组队，冲刺长线赛季与巅峰融合'}　·　成长中心 →</button>
     <section className={'ut-shelf'+(keys.length>5?' extended':'')}>
       {keys.map(k=><button key={k} className={'ut-product tier'+tierOf(k)+(c.stock[k]?'':' empty')}
         onClick={()=>c.stock[k]?select(k):cup()}>
         <Foil pack={k}/>
         <strong>{packs[k].name}</strong>
-        <span>{c.gifts?.[k]&&c.gifts[k]===c.stock[k]?'首赠 ×'+c.gifts[k]+' · 77–82 保底 SR':packs[k].info+' · S '+ +(packs[k].s*100).toFixed(1)+'%'}</span>
+        <span>{c.gifts?.[k]&&c.gifts[k]===c.stock[k]?'首赠 ×'+c.gifts[k]+' · 77–82 保底 SR':packs[k].info+' · S '+ +(packs[k].s*100).toFixed(1)+'%'+(packs[k].peak?' · 巅峰 '+(packs[k].peak*100).toFixed(2)+'%':'')}</span>
         <b>{c.stock[k]?'× '+c.stock[k]:'暂无库存'}</b>
       </button>)}
     </section>
-    <div className="ut-note"><Layers size={18}/> 每包 3 张　·　整包概率　·　重复卡可用于 SBC</div>
-    <p>青训、联赛和国际赛金包限基础 94 分及以下，不含首尔 Smoggy、伊斯坦布尔 aspas。88+ 精选与冠军包可出原版核心。</p>
+    <div className="ut-note"><Layers size={18}/> 每包 3 张　·　整包概率公示　·　金包巅峰直出 0.15% / 精选包 0.50%（青训/联赛 0%）</div>
+    <p>青训、联赛与国际赛金包限基础 94 分及以下（不含首尔 Smoggy、伊斯坦布尔 aspas）；金包（0.15%）与 88+ / S 级巅峰精选（0.50%）可极低概率直出 98 巅峰满级卡，抽到重复巅峰自动折算 +120 冠军碎片 + 1 个 88+ 巅峰精选包。</p>
   </>
 }
 function Slots({ids,size,remove,drop,focus,training}:{training?:Training,ids:string[],size:number,remove:(i:number)=>void,drop?:(i:number,id:string)=>void,focus?:number}){
@@ -115,18 +115,21 @@ function Library({c,mode,onPick,picked=[]}:{c:Club,mode:'sbc'|'team'|'book',onPi
   const [detail,setDetail]=useState<string|undefined>()
   const chosen=detail?pool.find(p=>p.id===detail):undefined
   const list=pool.filter(p=>(book || c.owned[p.id]) && (region==='全部' || p.region===region))
-  if(mode==='team'&&c.peak){
-    const p=pinnacle(c.peak)!
-    if(region==='全部'||region===p.region)list.push(p)
+  const peaksHeld=ownedPeaks(c)
+  if(mode==='team'){
+    for(const pid of peaksHeld){
+      const p=pinnacle(pid)
+      if(p&&(region==='全部'||region===p.region))list.push(p)
+    }
   }
-  const left=(id:string)=>(c.peak===id?1:c.owned[id]||0)-picked.filter(x=>x===id).length
+  const left=(id:string)=>(peaksHeld.includes(id)?1:c.owned[id]||0)-picked.filter(x=>x===id).length
   list.sort((a,b)=>mode==='sbc'? Number(left(b.id)>1)-Number(left(a.id)>1)||a.ovr-b.ovr:b.ovr-a.ovr)
   return <div id="ut-pool">
     <div className="ut-filters">{['全部',...regions].map(r=><button key={r} aria-pressed={r===region} onClick={()=>setRegion(r)}>{r}</button>)}</div>
     {list.length===0 && <p className="ut-note">暂无藏卡，拆包后再来</p>}
     <div className="ut-library">{list.map(p=>{
       const id=p.id,locked=c.locked.includes(id),first=c.squad.includes(id),frozen=c.cup?.status==='active'&&c.cup.lineup.includes(id),num=left(id)
-      const known=c.peak===id||c.owned[id]!==undefined
+      const known=peaksHeld.includes(id)||c.owned[id]!==undefined
       return <button key={id} disabled={!book && (!num || (mode==='sbc' && (locked||first||frozen||num<=1)))}
         className={known?'':'unknown'} draggable={mode==='team'} onDragStart={e=>e.dataTransfer.setData('text/plain',id)}
         onClick={()=>book?setDetail(id):onPick(id)}>
@@ -157,17 +160,20 @@ function Team({c,save,notify}:Props){
   const active=activeBonds(c.squad)
   function put(i:number,id:string){
     if(i<0){notify('先点首发卡腾出一个位置');return}
+    const reason=placeIssue(c,i,id)
+    if(reason){notify(reason);return}
     const n=place(c,i,id)
-    if(n===c){notify('同一选手只能上场一个版本');return}
+    if(n===c){notify('无法放置该卡牌');return}
     if(!save(n))return
     const first=n.earned.filter(b=>!c.earned.includes(b))
     if(first.length)setBanner(first.join(' · '))
     if(!c.muted)play(first.length?'bond':'lock')
     setSlot(id?n.squad.indexOf(''):i)
   }
+  const activePeak=c.squad.find(id=>!!pinnacle(id))
   return <div className="ut-team">
     <small>DREAM TEAM　/　03</small><h1>梦之队编队</h1>
-    <p>点选或拖入卡牌　·　点击首发移出</p>
+    <p>点选或拖入卡牌　·　点击首发移出　·　单套杯赛阵容限上 1 张巅峰卡{activePeak?'（当前已上阵：'+activePeak+'）':''}</p>
     <Slots size={5} training={c.training} ids={c.squad} focus={slot} remove={i=>c.squad[i]?put(i,''):setSlot(i)} drop={put}/>
     <div className="ut-bonds">{bonds.map(b=><div className={active.includes(b.name)?'done':''} key={b.name}>
       <strong>{c.earned.includes(b.name)?'★ ':'◇ '}{b.name}</strong><small>{b.details}</small></div>)}</div>
@@ -237,7 +243,7 @@ function ClubHome({duel}:{duel:()=>void}){
       }}/>:<>
         <header>
           <a href="./" aria-label="返回生涯大厅"><ArrowLeft size={19}/></a>
-          <strong><i>VCT</i>　传奇典藏 <small>公测 · BETA 2.2</small></strong>
+          <strong><i>VCT</i>　传奇典藏 <small>公测 · BETA 2.3</small></strong>
           <button className="ut-main" onClick={duel}>好友实时对决</button>
           <nav>{views.map((v,i)=><button key={v} aria-pressed={view===i} onClick={()=>{silence();setView(i);window.scrollTo(0,0)}}>{v}</button>)}</nav>
           <button aria-label={c.muted?'打开音效':'静音'} onClick={()=>{

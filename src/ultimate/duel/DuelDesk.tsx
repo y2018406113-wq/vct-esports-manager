@@ -50,7 +50,14 @@ function getClub(): Club | undefined {
 function relayURL() {
   const local = ['localhost', '127.0.0.1'].includes(location.hostname)
   if (!local) return (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/duel'
-  const port = location.port === '4299' ? ':8799' : location.port === '4298' ? ':8798' : ':8787'
+  const port =
+    location.port === '4300'
+      ? ':8800'
+      : location.port === '4299'
+        ? ':8799'
+        : location.port === '4298'
+          ? ':8798'
+          : ':8787'
   return 'ws://' + location.hostname + port + '/ws/duel'
 }
 
@@ -98,12 +105,13 @@ const labelPeriod: Record<string, string> = {
   H2: '下半场',
   OT: '加时赛',
 }
+const mapPoolList = ['abyss', 'bind', 'corrode', 'haven', 'lotus', 'summit', 'sunset'] as const
 
 function tacticLabel(code: string, attacking: boolean | undefined) {
   return (attacking === false ? labelTacticDef : labelTacticAtk)[code] || code
 }
 
-function Countdown({ state }: { state: RoomState }) {
+function Countdown({ state, showBar = false, maxSeconds }: { state: RoomState; showBar?: boolean; maxSeconds?: number }) {
   const [ms, setMs] = useState(() => state.deadline - state.now)
   useEffect(() => {
     const t = performance.now()
@@ -112,7 +120,19 @@ function Countdown({ state }: { state: RoomState }) {
     const id = window.setInterval(update, 100)
     return () => window.clearInterval(id)
   }, [state.deadline, state.now])
-  return <b className="duel-clock">{state.deadline ? Math.max(0, Math.ceil(ms / 1000)) + 's' : '—'}</b>
+  const sec = state.deadline ? Math.max(0, Math.ceil(ms / 1000)) : 0
+  const pct = maxSeconds && state.deadline ? Math.max(0, Math.min(100, (ms / (maxSeconds * 1000)) * 100)) : 0
+  if (showBar) {
+    return (
+      <div className="duel-timer-bar" data-testid="duel-timeout-progress">
+        <div className="duel-timer-track">
+          <span className="duel-timer-fill" style={{ width: pct + '%' }} />
+        </div>
+        <b className="duel-clock">{state.deadline ? sec + 's' : '—'}</b>
+      </div>
+    )
+  }
+  return <b className="duel-clock">{state.deadline ? sec + 's' : '—'}</b>
 }
 
 function honor(state: RoomState) {
@@ -128,6 +148,50 @@ function honor(state: RoomState) {
   } catch {
     /* purely honorary result never writes collection */
   }
+}
+
+function VsCardArray({ side, ids, title, statusText, ready, isSelf }: { side: Side; ids: string[]; title: string; statusText: string; ready: boolean; isSelf: boolean }) {
+  const avg = ids.length === 5 ? average(ids).toFixed(1) : '—'
+  return (
+    <div className={'duel-vs-camp camp-' + side + (ready ? ' is-ready' : '')}>
+      <div className="duel-camp-head">
+        <div>
+          <span className="duel-camp-tag">{side === 'A' ? 'TEAM A · 红方' : 'TEAM B · 青方'}{isSelf ? ' · 我方' : ''}</span>
+          <h3>{title}</h3>
+        </div>
+        <div className="duel-camp-meta">
+          <span className={'duel-led ' + (ready ? 'led-ready' : title === '等待好友加入' ? 'led-wait' : 'led-prep')}>{statusText}</span>
+          <b>均评 {avg}</b>
+        </div>
+      </div>
+      <div className="duel-vs-cards">
+        {Array.from({ length: 5 }, (_, i) => {
+          const id = ids[i]
+          const card = id ? cards[id] : undefined
+          return (
+            <div key={i} className={'duel-vs-slot' + (card ? ' filled grade-' + card.grade : ' empty')}>
+              {card ? (
+                <>
+                  <Portrait image={card.image} name={card.name} />
+                  <span className="duel-slot-ovr">{card.ovr}</span>
+                  <span className="duel-slot-grade">{card.grade}</span>
+                  <div className="duel-slot-info">
+                    <strong>{card.name}</strong>
+                    <small>{card.role} · {card.team}</small>
+                  </div>
+                </>
+              ) : (
+                <div className="duel-slot-blank">
+                  <span>0{i + 1}</span>
+                  <small>待锁定</small>
+                </div>
+              )}
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
 }
 
 export default function DuelDesk({ exit }: { exit: () => void }) {
@@ -303,7 +367,7 @@ export default function DuelDesk({ exit }: { exit: () => void }) {
   const copy = async (text: string) => {
     try {
       await navigator.clipboard.writeText(text)
-      setError('已复制')
+      setError('已复制到剪贴板')
     } catch {
       setError('请长按或手动复制上方内容')
     }
@@ -321,7 +385,6 @@ export default function DuelDesk({ exit }: { exit: () => void }) {
   }
 
   const seat = state?.seats[state.side]
-  const foe = state?.seats[state.side === 'A' ? 'B' : 'A']
   const localCards = useMemo(() => pool.filter(p => !!club?.owned[p.id]), [club])
   const report = state?.result
   const currentMap = liveMeta ? MAPS_BY_ID[liveMeta.mapId] : undefined
@@ -368,38 +431,46 @@ export default function DuelDesk({ exit }: { exit: () => void }) {
   )
 
   const board = state && (
-    <section className="duel-control" data-testid="duel-control">
-      <div className="duel-line">
-        <strong>
-          房间 {state.code} · {state.side === 'A' ? 'A队 / 红' : 'B队 / 青'} · {connected ? '在线' : '重连中…'}
-        </strong>
-        <Countdown state={state} />
-        <span>同步 {state.speed}x</span>
-        <strong className="duel-badge-observer" data-testid="duel-vision-mode">
-          全图 2.5D 转播视角
-        </strong>
-        <span className="duel-period-tag" data-testid="duel-timeout-period">
-          {labelPeriod[state.timeoutPeriod] || state.timeoutPeriod} · 配额 {state.timeoutMax} 次
-        </span>
+    <section className="duel-control duel-studio-bar" data-testid="duel-control">
+      <div className="duel-studio-top">
+        <div className="duel-studio-id">
+          <span className="duel-live-dot" />
+          <strong>VCT STUDIO · 房间 {state.code}</strong>
+          <span className={'duel-side-chip side-' + state.side}>{state.side === 'A' ? 'A队 · 红方' : 'B队 · 青方'}</span>
+          <span className="duel-conn-pill">{connected ? 'LIVE 同步 ' + state.speed + 'x' : '重连中…'}</span>
+        </div>
+        <div className="duel-studio-badges">
+          <strong className="duel-badge-observer" data-testid="duel-vision-mode">
+            全图 2.5D 转播视角
+          </strong>
+          <span className="duel-period-tag" data-testid="duel-timeout-period">
+            {labelPeriod[state.timeoutPeriod] || state.timeoutPeriod} · 暂停配额 {state.timeoutMax}
+          </span>
+          <Countdown state={state} />
+        </div>
       </div>
 
-      <div className="duel-line">
+      <div className="duel-studio-teams">
         {(['A', 'B'] as const).map(s => (
-          <span key={s} className={'duel-team-' + s}>
-            {state.seats[s]?.name}{' '}
+          <div key={s} className={'duel-mini-team duel-team-' + s}>
+            <span className="duel-mini-name">{state.seats[s]?.name}</span>
             <b data-testid={'duel-timeouts-' + s}>
               暂停 {state.timeouts[s]}/{state.timeoutMax}
             </b>
+            <span className="duel-quota-dots" aria-hidden="true">
+              {Array.from({ length: state.timeoutMax }, (_, idx) => (
+                <i key={idx} className={idx < state.timeouts[s] ? 'on' : ''} />
+              ))}
+            </span>
             {state.queuedTimeouts[s] && (
               <em className="duel-queued-tag" data-testid={'duel-timeout-queued-' + s}>
-                {' '}
-                · 已预约下回合暂停
+                已预约下回合暂停
               </em>
             )}
             {state.bonds[s].map(b => (
-              <b key={b}> ◆ {b}</b>
+              <b key={b} className="duel-bond-pill">◆ {b}</b>
             ))}
-          </span>
+          </div>
         ))}
       </div>
 
@@ -431,24 +502,32 @@ export default function DuelDesk({ exit }: { exit: () => void }) {
 
       {state.stage === 'TIMEOUT' && (
         <div className="duel-timeout-banner" data-testid="duel-timeout">
-          <div className="duel-line">
-            <strong>⏸ 战术暂停窗 · 发起方：{timeoutCallersLabel}</strong>
+          <div className="duel-timeout-head">
+            <div className="duel-timeout-title">
+              <span className="duel-lock-glow">🔒 暗选保密锁定</span>
+              <strong>⏸ VCT 战术暂停窗 · 发起方：{timeoutCallersLabel}</strong>
+            </div>
             <span className="duel-opponent-pill" data-testid="duel-opponent-status">
-              对手状态：{state.opponentReady ? '已锁定战术' : '等待调整'}
+              对手状态：{state.opponentReady ? '已锁定战术 ✓' : '等待调整…'}
             </span>
           </div>
+          <Countdown state={state} showBar maxSeconds={30} />
           <p className="duel-blind-note">
-            暗选保密：对手无法看到我方当前选择，双方锁定或倒计时结束后同步揭示并直接进入下回合（回合中不开放实时微操）。
+            暗选保密：双方指令全程加密互不可见，双方锁定或 30s 倒计时结束后同步揭示并直接开打（回合中无实时微操）。
           </p>
         </div>
       )}
 
       {state.stage === 'BUY' && (
         <div className="duel-prep-banner" data-testid="duel-buy-panel">
-          <span>备战暗选期 · 双方指令互不可见，锁定或倒计时结束后同步揭示</span>
-          <strong className="duel-opponent-pill" data-testid="duel-opponent-status">
-            对手状态：{state.opponentReady ? '已锁定战术' : '等待调整'}
-          </strong>
+          <div className="duel-prep-head">
+            <span className="duel-lock-glow">🔒 备战暗选保密</span>
+            <span>双方经济与战术互不可见，锁定或倒计时结束同步揭示</span>
+            <strong className="duel-opponent-pill" data-testid="duel-opponent-status">
+              对手状态：{state.opponentReady ? '已锁定战术 ✓' : '等待调整…'}
+            </strong>
+          </div>
+          <Countdown state={state} showBar maxSeconds={10} />
         </div>
       )}
 
@@ -492,7 +571,7 @@ export default function DuelDesk({ exit }: { exit: () => void }) {
             disabled={seat?.ready || !connected}
             onClick={() => send('ROUND_READY', { intent })}
           >
-            {seat?.ready ? '已锁定战术' : state.stage === 'TIMEOUT' ? '锁定暂停战术' : '锁定本回合战术'}
+            {seat?.ready ? '已锁定战术 ✓' : state.stage === 'TIMEOUT' ? '锁定暂停战术' : '锁定本回合战术'}
           </button>
         </div>
       )}
@@ -500,7 +579,7 @@ export default function DuelDesk({ exit }: { exit: () => void }) {
       {showRevealed && revealed && (
         <div className="duel-revealed" data-testid="duel-revealed-tactics">
           <strong>
-            R{revealed.roundNumber} 战术已同步揭示{revealed.timeoutSides.length ? ' · 暂停生效' : ''}
+            R{revealed.roundNumber} 战术同步揭示{revealed.timeoutSides.length ? ' · 暂停增益生效' : ''}
           </strong>
           <span className="duel-team-A">
             A：{labelBuy[revealed.A.buy]} / {tacticLabel(revealed.A.tactic, liveMeta ? liveMeta.attackingSide === 'A' : undefined)}
@@ -513,9 +592,9 @@ export default function DuelDesk({ exit }: { exit: () => void }) {
         </div>
       )}
 
-      <div className="duel-line">
+      <div className="duel-line duel-action-strip">
         {(state.stage === 'BUY' || state.stage === 'LIVE' || state.stage === 'TIMEOUT') && (
-          <button data-testid="duel-timeout-btn" disabled={!canRequestTimeout} onClick={() => send('TIMEOUT')}>
+          <button className="duel-timeout-cta" data-testid="duel-timeout-btn" disabled={!canRequestTimeout} onClick={() => send('TIMEOUT')}>
             {timeoutBtnLabel}
           </button>
         )}
@@ -525,7 +604,7 @@ export default function DuelDesk({ exit }: { exit: () => void }) {
           </button>
         ))}
       </div>
-      {emote && <div role="status">{emote}</div>}
+      {emote && <div className="duel-emote-toast" role="status">{emote}</div>}
       {flash && (
         <div className={'duel-flash duel-team-' + flash.side} data-testid="duel-spotlight">
           <Portrait name={cards[flash.card]!.name} image={cards[flash.card]!.image} />
@@ -592,12 +671,15 @@ export default function DuelDesk({ exit }: { exit: () => void }) {
   }
 
   return (
-    <main className="duel-shell">
+    <main className="duel-shell duel-studio">
       <FirstVisitFanNotice />
-      <header className="duel-line">
-        <button onClick={leave}>← 返回典藏</button>
-        <strong>VCT // 好友实时对决 · 全图 2.5D 转播</strong>
-        <span>{connected ? '连接中' : '尚未连接'}</span>
+      <header className="duel-studio-header">
+        <button className="duel-back-btn" onClick={leave}>← 返回典藏</button>
+        <div className="duel-brand-title">
+          <small>VCT STUDIO 2.0 // LIVE ARENA</small>
+          <strong>好友实时对决 · 全图 2.5D 转播演播室</strong>
+        </div>
+        <span className={'duel-status-chip ' + (connected ? 'online' : '')}>{connected ? '● 演播室已连线' : '○ 待创建/加入'}</span>
       </header>
       {error && (
         <div role="status" className="duel-alert">
@@ -605,106 +687,199 @@ export default function DuelDesk({ exit }: { exit: () => void }) {
         </div>
       )}
       {!state ? (
-        <section className="duel-stage">
-          <h1>好友对决</h1>
-          <p>6 位房间号 · 全图 2.5D 转播视角 · VCT 教练战术暂停（上下半场各 2 次 / 加时 1 次）· 备战暗选同步揭示 · 仅基础卡纯荣誉赛</p>
-          <label>
-            战队名
-            <input value={name} maxLength={20} onChange={e => setName(e.target.value)} />
-          </label>
-          <div className="duel-intents">
-            <label>
-              赛制
-              <select aria-label="联机赛制" value={rules.bestOf} onChange={e => setRules({ ...rules, bestOf: Number(e.target.value) as 1 | 3 })}>
-                <option value={1}>BO1</option>
-                <option value={3}>BO3</option>
-              </select>
-            </label>
-            <label>
-              房规
-              <select aria-label="联机房规" value={rules.fair ? 'fair' : 'peak'} onChange={e => setRules({ ...rules, fair: e.target.value === 'fair' })}>
-                <option value="peak">无限制经典战</option>
-                <option value="fair">蓝紫公平房 ≤84</option>
-              </select>
-            </label>
-            <label>
-              BP 时长
-              <select aria-label="BP时长" value={rules.bpSeconds} onChange={e => setRules({ ...rules, bpSeconds: Number(e.target.value) as 15 | 30 })}>
-                <option value={15}>15 秒</option>
-                <option value={30}>30 秒</option>
-              </select>
-            </label>
-            <button className="duel-primary" data-testid="duel-create" disabled={connected} onClick={() => connect({ type: 'CREATE', name, rules })}>
-              创建房间
-            </button>
+        <section className="duel-stage duel-entry" data-testid="duel-entry-stage">
+          <div className="duel-entry-hero">
+            <small>BROADCAST MATCHMAKING</small>
+            <h1>VCT 好友约战演播室</h1>
+            <p>基础 60 卡池纯荣誉竞技（禁用培养加成与巅峰卡）· 双方实时 2.5D 全图转播与教练战术博弈</p>
+            <div className="duel-feature-pills">
+              <span>全图 2.5D 转播视角</span>
+              <span>VCT 教练暂停 2+2+1</span>
+              <span>备战暗选保密揭示</span>
+              <span>蓝紫公平房 ≤84 / 经典战</span>
+            </div>
           </div>
-          <div className="duel-line">
-            <input aria-label="6位房间号" value={code} maxLength={6} inputMode="numeric" onChange={e => setCode(e.target.value.replace(/\D/g, ''))} />
-            <button data-testid="duel-join" disabled={connected || !/^\d{6}$/.test(code)} onClick={() => connect({ type: 'JOIN', code, name })}>
-              加入房间
-            </button>
+
+          <div className="duel-entry-grid">
+            <div className="duel-entry-card">
+              <h2>创建约战房间</h2>
+              <label>
+                战队简称
+                <input value={name} maxLength={20} onChange={e => setName(e.target.value)} />
+              </label>
+              <div className="duel-intents">
+                <label>
+                  赛制
+                  <select aria-label="联机赛制" value={rules.bestOf} onChange={e => setRules({ ...rules, bestOf: Number(e.target.value) as 1 | 3 })}>
+                    <option value={1}>BO1 单图决胜</option>
+                    <option value={3}>BO3 三图两胜</option>
+                  </select>
+                </label>
+                <label>
+                  房规
+                  <select aria-label="联机房规" value={rules.fair ? 'fair' : 'peak'} onChange={e => setRules({ ...rules, fair: e.target.value === 'fair' })}>
+                    <option value="peak">无限制经典战</option>
+                    <option value="fair">蓝紫公平房 ≤84</option>
+                  </select>
+                </label>
+                <label>
+                  BP 时长
+                  <select aria-label="BP时长" value={rules.bpSeconds} onChange={e => setRules({ ...rules, bpSeconds: Number(e.target.value) as 15 | 30 })}>
+                    <option value={15}>15 秒快节奏</option>
+                    <option value={30}>30 秒深度博弈</option>
+                  </select>
+                </label>
+              </div>
+              <button className="duel-primary duel-full-btn" data-testid="duel-create" disabled={connected} onClick={() => connect({ type: 'CREATE', name, rules })}>
+                开启演播室房间 →
+              </button>
+            </div>
+
+            <div className="duel-entry-card">
+              <h2>输入房间号加入</h2>
+              <p className="duel-entry-hint">输入好友发来的 6 位数字房间号，或直接打开好友邀请链接自动入席 B 队。</p>
+              <label>
+                战队简称
+                <input value={name} maxLength={20} onChange={e => setName(e.target.value)} />
+              </label>
+              <label>
+                6 位数字房间号
+                <input aria-label="6位房间号" placeholder="例如 482910" value={code} maxLength={6} inputMode="numeric" onChange={e => setCode(e.target.value.replace(/\D/g, ''))} />
+              </label>
+              <button className="duel-primary duel-full-btn" data-testid="duel-join" disabled={connected || !/^\d{6}$/.test(code)} onClick={() => connect({ type: 'JOIN', code, name })}>
+                加入演播室对决 →
+              </button>
+              {resume && (
+                <button className="duel-full-btn" onClick={() => connect({ type: 'RESUME', code: resume.code, token: resume.token })}>
+                  恢复上次房间 {resume.code}
+                </button>
+              )}
+            </div>
           </div>
-          {resume && <button onClick={() => connect({ type: 'RESUME', code: resume.code, token: resume.token })}>恢复房间 {resume.code}</button>}
+
+          <div className="duel-map-strip">
+            <small>本季 7 图轮换池</small>
+            <div className="duel-map-chips">
+              {mapPoolList.map(id => (
+                <div key={id} className="duel-map-chip">
+                  <strong>{MAPS_BY_ID[id].nameZh}</strong>
+                  <span>{id.toUpperCase()} · {MAPS_BY_ID[id].sites.join('/')} 点</span>
+                </div>
+              ))}
+            </div>
+          </div>
         </section>
       ) : state.stage === 'LOBBY' ? (
-        <section className="duel-stage">
-          <h1 data-testid="duel-room-code">{state.code}</h1>
-          <button onClick={() => copy(roomInvite)}>复制邀请链接</button>
-          <input readOnly value={roomInvite} aria-label="邀请链接" />
-          <p>
-            BO{state.rules.bestOf} · {state.rules.fair ? '蓝紫公平' : '无限制经典'} · BP {state.rules.bpSeconds}s · <strong>全图 2.5D 转播视角</strong>
-          </p>
-          <p>
-            我方 {seat?.ready ? '已就绪' : '未就绪'} · 好友 {foe ? (foe.ready ? '已就绪' : '已加入') : '等待加入'}
-          </p>
-          <div className="duel-line">
-            <button
-              data-testid="duel-rental-fair"
-              onClick={() => {
-                setLineup([...rentals.fair])
-                send('LINEUP', { rental: 'fair' })
-              }}
-            >
-              租借 {average(rentals.fair).toFixed(1)} 分蓝紫队
-            </button>
-            <button
-              data-testid="duel-rental-peak"
-              disabled={state.rules.fair}
-              onClick={() => {
-                setLineup([...rentals.peak])
-                send('LINEUP', { rental: 'peak' })
-              }}
-            >
-              租借 {average(rentals.peak).toFixed(1)} 分明星队
-            </button>
+        <section className="duel-stage duel-lobby-studio" data-testid="duel-vs-stage">
+          <div className="duel-vs-topbar">
+            <div className="duel-invite-card">
+              <small>ROOM CODE · 邀请码</small>
+              <div className="duel-invite-row">
+                <h1 data-testid="duel-room-code">{state.code}</h1>
+                <button className="duel-primary" onClick={() => copy(roomInvite)}>复制邀请链接</button>
+              </div>
+              <input readOnly value={roomInvite} aria-label="邀请链接" />
+            </div>
+            <div className="duel-rule-badges">
+              <span className="badge-gold">BO{state.rules.bestOf}</span>
+              <span className={state.rules.fair ? 'badge-cyan' : 'badge-red'}>{state.rules.fair ? '蓝紫公平房 ≤84' : '无限制经典战'}</span>
+              <span className="badge-blue">全图 2.5D 转播</span>
+              <span className="badge-slate">VCT 暂停 2+2+1</span>
+              <span className="badge-slate">BP {state.rules.bpSeconds}s</span>
+            </div>
           </div>
-          <div className="duel-line">
-            <strong>
-              自选首发：{lineup.length}/5 · 均评 {average(lineup).toFixed(1)}
-            </strong>
-            <button onClick={() => setLineup([])}>清空</button>
+
+          <div className="duel-vs-arena">
+            <VsCardArray
+              side="A"
+              ids={state.seats.A?.lineup ?? []}
+              title={state.seats.A?.name ?? '等待房主'}
+              statusText={state.seats.A?.ready ? '● 已就绪' : state.seats.A ? '● 备战布阵中' : '○ 等待加入'}
+              ready={Boolean(state.seats.A?.ready)}
+              isSelf={state.side === 'A'}
+            />
+            <div className="duel-vs-emblem" aria-hidden="true">
+              <span>VS</span>
+              <small>HONOR DUEL</small>
+            </div>
+            <VsCardArray
+              side="B"
+              ids={state.seats.B?.lineup ?? []}
+              title={state.seats.B?.name ?? '等待好友加入'}
+              statusText={state.seats.B?.ready ? '● 已就绪' : state.seats.B ? '● 备战布阵中' : '○ 等待好友'}
+              ready={Boolean(state.seats.B?.ready)}
+              isSelf={state.side === 'B'}
+            />
           </div>
-          <div className="duel-roster">
-            {lineup.map(id => (
-              <button key={id} onClick={() => setLineup(lineup.filter(x => x !== id))}>
-                {cards[id]?.name} {cards[id]?.ovr} ×
-              </button>
-            ))}
+
+          <div className="duel-lobby-deck">
+            <div className="duel-deck-actions">
+              <div className="duel-line">
+                <button
+                  data-testid="duel-rental-fair"
+                  onClick={() => {
+                    setLineup([...rentals.fair])
+                    send('LINEUP', { rental: 'fair' })
+                  }}
+                >
+                  租借 {average(rentals.fair).toFixed(1)} 分蓝紫队
+                </button>
+                <button
+                  data-testid="duel-rental-peak"
+                  disabled={state.rules.fair}
+                  onClick={() => {
+                    setLineup([...rentals.peak])
+                    send('LINEUP', { rental: 'peak' })
+                  }}
+                >
+                  租借 {average(rentals.peak).toFixed(1)} 分明星队
+                </button>
+              </div>
+              <div className="duel-line">
+                <button disabled={!!lineupIssue(lineup, state.rules.fair)} onClick={() => send('LINEUP', { ids: lineup })}>
+                  确认自选阵容 ({lineup.length}/5 · {average(lineup).toFixed(1)})
+                </button>
+                <button className="duel-primary" data-testid="duel-ready" disabled={!seat?.lineup.length || seat.ready} onClick={() => send('READY')}>
+                  {seat?.ready ? '已锁定就绪 ✓' : '准备就绪 · 开打 BP →'}
+                </button>
+              </div>
+            </div>
+
+            <div className="duel-picker-panel">
+              <div className="duel-line">
+                <strong>
+                  自选基础卡首发：{lineup.length}/5 · 均评 {average(lineup).toFixed(1)}（联机禁用培养加成与巅峰卡）
+                </strong>
+                <button onClick={() => setLineup([])}>清空重选</button>
+              </div>
+              <div className="duel-roster">
+                {lineup.map(id => (
+                  <button key={id} className="duel-picked-chip" onClick={() => setLineup(lineup.filter(x => x !== id))}>
+                    {cards[id]?.name} {cards[id]?.ovr} ×
+                  </button>
+                ))}
+              </div>
+              <div className="duel-roster">
+                {localCards.map(p => (
+                  <button key={p.id} disabled={lineup.length >= 5 || lineup.some(id => cards[id]?.name === p.name)} onClick={() => setLineup([...lineup, p.id])}>
+                    {p.name} {p.ovr} · {p.grade}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
-          <div className="duel-roster">
-            {localCards.map(p => (
-              <button key={p.id} disabled={lineup.length >= 5 || lineup.some(id => cards[id]?.name === p.name)} onClick={() => setLineup([...lineup, p.id])}>
-                {p.name} {p.ovr}
-              </button>
-            ))}
+
+          <div className="duel-map-strip compact">
+            <small>对局地图池 · 双方就绪后进入实时 BP</small>
+            <div className="duel-map-chips">
+              {mapPoolList.map(id => (
+                <div key={id} className="duel-map-chip">
+                  <strong>{MAPS_BY_ID[id].nameZh}</strong>
+                  <span>{MAPS_BY_ID[id].sites.join('/')} 点</span>
+                </div>
+              ))}
+            </div>
           </div>
-          <button disabled={!!lineupIssue(lineup, state.rules.fair)} onClick={() => send('LINEUP', { ids: lineup })}>
-            确认自选阵容
-          </button>
-          <button className="duel-primary" data-testid="duel-ready" disabled={!seat?.lineup.length || seat.ready} onClick={() => send('READY')}>
-            {seat?.ready ? '已就绪' : '准备就绪'}
-          </button>
-          <p>{seat?.lineup.map(id => cards[id]?.name).join(' / ')}</p>
         </section>
       ) : state.stage === 'BP' && state.bp ? (
         <BpDesk state={state} send={send} />
@@ -733,31 +908,34 @@ function BpDesk({ state, send }: { state: RoomState; send: Send }) {
   const mine = step?.actor === state.side
   const maps = step?.kind.startsWith('DECIDER') ? bp.deciderPool : bp.availableMaps
   return (
-    <section className="duel-stage" data-testid="duel-bp">
-      <div className="duel-line">
-        <h1>实时 BP · {step?.labelZh}</h1>
+    <section className="duel-stage duel-bp-studio" data-testid="duel-bp">
+      <div className="duel-line duel-bp-head">
+        <div>
+          <small>LIVE MAP VETO // BO{state.rules.bestOf}</small>
+          <h1>实时 BP · {step?.labelZh}</h1>
+        </div>
         <Countdown state={state} />
       </div>
-      <p>{mine ? '轮到我方' : '等待对手'} · 超时自动选择 · 全图 2.5D 转播视角</p>
+      <p className={mine ? 'duel-turn-mine' : 'duel-turn-foe'}>{mine ? '● 轮到我方决策 · 请在倒计时内选择' : '○ 等待对手操作…'} · 全图 2.5D 转播视角</p>
       {step?.kind === 'SIDE' ? (
         <div className="duel-line">
           {(['ATTACK', 'DEFEND'] as const).map(stance => (
-            <button data-testid={'duel-side-' + stance} key={stance} disabled={!mine} onClick={() => send('BP_ACTION', { step: bp.currentStepIndex, stance })}>
-              {stance === 'ATTACK' ? '先攻' : '先守'}
+            <button className="duel-primary" data-testid={'duel-side-' + stance} key={stance} disabled={!mine} onClick={() => send('BP_ACTION', { step: bp.currentStepIndex, stance })}>
+              {stance === 'ATTACK' ? '先攻 ATTACK' : '先守 DEFEND'}
             </button>
           ))}
         </div>
       ) : (
         <div className="duel-maps">
           {maps.map(id => (
-            <button data-testid={'duel-map-' + id} key={id} disabled={!mine} onClick={() => send('BP_ACTION', { step: bp.currentStepIndex, mapId: id })}>
-              {MAPS_BY_ID[id].nameZh}
-              <small>{id}</small>
+            <button className="duel-map-card" data-testid={'duel-map-' + id} key={id} disabled={!mine} onClick={() => send('BP_ACTION', { step: bp.currentStepIndex, mapId: id })}>
+              <strong>{MAPS_BY_ID[id].nameZh}</strong>
+              <small>{id.toUpperCase()} · {MAPS_BY_ID[id].sites.join('/')} 点</small>
             </button>
           ))}
         </div>
       )}
-      <ol>
+      <ol className="duel-veto-log">
         {bp.vetoLog.map((log, i) => (
           <li key={i}>{log.reasonZh}</li>
         ))}

@@ -34,6 +34,26 @@
 .ut-trio button>span:not(.ut-card){padding:4px 0;border-top:1px solid var(--line)}
 .ut-trio button>span:not(.ut-card) strong,.ut-goals b{color:var(--gold)}
 .ut-goals .ut-main{margin-top:16px;width:100%}
+.ut-milestones{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:0 0 12px;font-size:11px;color:var(--mist)}
+.ut-milestones span{padding:3px 6px;background:#ffffff0a;border-left:2px solid #ffffff26;text-align:center}
+.ut-milestones span.reached{color:#73ebae;border-color:#73ebae;background:#73ebae16}
+.ut-peak-tiers{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:14px 0 4px}
+.ut-peak-tier{padding:10px 12px;background:#10131ec9;border:1px solid var(--line);font-size:12px}
+.ut-peak-tier b{display:block;color:var(--gold);margin-bottom:3px;font-size:13px}
+.ut-peak-tier span{color:#c9cad4}
+.ut-peak-tier.current{border-color:var(--gold);background:linear-gradient(120deg,#3d2b18c9,#121622)}
+.ut-peak-tier.done{border-color:#73ebae;background:#0e261dc9}
+.ut-peak-tier.done b{color:#73ebae}
+.ut-trio button.owned-peak{border:1px solid #ffd48088}
+.ut-mother-pill{margin:6px 0 8px;padding:4px 7px;font-size:11px;border-radius:3px;background:#ffffff0d;border-left:2px solid #ff7a89;color:#f1c4c8}
+.ut-mother-pill.progress{border-color:#f5c56b;color:#ffe2a6}
+.ut-mother-pill.ready{border-color:#73ebae;color:#8ef4c2;background:#73ebae16}
+.ut-redeem-box{margin-top:12px}
+.ut-redeem-box button{width:100%;min-height:42px;border:1px solid #ffda9255;background:#1a1e2e;color:var(--gold);font-weight:700}
+@media(max-width:720px){
+  .ut-peak-tiers{grid-template-columns:1fr}
+  .ut-milestones{grid-template-columns:repeat(2,1fr)}
+}
 .ut-coronation,.ut-confirm{text-align:center}
 .ut dialog.ut-confirm{position:fixed;inset:0;margin:auto;color:inherit}
 .ut dialog.ut-confirm::backdrop{background:#07090eea}

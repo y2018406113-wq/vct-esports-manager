@@ -32,12 +32,12 @@ it('三胜六包逐轮入库、永久首冠标记、奖项键唯一和上一届�
   for(let round=0;round<3;round++){
     const report=final(c)
     c=settle(c,report)
-    expect(c.stock.basic).toBe(round+1)
+    expect(c.stock.basic).toBe(round===2?4:round+1)
     expect(c.titles).toBe(Number(round===2))
     expect(settle(c,report)).toBe(c)
     expect(settle(c,first)).toBe(c)
   }
-  expect(c.stock).toEqual({basic:3,league:2,gold:1})
+  expect(c.stock).toEqual({basic:4,league:2})
   const receipts=c.cup!.results.flatMap(r=>r.receipts)
   expect(new Set(receipts.map(r=>r.key)).size).toBe(4)
   const retry=enter(c,'ut-test2',()=>.7)
@@ -90,17 +90,17 @@ it('只给真实完赛的报名五人记成长，重放、退赛和改首发不�
   const out={...c,cup:{...c.cup!,status:'out' as const}}
   expect(settle(out,s)).toBe(out)
   const n=settle(c,s)
-  expect(n).toMatchObject({played:1,shards:2,wins:0})
+  expect(n).toMatchObject({played:1,shards:1,wins:0})
   expect(Object.keys(n.training!)).toEqual(lineup)
-  expect(n.training!.Life!.xp).toBe(100)
+  expect(n.training!.Life!.xp).toBe(12)
   expect(settle(n,s)).toBe(n)
   const second=enter({...n,squad:lineup},'ut-test2')
   const lost=settle(second,final(second,false))
-  expect(lost).toMatchObject({played:2,shards:4,wins:0,stock:{basic:1}})
-  expect(lost.training!.Life!.xp).toBe(200)
+  expect(lost).toMatchObject({played:2,shards:2,wins:0,stock:{basic:1}})
+  expect(lost.training!.Life!.xp).toBe(24)
 })
 
-it('从新档实际拆首赠，合成 24 轮合法 BO1 终场即可达标，不依赖抽中任何指定明星',()=>{
+it('新档拆首赠按长线杯赛成长，CN 夺冠解锁东京但不速成满级',()=>{
   let c=initial()
   for(const pack of ['basic','basic','basic','league','league'] as const){
     c=openPack(c,pack,()=>.43)
@@ -108,14 +108,24 @@ it('从新档实际拆首赠，合成 24 轮合法 BO1 终场即可达标，不�
   }
   c.squad=Object.keys(c.owned).slice(0,5)
   const id=peaks[1]!.id
-  for(let round=0;round<24;round++){
-    if(c.cup?.status!=='active')c=enter(c,'season-'+round.toString(16),()=>.4,round<15?'cn':'tokyo')
+  for(let round=0;round<12;round++){
+    if(c.cup?.status!=='active')c=enter(c,'season-'+round.toString(16),()=>.4,round<6?'cn':'tokyo')
     expect(fuse(c,id)).toBe(c)
-    // CN 五冠，东京前四届进半决赛后落败，末届首轮负，全部按 BO1 走真实的校验与发奖逻辑。
-    c=settle(c,final(c,round<15||round%2===1&&round!==23))
-    if(round===2)c=specialize(c,c.squad[0]!,'strike')
+    const isBo3=c.cup!.tour==='tokyo'&&c.cup!.results.length===2
+    const {id:matchId,teamA,teamB}=c.cup!.match
+    const report:Parameters<typeof settle>[1]=isBo3
+      ? {matchId,teamA,teamB,phase:'MATCH_END',
+          bo3:{seriesId:matchId,bestOf:3,currentMapIndex:1,mapOrder:['haven','bind','sunset'],mapScores:[],teamAMapsWon:2,teamBMapsWon:0},
+          mapScoreRecords:['haven','bind'].map(m=>({mapId:m as 'haven'|'bind',teamAScore:13,teamBScore:8,winnerId:teamA.id,mvpPlayerId:teamA.roster[0]!.id}))}
+      : final(c,true)
+    c=settle(c,report)
   }
-  expect(c.played).toBe(24)
-  expect(c.shards).toBe(87)
-  expect(fuse(c,id).peak).toBe(id)
+  expect(c.played).toBe(12)
+  // 6 CN wins (270) + 6 Tokyo wins (390) = 660 XP -> Lv.2 (not Lv.4!)
+  expect(c.training![c.squad[0]!]!.xp).toBeGreaterThanOrEqual(450)
+  expect(c.training![c.squad[0]!]!.xp).toBeLessThan(2600)
+  c=specialize(c,c.squad[0]!,'strike')
+  expect(c.training![c.squad[0]!]!.path).toBe('strike')
+  // Still cannot fuse peak early (needs 60 matches, 180 shards, Lv.4 mother card)
+  expect(fuse(c,id)).toBe(c)
 })

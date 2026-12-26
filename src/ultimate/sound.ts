@@ -1,5 +1,5 @@
 // 瞬态反馈。所有声源共用可淡出的总线，用户手势前不创建音频上下文。
-type Cue='tear'|'hit'|'drop'|'lock'|'fusion'|'bond'|'spotlight'
+type Cue='tear'|'hit'|'drop'|'peak'|'lock'|'fusion'|'bond'|'spotlight'
 let ctx:AudioContext|undefined
 let bus:GainNode|undefined
 export function unlock(){
@@ -45,6 +45,13 @@ export function play(cue:Cue){
   }else if(cue==='tear'){
     pulse(95,930,.72,.52,'triangle')
     for(let i=0;i<14;i++)pulse(800+i*155,240,.046,.12,'sawtooth',i*.021)
+  }else if(cue==='peak'){
+    pulse(140,28,1.9,.98)
+    pulse(220,880,.75,.34,'sawtooth',.04)
+    for(let i=0;i<7;i++){
+      pulse(1174.66+i*180,1046.5+i*120,.65,.22/(i+1),'triangle',.07*i)
+      pulse(2637+i*240,2093,.55,.13/(i+1),'sine',.09*i)
+    }
   }else if(cue==='drop'){
     pulse(176,34,1.4,.94)
     for(let i=0;i<5;i++){

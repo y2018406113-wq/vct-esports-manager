@@ -70,7 +70,7 @@ export function buildSide(fixture:string,side:TeamSide,lineup:string[],name:stri
     const role=roles[card.role][0]
     return {
       id,teamId,role,name:card.name,handle:card.name,nationality:'',rating:card.ovr,
-      ...attributes(card,active),traits:target?[]:playStyle(base),iglReading:card.iglReading,iglCalling:card.iglCalling,
+      ...attributes(card,active),traits:playStyle(base),iglReading:card.iglReading,iglCalling:card.iglCalling,
       agentPool:AGENTS.filter(a=>a.role===role).map(a=>a.id),
     }
   })

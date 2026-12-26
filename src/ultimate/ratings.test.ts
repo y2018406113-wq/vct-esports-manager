@@ -50,12 +50,13 @@ it('fair rental and top S + cheap captain are counted by actual rating and fixed
  }
  expect(lineupIssue(['24首尔ZmjjKK','23洛杉矶Demon1','Boo','Laz','mindfreak'],true)).not.toBe('')
 })
+import {edition} from './development'
 it('guaranteed hero uses rarity before overall score, no exceptional SSR filler, SBC protection/level checks',()=>{
  expect(byGrade.SSR.some(c=>c.id==='23洛杉矶Ethan')).toBe(true)
  for(const roll of [0,.01,.2,.9999])for(const pack of ['basic','gold','legend'] as const){
   const [hero,...fill]=draw(pack,()=>roll)
   expect(fill.every(id=>['SR','R'].includes(cards[id]!.grade))).toBe(true)
-  if(pack==='gold')expect(['SSR','S']).toContain(cards[hero!]!.grade)
+  if(pack==='gold')expect(['SSR','S']).toContain(edition(hero!)!.grade)
  }
  const c={...initial(),owned:Object.fromEntries(pool.map(p=>[p.id,2]))}
  expect(available(c,stageOf(c,'cycle')!,'23洛杉矶Ethan')).toBe(0)

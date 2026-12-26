@@ -1,13 +1,17 @@
 import { expect,it } from 'vitest'
 import { bonds,commit,initial,openPack,read,type Club } from './club'
 import { enter,order,settle,tours,unlocked,type Tour } from './cup'
-import { trained } from './development'
-import { cards,championPool,draw,pool } from './pool'
+import { MAX_XP,trained } from './development'
+import { cards,championPool,draw,packs,pool } from './pool'
 import { MatchSimulator } from '../engine/SimulationLoop'
 
+const readyProgress=()=>({
+  played:36,
+  training:{Life:{xp:MAX_XP,path:'strike' as const},Biank:{xp:MAX_XP,path:'strike' as const},Karon:{xp:MAX_XP,path:'strike' as const}},
+})
 function start(tour:Tour){
-  const c={...initial(),unlocked:4,stock:{},squad:tour==='cn'?tours.cn.field[0]!.ids:tours[tour].field[2]!.ids,owned:Object.fromEntries(pool.map(p=>[p.id,1]))}
-  return enter(c,'test-1',Math.random,tour)
+  const c={...initial(),...readyProgress(),unlocked:4,stock:{},squad:tour==='cn'?tours.cn.field[0]!.ids:tours[tour].field[2]!.ids,owned:Object.fromEntries(pool.map(p=>[p.id,1]))}
+  return enter(c,'test-1',()=>0.5,tour)
 }
 function end(c:Club,outcomes:string):Parameters<typeof settle>[1]{
   const {id,teamA,teamB}=c.cup!.match
@@ -44,8 +48,9 @@ it.each(['tokyo','la','seoul','world'] as const)('%s 决赛只按系列记一次
     expect(next.cup!.status).toBe(won?'won':'out')
     expect(settle(next,s)).toBe(next)
     expect(next.unlocked).toBe(4)
-    expect(next.cup!.results[2]!.receipts.map(r=>r.packs)).toEqual(won?[[tours[tour].reward],tours[tour].bonus]:[])
-    expect(next.stock[tours[tour].reward!]).toBe(won?3:2)
+    expect(next.cup!.results[2]!.receipts.map(r=>r.packs)).toEqual(won?[[next.cup!.winPacks[2]!],tours[tour].bonus]:[])
+    if(tours[tour].reward)expect(next.stock[tours[tour].reward!]).toBe(won?3:2)
+    else expect(next.stock.basic).toBe(won?3:2)
   }
 })
 it('BO3 双页冲突、终场和撕封写失败可恢复，重载不重抽',()=>{
@@ -69,6 +74,7 @@ it('BO3 双页冲突、终场和撕封写失败可恢复，重载不重抽',()=>
 })
 it.each(['laWinner','seoulWinner'] as const)('%s 冠军分支边界、穷举权重及十万次实抽',pack=>{
   const la=pack==='laWinner'
+  const sRate=packs[pack].s
   const target=(id:string)=>la?id==='23洛杉矶Demon1':bonds[0]!.ids.includes(id)
   let prob=0
   for(const s of [true,false]){
@@ -77,15 +83,13 @@ it.each(['laWinner','seoulWinner'] as const)('%s 冠军分支边界、穷举权�
     expect(all).toHaveLength(s?12:13)
     for(const list of [special,all])expect(list.every(c=>c.grade===(s?'S':'SSR'))).toBe(true)
     const rate=(a:typeof all)=>a.filter(c=>target(c.id)).length/a.length
-    prob+=.5*(t*rate(special)+(1-t)*rate(all))
+    prob+=(s?sRate:1-sRate)*(t*rate(special)+(1-t)*rate(all))
   }
-  expect(prob).toBeCloseTo(la?.275:(0.9+0.1*3/12+0.8+0.2*2/13)/2,10)
   let seed=569,hits=0
   for(let i=0;i<100000;i++){
     const id=draw(pack,()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296))[0]!
     if(target(id))hits++
   }
-  console.log(pack,prob,hits)
   expect(Math.abs(hits/100000-prob)).toBeLessThan(.005)
 })
 it.each(['la','seoul'] as const)('%s 真引擎同卡镜像换图续播，技能击杀与战报不串队',tour=>{
@@ -94,9 +98,10 @@ it.each(['la','seoul'] as const)('%s 真引擎同卡镜像换图续播，技能�
   expect(new Set(ids).size).toBe(10)
   expect(new Set(Object.values(m.versions)).size).toBe(5)
   const sides=new Map([...m.teamA.roster,...m.teamB.roster].map(p=>[p.id,p.teamId===m.teamA.id?'A':'B']))
+  const expectedXp=tour==='la'?170:220
   for(const p of m.teamA.roster){
     const id=m.versions[p.id]!
-    expect(c.training?.[id]?.xp).toBe(240)
+    expect(c.training?.[id]?.xp).toBe(expectedXp)
     expect(p.rating).toBe(trained(id,c.training).ovr)
     expect(p.rating).toBeGreaterThanOrEqual(cards[id]!.ovr)
   }

@@ -1,6 +1,6 @@
 import { cards, draw, pool, type Pack } from './pool'
 
-import { edition, held, migrateTraining, trained, type Training } from './development'
+import { edition, fusedPeaks, held, migrateTraining, ownedPeaks, PEAK_DUP_SHARDS, pinnacle, trained, type Training } from './development'
 import { BETA_KEY, BETA_SCHEMA, POOL_VERSION, ECONOMY_VERSION } from './version'
 
 export const key = BETA_KEY
@@ -8,11 +8,14 @@ export const choices = ['24首尔Smoggy','25曼谷CHICHOO']
 export type Quest = 'cycle'|'clutch'|'demon'|'king'
 export interface Club {
   peak?:string
+  peaksOwned?:string[]
+  peaksFused?:string[]
   training?:Training
-  trainingVersion?:2
+  trainingVersion?:2|3
   played?:number
   wins?:number
   awayWins?:number
+  laPlusWins?:number
   shards?:number
   schemaVersion?:number
   poolVersion?:string
@@ -30,11 +33,16 @@ export interface Club {
   squad:string[]
   earned:string[]
   muted:boolean
-  result?:{pack:Pack, ids:string[], duplicates:boolean[]}
+  result?:{
+    pack:Pack
+    ids:string[]
+    duplicates:boolean[]
+    peakCompensation?:{id:string,shards:number,elitePacks:number}
+  }
 }
 export function initial():Club {
   return {schemaVersion:BETA_SCHEMA,poolVersion:POOL_VERSION,economyVersion:ECONOMY_VERSION,revision:0,stock:{basic:3,league:2},gifts:{basic:3,league:2},owned:{},progress:{cycle:0,clutch:0,demon:0,king:0},
-    locked:[], squad:['','','','',''],earned:[],muted:false,trainingVersion:2}
+    locked:[], squad:['','','','',''],earned:[],muted:false,trainingVersion:3,peaksOwned:[],peaksFused:[],laPlusWins:0}
 }
 export function read(store:Storage):Club {
   const raw=store.getItem(key)
@@ -42,11 +50,28 @@ export function read(store:Storage):Club {
   const club=JSON.parse(raw) as Club
   if(club.schemaVersion===1&&club.poolVersion==='ut-beta-20261227-v1'&&club.economyVersion===1)
     return {...club,poolVersion:POOL_VERSION,economyVersion:ECONOMY_VERSION,
-      peak:undefined,training:{},trainingVersion:2,played:0,wins:0,awayWins:0,shards:0}
+      peak:undefined,peaksOwned:[],peaksFused:[],training:{},trainingVersion:3,played:0,wins:0,awayWins:0,laPlusWins:0,shards:0}
   if(club.schemaVersion!==BETA_SCHEMA||club.poolVersion!==POOL_VERSION||club.economyVersion!==ECONOMY_VERSION)
     throw Error('Unsupported beta save version')
-  if(club.trainingVersion===undefined)return {...club,trainingVersion:2,training:migrateTraining(club.training??{})}
-  if(club.trainingVersion!==2)throw Error('Unsupported training version')
+  if(club.trainingVersion===undefined||club.trainingVersion===2){
+    const peaksOwned=ownedPeaks(club)
+    const peaksFused=fusedPeaks(club)
+    return {
+      ...club,
+      trainingVersion:3,
+      training:migrateTraining(club.training??{},club.trainingVersion),
+      peak:peaksOwned[0],
+      peaksOwned,
+      peaksFused,
+      laPlusWins:club.laPlusWins??0,
+    }
+  }
+  if(club.trainingVersion!==3)throw Error('Unsupported training version')
+  const peaksOwned=ownedPeaks(club)
+  const peaksFused=fusedPeaks(club)
+  if(!club.peaksOwned||!club.peaksFused||club.laPlusWins===undefined){
+    return {...club,peak:peaksOwned[0],peaksOwned,peaksFused,laPlusWins:club.laPlusWins??0}
+  }
   return club
 }
 // 单次写入包含整包/奖励/消耗。过期的界面操作不得覆盖后续进度。
@@ -77,8 +102,34 @@ export function openPack(c:Club,pack:Pack,random=Math.random):Club {
   const left=c.gifts?.[pack]===c.stock[pack]?c.gifts?.[pack]:0
   const ids=left?drawRookies(c,random):draw(pack,random)
   const owned={...c.owned}
-  const duplicates=ids.map(id=>add(owned,id))
-  return {...c,owned,gifts:left?{...c.gifts,[pack]:left-1}:c.gifts,stock:{...c.stock,[pack]:c.stock[pack]!-1},result:{pack,ids,duplicates}}
+  const stock={...c.stock,[pack]:c.stock[pack]!-1}
+  let shards=c.shards??0
+  const nextPeaks=[...ownedPeaks(c)]
+  let peakCompensation:{id:string,shards:number,elitePacks:number}|undefined
+  const duplicates=ids.map(id=>{
+    if(pinnacle(id)){
+      if(nextPeaks.includes(id)){
+        shards+=PEAK_DUP_SHARDS
+        stock.elite=(stock.elite??0)+1
+        peakCompensation={id,shards:PEAK_DUP_SHARDS,elitePacks:1}
+        return true
+      }
+      nextPeaks.push(id)
+      return false
+    }
+    return add(owned,id)
+  })
+  return {
+    ...c,
+    owned,
+    shards,
+    peak:nextPeaks[0],
+    peaksOwned:nextPeaks,
+    peaksFused:fusedPeaks(c),
+    gifts:left?{...c.gifts,[pack]:left-1}:c.gifts,
+    stock,
+    result:{pack,ids,duplicates,...(peakCompensation?{peakCompensation}:{})},
+  }
 }
 type Stage = { title:string, size:number, avg?:number, cn?:number, american?:boolean, guns?:boolean,
   gold?:boolean, duplicates?:boolean, duel?:number, teams?:number }
@@ -103,7 +154,7 @@ export const challenges:Record<Quest,{title:string,reward:string,stages:Stage[]}
 }
 export const quests=Object.keys(challenges) as Quest[]
 export function requiredGames(c:Club,q:Quest){
-  return q==='cycle'?(c.progress.cycle+1)*3:{clutch:6,demon:12,king:18}[q]
+  return q==='cycle'?(c.progress.cycle+1)*5:{clutch:15,demon:30,king:45}[q]
 }
 export function stageOf(c:Club,q:Quest){
   return challenges[q].stages[q==='cycle'?0:c.progress[q]]
@@ -215,15 +266,24 @@ export function activeBonds(squad:string[]){
   return bonds.filter(({ids})=>ids.length===0 ? squad.filter(id=>edition(id)?.role==='决斗').length===5 :
     ids.length===3 ? has(ids[0]!) && ids.slice(1).some(has) : ids.every(has)).map(b=>b.name)
 }
+export function placeIssue(c:Club,index:number,id:string):string{
+  if(index<0 || index>=5)return '阵容位置无效'
+  if(!id)return ''
+  if(!held(c,id))return '尚未持有该卡牌'
+  if(c.squad.some((v,i)=>i!==index && edition(v)?.name===edition(id)?.name))return '同一选手只能上场一个版本'
+  if(pinnacle(id) && c.squad.some((v,i)=>i!==index && !!pinnacle(v)))return '单套杯赛阵容最多同时上阵 1 张巅峰卡，请先移出当前巅峰卡或点击替换'
+  return ''
+}
 export function place(c:Club,index:number,id:string){
-  if(index<0 || index>=5 || (id && (!held(c,id) || c.squad.some((v,i)=>i!==index && edition(v)?.name===edition(id)?.name))))return c
+  if(placeIssue(c,index,id))return c
   const squad=c.squad.slice()
   squad[index]=id
   return {...c,squad,earned:[...new Set([...c.earned,...activeBonds(squad)])]}
 }
 export function buildUltimateTeamMatchPayload(c:Club) {
   if(c.squad.length!==5 || c.squad.some(id=>!held(c,id)) ||
-    new Set(c.squad.map(id=>edition(id)!.name)).size!==5)return null
+    new Set(c.squad.map(id=>edition(id)!.name)).size!==5 ||
+    c.squad.filter(id=>!!pinnacle(id)).length>1)return null
   return Object.freeze({
     lineup:Object.freeze(c.squad.map(id=>Object.freeze({...trained(id,c.training)}))),
     bonds:Object.freeze(activeBonds(c.squad)),

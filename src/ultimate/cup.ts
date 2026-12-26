@@ -4,7 +4,7 @@ import { bonds, buildUltimateTeamMatchPayload, type Club } from './club'
 import type { Pack } from './pool'
 import { cnIssue } from './eligibility'
 import { prepareTeam } from './pressure'
-import { develop, type Training } from './development'
+import { develop, level as cardLevel, MAX_XP, type Training } from './development'
 import { buildSide } from './roster'
 
 export const opponents=[
@@ -17,8 +17,8 @@ type Tournament={name:string,tag:string,field:typeof opponents,bonus:Pack[],rewa
 export const stages=['八强赛','半决赛','总决赛']
 export const order:Tour[]=['cn','tokyo','la','seoul','world']
 export const tours:Record<Tour,Tournament>={
-  cn:{name:'CN 挑战杯',tag:'CN CHALLENGE',field:opponents,bonus:['league','league','gold']},
-  tokyo:{name:'东京大师赛',tag:'MASTERS TOKYO',reward:'league',bonus:['gold','gold','elite'],field:[
+  cn:{name:'CN 挑战杯',tag:'CN CHALLENGE',field:opponents,bonus:['basic','league','league']},
+  tokyo:{name:'东京大师赛',tag:'MASTERS TOKYO',bonus:['gold','elite'],field:[
     {name:'疾风',ids:['Wo0t','Karon','trent','leaf','Lakia']},
     {name:'破晓',ids:['Jinggg','Karon','Less','Biank','f0rsakeN']},
     {name:'23 FNC',ids:bonds[2]!.ids},
@@ -36,13 +36,36 @@ export const tours:Record<Tour,Tournament>={
   world:{name:'世界传奇全明星',tag:'WORLD ALL-STARS',reward:'gold',bonus:['legend'],field:[
     {name:'不朽',ids:['22伊斯坦布尔aspas','23东京Boaster','23东京Chronicle','24首尔nobody','23东京Alfajer']},
     {name:'天穹',ids:['23东京Derke','23东京ZmjjKK','24马德里TenZ','23东京Chronicle','23洛杉矶Boostio']},
-    {name:'巅峰梦之队',ids:['23洛杉矶Demon1','24首尔ZmjjKK','24马德里TenZ','25曼谷CHICHOO','23东京Chronicle']},
+    {name:'巅峰梦之队',ids:['23洛杉矶Demon1','24首尔Smoggy','25曼谷CHICHOO','23东京Chronicle','24首尔nobody']},
   ]},
 }
 export const levels:Record<Tour,number[]>={
   cn:[79,83,87],tokyo:[86,89,92],la:[90,93,95.5],seoul:[93,95.5,97.5],world:[95,97,98.5],
 }
-export const unlocked=(c:Club)=>c.cup?.tour==='seoul' && c.cup.status==='won'?4:c.unlocked??(c.titles?1:0)
+export const tierCleared=(c:Club)=>c.cup?.tour==='seoul' && c.cup.status==='won'?4:c.unlocked??(c.titles?1:0)
+export type TourRequirement={label:string,current:number,target:number,ok:boolean}
+export function tourRequirements(c:Club,tour:Tour):{unlocked:boolean,items:TourRequirement[]}{
+  const cleared=tierCleared(c)
+  const played=c.played??0
+  const lv3=Object.entries(c.training??{}).filter(([id,t])=>c.owned[id]&&cardLevel(t.xp)>=3).length
+  const lv4=Object.entries(c.training??{}).filter(([id,t])=>c.owned[id]&&t.xp>=MAX_XP).length
+  const item=(label:string,current:number,target:number):TourRequirement=>({label,current,target,ok:current>=target})
+  const items:TourRequirement[]=tour==='cn'?[]
+    : tour==='tokyo'?[item('CN 挑战杯 1 冠',cleared>=1?1:0,1)]
+    : tour==='la'?[item('东京大师赛 1 冠',cleared>=2?1:0,1),item('累计完赛',played,12)]
+    : tour==='seoul'?[item('洛杉矶冠军赛 1 冠',cleared>=3?1:0,1),item('累计完赛',played,24),item('Lv.3 及以上选手',lv3,2)]
+    : [item('首尔巅峰殿堂 1 冠',cleared>=4?1:0,1),item('累计完赛',played,36),item('Lv.4 满级选手',lv4,3)]
+  return {unlocked:items.every(r=>r.ok),items}
+}
+export const canEnterTour=(c:Club,tour:Tour)=>tourRequirements(c,tour).unlocked
+export function unlocked(c:Club){
+  let top=0
+  for(let i=1;i<order.length;i++){
+    if(canEnterTour(c,order[i]!))top=i
+    else break
+  }
+  return top
+}
 export const format=(tour:Tour,round:number)=>tour==='world'||tour!=='cn' && round===2?3:1
 export function fixture(runId:string,round:number,lineup:string[],tour:Tour='cn',training?:Training){
   const id=runId+'-'+tour+'-'+round
@@ -71,12 +94,12 @@ export interface Cup {
 }
 export function enter(c:Club, runId:string,random=Math.random,tour:Tour='cn'):Club{
   const payload=buildUltimateTeamMatchPayload(c)
-  if(order.indexOf(tour)>unlocked(c) || !payload || c.cup?.status==='active' || c.result)return c
+  if(!canEnterTour(c,tour) || !payload || c.cup?.status==='active' || c.result)return c
   const lineup=payload.lineup.map(p=>p.id)
   if(tour==='cn' && cnIssue(lineup))return c
   // 开赛就固定单胜掉率，断点重播和写入重试不重新抽奖。
   const winPacks=tours[tour].field.map(():Pack=>tours[tour].reward??(random()<.7?'basic':'league'))
-  return {...c,unlocked:unlocked(c),cup:{tour,runId,lineup,winPacks,status:'active',match:fixture(runId,0,lineup,tour,c.training),results:[]}}
+  return {...c,unlocked:tierCleared(c),cup:{tour,runId,lineup,winPacks,status:'active',match:fixture(runId,0,lineup,tour,c.training),results:[]}}
 }
 
 type Final=Pick<SimulationSnapshot,'matchId'|'phase'|'teamA'|'teamB'|'bo3'|'mapScoreRecords'>
@@ -115,13 +138,13 @@ export function settle(c:Club,s:Final):Club{
   if(won)grant('win',[cup.winPacks[round]!])
   if(champion)grant('title',tours[tour].bonus)
   const results:Cup['results']=[...cup.results,{id:s.matchId,score,winner,receipts}]
-  const growth=develop(c,cup.lineup,won,tour!=='cn',champion)
+  const growth=develop(c,cup.lineup,won,tour,champion)
   if(!won && (growth.played-growth.wins)%2===0)grant('consolation',['basic'])
   const next=won && !champion ? fixture(cup.runId,round+1,cup.lineup,tour,growth.training) : cup.match
-  const level=champion?Math.max(unlocked(c),Math.min(order.length-1,order.indexOf(tour)+1)):unlocked(c)
+  const cleared=champion?Math.max(tierCleared(c),Math.min(order.length-1,order.indexOf(tour)+1)):tierCleared(c)
   const selected=cup.live?.coachNotes?.find(note=>note.pickedBy==='A')?.mapId
   const picks=selected?[...(c.picks||[]),selected].slice(-6):c.picks
-  return {...c,...growth,picks,stock,unlocked:level,titles:(c.titles||0)+Number(champion),cup:{
+  return {...c,...growth,picks,stock,unlocked:cleared,titles:(c.titles||0)+Number(champion),cup:{
     ...cup,results,aired:undefined,match:next,status:champion?'won':won?'active':'out',live:undefined,preparation:undefined,
   }}
 }

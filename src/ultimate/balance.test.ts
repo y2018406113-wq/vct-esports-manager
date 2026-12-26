@@ -2,13 +2,18 @@ import { expect,it } from 'vitest'
 import { computeAIStepAction,createInitialBPVetoState } from '../engine/BPEngine'
 import { MatchSimulator } from '../engine/SimulationLoop'
 import { activeBonds,initial,openPack } from './club'
-import { enter,fixture,format,levels,order,tours,unlocked } from './cup'
+import { enter,fixture,format,levels,order,tierCleared,tourRequirements,tours,unlocked } from './cup'
+import { MAX_XP } from './development'
 import { cnIssue,fitCN,rating } from './eligibility'
 import { cards,pool } from './pool'
 import { scouting,tactics } from './pressure'
 
 const all=Object.fromEntries(pool.map(p=>[p.id,1]))
 const legends=tours.world.field[2]!.ids
+const fullProgress=()=>({
+  played:36,
+  training:{Life:{xp:MAX_XP,path:'strike' as const},Biank:{xp:MAX_XP,path:'strike' as const},Karon:{xp:MAX_XP,path:'strike' as const}},
+})
 it('五次首赠无论顺序都能组队，任选五名均评在 77–82，常规库存和旧档不降档',()=>{
   let seed=471
   const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
@@ -38,8 +43,8 @@ it('同档新手包不覆盖比赛所得的正常掉率',()=>{
   const gift=openPack({...next,result:undefined},'basic',()=>0)
   expect(cards[gift.result!.ids[0]!]!.grade).toBe('SR')
 })
-it('CN 双重门槛、同人不同版和恰好 84 分，其他赛事不设限',()=>{
-  const club={...initial(),squad:legends,owned:all,unlocked:4}
+it('CN 双重门槛、同人不同版和恰好 84 分，五档解锁台阶与全明星 Boss 重构校验',()=>{
+  const club={...initial(),...fullProgress(),squad:legends,owned:all,unlocked:4}
   expect(enter(club,'r1')).toBe(club)
   expect(cnIssue(['24首尔ZmjjKK','23洛杉矶Demon1','yosemite','Magnum','mindfreak'])).toContain('S 卡 2')
   expect(cnIssue(['something','Less','MaKo','Life','Jinggg'])).toContain('超出')
@@ -50,21 +55,44 @@ it('CN 双重门槛、同人不同版和恰好 84 分，其他赛事不设限',(
   expect(enter({...club,squad},'r1').cup!.lineup).toEqual(squad)
   expect(fitCN(initial())).toBeUndefined()
   for(const tour of order.slice(1))expect(enter(club,'r1',Math.random,tour).cup!.lineup).toEqual(legends)
+  // Verify 5-tier cup unlock gates
+  expect(tourRequirements({...initial(),unlocked:2,played:11},'la').unlocked).toBe(false)
+  expect(tourRequirements({...initial(),unlocked:2,played:12},'la').unlocked).toBe(true)
+  expect(tourRequirements({...initial(),unlocked:3,played:24,owned:all,training:{Life:{xp:1200}}},'seoul').unlocked).toBe(false)
+  expect(tourRequirements({...initial(),unlocked:3,played:24,owned:all,training:{Life:{xp:1200},Biank:{xp:1200}}},'seoul').unlocked).toBe(true)
+  expect(tourRequirements({...initial(),unlocked:4,played:36,owned:all,training:{Life:{xp:MAX_XP},Biank:{xp:MAX_XP}}},'world').unlocked).toBe(false)
+  expect(tourRequirements({...initial(),unlocked:4,played:36,owned:all,training:{Life:{xp:MAX_XP},Biank:{xp:MAX_XP},Karon:{xp:MAX_XP}}},'world').unlocked).toBe(true)
 })
-it('旧首尔夺冠记录解锁终局，重打东京不会回退',()=>{
-  const old=enter({...initial(),squad:legends,owned:all,unlocked:3},'r1',Math.random,'seoul')
+it('旧首尔夺冠记录解锁终局，满足培养台阶后重打东京不会回退',()=>{
+  const old=enter({...initial(),...fullProgress(),squad:legends,owned:all,unlocked:3},'r1',Math.random,'seoul')
   old.cup!.status='won'
+  expect(tierCleared(old)).toBe(4)
   expect(unlocked(old)).toBe(4)
   expect(enter(old,'r2',Math.random,'tokyo').unlocked).toBe(4)
 })
-it('15 队实际评级、位置词条上限、完整羁绊和终局三场 BO3',()=>{
+it('15 队实际评级、图熟练单调递增、不降级传奇 IGL、AI 正向词条与终局双先锋梦之队',()=>{
+  expect(legends).toEqual(['23洛杉矶Demon1','24首尔Smoggy','25曼谷CHICHOO','23东京Chronicle','24首尔nobody'])
+  const expectedMastery={cn:70,tokyo:78,la:81,seoul:84,world:86}
   for(const tour of order)for(const round of [0,1,2]){
     const m=fixture('r1',round,legends,tour)
     const roster=m.teamB.roster
     expect(roster.reduce((sum,v)=>sum+v.rating,0)/5).toBeCloseTo(levels[tour][round]!,8)
-    for(const v of roster)expect(Math.max(v.aim,v.gameSense,v.composure,v.utility,v.clutch)).toBeLessThanOrEqual(99)
+    for(const v of roster){
+      expect(Math.max(v.aim,v.gameSense,v.composure,v.utility,v.clutch)).toBeLessThanOrEqual(99)
+      expect(v.traits.length).toBeGreaterThan(0)
+      expect(v.traits).not.toContain('streaky')
+    }
+    expect(Object.values(m.teamA.mapMastery).every(v=>v===80)).toBe(true)
+    expect(Math.min(...Object.values(m.teamB.mapMastery).slice(0,7))).toBe(expectedMastery[tour])
     if(tour==='world')expect(format(tour,round)).toBe(3)
   }
+  // Legendary IGLs are not downgraded
+  const fnc=fixture('r1',2,legends,'tokyo').teamB.roster.find(p=>p.name==='Boaster')!
+  expect(fnc.iglCalling).toBe(99)
+  const eg=fixture('r1',2,legends,'la').teamB.roster.find(p=>p.name==='Boostio')!
+  expect(eg.iglCalling).toBe(98)
+  const edg=fixture('r1',2,legends,'seoul').teamB.roster.find(p=>p.name==='nobody')!
+  expect(edg.iglCalling).toBe(97)
   expect(['tokyo','la','seoul'].map(id=>activeBonds(tours[id as keyof typeof tours].field[2]!.ids)[0])).toEqual(['双冠银河战舰','洛杉矶恶魔','首尔之巅'])
   expect(legends.every(id=>cards[id]!.grade==='S')).toBe(true)
 })
@@ -85,7 +113,8 @@ it.each(['tokyo','la','seoul','world'] as const)('%s 实际暂停与断点、连
   const history=Array(5).fill({winnerSide:'A'})
   for(let i=1;i<=5;i++){
     rules.onBuy(game,history.slice(0,i),'B')
-    expect(news.length).toBe(tour==='tokyo'||i<(tour==='la'?4:3)?0:1)
+    const trigger=tour==='la'?4:tour==='world'?2:3
+    expect(news.length).toBe(tour==='tokyo'||i<trigger?0:1)
   }
   const save=game.exportSessionState(false)!
   expect(save.timeoutsLeftB).toBe(before.timeoutsLeftB-news.length)

@@ -90,18 +90,19 @@ export const pool = [
 ]
 export type Card = typeof pool[number]
 export const cards:Record<string,Card> = Object.fromEntries(pool.map(c=>[c.id,c]))
+export const peakIds = ['巅峰Demon1', '巅峰aspas', '巅峰ZmjjKK'] as const
 export const packs = {
-  basic: {name:'青训基础', cup:'CN 挑战杯', info:'保底 SR', s:0.001, gold:0.01},
-  league:{name:'联赛常规', cup:'联赛总决赛', info:'保底 SR', s:0.01, gold:0.09},
-  gold:{name:'国际赛金包', cup:'东京大师赛', info:'保底 SSR', s:0.04, gold:0.96},
-  elite:{name:'88+ 巅峰精选', cup:'全球邀请赛', info:'保底 88+', s:0.16, gold:0.84},
-  la:{name:'23 洛杉矶', cup:'洛杉矶冠军赛', info:'主题 S 优先', s:0.5, gold:0.5, event:'23洛杉矶'},
-  seoul:{name:'24 首尔', cup:'首尔冠军赛', info:'主题 S 优先', s:0.5, gold:0.5, event:'24首尔'},
-  laWinner:{name:'23 洛杉矶 · 冠军',cup:'',info:'Demon1 27.5%',s:.5,gold:.5,event:'23洛杉矶'},
-  seoulWinner:{name:'24 首尔 · 冠军',cup:'',info:'首尔 EDG 87.79%',s:.5,gold:.5,event:'24首尔'},
-  demon:{name:'Demon1 专属', cup:'', info:'必出 96 S', s:1, gold:0, target:'23洛杉矶Demon1'},
-  legend:{name:'S 级巅峰精选',cup:'',info:'保底 SSR',s:.75,gold:.25},
-  king:{name:'ZmjjKK 专属', cup:'', info:'必出 96 S', s:1, gold:0, target:'24首尔ZmjjKK'},
+  basic: {name:'青训基础', cup:'CN 挑战杯', info:'保底 SR', peak:0, s:0.001, gold:0.01},
+  league:{name:'联赛常规', cup:'联赛总决赛', info:'保底 SR', peak:0, s:0.01, gold:0.09},
+  gold:{name:'国际赛金包', cup:'东京大师赛', info:'保底 SSR · 含巅峰 0.15%', peak:0.0015, s:0.035, gold:0.9635},
+  elite:{name:'88+ 巅峰精选', cup:'全球邀请赛', info:'保底 88+ · 含巅峰 0.5%', peak:0.005, s:0.20, gold:0.795},
+  la:{name:'23 洛杉矶', cup:'洛杉矶冠军赛', info:'主题 S 优先', peak:0, s:0.40, gold:0.60, event:'23洛杉矶'},
+  seoul:{name:'24 首尔', cup:'首尔冠军赛', info:'主题 S 优先', peak:0, s:0.40, gold:0.60, event:'24首尔'},
+  laWinner:{name:'23 洛杉矶 · 冠军',cup:'',info:'Demon1 22% · S 40%',peak:0,s:0.40,gold:0.60,event:'23洛杉矶'},
+  seoulWinner:{name:'24 首尔 · 冠军',cup:'',info:'首尔 EDG 87.8% · S 40%',peak:0,s:0.40,gold:0.60,event:'24首尔'},
+  demon:{name:'Demon1 专属', cup:'', info:'必出 96 S', peak:0, s:1, gold:0, target:'23洛杉矶Demon1'},
+  legend:{name:'S 级巅峰精选',cup:'',info:'保底 SSR · 含巅峰 0.5%',peak:0.005,s:0.25,gold:0.745},
+  king:{name:'ZmjjKK 专属', cup:'', info:'必出 96 S', peak:0, s:1, gold:0, target:'24首尔ZmjjKK'},
 }
 export type Pack = keyof typeof packs
 export const packKeys = Object.keys(packs) as Pack[]
@@ -116,14 +117,18 @@ export function draw(pack: Pack, random=Math.random) {
   const roll = random()
   const group=pack==='basic'||pack==='league'||pack==='gold'?early:byGrade
   const champion=pack==='laWinner'||pack==='seoulWinner'
-  const star = champion ? pick(championPool(pack,roll<.5,random())) : 'target' in p ? p.target : roll < p.s
-    ? pick('event' in p && random()<0.8 ? byGrade.S.filter(c=>c.event===p.event) : group.S)
-    : pick(roll<p.s+p.gold ? group.SSR : byGrade.SR)
+  const star = p.peak && roll < p.peak
+    ? peakIds[Math.floor(random()*peakIds.length)]!
+    : champion ? pick(championPool(pack,roll<p.s,random()))
+    : 'target' in p ? p.target
+    : roll < p.peak + p.s
+      ? pick('event' in p && random()<0.8 ? byGrade.S.filter(c=>c.event===p.event) : group.S)
+      : pick(roll<p.peak+p.s+p.gold ? group.SSR : byGrade.SR)
   const extra = ()=>pick(random()<0.65 ? byGrade.R : byGrade.SR)
   return [star, ...[extra(), extra()].sort((a,b)=>cards[b]!.ovr-cards[a]!.ovr)]
 }
 
-// 仅冠军库存使用加权池。两种冠军包都保留整包 50% S。
+// 仅冠军库存使用加权池。两种冠军包都按 p.s 分配 S/SSR。
 export function championPool(pack:'laWinner'|'seoulWinner',s:boolean,roll:number){
   const all=s?byGrade.S:byGrade.SSR
   if(pack==='laWinner'){

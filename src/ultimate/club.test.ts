@@ -1,11 +1,12 @@
 import { describe,expect,it } from 'vitest'
 import { byGrade,cards,draw,packKeys,packs,pool,regions } from './pool'
+import { edition,pinnacle } from './development'
 import { activeBonds, atRisk, bonds,buildUltimateTeamMatchPayload,canPick, challenges, choices,commit,initial,key,openPack,place,read,solve,stageOf,submit } from './club'
 
 function seeded(seed:number){
   return ()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
 }
-const full=(copies=1):ReturnType<typeof initial>=>({...initial(),played:18,owned:Object.fromEntries(pool.map(p=>[p.id,copies]))})
+const full=(copies=1):ReturnType<typeof initial>=>({...initial(),played:45,owned:Object.fromEntries(pool.map(p=>[p.id,copies]))})
 describe('传奇典藏',()=>{
   it('四区、分档、卡面与实拍清单',()=>{
     expect(Object.keys(cards)).toHaveLength(60)
@@ -14,23 +15,27 @@ describe('传奇典藏',()=>{
     expect(byGrade.S.every(p=>p.image && p.event)).toBe(true)
     expect(pool.every(p=>p.trait.length>=4 && p.trait.length<=6)).toBe(true)
   })
-  it.each(packKeys)('%s 整包概率、三卡保底、最高分先出、主题加权、专属锁定',pack=>{
+  it.each(packKeys)('%s 整包概率、巅峰直出统计、三卡保底、最高分先出、主题加权、专属锁定',pack=>{
     const p=packs[pack],rand=seeded(1234)
-    let s=0,gold=0,theme=0
-    for(let i=0;i<50000;i++){
-      const a=draw(pack,rand).map(id=>cards[id]!)
+    const N=100000
+    let pk=0,s=0,gold=0,theme=0
+    for(let i=0;i<N;i++){
+      const ids=draw(pack,rand)
+      const a=ids.map(id=>edition(id)!)
       const hero=a[0]!
       if(a.length!==3 || a.slice(1).some(c=>c.grade!=='R'&&c.grade!=='SR') || hero.ovr<(p.gold>=0.5?88:80) ||
         ('target' in p && p.target!==hero.id)) throw Error(pack)
-      if(hero.grade==='S'){
+      if(pinnacle(hero.id)){
+        pk++
+      }else if(hero.grade==='S'){
         s++
         if('event' in p && p.event===hero.event)theme++
-      }
-      if(hero.grade==='SSR')gold++
+      }else if(hero.grade==='SSR')gold++
     }
-    console.log(pack,s,gold,theme)
-    expect(Math.abs(s/50000-p.s)).toBeLessThan(.006)
-    expect(Math.abs(gold/50000-p.gold)).toBeLessThan(.006)
+    if(p.peak===0)expect(pk).toBe(0)
+    else expect(Math.abs(pk/N-p.peak)).toBeLessThan(.0009)
+    expect(Math.abs(s/N-p.s)).toBeLessThan(.006)
+    expect(Math.abs(gold/N-p.gold)).toBeLessThan(.006)
     if('event' in p)expect(theme/s).toBeGreaterThan(.79)
   })
   it('开包一次落盘，刷新恢复，过期写入拒绝',()=>{
@@ -39,7 +44,7 @@ describe('传奇典藏',()=>{
     const c=read(store)
     expect(c.stock).toEqual({basic:3,league:2})
     c.stock.gold=1
-    const n=commit(store,c,openPack(c,'gold',()=>0))
+    const n=commit(store,c,openPack(c,'gold',()=>0.05))
     expect(n.result!.duplicates).toEqual([false,false,true])
     expect(read(store)).toEqual(n)
     expect(openPack(n,'gold')).toBe(n)
@@ -140,7 +145,7 @@ describe('传奇典藏',()=>{
         return n.progress.clutch===2
       }
       for(const pack of ['league','league','league','gold','gold','seoul','league','league'] as const){
-        for(const id of draw(pack,rand))c.owned[id]=(c.owned[id]||0)+1
+        for(const id of draw(pack,rand))if(cards[id])c.owned[id]=(c.owned[id]||0)+1
         if(pack==='seoul' && tryClutch())six++
         if(pack==='seoul' && tryClutch(true))safeSix++
       }

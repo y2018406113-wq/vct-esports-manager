@@ -3,8 +3,8 @@ import {readdirSync,readFileSync} from 'node:fs'
 import {extname,join,relative} from 'node:path'
 
 // Only serve exact files from the packaged build. Never resolve incoming paths on disk.
-const previewPort=Number(process.env.PREVIEW_PORT||4299)
-const duelPort=Number(process.env.DUEL_PORT||8799)
+const previewPort=Number(process.env.PREVIEW_PORT||4300)
+const duelPort=Number(process.env.DUEL_PORT||8800)
 const types={'.js':'text/javascript','.css':'text/css','.html':'text/html','.woff2':'font/woff2',
   '.webp':'image/webp','.jpg':'image/jpeg','.png':'image/png','.json':'application/json','.txt':'text/plain'}
 const files=new Map()

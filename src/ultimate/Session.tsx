@@ -3,7 +3,7 @@ import { LiveMatchView, type IndependentSession } from '../components/broadcast/
 import { AudioEngine } from '../engine/AudioEngine'
 import { createMatchStore } from '../store/useMatchStore'
 import type { Club } from './club'
-import { pinnacle } from './development'
+import { cupShards, cupXp, pinnacle } from './development'
 import { Foil } from './Collectibles'
 import { packs, type Pack } from './pool'
 import { scouting, tactics } from './pressure'
@@ -75,15 +75,20 @@ export default function Session({club,update,exit,open}:{club:Club,update:Update
     }
   },[session])
   const [debut]=useState(!club.cup!.live)
+  const tour=club.cup!.tour??'cn'
   const star=club.cup!.lineup.map(pinnacle).find(Boolean)
   const result=club.cup!.results.find(r=>r.id===session.config.matchId)
   const rewards=result?.receipts.flatMap(r=>r.packs)??[]
   const first=rewards[rewards.length-1]
+  const won=result?.winner==='A'
+  const champion=won && club.cup!.status==='won'
+  const gainedXp=won?cupXp[tour].win:cupXp[tour].loss
+  const gainedShards=(won?cupShards[tour].win:cupShards[tour].loss)+(champion?cupShards[tour].title:0)
   return <div className="ut-match" onPointerDownCapture={()=>{if(!club.muted)unlock()}} onKeyDownCapture={()=>{if(!club.muted)unlock()}}>
     <LiveMatchView session={session} broadcastSlot={<Broadcast star={debut?star:undefined} badge={notice||(star?'巅峰 · '+star.name+'　':'')+badge} active={active} bulletin={bulletin}/>} onExitToCareer={exit}
     resultFooter={<div className="ut-drops">
       <div className="ut-bundle">{rewards.map((p,i)=><Foil key={i} pack={p}/>)}</div>
-      {result&&<strong>{result.winner==='A'?'胜利 · +120 经验':'惜败 · +100 经验'}　+{result.winner==='B'?2:rewards.length>1?7:3} 碎片　{rewards.length} 包入仓</strong>}
+      {result&&<strong>{won?'胜利 · +'+gainedXp+' 经验':'惜败 · +'+gainedXp+' 经验'}　+{gainedShards} 碎片　{rewards.length} 包入仓</strong>}
       <button type="button" className="circuit-link px-3" onClick={exit}>返回杯赛</button>
       {first && <button type="button" className="circuit-cta px-4" onClick={()=>open(first)}>拆{packs[first].name} →</button>}
     </div>}/></div>

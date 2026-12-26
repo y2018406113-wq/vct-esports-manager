@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type CSSProperties } from 'react'
-import { cards, packKeys, packs, roles, type Pack } from './pool'
-import { trained, pinnacle, type Training } from './development'
+import { cards, packKeys, packs, roles, type Pack, type Region } from './pool'
+import { edition, trained, pinnacle, type Training } from './development'
 import type { Club } from './club'
 import portraits from './portraits.json'
 import { play, silence } from './sound'
@@ -21,6 +21,20 @@ export function crest(tier:number) {
     ][tier]}/>
   </svg>
 }
+function regionCrest(region:Region){
+  const shapes:Record<Region,string>={
+    CN:'M100 24 166 72 142 158 58 158 34 72ZM100 54 128 104 100 138 72 104Z',
+    AMERICAS:'M100 22 174 110 100 198 26 110ZM100 54 142 110 100 164 58 110Z',
+    EMEA:'M36 42H164V136L100 192 36 136ZM64 70H136V122L100 154 64 122Z',
+    PACIFIC:'M100 22 168 62 168 154 100 196 32 154 32 62ZM100 60 138 82 138 134 100 156 62 134 62 82Z',
+  }
+  return <svg className="ut-region-svg" viewBox="0 0 200 220" aria-hidden="true">
+    <path d={shapes[region]} fill="none" stroke="currentColor" strokeWidth="6" opacity=".88"/>
+    <circle cx="100" cy="110" r="88" fill="none" stroke="currentColor" strokeWidth="1.5" strokeDasharray="16 10" opacity=".45"/>
+  </svg>
+}
+const regionNames:Record<Region,string>={CN:'中国赛区 · VCT CN',AMERICAS:'美洲赛区 · VCT AMERICAS',EMEA:'欧洲赛区 · VCT EMEA',PACIFIC:'太平洋赛区 · VCT PACIFIC'}
+
 export function tierOf(pack:Pack){return Math.min(4,packKeys.indexOf(pack))}
 export function Foil({pack}:{pack:Pack}){
   const tier=tierOf(pack)
@@ -98,17 +112,29 @@ export function Player({id,lazy=false,training}:{id:string,lazy?:boolean,trainin
     <Portrait image={p.image} lazy={lazy} key={id} name={p.name}/>
     <CaptainBadge calling={p.iglCalling}/>
     <span className="ut-number"><strong>{p.ovr}</strong>{p.role}<small>{p.region}</small></span>
-    {p.grade==='S' && <span className="ut-sash">{peak?'唯一巅峰':p.event}</span>}
+    {p.grade==='S' && <span className="ut-sash">{peak?'至尊巅峰':p.event}</span>}
     <span className="ut-id">{p.name}<small>{p.trait}</small></span>
   </span>
 }
 
+const walkStats=[
+  ['aim','枪法'],
+  ['gameSense','意识'],
+  ['clutch','残局'],
+  ['utility','道具'],
+  ['composure','抗压'],
+] as const
+
 type StageProps={pack:Pack,club:Club,tear:()=>void,finish:(next?:Pack)=>void}
 export function Opening({pack,club,tear,finish}:StageProps){
   const result=club.result
-  const hero=result && cards[result.ids[0]!]!
-  const rare=hero && (hero.grade==='SSR'||hero.grade==='S')
-  const special=hero?.grade==='S'
+  const hero=result ? edition(result.ids[0]!) : undefined
+  const isPeak=Boolean(hero && pinnacle(hero.id))
+  const isS=Boolean(hero && hero.grade==='S' && !isPeak)
+  const isSSR=Boolean(hero && hero.grade==='SSR')
+  const isSR=Boolean(hero && hero.grade==='SR')
+  const qualityClass=isPeak?'walk-peak blazing':isS?'walk-s blazing':isSSR?'walk-ssr gilded':isSR?'walk-sr':'walk-r'
+  const dramatic=isPeak||isS||isSSR
   const [phase,setPhase]=useState(result?5:0)
   const [holding,setHolding]=useState(false)
   const timer=useRef<number|undefined>(undefined)
@@ -124,23 +150,35 @@ export function Opening({pack,club,tear,finish}:StageProps){
   }
   useEffect(()=>{
     if(!result || !started.current)return
-    const times=rare?[600,1200,1800,2400,2960]:[0,0,0,300,540]
+    const times=isPeak?[560,1220,1900,2640,3420]:dramatic?[520,1080,1640,2240,2920]:[280,680,1040,1360,1740]
     const timers=times.map((ms,i)=>window.setTimeout(()=>{
-      if(skip.current || (!rare && i<3) || (i===2 && !special))return
+      if(skip.current)return
+      if(!dramatic && i===2)return
       setPhase(i+1)
-      if(!mute && i<4)play(i===3 && special?'drop':'hit')
+      if(!mute && i<4){
+        if(i===3 && isPeak)play('peak')
+        else if(i===3 && isS)play('drop')
+        else play('hit')
+      }
     },ms))
     return ()=>timers.forEach(window.clearTimeout)
-  },[result,mute,rare,special])
+  },[result,mute,dramatic,isPeak,isS])
   useEffect(()=>()=>{silence();window.clearTimeout(timer.current)},[])
-  const clue=phase===1 ? hero?.region : phase===2 && hero ? <>
-    {crest(Object.keys(roles).indexOf(hero.role))}{hero.role}<small>{roles[hero.role]}</small></> : hero?.event
+
+  const tierLabel=isPeak?'SUPREME PINNACLE · 至尊巅峰 98':isS?'LEGEND S · 烈焰红金':isSSR?'MASTER SSR · 琥珀金':isSR?'ELITE SR · 紫晶':'ROOKIE R · 银蓝'
   const next=club.stock[pack]?pack:packKeys.find(k=>club.stock[k])
-  return <div className={'ut-stage tier'+tierOf(pack)+(result?(special?' blazing':rare?' gilded':' quick'):'')} role="dialog" aria-modal="true" aria-label="开包舞台">
+  const comp=result?.peakCompensation
+  const sparkCount=isPeak?56:isS?44:isSSR?34:18
+
+  return <div className={'ut-stage tier'+tierOf(pack)+(result?' '+qualityClass:'')} data-testid="ut-walkout-stage" data-walkout-tier={isPeak?'peak':hero?.grade??'idle'} role="dialog" aria-modal="true" aria-label="开包舞台">
+    <div className="ut-beam"/>
     <div className="ut-halo"/>
+    {isPeak && <div className="ut-shockwave" aria-hidden="true"/>}
+    {isPeak && <div className="ut-starfall" aria-hidden="true">{Array.from({length:28},(_,i)=><span key={i} style={{left:(i*3.6)%100+'%',animationDelay:(i%9)*0.14+'s',animationDuration:(1.1+(i%4)*0.32)+'s'}}/>)}</div>}
+
     {!result ? <>
       <button className="ut-skip" onClick={()=>finish()}>返回仓库</button>
-      <button className={'ut-tear'+(holding?' held':'')} onContextMenu={e=>e.preventDefault()}
+      <button className={'ut-tear'+(holding?' held':'')} data-testid="ut-tear-pack" onContextMenu={e=>e.preventDefault()}
         onPointerDown={e=>{
           if(e.button!==0 || timer.current!==undefined)return
           e.currentTarget.setPointerCapture(e.pointerId)
@@ -151,17 +189,75 @@ export function Opening({pack,club,tear,finish}:StageProps){
         onPointerCancel={()=>{window.clearTimeout(timer.current);timer.current=undefined;setHolding(false);silence()}}
         onPointerUp={e=>{if(e.button===0)burst()}}
         onClick={e=>{if(!e.detail){if(!mute)play('tear');burst()}}}>
-        <Foil pack={pack}/><strong>点按或长按撕封</strong><span className="ut-charge"/>
+        <div className="ut-foil-wrap">
+          <Foil pack={pack}/>
+          <svg className="ut-crack" viewBox="0 0 200 300" aria-hidden="true">
+            <path d="M18 48 64 72 98 54 140 82 184 56 M88 18 104 88 86 150 116 226 96 286 M36 168 92 146 166 176"/>
+          </svg>
+        </div>
+        <strong>点按或长按蓄力撕封</strong>
+        <span className="ut-charge"/>
+        <small className="ut-pack-meta">{packs[pack].name} · {packs[pack].info}</small>
       </button>
     </> : <>
       {phase===0 && <div className="ut-rip"><Foil pack={pack}/><Foil pack={pack}/></div>}
-      {rare && <div className="ut-sparks">{Array.from({length:42},(_,i)=><i key={i} style={{'--a':i*137+'deg','--r':20+i%9*5+'vmax',animationDelay:(i%11)*.095+'s'} as CSSProperties}/>)}</div>}
-      {phase<4 && <button className="ut-skip" onClick={()=>{skip.current=true;silence();setPhase(5)}}>跳过 »</button>}
-      {phase>0 && phase<4 && <div key={phase} className={'ut-clue clue'+phase}>{clue}</div>}
-      {phase>=4 && <div className="ut-result">
-        {result.ids.map((id,i)=><div className={'ut-prize prize'+i} key={i}>
-          {(i===0 || phase===5) && <><Player id={id}/><small>{result.duplicates[i]?'重复 · 可用于 SBC':cards[id]!.grade+'　·　已收藏'}</small></>}
-        </div>)}
+      <div className="ut-sparks">{Array.from({length:sparkCount},(_,i)=><i key={i} style={{'--a':i*137+'deg','--r':(isPeak?26:18)+i%9*5+'vmax',animationDelay:(i%11)*.085+'s'} as CSSProperties}/>)}</div>
+      {phase<5 && <button className="ut-skip" data-testid="ut-skip-walkout" onClick={()=>{skip.current=true;silence();setPhase(5)}}>跳过演出 »</button>}
+
+      {phase===1 && hero && <div key="clue1" className="ut-clue clue1">
+        {regionCrest(hero.region)}
+        <span>{hero.region}</span>
+        <small>{regionNames[hero.region]}</small>
+      </div>}
+
+      {phase===2 && hero && <div key="clue2" className="ut-clue clue2">
+        {crest(Object.keys(roles).indexOf(hero.role))}
+        <span>{hero.role}</span>
+        <small>{roles[hero.role]}</small>
+      </div>}
+
+      {phase===3 && hero && <div key="clue3" className="ut-clue clue3">
+        {isPeak ? <>
+          <span className="ut-peak-crest-tag">SUPREME PINNACLE · 98</span>
+          <span>至尊巅峰降临</span>
+          <small>黑金星瀑 · 极稀有满级形态</small>
+        </> : <>
+          <span>{hero.event || hero.team}</span>
+          <small>{hero.team} · {hero.grade} 级核心入场</small>
+        </>}
+      </div>}
+
+      {phase>=4 && hero && <div className={'ut-result'+(isPeak?' peak-result':'')}>
+        <div className="ut-tier-plaque" data-testid="ut-walkout-plaque">
+          <span>{tierLabel}</span>
+          {isPeak && <b>{hero.id} · {hero.trait}</b>}
+        </div>
+        {result.ids.map((id,i)=>{
+          const card=edition(id)!
+          const cardPeak=pinnacle(id)
+          return <div className={'ut-prize prize'+i+(cardPeak?' prize-peak':'')} key={i}>
+            {(i===0 || phase===5) && <>
+              <Player id={id}/>
+              <small>{cardPeak && result.duplicates[i]
+                ? '重复巅峰 · 已折算补偿'
+                : cardPeak
+                  ? '98 至尊巅峰 · 直接满级入库'
+                  : result.duplicates[i]
+                    ? '重复 · 可用于 SBC / 培养加速'
+                    : card.grade+' · 已收藏'}</small>
+            </>}
+          </div>
+        })}
+        <div className="ut-walk-stats" data-testid="ut-walkout-stats">
+          {walkStats.map(([key,label],idx)=><div key={key} style={{animationDelay:idx*0.07+'s'}}>
+            <span>{label}</span>
+            <b>{hero[key]}</b>
+            <i style={{width:Math.min(100,hero[key])+'%'}}/>
+          </div>)}
+        </div>
+        {phase===5 && comp && <div className="ut-peak-comp" role="status" data-testid="ut-peak-comp">
+          已持有 {comp.id} · 自动折算 <strong>+{comp.shards} 冠军碎片</strong> + <strong>{comp.elitePacks} 个 88+ 巅峰精选包</strong>
+        </div>}
         {phase===5 && <div className="ut-actions"><button onClick={()=>finish()}>返回仓库</button>
           {next && <button className="ut-main" onClick={()=>finish(next)}>再拆一包 · {packs[next].name}</button>}</div>}
       </div>}
