@@ -3,6 +3,7 @@ import { LiveMatchView, type IndependentSession } from '../components/broadcast/
 import { AudioEngine } from '../engine/AudioEngine'
 import { createMatchStore } from '../store/useMatchStore'
 import type { Club } from './club'
+import { pinnacle } from './development'
 import { Foil } from './Collectibles'
 import { packs, type Pack } from './pool'
 import { scouting, tactics } from './pressure'
@@ -34,7 +35,7 @@ export default function Session({club,update,exit,open}:{club:Club,update:Update
       aired=>update(c=>current(c)?{...c,cup:{...c.cup!,aired}}:c))
     return {
       relay,
-      rules:tactics(tour,club.cup!.results.length,text=>{pending=text}),
+      rules:tactics(tour,club.cup!.results.length,text=>{pending=text},match),
       scout:scouting(tour,club.picks),
       config:{matchId,teamA,teamB,bestOf,isCareerMatch:false,userSide:'A',upperBracketAdvantageTeamA:false,
         bpCompleted:!!live,restoreState:live,mapOrder:live?.bo3.mapOrder,mapDrafts:live?.mapDrafts,coachNotes:live?.coachNotes},
@@ -73,14 +74,16 @@ export default function Session({club,update,exit,open}:{club:Club,update:Update
       silence()
     }
   },[session])
+  const [debut]=useState(!club.cup!.live)
+  const star=club.cup!.lineup.map(pinnacle).find(Boolean)
   const result=club.cup!.results.find(r=>r.id===session.config.matchId)
   const rewards=result?.receipts.flatMap(r=>r.packs)??[]
   const first=rewards[rewards.length-1]
   return <div className="ut-match" onPointerDownCapture={()=>{if(!club.muted)unlock()}} onKeyDownCapture={()=>{if(!club.muted)unlock()}}>
-    <LiveMatchView session={session} broadcastSlot={<Broadcast badge={notice||badge} active={active} bulletin={bulletin}/>} onExitToCareer={exit}
+    <LiveMatchView session={session} broadcastSlot={<Broadcast star={debut?star:undefined} badge={notice||(star?'巅峰 · '+star.name+'　':'')+badge} active={active} bulletin={bulletin}/>} onExitToCareer={exit}
     resultFooter={<div className="ut-drops">
       <div className="ut-bundle">{rewards.map((p,i)=><Foil key={i} pack={p}/>)}</div>
-      <strong>{first?(rewards.length>1?'冠军加奖 · ':'胜利 · ')+rewards.length+' 包已入仓':'本届结束 · 保留已获卡包'}</strong>
+      {result&&<strong>{result.winner==='A'?'胜利 · +120 经验':'惜败 · +100 经验'}　+{result.winner==='B'?2:rewards.length>1?7:3} 碎片　{rewards.length} 包入仓</strong>}
       <button type="button" className="circuit-link px-3" onClick={exit}>返回杯赛</button>
       {first && <button type="button" className="circuit-cta px-4" onClick={()=>open(first)}>拆{packs[first].name} →</button>}
     </div>}/></div>

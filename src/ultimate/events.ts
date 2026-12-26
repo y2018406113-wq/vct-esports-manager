@@ -1,7 +1,7 @@
 import type { ReplayObservation } from '../engine/HighlightRecorder'
 import type { KillFeedEvent, TeamSide, Bo3ProgressState } from '../types'
 import type { Cup } from './cup'
-import { cards } from './pool'
+import { edition } from './development'
 
 type Frame=Pick<ReplayObservation,'matchId'|'round'|'players'|'killFeed'|'phase'|'lastRoundBanner'|'teamARounds'|'teamBRounds'> & {
   bo3:ReplayObservation['bo3'] & Partial<Bo3ProgressState>
@@ -23,7 +23,7 @@ export function spotlightFeed(match:Cup['match'],side:TeamSide='A'){
     if(k.roundNumber!==frame.round.roundNumber || seen.has(k.id))return
     seen.add(k.id)
     const card=match.versions[k.killerId]
-    if(!card || cards[card]?.grade!=='S' || k.killerSide!==side || k.victimSide===side ||
+    if(!card || edition(card)?.grade!=='S' || k.killerSide!==side || k.victimSide===side ||
       !frame.players.some(p=>p.playerId===k.killerId && p.teamSide===side) ||
       !frame.players.some(p=>p.playerId===k.victimId && p.teamSide===k.victimSide))return
     const n=(kills.get(k.killerId)||0)+1
@@ -54,7 +54,7 @@ export function spotlightFeed(match:Cup['match'],side:TeamSide='A'){
     const solo=own[0]?.playerId
     if(lone && (own.length>1 || (solo && solo!==lone)))revived=true
     if(!lone && solo && own.length===1 && alive.length>=3 &&
-      cards[match.versions[solo]!]?.grade==='S')lone=solo
+      edition(match.versions[solo]!)?.grade==='S')lone=solo
     if(lone && !revived && frame.phase==='ROUND_END' &&
       frame.lastRoundBanner?.roundNumber===frame.round.roundNumber && frame.lastRoundBanner.winnerSide===side){
       show(lone,4,now)

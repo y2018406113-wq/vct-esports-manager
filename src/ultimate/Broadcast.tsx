@@ -1,6 +1,7 @@
+import { useEffect, useState } from 'react'
 import type { ReplayObservation } from '../engine/HighlightRecorder'
 import { Portrait } from './Collectibles'
-import { cards } from './pool'
+import { edition, pinnacle } from './development'
 import { morale, type Spotlight, type spotlightFeed } from './events'
 import { play, silence } from './sound'
 
@@ -45,16 +46,27 @@ export function createRelay(feed:ReturnType<typeof spotlightFeed>,bestOf:1|3,seo
   return {observe,clear,mute:(value:boolean)=>{muted=value;if(value)silence()},dispose:()=>window.clearTimeout(timer)}
 }
 
-export function Broadcast({badge,active,bulletin:b}:{badge:string,active:string[],bulletin?:Bulletin}){
-  const card=b && 'card' in b?cards[b.card]:undefined
+export function Broadcast({badge,active,bulletin:b,star}:{badge:string,active:string[],bulletin?:Bulletin,star?:ReturnType<typeof pinnacle>}){
+  const [intro,setIntro]=useState(!!star)
+  useEffect(()=>{
+    if(!star)return
+    const timer=window.setTimeout(()=>setIntro(false),3500)
+    return ()=>window.clearTimeout(timer)
+  },[star])
+  const card=b && 'card' in b?edition(b.card):undefined
   return <div className="ut-air">
     <div className="ut-insignia"><b>VCT　//　{badge}</b>
       {active.map(name=><span key={name}>◆ {name}</span>)}
     </div>
+    {intro&&star&&!b&&<div className="ut-moment ut-entrance" role="status">
+      <Portrait image={star.image} name={star.name}/>
+      <strong>{star.name}<small>{star.trait}　·　{star.ovr}</small></strong>
+      <em>巅峰登场</em>
+    </div>}
     {b && <div role="status" key={b.key} className="ut-moment" data-event={b.key}>
       {card && <Portrait key={card.id} image={card.image} name={card.name}/>}
       {'message' in b?<><strong>首尔之巅</strong><em>{b.message} · 全员集结</em></>:<>
-        <strong>{card?.name}<small>{card?.event}　{card?.trait}</small></strong>
+        <strong>{card?.name}<small>{card&&pinnacle(card.id)?'巅峰':card?.event}　{card?.trait}</small></strong>
         <em>{['','首杀','2K','3K+','残局逆转'][b.rank]}</em>
       </>}
     </div>}

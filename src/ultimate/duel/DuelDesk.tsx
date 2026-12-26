@@ -19,7 +19,7 @@ function storedResume():Resume|undefined{
   try{const raw=JSON.parse(sessionStorage.getItem(resumeKey)||'null');return raw&&/^\d{6}$/.test(raw.code)&&typeof raw.token==='string'?raw:undefined}catch{return undefined}
 }
 function getClub():Club|undefined{try{return read(localStorage)}catch{return undefined}}
-function relayURL(){const local=['localhost','127.0.0.1'].includes(location.hostname);return local?'ws://'+location.hostname+(location.port==='4296'?':8796':':8787')+'/ws/duel':(location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws/duel'}
+function relayURL(){const local=['localhost','127.0.0.1'].includes(location.hostname);return local?'ws://'+location.hostname+(location.port==='4297'?':8797':':8787')+'/ws/duel':(location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws/duel'}
 type Send=(type:string,fields?:Record<string,unknown>)=>void
 const labelBuy:Record<string,string>={AUTO:'自动配枪',FULL_BUY:'全起',FORCE_BUY:'强起',HALF_BUY:'半起',ECO:'存钱'}
 const labelTactic:Record<string,string>={DEFAULT:'默认控图',EXECUTE_A:'速攻 A',EXECUTE_B:'速攻 B',EXECUTE_C:'速攻 C',FAKE_ROTATE:'假打转点',AGGRO_INFO:'前压抢信息',SAVE:'保枪'}
@@ -158,11 +158,11 @@ export default function DuelDesk({exit}:{exit:()=>void}){
    <FirstVisitFanNotice/><header className="duel-line"><button onClick={leave}>← 返回典藏</button><strong>VCT // 好友实时对决</strong><span>{connected?'连接中':'尚未连接'}</span></header>
    {error&&<div role="status" className="duel-alert">{error}</div>}
    {!state?<section className="duel-stage">
-     <h1>好友对决</h1><p>6 位房间号 · 纯荣誉赛 · 不消耗或掉落卡包</p>
+     <h1>好友对决</h1><p>6 位房间号 · 纯荣誉赛 · 仅使用 60 张基础版，不带培养或巅峰形态，不发奖励</p>
      <label>战队名<input value={name} maxLength={20} onChange={e=>setName(e.target.value)}/></label>
      <div className="duel-intents">
        <label>赛制<select aria-label="联机赛制" value={rules.bestOf} onChange={e=>setRules({...rules,bestOf:Number(e.target.value) as 1|3})}><option value={1}>BO1</option><option value={3}>BO3</option></select></label>
-       <label>房规<select aria-label="联机房规" value={rules.fair?'fair':'peak'} onChange={e=>setRules({...rules,fair:e.target.value==='fair'})}><option value="peak">无限制巅峰战</option><option value="fair">蓝紫公平房 ≤84</option></select></label>
+       <label>房规<select aria-label="联机房规" value={rules.fair?'fair':'peak'} onChange={e=>setRules({...rules,fair:e.target.value==='fair'})}><option value="peak">无限制经典战</option><option value="fair">蓝紫公平房 ≤84</option></select></label>
        <label>视野<select aria-label="视野模式" value={rules.vision??'fog'} onChange={e=>setRules({...rules,vision:e.target.value==='observer'?'observer':'fog'})}><option value="fog">竞技迷雾（默认）</option><option value="observer">双方上帝视角</option></select></label>
        <label>BP 时长<select aria-label="BP时长" value={rules.bpSeconds} onChange={e=>setRules({...rules,bpSeconds:Number(e.target.value) as 15|30})}><option value={15}>15 秒</option><option value={30}>30 秒</option></select></label>
        <button className="duel-primary" data-testid="duel-create" disabled={connected} onClick={()=>connect({type:'CREATE',name,rules})}>创建房间</button>
@@ -172,7 +172,7 @@ export default function DuelDesk({exit}:{exit:()=>void}){
      <h1 data-testid="duel-room-code">{state.code}</h1><button onClick={()=>copy(roomInvite)}>复制邀请链接</button><input readOnly value={roomInvite} aria-label="邀请链接"/>
      <p>BO{state.rules.bestOf} · {state.rules.fair?'蓝紫公平':'无限制巅峰'} · BP {state.rules.bpSeconds}s · <strong>{state.vision==='fog'?'竞技迷雾':'双方上帝视角'}</strong></p>
      <p>我方 {seat?.ready?'已就绪':'未就绪'} · 好友 {foe?foe.ready?'已就绪':'已加入':'等待加入'}</p>
-     <div className="duel-line"><button data-testid="duel-rental-fair" onClick={()=>{setLineup([...rentals.fair]);send('LINEUP',{rental:'fair'})}}>租借 {average(rentals.fair).toFixed(1)} 分蓝紫队</button><button data-testid="duel-rental-peak" disabled={state.rules.fair} onClick={()=>{setLineup([...rentals.peak]);send('LINEUP',{rental:'peak'})}}>租借 {average(rentals.peak).toFixed(1)} 分巅峰队</button></div>
+     <div className="duel-line"><button data-testid="duel-rental-fair" onClick={()=>{setLineup([...rentals.fair]);send('LINEUP',{rental:'fair'})}}>租借 {average(rentals.fair).toFixed(1)} 分蓝紫队</button><button data-testid="duel-rental-peak" disabled={state.rules.fair} onClick={()=>{setLineup([...rentals.peak]);send('LINEUP',{rental:'peak'})}}>租借 {average(rentals.peak).toFixed(1)} 分明星队</button></div>
      <div className="duel-line"><strong>自选首发：{lineup.length}/5 · 均评 {average(lineup).toFixed(1)}</strong><button onClick={()=>setLineup([])}>清空</button></div>
      <div className="duel-roster">{lineup.map(id=><button key={id} onClick={()=>setLineup(lineup.filter(x=>x!==id))}>{cards[id]?.name} {cards[id]?.ovr} ×</button>)}</div>
      <div className="duel-roster">{localCards.map(p=><button key={p.id} disabled={lineup.length>=5||lineup.some(id=>cards[id]?.name===p.name)} onClick={()=>setLineup([...lineup,p.id])}>{p.name} {p.ovr}</button>)}</div>

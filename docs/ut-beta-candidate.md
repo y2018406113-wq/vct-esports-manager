@@ -1,3 +1,7 @@
+# 当前试玩版
+
+[公测 2 的玩法、获取分布、配对实战和验收记录](ut-beta-2.md)。本分支打包启动脚本使用 4297 / 8797，入口 http://127.0.0.1:4297/?legends 。双端浏览器守卫同样使用 4297。下文的公测 1 版本号及独立包端口仅供历史对照。
+
 # 传奇典藏 Beta 1：本地候选
 - 基线普通生涯：fefea1f；联机来源：472a415。仅本地独立 feat/ut-beta-candidate，不涉及线上、DNS、Nginx、CloudBase。
 - 启动（Windows PowerShell）：`powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-ut-beta.ps1`。开启本地静态预览 4202 与权威联机 8787（1x 正常时钟）。浏览器打开 http://127.0.0.1:4202/?legends。好友对决另开无痕窗口，同机输入房间号。
@@ -12,7 +16,7 @@
 
 ## 本地浏览器回归守卫
 
-在仓库根目录运行。保留已运行的独立包 4296 服务。若端口空闲，也可在生产构建后单独开一个终端运行 `node scripts/preview-ut-beta.mjs`，只提供当前 dist，不启动联机服务。浏览器守卫只访问该回环端口，使用全新临时浏览器上下文。
+在仓库根目录运行。保留已运行的独立包 4296 服务。若新版 4297 端口空闲，也可在生产构建后单独开一个终端运行 `node scripts/preview-ut-beta.mjs`，只提供当前 dist，不启动联机服务。浏览器守卫只访问该回环端口，使用全新临时浏览器上下文。
 
 沿用仓库 QA 的 Playwright。若本地模块和浏览器已可直接解析，只需运行最后一行。以下 PowerShell 示例从现有 npm 缓存和 Edge 安装目录定位，均不下载依赖。
 

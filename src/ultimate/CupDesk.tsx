@@ -3,6 +3,7 @@ import { ArrowLeft, Trophy, Check } from 'lucide-react'
 import { MatchErrorBoundary } from '../components/broadcast/MatchErrorBoundary'
 import { activeBonds, buildUltimateTeamMatchPayload, type Club } from './club'
 import { cnIssue, fitCN, rating } from './eligibility'
+import { trained, pinnacle } from './development'
 import { plans } from './pressure'
 import { enter, format, levels, order, stages, tours, unlocked } from './cup'
 import { packs, type Pack } from './pool'
@@ -19,7 +20,7 @@ export default function CupDesk({club,update,exit,team,open}:Props){
   const cup=tour===(club.cup?.tour??'cn')?club.cup:undefined
   const event=tours[tour]
   const level=unlocked(club)
-  const extra={cn:'联赛 ×2　国际赛金 ×1',tokyo:'国际赛金 ×2　88+ ×1',la:'洛杉矶 · Demon1 27.5%',seoul:'首尔 · EDG 五人 87.79%',world:'巅峰精选 · S 90%'}[tour]
+  const extra={cn:'联赛 ×2　国际赛金 ×1',tokyo:'国际赛金 ×2　88+ ×1',la:'洛杉矶 · Demon1 27.5%',seoul:'首尔 · EDG 五人 87.79%',world:'巅峰精选 · S 75%'}[tour]
   const running=cup?.status==='active'
   const lineup=running?cup.lineup:club.squad
   const ready=running||!!buildUltimateTeamMatchPayload(club)
@@ -61,7 +62,7 @@ export default function CupDesk({club,update,exit,team,open}:Props){
         <div>
           <small>VCT　/　{event.tag}</small>
           <h1>{title}</h1>
-          <p>{status==='out'?'已赢取的卡包全部保留，下一届从八强赛开始。':status==='won'?(3+event.bonus.length)+' 包已发放，随时可以再战。':tour==='cn'?'单败淘汰　·　三轮 BO1　·　免费参赛':tour==='world'?'全程 BO3　·　每次夺冠均奖 S 级精选':'免费参赛　·　决赛三图两胜'}</p>
+          <p>{status==='out'?'已赢取的卡包全部保留，下一届从八强赛开始。':status==='won'?(3+event.bonus.length)+' 包已发放，随时可以再战。':tour==='cn'?'单败淘汰　·　三轮 BO1　·　免费参赛':tour==='world'?'全程 BO3　·　每次夺冠均奖精选包':'免费参赛　·　决赛三图两胜'}</p>
         </div>
         <div className="ut-bounty"><div>{event.bonus.map((pack,i)=><Foil pack={pack} key={i}/>)}</div>
           <strong>冠军加奖</strong><p>{extra}</p></div>
@@ -78,14 +79,14 @@ export default function CupDesk({club,update,exit,team,open}:Props){
       })}</ol>
       <div className="ut-rival">
         <strong>决赛　{plans[tour].signature}</strong>
-        <span>{tour==='cn'?'首发均评 ≤ 84　·　至多 1 张 S 卡':tour==='tokyo'?'封锁强图　·　优先争夺主场':'连丢 '+(tour==='la'?4:3)+' 分自动暂停　·　调整攻防节奏'}</span>
+        <span>{tour==='cn'?'基础均评 ≤ 84　·　至多 1 张 S 卡':tour==='tokyo'?'封锁强图　·　优先争夺主场':'连丢 '+(tour==='la'?4:3)+' 分自动暂停　·　调整攻防节奏'}</span>
       </div>
       <p className="ut-prize-rule">每胜一轮获得 1 包　·　{event.reward?packs[event.reward].name+'，按系列结算':'70% 青训 / 30% 联赛'}</p>
       <div className="ut-checkin">
-        <div className="ut-five">{lineup.map((id,i)=><div key={i}>{id?<Player id={id}/>:<span>＋</span>}</div>)}</div>
+        <div className="ut-five">{lineup.map((id,i)=><div key={i}>{id?<Player id={id} training={club.training}/>:<span>＋</span>}</div>)}</div>
         <div>
           <p>{running?'本届首发已锁定':ready?'报名后锁定本届首发':'先在梦之队选满五人'}</p>
-          {ready&&<p>首发 OVR {rating(lineup).toFixed(1)}</p>}
+          {ready&&<p>基础 {rating(lineup).toFixed(1)} · 培养后 {(lineup.reduce((sum,id)=>sum+trained(id,club.training).ovr,0)/5).toFixed(1)}</p>}
           {issue?<><p className="ut-over" role="alert">{issue}</p>
             <button className="ut-main" onClick={matchSquad}>一键匹配合规阵容</button></>:
           <button className="ut-main" onClick={ready?start:team}>{!ready?'前往编队':locked?'继续比赛':running?'进入'+stages[round]:cup?'再战一届':'进入比赛'}　→</button>}
@@ -94,6 +95,9 @@ export default function CupDesk({club,update,exit,team,open}:Props){
           }}>放弃本届</button>:ready&&<button className="ut-dropout" onClick={team}>调整首发</button>}
         </div>
       </div>
+      {lineup.map(id=>pinnacle(id)).filter(Boolean).map(p=><p key={p!.id} className="ut-prize-rule">巅峰出场　{p!.name} · {p!.style}</p>)}
+      <p className="ut-prize-rule">胜 +120 经验 / 3 碎片　·　负 +100 经验 / 2 碎片　·　每两败送青训包</p>
+      <p className="ut-prize-rule">本职特工命中修正　·　普通 S +2%　·　巅峰 +6%　·　跨职无额外加成</p>
       {last && <p className="ut-prize-rule">{last.receipts.length?'本轮已入仓　'+last.receipts.flatMap(r=>r.packs.map(p=>packs[p].name)).join(' · '):'本轮未获得新卡包'}</p>}
       {error && <p role="alert">{error}</p>}
     </div>

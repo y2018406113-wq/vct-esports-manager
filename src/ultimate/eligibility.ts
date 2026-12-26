@@ -1,11 +1,12 @@
+import { edition } from './development'
 import type { Club } from './club'
 import { cards, pool, roles } from './pool'
 
 export function rating(ids:string[]){
-  return ids.reduce((sum,id)=>sum+(cards[id]?.ovr||0),0)/5
+  return ids.reduce((sum,id)=>sum+(edition(id)?.ovr||0),0)/5
 }
 export function cnIssue(ids:string[]){
-  const stars=ids.filter(id=>cards[id]?.grade==='S').length
+  const stars=ids.filter(id=>edition(id)?.grade==='S').length
   const mean=rating(ids)
   return mean>84 || stars>1?'首发均评 '+mean.toFixed(1)+' / 84　·　S 卡 '+stars+' / 1，超出报名上限':''
 }

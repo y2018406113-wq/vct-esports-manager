@@ -242,8 +242,7 @@
 }
 @media(max-width:580px){
   .ut-shelf,.ut-shelf.extended{grid-template-columns:repeat(2,1fr);grid-gap:26px 12px}
-  .ut-shelf .tier4{order:-1}
-  .ut-product.tier2{order:-1}
+  .ut-shelf .ut-product.empty{order:1}
   .ut-shelf .ut-foil{max-width:144px}
   .ut-note{font-size:12px}
   .ut nav button{font-size:13px}

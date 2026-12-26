@@ -14,11 +14,11 @@ for(const entry of readdirSync('dist',{recursive:true,withFileTypes:true})){
 createServer((req,res)=>{
   const path=req.url.split('?')[0]
   const file=files.get(path==='/'?'/index.html':path)
-  if(req.headers.host!=='127.0.0.1:4296'||!file||!['GET','HEAD'].includes(req.method)){
+  if(req.headers.host!=='127.0.0.1:4297'||!file||!['GET','HEAD'].includes(req.method)){
     res.writeHead(404).end()
     return
   }
   res.writeHead(200,{'Content-Type':types[extname(file)],'Cache-Control':'no-cache',
-    'Content-Security-Policy':"default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' ws://127.0.0.1:8796" })
+    'Content-Security-Policy':"default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' ws://127.0.0.1:8797" })
   res.end(req.method==='HEAD'?undefined:readFileSync(file))
-}).listen(4296,'127.0.0.1')
+}).listen(4297,'127.0.0.1')

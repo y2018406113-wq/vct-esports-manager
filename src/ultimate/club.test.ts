@@ -5,7 +5,7 @@ import { activeBonds, atRisk, bonds,buildUltimateTeamMatchPayload,canPick, chall
 function seeded(seed:number){
   return ()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
 }
-const full=()=>({...initial(),owned:Object.fromEntries(pool.map(p=>[p.id,1]))})
+const full=(copies=1):ReturnType<typeof initial>=>({...initial(),played:18,owned:Object.fromEntries(pool.map(p=>[p.id,copies]))})
 describe('传奇典藏',()=>{
   it('四区、分档、卡面与实拍清单',()=>{
     expect(Object.keys(cards)).toHaveLength(60)
@@ -63,22 +63,23 @@ describe('传奇典藏',()=>{
     expect(n.stock.gold).toBe(1)
     expect(submit(n,'cycle',0,ids)).toBe(n)
   })
-  it('三阶段条件、唯一金卡警告与一次性专属发奖',()=>{
+  it('三阶段条件、唯一金卡禁止消耗与一次性专属发奖',()=>{
     for(const q of ['demon','king'] as const){
-      let c=full()
+      let c:ReturnType<typeof initial>=full(2)
       for(let i=0;i<3;i++){
         const s=stageOf(c,q)!
         const ids=solve(c,s)
         expect(ids).toHaveLength(5)
         expect(submit(c,q,i,['Life','Jinggg','Boo','Laz','Zest'])).toBe(c)
         if(i===2){
-          expect(atRisk(c,ids).length).toBeGreaterThan(0)
-          expect(submit(c,q,i,ids)).toBe(c)
+          const one={...c,owned:full().owned}
+          expect(atRisk(one,ids).length).toBeGreaterThan(0)
+          expect(submit(one,q,i,ids,undefined,true)).toBe(one)
         }
         c=submit(c,q,i,ids,undefined,true)
         expect(c.progress[q]).toBe(i+1)
         expect(submit(c,q,i,ids,undefined,true)).toBe(c)
-        expect(c.owned[ids[0]!]).toBe(0)
+        expect(c.owned[ids[0]!]).toBe(1)
       }
       expect(c.stock[q]).toBe(1)
       expect(openPack(c,q).result!.ids[0]).toBe(packs[q].target)
@@ -101,6 +102,7 @@ describe('传奇典藏',()=>{
     const cheap=['mada','bang','leaf','trent','Less']
     cheap.forEach(id=>c.owned[id]=2)
     expect(solve(c,stageOf(c,'demon')!).sort()).toEqual(cheap.sort())
+    Object.assign(c.owned,full(2).owned)
     c.progress.demon=1
     const guns=stageOf(c,'demon')!
     const picked=solve(c,guns)
@@ -113,17 +115,17 @@ describe('传奇典藏',()=>{
     expect(gold.some(id=>cards[id]!.grade==='S')).toBe(false)
   })
   it('拒绝错误二选一和重复发奖，首发同版本副本也受保护',()=>{
-    const c=full()
+    const c=full(2)
     c.progress.clutch=1
     const s=stageOf(c,'clutch')!
     const ids=solve(c,s)
     expect(submit(c,'clutch',1,ids,'Life',true)).toBe(c)
     const n=submit(c,'clutch',1,ids,choices[1],true)
-    expect(n.owned[choices[1]!]).toBe(2)
+    expect(n.owned[choices[1]!]).toBe(3)
     expect(submit(n,'clutch',1,ids,choices[0],true)).toBe(n)
     expect(canPick(place(n,0,choices[1]!),s,[],choices[1]!)).toBe(false)
   })
-  it('旧档首赠 6 包和追加 2 包常规后的二选一可达率',()=>{
+  it('旧档首赠 6 包和追加 2 包均不能跳过完赛条件兑换二选一',()=>{
     const rand=seeded(711)
     let six=0,eight=0,safeSix=0,safeEight=0
     for(let i=0;i<5000;i++){
@@ -146,7 +148,6 @@ describe('传奇典藏',()=>{
       if(tryClutch(true))safeEight++
     }
     console.log('6/8 包',six,eight,'/5000','锁定所有金卡',safeSix,safeEight)
-    expect(six).toBeGreaterThan(4250)
-    expect(eight).toBeGreaterThan(4600)
+    expect([six,eight,safeSix,safeEight]).toEqual([0,0,0,0])
   },30000)
 })

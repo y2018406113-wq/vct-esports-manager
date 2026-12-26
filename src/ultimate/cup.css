@@ -130,3 +130,5 @@
   .ut-bracket h1{font-size:clamp(24px,7vw,34px)}
   .ut-rival{padding:8px;font-size:13px}
 }
+
+.ut-moment.ut-entrance{background:linear-gradient(110deg,#171421,#593438 55%,#825627);border-bottom:2px solid #fbdb97}

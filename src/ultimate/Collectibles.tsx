@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { cards, packKeys, packs, roles, type Pack } from './pool'
+import { trained, pinnacle, type Training } from './development'
 import type { Club } from './club'
 import portraits from './portraits.json'
 import { play, silence } from './sound'
@@ -83,9 +84,9 @@ export function Portrait({name,image}:{image?:string,name:string,lazy?:boolean})
 export function CaptainBadge({calling}:{calling:number}){
   return calling>=90?<span className="ut-captain" title={'指挥能力 '+calling}>指挥 · {calling}</span>:null
 }
-export function Player({id,lazy=false}:{id:string,lazy?:boolean}){
-  const p=cards[id]!
-  return <span className={'ut-card grade'+p.grade} data-card={id} aria-label={p.id+' '+p.ovr+' '+p.grade}
+export function Player({id,lazy=false,training}:{id:string,lazy?:boolean,training?:Training}){
+  const p=trained(id,training), peak=pinnacle(id)
+  return <span className={'ut-card grade'+p.grade+(peak?' ut-peak peak-'+p.name:'')} data-card={id} aria-label={p.id+' '+p.ovr+' '+p.grade}
     onMouseMove={e=>{
       if(p.grade!=='S')return
       const el=e.currentTarget, rect=el.getBoundingClientRect()
@@ -97,7 +98,7 @@ export function Player({id,lazy=false}:{id:string,lazy?:boolean}){
     <Portrait image={p.image} lazy={lazy} key={id} name={p.name}/>
     <CaptainBadge calling={p.iglCalling}/>
     <span className="ut-number"><strong>{p.ovr}</strong>{p.role}<small>{p.region}</small></span>
-    {p.grade==='S' && <span className="ut-sash">{p.event}</span>}
+    {p.grade==='S' && <span className="ut-sash">{peak?'唯一巅峰':p.event}</span>}
     <span className="ut-id">{p.name}<small>{p.trait}</small></span>
   </span>
 }

@@ -1,11 +1,18 @@
-import { cards, draw, pool, type Card, type Pack } from './pool'
+import { cards, draw, pool, type Pack } from './pool'
 
+import { edition, held, trained, type Training } from './development'
 import { BETA_KEY, BETA_SCHEMA, POOL_VERSION, ECONOMY_VERSION } from './version'
 
 export const key = BETA_KEY
 export const choices = ['24首尔Smoggy','25曼谷CHICHOO']
 export type Quest = 'cycle'|'clutch'|'demon'|'king'
 export interface Club {
+  peak?:string
+  training?:Training
+  played?:number
+  wins?:number
+  awayWins?:number
+  shards?:number
   schemaVersion?:number
   poolVersion?:string
   economyVersion?:number
@@ -32,6 +39,9 @@ export function read(store:Storage) {
   const raw=store.getItem(key)
   if(!raw)return initial()
   const club=JSON.parse(raw) as Club
+  if(club.schemaVersion===1&&club.poolVersion==='ut-beta-20261227-v1'&&club.economyVersion===1)
+    return {...club,poolVersion:POOL_VERSION,economyVersion:ECONOMY_VERSION,
+      peak:undefined,training:{},played:0,wins:0,awayWins:0,shards:0}
   if(club.schemaVersion!==BETA_SCHEMA||club.poolVersion!==POOL_VERSION||club.economyVersion!==ECONOMY_VERSION)
     throw Error('Unsupported beta save version')
   return club
@@ -70,14 +80,14 @@ export function openPack(c:Club,pack:Pack,random=Math.random):Club {
 type Stage = { title:string, size:number, avg?:number, cn?:number, american?:boolean, guns?:boolean,
   gold?:boolean, duplicates?:boolean, duel?:number, teams?:number }
 export const challenges:Record<Quest,{title:string,reward:string,stages:Stage[]}> = {
-  cycle:{title:'无限循环',reward:'国际赛金包 × 1',stages:[
+  cycle:{title:'重复回收',reward:'国际赛金包 × 1',stages:[
     {title:'再铸鎏金',size:5,duplicates:true}
   ]},
   clutch:{title:'CN 残局大师',reward:'Smoggy / CHICHOO 二选一',stages:[
     {title:'初露锋芒',size:3,avg:76},
     {title:'力挽狂澜',size:3,cn:1,avg:79}
   ]},
-  demon:{title:'巅峰 Demon1',reward:'23 洛杉矶 · 96 专属包',stages:[
+  demon:{title:'洛杉矶 Demon1',reward:'23 洛杉矶 · 96 专属包',stages:[
     {title:'美洲新星',size:5,american:true,avg:78},
     {title:'枪男试炼',size:5,guns:true,teams:3},
     {title:'恶魔降临',size:5,avg:84,gold:true}
@@ -89,6 +99,9 @@ export const challenges:Record<Quest,{title:string,reward:string,stages:Stage[]}
   ]},
 }
 export const quests=Object.keys(challenges) as Quest[]
+export function requiredGames(c:Club,q:Quest){
+  return q==='cycle'?(c.progress.cycle+1)*3:{clutch:6,demon:12,king:18}[q]
+}
 export function stageOf(c:Club,q:Quest){
   return challenges[q].stages[q==='cycle'?0:c.progress[q]]
 }
@@ -98,7 +111,7 @@ export function available(c:Club,s:Stage,id:string) {
   if(s.american && p.region!=='AMERICAS')return 0
   if(s.guns && p.role!=='决斗' && p.role!=='控场')return 0
   if(s.duplicates && (p.ovr>=88 || p.grade==='SSR' || p.grade==='S'))return 0
-  return Math.max(0,(c.owned[id]||0)-(s.duplicates?1:0))
+  return Math.max(0,(c.owned[id]||0)-1)
 }
 const count=(ids:string[],id:string)=>ids.filter(v=>v===id).length
 export function canPick(c:Club,s:Stage,ids:string[],id:string) {
@@ -124,12 +137,12 @@ export function checks(c:Club,s:Stage,ids:string[]) {
 export function atRisk(c:Club,ids:string[]){
   return [...new Set(ids)].filter(id=>(cards[id]!.ovr>=88 || cards[id]!.grade==='SSR' || cards[id]!.grade==='S') && count(ids,id)===c.owned[id])
 }
-// 按实体份数列出代价，优先保留最后一张，其次保留高分卡。枚举中对相同份数去重并用代价下界剪枝。
+// 按实体份数列出代价，只列多余副本，优先保留高分卡。枚举中对相同份数去重并用代价下界剪枝。
 export function solve(c:Club,s:Stage) {
   const list=pool.flatMap(p=>{
     const n=available(c,s,p.id)
-    return Array.from({length:Math.min(n,s.size)},(_,i)=>({
-      p, cost:p.ovr+(p.grade==='S'?40:0)+(i+1===c.owned[p.id]?1000:0)
+    return Array.from({length:Math.min(n,s.size)},()=>({
+      p, cost:p.ovr+(p.grade==='S'?40:0)
     }))
   }).sort((a,b)=>a.cost-b.cost)
   let best=Infinity, found:string[]=[]
@@ -155,7 +168,7 @@ export function solve(c:Club,s:Stage) {
     }
     for(let i=start;i<=list.length-left;i++){
       const item=list[i]!
-      const minCost=Math.max(item.cost*left, (s.avg||0)*s.size-total+(item.cost>=1000?1000*left:0))
+      const minCost=Math.max(item.cost*left, (s.avg||0)*s.size-total)
       if(cost+minCost>=best)break
       if(i>start && list[i-1]!.p===item.p)continue
       if(!canPick(c,s,ids,item.p.id))continue
@@ -169,7 +182,7 @@ export function solve(c:Club,s:Stage) {
 }
 export function submit(c:Club,q:Quest,step:number,ids:string[],choice?:string,confirmed=false):Club {
   const s=stageOf(c,q)
-  if(!s || c.progress[q]!==step || c.result || ids.some(id=>!cards[id]) ||
+  if((c.played??0)<requiredGames(c,q) || !s || c.progress[q]!==step || c.result || ids.some(id=>!cards[id]) ||
     !checks(c,s,ids).every(r=>r[1]) || (!confirmed && atRisk(c,ids).length))return c
   const next={...c,owned:{...c.owned},progress:{...c.progress,[q]:step+1},stock:{...c.stock}}
   ids.forEach(id=>{next.owned[id]=next.owned[id]!-1})
@@ -191,25 +204,25 @@ export const bonds = [
   {name:'洛杉矶恶魔',details:'23 EG 五人',ids:champions('EG','23洛杉矶')},
   {name:'双冠银河战舰',details:'23 FNC 五人',ids:champions('FNC','23东京')},
   {name:'残局双神',details:'首尔 Smoggy + 曼谷 CHICHOO',ids:choices},
-  {name:'中路禁行区',details:'东京 ZmjjKK + 巅峰 Demon1 或 22 yay',ids:['23东京ZmjjKK','23洛杉矶Demon1','22雷克雅未克yay']},
+  {name:'中路禁行区',details:'东京 ZmjjKK + 洛杉矶 Demon1 或 22 yay',ids:['23东京ZmjjKK','23洛杉矶Demon1','22雷克雅未克yay']},
   {name:'五决斗抽象阵',details:'五名决斗首发',ids:[]},
 ]
 export function activeBonds(squad:string[]){
   const has=(id:string)=>squad.includes(id)
-  return bonds.filter(({ids})=>ids.length===0 ? squad.filter(id=>cards[id]?.role==='决斗').length===5 :
+  return bonds.filter(({ids})=>ids.length===0 ? squad.filter(id=>edition(id)?.role==='决斗').length===5 :
     ids.length===3 ? has(ids[0]!) && ids.slice(1).some(has) : ids.every(has)).map(b=>b.name)
 }
 export function place(c:Club,index:number,id:string){
-  if(index<0 || index>=5 || (id && (!c.owned[id] || c.squad.some((v,i)=>i!==index && cards[v]?.name===cards[id]?.name))))return c
+  if(index<0 || index>=5 || (id && (!held(c,id) || c.squad.some((v,i)=>i!==index && edition(v)?.name===edition(id)?.name))))return c
   const squad=c.squad.slice()
   squad[index]=id
   return {...c,squad,earned:[...new Set([...c.earned,...activeBonds(squad)])]}
 }
 export function buildUltimateTeamMatchPayload(c:Club) {
-  if(c.squad.length!==5 || c.squad.some(id=>!cards[id] || !c.owned[id]) ||
-    new Set(c.squad.map(id=>cards[id]!.name)).size!==5)return null
+  if(c.squad.length!==5 || c.squad.some(id=>!held(c,id)) ||
+    new Set(c.squad.map(id=>edition(id)!.name)).size!==5)return null
   return Object.freeze({
-    lineup:Object.freeze(c.squad.map(id=>Object.freeze({...cards[id] as Card}))),
+    lineup:Object.freeze(c.squad.map(id=>Object.freeze({...trained(id,c.training)}))),
     bonds:Object.freeze(activeBonds(c.squad)),
   })
 }

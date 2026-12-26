@@ -5,8 +5,8 @@ type ProfileRow = readonly [number, number, number, number, number, number, numb
 const profiles:Record<string,ProfileRow>={
   "24首尔ZmjjKK": [99,95,96,88,99,84,80],
   "23东京ZmjjKK": [99,90,90,87,91,81,77],
-  "24首尔Smoggy": [94,97,97,96,94,84,83],
-  "25曼谷CHICHOO": [96,96,99,90,97,84,80],
+  "24首尔Smoggy": [92,97,97,96,94,84,83],
+  "25曼谷CHICHOO": [94,96,99,90,97,84,80],
   "24首尔nobody": [88,96,98,94,95,97,97],
   "24首尔CHICHOO": [94,95,94,90,96,82,80],
   "24首尔S1Mon": [86,94,93,99,94,84,80],

@@ -4,6 +4,7 @@ import { bonds, buildUltimateTeamMatchPayload, type Club } from './club'
 import type { Pack } from './pool'
 import { cnIssue } from './eligibility'
 import { prepareTeam } from './pressure'
+import { develop, type Training } from './development'
 import { buildSide } from './roster'
 
 export const opponents=[
@@ -43,10 +44,10 @@ export const levels:Record<Tour,number[]>={
 }
 export const unlocked=(c:Club)=>c.cup?.tour==='seoul' && c.cup.status==='won'?4:c.unlocked??(c.titles?1:0)
 export const format=(tour:Tour,round:number)=>tour==='world'||tour!=='cn' && round===2?3:1
-export function fixture(runId:string,round:number,lineup:string[],tour:Tour='cn'){
+export function fixture(runId:string,round:number,lineup:string[],tour:Tour='cn',training?:Training){
   const id=runId+'-'+tour+'-'+round
   const enemy=tours[tour].field[round]!
-  const home=buildSide(id,'A',lineup,'梦之队')
+  const home=buildSide(id,'A',lineup,'梦之队',undefined,training)
   const away=buildSide(id,'B',enemy.ids,enemy.name,levels[tour][round])
   prepareTeam(home.team,away.team,tour,round)
   return {id,teamA:home.team,teamB:away.team,versions:{...home.versions,...away.versions},
@@ -75,7 +76,7 @@ export function enter(c:Club, runId:string,random=Math.random,tour:Tour='cn'):Cl
   if(tour==='cn' && cnIssue(lineup))return c
   // 开赛就固定单胜掉率，断点重播和写入重试不重新抽奖。
   const winPacks=tours[tour].field.map(():Pack=>tours[tour].reward??(random()<.7?'basic':'league'))
-  return {...c,unlocked:unlocked(c),cup:{tour,runId,lineup,winPacks,status:'active',match:fixture(runId,0,lineup,tour),results:[]}}
+  return {...c,unlocked:unlocked(c),cup:{tour,runId,lineup,winPacks,status:'active',match:fixture(runId,0,lineup,tour,c.training),results:[]}}
 }
 
 type Final=Pick<SimulationSnapshot,'matchId'|'phase'|'teamA'|'teamB'|'bo3'|'mapScoreRecords'>
@@ -105,7 +106,7 @@ export function settle(c:Club,s:Final):Club{
   const champion=won && round===opponents.length-1
   const receipts:Receipt[]=[]
   const stock={...c.stock}
-  function grant(type:'win'|'title',packs:Pack[]){
+  function grant(type:'win'|'title'|'consolation',packs:Pack[]){
     const key=[cup!.runId,s.matchId,type].join('/')
     if(cup!.results.some(row=>row.receipts.some(r=>r.key===key)))throw Error('奖励记录冲突')
     receipts.push({key,packs})
@@ -114,11 +115,13 @@ export function settle(c:Club,s:Final):Club{
   if(won)grant('win',[cup.winPacks[round]!])
   if(champion)grant('title',tours[tour].bonus)
   const results:Cup['results']=[...cup.results,{id:s.matchId,score,winner,receipts}]
-  const next=won && !champion ? fixture(cup.runId,round+1,cup.lineup,tour) : cup.match
+  const growth=develop(c,cup.lineup,won,tour!=='cn',champion)
+  if(!won && (growth.played-growth.wins)%2===0)grant('consolation',['basic'])
+  const next=won && !champion ? fixture(cup.runId,round+1,cup.lineup,tour,growth.training) : cup.match
   const level=champion?Math.max(unlocked(c),Math.min(order.length-1,order.indexOf(tour)+1)):unlocked(c)
   const selected=cup.live?.coachNotes?.find(note=>note.pickedBy==='A')?.mapId
   const picks=selected?[...(c.picks||[]),selected].slice(-6):c.picks
-  return {...c,picks,stock,unlocked:level,titles:(c.titles||0)+Number(champion),cup:{
+  return {...c,...growth,picks,stock,unlocked:level,titles:(c.titles||0)+Number(champion),cup:{
     ...cup,results,aired:undefined,match:next,status:champion?'won':won?'active':'out',live:undefined,preparation:undefined,
   }}
 }

@@ -93,28 +93,32 @@ export const cards:Record<string,Card> = Object.fromEntries(pool.map(c=>[c.id,c]
 export const packs = {
   basic: {name:'青训基础', cup:'CN 挑战杯', info:'保底 SR', s:0.001, gold:0.01},
   league:{name:'联赛常规', cup:'联赛总决赛', info:'保底 SR', s:0.01, gold:0.09},
-  gold:{name:'国际赛金包', cup:'东京大师赛', info:'保底 SSR', s:0.08, gold:0.92},
-  elite:{name:'88+ 巅峰精选', cup:'全球邀请赛', info:'保底 88+', s:0.25, gold:0.75},
+  gold:{name:'国际赛金包', cup:'东京大师赛', info:'保底 SSR', s:0.04, gold:0.96},
+  elite:{name:'88+ 巅峰精选', cup:'全球邀请赛', info:'保底 88+', s:0.16, gold:0.84},
   la:{name:'23 洛杉矶', cup:'洛杉矶冠军赛', info:'主题 S 优先', s:0.5, gold:0.5, event:'23洛杉矶'},
   seoul:{name:'24 首尔', cup:'首尔冠军赛', info:'主题 S 优先', s:0.5, gold:0.5, event:'24首尔'},
   laWinner:{name:'23 洛杉矶 · 冠军',cup:'',info:'Demon1 27.5%',s:.5,gold:.5,event:'23洛杉矶'},
   seoulWinner:{name:'24 首尔 · 冠军',cup:'',info:'首尔 EDG 87.79%',s:.5,gold:.5,event:'24首尔'},
   demon:{name:'Demon1 专属', cup:'', info:'必出 96 S', s:1, gold:0, target:'23洛杉矶Demon1'},
-  legend:{name:'S 级巅峰精选',cup:'',info:'保底 SSR',s:.90,gold:.10},
+  legend:{name:'S 级巅峰精选',cup:'',info:'保底 SSR',s:.75,gold:.25},
   king:{name:'ZmjjKK 专属', cup:'', info:'必出 96 S', s:1, gold:0, target:'24首尔ZmjjKK'},
 }
 export type Pack = keyof typeof packs
 export const packKeys = Object.keys(packs) as Pack[]
 const groups = (grade:Grade)=>pool.filter(c=>c.grade===grade)
 export const byGrade = {R:groups('R'),SR:groups('SR'),SSR:groups('SSR'),S:groups('S')}
+// 初阶奖与循环兑换仍有红卡，但冠军核心只进精英、主题与专属包。
+const regular=(list:Card[])=>list.filter(p=>p.ovr<95 && !['22伊斯坦布尔aspas','24首尔Smoggy'].includes(p.id))
+const early={S:regular(byGrade.S),SSR:regular(byGrade.SSR)}
 export function draw(pack: Pack, random=Math.random) {
   const p = packs[pack]
   const pick = (a:Card[])=>a[Math.floor(random()*a.length)]!.id
   const roll = random()
+  const group=pack==='basic'||pack==='league'||pack==='gold'?early:byGrade
   const champion=pack==='laWinner'||pack==='seoulWinner'
   const star = champion ? pick(championPool(pack,roll<.5,random())) : 'target' in p ? p.target : roll < p.s
-    ? pick('event' in p && random()<0.8 ? byGrade.S.filter(c=>c.event===p.event) : byGrade.S)
-    : pick(roll<p.s+p.gold ? byGrade.SSR : byGrade.SR)
+    ? pick('event' in p && random()<0.8 ? byGrade.S.filter(c=>c.event===p.event) : group.S)
+    : pick(roll<p.s+p.gold ? group.SSR : byGrade.SR)
   const extra = ()=>pick(random()<0.65 ? byGrade.R : byGrade.SR)
   return [star, ...[extra(), extra()].sort((a,b)=>cards[b]!.ovr-cards[a]!.ovr)]
 }

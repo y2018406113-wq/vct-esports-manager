@@ -1,6 +1,7 @@
 import type { MapId,Team } from '../types'
 import type { MatchRules } from '../engine/SimulationLoop'
-import type { Tour } from './cup'
+import type { Cup,Tour } from './cup'
+import { edition, pinnacle } from './development'
 
 const plans:Record<Tour,{execution:number,mastery:number,focus:MapId[],signature:string}>={
   cn:{execution:74,mastery:62,focus:['haven','bind'],signature:'战术基础 · 熟练度有限'},
@@ -33,7 +34,10 @@ export function scouting(tour:Tour,history:MapId[]=[]){
   if(maps.length)return {victim:'A' as const,maps,weight:20}
 }
 
-export function tactics(tour:Tour,round:number,announce?:(text:string)=>void):MatchRules{
+export function tactics(tour:Tour,round:number,announce?:(text:string)=>void,match?:Cup['match']):MatchRules{
+  // 单人杯赛的本职适配只在当前帧叠加。引擎的原始适配表会跨帧复用并存入断点。
+  const specialists=match?.teamA.roster.filter(p=>edition(match.versions[p.id]!)?.grade==='S')
+  const fit=specialists?.map(p=>({id:p.id,agents:p.agentPool,bonus:pinnacle(match!.versions[p.id]!) ? .06 : .02}))
   const boss=round===2
   const stop=tour==='la'?4:tour==='seoul'||tour==='world'?3:0
   return {
@@ -46,6 +50,14 @@ export function tactics(tour:Tour,round:number,announce?:(text:string)=>void):Ma
       }
     },
     contact(frame,series){
+      if(fit?.length){
+        const adjusted={...frame.playerAgentFitBonus}
+        for(const p of fit){
+          const player=frame.players.find(row=>row.playerId===p.id)
+          if(player&&p.agents.includes(player.agentId))adjusted[p.id]=(adjusted[p.id]??0)+p.bonus
+        }
+        frame.playerAgentFitBonus=adjusted
+      }
       const a=frame.teamAScore!,b=frame.teamBScore!
       const clutch=frame.clutchPlayerId && frame.players.some(p=>p.teamSide==='B'&&p.playerId===frame.clutchPlayerId)
       const special=boss && tour==='la' && !frame.firstBloodTaken?8:

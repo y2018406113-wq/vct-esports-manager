@@ -1,13 +1,14 @@
 import { AGENTS } from '../data/agents'
-import type { AgentRole, Player, PlayerAttributes, Team, TeamSide } from '../types'
+import type { AgentRole, PlayerTraitId, Player, PlayerAttributes, Team, TeamSide } from '../types'
 import { activeBonds, bonds } from './club'
-import { cards, type Card } from './pool'
+import type { Card } from './pool'
+import { edition, pinnacle, trained, type Training } from './development'
 
 type Stat=keyof PlayerAttributes
 const roles:Record<Card['role'],[AgentRole,Stat]>={
   决斗:['Duelist','aim'],控场:['Controller','utility'],先锋:['Initiator','gameSense'],哨卫:['Sentinel','composure'],
 }
-// 每张卡的词条只作用一次，不再套生涯特质。
+// 五维已包含签名属性，不再加点。实战打法单独指定。
 const traits:Record<Stat,string>={
   aim:'24首尔ZmjjKK 23东京ZmjjKK Life whzy 23洛杉矶Demon1 22伊斯坦布尔aspas 22雷克雅未克yay zekken Less 23东京Derke cNed Wo0t Keiko 24上海t3xture something Jinggg BuZz Dep',
   gameSense:'24首尔nobody Biank heybay yosemite 23洛杉矶Boostio 23洛杉矶C0M leaf trent 23东京Chronicle 23东京Boaster nAts 23东京Leo ANGE1 Enzo Magnum Lakia Zest Laz',
@@ -24,7 +25,7 @@ const boosts:Record<string,[Stat,number]>={
 
 export function attributes(card:Card,active:string[]):PlayerAttributes{
   const trait=signature.get(card.id)
-  if(!trait)throw Error('未配置卡牌词条')
+  if(!trait&&!pinnacle(card.id))throw Error('未配置卡牌词条')
   const bonus:PlayerAttributes={aim:0,gameSense:0,utility:0,clutch:0,composure:0}
   let budget=3
   for(const b of bonds){
@@ -41,16 +42,26 @@ export function attributes(card:Card,active:string[]):PlayerAttributes{
   return bonus
 }
 
-export function buildSide(fixture:string,side:TeamSide,lineup:string[],name:string,target?:number) {
-  if(lineup.length!==5 || new Set(lineup.map(id=>cards[id]!.name)).size!==5)throw Error('出场名单无效')
+// 空数组会在引擎里按比赛 ID 和槽位派生特质。典藏出场改用可重复的职业打法。
+export function playStyle(card:Card):PlayerTraitId[]{
+  const peak=pinnacle(card.id)
+  if(peak)return peak.traits
+  const main:Record<Card['role'],PlayerTraitId>={决斗:'entry_aggro',先锋:'refrag_specialist',哨卫:'lurker',控场:'clutch_master'}
+  const result=[main[card.role]]
+  if(card.grade==='S')result.push(card.role==='先锋'||card.role==='哨卫'?'clutch_master':'refrag_specialist')
+  return result
+}
+
+export function buildSide(fixture:string,side:TeamSide,lineup:string[],name:string,target?:number,training?:Training) {
+  if(lineup.length!==5 || new Set(lineup.map(id=>edition(id)!.name)).size!==5)throw Error('出场名单无效')
   const teamId=fixture+'-'+side
   const active=activeBonds(lineup)
   const versions:Record<string,string>={}
   // 赛事阵容有独立的训练评级。保留个人差异，临近 99 时按剩余空间同比分配。
-  const average=lineup.reduce((n,id)=>n+cards[id]!.ovr,0)/5
+  const average=lineup.reduce((n,id)=>n+trained(id,training).ovr,0)/5
   const scale=target && target>average?(99-target)/(99-average):1
   const roster:Player[]=lineup.map((version,i)=>{
-    const base=cards[version]!
+    const base=trained(version,training)
     const ovr=target?target+(base.ovr-average)*scale:base.ovr
     const card={...base,ovr}
     if(target)for(const key of stats)card[key]=Math.max(1,Math.min(99,ovr+(base[key]-base.ovr)*Math.min(1,scale)))
@@ -59,7 +70,7 @@ export function buildSide(fixture:string,side:TeamSide,lineup:string[],name:stri
     const role=roles[card.role][0]
     return {
       id,teamId,role,name:card.name,handle:card.name,nationality:'',rating:card.ovr,
-      ...attributes(card,active),traits:[],iglReading:card.iglReading,iglCalling:card.iglCalling,
+      ...attributes(card,active),traits:target?[]:playStyle(base),iglReading:card.iglReading,iglCalling:card.iglCalling,
       agentPool:AGENTS.filter(a=>a.role===role).map(a=>a.id),
     }
   })

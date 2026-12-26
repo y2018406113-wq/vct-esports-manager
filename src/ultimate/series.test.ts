@@ -1,6 +1,7 @@
 import { expect,it } from 'vitest'
 import { bonds,commit,initial,openPack,read,type Club } from './club'
 import { enter,order,settle,tours,unlocked,type Tour } from './cup'
+import { trained } from './development'
 import { cards,championPool,draw,pool } from './pool'
 import { MatchSimulator } from '../engine/SimulationLoop'
 
@@ -93,7 +94,12 @@ it.each(['la','seoul'] as const)('%s 真引擎同卡镜像换图续播，技能�
   expect(new Set(ids).size).toBe(10)
   expect(new Set(Object.values(m.versions)).size).toBe(5)
   const sides=new Map([...m.teamA.roster,...m.teamB.roster].map(p=>[p.id,p.teamId===m.teamA.id?'A':'B']))
-  expect(m.teamA.roster.every(p=>cards[m.versions[p.id]!]!.ovr===p.rating)).toBe(true)
+  for(const p of m.teamA.roster){
+    const id=m.versions[p.id]!
+    expect(c.training?.[id]?.xp).toBe(240)
+    expect(p.rating).toBe(trained(id,c.training).ovr)
+    expect(p.rating).toBeGreaterThanOrEqual(cards[id]!.ovr)
+  }
   const sim=new MatchSimulator({teamA:m.teamA,teamB:m.teamB,matchId:m.id,bestOf:3,mapOrder:['bind','haven','sunset'],
     initialScore:{teamARounds:12,teamBRounds:0,roundNumber:13}})
   sim.fastForwardMap()
