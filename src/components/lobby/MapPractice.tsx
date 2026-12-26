@@ -95,6 +95,7 @@ export function MapPracticeEntry({startOpen=false,reviewScrim}:{startOpen?:boole
 export function MapPractice({ career, activeMaps }: { career: CareerStore; activeMaps?: MapId[] }) {
   const [selection, setSelection] = useState<{ token: string; maps: MapId[] }>();
   const [receipt, setReceipt] = useState<ScrimRecord[] | null>();
+  const [tacticsReceipt,setTacticsReceipt]=useState<{attack:number;defense:number}>();
   const recent = seasonPractice(career).filter(r => r.masteryGain > 0).slice(0, 2);
   const plan = getScrimPlan(career);
   if ('reason' in plan || career.preparation) {
@@ -111,11 +112,16 @@ export function MapPractice({ career, activeMaps }: { career: CareerStore; activ
     const maps = selected.includes(mapId) ? selected.filter(id => id !== mapId) : [...selected, mapId];
     setSelection({ token, maps });
     setReceipt(undefined);
+    setTacticsReceipt(undefined);
   }
   function train() {
-    setReceipt(career.trainMaps({ token, teamId: team.id, partnerId: partner.id, mapIds: selected, start: 'attack' }));
+    const records=career.trainMaps({ token, teamId: team.id, partnerId: partner.id, mapIds: selected, start: 'attack' });
+    setReceipt(records);
+    const updated=useCareerStore.getState().teams[team.id];
+    setTacticsReceipt(records&&updated?{attack:updated.attackRating-team.attackRating,defense:updated.defenseRating-team.defenseRating}:undefined);
     setSelection(undefined);
   }
+  const gainLabel=(v:number)=>v>1e-8&&v<.1-1e-8?'不足0.1，已累计':v>1e-8?'+'+v.toFixed(1):'本次无增长';
 
   return <section aria-label="每周专项练图" className="scrim-panel mb-4 space-y-3 rounded-board bg-raised/60 p-3 text-body">
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -129,6 +135,7 @@ export function MapPractice({ career, activeMaps }: { career: CareerStore; activ
       选 1–2 张图，每图消耗 1 点，按当前熟练度增加。与赛间训练赛共用次数，{regular ? '下一周或换赛段' : '我队打完本轮或换赛段'}补满。
       {career.historical && '只提升本存档的模拟熟练度，年度实战数据不变。仅比分模拟的地图不参与。'}
     </p>
+    <p data-testid="tactical-growth-values" className="text-caption text-copy">进攻体系 <b>{team.attackRating.toFixed(1)}</b> · 防守体系 <b>{team.defenseRating.toFixed(1)}</b></p>
     {maps.length > 0 && <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-7">
       {maps.map(id => {
         const checked = selected.includes(id);
@@ -158,6 +165,7 @@ export function MapPractice({ career, activeMaps }: { career: CareerStore; activ
       </button>
     </div>
     <div role="status" className="text-good empty:hidden">
+      {tacticsReceipt&&<p data-testid="tactical-growth-receipt">进攻体系 {gainLabel(tacticsReceipt.attack)} · 防守体系 {gainLabel(tacticsReceipt.defense)}</p>}
       {receipt === null && <span className="text-warn">赛程、图池或名额有变化，未扣点，请重新选图。</span>}
       {recent.length > 0 && <p className="text-caption text-muted">{receipt?.includes(recent[0]!) ? '训练完成' : '最近专项训练'}</p>}
       {recent.map(({ id, report, mapId, masteryGain, opponentTeamId }) =>

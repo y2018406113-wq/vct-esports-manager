@@ -1,3 +1,4 @@
+import { practiceTactics } from './tacticalGrowth';
 import { expect, it, vi } from 'vitest';
 import { MAP_IDS } from '../data/maps';
 import type { SerializedLiveMatchState } from '../types';
@@ -45,7 +46,7 @@ it('lets XLG prepare during a bye, consumes one quota per confirmation and prese
   // Ordinary scrims do not award mastery or change results, but count as
   // recent practice for the selected map in the new competition block.
   expect(after).toEqual({ ...initial, updatedAt: after!.updatedAt, scrimQuota: after!.scrimQuota,
-    teams: {...initial!.teams, xlg:{...initial!.teams.xlg,
+    teams: {...initial!.teams, xlg:{...practiceTactics(initial!.teams.xlg!,initial!.seasonYear,1,job.start),
       mapMasteryIdle:{haven:0}, mapMasteryBlock:{official:0,used:['haven']}}} });
   career().returnToLobby();
   expect(await career().loadCareerFromSlot(slot)).toBe(true);

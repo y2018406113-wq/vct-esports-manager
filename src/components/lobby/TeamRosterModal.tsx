@@ -323,7 +323,7 @@ export function TeamRosterModal({
                       </span>
                     )}
                     <span className="rounded border border-line bg-black/35 px-2 py-0.5 font-mono text-[11px] text-copy">
-                      全队进攻火力 {team.attackRating} · 全队防守韧性 {team.defenseRating}
+                      全队进攻火力 {team.attackRating.toFixed(1)} · 全队防守韧性 {team.defenseRating.toFixed(1)} · 训练/实战/荣誉成长（不足0.1累计，大换血回调）
                     </span>
                   </div>
                 </div>

@@ -1,3 +1,4 @@
+import { officialTactics, practiceTactics } from './tacticalGrowth';
 import { sanitizeMatchEntryState } from './matchEntry';
 import { COACH_DUTIES, coachFor, coachSkill, defaultHeadCoach, normalizeHeadCoach, type CoachDuty } from '../engine/HeadCoach';
 import { careerRegenIds, readRegenIds, rememberRegenIds } from './regenRegistry';
@@ -2024,7 +2025,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         const partner=plan.partners.find(p=>p.id!==plan.opponent?.id)??plan.partners[0];
         const game=map&&partner&&simulateMapTraining(draft,plan,{teamId:team.id,token:plan.token,partnerId:partner.id,mapIds:[map],start:'attack'});
         if(game){
-          const coached=cohesionAfterPractice(customAcademyAfterPractice(game.team,s.seasonYear,game.records),
+          const coached=cohesionAfterPractice(customAcademyAfterPractice(practiceTactics(game.team,s.seasonYear,game.records.length,'attack'),s.seasonYear,game.records),
             coachSkill(team,'locker')>=83?2:1);
           const quota=draft.scrimQuota;
           draft={...draft,teams:{...draft.teams,[team.id]:coached},
@@ -2042,6 +2043,10 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
   const triggerAutoSave = () => {
     runCoachDuties();
     const state=get();
+    const home=state.grassroots?.tier==='challengers'&&state.teams[state.grassroots.teamId];
+    if(home&&home.tacticalGrowth&&state.challengers&&!state.activeChallengersMatch&&state.challengers.regions[home.region].entries[home.id]?.team.tacticalGrowth!==home.tacticalGrowth){
+      set({challengers:putChallengersEntry(state.challengers,grassrootsEntry(home))});
+    }
     if(state.coachOffice.decisions?.auto&&!state.activeLiveMatch&&!state.preparation&&!state.activeChallengersMatch){
       for(let i=0;i<2;i++){
         const patch=decide(get(),'team',true);
@@ -2084,8 +2089,14 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
   }
 
   const finishSeries = (state: CareerState, match: ScheduleMatch, next: Partial<CareerState>) => {
-    const teams = cohesionAfterSeries(masteryAfterSeries(next.teams ?? state.teams, match,state.careerDifficulty), match);
+    const teams = { ...cohesionAfterSeries(masteryAfterSeries(next.teams ?? state.teams, match,state.careerDifficulty), match) };
     const completed = { ...state, ...next, teams };
+    for(const id of [match.teamAId,match.teamBId]){
+      if(!id||!teams[id])continue;
+      const prize=matchPrize(completed,match,id)??matchPrize(state,match,id);
+      const title=prize?.kind==='championsTitle'?1.25:prize?.kind==='mastersTitle'?.75:prize?.kind==='regionalTitle'||(match.stage==='KICKOFF'&&match.bracketSlot==='GF'&&match.winnerId===id)?.35:0;
+      teams[id]=officialTactics(teams[id]!,state.seasonYear,match,id!==state.userTeamId,title);
+    }
     const honors = settleMatchHonors(state,completed,match,true);
     const report = completed.matchReports[reportKey(state.seasonYear, match.id)];
     const training = academyAfterSeries(completed, report, state.seasonYear);
@@ -2383,7 +2394,10 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         return {ok:false,message:'目前无法开始保级赛，请检查阵容与待确认比赛。'};
       const played=finishRetention(g,home,s.seasonYear);
       if (!played) return {ok:false,message:'没有可结算的保级赛。'};
-      set({grassroots:played});
+      const {fixture:match,rival}=played.retention!;
+      const entry=s.challengers?.regions[rival.region].entries[rival.id];
+      const circuit=entry&&s.challengers?putChallengersEntry(s.challengers,{...entry,team:officialTactics(entry.team,s.seasonYear,match,true)}):s.challengers;
+      set({grassroots:played,challengers:circuit,teams:{...s.teams,[home.id]:officialTactics(home,s.seasonYear,match)}});
       triggerAutoSave();
       return {ok:true,message:played.retention!.fixture.winnerId===home.id?'保级赛赢下，席位保留。':'保级赛落败，下赛季返回次级联赛。'};
     },
@@ -3080,7 +3094,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       const { team, records } = result;
       const quota = state.scrimQuota;
       set({
-        teams: { ...state.teams, [team.id]: cohesionAfterPractice(customAcademyAfterPractice(team, state.seasonYear, records), records.length*(coachSkill(team,'locker')>=83?2:1)) },
+        teams: { ...state.teams, [team.id]: cohesionAfterPractice(customAcademyAfterPractice(practiceTactics(team,state.seasonYear,records.length,request.start), state.seasonYear, records), records.length*(coachSkill(team,'locker')>=83?2:1)) },
         scrimQuota: { ...quota, remainingThisWeek: quota.remainingThisWeek - records.length, history: [...quota.history, ...records] },
       });
       triggerAutoSave();
@@ -3117,7 +3131,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       if (!record) return null;
       const quota = state.scrimQuota;
       const practiced=recordMapUse(plan.team,new Map([[record.mapId,0]]),false,state.careerDifficulty);
-      const team = cohesionAfterPractice(customAcademyAfterPractice(practiced, state.seasonYear, [record]), coachSkill(plan.team,'locker')>=83?2:1);
+      const team = cohesionAfterPractice(customAcademyAfterPractice(practiceTactics(practiced,state.seasonYear,1,request.start), state.seasonYear, [record]), coachSkill(plan.team,'locker')>=83?2:1);
       set({ ...(team !== plan.team ? { teams: { ...state.teams, [team.id]: team } } : {}), scrimQuota: {
         ...quota, remainingThisWeek: quota.remainingThisWeek - 1, history: [...quota.history, record],
       } });

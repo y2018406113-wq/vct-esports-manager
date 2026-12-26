@@ -1,3 +1,4 @@
+import { officialTactics } from './tacticalGrowth';
 import type { CareerDifficulty } from '../data/careerDifficulty';
 import { seasonMapMastery } from './mapMasteryForm';
 import { careerRegenIds } from './regenRegistry';
@@ -332,9 +333,11 @@ export function recordChallengersResult(s:ChallengersState,matchId:string,mapRes
   // Do not train lineups which were substituted after the snapshot.
   const same=(now:Team,frozen:Team)=>now.roster.every((p,i)=>p.id===frozen.roster[i]?.id);
   const grown=cohesionAfterSeries(masteryAfterSeries(ordered,done,options?.level),done);
-  const entries={...league.entries,
-    [a.id]:{...ea,team:same(ea.team,a)?grown[a.id]!:ea.team},
-    [b.id]:{...eb,team:same(eb.team,b)?grown[b.id]!:eb.team}};
+  const develop=(entry:ChallengersEntry,frozen:Team)=>{
+    const team=same(entry.team,frozen)?grown[entry.team.id]!:entry.team;
+    return officialTactics(team,s.year,done,entry.kind==='independent',done.tierSlot==='GF'&&done.winnerId===team.id?.35:0);
+  };
+  const entries={...league.entries,[a.id]:{...ea,team:develop(ea,a)},[b.id]:{...eb,team:develop(eb,b)}};
   return replaceLeague(s,afterResult({...league,entries,fixtures:league.fixtures.map(m=>m===f?done:m),
     reports:{...league.reports,[matchId]:report}}));
 }

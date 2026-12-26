@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { APP_VERSION, CHANGELOG } from '../../data/changelog';
-import { ChangelogDialog, UpdateChangelog } from './UpdateChangelog';
+import { APP_VERSION, ARCHIVE_COUNT, LATEST_CHANGELOG, loadChangelogArchive } from '../../data/changelog';
+import { ChangelogDialog, HistoryEntries, UpdateChangelog } from './UpdateChangelog';
 import { CHANGELOG_SEEN_KEY, initialChangelogMode, nextChangelogMode } from './changelogState';
 
 function fakeStorage(initial?: string) {
@@ -49,16 +49,19 @@ describe('version announcement', () => {
     expect(initialChangelogMode()).toBeNull();
   });
 
-  it('opens the entire version history by hand even if the release was already seen', () => {
+  it('opens and asynchronously loads the entire version history by hand even if the release was already seen', async () => {
     const localStorage = fakeStorage(APP_VERSION);
     vi.stubGlobal('window', { localStorage });
     const mode = nextChangelogMode(initialChangelogMode(), 'open');
     expect(mode).toBe('manual');
     const active = renderToStaticMarkup(<ChangelogDialog manual={mode === 'manual'} onDismiss={vi.fn()}/>);
     expect(active).toMatch(/<details[^>]*open/);
-    for (const version of ['v2.3.1', 'v2.3', 'v2.2', 'v2.1', 'v2.0']) {
-      expect(active).toContain(version);
-    }
+    expect(active).toContain('正在加载历史公告');
+    expect(active).not.toContain('v2.3.1');
+    const history=await loadChangelogArchive();
+    const loaded=renderToStaticMarkup(<HistoryEntries history={history}/>);
+    expect(history).toHaveLength(ARCHIVE_COUNT);
+    for (const version of ['v2.3.1', 'v2.3', 'v2.2', 'v2.1', 'v2.0']) expect(loaded).toContain(version);
     expect(nextChangelogMode(mode, 'dismiss')).toBeNull();
     expect(localStorage.setItem).not.toHaveBeenCalled();
   });
@@ -84,7 +87,10 @@ describe('version announcement', () => {
     expect(nextChangelogMode(mode, 'open')).toBe('manual');
   });
 
-  it('keeps the app version at the top, historical entries complete, and each version unique', () => {
+  it('keeps the app version at the top, historical entries complete, and each version unique', async () => {
+    const archive=await loadChangelogArchive();
+    expect(archive).toHaveLength(ARCHIVE_COUNT);
+    const CHANGELOG=[LATEST_CHANGELOG,...archive];
     const versions = CHANGELOG.map(release => release.version);
     expect(versions[0]).toBe(APP_VERSION);
     expect(new Set(versions).size).toBe(versions.length);

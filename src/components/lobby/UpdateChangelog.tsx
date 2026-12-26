@@ -1,6 +1,6 @@
 import { BookOpen, ChevronDown } from 'lucide-react';
-import { useId, useState } from 'react';
-import { APP_VERSION, CHANGELOG, type ChangelogRelease } from '../../data/changelog';
+import { useEffect, useId, useState } from 'react';
+import { APP_VERSION, LATEST_CHANGELOG, ARCHIVE_COUNT, loadChangelogArchive, type ChangelogRelease } from '../../data/changelog';
 import { initialChangelogMode, nextChangelogMode } from './changelogState';
 import { useCoachDialog } from './useCoachDialog';
 import './update-changelog.css';
@@ -13,11 +13,28 @@ function ReleaseEntries({ entries }: Pick<ChangelogRelease, 'entries'>) {
   </ul>;
 }
 
+export function HistoryEntries({ history }: { history: readonly ChangelogRelease[] }) {
+  return <>{history.map(item => <section key={item.version} aria-label={item.version + ' ' + item.title}>
+    <h3><strong>{item.version}</strong> {item.title}</h3>
+    <ReleaseEntries entries={item.entries}/>
+  </section>)}</>;
+}
+
 export function ChangelogDialog({ manual, onDismiss }: { manual: boolean; onDismiss: () => void }) {
   const dialogRef = useCoachDialog();
   const titleId = useId();
-  const [release, ...history] = CHANGELOG;
+  const release = LATEST_CHANGELOG;
+  const [history,setHistory] = useState<readonly ChangelogRelease[] | null>(null);
+  const [failed,setFailed] = useState(false);
+  const [attempt,setAttempt] = useState(0);
   const [expanded,setExpanded]=useState(manual);
+  useEffect(() => {
+    if (!expanded || history) return;
+    let active = true;
+    setFailed(false);
+    loadChangelogArchive().then(items => { if (active) setHistory(items); }, () => { if (active) setFailed(true); });
+    return () => { active = false; };
+  }, [expanded, history, attempt]);
   return <dialog ref={dialogRef} aria-labelledby={titleId}
     className="update-dialog" onCancel={event => { event.preventDefault(); onDismiss(); }}>
     <header className="update-header">
@@ -32,11 +49,10 @@ export function ChangelogDialog({ manual, onDismiss }: { manual: boolean; onDism
         <ReleaseEntries entries={release!.entries}/>
       </section>
       <details className="update-history" open={expanded} onToggle={e=>setExpanded(e.currentTarget.open)}>
-        <summary><ChevronDown size={17} aria-hidden="true"/>历史版本<span>{history.length} 个版本</span></summary>
-        {expanded && history.map(item => <section key={item.version} aria-label={item.version + ' ' + item.title}>
-          <h3><strong>{item.version}</strong> {item.title}</h3>
-          <ReleaseEntries entries={item.entries}/>
-        </section>)}
+        <summary><ChevronDown size={17} aria-hidden="true"/>历史版本<span>{ARCHIVE_COUNT} 个版本</span></summary>
+        {expanded && (history ? <HistoryEntries history={history}/> : failed ?
+          <div role="status" className="p-3 text-copy">历史公告加载失败，请重试或刷新后回看。 <button type="button" className="circuit-link" onClick={()=>setAttempt(n=>n+1)}>重试</button></div> :
+          <p role="status" className="p-3 text-copy">正在加载历史公告…</p>)}
       </details>
     </div>
     <footer className="update-footer">

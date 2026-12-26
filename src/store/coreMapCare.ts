@@ -1,3 +1,4 @@
+import { practiceTactics } from './tacticalGrowth';
 import { ALL_MAP_IDS, hasTacticalLayout } from '../data/maps';
 import type { CoreMapCare, MapId } from '../types';
 import { masteryAtRisk, recordMapUse, roundMastery } from './mapMasteryForm';
@@ -24,7 +25,7 @@ export function autoCorePractice(s:CareerState,plan:ScrimPlan|{reason:string}):P
     home.mapMastery[a]!-home.mapMastery[b]!||a.localeCompare(b))[0];
  if(!choice)return {};
  const gain=trainingGain(home,choice,s.careerDifficulty);
- const team=recordMapUse(home,new Map([[choice,gain]]),false,s.careerDifficulty);
+ const team=practiceTactics(recordMapUse(home,new Map([[choice,gain]]),false,s.careerDifficulty),s.seasonYear,1,'both');
  return {teams:{...s.teams,[home.id]:team},scrimQuota:{...quota,remainingThisWeek:quota.remainingThisWeek-1,
    coreCare:{...care,last:{mapId:choice,year:s.seasonYear,week:s.currentWeek,points:1,
      gain:roundMastery(team.mapMastery[choice]!-home.mapMastery[choice]!)}}}};

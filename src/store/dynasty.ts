@@ -69,6 +69,10 @@ export function carryDynastyRosters(previous: Record<string, Team>, annual: Reco
     team.roster = [];
     if (continuing) {
       if(level) Object.assign(team,seasonMapMastery(team,level,continuing));
+      if(continuing.tacticalGrowth){
+        team.attackRating=continuing.attackRating;team.defenseRating=continuing.defenseRating;
+        team.tacticalGrowth=continuing.tacticalGrowth;
+      }
       continuing.roster.forEach((player) => add(team, player, true));
       if (team.id !== userTeamId && continuing.aiClub) {
         team.budget = continuing.budget;

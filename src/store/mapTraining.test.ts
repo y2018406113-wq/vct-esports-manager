@@ -1,3 +1,4 @@
+import { practiceTactics } from './tacticalGrowth';
 import { expect, it, vi } from 'vitest';
 import { MAP_IDS, TEAMS_BY_ID } from '../data';
 import { getRecordedMapMastery, getTeamMapMastery } from '../components/lobby/teamMapMastery';
@@ -37,7 +38,7 @@ it('spends two existing slots atomically, simulates two full maps and restores e
     expect(Math.max(game.report!.score.teamAScore, game.report!.score.teamBScore)).toBeGreaterThanOrEqual(13);
   }
   const initial = before.teams.xlg!;
-  const expected = recordMapUse(initial,new Map([['haven',1],['lotus',.25]]),false);
+  const expected = practiceTactics(recordMapUse(initial,new Map([['haven',1],['lotus',.25]]),false),before.seasonYear,2,'defense');
   expect(expected.mapMastery).toMatchObject({haven:69,lotus:96.25});
   expect(await loadCareerSnapshot(slot)).toEqual({
     ...before, teams: { ...before.teams, xlg: expected }, updatedAt: expect.any(String),

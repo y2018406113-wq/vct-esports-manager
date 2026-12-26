@@ -452,6 +452,7 @@ export interface Team {
   transferNotes?: string;
   attackRating: number;
   defenseRating: number;
+  tacticalGrowth?: { year:number; attack:number; defense:number; title:number; roster?: { year:number; ids:string[] } };
   roster: Player[];
   /** Contracted bench. Simulation, scouting lineups and IGL selection read only roster. */
   reserves?: Player[];

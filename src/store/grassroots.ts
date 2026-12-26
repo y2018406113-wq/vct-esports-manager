@@ -1,3 +1,4 @@
+import { officialTactics } from './tacticalGrowth';
 import { proRegenId, reservedProIds } from '../data/proRegenIds';
 import { REGIONS_BY_ID } from '../data/regions';
 import { MAP_IDS } from '../data/maps';
@@ -180,7 +181,8 @@ export function afterChallengersResult(s:CareerState,next:ChallengersState):Part
           story:{event:'CHALLENGERS',...(match.bracketSlot==='GF'?{final:true,elimination:true}:{})}})};
       }
     }
-    const teams=cohesionAfterSeries(masteryAfterSeries(draft.teams,match,s.careerDifficulty),match);
+    const teams={...cohesionAfterSeries(masteryAfterSeries(draft.teams,match,s.careerDifficulty),match)};
+    teams[g.teamId]=officialTactics(teams[g.teamId]!,s.seasonYear,match,false,match.tierSlot==='GF'&&match.winnerId===g.teamId?.35:0);
     const progress=academyAfterSeries({...draft,teams},report,s.seasonYear);
     draft={...draft,...progress,teams:customAcademyAfterSeries(progress.teams??teams,report)};
     draft={...draft,...studyAfterOfficialSeries(draft,match)};
