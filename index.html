@@ -27,7 +27,6 @@
     </style>
     <script src="%BASE_URL%compat-bootstrap-v440.js"></script>
     <script>
-      // 本机预览使用独立域名计数，第三方服务异常时不影响游戏加载。
       if (location.protocol === 'https:' || ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
         const originalFetch = window.fetch;
         const restoreFetch = () => { if (window.fetch === counterFetch) window.fetch = originalFetch; };

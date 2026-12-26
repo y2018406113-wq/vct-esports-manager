@@ -32,7 +32,7 @@ createRoot(document.getElementById('root')!, {onCaughtError:(error,info)=>{
 }}).render(
   <StrictMode>
     <StartupBoundary>
-      {location.search === '?legends' ? <Suspense fallback={null}><Collection /></Suspense> : <App />}
+      {location.search.split('&')[0] === '?legends' ? <Suspense><Collection /></Suspense> : <App />}
       <StartupComplete />
     </StartupBoundary>
   </StrictMode>,

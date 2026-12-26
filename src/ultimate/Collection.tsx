@@ -12,6 +12,7 @@ import { useWriter, mayWrite } from './writer'
 import { ViewBoundary } from '../components/loadPanel'
 
 const CupDesk=lazy(()=>import('./CupDesk'))
+const DuelDesk=lazy(()=>import('./duel/DuelDesk'))
 type Props={c:Club,save:(next:Club)=>boolean,notify:(text:string)=>void}
 const views=['卡包仓库','传奇 SBC','梦之队编队','俱乐部图鉴']
 const amount=(c:Club)=>packKeys.reduce((n,p)=>n+(c.stock[p]||0),0)
@@ -179,14 +180,19 @@ function Team({c,save,notify}:Props){
   </div>
 }
 export default function Collection(){
+  const [duel,setDuel]=useState(()=>new URLSearchParams(location.search).has('room'))
+  if(duel)return <ViewBoundary exit={()=>{location.href='?legends'}}><DuelDesk exit={()=>{history.replaceState(null,'','?legends');setDuel(false)}}/></ViewBoundary>
+  return <WritableCollection duel={()=>setDuel(true)}/>
+}
+function WritableCollection({duel}:{duel:()=>void}){
   const status=useWriter()
   if(status!=='ready')return <div className="ut"><div className="ut-body" role="status">
     {status==='waiting'?'正在等候写入权，请先关闭其他典藏标签页。':'无法安全保存，请检查浏览器本地存储后重试。'}
     <a href="./">　返回大厅</a>
   </div></div>
-  return <ViewBoundary exit={()=>location.reload()}><ClubHome/></ViewBoundary>
+  return <ViewBoundary exit={()=>location.reload()}><ClubHome duel={duel}/></ViewBoundary>
 }
-function ClubHome(){
+function ClubHome({duel}:{duel:()=>void}){
   const [c,setClub]=useState(()=>read(localStorage))
   const [desk,setDesk]=useState(false)
   const [view,setView]=useState(0)
@@ -231,6 +237,7 @@ function ClubHome(){
         <header>
           <a href="./" aria-label="返回生涯大厅"><ArrowLeft size={19}/></a>
           <strong><i>VCT</i>　传奇典藏</strong>
+          <button className="ut-main" onClick={duel}>好友实时对决</button>
           <nav>{views.map((v,i)=><button key={v} aria-pressed={view===i} onClick={()=>{silence();setView(i);window.scrollTo(0,0)}}>{v}</button>)}</nav>
           <button aria-label={c.muted?'打开音效':'静音'} onClick={()=>{
             if(c.muted){unlock();play('lock')}else silence()

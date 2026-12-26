@@ -94,6 +94,11 @@ import { TeamRosterSidebar } from './TeamRosterSidebar';
 const TacticalTimeoutModal=lazy(()=>import('../coach/TacticalTimeoutModal').then(m=>({default:m.TacticalTimeoutModal})));
 
 export interface IndependentSession {
+  // Exhibition-only authoritative transport; the renderer never constructs a local simulator.
+  remote?: {
+    subscribe: (publish:(snapshot:SimulationSnapshot,cues:import('../../engine/SimulationLoop').SimAudioCue[])=>void)=>()=>void;
+    voteSpeed:(speed:1|2)=>void;
+  };
   rules?: import('../../engine/SimulationLoop').MatchRules;
   config: ActiveMatchConfig;
   scout?: import('../../engine/BPEngine').BpScoutTarget;
@@ -221,6 +226,7 @@ function NativeLiveMatchView({
   onExitToCareer,
   mapPool, poolInfo, broadcastFixture,
 }: LiveMatchViewProps & { mapPool?: readonly MapId[]; poolInfo?: ReactNode; broadcastFixture?:ScheduleMatch }) {
+  const remote=session?.remote;
   const {fail:matchFailed}=useContext(MatchRecovery);
   const careerTeams = useCareerStore((s) => s.teams);
   const [scoreOnlyDraft,setScoreOnlyDraft] = useState<{matchId:string; draft:PreMatchBPResult} | null>(null);
@@ -493,6 +499,7 @@ function NativeLiveMatchView({
   );
 
   useEffect(() => {
+    if (remote) return;
     if (!activeMatchConfig || !activeMatchConfig.bpCompleted) {
       simRef.current = null;
       highlightRecorderRef.current.reset();
@@ -503,11 +510,30 @@ function NativeLiveMatchView({
       return;
     }
     startSimulator(activeMatchConfig);
-  }, [activeMatchConfig, startSimulator]);
+  }, [activeMatchConfig, startSimulator, remote]);
+
+  useEffect(()=>{
+    if(!remote||!activeMatchConfig)return;
+    return remote.subscribe((snap,cues)=>{
+      setSnapshot(snap);setPaused(snap.paused);setSimSpeed(snap.simSpeed);
+      for(const cue of cues){
+        switch(cue.type){
+          case 'SHOT':audio.playShot(cue.weaponId);break;
+          case 'HEADSHOT':audio.playHeadshot();break;
+          case 'SPIKE_PLANTED':audio.playSpikePlant();break;
+          case 'FAKE_DEFUSE':audio.playFakeDefuseTap();break;
+          case 'BARRIERS_DOWN':audio.playBarriersDrop();break;
+          case 'CLUTCH_START':audio.playClutchHeartbeat();break;
+          case 'CROWD_CHEER':audio.playCrowdCheer(cue.intensity);break;
+          case 'ROUND_WIN':audio.playRoundWin(cue.positive);break;
+        }
+      }
+    });
+  },[remote,activeMatchConfig,audio]);
 
   // 60fps Fixed-Timestep Simulation + Audio Cue Dispatch Loop
   useEffect(() => {
-    if (!activeMatchConfig || !activeMatchConfig.bpCompleted) return;
+    if (remote || !activeMatchConfig || !activeMatchConfig.bpCompleted) return;
 
     let failed = false;
     const flushCheckpoint = () => {
@@ -720,7 +746,7 @@ function NativeLiveMatchView({
     applyTickSnapshot,
     saveActiveLiveMatch,
     clearActiveLiveMatch,
-    matchFailed,
+    matchFailed,remote,
   ]);
 
   // Keep checkpoint, commentary and replay state alive across pause/resume.
@@ -751,6 +777,7 @@ function NativeLiveMatchView({
 
   const handleSpeedChange = (speed: SimSpeed) => {
     handleUnlockAudio();
+    if(remote){if(speed===1||speed===2)remote.voteSpeed(speed);return;}
     const sim = simRef.current;
     if (!sim) return;
     sim.setSimSpeed(speed);
@@ -780,6 +807,7 @@ function NativeLiveMatchView({
   };
 
   const handleSelectPov = (playerId: string) => {
+    if(remote){setFollowId(playerId);return;}
     if (followed) {
       if (snapshot?.playersById[playerId]?.alive) setFollowId(playerId);
       return;
@@ -792,6 +820,7 @@ function NativeLiveMatchView({
   };
 
   const handleResetAutoDirector = () => {
+    if(remote){setFollowId(null);return;}
     if (followed) {
       setFollowId(null);
       return;
@@ -1063,6 +1092,7 @@ function NativeLiveMatchView({
   };
 
   const handleConfirmMatchEnd = () => {
+    if(remote){onExitToCareer?.();return;}
     try {
     const sim = simRef.current;
     if (!sim || !activeMatchConfig) return;
@@ -1179,6 +1209,7 @@ function NativeLiveMatchView({
   // ============================================================================
   // Standalone Exhibition Match Picker (when opened directly without scheduleMatch)
   // ============================================================================
+  if(remote&&!snapshot)return <div role="status" className="p-5 text-copy">等待权威比赛快照…</div>;
   if (!activeMatchConfig || !snapshot) {
     const previewA = allTeams[exhibitionTeamAId] ?? TEAMS_2026[0]!;
     const previewB = allTeams[exhibitionTeamBId] ?? TEAMS_2026[1]!;
@@ -1457,7 +1488,7 @@ function NativeLiveMatchView({
               <span>{session ? '暂离比赛' : '回大厅'}</span>
             </button>
           )}
-          <button
+          {!remote&&<><button
             type="button"
             onClick={handleTogglePause}
             ref={pauseButtonRef}
@@ -1486,6 +1517,7 @@ function NativeLiveMatchView({
             className="mdm-console-jump">
             <ClipboardList size={16} />教练台
           </button>
+          </>}
           <button type="button" data-testid="live-killfeed-toggle" aria-label="击杀播报开关"
             aria-pressed={showKillFeed} aria-controls={killFeedId}
             onClick={() => setShowKillFeed(value => !value)}
@@ -1498,7 +1530,7 @@ function NativeLiveMatchView({
               <Film className="size-3.5" />回看 R{lastRecordedRound.roundNumber}
             </button>
           )}
-          {snapshot.phase === 'BUY_PHASE' && (
+          {!remote&&<>{snapshot.phase === 'BUY_PHASE' && (
             <button
               type="button"
               onClick={handleSkipBuyPhase}
@@ -1532,9 +1564,10 @@ function NativeLiveMatchView({
             <FastForward className="h-3.5 w-3.5" />
             <span>跳完本图</span>
           </button>
+          </>}
           {/* Speed Controls */}
           <div className="speed-controls flex items-center gap-1" role="group" aria-label="播放速度">
-            {SIM_SPEEDS.map((spd) => (
+            {SIM_SPEEDS.filter(spd=>!remote||spd===1||spd===2).map((spd) => (
               <button
                 key={`spd-${spd}`}
                 type="button"
@@ -1554,7 +1587,7 @@ function NativeLiveMatchView({
         </div>
 
         {/* Buy Phase Detailed Purchase Manifest Panel */}
-        {!skipMode && snapshot.phase === 'BUY_PHASE' && (
+        {!remote&&!skipMode && snapshot.phase === 'BUY_PHASE' && (
           <BuyPhasePanel
             collapsed={buyCollapsed}
             onToggle={() => setBuyCollapsed(value => !value)}
@@ -1698,7 +1731,7 @@ function NativeLiveMatchView({
         </div>
 
         {/* Live Coach Console (Zero Map Occlusion, Controls Only User's Team) */}
-        <div inert={Boolean(skipMode)} ref={coachRef} className="mdm-live-coach" id={coachId}
+        {!remote&&<div inert={Boolean(skipMode)} ref={coachRef} className="mdm-live-coach" id={coachId}
           tabIndex={-1} role="region" aria-label="临场教练台">
           <div className="mdm-console-nav">
             <span>R{snapshot.round.roundNumber} · {snapshot.teamA.shortName}　{snapshot.teamARounds} : {snapshot.teamBRounds}　{snapshot.teamB.shortName}</span>
@@ -1744,6 +1777,7 @@ function NativeLiveMatchView({
         />
         </div>
 
+        }
         {/* Bottom VCT Live Commentary Ticker & Broadcast Director Controls */}
         <div className="mdm-director circuit-panel p-3">
           {/* Commentary Ticker Row */}
@@ -1899,7 +1933,7 @@ function NativeLiveMatchView({
         </div>
 
         {/* Tactical Timeout Broadcast Modal */}
-        {snapshot.phase === 'TACTICAL_TIMEOUT' &&
+        {!remote&&snapshot.phase === 'TACTICAL_TIMEOUT' &&
           snapshot.timeout.activeTimeoutTeam && (
             <Suspense fallback={<p role="status">正在打开教练板…</p>}><TacticalTimeoutModal snapshot={snapshot}
               team={

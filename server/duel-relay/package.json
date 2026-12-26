@@ -1,0 +1,1 @@
+{"name":"vct-duel-relay","private":true,"type":"module","dependencies":{"ws":"8.18.3"},"scripts":{"build":"node build.mjs","start":"node .local-build/server.mjs"}}
