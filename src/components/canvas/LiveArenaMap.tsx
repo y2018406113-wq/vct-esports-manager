@@ -1,5 +1,5 @@
 import { Component, lazy, Suspense, useContext, useCallback, useState, type ReactNode } from 'react';
-import { MatchRecovery } from '../broadcast/MatchErrorBoundary';
+import { MatchRecovery, needsSafeCanvas, preferSafeCanvas } from '../broadcast/MatchErrorBoundary';
 import { LazyTacticalMap } from './LazyTacticalMap';
 import type { TacticalMapProps } from './TacticalMap';
 import type { HoloFrame } from './holo/projection';
@@ -40,13 +40,14 @@ class HoloBoundary extends Component<{ fallback: ReactNode; fail: () => void; ch
 
 function ProMapToggle({ privateView, following, onFollowPov, povRestrictedSide, abilityHighlights, spikeTimerSec, onEnableHolo, ...props }: Props) {
   const {force2D}=useContext(MatchRecovery);
-  const [manual,setManual]=useState(false);
+  const [safe]=useState(needsSafeCanvas);
   const lowMemory=(globalThis.navigator as (Navigator & {deviceMemory?:number})|undefined)?.deviceMemory;
-  const [preferred, setPreferred] = useState<View>(privateView ? 'holo' : preferredArenaView);
+  const [preferred, setPreferred] = useState<View>(safe || force2D ? '2d' : privateView ? 'holo' : preferredArenaView);
   const [failed, setFailed] = useState(false);
-  const fallback = useCallback(() => setFailed(true), []);
-  const hologram = !failed && !props.pingModeEnabled && preferred === 'holo' && (manual || (!force2D && !(lowMemory && lowMemory<=2)));
-  const safe2D=failed||force2D||!!(lowMemory&&lowMemory<=2);
+  const fallback = useCallback(() => { preferSafeCanvas(); setFailed(true); }, []);
+  const [manual,setManual]=useState(false);
+  const hologram = !failed && !props.pingModeEnabled && preferred === 'holo' && !force2D && (manual || !(lowMemory && lowMemory<=2));
+  const safe2D=safe||failed||force2D||!!(lowMemory&&lowMemory<=2);
   const tactical = <LazyTacticalMap key={failed?'tactical-safe-2d':'tactical-2d'} {...props} forceCanvas2D={safe2D}/>;
   const loading = <LazyTacticalMap key="tactical-loading-2d" {...props} forceCanvas2D/>;
   return (
@@ -60,7 +61,7 @@ function ProMapToggle({ privateView, following, onFollowPov, povRestrictedSide, 
       ) : tactical}
       <div className="holo-switch" role="group" aria-label={props.map.nameZh + '视图'}>
         <button type="button" data-testid="arena-mode-2d" aria-pressed={!hologram} onClick={() => { if (!privateView) rememberView('2d'); setPreferred('2d'); }}>2D</button>
-        <button type="button" data-testid="arena-mode-holo" aria-pressed={hologram} disabled={failed} title="全息视图只读，标点须使用 2D"
+        <button type="button" data-testid="arena-mode-holo" aria-pressed={hologram} disabled={failed||force2D} title="全息视图只读，标点须使用 2D"
           onClick={() => { onEnableHolo?.(); setManual(true); if (!privateView) rememberView('holo'); setPreferred('holo'); }}>2.5D</button>
       </div>
       {failed && <span className="holo-unavailable" role="status">全息渲染不可用，已恢复 2D</span>}
@@ -70,7 +71,8 @@ function ProMapToggle({ privateView, following, onFollowPov, povRestrictedSide, 
 }
 
 export function LiveArenaMap(props: Props) {
+  const {force2D}=useContext(MatchRecovery);
   if (supportsProMap(props.map)) return <ProMapToggle key={props.map.id} {...props} />;
   const { following, onFollowPov, povRestrictedSide, abilityHighlights, spikeTimerSec, onEnableHolo, ...tactical } = props;
-  return <LazyTacticalMap {...tactical} />;
+  return <LazyTacticalMap {...tactical} forceCanvas2D={force2D||needsSafeCanvas()} />;
 }

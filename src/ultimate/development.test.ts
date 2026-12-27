@@ -208,6 +208,13 @@ it('杯赛本职适配：东京仅我方，首尔/全明星 AI S 卡对称 +2%�
   expect(testTokyo('omen')).toBe(.025)
   expect(original[ids[0]!]).toBe(.025)
 
+  // 旧存档的原始报名阵容可能没有英雄池，不能因适配加成中断整场。
+  const legacy=structuredClone(mTokyo)
+  Reflect.deleteProperty(legacy.teamA.roster[0]!, 'agentPool')
+  const oldFrame={players:[{playerId:ids[0],agentId:'jett'}],playerAgentFitBonus:original,teamBStyleRating:92} as unknown as Parameters<typeof rulesTokyo.contact>[0]
+  tactics('tokyo',0,undefined,legacy).contact(oldFrame,{} as Parameters<typeof rulesTokyo.contact>[1])
+  expect(oldFrame.playerAgentFitBonus?.[ids[0]!]).toBe(.025)
+
   // World finals: AI S card gets symmetric +2%, boss special +2, and isHighStakesMatch = true
   const mWorld=fixture('r2',2,[peaks[0]!.id,'24首尔Smoggy','Karon','Less','Biank'],'world')
   const rulesWorld=tactics('world',2,undefined,mWorld)

@@ -268,6 +268,11 @@ function WritableCollection({duel}:{duel:()=>void}){
     {status==='waiting'?'正在等候写入权，请先关闭其他典藏标签页。':'无法安全保存，请检查浏览器本地存储后重试。'}
     <a href="./">　返回大厅</a>
   </div></div>
+  try{localStorage.getItem(key)}catch{
+    return <div className="ut" role="status">浏览器禁止读取本地存档。请允许此站点使用本地存储后重试。
+      <button type="button" onClick={()=>location.reload()}>重新加载</button>　<a href="./">返回大厅</a>
+    </div>
+  }
   return <ViewBoundary exit={()=>location.reload()}><ClubHome duel={duel}/></ViewBoundary>
 }
 function ClubHome({duel}:{duel:()=>void}){

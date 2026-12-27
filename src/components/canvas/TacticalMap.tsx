@@ -1,7 +1,10 @@
+// Use Pixi's precompiled fallback when CSP forbids dynamic code generation.
+import 'pixi.js/unsafe-eval';
 import type { UltimateCastEvent } from '../../types';
 import { useEffect, useRef, useState } from 'react';
 import {
   Application,
+  getMaxFragmentPrecision,
   Container,
   Graphics,
   Sprite,
@@ -1090,6 +1093,9 @@ export function TacticalMap({
         autoDensity: true,
       };
 
+      // Pixi 8 also probes shader precision on the first Canvas batch. It caches
+      // mediump before probing; a WebView may throw instead of returning null.
+      try { getMaxFragmentPrecision(); } catch { /* no GL precision needed */ }
       let surface=document.createElement('canvas');
       try {
         await app.init({...commonInitOptions,canvas:surface,preference:[canvasOnly?'canvas':'webgl']});

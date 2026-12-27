@@ -25,7 +25,7 @@ function hasIndexedDB(): boolean {
   return typeof globalThis !== 'undefined' && typeof globalThis.indexedDB !== 'undefined';
 }
 
-function hasLocalStorage(): boolean {
+export function hasLocalStorage(): boolean {
   try {
     return (
       typeof globalThis !== 'undefined' &&

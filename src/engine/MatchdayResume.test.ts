@@ -18,6 +18,17 @@ function match() {
 describe('比赛日断点与随机流', () => {
   afterEach(() => vi.restoreAllMocks());
 
+  it('旧断点缺少展示记录和暂停次数时仍能续播，不改变已有比分或已用尽的暂停', () => {
+    const saved = JSON.parse(JSON.stringify(match().exportSessionState(true)));
+    for (const key of ['roundHistory','killFeed','commentaryFeed','heatmapPoints','tacticalMarkers','timeoutsLeftA']) delete saved[key];
+    saved.timeoutsLeftB = 0;
+    const restored = MatchSimulator.restore(saved);
+    const resumed = restored.exportSessionState(true)!;
+    expect(resumed).toMatchObject({timeoutsLeftA:2,timeoutsLeftB:0,roundHistory:[],bo3:saved.bo3});
+    restored.fastForwardRound();
+    expect(restored.getSnapshot().round.roundNumber).toBe(2);
+  });
+
   it.each(['BUY_PHASE','LIVE_ROUND','ROUND_END'])('从 %s 请求战术暂停后重载，保持扣次且必须本人确认', phase => {
     const sim = match();
     if (phase !== 'BUY_PHASE') sim.skipBuyPhase();

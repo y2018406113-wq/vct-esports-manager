@@ -3308,10 +3308,10 @@ export class MatchSimulator {
     this.lossStreakA = saved.lossStreakA;
     this.lossStreakB = saved.lossStreakB;
     this.lastRoundWinner = saved.lastRoundWinner;
-    this.roundHistory = [...saved.roundHistory];
-    this.killFeed = [...saved.killFeed];
-    this.commentaryFeed = [...saved.commentaryFeed];
-    this.heatmapPoints = [...saved.heatmapPoints];
+    this.roundHistory = [...saved.roundHistory ?? []];
+    this.killFeed = [...saved.killFeed ?? []];
+    this.commentaryFeed = [...saved.commentaryFeed ?? []];
+    this.heatmapPoints = [...saved.heatmapPoints ?? []];
     this.mapScoreRecords = saved.mapScoreRecords.map(record => {
       const score = cloneMapScore(record);
       if (!score.playerTotals && !score.combatAwards) return score;
@@ -3341,12 +3341,12 @@ export class MatchSimulator {
     this.coachOverrides = { ...saved.coachOverrides };
     this.teamTacticA = saved.teamTacticA;
     this.teamTacticB = saved.teamTacticB;
-    this.tacticalMarkers = saved.tacticalMarkers.map((m) => ({
+    this.tacticalMarkers = (saved.tacticalMarkers ?? []).map((m) => ({
       ...m,
       position: { ...m.position },
     }));
-    this.timeoutsLeftA = saved.timeoutsLeftA;
-    this.timeoutsLeftB = saved.timeoutsLeftB;
+    this.timeoutsLeftA = saved.timeoutsLeftA ?? 2;
+    this.timeoutsLeftB = saved.timeoutsLeftB ?? 2;
     this.timeoutBuffStateA = saved.timeoutBuffStateA
       ? { ...saved.timeoutBuffStateA }
       : null;

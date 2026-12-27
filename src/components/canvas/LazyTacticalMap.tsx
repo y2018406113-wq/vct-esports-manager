@@ -28,6 +28,7 @@ function MapLoadStatus({ map, className, failed = false }: Pick<TacticalMapProps
       <p role={failed ? 'alert' : 'status'} className="px-4 text-center text-sm text-slate-300">
         {map.nameZh} · {failed ? '战术画布暂不可用，源站恢复后刷新可重试。' : '正在载入战术画布…'}
       </p>
+      {failed && <button type="button" onClick={()=>location.reload()}>刷新页面</button>}
     </div>
   );
 }

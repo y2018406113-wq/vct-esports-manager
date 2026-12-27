@@ -8,12 +8,12 @@ const origin=process.env.TEST_ORIGIN||'http://127.0.0.1:43822';
 const report=process.env.TEST_REPORT||'match-entry-fuzz.json';
 const legacyPath=process.env.EDG_LEGACY_SAVE;
 (async()=>{
- const browser=await chromium.launch({headless:true,executablePath:process.env.EDGE_EXE,args:['--disable-background-networking','--enable-gpu','--use-angle=d3d11']});
+ const browser=await chromium.launch({headless:true,executablePath:process.env.EDGE_EXE,args:['--disable-background-networking',...(process.env.NO_GL?['--disable-webgl','--disable-3d-apis']:['--enable-gpu','--use-angle=d3d11'])]});
  const results=[];
  const stamp=r=>{results.push(r);fs.writeFileSync(report,JSON.stringify(results,null,2));console.log(JSON.stringify(r));};
  async function run(name,opt,task){
    if(process.env.ONLY && !new RegExp(process.env.ONLY).test(name))return;
-   const ctx=await browser.newContext({viewport:{width:opt.mobile?390:1400,height:opt.mobile?844:930},hasTouch:!!opt.mobile,isMobile:!!opt.mobile,deviceScaleFactor:opt.mobile?3:1,locale:'zh-CN',reducedMotion:'reduce'});
+   const ctx=await browser.newContext({viewport:{width:opt.mobile?390:1440,height:opt.mobile?844:930},hasTouch:!!opt.mobile,isMobile:!!opt.mobile,deviceScaleFactor:opt.mobile?3:1,locale:'zh-CN',reducedMotion:'reduce'});
    let errors=[],dialogs=0;
    const p=await ctx.newPage();p.setDefaultTimeout(18000);
    p.on('pageerror',e=>errors.push(e.message));
@@ -110,8 +110,8 @@ const legacyPath=process.env.EDG_LEGACY_SAVE;
     if(!id)throw Error('No next official fixture');
     // The career shell's direct live nav is historical-only unless there is an actual preparation.
     const row=p.getByTestId('watch-match-btn-'+id).first();
-    if(await row.count())await row.evaluate(x=>x.click());
-    else throw Error('Missing fixture entry button: '+id);
+    await row.waitFor({state:'attached'});
+    await row.evaluate(x=>x.click());
     return id;
  };
  const map2D=async p=>{
@@ -124,6 +124,38 @@ const legacyPath=process.env.EDG_LEGACY_SAVE;
      return +(100*n/(d.length/4)).toFixed(2);
    });
  };
+ if(!dist)for(const mobile of [true,false])await run('resume-storage-'+(mobile?390:1440),{mobile,holo:true},async p=>{
+   await init(p,'legacy:4.1');
+   const id=await launch(p);
+   await prepared(p);
+   await t(p,'exit-to-career-btn').evaluate(x=>x.click());
+   await t(p,'nav-resume-watch-btn').waitFor();
+   await p.evaluate(async()=>{
+     const store=window.game;
+     const {createSnapshotFromState}=await import('/src/store/useCareerStore.ts');
+     const {saveCareerSnapshot}=await import('/src/store/storage.ts');
+     const saved=structuredClone(createSnapshotFromState(store.getState()));
+     for(const key of ['roundHistory','commentaryFeed','heatmapPoints','tacticalMarkers','killFeed','timeoutsLeftA'])delete saved.activeLiveMatch[key];
+     for(const player of saved.activeLiveMatch.teamA.roster){delete player.traits;delete player.agentPool}
+     await saveCareerSnapshot(saved,true);
+     if(!await store.getState().loadCareerFromSlot(saved.slotId))throw Error('合成断点无法载入');
+     if(store.getState().activeLiveMatch?.roundHistory!==undefined)throw Error('未使用旧格式断点');
+     Object.defineProperty(window,'localStorage',{get(){throw new DOMException('disabled','SecurityError')}});
+   });
+   await t(p,'nav-resume-watch-btn').evaluate(x=>x.click());
+   const pixels=await map2D(p);
+   assert(pixels>0);
+   if(process.env.SCREENSHOT_DIR)await p.screenshot({path:path.join(process.env.SCREENSHOT_DIR,'career-'+(mobile?390:1440)+'.png')});
+   for(let i=0;i<5&&!await t(p,'confirm-match-result').isVisible();i++){
+     await t(p,'skip-map-btn').evaluate(x=>x.click());
+     await p.waitForFunction(()=>!!document.querySelector('[data-testid=confirm-match-result]')||
+       !document.querySelector('[data-testid=skip-progress]'),null,{timeout:180000});
+   }
+   await click(p,'confirm-match-result');
+   await t(p,'confirm-match-result').waitFor({state:'hidden'});
+   assert(await p.evaluate(id=>Object.values(window.game.getState().matchReports).some(r=>r.id===id),id));
+   return {id,pixels};
+ });
  await run('departed-sixth-stale-draft',{},async p=>{
    await init(p);
    await p.evaluate(async()=>{
@@ -155,7 +187,10 @@ const legacyPath=process.env.EDG_LEGACY_SAVE;
    assert(await p.evaluate(id=>window.game.getState().activeLiveMatch?.matchId===id,id));
    if(action==='retry'){
      await p.getByRole('button',{name:'切 2D 重试'}).click();await t(p,'skip-map-btn').waitFor();
-     assert.equal(await t(p,'match-recovery').count(),0);return {resumed:true};
+     assert.equal(await t(p,'arena-holo-view').getAttribute('data-mode'),'2d');
+     const pixels=await map2D(p);
+     assert(pixels>0);
+     assert.equal(await t(p,'match-recovery').count(),0);return {resumed:true,pixels};
    }
    await p.getByRole('button',{name:action==='quick'?'改用快算完成本场':'安全返回大厅'}).click();
    await t(p,'match-recovery').waitFor({state:'hidden'});

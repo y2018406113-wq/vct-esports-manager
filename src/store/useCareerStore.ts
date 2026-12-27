@@ -128,6 +128,7 @@ import type {
 } from '../types';
 import {
   type StorageBackendKind,
+  hasLocalStorage,
   deleteCareerSaveSlot,
   listCareerSaveSlots,
   loadCareerSnapshot,
@@ -1414,7 +1415,7 @@ function applyCompletedMatchResult(
 function cloneFreeAgents(agents: typeof FREE_AGENTS_2026) {
   return agents.map((fa) => ({
     ...fa,
-    agentPool: [...fa.agentPool],
+    agentPool: [...(fa.agentPool ?? [])],
     traits: fa.traits?.length ? [...fa.traits] : resolvePlayerTraits(fa),
   }));
 }
@@ -1446,7 +1447,7 @@ function mergeTeamsWithDefaults(
               const fbPlayer = fallback.roster.find((p) => p.id === player.id);
               return {
                 ...player,
-                agentPool: [...player.agentPool],
+                agentPool: [...(Array.isArray(player.agentPool) ? player.agentPool : fbPlayer?.agentPool ?? [])],
                 traits:
                   player.traits && player.traits.length > 0
                     ? [...player.traits]
@@ -3734,7 +3735,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         const nextList = exists
           ? state.customPlaybooks.map((p) => (p.id === id ? entry : p))
           : [entry, ...state.customPlaybooks];
-        if (!state.activeSlotId && typeof globalThis.localStorage !== 'undefined') {
+        if (!state.activeSlotId && hasLocalStorage()) {
           try {
             globalThis.localStorage.setItem(
               'vct2026_quick_playbooks',
@@ -3753,7 +3754,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
     deletePlaybook: (playbookId) => {
       set((state) => {
         const nextList = state.customPlaybooks.filter((p) => p.id !== playbookId);
-        if (!state.activeSlotId && typeof globalThis.localStorage !== 'undefined') {
+        if (!state.activeSlotId && hasLocalStorage()) {
           try {
             globalThis.localStorage.setItem(
               'vct2026_quick_playbooks',
@@ -3771,7 +3772,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
     hydrateStandalonePlaybooks: () => {
       const state = get();
       if (state.activeSlotId || state.customPlaybooks.length > 0) return;
-      if (typeof globalThis.localStorage === 'undefined') return;
+      if (!hasLocalStorage()) return;
       try {
         const raw = globalThis.localStorage.getItem('vct2026_quick_playbooks');
         if (!raw) return;
@@ -3814,7 +3815,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         ...(binding?.official ? {
         historicalMapPools: { ...state.historicalMapPools, [live.matchId]: binding },
       } : {}) });
-      if (typeof globalThis.localStorage !== 'undefined') {
+      if (hasLocalStorage()) {
         try {
           globalThis.localStorage.setItem(
             activeMatchKey(state),

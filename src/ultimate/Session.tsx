@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { LiveMatchView, type IndependentSession } from '../components/broadcast/LiveMatchView'
 import { AudioEngine } from '../engine/AudioEngine'
 import { createMatchStore } from '../store/useMatchStore'
@@ -17,6 +17,17 @@ export type Update=(change:(current:Club)=>Club)=>boolean
 
 export default function Session({club,update,exit,open}:{club:Club,update:Update,exit:()=>void,open:(pack:Pack)=>void}){
   // 断点更新不能改变会话引用，否则 React 会重建模拟器。
+  // 写入被拒绝时保留最新一份待写内容。重试仍走原来的写权、版本和结算校验。
+  const pendingSave=useRef<Parameters<Update>[0] | undefined>(undefined)
+  const [unsaved,setUnsaved]=useState(false)
+  function persist(change:Parameters<Update>[0]){
+    const ok=update(change)
+    pendingSave.current=ok?undefined:change
+    setUnsaved(!ok)
+  }
+  function leave(){
+    if(!pendingSave.current || window.confirm('最新进度尚未保存，离开会丢失未保存的进度。仍要离开吗？'))exit()
+  }
   const [notice,announce]=useState('')
   const [bulletin,display]=useState<Bulletin>()
   const [badge]=useState(()=>tours[club.cup!.tour??'cn'].name+' · '+stages[club.cup!.results.length])
@@ -50,13 +61,8 @@ export default function Session({club,update,exit,open}:{club:Club,update:Update
       mute:muted=>{relay.mute(muted);update(c=>({...c,muted}))},
       saveDraft:async(scope,draft)=>scope===matchId && update(c=>current(c)&&!c.cup?.live?
         {...c,cup:{...c.cup!,preparation:draft}}:c),
-      checkpoint:state=>{
-        if(!update(c=>current(c)?{...c,cup:{...c.cup!,live:state,preparation:undefined}}:c))
-          throw Error('无法保存比赛，请检查可用空间')
-      },
-      finish:snapshot=>{
-        if(!update(c=>settle(c,snapshot)))throw Error('未能保存赛果')
-      },
+      checkpoint:state=>persist(c=>current(c)?{...c,cup:{...c.cup!,live:state,preparation:undefined}}:c),
+      finish:snapshot=>persist(c=>settle(c,snapshot)),
     }
   })
   useEffect(()=>{
@@ -84,12 +90,18 @@ export default function Session({club,update,exit,open}:{club:Club,update:Update
   const champion=won && club.cup!.status==='won'
   const gainedXp=won?cupXp[tour].win:cupXp[tour].loss
   const gainedShards=(won?cupShards[tour].win:cupShards[tour].loss)+(champion?cupShards[tour].title:0)
+  const warning=unsaved && <div role="status" className="circuit-panel p-2">
+    进度暂未保存，请检查浏览器存储权限和剩余空间，勿刷新或关闭页面。
+    <button type="button" className="circuit-link min-h-11 px-3" onClick={()=>{if(pendingSave.current)persist(pendingSave.current)}}>重试保存</button>
+  </div>
   return <div className="ut-match" onPointerDownCapture={()=>{if(!club.muted)unlock()}} onKeyDownCapture={()=>{if(!club.muted)unlock()}}>
-    <LiveMatchView session={session} broadcastSlot={<Broadcast star={debut?star:undefined} badge={notice||(star?'巅峰 · '+star.name+'　':'')+badge} active={active} bulletin={bulletin}/>} onExitToCareer={exit}
+    {warning}
+    <LiveMatchView session={session} broadcastSlot={<Broadcast star={debut?star:undefined} badge={notice||(star?'巅峰 · '+star.name+'　':'')+badge} active={active} bulletin={bulletin}/>} onExitToCareer={leave}
     resultFooter={<div className="ut-drops">
+      {warning}
       <div className="ut-bundle">{rewards.map((p,i)=><Foil key={i} pack={p}/>)}</div>
       {result&&<strong>{won?'胜利 · +'+gainedXp+' 经验':'惜败 · +'+gainedXp+' 经验'}　+{gainedShards} 碎片　{rewards.length} 包入仓</strong>}
-      <button type="button" className="circuit-link px-3" onClick={exit}>返回杯赛</button>
+      <button type="button" className="circuit-link px-3" onClick={leave}>返回杯赛</button>
       {first && <button type="button" className="circuit-cta px-4" onClick={()=>open(first)}>拆{packs[first].name} →</button>}
     </div>}/></div>
 }

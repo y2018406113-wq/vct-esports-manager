@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { MatchErrorBoundary } from '../../components/broadcast/MatchErrorBoundary'
 import { LiveMatchView, type IndependentSession } from '../../components/broadcast/LiveMatchView'
 import { AudioEngine } from '../../engine/AudioEngine'
 import { createMatchStore } from '../../store/useMatchStore'
@@ -289,7 +290,9 @@ function LiveDuelDesk({ exit }: { exit: () => void }) {
           setError('对决协议或卡池版本不匹配，请刷新双方客户端')
           resumeRef.current = undefined
           setResume(undefined)
-          sessionStorage.removeItem(resumeKey)
+          try {
+            sessionStorage.removeItem(resumeKey)
+          } catch {}
           ws.close()
           return
         }
@@ -1133,7 +1136,9 @@ function DuelLive({
   useEffect(() => () => session.audio.dispose(), [session])
   return (
     <div className="ut-match duel-live">
-      <LiveMatchView session={session} broadcastSlot={board} resultFooter={footer} onExitToCareer={leave} />
+      <MatchErrorBoundary mode="好友对决" onExit={leave}>
+        <LiveMatchView session={session} broadcastSlot={board} resultFooter={footer} onExitToCareer={leave} />
+      </MatchErrorBoundary>
     </div>
   )
 }

@@ -68,7 +68,7 @@ export function tactics(tour:Tour,round:number,announce?:(text:string)=>void,mat
         const adjusted={...frame.playerAgentFitBonus}
         for(const p of fit){
           const player=frame.players.find(row=>row.playerId===p.id)
-          if(player&&p.agents.includes(player.agentId))adjusted[p.id]=(adjusted[p.id]??0)+p.bonus
+          if(player&&p.agents?.includes(player.agentId))adjusted[p.id]=(adjusted[p.id]??0)+p.bonus
         }
         frame.playerAgentFitBonus=adjusted
       }
