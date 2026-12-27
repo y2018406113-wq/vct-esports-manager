@@ -33,7 +33,7 @@ describe('version announcement', () => {
     const pending = load();
     expect(load()).toBe(pending);
     expect(await pending).toEqual(archiveData);
-    expect(await load()).toHaveLength(45);
+    expect(await load()).toHaveLength(ARCHIVE_COUNT);
     expect(request).toHaveBeenCalledTimes(3);
   });
 
@@ -51,7 +51,7 @@ describe('version announcement', () => {
       const rejected = expect(load()).rejects.toThrow('timeout');
       await vi.advanceTimersByTimeAsync(15000);
       await rejected;
-      expect(await load()).toHaveLength(45);
+      expect(await load()).toHaveLength(ARCHIVE_COUNT);
       expect(request).toHaveBeenCalledTimes(2);
     } finally { vi.useRealTimers(); }
   });
@@ -77,14 +77,14 @@ describe('version announcement', () => {
     expect(renderToStaticMarkup(<UpdateChangelog ready/>)).not.toContain('<dialog');
   });
 
-  it('announces the legends update to players who already viewed v5.3.2', () => {
-    const localStorage = fakeStorage('v5.3.2');
+  it('announces the v5.4.1 phase 1 update to players who already viewed v5.4.0', () => {
+    const localStorage = fakeStorage('v5.4.0');
     vi.stubGlobal('window', { localStorage });
     expect(initialChangelogMode()).toBe('auto');
     const html = renderToStaticMarkup(<UpdateChangelog ready/>);
-    expect(html).toContain('v5.4.0');
-    expect(html).toContain('全新模式「VCT 传奇典藏」公测上线！');
-    expect(archiveData[0]?.version).toBe('v5.3.2');
+    expect(html).toContain('v5.4.1');
+    expect(html).toContain('传奇典藏第一弹更新');
+    expect(archiveData[0]?.version).toBe('v5.4.0');
     nextChangelogMode('auto', 'dismiss');
     expect(initialChangelogMode()).toBeNull();
   });

@@ -1,6 +1,6 @@
 import archiveUrl from './changelogArchive.json?url';
 
-export const APP_VERSION = 'v5.4.0';
+export const APP_VERSION = 'v5.4.1';
 
 export interface ChangelogRelease {
   version: string;
@@ -11,14 +11,14 @@ export interface ChangelogRelease {
 
 // Update APP_VERSION and LATEST_CHANGELOG on release; move the old latest to
 // changelogArchive.json, updating ARCHIVE_COUNT. History must stay lazy.
-export const LATEST_CHANGELOG: ChangelogRelease = {version:APP_VERSION,title:'大版本更新：全新模式「VCT 传奇典藏」公测上线！',entries:[
-    {title:'拆开首赠 5 包',description:'从大厅进入传奇典藏，看 Walkout 登场，选出 5 名不同选手，向五档杯赛发起挑战。'},
-    {title:'把首发练成王牌',description:'打杯赛积累经验，选择突破或协防专精。98 至尊巅峰可从金包、精选包直接开出，也能用满级专精母卡融合。'},
-    {title:'留下代表战',description:'翻转卡牌查看「我的王牌」，一键试阵迎战主题挑战，用多余卡完成传奇 SBC。'},
-    {title:'约好友上主站对决',description:'全图 2.5D 实时转播，VCT 战术暂停暗选交锋。仅用基础卡，禁用培养加成和巅峰卡。'},
+export const LATEST_CHANGELOG: ChangelogRelease = {version:APP_VERSION,title:'传奇典藏第一弹更新',entries:[
+    {title:'卡包「查看卡池」预览',description:'开包前可直接浏览各卡包可出卡池、分档概率与已收集进度，保底与返还一目了然。'},
+    {title:'四大国际赛真 BO5 总决赛',description:'东京大师赛、洛杉矶冠军赛、首尔冠军赛与传奇全明星决赛升级为五图三胜 BO5，并支持图间调整。'},
+    {title:'基础卡池扩容至 96 张',description:'新增 36 位全新选手面孔，同步扩展基础收藏与纪念门槛，旧档资产自动无损承接。'},
+    {title:'S 级红卡特权与顶级 IGL 标识',description:'S 级红卡专属高阶特权与顶级指挥（IGL）直观徽章全面透出，排兵布阵更清晰。'},
   ]};
 
-export const ARCHIVE_COUNT = 45;
+export const ARCHIVE_COUNT = 46;
 let archiveLoad: Promise<readonly ChangelogRelease[]> | undefined;
 
 // Fetch a versioned data asset, not a module: a failed history request must
