@@ -381,6 +381,7 @@ function ClubHome({duel}:{duel:()=>void}){
   const [view,setView]=useState(0)
   const [stage,setStage]=useState<Pack|undefined>(c.result?.pack)
   const [message,setMessage]=useState('')
+  const [dmInspect,setDmInspect]=useState<string|undefined>()
   const timeout=useRef<number|undefined>(undefined)
   const latest=useRef(c)
   function notify(text:string){
@@ -411,7 +412,6 @@ function ClubHome({duel}:{duel:()=>void}){
     <CupDesk open={pack=>{setDesk(false);setStage(pack);window.scrollTo(0,0)}} club={c} update={update} exit={()=>setDesk(false)} team={()=>{setDesk(false);setView(4)}}/>
   </ViewBoundary></PhotoMode.Provider>
   const props={c,save,notify}
-  const [dmInspect,setDmInspect]=useState<string|undefined>()
   return <PhotoMode.Provider value={photos}>
     <FirstVisitFanNotice/>
     <main className="ut" onPointerDownCapture={()=>{if(!c.muted)unlock()}} onKeyDownCapture={()=>{if(!c.muted)unlock()}}>
