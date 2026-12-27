@@ -1,3 +1,4 @@
+import { advance } from './missions'
 import type { Club } from './club'
 import { darkMatter, darkMatters, hasDarkMatter, ownedDarkMatters } from './development'
 import { sbcTargetBlockedReason, spareCopies } from './legacy'
@@ -119,6 +120,7 @@ export interface MarketState {
   refreshedAtPlayed: number
   listings: MarketListing[]
   consignments: ConsignmentItem[]
+  pendingLocal?: { count: number; coins: number }
   lastSoldLog?: MarketSoldEntry[]
 }
 
@@ -195,7 +197,8 @@ export function ensureMarket(c: Club): MarketState {
     }
   }
   const played = c.played ?? 0
-  const seed = ((c.revision + 1) * 7919 + played * 131 + 20261227) >>> 0
+  // 首批货架不依赖存档修订号，避免仅切换静音就能免费刷新。
+  const seed = (7919 + played * 131 + 20261227) >>> 0
   return {
     seed,
     refreshedAtPlayed: played,
@@ -263,6 +266,7 @@ export function deductForLiveListing(c: Club, cardId: string): Club {
   if (canListLiveAuctionCard(c, cardId)) return c
   return {
     ...c,
+    missions: advance(c, 'trade'),
     owned: {
       ...c.owned,
       [cardId]: c.owned[cardId]! - 1,
@@ -294,6 +298,7 @@ export function applyLiveAuctionBuy(c: Club, cardId: string, price: number): Clu
   if (canBuyLiveAuctionCard(c, cardId, price)) return c
   return {
     ...c,
+    missions: advance(c, 'trade'),
     coins: (c.coins ?? 0) - price,
     owned: {
       ...c.owned,
@@ -325,6 +330,7 @@ export function quickSellCard(c: Club, cardId: string, qty = 1): Club {
   const gain = QUICK_SELL_VALUE[card.grade] * qty
   return {
     ...c,
+    missions: advance(c, 'trade'),
     coins: (c.coins ?? 0) + gain,
     owned: {
       ...c.owned,
@@ -379,6 +385,7 @@ export function buyMarketListing(c: Club, listingId: string): Club {
   if (darkMatter(item.cardId)) {
     return {
       ...c,
+      missions: advance(c, 'trade'),
       coins: (c.coins ?? 0) - item.price,
       darkOwned: [...ownedDarkMatters(c), item.cardId],
       market: { ...market, listings: nextListings },
@@ -386,6 +393,7 @@ export function buyMarketListing(c: Club, listingId: string): Club {
   }
   return {
     ...c,
+    missions: advance(c, 'trade'),
     coins: (c.coins ?? 0) - item.price,
     owned: {
       ...c.owned,
@@ -427,6 +435,7 @@ export function listConsignment(c: Club, cardId: string, random = Math.random): 
   }
   return {
     ...c,
+    missions: advance(c, 'trade'),
     market: {
       ...market,
       consignments: [...market.consignments, item],
@@ -455,7 +464,7 @@ export function cancelConsignment(c: Club, consignmentId: string): Club {
 export function settleMarketAfterMatch(c: Club): Club {
   const prev = ensureMarket(c)
   const played = c.played ?? 0
-  let coins = c.coins ?? 0
+  const pendingLocal = { ...(prev.pendingLocal ?? { count: 0, coins: 0 }) }
   const owned = { ...c.owned }
   const remaining: ConsignmentItem[] = []
   const newlySold: MarketSoldEntry[] = []
@@ -465,7 +474,8 @@ export function settleMarketAfterMatch(c: Club): Club {
       // Final safety check: never consume the last collection copy
       if ((owned[item.cardId] || 0) >= 2) {
         owned[item.cardId] = owned[item.cardId]! - 1
-        coins += item.askPrice
+        pendingLocal.coins += item.askPrice
+        pendingLocal.count++
         newlySold.push({ cardId: item.cardId, price: item.askPrice, atPlayed: played })
       }
       // If somehow < 2 copies remain, cancel silently without losing the card
@@ -489,9 +499,9 @@ export function settleMarketAfterMatch(c: Club): Club {
 
   return {
     ...c,
-    coins,
     owned,
     market: {
+      pendingLocal,
       seed: nextSeed,
       refreshedAtPlayed,
       listings,
@@ -499,6 +509,11 @@ export function settleMarketAfterMatch(c: Club): Club {
       ...(lastSoldLog ? { lastSoldLog } : {}),
     },
   }
+}
+
+export function claimLocal(c: Club): Club {
+  if (!c.market?.pendingLocal?.count) return c
+  return { ...c, coins: (c.coins ?? 0) + c.market.pendingLocal.coins, market: { ...c.market, pendingLocal: undefined } }
 }
 
 export function sellableSpares(c: Club): { card: Card; spares: number; quickPrice: number }[] {

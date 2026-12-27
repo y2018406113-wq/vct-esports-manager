@@ -1,3 +1,4 @@
+import { advance } from './missions'
 import type { MatchPreparation, SerializedLiveMatchState, TeamSide } from '../types'
 import type { SimulationSnapshot } from '../engine/SimulationLoop'
 import { bonds, buildUltimateTeamMatchPayload, type Club } from './club'
@@ -103,7 +104,7 @@ export interface Cup {
 }
 export function enter(c:Club, runId:string,random=Math.random,tour:Tour='cn'):Club{
   const payload=buildUltimateTeamMatchPayload(c)
-  if(!canEnterTour(c,tour) || !payload || c.cup?.status==='active' || c.result)return c
+  if((c.campaignRun && !c.campaignRun.settled) || !canEnterTour(c,tour) || !payload || c.cup?.status==='active' || c.result)return c
   const lineup=payload.lineup.map(p=>p.id)
   if(tour==='cn' && cnIssue(lineup))return c
   // 开赛就固定单胜掉率，断点重播和写入重试不重新抽奖。
@@ -169,7 +170,7 @@ export function settle(c:Club,s:Final):Club{
   const nextStatus:'active'|'won'|'out'=champion?'won':won?'active':'out'
   const stampsEarned=earnedThemeStamps(c,cup.lineup,tour,won)
   const legacyUpdate=recordSeriesLegacy(c,cup,s,won,champion,score,stampsEarned)
-  const settled:Club=settleMarketAfterMatch({...c,...growth,...legacyUpdate,mapMastery,picks,stock,unlocked:cleared,titles:(c.titles||0)+Number(champion),cup:{
+  const settled:Club=settleMarketAfterMatch({...c,...growth,...legacyUpdate,missions:advance(c,{won,champion}),mapMastery,picks,stock,unlocked:cleared,titles:(c.titles||0)+Number(champion),cup:{
     ...cup,results,aired:undefined,match:next,status:nextStatus,live:undefined,preparation:undefined,
   }})
   return nextStatus==='active'?settled:restoreTrialSquad(settled)

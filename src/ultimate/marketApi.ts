@@ -53,6 +53,7 @@ export function marketApiBase(
   if (!host) return null
   if (host.endsWith('.tcloudbaseapp.com') || host.endsWith('.github.io')) return null
   if (host === '127.0.0.1' || host === 'localhost') {
+    if (loc.port === '4306' || loc.port === '4307') return 'http://' + host + ':8806'
     if (loc.port === '4304' || loc.port === '4305') return `http://${host}:8804`
     if (loc.port === '4303') return `http://${host}:8803`
     if (loc.port === '4302') return `http://${host}:8802`
@@ -62,7 +63,7 @@ export function marketApiBase(
     if (loc.port === '5173') return `http://${host}:8787`
     return ''
   }
-  return ''
+  return host === 'djmgr.cn' || host === 'www.djmgr.cn' ? '' : null
 }
 
 export function getOrCreateSellerId(
@@ -182,7 +183,7 @@ export async function fetchLiveListings(
     const res = await requestJson<LiveMarketSnapshot>(
       `${base}/api/market/listings?sellerId=${encodeURIComponent(sellerId)}`,
     )
-    if (!res.ok || !Array.isArray(res.data?.listings)) return null
+    if (!res.ok || !Array.isArray(res.data?.listings) || !Array.isArray(res.data.pendingClaims) || !Array.isArray(res.data.expiredListings)) return null
     return res.data
   } catch {
     return null

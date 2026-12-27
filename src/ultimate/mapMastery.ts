@@ -1,3 +1,4 @@
+import { advance } from './missions'
 import type { ActiveMapId } from '../types'
 import { MAPS_BY_ID } from '../data/maps'
 import type { Club } from './club'
@@ -92,6 +93,7 @@ export function trainMap(c: Club, mapId: ActiveMapId): Club {
   const mastery = clubMapMastery(c)
   return {
     ...c,
+    missions: advance(c, 'train'),
     coins: (c.coins ?? 0) - MAP_TRAIN_COST,
     mapMastery: {
       ...mastery,

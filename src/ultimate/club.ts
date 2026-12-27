@@ -1,3 +1,4 @@
+import { advance } from './missions'
 import { byGrade, cards, draw, pool, type Pack } from './pool'
 import { clubMapMastery, defaultMapMastery, type ClubMapMastery } from './mapMastery'
 
@@ -23,6 +24,7 @@ export const key = BETA_KEY
 export const choices = ['24首尔Smoggy','25曼谷CHICHOO']
 export type Quest = 'cycle'|'clutch'|'demon'|'king'
 export interface Club {
+  missions?:import('./missions').Missions
   peak?:string
   peaksOwned?:string[]
   peaksFused?:string[]
@@ -222,6 +224,7 @@ export function openPack(c:Club,pack:Pack,random=Math.random):Club {
 
   return {
     ...c,
+    missions:advance(c,{packs:boxSummary?.packCount??1}),
     owned,
     shards,
     darkShards,

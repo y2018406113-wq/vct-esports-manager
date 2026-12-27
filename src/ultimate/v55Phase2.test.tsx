@@ -61,6 +61,7 @@ import {
   QUICK_SELL_VALUE,
   quickSellCard,
   refreshMarket,
+  claimLocal,
   settleMarketAfterMatch,
   SHOP_PACKS,
 } from './market'
@@ -291,11 +292,15 @@ describe('V5.5 第二弹：动态行情转会市场（买卡 + 寄售卖卡 + �
     expect(five.market!.consignments).toHaveLength(MAX_CONSIGNMENTS)
     expect(canListConsignment(five, 'MaKo')).toContain('最多同时挂牌寄售')
 
-    // Auto-settlement after 1 match pays askPrice & deducts 1 copy cleanly
+    // 成交时扣副本，领取时才入账。
     const settled = settleMarketAfterMatch({ ...listed, played: 11 })
     expect(settled.market!.consignments).toHaveLength(0)
     expect(settled.owned.Dep).toBe(1)
-    expect(settled.coins).toBe(1000 + csg.askPrice)
+    expect(settled.coins).toBe(1000)
+    expect(settled.market?.pendingLocal).toEqual({ count: 1, coins: csg.askPrice })
+    const paid = claimLocal(settled)
+    expect(paid.coins).toBe(1000 + csg.askPrice)
+    expect(claimLocal(paid)).toBe(paid)
   })
 })
 
@@ -426,13 +431,33 @@ describe('V5.5 第二弹：24 关 VCT 传奇战役（6 章 × 4 关、构筑规�
     expect(campaignLineupIssue(lowSquad, CAMPAIGN_BY_ID['ch6-3']!)).toContain('至少 2 张 S 级及以上')
   })
 
+  it('24 关逐关存读档，恢复锁定阵容后每次仅结算一次', () => {
+    let c = fullClub()
+    for (const stage of CAMPAIGN_STAGES) {
+      if (stage.rule?.minS) c.squad = ['24首尔ZmjjKK', '23洛杉矶Demon1', 'Lysoar', 'Biank', 'whzy']
+      c = read(makeStore(enterCampaign(c, stage.id, 'recover-' + stage.order)))
+      expect(c.campaignRun?.stageId).toBe(stage.id)
+      const final = makeFinal(c.campaignRun!.match, stage.bestOf)
+      c = read(makeStore(settleCampaign(c, final)))
+      expect(c.campaigns?.stars).toBe(stage.order + 1)
+      expect(settleCampaign(c, final)).toBe(c)
+    }
+    expect(c.missions?.progress).toMatchObject({wins:5,stages:2})
+  })
+
   it('首通发奖幂等防重领、重玩不重复发首通大礼、第 6-4 暗物质 BO5 决战 7 图 2 Ban 5 Pick 结算正常', () => {
     let c = fullClub(2, { coins: 1000, darkShards: 0, stock: {}, gifts: {} })
     // Clear ch1-1 first time
     c = enterCampaign(c, 'ch1-1', 'cmp-1')
     expect(c.campaignRun?.stageId).toBe('ch1-1')
     const snap1 = makeFinal(c.campaignRun!.match, 1, true)
+    expect(enter(c, 'overlap', Math.random, 'cn')).toBe(c)
+    const restored = read(makeStore(c))
+    expect(restored.campaignRun).toEqual(c.campaignRun)
+    restored.campaignRun!.lineup.reverse()
+    expect(() => settleCampaign(restored, snap1)).toThrow('阵容')
     const cleared1 = settleCampaign(c, snap1)
+    expect(cleared1.missions?.progress).toMatchObject({match:1,wins:1,stages:1})
     expect(cleared1.campaigns?.cleared).toEqual(['ch1-1'])
     expect(cleared1.darkShards).toBe(CAMPAIGN_BY_ID['ch1-1']!.firstClear.darkShards)
     expect(cleared1.coins).toBe(1000 + CAMPAIGN_BY_ID['ch1-1']!.replayCoins + CAMPAIGN_BY_ID['ch1-1']!.firstClear.coins)
@@ -448,6 +473,7 @@ describe('V5.5 第二弹：24 关 VCT 传奇战役（6 章 × 4 关、构筑规�
     const beforeShards = cleared1.darkShards!
     const replayEnter = enterCampaign({ ...cleared1, campaignRun: undefined }, 'ch1-1', 'cmp-2')
     const replayed = settleCampaign(replayEnter, makeFinal(replayEnter.campaignRun!.match, 1, true))
+    expect(replayed.missions?.progress).toMatchObject({wins:2,stages:1})
     expect(replayed.darkShards).toBe(beforeShards)
     expect(replayed.stock.basic).toBe(1)
     expect(replayed.coins).toBe(beforeCoins + CAMPAIGN_BY_ID['ch1-1']!.replayCoins)

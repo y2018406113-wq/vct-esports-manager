@@ -51,6 +51,7 @@ function getClub(): Club | undefined {
 function relayURL() {
   const local = ['localhost', '127.0.0.1'].includes(location.hostname)
   if (!local) return (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/duel'
+  if (location.port === '4306' || location.port === '4307') return 'ws://' + location.hostname + ':8806/ws/duel'
   if (location.port === '4304' || location.port === '4305') return 'ws://' + location.hostname + ':8804/ws/duel'
   if (location.port === '4303') return 'ws://' + location.hostname + ':8803/ws/duel'
   if (location.port === '4302') return 'ws://' + location.hostname + ':8802/ws/duel'

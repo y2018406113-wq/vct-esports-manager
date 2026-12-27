@@ -1,3 +1,4 @@
+import { currentMissions, missions } from './missions'
 import { useState } from 'react'
 import { CAMPAIGN_STAGES } from './campaign'
 import { initial, type Club } from './club'
@@ -122,9 +123,14 @@ export default function SandboxPanel({ c, save, notify }: Props) {
             </button>
           </div>
           <p className="ut-sandbox-sub">
-            仅本地 4305 试玩版编入（正常生产构建已彻底剥离）。一键满配体验全部毕业内容，还可与 4304 互测全服真人拍卖行。
+            仅本地 4307 试玩版开放，可与 4306 互测全服玩家拍卖行。
           </p>
           <div className="ut-sandbox-grid">
+            <button type="button" className="ut-sandbox-btn" data-testid="ut-sb-missions" onClick={()=>{
+              const m=currentMissions(c)
+              for(const {id,target} of missions)m.progress[id]=target
+              if(save({...c,missions:m}))notify('今日与本周进度已补齐，请到卡包仓库领取')
+            }}>一键完成本周/今日任务</button>
             <button type="button" className="ut-sandbox-btn" data-testid="ut-sb-resources" onClick={grantResources}>
               <b>1. 资源拉满</b>
               <small>+100,000 VC · +500 冠军碎片 · +500 暗物质碎片</small>

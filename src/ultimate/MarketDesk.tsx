@@ -1,3 +1,5 @@
+import { regions, roles } from './pool'
+import { Portrait } from './Collectibles'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Coins, RefreshCw, ShoppingBag, Tag, RotateCcw, Sparkles, Check, Lock, Globe, Gavel, Wallet, WifiOff } from 'lucide-react'
 import type { Club } from './club'
@@ -16,6 +18,9 @@ import {
   canListLiveAuctionCard,
   canQuickSell,
   canRefreshMarket,
+  claimLocal,
+  classifyTrend,
+  marketBasePrice,
   creditLiveAuctionClaim,
   deductForLiveListing,
   ensureMarket,
@@ -48,6 +53,7 @@ import {
 
 type Props = {
   c: Club
+  onPending?: (n:number)=>void
   save: (next: Club) => boolean
   notify: (text: string) => void
 }
@@ -58,7 +64,55 @@ const trendMeta: Record<MarketTrend, { label: string; cls: string }> = {
   hot: { label: '热门溢价', cls: 'hot' },
 }
 
-export function MarketDesk({ c, save, notify }: Props) {
+export function ProceedsBadge({c,live}:{c:Club,live:number}){
+  const count=live+(c.market?.pendingLocal?.count??0)
+  return count>0?<b className="ut-dot" data-testid="ut-proceeds" aria-label={count+' 笔收益待领'}>{count}</b>:null
+}
+
+export function useMarketProceeds(inMarket:boolean){
+  const [pending,setPending]=useState(0)
+  useEffect(()=>{
+    const base=marketApiBase()
+    if(inMarket || base===null)return
+    let disposed=false, busy=false, offline=false
+    async function refresh(){
+      if(offline || busy || document.hidden || !navigator.onLine || !Object.keys(readSellerTokens()).length)return
+      busy=true
+      const snap=await fetchLiveListings(base!,getOrCreateSellerId())
+      busy=false
+      if(!disposed && snap)setPending(snap.pendingClaims.length)
+      offline=!snap
+    }
+    function resume(){offline=false;void refresh()}
+    void refresh()
+    const timer=window.setInterval(refresh,12000)
+    window.addEventListener('focus',resume)
+    window.addEventListener('online',resume)
+    return ()=>{
+      disposed=true
+      window.clearInterval(timer)
+      window.removeEventListener('focus',resume)
+      window.removeEventListener('online',resume)
+    }
+  },[inMarket])
+  return [pending,setPending] as const
+}
+
+export const defaultFilters={name:'',grade:'',region:'',role:'',missing:false,sort:'最新上架'}
+export function filterListings<T extends {cardId:string,price:number,createdAt?:number}>(items:T[],c:Club,f:typeof defaultFilters){
+  const query=f.name.trim().toLowerCase()
+  return items.filter(({cardId})=>{
+    const p=edition(cardId)
+    return p && p.name.toLowerCase().includes(query) &&
+      (!f.grade || f.grade===(darkMatter(cardId)?'暗物质':p.grade)) &&
+      (!f.region || f.region===p.region) && (!f.role || f.role===p.role) &&
+      (!f.missing || !held(c,cardId))
+  }).sort((a,b)=>f.sort==='价格低→高'?a.price-b.price:f.sort==='总评高→低'?
+    edition(b.cardId)!.ovr-edition(a.cardId)!.ovr:(b.createdAt??0)-(a.createdAt??0))
+}
+
+export function MarketDesk({ c, save, notify, onPending }: Props) {
+  const [filters,setFilters]=useState(defaultFilters)
   const apiBase = useMemo(() => marketApiBase(), [])
   const [sellerId] = useState(() => getOrCreateSellerId())
   const [sellerName, setSellerName] = useState(() => getSellerName(sellerId))
@@ -77,23 +131,36 @@ export function MarketDesk({ c, save, notify }: Props) {
   const coins = c.coins ?? 0
 
   const refreshLive = useCallback(async () => {
-    if (apiBase === null) {
+    if (apiBase === null || !navigator.onLine) {
       setLiveStatus('offline')
+      setTab(t=>t==='live'?'buy':t)
       return
     }
     const snap = await fetchLiveListings(apiBase, sellerId)
     if (!snap) {
       setLiveStatus('offline')
       setLiveData(null)
+      setTab(t=>t==='live'?'buy':t)
       return
     }
     setLiveData(snap)
+    onPending?.(snap.pendingClaims.length)
     setLiveStatus('online')
-  }, [apiBase, sellerId])
+  }, [apiBase, sellerId, onPending])
 
   useEffect(() => {
     refreshLive()
+    window.addEventListener('online',refreshLive)
+    return ()=>window.removeEventListener('online',refreshLive)
   }, [refreshLive])
+
+  useEffect(()=>{
+    if(liveStatus!=='online'||busyId||!Object.keys(readSellerTokens()).length)return
+    const tick=()=>{if(!document.hidden)void refreshLive()}
+    const timer=window.setInterval(tick,12000)
+    window.addEventListener('focus',tick)
+    return ()=>{window.clearInterval(timer);window.removeEventListener('focus',tick)}
+  },[liveStatus,busyId,refreshLive,c.revision])
 
   // Keep selected card & price corridor valid whenever spares change
   const selectedCardId = spares.some(s => s.card.id === listCardId) ? listCardId : spares[0]?.card.id || ''
@@ -116,7 +183,7 @@ export function MarketDesk({ c, save, notify }: Props) {
   }
 
   async function handleLiveList() {
-    if (apiBase === null || liveStatus !== 'online' || !selectedCardId || !selectedCorridor) return
+    if (busyId || apiBase === null || liveStatus !== 'online' || !selectedCardId || !selectedCorridor) return
     const err = canListLiveAuctionCard(c, selectedCardId)
     if (err) {
       notify(err)
@@ -148,6 +215,7 @@ export function MarketDesk({ c, save, notify }: Props) {
       await refreshLive()
     } catch {
       setLiveStatus('offline')
+      setTab('buy')
       notify('拍卖行连接中断，已自动切回本地动态行情模式')
     } finally {
       setBusyId('')
@@ -155,7 +223,7 @@ export function MarketDesk({ c, save, notify }: Props) {
   }
 
   async function handleLiveBuy(listingId: string, cardId: string, price: number) {
-    if (apiBase === null || liveStatus !== 'online') return
+    if (busyId || apiBase === null || liveStatus !== 'online') return
     const err = canBuyLiveAuctionCard(c, cardId, price)
     if (err) {
       notify(err)
@@ -175,6 +243,7 @@ export function MarketDesk({ c, save, notify }: Props) {
       await refreshLive()
     } catch {
       setLiveStatus('offline')
+      setTab('buy')
       notify('拍卖行连接中断，已自动切回本地动态行情模式')
     } finally {
       setBusyId('')
@@ -182,7 +251,7 @@ export function MarketDesk({ c, save, notify }: Props) {
   }
 
   async function handleLiveCancel(listingId: string, cardId: string) {
-    if (apiBase === null || liveStatus !== 'online') return
+    if (busyId || apiBase === null || liveStatus !== 'online') return
     const tokens = readSellerTokens()
     const entry = tokens[listingId]
     if (!entry?.token) {
@@ -212,6 +281,7 @@ export function MarketDesk({ c, save, notify }: Props) {
       await refreshLive()
     } catch {
       setLiveStatus('offline')
+      setTab('buy')
       notify('拍卖行连接中断')
     } finally {
       setBusyId('')
@@ -219,7 +289,7 @@ export function MarketDesk({ c, save, notify }: Props) {
   }
 
   async function handleLiveClaimAll() {
-    if (apiBase === null || liveStatus !== 'online' || !liveData?.pendingClaims.length) return
+    if (busyId || apiBase === null || liveStatus !== 'online' || !liveData?.pendingClaims.length) return
     const tokens = readSellerTokens()
     const claims = liveData.pendingClaims
       .filter(pc => Boolean(tokens[pc.listingId]?.token))
@@ -244,6 +314,7 @@ export function MarketDesk({ c, save, notify }: Props) {
       await refreshLive()
     } catch {
       setLiveStatus('offline')
+      setTab('buy')
       notify('拍卖行连接中断')
     } finally {
       setBusyId('')
@@ -300,11 +371,17 @@ export function MarketDesk({ c, save, notify }: Props) {
     }
   }
 
+  const live=filterListings(liveData?.listings??[],c,filters)
+  const shelf=filterListings(market.listings,c,filters)
   const pendingTotal = (liveData?.pendingClaims ?? []).reduce((sum, p) => sum + p.netCoins, 0)
   const myLiveCount = (liveData?.listings ?? []).filter(x => x.isMine).length
 
   return (
     <section className="ut-market" data-testid="ut-market-desk">
+      {busyId && <dialog ref={el=>{if(el && !el.open){
+        if(typeof el.showModal==='function')el.showModal()
+        else el.setAttribute('open','')
+      }}} onCancel={e=>e.preventDefault()} className="ut-trading">正在结算交易…</dialog>}
       <div className="ut-market-head">
         <div>
           <small>TRANSFER MARKET · 全服玩家拍卖行 × 系统动态货架</small>
@@ -361,6 +438,23 @@ export function MarketDesk({ c, save, notify }: Props) {
         </button>
       </div>
 
+      {!!market.pendingLocal?.count && <button className="ut-main" data-testid="ut-local-claim" onClick={()=>save(claimLocal(c))}>
+        领取本地寄售 {market.pendingLocal.count} 笔 · +{market.pendingLocal.coins} VC
+      </button>}
+      {tab!=='sell' && <div className="ut-find">
+        <input type="search" aria-label="选手名" placeholder="搜索选手名" value={filters.name} onChange={e=>setFilters({...filters,name:e.target.value})}/>
+        {([
+          ['grade','品质',['R','SR','SSR','S','暗物质']],
+          ['region','赛区',regions],
+          ['role','位置',Object.keys(roles)],
+          ['sort','排序',['最新上架','价格低→高','总评高→低']],
+        ] as const).map(([key,label,values])=><select key={key} aria-label={label} value={filters[key]} onChange={e=>setFilters({...filters,[key]:e.target.value})}>
+          {key!=='sort'&&<option value="">全部{label}</option>}
+          {values.map(v=><option key={v}>{v}</option>)}
+        </select>)}
+        <button className="ut-mini-btn" aria-pressed={filters.missing} onClick={()=>setFilters({...filters,missing:!filters.missing})}>仅看未点亮图鉴</button>
+        <button className="ut-mini-btn" onClick={()=>setFilters(defaultFilters)}>重置</button>
+      </div>}
       {tab === 'live' && (
         <div className="ut-live-auction" data-testid="ut-live-auction">
           {liveStatus !== 'online' ? (
@@ -413,7 +507,7 @@ export function MarketDesk({ c, save, notify }: Props) {
                     type="button"
                     className="ut-main"
                     data-testid="ut-live-claim-btn"
-                    disabled={busyId === 'claim'}
+                    disabled={!!busyId}
                     onClick={handleLiveClaimAll}
                   >
                     一键领取 +{pendingTotal.toLocaleString()} VC
@@ -432,7 +526,7 @@ export function MarketDesk({ c, save, notify }: Props) {
                         key={ex.id}
                         type="button"
                         className="ut-mini-btn"
-                        disabled={busyId === ex.id}
+                        disabled={!!busyId}
                         onClick={() => handleLiveCancel(ex.id, ex.cardId)}
                       >
                         <RotateCcw size={12} /> 取回 {ex.cardId}
@@ -494,7 +588,7 @@ export function MarketDesk({ c, save, notify }: Props) {
                           type="button"
                           className="ut-main"
                           data-testid="ut-live-list-submit"
-                          disabled={busyId === 'list' || myLiveCount >= AUCTION_MAX_LISTINGS_PER_SELLER}
+                          disabled={!!busyId || myLiveCount >= AUCTION_MAX_LISTINGS_PER_SELLER}
                           onClick={handleLiveList}
                         >
                           {myLiveCount >= AUCTION_MAX_LISTINGS_PER_SELLER ? '已达 5 单上限' : '确认挂牌出售'}
@@ -508,8 +602,10 @@ export function MarketDesk({ c, save, notify }: Props) {
               </div>
 
               <div className="ut-market-grid" data-testid="ut-live-listings-grid">
-                {liveData && liveData.listings.length > 0 ? (
-                  liveData.listings.map(item => {
+                {live.length > 0 ? (
+                  live.map(item => {
+                    const base=marketBasePrice(item.cardId)
+                    const trend=trendMeta[classifyTrend(item.price/base)]
                     const card = edition(item.cardId)
                     if (!card) return null
                     const ownedCount = c.owned[item.cardId] || 0
@@ -522,7 +618,7 @@ export function MarketDesk({ c, save, notify }: Props) {
                       >
                         <button type="button" className="ut-market-card-info" onClick={() => setInspectId(item.cardId)}>
                           <div className="ut-market-card-top">
-                            <b className="ut-market-ovr">{card.ovr}</b>
+                            <Portrait name={card.name} image={card.image}/><b className="ut-market-ovr">{card.ovr}</b>
                             <div>
                               <strong>
                                 {card.name}
@@ -534,6 +630,7 @@ export function MarketDesk({ c, save, notify }: Props) {
                             </div>
                           </div>
                           <div className="ut-market-tags">
+                            <span className={'ut-trend-tag '+trend.cls}>{trend.label} · 基准 {base}</span>
                             <span className={'ut-trend-tag ' + (item.isMine ? 'hot' : 'fair')}>
                               {item.isMine ? '我的挂单' : '卖家：' + item.sellerName}
                             </span>
@@ -552,7 +649,7 @@ export function MarketDesk({ c, save, notify }: Props) {
                               type="button"
                               className="ut-mini-btn"
                               data-testid={'ut-live-cancel-' + item.id}
-                              disabled={busyId === item.id}
+                              disabled={!!busyId}
                               onClick={() => handleLiveCancel(item.id, item.cardId)}
                             >
                               <RotateCcw size={12} /> 撤单取回
@@ -562,7 +659,7 @@ export function MarketDesk({ c, save, notify }: Props) {
                               type="button"
                               className="ut-main"
                               data-testid={'ut-live-buy-' + item.id}
-                              disabled={!!buyErr || busyId === item.id}
+                              disabled={!!buyErr || !!busyId}
                               title={buyErr || '全服一口价秒拍'}
                               onClick={() => handleLiveBuy(item.id, item.cardId, item.price)}
                             >
@@ -581,7 +678,7 @@ export function MarketDesk({ c, save, notify }: Props) {
                   })
                 ) : (
                   <p className="ut-ace-empty">
-                    当前全服拍卖行暂无其他玩家在售挂单。你可以率先在上方挂牌多余卡，或切换「系统动态货架」随时淘卡！
+                    没有符合条件的挂单，可重置筛选或切换系统动态货架。
                   </p>
                 )}
               </div>
@@ -596,7 +693,8 @@ export function MarketDesk({ c, save, notify }: Props) {
             系统动态货架防冷场：每完成 {MARKET_AUTO_REFRESH_MATCHES} 场杯赛/战役自动刷新一批行情（当前再打 {matchesUntilRefresh} 场自动刷新），围绕基准价 ±20% 浮动。专属 SBC 限定卡须先完成对应 SBC 后方可直购；暗物质黑卡有极罕见机会以 22,000–28,000 VC 刷新上架！
           </p>
           <div className="ut-market-grid" data-testid="ut-market-shelf">
-            {market.listings.map(item => {
+            {!shelf.length && <p>没有符合条件的卡牌，请调整筛选。</p>}
+            {shelf.map(item => {
               const card = edition(item.cardId)
               if (!card) return null
               const isDm = !!darkMatter(item.cardId)
@@ -612,7 +710,7 @@ export function MarketDesk({ c, save, notify }: Props) {
                 >
                   <button type="button" className="ut-market-card-info" onClick={() => setInspectId(item.cardId)}>
                     <div className="ut-market-card-top">
-                      <b className="ut-market-ovr">{card.ovr}</b>
+                      <Portrait name={card.name} image={card.image}/><b className="ut-market-ovr">{card.ovr}</b>
                       <div>
                         <strong>
                           {card.name}

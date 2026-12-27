@@ -1,3 +1,4 @@
+import { advance } from './missions'
 import type { PlayerAttributes, PlayerTraitId } from '../types'
 import type { Club } from './club'
 import type { Tour } from './cup'
@@ -303,12 +304,12 @@ function canChoose(c:Club,id:string,t?:Progress):t is Progress{
 export function specialize(c:Club,id:string,path:Path):Club{
   const t=c.training?.[id]
   if(!canChoose(c,id,t)||!Object.prototype.hasOwnProperty.call(paths,path)||!preview(id,t,path).gain)return c
-  return {...c,training:{...c.training,[id]:{...t,path}}}
+  return {...c,missions:advance(c,'train'),training:{...c.training,[id]:{...t,path}}}
 }
 export function certify(c:Club,id:string):Club{
   const t=c.training?.[id]
   if(!canChoose(c,id,t)||!(t.legacy||t.legacyFloor)||t.xp<MAX_XP||preview(id,t,'strike').gain||preview(id,t,'support').gain)return c
-  return {...c,training:{...c.training,[id]:{...t,certified:true}}}
+  return {...c,missions:advance(c,'train'),training:{...c.training,[id]:{...t,certified:true}}}
 }
 export function matchRewards(tour:Tour,win:boolean,champion:boolean,bestOf:1|3|5=1){
   const xpRate=cupXp[tour]

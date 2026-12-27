@@ -1,9 +1,6 @@
 .ut-sandbox-fab {
-  position: fixed;
-  right: 18px;
-  bottom: 18px;
-  z-index: 45;
-  display: inline-flex;
+  display: flex;
+  margin: 10px auto 0;
   align-items: center;
   gap: 7px;
   min-height: 44px;
@@ -23,7 +20,7 @@
 .ut-sandbox-drawer {
   position: fixed;
   right: 18px;
-  bottom: 72px;
+  top: 84px;
   z-index: 46;
   width: min(340px, calc(100vw - 24px));
   padding: 16px;
@@ -94,4 +91,10 @@
 }
 .ut-sandbox-btn.danger b {
   color: #ff9aa8;
+}
+
+.ut-sandbox-drawer { max-height: calc(100vh - 92px); overflow: auto }
+@media(max-width:800px) {
+  .ut-sandbox-fab { min-height: 36px }
+  .ut-sandbox-drawer { top: 12px; bottom: auto; right: 12px; max-height: calc(100vh - 24px) }
 }

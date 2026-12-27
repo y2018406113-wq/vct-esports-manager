@@ -1,3 +1,4 @@
+import { claimable, claimMissions, currentMissions, missions } from './missions'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { ArrowLeft, Volume2, VolumeX, Trophy, Lock, Check, Plus, Layers, Sparkles, RotateCw, AlertTriangle, RefreshCw, Eye, Coins, ShoppingBag } from 'lucide-react'
 import { FirstVisitFanNotice, FooterFanDisclaimer } from '../components/lobby/FanWorkDisclaimer'
@@ -7,7 +8,7 @@ import { activeBonds, applySbcSwaps, requiredGames, bonds, canPick, challenges, 
 import { PhotoMode, Foil, Opening, Player, tierOf } from './Collectibles'
 import { AceCardModal, LegendaryExchangePanel } from './AceCard'
 import { PackPoolModal } from './PackPoolModal'
-import { MarketDesk } from './MarketDesk'
+import { MarketDesk, ProceedsBadge, useMarketProceeds } from './MarketDesk'
 import { CampaignDesk } from './CampaignDesk'
 import { RulesGuide } from './RulesGuide'
 import { Academy } from './Academy'
@@ -34,6 +35,26 @@ const blockerLabels:Record<SbcBlockerReason,string>={
   squad:'现役首发',
   last:'末张收藏',
 }
+function MissionBoard({c,save,notify}:Props){
+  const m=currentMissions(c), ready=claimable(m)
+  function claim(id?:typeof missions[number]['id']){
+    if(save(claimMissions(c,id)))notify('传奇任务奖励已入账')
+  }
+  return <details className="ut-missions">
+    <summary>传奇任务 {ready.length>0 && <b className="ut-dot">{ready.length}</b>}<span>每日 0 点 · 每周一刷新</span></summary>
+    <div>{['今日','本周'].map((title,i)=><section key={title}>
+      <strong>{title}</strong>
+      {missions.slice(i*3,i*3+3).map(({id,label,target,reward})=><div key={id}>
+        <span>{label}　{m.progress[id]}/{target}<small>{reward}</small></span>
+        <button className="ut-mini-btn" disabled={m.claimed.includes(id)||m.progress[id]<target} onClick={()=>claim(id)}>
+          {m.claimed.includes(id)?'已领取':m.progress[id]>=target?'领取':'进行中'}
+        </button>
+      </div>)}
+    </section>)}</div>
+    <button className="ut-main" disabled={!ready.length} onClick={()=>claim()}>一键全部领取</button>
+  </details>
+}
+
 function Warehouse({c,save,notify,select,cup,grow,campaign,market}:Props & {cup:()=>void,grow:()=>void,campaign:()=>void,market:()=>void,select:(pack:Pack)=>void}){
   const [previewPack,setPreviewPack]=useState<Pack|undefined>()
   const [inspectId,setInspectId]=useState<string|undefined>()
@@ -69,6 +90,7 @@ function Warehouse({c,save,notify,select,cup,grow,campaign,market}:Props & {cup:
         <button className="ut-main" onClick={cup}><Trophy size={18}/>{c.cup?.status==='active'?'继续征程':c.titles?'传奇杯赛':'CN 挑战杯'}　→</button>
       </div>
     </div>
+    <MissionBoard c={c} save={save} notify={notify}/>
     <div className="ut-wallet-strip" data-testid="ut-wallet-strip">
       <span><Coins size={15}/> 电竞币 <b>{coins.toLocaleString()} VC</b></span>
       <span><Sparkles size={15}/> 暗物质碎片 <b>{c.darkShards??0} / 100</b></span>
@@ -384,6 +406,15 @@ function ClubHome({duel}:{duel:()=>void}){
   const [dmInspect,setDmInspect]=useState<string|undefined>()
   const timeout=useRef<number|undefined>(undefined)
   const latest=useRef(c)
+  const [pending,setPending]=useMarketProceeds(view===2)
+  const [,setDate]=useState(()=>new Date().toDateString())
+  useEffect(()=>{
+    const tick=()=>setDate(new Date().toDateString())
+    const timer=window.setInterval(tick,15000)
+    window.addEventListener('focus',tick)
+    return ()=>{window.clearInterval(timer);window.removeEventListener('focus',tick)}
+  },[])
+  const rewards=claimable(currentMissions(c)).length
   function notify(text:string){
     window.clearTimeout(timeout.current)
     setMessage(text)
@@ -421,15 +452,16 @@ function ClubHome({duel}:{duel:()=>void}){
         {guide && <RulesGuide close={()=>setGuide(false)}/>}
         <header>
           <a href="./" aria-label="返回生涯大厅"><ArrowLeft size={19}/></a>
-          <strong><i>VCT</i>　传奇典藏 <small>V5.5 · 暗物质季</small></strong>
+          <strong><i>VCT</i>　传奇典藏 <small>V5.6 · 暗物质季</small></strong>
           <button className="ut-guide-trigger" aria-haspopup="dialog" onClick={()=>setGuide(true)}>玩法规则</button>
           <button className="ut-main" onClick={duel}>好友实时对决</button>
-          <nav>{views.map((v,i)=><button key={v} aria-pressed={view===i} onClick={()=>{silence();setMessage('');setView(i);window.scrollTo(0,0)}}>{v}</button>)}</nav>
+          <nav>{views.map((v,i)=><button key={v} aria-pressed={view===i} onClick={()=>{silence();setMessage('');setView(i);window.scrollTo(0,0)}}>{v}{i===2&&<ProceedsBadge c={c} live={pending}/>}{i===0&&rewards>0&&<b className="ut-dot" data-testid="ut-rewards">{rewards}</b>}</button>)}</nav>
           <button aria-label={c.muted?'打开音效':'静音'} onClick={()=>{
             if(c.muted){unlock();play('lock')}else silence()
             save({...c,muted:!c.muted})
           }}>{c.muted?<VolumeX/>:<Volume2/>}</button>
         </header>
+        {SandboxPanel && !stage && <Suspense fallback={null}><SandboxPanel c={c} save={save} notify={notify}/></Suspense>}
         <div className="ut-body">
           {import.meta.env.UT_PHOTOS && <button className="ut-photo-toggle" aria-pressed={photos} onClick={()=>{
             setPhotos(!photos)
@@ -437,7 +469,7 @@ function ClubHome({duel}:{duel:()=>void}){
           }}>实拍卡面 · {photos?'开':'关'}</button>}
           {view===0 && <Warehouse {...props} grow={()=>setView(6)} campaign={()=>setView(1)} market={()=>setView(2)} cup={()=>{setDesk(true);window.scrollTo(0,0)}} select={setStage}/>}
           {view===1 && <CampaignDesk c={c} update={update} team={()=>setView(4)} open={pack=>{setStage(pack);window.scrollTo(0,0)}} notify={notify}/>}
-          {view===2 && <MarketDesk {...props}/>}
+          {view===2 && <MarketDesk {...props} onPending={setPending}/>}
           {view===3 && <SBC {...props}/>}
           {view===4 && <Team {...props}/>}
           {view===6 && <Academy {...props} team={()=>{setView(4);window.scrollTo(0,0)}} cup={()=>{setDesk(true);window.scrollTo(0,0)}}/>}
@@ -474,7 +506,6 @@ function ClubHome({duel}:{duel:()=>void}){
         </div>
       </>}
       {message && <div className="ut-toast" role="status">{message}</div>}
-      {SandboxPanel && !stage && <Suspense fallback={null}><SandboxPanel c={c} save={save} notify={notify}/></Suspense>}
     </main>
     {!stage && <FooterFanDisclaimer/>}
   </PhotoMode.Provider>

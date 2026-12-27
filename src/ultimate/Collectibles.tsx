@@ -72,63 +72,67 @@ function Photo({stem}:{stem:string}){
   </picture>
 }
 
-export function Portrait({name,image}:{image?:string,name:string,lazy?:boolean}){
-  const isDm=Boolean(image?.startsWith('dm:'))
-  const id=image?.startsWith('art:')?image.slice(4):''
-  const stem=!isDm && useContext(PhotoMode) && cards[id]?.name===name && photos[id]
-  let hash=0
-  for(let i=0;i<name.length;i++)hash=(Math.imul(hash,31)+name.charCodeAt(i))>>>0
-  const initials=name.replace(/[^a-z0-9]/gi,'').slice(0,2).toUpperCase()
-  if(isDm){
-    return <span className="ut-original-art ut-dm-art" data-original-art="true" data-dark-matter="true" role="img" aria-label={'暗物质 '+name}>
-      <svg viewBox="0 0 200 210" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
-        <defs>
-          <radialGradient id={'dm-neb-'+hash} cx="50%" cy="38%" r="62%">
-            <stop offset="0%" stopColor="#d796ff" stopOpacity=".52"/>
-            <stop offset="48%" stopColor="#5d1d96" stopOpacity=".35"/>
-            <stop offset="100%" stopColor="#07050f" stopOpacity=".96"/>
-          </radialGradient>
-        </defs>
-        <path d="M5 48 76 4H195V152L124 206H5Z" fill="#080612"/>
-        <path d="M5 48 76 4H195V152L124 206H5Z" fill={'url(#dm-neb-'+hash+')'}/>
-        <g stroke="#c785ff" fill="none">
-          <path d="M14 44 76 11H186V150L124 198H14Z" opacity=".48" strokeWidth="1.4"/>
-          <path d="M100 18 168 62 154 150 100 188 46 150 32 62Z" stroke="#ffe194" strokeWidth="2" opacity=".88"/>
-          <path d="M100 32 152 68 140 142 100 172 60 142 48 68Z" stroke="#b96cff" strokeWidth="5" opacity=".32"/>
-          <path d="M100 24v162M36 66l128 80M36 146l128-80" stroke="#e4b3ff" strokeWidth="1" opacity=".34"/>
-        </g>
-        <path d="M100 34 150 68 100 102 50 68Z" fill="#a855f7" opacity=".42"/>
-        <path d="M50 70 100 104 100 176 50 140Z" fill="#3b0f66" opacity=".52"/>
-        <path d="M150 70 100 104 100 176 150 140Z" fill="#5b1799" opacity=".52"/>
-        <path d="M50 104 100 76 150 104 100 134Z" fill="#0d0719" stroke="#ffe194" strokeWidth="1.8"/>
-        <text x="100" y="117" textAnchor="middle" fill="#fff4d6" fontSize="34" fontWeight="900" fontFamily="Arial,sans-serif" letterSpacing="-1">{initials||'DM'}</text>
-        <path d="M26 181h42m64 0h42M80 192h40" stroke="#ffd87d" strokeWidth="2" opacity=".88"/>
-        <text x="100" y="202" textAnchor="middle" fill="#e5b8ff" fontSize="7" fontFamily="Arial,sans-serif" letterSpacing="3.4">DARK MATTER</text>
-      </svg>
-    </span>
-  }
-  const hue=[184,213,270,36,9,152][hash%6]
-  const shape=['M48 67 100 30 152 67 152 139 100 178 48 139Z','M100 21 164 62 147 148 100 184 53 148 36 62Z','M37 55 163 55 163 140 100 182 37 140Z'][hash%3]
-  const color='hsl('+hue+',65%,72%)'
-  return <span className="ut-original-art" data-original-art="true" role="img" aria-label={name}>
-    <svg viewBox="0 0 200 210" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
-      <path d="M5 50 75 5H195V150L125 205H5Z" fill="#101824"/>
-      <g stroke={color} fill="none">
-        <path d="M12 44 74 10H188L188 152 126 199H12Z M20 69 80 20H177V142L120 190H20Z" opacity=".28"/>
-        {Array.from({length:6},(_,i)=><path key={i} d={'M20 '+(95+i*10)+' 180 '+(34+i*10)} opacity=".13"/>)}
-        <path d={shape} strokeWidth="10" opacity=".17"/>
-        <path d={shape} strokeWidth="2.5" opacity=".95"/>
-        <path d="M100 35v145M48 67l104 72M48 139l104-72" strokeWidth="1" opacity=".25"/>
+const totems={
+  CN:'M12 119 43 88 25 70 59 36H141L175 70 157 88 188 119 151 156H49ZM49 55H151M52 165H148',
+  AMERICAS:'M5 54 100 126 195 54M5 76 100 148 195 76M5 98 100 170 195 98',
+  EMEA:'M16 106 100 22 184 106 100 190ZM42 48H158V164H42Z',
+  PACIFIC:'M6 112Q48 48 100 99T194 86M6 130Q48 66 100 117T194 104M6 148Q48 84 100 135T194 122',
+}
+const bands={CN:'#ff7756',AMERICAS:'#69f6ce',EMEA:'#80baff',PACIFIC:'#f59dff'}
+
+function Emblem({role}:{role:keyof typeof roles}){
+  switch(role){
+    case '决斗':return <>
+      <path d="M100 141 83 80 100 40 117 80ZM12 44 75 82 94 142 46 105ZM188 44 125 82 106 142 154 105Z"/>
+      <path d="M22 98 84 143 94 166 45 132ZM178 98 116 143 106 166 155 132Z"/>
+      <path d="M33 66 69 91 82 118ZM167 66 131 91 118 118ZM100 55 107 83 100 103Z" fill="#fff"/>
+    </>
+    case '先锋':return <>
+      <path fillRule="evenodd" d="M9 105Q100 5 191 105Q100 205 9 105ZM34 105Q100 41 166 105Q100 169 34 105Z"/>
+      <circle cx="100" cy="105" r="31"/><circle cx="100" cy="105" r="15" fill="#0a1325"/>
+      <path stroke="currentColor" strokeWidth="5" fill="none" d="M52 58 72 48H128L148 58M52 152 72 162H128L148 152M100 34V65M100 145V176"/>
+      <path stroke="#fff" strokeWidth="4" fill="none" d="M18 105H71L86 89 100 120 114 99 125 105H182"/>
+    </>
+    case '控场':return <>
+      <circle cx="100" cy="105" r="46"/>
+      <circle cx="114" cy="92" r="38" fill="#141326"/>
+      <g fill="none" stroke="currentColor" transform="rotate(-28 100 105)">
+        <ellipse cx="100" cy="105" rx="88" ry="22" strokeWidth="9"/>
+        <ellipse cx="100" cy="105" rx="96" ry="32" strokeWidth="2"/>
       </g>
-      <path d="M100 39 149 69 100 99 51 69Z" fill={color} opacity=".63"/>
-      <path d="M51 71 100 101 100 175 51 139Z" fill={color} opacity=".22"/>
-      <path d="M149 71 100 101 100 175 149 139Z" fill={color} opacity=".39"/>
-      <path d="M53 105 100 79 147 105 100 133Z" fill="#121c28" stroke={color} strokeWidth="1.5"/>
-      <text x="100" y="118" textAnchor="middle" fill="#f8f5e9" fontSize="35" fontWeight="900" fontFamily="Arial,sans-serif" letterSpacing="-2">{initials||'UT'}</text>
-      <path d="M30 180h35m70 0h35M84 192h32" stroke={color} strokeWidth="2" opacity=".8"/>
-      <text x="100" y="201" textAnchor="middle" fill={color} fontSize="7" fontFamily="Arial,sans-serif" letterSpacing="4">ORIGINAL</text>
+      <path fill="#fff" d="M115 37 121 62 140 68 121 74 115 98 109 74 90 68 109 62ZM65 49l4 10 10 4-10 4-4 10-4-10-10-4 10-4Z"/>
+    </>
+    case '哨卫':return <>
+      <path d="M100 37 135 60 127 134 100 174 73 134 65 60ZM24 61 55 75 64 144 31 121ZM176 61 145 75 136 144 169 121Z"/>
+      <path d="M100 49 123 66 100 83 77 66Z" fill="#fff"/>
+      <path d="M100 83 123 66 116 129 100 155ZM33 77 47 85 53 124ZM167 77 153 85 147 124Z" fill="#17182c"/>
+    </>
+  }
+}
+
+export function Portrait({name,image,peak=false}:{image?:string,name:string,lazy?:boolean,peak?:boolean}){
+  const photosOn=useContext(PhotoMode)
+  const isDm=Boolean(image?.startsWith('dm:'))
+  const id=isDm?image!.slice(3):image?.startsWith('art:')?image.slice(4):''
+  const p=edition(id)
+  const stem=!isDm && photosOn && cards[id]?.name===name && photos[id]
+  const region=p?.region??'CN', role=p?.role??'决斗'
+  const initials=name.replace(/[^a-z0-9]/gi,'').slice(0,2).toUpperCase()
+  return <span className={'ut-original-art'+(isDm?' ut-dm-art':'')} data-original-art="true"
+    data-region={region} data-role={role} data-dark-matter={isDm||undefined} role="img" aria-label={(isDm?'暗物质 ':'')+name}>
+    <svg viewBox="0 0 200 210" fill="currentColor" aria-hidden="true">
+      <path d={totems[region]} fill="none" stroke={bands[region]} strokeWidth="5" opacity=".46"/>
+      <path d={totems[region]} transform="translate(0 7)" fill="none" stroke={bands[region]} opacity=".84"/>
+      {isDm && <path d="M3 13 50 60 43 37 92 90 66 80 27 40ZM199 172 158 132 160 154 107 111 150 136 139 112ZM163 2 124 64 130 33Z" fill="#ce87ff"/>}
+      {peak && <g fill="#ffdb7c">
+        {Array.from({length:18},(_,i)=><path key={i} transform={'rotate('+i*20+' 100 105)'} d="M97 20 100 5 103 20 100 92Z" opacity=".5"/>)}
+        <path d="M68 10 88 21 100 3 112 21 132 10 124 34H76Z"/>
+      </g>}
+      <Emblem role={role}/>
+      <path d="M68 167H132L124 195H76Z" fill="#090d1b" stroke="currentColor"/>
+      <text x="100" y="189" textAnchor="middle" fill="#fff" fontSize="23" fontWeight="900" fontFamily="Arial,sans-serif">{initials||'UT'}</text>
     </svg>
-    {stem && <Photo key={stem} stem={stem}/>}
+    {(import.meta.env.UT_PHOTOS || import.meta.env.MODE==='test') && stem && <Photo key={stem} stem={stem}/>}
   </span>
 }
 
@@ -139,18 +143,19 @@ export function Player({id,lazy=false,training,foil=false}:{id:string,lazy?:bool
   const p=trained(id,training), peak=pinnacle(id), dm=darkMatter(id)
   return <span className={'ut-card grade'+p.grade+(dm?' ut-dark':peak?' ut-peak peak-'+p.name:'')+(foil?' ut-foil-framed':'')} data-card={id} data-dark={dm?'true':undefined} data-foil={foil?'true':undefined} aria-label={p.id+' '+p.ovr+' '+(dm?'DARK_MATTER':p.grade)}
     onMouseMove={e=>{
-      if(p.grade!=='S' && !foil && !dm)return
+      if((p.grade!=='S' && !foil && !dm)||window.matchMedia('(prefers-reduced-motion: reduce)').matches)return
       const el=e.currentTarget, rect=el.getBoundingClientRect()
       const x=(e.clientX-rect.left)/rect.width,y=(e.clientY-rect.top)/rect.height
       el.style.transform='perspective(700px) rotateY('+(x-.5)*18+'deg) rotateX('+(y-.5)*-15+'deg)'
       el.style.setProperty('--light',x*100+'%')
     }}
     onMouseLeave={e=>{e.currentTarget.style.transform='';e.currentTarget.style.removeProperty('--light')}}>
-    <Portrait image={p.image} lazy={lazy} key={id} name={p.name}/>
+    <Portrait peak={!!peak} image={p.image} lazy={lazy} key={id} name={p.name}/>
+    {(dm||peak||p.grade==='S') && <span className="ut-glint" aria-hidden="true"/>}
     <CaptainBadge calling={p.iglCalling}/>
     {foil && <span className="ut-foil-seal" aria-label="纪念烫印">✦ 烫印</span>}
     <span className="ut-number"><strong>{p.ovr}</strong>{p.role}<small>{p.region}</small></span>
-    {(p.grade==='S'||dm) && <span className="ut-sash">{dm?'暗物质':peak?'至尊巅峰':p.event}</span>}
+    {(p.event||peak||dm) && <span className="ut-sash">{dm?'暗物质':peak?'至尊巅峰':p.event}</span>}
     <span className="ut-id">{p.name}<small>{p.trait}</small></span>
   </span>
 }
@@ -251,7 +256,7 @@ export function Opening({pack,club,tear,finish}:StageProps){
       </div>}
 
       {phase===2 && hero && <div key="clue2" className="ut-clue clue2">
-        {crest(Object.keys(roles).indexOf(hero.role))}
+        <svg viewBox="0 0 200 210" fill="currentColor" aria-hidden="true"><Emblem role={hero.role}/></svg>
         <span>{hero.role}</span>
         <small>{roles[hero.role]}</small>
       </div>}

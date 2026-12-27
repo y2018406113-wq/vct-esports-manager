@@ -1,3 +1,4 @@
+import { advance } from './missions'
 import type { ActiveMapId, MapId, MatchPreparation, SerializedLiveMatchState } from '../types'
 import type { SimulationSnapshot } from '../engine/SimulationLoop'
 import { buildUltimateTeamMatchPayload, type Club } from './club'
@@ -371,7 +372,7 @@ export function settleCampaign(c: Club, s: FinalSnapshot): Club {
   if (!run || run.settled || run.match.id !== s.matchId || s.phase !== 'MATCH_END') return c
   const stage = CAMPAIGN_BY_ID[run.stageId]
   if (!stage) return c
-  if (campaignLineupIssue(run.lineup, stage)) throw Error('战役报名阵容不合规')
+  if (run.match.teamA.roster.length !== 5 || run.match.teamA.roster.some((p,i) => run.match.versions[p.id] !== run.lineup[i]) || campaignLineupIssue(run.lineup, stage)) throw Error('战役报名阵容不合规')
   const { teamA, teamB } = run.match
   const bestOf = stage.bestOf
   const needed = Math.ceil(bestOf / 2)
@@ -452,6 +453,7 @@ export function settleCampaign(c: Club, s: FinalSnapshot): Club {
   const updated: Club = {
     ...c,
     ...legacyUpdate,
+    missions: advance(c, { won, stage: stage.id }),
     mapMastery,
     training,
     stock,
