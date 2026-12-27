@@ -7,6 +7,7 @@ import { ultimateRating } from './ratings'
 
 type Path='strike'|'support'
 type Progress={
+  evo?:{stage:number,wins:number,series:boolean,moments?:string[]}
   xp:number
   path?:Path
   boost?:number
@@ -286,15 +287,40 @@ export function migrateTraining(training:Training,fromVersion?:number):Training{
   return result
 }
 
+export const evoCaps={R:91,SR:94,SSR:96,S:97}
+export function activateEvo(c:Club,id:string):Club{
+  if(c.evoTarget||!c.owned[id]||!cards[id]||cards[id].grade==='S'||c.training?.[id]?.evo||c.cup?.status==='active'||(c.campaignRun&&!c.campaignRun.settled))return c
+  return {...c,evoTarget:id,training:{...c.training,[id]:{xp:0,...c.training?.[id],evo:{stage:0,wins:0,series:false}}}}
+}
+// 仅由已核实终场的胜局调用。第 II 阶要求在第 I 阶完成后再赢国际场。
+export function evoWin(c:Club,lineup:string[],international:boolean,bestOf:number,result?:string):Club{
+  const id=c.evoTarget,t=id&&c.training?.[id]
+  if(!id||!t||!t.evo||!lineup.includes(id))return c
+  const wins=t.evo.wins+1,series=t.evo.series||bestOf>=3
+  const old=t.evo.stage
+  const stage=old+Number(old===0?wins>=2:old===1?international:wins>=5&&series)
+  const moments=result&&stage>old?[...t.evo.moments??[],result]:t.evo.moments
+  return {...c,evoTarget:stage===3?undefined:id,training:{...c.training,[id]:{...t,evo:{stage,wins,series,moments}}}}
+}
+function evolved(p:Card,t:Progress){
+  const stage=t.evo?.stage
+  if(!stage)return p
+  const cap=Math.max(p.ovr,evoCaps[p.grade])
+  const next={...p}
+  for(let i=0;i<(stage===1?2:stage===2?4:99)&&ultimateRating(next)<cap;i++){
+    for(const k of stats)add(next,k,1,cap)
+  }
+  return {...next,ovr:ultimateRating(next)}
+}
 export function trained(id:string,training?:Training):Card{
   const t=training?.[id]
-  return t&&cards[id]?progression(cards[id],t):edition(id)!
+  return t&&cards[id]?evolved(progression(cards[id],t),t):edition(id)!
 }
 export function preview(id:string,t:Progress,path:Path){
   const current=progression(cards[id]!,t)
   const choice={...t,path,xp:Math.max(t.xp,milestones[1]!)}
   const after=progression(cards[id]!,choice)
-  return {after,max:progression(cards[id]!,{...choice,xp:MAX_XP}),gain:stats.some(k=>after[k]>current[k])}
+  return {after:evolved(after,t),max:evolved(progression(cards[id]!,{...choice,xp:MAX_XP}),t),gain:stats.some(k=>after[k]>current[k])}
 }
 function canChoose(c:Club,id:string,t?:Progress):t is Progress{
   return !!(t&&cards[id]&&held(c,id)&&level(t.xp)>=2&&!t.path&&!t.certified&&

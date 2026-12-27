@@ -1,3 +1,4 @@
+import { Chemistry } from './Honors'
 import { activeCampaign } from './campaignState'
 import { lazy, Suspense, useState } from 'react'
 import { ArrowLeft, Trophy, Check, Lock, Sparkles, RotateCcw, Award } from 'lucide-react'
@@ -52,7 +53,7 @@ export default function CupDesk({club,update,exit,team,open}:Props){
   function matchSquad(){
     const squad=fitCN(club)
     if(!squad){setError('暂无合规五人，请回仓库开包补充低评卡。');return}
-    setError(update(c=>({...c,squad,earned:[...new Set([...c.earned,...activeBonds(squad)])]}))?'':'无法保存阵容')
+    setError(update(c=>({...c,squad,earned:[...new Set([...c.earned,...activeBonds(squad,c.training)])]}))?'':'无法保存阵容')
   }
   const round=cup?.results.length||0
   function start(){
@@ -135,6 +136,7 @@ export default function CupDesk({club,update,exit,team,open}:Props){
       <div className="ut-checkin">
         <div className="ut-five">{lineup.map((id,i)=><div key={i}>{id?<Player id={id} training={club.training} foil={!!club.legacy?.[id]?.foil}/>:<span>＋</span>}</div>)}</div>
         <div>
+          <Chemistry lineup={lineup} training={club.training}/>
           <p>{running?'本届首发已锁定':!tourOpen?'满足上方全部解锁条件后开放报名':ready?'报名后锁定本届首发':'先在梦之队选满五人'}</p>
           {ready&&!invalidRun&&<p>基础 {rating(lineup).toFixed(1)} · 培养后 {(lineup.reduce((sum,id)=>sum+trained(id,club.training).ovr,0)/5).toFixed(1)}</p>}
           {!tourOpen?<button className="ut-main" disabled>尚未解锁 {event.name}</button>:

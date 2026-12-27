@@ -1,3 +1,4 @@
+import { Chemistry } from './Honors'
 import { activeCampaign, clearCampaignReport } from './campaignState'
 import { lazy, Suspense, useState } from 'react'
 import { Check, Coins, Lock, Shield, Sparkles, Star, Swords } from 'lucide-react'
@@ -110,6 +111,7 @@ export function CampaignDesk({ c, update, team, open, notify }: CampaignDeskProp
         </div>
       </div>
 
+      <Chemistry lineup={activeRun?.lineup??c.squad} training={c.training}/>
       {activeRun && activeStage && (
         <div className="ut-trial-strip" data-testid="ut-campaign-active-banner">
           <span>

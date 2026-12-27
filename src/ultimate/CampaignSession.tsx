@@ -1,3 +1,4 @@
+import { draftRules, formatOf, settleDraft } from './draft'
 import { activeCampaign, clearCampaignReport } from './campaignState'
 import { useEffect, useRef, useState } from 'react'
 import { LiveMatchView, type IndependentSession } from '../components/broadcast/LiveMatchView'
@@ -20,7 +21,9 @@ export default function CampaignSession({
   update,
   exit,
   open,
+  draft=false,
 }: {
+  draft?: boolean
   club: Club
   update: Update
   exit: () => void
@@ -38,15 +41,18 @@ export default function CampaignSession({
   }
   const [notice, announce] = useState('')
   const [bulletin, display] = useState<Bulletin>()
-  const run = club.campaignRun!
+  const run = draft?club.draft!.run!:club.campaignRun!
+  const patch=(c:Club,fields:Partial<typeof run>):Club=>draft
+    ? {...c,draft:{...c.draft!,run:{...c.draft!.run!,...fields}}}
+    : {...c,campaignRun:{...c.campaignRun!,...fields}}
   const stage = CAMPAIGN_BY_ID[run.stageId]!
-  const [badge] = useState(() => '传奇战役 · 第 ' + stage.chapter + ' 章 · ' + stage.title)
-  const [active] = useState(() => activeBonds(run.lineup))
+  const [badge] = useState(() => draft?'选秀征程 · '+club.draft!.hex.join(' / '):'传奇战役 · 第 ' + stage.chapter + ' 章 · ' + stage.title)
+  const [active] = useState(() => activeBonds(run.lineup,draft?undefined:club.training))
 
   const [session] = useState<IndependentSession & { relay: ReturnType<typeof createRelay> }>(() => {
     const { match, preparation, live } = run
     const { id: matchId, teamA, teamB, firstBan } = match
-    const bestOf = stage.bestOf
+    const bestOf = draft?formatOf(club.draft!):stage.bestOf
     if (
       live &&
       (live.matchId !== matchId ||
@@ -60,16 +66,17 @@ export default function CampaignSession({
     }
     let pending = ''
     const feed = spotlightFeed(match)
-    const current = (c: Club) => activeCampaign(c)?.match.id === matchId
+    const current = (c: Club) => draft ? c.draft?.phase==='live'&&c.draft.run?.match.id===matchId : activeCampaign(c)?.match.id === matchId
     const relay = createRelay(feed, bestOf, active.includes('首尔之巅'), club.muted, run.aired, display, aired =>
-      update(c => (current(c) ? { ...c, campaignRun: { ...c.campaignRun!, aired } } : c)),
+      update(c => (current(c) ? patch(c,{aired}) : c)),
     )
     const tourTier = stage.chapter <= 1 ? 'tokyo' : stage.chapter === 2 ? 'la' : stage.chapter <= 4 ? 'seoul' : 'world'
+    const rules=tactics(tourTier, stage.indexInChapter >= 3 ? 2 : 1, text => {
+        pending = text
+      }, match)
     return {
       relay,
-      rules: tactics(tourTier, stage.indexInChapter >= 3 ? 2 : 1, text => {
-        pending = text
-      }, match),
+      rules:draft?draftRules(club.draft!,rules):rules,
       config: {
         matchId,
         teamA,
@@ -99,12 +106,12 @@ export default function CampaignSession({
         relay.mute(muted)
         update(c => ({ ...c, muted }))
       },
-      saveDraft: async (scope, draft) =>
+      saveDraft: async (scope, preparation) =>
         scope === matchId &&
-        update(c => (current(c) && !c.campaignRun?.live ? { ...c, campaignRun: { ...c.campaignRun!, preparation: draft } } : c)),
+        update(c => (current(c) && !(draft?c.draft?.run:c.campaignRun)?.live ? patch(c,{preparation}) : c)),
       checkpoint: state =>
-        persist(c => (current(c) ? { ...c, campaignRun: { ...c.campaignRun!, live: state, preparation: undefined } } : c)),
-      finish: snapshot => persist(c => settleCampaign(c, snapshot)),
+        persist(c => (current(c) ? patch(c,{live:state,preparation:undefined}) : c)),
+      finish: snapshot => persist(c => draft?settleDraft(c,snapshot):settleCampaign(c, snapshot)),
     }
   })
 
@@ -129,7 +136,7 @@ export default function CampaignSession({
 
   const [debut] = useState(!run.live)
   const star = run.lineup.map(id => darkMatter(id) ?? pinnacle(id)).find(Boolean)
-  const settled = club.campaignRun?.settled
+  const settled = run.settled
   const warning = unsaved && (
     <div role="status" className="circuit-panel p-2">
       进度暂未保存，请检查浏览器存储权限和剩余空间，勿刷新或关闭页面。
@@ -175,7 +182,8 @@ export default function CampaignSession({
                 <Foil pack={settled.pack} />
               </div>
             )}
-            {settled && (
+            {draft&&settled&&<strong>{settled.score} · {club.draft!.wins} 胜 {club.draft!.losses} 败 · {club.draft!.phase==='end'?'奖励已入库':settled.won?'领取战利品':'重整旗鼓'}</strong>}
+            {!draft && settled && (
               <strong>
                 {settled.won ? (settled.firstClear ? '★ 首通成功' : '重玩胜利') : '挑战惜败'} · +{settled.xp} 经验 · +
                 {settled.coins} VC
@@ -183,7 +191,7 @@ export default function CampaignSession({
               </strong>
             )}
             <button type="button" className="circuit-link px-3" onClick={leave}>
-              返回战役
+              {draft?'返回征程':'返回战役'}
             </button>
             {settled?.pack && (
               <button type="button" className="circuit-cta px-4" onClick={() => { if (update(clearCampaignReport)) open(settled.pack!) }}>

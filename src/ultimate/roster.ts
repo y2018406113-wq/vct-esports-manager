@@ -18,9 +18,11 @@ const traits:Record<Stat,string>={
 }
 const stats=Object.keys(traits) as Stat[]
 export const signature=new Map(stats.flatMap(stat=>traits[stat].split(' ').map(id=>[id,stat] as const)))
-const boosts:Record<string,[Stat,number]>={
+export const boosts:Record<string,[Stat,number]>={
   首尔之巅:['composure',2],洛杉矶恶魔:['aim',2],双冠银河战舰:['utility',2],
   残局双神:['clutch',2],中路禁行区:['gameSense',2],五决斗抽象阵:['aim',1],
+  四大赛区联军:['gameSense',2],'CN 全华班':['utility',2],双哨卫铁壁:['composure',2],
+  顶级指挥大脑阵:['gameSense',2],'EVO 本命领衔':['clutch',2],暗物质银河战舰:['aim',2],
 }
 
 export function attributes(card:Card,active:string[]):PlayerAttributes{
@@ -54,10 +56,11 @@ export function playStyle(card:Card):PlayerTraitId[]{
   return result
 }
 
-export function buildSide(fixture:string,side:TeamSide,lineup:string[],name:string,target?:number,training?:Training) {
+export function buildSide(fixture:string,side:TeamSide,lineup:string[],name:string,target?:number,training?:Training,pure=false) {
   if(lineup.length!==5 || new Set(lineup.map(id=>edition(id)!.name)).size!==5)throw Error('出场名单无效')
   const teamId=fixture+'-'+side
-  const active=activeBonds(lineup)
+  if(pure)training=undefined
+  const active=pure?[]:activeBonds(lineup,training)
   const versions:Record<string,string>={}
   // 赛事阵容有独立的训练评级。保留个人差异，临近 99 时按剩余空间同比分配。
   const average=lineup.reduce((n,id)=>n+trained(id,training).ovr,0)/5
@@ -72,7 +75,7 @@ export function buildSide(fixture:string,side:TeamSide,lineup:string[],name:stri
     const role=roles[card.role][0]
     return {
       id,teamId,role,name:card.name,handle:card.name,nationality:'',rating:card.ovr,
-      ...attributes(card,active),traits:playStyle(base),iglReading:card.iglReading,iglCalling:card.iglCalling,
+      ...attributes(card,active),traits:(training?.[version]?.evo?.stage??0)>=2?[...playStyle(base),'big_game' as const]:playStyle(base),iglReading:card.iglReading,iglCalling:card.iglCalling,
       agentPool:AGENTS.filter(a=>a.role===role).map(a=>a.id),
     }
   })

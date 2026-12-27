@@ -1,3 +1,4 @@
+import { evoWin } from './development'
 import { activeCampaign } from './campaignState'
 import { advance } from './missions'
 import type { MatchPreparation, SerializedLiveMatchState, TeamSide } from '../types'
@@ -164,14 +165,15 @@ export function settle(c:Club,s:Final):Club{
   const growth=develop(c,cup.lineup,won,tour,champion,bestOf)
   const mapMastery=applyMapMasteryFromMatch(c.mapMastery,maps,teamA.id)
   if(!won && (growth.played-growth.wins)%2===0)grant('consolation',['basic'])
-  const next=won && !champion ? fixture(cup.runId,round+1,cup.lineup,tour,growth.training,mapMastery) : cup.match
+  const evolved=won?evoWin({...c,...growth},cup.lineup,tour!=='cn',bestOf,tours[tour].name+' · '+score+' 击败 '+teamB.name):{...c,...growth}
+  const next=won && !champion ? fixture(cup.runId,round+1,cup.lineup,tour,evolved.training,mapMastery) : cup.match
   const cleared=champion?Math.max(tierCleared(c),Math.min(order.length-1,order.indexOf(tour)+1)):tierCleared(c)
   const selected=cup.live?.coachNotes?.find(note=>note.pickedBy==='A')?.mapId
   const picks=selected?[...(c.picks||[]),selected].slice(-6):c.picks
   const nextStatus:'active'|'won'|'out'=champion?'won':won?'active':'out'
   const stampsEarned=earnedThemeStamps(c,cup.lineup,tour,won)
   const legacyUpdate=recordSeriesLegacy(c,cup,s,won,champion,score,stampsEarned)
-  const settled:Club=settleMarketAfterMatch({...c,...growth,...legacyUpdate,missions:advance(c,{won,champion}),mapMastery,picks,stock,unlocked:cleared,titles:(c.titles||0)+Number(champion),cup:{
+  const settled:Club=settleMarketAfterMatch({...evolved,trophies:champion?{...c.trophies,[tour]:(c.trophies?.[tour]??0)+1}:c.trophies,...legacyUpdate,missions:advance(c,{won,champion}),mapMastery,picks,stock,unlocked:cleared,titles:(c.titles||0)+Number(champion),cup:{
     ...cup,results,aired:undefined,match:next,status:nextStatus,live:undefined,preparation:undefined,
   }})
   return nextStatus==='active'?settled:restoreTrialSquad(settled)

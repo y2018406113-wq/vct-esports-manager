@@ -25,6 +25,12 @@ export const key = BETA_KEY
 export const choices = ['24首尔Smoggy','25曼谷CHICHOO']
 export type Quest = 'cycle'|'clutch'|'demon'|'king'
 export interface Club {
+  draft?:import('./draft').Draft
+  ticketDay?:string
+  tickets?:number
+  crowns?:number
+  trophies?:Partial<Record<import('./cup').Tour,number>>
+  evoTarget?:string
   missions?:import('./missions').Missions
   peak?:string
   peaksOwned?:string[]
@@ -371,7 +377,7 @@ export function submit(c:Club,q:Quest,step:number,ids:string[],choice?:string,co
 }
 
 const champions=(team:string,event:string)=>pool.filter(p=>p.team===team && p.event===event).map(p=>p.id)
-export const bonds = [
+const classicBonds = [
   {name:'首尔之巅',details:'24 EDG 五人',ids:champions('EDG','24首尔')},
   {name:'洛杉矶恶魔',details:'23 EG 五人',ids:champions('EG','23洛杉矶')},
   {name:'双冠银河战舰',details:'23 FNC 五人',ids:champions('FNC','23东京')},
@@ -379,9 +385,26 @@ export const bonds = [
   {name:'中路禁行区',details:'东京 ZmjjKK + 洛杉矶 Demon1 或 22 yay',ids:['23东京ZmjjKK','23洛杉矶Demon1','22雷克雅未克yay']},
   {name:'五决斗抽象阵',details:'五名决斗首发',ids:[]},
 ]
-export function activeBonds(squad:string[]){
+export const bonds = [...classicBonds,
+  {name:'四大赛区联军',details:'四赛区同场',ids:[]},
+  {name:'CN 全华班',details:'五名 CN 赛区',ids:[]},
+  {name:'双哨卫铁壁',details:'至少两名哨卫',ids:[]},
+  {name:'顶级指挥大脑阵',details:'两名指挥 ≥ 90',ids:[]},
+  {name:'EVO 本命领衔',details:'一名破界王牌',ids:[]},
+  {name:'暗物质银河战舰',details:'三名暗物质',ids:[]},
+]
+export function activeBonds(squad:string[],training?:Training){
+  const rows=squad.flatMap(id=>edition(id)??[])
+  const extra=[
+    new Set(rows.map(p=>p.region)).size===4,
+    rows.filter(p=>p.region==='CN').length===5,
+    rows.filter(p=>p.role==='哨卫').length>=2,
+    rows.filter(p=>p.iglCalling>=90).length>=2,
+    rows.some(p=>training?.[p.id]?.evo?.stage===3),
+    rows.filter(p=>darkMatter(p.id)).length>=3,
+  ]
   const has=(id:string)=>squad.includes(id)
-  return bonds.filter(({ids})=>ids.length===0 ? squad.filter(id=>edition(id)?.role==='决斗').length===5 :
+  return bonds.filter(({ids},i)=>i>=classicBonds.length?extra[i-classicBonds.length]:ids.length===0 ? squad.filter(id=>edition(id)?.role==='决斗').length===5 :
     ids.length===3 ? has(ids[0]!) && ids.slice(1).some(has) : ids.every(has)).map(b=>b.name)
 }
 export function placeIssue(c:Club,index:number,id:string):string{
@@ -433,20 +456,20 @@ export function strongestSquad(c:Club):Club {
     remaining.splice(remaining.indexOf(pick),1)
   }
   if(squad.length!==5)return c
-  return {...c,squad,earned:[...new Set([...c.earned,...activeBonds(squad)])]}
+  return {...c,squad,earned:[...new Set([...c.earned,...activeBonds(squad,c.training)])]}
 }
 export function place(c:Club,index:number,id:string){
   if(placeIssue(c,index,id))return c
   const squad=c.squad.slice()
   squad[index]=id
-  return {...c,squad,earned:[...new Set([...c.earned,...activeBonds(squad)])]}
+  return {...c,squad,earned:[...new Set([...c.earned,...activeBonds(squad,c.training)])]}
 }
 export function buildUltimateTeamMatchPayload(c:Club) {
   if(c.squad.length!==5 || c.squad.some(id=>!held(c,id)) ||
     new Set(c.squad.map(id=>edition(id)!.name)).size!==5)return null
   return Object.freeze({
     lineup:Object.freeze(c.squad.map(id=>Object.freeze({...trained(id,c.training)}))),
-    bonds:Object.freeze(activeBonds(c.squad)),
+    bonds:Object.freeze(activeBonds(c.squad,c.training)),
   })
 }
 

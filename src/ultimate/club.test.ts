@@ -97,7 +97,7 @@ describe('传奇典藏',()=>{
   it('首发互斥及六组可组建，激活记录永久保留',()=>{
     const c=place(full(),0,'24首尔ZmjjKK')
     expect(place(c,1,'23东京ZmjjKK')).toBe(c)
-    for(const b of bonds){
+    for(const b of bonds.slice(0,6)){
       const ids=b.ids.length?b.ids.slice(0,b.ids.length===3?2:5):['Life','whzy','aspas','FengF','Dep'].map(name=>pool.find(p=>p.name===name)!.id)
       const n=ids.reduce((a,id,i)=>place(a,i,id),full())
       expect(n.earned).toContain(b.name)

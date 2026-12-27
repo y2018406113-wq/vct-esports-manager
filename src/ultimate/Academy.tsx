@@ -1,3 +1,5 @@
+import { Lab } from './Honors'
+import { evoCaps } from './development'
 import { useEffect, useRef, useState } from 'react'
 import { RotateCw } from 'lucide-react'
 import { showModalCompat } from '../utils/showModalCompat'
@@ -64,7 +66,7 @@ function changes(from:Card,to:Card){
     .filter(Boolean).join('　')||'五维已达本阶段上限'
 }
 function Routes({c,id,save}:{c:Club,id:string,save:Props['save']}){
-  const t=c.training?.[id]??{xp:0},lv=level(t.xp),p=trained(id,c.training),base=cards[id]!,cap=cardCap(base)
+  const t=c.training?.[id]??{xp:0},lv=level(t.xp),p=trained(id,c.training),base=cards[id]!,cap=t.evo?Math.max(cardCap(base),evoCaps[base.grade]):cardCap(base)
   const busy=c.cup?.status==='active'&&c.cup.lineup.includes(id)
   const next=milestones[lv]
   const progress=next&&trained(id,{[id]:{...t,xp:next}})
@@ -100,7 +102,7 @@ function Routes({c,id,save}:{c:Club,id:string,save:Props['save']}){
 }
 
 export function Academy({c,save,notify,team,cup}:{team:()=>void,cup:()=>void}&Props){
-  const [tab,setTab]=useState<'train'|'maps'|'peak'|'dark'>('train')
+  const [tab,setTab]=useState<'train'|'maps'|'peak'|'dark'|'evo'>('train')
   const [pick,select]=useState('')
   const [inspectId,setInspectId]=useState<string|undefined>()
   const list=pool.filter(p=>c.owned[p.id]).sort((a,b)=>
@@ -110,7 +112,7 @@ export function Academy({c,save,notify,team,cup}:{team:()=>void,cup:()=>void}&Pr
   const base=id&&cards[id], t=id?c.training?.[id]:undefined
   const lv=level(t?.xp??0),xp=t?.xp??0
   const player=id&&trained(id,c.training)
-  const cap=base?cardCap(base):97
+  const cap=base?t?.evo?Math.max(cardCap(base),evoCaps[base.grade]):cardCap(base):97
   const peaksList=ownedPeaks(c)
   const darkList=ownedDarkMatters(c)
   const mastery=clubMapMastery(c)
@@ -122,8 +124,9 @@ export function Academy({c,save,notify,team,cup}:{team:()=>void,cup:()=>void}&Pr
       <button aria-pressed={tab==='maps'} data-testid="ut-academy-maps-tab" onClick={()=>setTab('maps')}>7 图熟练度（均 {avgMap}）</button>
       <button aria-pressed={tab==='peak'} onClick={()=>setTab('peak')}>巅峰融合 {peaksList.length?`(${peaksList.length}/3)`:''}</button>
       <button aria-pressed={tab==='dark'} data-testid="ut-academy-dark-tab" onClick={()=>setTab('dark')}>暗物质兑换 {darkList.length?`(${darkList.length}/6)`:''}</button>
+      <button aria-pressed={tab==='evo'} onClick={()=>setTab('evo')}>传奇进化</button>
     </div>
-    {tab==='maps'?<MapMasteryPanel c={c} save={save} notify={notify}/>:tab==='dark'?<DarkMatterForge {...{c,save,notify,team,onInspect:setInspectId}}/>:tab==='peak'?<Summit {...{c,save,notify,team,cup,onInspect:setInspectId}}/>:!id||!player||!base?
+    {tab==='evo'?<Lab {...{c,save,team}}/>:tab==='maps'?<MapMasteryPanel c={c} save={save} notify={notify}/>:tab==='dark'?<DarkMatterForge {...{c,save,notify,team,onInspect:setInspectId}}/>:tab==='peak'?<Summit {...{c,save,notify,team,cup,onInspect:setInspectId}}/>:!id||!player||!base?
       <p>先在仓库拆开首赠包，再让五位选手报名杯赛。赢 3–4 场即可升至 Lv.1，达成 Lv.2 解锁专精。</p>:
       <>
         <div className="ut-training">

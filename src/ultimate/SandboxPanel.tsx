@@ -2,7 +2,7 @@ import { currentMissions, missions } from './missions'
 import { useState } from 'react'
 import { CAMPAIGN_STAGES } from './campaign'
 import { initial, type Club } from './club'
-import { MAX_XP } from './development'
+import { MAX_XP, evoWin } from './development'
 import { ACTIVE_MAP_POOL, MAP_MASTERY_CAP, type ClubMapMastery } from './mapMastery'
 import { darkMatterIds, packKeys, peakIds, pool } from './pool'
 import './sandbox.css'
@@ -126,6 +126,14 @@ export default function SandboxPanel({ c, save, notify }: Props) {
             仅本地 4307 试玩版开放，可与 4306 互测全服玩家拍卖行。
           </p>
           <div className="ut-sandbox-grid">
+            <button className="ut-sandbox-btn" onClick={()=>save({...c,tickets:(c.tickets??0)+5})}>+5 张选秀门票</button>
+            <button className="ut-sandbox-btn" disabled={!c.evoTarget} onClick={()=>{
+              const id=c.evoTarget!
+              const stage=c.training![id]!.evo!.stage
+              let next=c
+              while(next.training![id]!.evo!.stage===stage)next=evoWin(next,[id],true,3)
+              save(next)
+            }}>一键推进当前 EVO 进化任务 1 阶段</button>
             <button type="button" className="ut-sandbox-btn" data-testid="ut-sb-missions" onClick={()=>{
               const m=currentMissions(c)
               for(const {id,target} of missions)m.progress[id]=target

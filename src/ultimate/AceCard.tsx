@@ -67,6 +67,7 @@ export function AceCardModal({
   const isDark = !!darkMatter(id)
   const isPeak = !!pinnacle(id)
   const grown = trained(id, c.training)
+  const evo=c.training?.[id]?.evo
   const career = careerOf(c, id)
   const ownedCard = held(c, id)
   const isS = base.grade === 'S'
@@ -143,6 +144,7 @@ export function AceCardModal({
                   ))}
                 </div>
                 <p>
+                  {evo&&<span className="ut-evo-record">EVO {evo.stage}/3 · {evo.wins} 胜 {evo.stage>=2&&'· 大赛之心（关键局五维 +3）'}</span>}
                   基础 {base.ovr} · 杯赛培养后 {grown.ovr} · {base.grade}
                   {base.iglCalling >= 90 ? ' · 顶级 IGL 指挥核心' : ''}
                   {career.foil ? ' · 全息鎏金纪念烫印（纯视觉荣誉）' : ''}
@@ -200,10 +202,14 @@ export function AceCardModal({
               data-testid="ut-ace-back"
             >
               <div className="ut-ace-back-top">
-                <span>MY ACE · 王牌履历</span>
+                <span>MY ACE · 王牌履历 {evo?.stage===3&&'✦ EVO'}</span>
                 <b>{career.foil ? '✦ 全息鎏金纪念烫印' : '纯荣誉 · 零数值加成'}</b>
               </div>
 
+              {evo&&<div className="ut-evo-record">
+                <strong>{evo.stage===3?'霓虹破界':'进化之路'} · {base.ovr} → {grown.ovr} OVR {evo.stage>=2&&' · 大赛之心'}</strong>
+                {evo.moments?.map((result,i)=><div key={i}>阶段 {i+1}　{result}</div>)}
+              </div>}
               <div className="ut-ace-kpis" data-testid="ut-ace-kpis">
                 <div>
                   <small>出战系列 / 地图</small>

@@ -141,7 +141,7 @@ export function CaptainBadge({calling}:{calling:number}){
 }
 export function Player({id,lazy=false,training,foil=false}:{id:string,lazy?:boolean,training?:Training,foil?:boolean}){
   const p=trained(id,training), peak=pinnacle(id), dm=darkMatter(id)
-  return <span className={'ut-card grade'+p.grade+(dm?' ut-dark':peak?' ut-peak peak-'+p.name:'')+(foil?' ut-foil-framed':'')} data-card={id} data-dark={dm?'true':undefined} data-foil={foil?'true':undefined} aria-label={p.id+' '+p.ovr+' '+(dm?'DARK_MATTER':p.grade)}
+  return <span className={'ut-card grade'+p.grade+(training?.[id]?.evo?.stage===3?' ut-evo':'')+(dm?' ut-dark':peak?' ut-peak peak-'+p.name:'')+(foil?' ut-foil-framed':'')} data-card={id} data-dark={dm?'true':undefined} data-foil={foil?'true':undefined} aria-label={p.id+' '+p.ovr+' '+(dm?'DARK_MATTER':p.grade)}
     onMouseMove={e=>{
       if((p.grade!=='S' && !foil && !dm)||window.matchMedia('(prefers-reduced-motion: reduce)').matches)return
       const el=e.currentTarget, rect=el.getBoundingClientRect()
@@ -153,6 +153,7 @@ export function Player({id,lazy=false,training,foil=false}:{id:string,lazy?:bool
     <Portrait peak={!!peak} image={p.image} lazy={lazy} key={id} name={p.name}/>
     {(dm||peak||p.grade==='S') && <span className="ut-glint" aria-hidden="true"/>}
     <CaptainBadge calling={p.iglCalling}/>
+    {training?.[id]?.evo?.stage===3&&<span className="ut-prism">EVO</span>}
     {foil && <span className="ut-foil-seal" aria-label="纪念烫印">✦ 烫印</span>}
     <span className="ut-number"><strong>{p.ovr}</strong>{p.role}<small>{p.region}</small></span>
     {(p.event||peak||dm) && <span className="ut-sash">{dm?'暗物质':peak?'至尊巅峰':p.event}</span>}
@@ -287,7 +288,7 @@ export function Opening({pack,club,tear,finish}:StageProps){
           const cardPeak=pinnacle(id)
           return <div className={'ut-prize prize'+i+(cardDark||cardPeak?' prize-peak':'')} key={i}>
             {(i===0 || phase===5) && <>
-              <Player id={id}/>
+              <Player id={id} training={club.training?.[id]?.evo?club.training:undefined}/>
               <small>{cardDark && result.duplicates[i]
                 ? '重复暗物质 · 已折算碎片与 VC'
                 : cardDark
