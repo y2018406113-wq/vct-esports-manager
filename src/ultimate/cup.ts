@@ -7,6 +7,7 @@ import { prepareTeam } from './pressure'
 import { develop, level as cardLevel, MAX_XP, type Training } from './development'
 import { isValidLineup, earnedThemeStamps, restoreTrialSquad } from './challenges'
 import { recordSeriesLegacy } from './legacy'
+import { settleMarketAfterMatch } from './market'
 import { buildSide } from './roster'
 
 export const opponents=[
@@ -166,8 +167,8 @@ export function settle(c:Club,s:Final):Club{
   const nextStatus:'active'|'won'|'out'=champion?'won':won?'active':'out'
   const stampsEarned=earnedThemeStamps(c,cup.lineup,tour,won)
   const legacyUpdate=recordSeriesLegacy(c,cup,s,won,champion,score,stampsEarned)
-  const settled:Club={...c,...growth,...legacyUpdate,picks,stock,unlocked:cleared,titles:(c.titles||0)+Number(champion),cup:{
+  const settled:Club=settleMarketAfterMatch({...c,...growth,...legacyUpdate,picks,stock,unlocked:cleared,titles:(c.titles||0)+Number(champion),cup:{
     ...cup,results,aired:undefined,match:next,status:nextStatus,live:undefined,preparation:undefined,
-  }}
+  }})
   return nextStatus==='active'?settled:restoreTrialSquad(settled)
 }

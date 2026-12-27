@@ -1,7 +1,7 @@
 import type { MapId,Team } from '../types'
 import type { MatchRules } from '../engine/SimulationLoop'
 import type { Cup,Tour } from './cup'
-import { edition, pinnacle } from './development'
+import { edition, isSupreme } from './development'
 
 const plans:Record<Tour,{execution:number,mastery:number,focus:MapId[],signature:string}>={
   cn:{execution:74,mastery:70,focus:['haven','bind'],signature:'战术基础 · 熟练度有限'},
@@ -38,7 +38,7 @@ export function tactics(tour:Tour,round:number,announce?:(text:string)=>void,mat
   // 单人杯赛的本职适配只在当前帧叠加。引擎的原始适配表会跨帧复用并存入断点。
   const fitA=match?.teamA.roster
     .filter(p=>edition(match.versions[p.id]!)?.grade==='S')
-    .map(p=>({id:p.id,agents:p.agentPool,bonus:pinnacle(match!.versions[p.id]!) ? .06 : .02}))
+    .map(p=>({id:p.id,agents:p.agentPool,bonus:isSupreme(match!.versions[p.id]!) ? .06 : .02}))
   const fitB=tour==='seoul'||tour==='world'
     ? match?.teamB.roster
         .filter(p=>edition(match.versions[p.id]!)?.grade==='S')

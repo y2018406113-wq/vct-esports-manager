@@ -3,7 +3,7 @@ import { LiveMatchView, type IndependentSession } from '../components/broadcast/
 import { AudioEngine } from '../engine/AudioEngine'
 import { createMatchStore } from '../store/useMatchStore'
 import type { Club } from './club'
-import { matchRewards, pinnacle } from './development'
+import { darkMatter, matchRewards, pinnacle } from './development'
 import { Foil } from './Collectibles'
 import { packs, type Pack } from './pool'
 import { scouting, tactics } from './pressure'
@@ -82,25 +82,25 @@ export default function Session({club,update,exit,open}:{club:Club,update:Update
   },[session])
   const [debut]=useState(!club.cup!.live)
   const tour=club.cup!.tour??'cn'
-  const star=club.cup!.lineup.map(pinnacle).find(Boolean)
+  const star=club.cup!.lineup.map(id=>darkMatter(id)??pinnacle(id)).find(Boolean)
   const resultIndex=club.cup!.results.findIndex(r=>r.id===session.config.matchId)
   const result=resultIndex>=0?club.cup!.results[resultIndex]:undefined
   const rewards=result?.receipts.flatMap(r=>r.packs)??[]
   const first=rewards[rewards.length-1]
   const won=result?.winner==='A'
   const champion=won && club.cup!.status==='won'
-  const {xpGain:gainedXp,shardGain:gainedShards}=matchRewards(tour,won,champion,session.config.bestOf)
+  const {xpGain:gainedXp,shardGain:gainedShards,coinGain:gainedCoins}=matchRewards(tour,won,champion,session.config.bestOf)
   const warning=unsaved && <div role="status" className="circuit-panel p-2">
     进度暂未保存，请检查浏览器存储权限和剩余空间，勿刷新或关闭页面。
     <button type="button" className="circuit-link min-h-11 px-3" onClick={()=>{if(pendingSave.current)persist(pendingSave.current)}}>重试保存</button>
   </div>
   return <div className="ut-match" onPointerDownCapture={()=>{if(!club.muted)unlock()}} onKeyDownCapture={()=>{if(!club.muted)unlock()}}>
     {warning}
-    <LiveMatchView session={session} broadcastSlot={<Broadcast star={debut?star:undefined} badge={notice||(star?'巅峰 · '+star.name+'　':'')+badge} active={active} bulletin={bulletin}/>} onExitToCareer={leave}
+    <LiveMatchView session={session} broadcastSlot={<Broadcast star={debut?star:undefined} badge={notice||(star?(darkMatter(star.id)?'暗物质 · ':'巅峰 · ')+star.name+'　':'')+badge} active={active} bulletin={bulletin}/>} onExitToCareer={leave}
     resultFooter={<div className="ut-drops">
       {warning}
       <div className="ut-bundle">{rewards.map((p,i)=><Foil key={i} pack={p}/>)}</div>
-      {result&&<strong>{won?'胜利 · +'+gainedXp+' 经验':'惜败 · +'+gainedXp+' 经验'}　+{gainedShards} 碎片　{rewards.length} 包入仓</strong>}
+      {result&&<strong>{won?'胜利 · +'+gainedXp+' 经验':'惜败 · +'+gainedXp+' 经验'}　+{gainedCoins} VC　+{gainedShards} 碎片　{rewards.length} 包入仓</strong>}
       <button type="button" className="circuit-link px-3" onClick={leave}>返回杯赛</button>
       {first && <button type="button" className="circuit-cta px-4" onClick={()=>open(first)}>拆{packs[first].name} →</button>}
     </div>}/></div>

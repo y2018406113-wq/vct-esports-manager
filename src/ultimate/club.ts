@@ -1,6 +1,22 @@
 import { cards, draw, pool, type Pack } from './pool'
 
-import { edition, fusedPeaks, held, migrateTraining, ownedPeaks, PEAK_DUP_SHARDS, pinnacle, trained, type Training } from './development'
+import {
+  DARK_DUP_COINS,
+  DARK_DUP_SHARDS,
+  darkMatter,
+  edition,
+  fusedPeaks,
+  held,
+  isSupreme,
+  migrateTraining,
+  ownedDarkMatters,
+  ownedPeaks,
+  PEAK_DUP_SHARDS,
+  pinnacle,
+  trained,
+  WELCOME_COINS,
+  type Training,
+} from './development'
 import { BETA_KEY, BETA_SCHEMA, POOL_VERSION, ECONOMY_VERSION } from './version'
 
 export const key = BETA_KEY
@@ -10,6 +26,12 @@ export interface Club {
   peak?:string
   peaksOwned?:string[]
   peaksFused?:string[]
+  darkOwned?:string[]
+  darkShards?:number
+  coins?:number
+  market?:import('./market').MarketState
+  campaigns?:import('./campaign').CampaignProgress
+  campaignRun?:import('./campaign').CampaignRun
   training?:Training
   trainingVersion?:2|3
   played?:number
@@ -42,11 +64,12 @@ export interface Club {
     ids:string[]
     duplicates:boolean[]
     peakCompensation?:{id:string,shards:number,elitePacks:number}
+    darkCompensation?:{id:string,darkShards:number,coins:number}
   }
 }
 export function initial():Club {
   return {schemaVersion:BETA_SCHEMA,poolVersion:POOL_VERSION,economyVersion:ECONOMY_VERSION,revision:0,stock:{basic:3,league:2},gifts:{basic:3,league:2},owned:{},progress:{cycle:0,clutch:0,demon:0,king:0},
-    locked:[], squad:['','','','',''],earned:[],muted:false,trainingVersion:3,peaksOwned:[],peaksFused:[],laPlusWins:0}
+    locked:[], squad:['','','','',''],earned:[],muted:false,trainingVersion:3,peaksOwned:[],peaksFused:[],darkOwned:[],darkShards:0,coins:WELCOME_COINS,laPlusWins:0}
 }
 export function read(store:Storage):Club {
   const raw=store.getItem(key)
@@ -59,12 +82,15 @@ export function read(store:Storage):Club {
 function migrateClub(club:Club):Club {
   if(club.schemaVersion===1&&club.poolVersion==='ut-beta-20261227-v1'&&club.economyVersion===1)
     return {...club,poolVersion:POOL_VERSION,economyVersion:ECONOMY_VERSION,
-      peak:undefined,peaksOwned:[],peaksFused:[],training:{},trainingVersion:3,played:0,wins:0,awayWins:0,laPlusWins:0,shards:0}
+      peak:undefined,peaksOwned:[],peaksFused:[],darkOwned:[],darkShards:0,coins:WELCOME_COINS,training:{},trainingVersion:3,played:0,wins:0,awayWins:0,laPlusWins:0,shards:0}
   const normalized=club.schemaVersion===1&&club.poolVersion==='ut-beta-20261227-v2'&&club.economyVersion===ECONOMY_VERSION
     ? {...club,poolVersion:POOL_VERSION}
     : club
   if(normalized.schemaVersion!==BETA_SCHEMA||normalized.poolVersion!==POOL_VERSION||normalized.economyVersion!==ECONOMY_VERSION)
     throw Error('Unsupported beta save version')
+  const darkOwned=ownedDarkMatters(normalized)
+  const darkShards=normalized.darkShards??0
+  const coins=normalized.coins??WELCOME_COINS
   if(normalized.trainingVersion===undefined||normalized.trainingVersion===2){
     const peaksOwned=ownedPeaks(normalized)
     const peaksFused=fusedPeaks(normalized)
@@ -75,14 +101,18 @@ function migrateClub(club:Club):Club {
       peak:peaksOwned[0],
       peaksOwned,
       peaksFused,
+      darkOwned,
+      darkShards,
+      coins,
       laPlusWins:normalized.laPlusWins??0,
     }
   }
   if(normalized.trainingVersion!==3)throw Error('Unsupported training version')
   const peaksOwned=ownedPeaks(normalized)
   const peaksFused=fusedPeaks(normalized)
-  if(!normalized.peaksOwned||!normalized.peaksFused||normalized.laPlusWins===undefined){
-    return {...normalized,peak:peaksOwned[0],peaksOwned,peaksFused,laPlusWins:normalized.laPlusWins??0}
+  if(!normalized.peaksOwned||!normalized.peaksFused||normalized.laPlusWins===undefined||
+    normalized.coins===undefined||normalized.darkOwned===undefined||normalized.darkShards===undefined){
+    return {...normalized,peak:peaksOwned[0],peaksOwned,peaksFused,darkOwned,darkShards,coins,laPlusWins:normalized.laPlusWins??0}
   }
   return normalized
 }
@@ -116,9 +146,23 @@ export function openPack(c:Club,pack:Pack,random=Math.random):Club {
   const owned={...c.owned}
   const stock={...c.stock,[pack]:c.stock[pack]!-1}
   let shards=c.shards??0
+  let darkShards=c.darkShards??0
+  let coins=c.coins??0
   const nextPeaks=[...ownedPeaks(c)]
+  const nextDark=[...ownedDarkMatters(c)]
   let peakCompensation:{id:string,shards:number,elitePacks:number}|undefined
+  let darkCompensation:{id:string,darkShards:number,coins:number}|undefined
   const duplicates=ids.map(id=>{
+    if(darkMatter(id)){
+      if(nextDark.includes(id)){
+        darkShards+=DARK_DUP_SHARDS
+        coins+=DARK_DUP_COINS
+        darkCompensation={id,darkShards:DARK_DUP_SHARDS,coins:DARK_DUP_COINS}
+        return true
+      }
+      nextDark.push(id)
+      return false
+    }
     if(pinnacle(id)){
       if(nextPeaks.includes(id)){
         shards+=PEAK_DUP_SHARDS
@@ -135,12 +179,21 @@ export function openPack(c:Club,pack:Pack,random=Math.random):Club {
     ...c,
     owned,
     shards,
+    darkShards,
+    coins,
     peak:nextPeaks[0],
     peaksOwned:nextPeaks,
     peaksFused:fusedPeaks(c),
+    darkOwned:nextDark,
     gifts:left?{...c.gifts,[pack]:left-1}:c.gifts,
     stock,
-    result:{pack,ids,duplicates,...(peakCompensation?{peakCompensation}:{})},
+    result:{
+      pack,
+      ids,
+      duplicates,
+      ...(peakCompensation?{peakCompensation}:{}),
+      ...(darkCompensation?{darkCompensation}:{}),
+    },
   }
 }
 export type Stage = { title:string, size:number, avg?:number, cn?:number, american?:boolean, guns?:boolean,
@@ -173,11 +226,14 @@ export function stageOf(c:Club,q:Quest){
 }
 export function available(c:Club,s:Stage,id:string) {
   const p=cards[id]
-  if(!p || c.locked.includes(id) || c.squad.includes(id) || (c.trialBackup?.squad.includes(id)??false) || (c.cup?.status==='active' && c.cup.lineup.includes(id)))return 0
+  if(!p || c.locked.includes(id) || c.squad.includes(id) || (c.trialBackup?.squad.includes(id)??false) ||
+    (c.cup?.status==='active' && c.cup.lineup.includes(id)) ||
+    (c.campaignRun && !c.campaignRun.settled && c.campaignRun.lineup.includes(id)))return 0
   if(s.american && p.region!=='AMERICAS')return 0
   if(s.guns && p.role!=='决斗' && p.role!=='控场')return 0
   if(s.duplicates && (p.ovr>=88 || p.grade==='SSR' || p.grade==='S'))return 0
-  return Math.max(0,(c.owned[id]||0)-1)
+  const listed=(c.market?.consignments??[]).filter(item=>item.cardId===id).length
+  return Math.max(0,(c.owned[id]||0)-1-listed)
 }
 const count=(ids:string[],id:string)=>ids.filter(v=>v===id).length
 export function canPick(c:Club,s:Stage,ids:string[],id:string) {
@@ -283,7 +339,7 @@ export function placeIssue(c:Club,index:number,id:string):string{
   if(!id)return ''
   if(!held(c,id))return '尚未持有该卡牌'
   if(c.squad.some((v,i)=>i!==index && edition(v)?.name===edition(id)?.name))return '同一选手只能上场一个版本'
-  if(pinnacle(id) && c.squad.some((v,i)=>i!==index && !!pinnacle(v)))return '单套杯赛阵容最多同时上阵 1 张巅峰卡，请先移出当前巅峰卡或点击替换'
+  if(isSupreme(id) && c.squad.some((v,i)=>i!==index && isSupreme(v)))return '单套杯赛/战役阵容最多同时上阵 1 张至尊王牌（98 巅峰或暗物质黑卡），请先移出或替换当前至尊卡'
   return ''
 }
 export function legalSlots(c:Club,ids:string[]){
@@ -295,13 +351,13 @@ export function legalSlots(c:Club,ids:string[]){
   return squad
 }
 
-// 分别枚举不带巅峰和每个单巅峰方案，按培养后总评比较，同名只留最高分。
+// 分别枚举不带至尊卡和每个单至尊卡（巅峰或暗物质黑卡）方案，按培养后总评比较，同名只留最高分。
 export function strongestSquad(c:Club):Club {
-  if(c.trialBackup||c.cup?.status==='active')return c
+  if(c.trialBackup||c.cup?.status==='active'||(c.campaignRun&&!c.campaignRun.settled))return c
   const ranked=pool.filter(p=>c.owned[p.id]).map(p=>trained(p.id,c.training)).sort((a,b)=>b.ovr-a.ovr)
   let best:string[]=[],score=0
-  for(const peak of ['',...ownedPeaks(c)]){
-    const squad=peak?[peak]:[]
+  for(const supreme of ['', ...ownedDarkMatters(c), ...ownedPeaks(c)]){
+    const squad=supreme?[supreme]:[]
     for(const p of ranked){
       if(!squad.some(id=>edition(id)!.name===p.name))squad.push(p.id)
       if(squad.length===5)break
@@ -321,7 +377,7 @@ export function place(c:Club,index:number,id:string){
 export function buildUltimateTeamMatchPayload(c:Club) {
   if(c.squad.length!==5 || c.squad.some(id=>!held(c,id)) ||
     new Set(c.squad.map(id=>edition(id)!.name)).size!==5 ||
-    c.squad.filter(id=>!!pinnacle(id)).length>1)return null
+    c.squad.filter(id=>isSupreme(id)).length>1)return null
   return Object.freeze({
     lineup:Object.freeze(c.squad.map(id=>Object.freeze({...trained(id,c.training)}))),
     bonds:Object.freeze(activeBonds(c.squad)),
@@ -359,10 +415,12 @@ function matchesStageFilter(s: Stage, id: string): boolean {
 
 function isSquadUnlockableForSbc(c: Club, id: string): boolean {
   if (!id || !cards[id]) return false
-  if ((c.owned[id] || 0) <= 1) return false
+  const listed = (c.market?.consignments ?? []).filter(item => item.cardId === id).length
+  if ((c.owned[id] || 0) - listed <= 1) return false
   if (c.locked.includes(id)) return false
   if (c.trialBackup?.squad.includes(id)) return false
   if (c.cup?.status === 'active' && c.cup.lineup.includes(id)) return false
+  if (c.campaignRun && !c.campaignRun.settled && c.campaignRun.lineup.includes(id)) return false
   return true
 }
 
@@ -418,6 +476,7 @@ export function precheckSbc(c: Club, s: Stage): SbcPrecheck {
   const reservedForSbc = new Set(relaxedIds)
   const benchIds = [
     ...pool.filter(p => (c.owned[p.id] || 0) > 0).map(p => p.id),
+    ...ownedDarkMatters(c),
     ...ownedPeaks(c),
   ].filter(id => !reservedForSbc.has(id))
 

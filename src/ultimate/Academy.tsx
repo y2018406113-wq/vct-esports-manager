@@ -6,18 +6,25 @@ import { AceCardModal } from './AceCard'
 import { Player } from './Collectibles'
 import { cards, pool, type Card } from './pool'
 import {
+  canCraftDarkMatter,
   cardCap,
   certify,
+  craftDarkMatter,
+  DARK_SHARD_COST,
+  darkMatters,
   DUPLICATE_BOOST_CAP,
   DUPLICATE_BOOST_STEP,
   fuse,
   fusedPeaks,
   fusionTier,
+  hasAnyBaseVersion,
+  hasDarkMatter,
   hasPeak,
   isMastered,
   level,
   MAX_XP,
   milestones,
+  ownedDarkMatters,
   ownedPeaks,
   paths,
   peakFusionTiers,
@@ -79,7 +86,7 @@ function Routes({c,id,save}:{c:Club,id:string,save:Props['save']}){
 }
 
 export function Academy({c,save,notify,team,cup}:{team:()=>void,cup:()=>void}&Props){
-  const [show,setShow]=useState(false)
+  const [tab,setTab]=useState<'train'|'peak'|'dark'>('train')
   const [pick,select]=useState('')
   const [inspectId,setInspectId]=useState<string|undefined>()
   const list=pool.filter(p=>c.owned[p.id]).sort((a,b)=>
@@ -91,13 +98,15 @@ export function Academy({c,save,notify,team,cup}:{team:()=>void,cup:()=>void}&Pr
   const player=id&&trained(id,c.training)
   const cap=base?cardCap(base):97
   const peaksList=ownedPeaks(c)
+  const darkList=ownedDarkMatters(c)
   return <section className="ut-academy">
-    <small>梦之队　/　{c.played??0} 场　·　{c.wins??0} 胜　·　{c.laPlusWins??0} 洛+胜　·　{c.shards??0} 碎片　·　巅峰 {peaksList.length}/3</small>
+    <small>梦之队　/　{c.played??0} 场　·　{c.wins??0} 胜　·　{c.shards??0} 冠军碎片　·　{c.darkShards??0} 暗物质碎片　·　巅峰 {peaksList.length}/3 · 暗物质 {darkList.length}/6</small>
     <div className="ut-switch">
-      <button aria-pressed={!show} onClick={()=>setShow(false)}>选手培养</button>
-      <button aria-pressed={show} onClick={()=>setShow(true)}>巅峰融合 {peaksList.length?`(${peaksList.length}/3)`:''}</button>
+      <button aria-pressed={tab==='train'} onClick={()=>setTab('train')}>选手培养</button>
+      <button aria-pressed={tab==='peak'} onClick={()=>setTab('peak')}>巅峰融合 {peaksList.length?`(${peaksList.length}/3)`:''}</button>
+      <button aria-pressed={tab==='dark'} data-testid="ut-academy-dark-tab" onClick={()=>setTab('dark')}>暗物质兑换 {darkList.length?`(${darkList.length}/6)`:''}</button>
     </div>
-    {show?<Summit {...{c,save,notify,team,cup,onInspect:setInspectId}}/>:!id||!player||!base?
+    {tab==='dark'?<DarkMatterForge {...{c,save,notify,team,onInspect:setInspectId}}/>:tab==='peak'?<Summit {...{c,save,notify,team,cup,onInspect:setInspectId}}/>:!id||!player||!base?
       <p>先在仓库拆开首赠包，再让五位选手报名杯赛。赢 3–4 场即可升至 Lv.1，达成 Lv.2 解锁专精。</p>:
       <>
         <div className="ut-training">
@@ -233,4 +242,46 @@ function Summit({c,save,notify,team,cup,onInspect}:{team:()=>void,cup:()=>void,o
         }}>确认融合</button></div>
     </dialog>}
   </>
+}
+
+function DarkMatterForge({c,save,notify,team,onInspect}:{team:()=>void,onInspect:(id:string)=>void}&Props){
+  const shards=c.darkShards??0
+  return <div className="ut-dm-forge" data-testid="ut-dm-forge">
+    <p>6 张原创暗物质黑卡可通过三种方式获取：① 卡包商店「暗物质黑卡限定包」1.20% 直出；② 通关 24 关传奇战役攒齐 <strong>{DARK_SHARD_COST} 暗物质碎片</strong> 定向兑换（须先持有该选手任意基础版）；③ 转会市场极罕见刷新直购。单套杯赛/战役阵容中「98 巅峰 + 暗物质黑卡」合计限上 1 张，好友联机禁用。</p>
+    <div className="ut-dm-forge-bar">
+      <strong>当前暗物质碎片：{shards} / {DARK_SHARD_COST}</strong>
+      <progress value={Math.min(shards,DARK_SHARD_COST)} max={DARK_SHARD_COST}/>
+    </div>
+    <div className="ut-dm-forge-grid">
+      {darkMatters.map(dm=>{
+        const owned=hasDarkMatter(c,dm.id)
+        const hasBase=hasAnyBaseVersion(c,dm.name)
+        const err=canCraftDarkMatter(c,dm.id)
+        return <article key={dm.id} className={'ut-dm-forge-card'+(owned?' owned':'')} data-testid={'ut-dm-card-'+dm.id}>
+          <button type="button" className="ut-dm-forge-card-preview" onClick={()=>onInspect(dm.id)}>
+            <Player id={dm.id} foil={!!c.legacy?.[dm.id]?.foil}/>
+          </button>
+          <div className="ut-dm-forge-info">
+            <h3>{dm.id} <em>{dm.ovr}</em></h3>
+            <p>{dm.style}</p>
+            <div className={'ut-mother-pill'+(hasBase?' ready':'')}>
+              前置条件：持有 {dm.name} 任意基础版（{hasBase?'已满足 ✓':'未持有'}）
+            </div>
+            <div className="ut-dm-forge-actions">
+              {owned ? <button type="button" className="ut-main" onClick={team}>已收藏 · 前往编队 →</button> :
+                <button type="button" className="ut-main" data-testid={'ut-dm-craft-'+dm.id} disabled={!!err} title={err}
+                  onClick={()=>{
+                    const next=craftDarkMatter(c,dm.id)
+                    if(next===c){notify(err||'无法兑换');return}
+                    if(save(next)){notify('定向兑换成功！'+dm.id+' 已加入暗物质殿堂');if(!c.muted)play('peak')}
+                  }}>
+                  {err?err.replace(/^需先持有 /,'缺 '):DARK_SHARD_COST+' 碎片定向兑换'}
+                </button>}
+              <button type="button" className="ut-mini-btn" onClick={()=>onInspect(dm.id)}>详情与履历</button>
+            </div>
+          </div>
+        </article>
+      })}
+    </div>
+  </div>
 }

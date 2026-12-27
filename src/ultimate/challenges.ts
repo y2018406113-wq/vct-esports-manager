@@ -1,7 +1,7 @@
 import type { Club } from './club'
 import { activeBonds, legalSlots } from './club'
 import { canEnterTour, type Tour } from './cup'
-import { edition, ownedPeaks, pinnacle, trained } from './development'
+import { edition, isSupreme, ownedDarkMatters, ownedPeaks, trained } from './development'
 import { cnIssue } from './eligibility'
 import { pool, regions, type Card } from './pool'
 
@@ -78,7 +78,7 @@ export function isValidLineup(ids: string[], tour?: Tour): boolean {
   const resolved = ids.map(id => edition(id))
   if (resolved.some(p => !p)) return false
   if (new Set(resolved.map(p => p!.name)).size !== 5) return false
-  if (ids.filter(id => !!pinnacle(id)).length > 1) return false
+  if (ids.filter(id => isSupreme(id)).length > 1) return false
   if (tour === 'cn' && cnIssue(ids)) return false
   return true
 }
@@ -129,7 +129,7 @@ function heldCandidatesByPlayer(c: Club): Candidate[][] {
     if (!card) return
     const trainedOvr = trained(id, c.training).ovr
     const list = byName.get(card.name) || []
-    list.push({ id, card, trainedOvr, isPeak: !!pinnacle(id) })
+    list.push({ id, card, trainedOvr, isPeak: isSupreme(id) })
     byName.set(card.name, list)
   }
   for (const p of pool) {
@@ -137,6 +137,9 @@ function heldCandidatesByPlayer(c: Club): Candidate[][] {
   }
   for (const pid of ownedPeaks(c)) {
     push(pid)
+  }
+  for (const did of ownedDarkMatters(c)) {
+    push(did)
   }
   // Keep deterministic order: highest trainedOvr first within each player group
   return [...byName.values()].map(group =>

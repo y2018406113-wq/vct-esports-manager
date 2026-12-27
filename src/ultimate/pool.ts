@@ -127,18 +127,27 @@ export const pool = [
 export type Card = typeof pool[number]
 export const cards:Record<string,Card> = Object.fromEntries(pool.map(c=>[c.id,c]))
 export const peakIds = ['巅峰Demon1', '巅峰aspas', '巅峰ZmjjKK'] as const
+export const darkMatterIds = [
+  '黑卡·Demon1',
+  '黑卡·ZmjjKK',
+  '黑卡·aspas',
+  '黑卡·Chronicle',
+  '黑卡·Boaster',
+  '黑卡·CHICHOO',
+] as const
 export const packs = {
-  basic: {name:'青训基础', cup:'CN 挑战杯', info:'保底 SR', peak:0, s:0.001, gold:0.01},
-  league:{name:'联赛常规', cup:'联赛总决赛', info:'保底 SR', peak:0, s:0.01, gold:0.09},
-  gold:{name:'国际赛金包', cup:'东京大师赛', info:'保底 SSR · 含巅峰 0.15%', peak:0.0015, s:0.035, gold:0.9635},
-  elite:{name:'88+ 巅峰精选', cup:'全球邀请赛', info:'保底 88+ · 含巅峰 0.5%', peak:0.005, s:0.20, gold:0.795},
-  la:{name:'23 洛杉矶', cup:'洛杉矶冠军赛', info:'主题 S 优先', peak:0, s:0.40, gold:0.60, event:'23洛杉矶'},
-  seoul:{name:'24 首尔', cup:'首尔冠军赛', info:'主题 S 优先', peak:0, s:0.40, gold:0.60, event:'24首尔'},
-  laWinner:{name:'23 洛杉矶 · 冠军',cup:'',info:'Demon1 22% · S 40%',peak:0,s:0.40,gold:0.60,event:'23洛杉矶'},
-  seoulWinner:{name:'24 首尔 · 冠军',cup:'',info:'首尔 EDG 87.8% · S 40%',peak:0,s:0.40,gold:0.60,event:'24首尔'},
-  demon:{name:'Demon1 专属', cup:'', info:'必出 96 S', peak:0, s:1, gold:0, target:'23洛杉矶Demon1'},
-  legend:{name:'S 级巅峰精选',cup:'',info:'保底 SSR · 含巅峰 0.5%',peak:0.005,s:0.25,gold:0.745},
-  king:{name:'ZmjjKK 专属', cup:'', info:'必出 96 S', peak:0, s:1, gold:0, target:'24首尔ZmjjKK'},
+  basic: {name:'青训基础', cup:'CN 挑战杯', info:'保底 SR', dark:0, peak:0, s:0.001, gold:0.01},
+  league:{name:'联赛常规', cup:'联赛总决赛', info:'保底 SR', dark:0, peak:0, s:0.01, gold:0.09},
+  gold:{name:'国际赛金包', cup:'东京大师赛', info:'保底 SSR · 含巅峰 0.15%', dark:0, peak:0.0015, s:0.035, gold:0.9635},
+  elite:{name:'88+ 巅峰精选', cup:'全球邀请赛', info:'保底 88+ · 含巅峰 0.5%', dark:0, peak:0.005, s:0.20, gold:0.795},
+  la:{name:'23 洛杉矶', cup:'洛杉矶冠军赛', info:'主题 S 优先', dark:0, peak:0, s:0.40, gold:0.60, event:'23洛杉矶'},
+  seoul:{name:'24 首尔', cup:'首尔冠军赛', info:'主题 S 优先', dark:0, peak:0, s:0.40, gold:0.60, event:'24首尔'},
+  laWinner:{name:'23 洛杉矶 · 冠军',cup:'',info:'Demon1 22% · S 40%',dark:0,peak:0,s:0.40,gold:0.60,event:'23洛杉矶'},
+  seoulWinner:{name:'24 首尔 · 冠军',cup:'',info:'首尔 EDG 87.8% · S 40%',dark:0,peak:0,s:0.40,gold:0.60,event:'24首尔'},
+  demon:{name:'Demon1 专属', cup:'', info:'必出 96 S', dark:0, peak:0, s:1, gold:0, target:'23洛杉矶Demon1'},
+  legend:{name:'S 级巅峰精选',cup:'',info:'保底 SSR · 含巅峰 0.5%',dark:0,peak:0.005,s:0.25,gold:0.745},
+  king:{name:'ZmjjKK 专属', cup:'', info:'必出 96 S', dark:0, peak:0, s:1, gold:0, target:'24首尔ZmjjKK'},
+  darkMatter:{name:'暗物质黑卡限定', cup:'', info:'保底 SSR+ · 黑卡 1.2% · 巅峰 0.5%', dark:0.012, peak:0.005, s:0.22, gold:0.763},
 }
 export type Pack = keyof typeof packs
 export const packKeys = Object.keys(packs) as Pack[]
@@ -153,13 +162,15 @@ export function draw(pack: Pack, random=Math.random) {
   const roll = random()
   const group=pack==='basic'||pack==='league'||pack==='gold'?early:byGrade
   const champion=pack==='laWinner'||pack==='seoulWinner'
-  const star = p.peak && roll < p.peak
-    ? peakIds[Math.floor(random()*peakIds.length)]!
-    : champion ? pick(championPool(pack,roll<p.s,random()))
-    : 'target' in p ? p.target
-    : roll < p.peak + p.s
-      ? pick('event' in p && random()<0.8 ? byGrade.S.filter(c=>c.event===p.event) : group.S)
-      : pick(roll<p.peak+p.s+p.gold ? group.SSR : byGrade.SR)
+  const star = p.dark && roll < p.dark
+    ? darkMatterIds[Math.floor(random()*darkMatterIds.length)]!
+    : p.peak && roll < p.dark + p.peak
+      ? peakIds[Math.floor(random()*peakIds.length)]!
+      : champion ? pick(championPool(pack,roll<p.s,random()))
+      : 'target' in p ? p.target
+      : roll < p.dark + p.peak + p.s
+        ? pick('event' in p && random()<0.8 ? byGrade.S.filter(c=>c.event===p.event) : group.S)
+        : pick(roll<p.dark+p.peak+p.s+p.gold ? group.SSR : byGrade.SR)
   const extra = ()=>pick(random()<0.65 ? byGrade.R : byGrade.SR)
   return [star, ...[extra(), extra()].sort((a,b)=>cards[b]!.ovr-cards[a]!.ovr)]
 }
@@ -174,7 +185,7 @@ export function championPool(pack:'laWinner'|'seoulWinner',s:boolean,roll:number
   return roll<(s?.9:.8)?all.filter(c=>c.team==='EDG' && c.event==='24首尔'):all
 }
 
-export type PackPreviewTier = 'PEAK' | Grade
+export type PackPreviewTier = 'DARK' | 'PEAK' | Grade
 export interface PackPreviewCard {
   id: string
   featured: boolean
@@ -191,6 +202,7 @@ export interface PackPreviewGroup {
 export interface PackPreviewData {
   pack: Pack
   rates: {
+    dark: number
     peak: number
     S: number
     SSR: number
@@ -232,14 +244,24 @@ function buildWeightedList(
 
 /**
  * Dynamically derives the exact pack pool, per-tier rates, and featured cards
- * directly from the same `packs` / `early` / `byGrade` / `championPool` / `peakIds`
+ * directly from the same `packs` / `early` / `byGrade` / `championPool` / `peakIds` / `darkMatterIds`
  * tables used by `draw()`.
  */
 export function packPreview(pack: Pack): PackPreviewData {
   const p = packs[pack]
   const group = pack === 'basic' || pack === 'league' || pack === 'gold' ? early : byGrade
-  const srHead = Math.max(0, +(1 - p.peak - p.s - p.gold).toFixed(6))
+  const srHead = Math.max(0, +(1 - p.dark - p.peak - p.s - p.gold).toFixed(6))
   const groups: PackPreviewGroup[] = []
+
+  if (p.dark > 0) {
+    groups.push({
+      tier: 'DARK',
+      label: 'DARK MATTER · 暗物质黑卡（限定直出）',
+      headlinerRate: p.dark,
+      fillerRate: 0,
+      cards: darkMatterIds.map(id => ({ id, featured: true, rate: p.dark / darkMatterIds.length, slot: 'headliner' })),
+    })
+  }
 
   if (p.peak > 0) {
     groups.push({
@@ -326,7 +348,7 @@ export function packPreview(pack: Pack): PackPreviewData {
   const allIds = [...new Set(groups.flatMap(g => g.cards.map(c => c.id)))]
   return {
     pack,
-    rates: { peak: p.peak, S: p.s, SSR: p.gold, SR: srHead, fillerSR: 0.35, fillerR: 0.65 },
+    rates: { dark: p.dark, peak: p.peak, S: p.s, SSR: p.gold, SR: srHead, fillerSR: 0.35, fillerR: 0.65 },
     groups,
     allIds,
   }

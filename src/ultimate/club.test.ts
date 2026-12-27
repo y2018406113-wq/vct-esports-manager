@@ -1,6 +1,6 @@
 import { describe,expect,it } from 'vitest'
 import { byGrade,cards,draw,packKeys,packs,pool,regions } from './pool'
-import { edition,pinnacle } from './development'
+import { darkMatter,edition,pinnacle } from './development'
 import { activeBonds, atRisk, bonds,buildUltimateTeamMatchPayload,canPick, challenges, choices,commit,initial,key,openPack,place,read,solve,stageOf,submit } from './club'
 
 function seeded(seed:number){
@@ -18,20 +18,24 @@ describe('传奇典藏',()=>{
   it.each(packKeys)('%s 整包概率、巅峰直出统计、三卡保底、最高分先出、主题加权、专属锁定',pack=>{
     const p=packs[pack],rand=seeded(1234)
     const N=100000
-    let pk=0,s=0,gold=0,theme=0
+    let dm=0,pk=0,s=0,gold=0,theme=0
     for(let i=0;i<N;i++){
       const ids=draw(pack,rand)
       const a=ids.map(id=>edition(id)!)
       const hero=a[0]!
       if(a.length!==3 || a.slice(1).some(c=>c.grade!=='R'&&c.grade!=='SR') || hero.ovr<(p.gold>=0.5?88:80) ||
         ('target' in p && p.target!==hero.id)) throw Error(pack)
-      if(pinnacle(hero.id)){
+      if(darkMatter(hero.id)){
+        dm++
+      }else if(pinnacle(hero.id)){
         pk++
       }else if(hero.grade==='S'){
         s++
         if('event' in p && p.event===hero.event)theme++
       }else if(hero.grade==='SSR')gold++
     }
+    if(p.dark===0)expect(dm).toBe(0)
+    else expect(Math.abs(dm/N-p.dark)).toBeLessThan(.0015)
     if(p.peak===0)expect(pk).toBe(0)
     else expect(Math.abs(pk/N-p.peak)).toBeLessThan(.0009)
     expect(Math.abs(s/N-p.s)).toBeLessThan(.006)

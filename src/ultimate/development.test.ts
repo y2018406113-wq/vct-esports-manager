@@ -119,7 +119,7 @@ it('巅峰融合严格校验满级母卡、1→2→3 递进门槛、防重融、
   // Max 1 peak card per squad: placing 2nd peak in different slot blocked; replacing same slot allowed; tampered payload rejected
   const withOne=place(f3,0,'巅峰Demon1')
   expect(withOne.squad[0]).toBe('巅峰Demon1')
-  expect(placeIssue(withOne,1,'巅峰aspas')).toContain('最多同时上阵 1 张巅峰卡')
+  expect(placeIssue(withOne,1,'巅峰aspas')).toContain('最多同时上阵 1 张至尊王牌')
   expect(place(withOne,1,'巅峰aspas')).toBe(withOne)
   expect(place(withOne,0,'巅峰aspas').squad[0]).toBe('巅峰aspas')
   expect(buildUltimateTeamMatchPayload({...withOne,squad:['巅峰Demon1','巅峰aspas','Karon','Less','leaf']})).toBeNull()

@@ -1,7 +1,7 @@
 import type { PlayerAttributes, PlayerTraitId } from '../types'
 import type { Club } from './club'
 import type { Tour } from './cup'
-import { cards, type Card, type Grade } from './pool'
+import { cards, pool, type Card, type Grade } from './pool'
 import { ultimateRating } from './ratings'
 
 type Path='strike'|'support'
@@ -39,9 +39,20 @@ export const cupShards:Record<Tour,{win:number,title:number,loss:number}>={
   seoul:{win:3,title:5,loss:1},
   world:{win:4,title:6,loss:1},
 }
+export const cupCoins:Record<Tour,{win:number,title:number,loss:number}>={
+  cn:{win:180,title:160,loss:60},
+  tokyo:{win:280,title:300,loss:90},
+  la:{win:420,title:480,loss:130},
+  seoul:{win:580,title:680,loss:180},
+  world:{win:750,title:950,loss:240},
+}
+export const WELCOME_COINS=800
 export const DUPLICATE_BOOST_STEP=30
 export const DUPLICATE_BOOST_CAP=240
 export const PEAK_DUP_SHARDS=120
+export const DARK_SHARD_COST=100
+export const DARK_DUP_SHARDS=200
+export const DARK_DUP_COINS=2500
 export const peakFusionTiers=[
   {played:60,wins:35,laPlusWins:15,masters:3,shards:180},
   {played:120,wins:70,laPlusWins:35,masters:8,shards:260},
@@ -52,7 +63,7 @@ function peak(base:string,trait:string,style:string,traits:PlayerTraitId[],stats
   const p=cards[base]!
   return {...p,id:'巅峰'+p.name,baseId:base,trait,style,traits,...stats,ovr:ultimateRating(stats)}
 }
-// 独立于普通 60 张。复用本人照片和基础指挥，不进 SBC 或 60 卡图鉴分母；极低概率可由金包/精选包直出。
+// 独立于普通 96 张。复用本人照片和基础指挥，不进 SBC 或基础图鉴分母；极低概率可由金包/精选包直出。
 export const peaks=[
   peak('23洛杉矶Demon1','终局裁决','补枪与残局反应',['refrag_specialist','clutch_master'],
     {aim:99,gameSense:99,clutch:99,utility:91,composure:99}),
@@ -61,9 +72,50 @@ export const peaks=[
   peak('24首尔ZmjjKK','决胜锋芒','抢首接触与极速补枪全面压制',['entry_aggro','refrag_specialist'],
     {aim:99,gameSense:98,clutch:99,utility:94,composure:99}),
 ]
+
+function darkCard(
+  base:string,
+  trait:string,
+  style:string,
+  traits:PlayerTraitId[],
+  stats:PlayerAttributes,
+  iglOverride?:{iglReading:number,iglCalling:number},
+){
+  const p=cards[base]!
+  const id='黑卡·'+p.name
+  return {
+    ...p,
+    id,
+    baseId:base,
+    trait,
+    style,
+    traits,
+    ...stats,
+    ...(iglOverride??{}),
+    image:'dm:'+id,
+    ovr:ultimateRating(stats),
+  }
+}
+// 6 张原创「暗物质黑卡（DARK MATTER）」：纯黑曜石几何视觉（零实拍照片），不计入 96 卡基础图鉴分母，好友联机禁用。
+export const darkMatters=[
+  darkCard('23洛杉矶Demon1','暗物质裁决','暗物质决斗核心 · 破点压枪与残局收割双绝',['entry_aggro','clutch_master'],
+    {aim:99,gameSense:99,clutch:99,utility:97,composure:99}),
+  darkCard('24首尔ZmjjKK','暗物质狙神','暗物质突击王牌 · 极速首杀与无缝补枪统治',['entry_aggro','refrag_specialist'],
+    {aim:99,gameSense:99,clutch:99,utility:96,composure:99}),
+  darkCard('22伊斯坦布尔aspas','暗物质猎豹','暗物质全图收割 · 极限爆发与终局冷血控场',['entry_aggro','clutch_master'],
+    {aim:99,gameSense:99,clutch:99,utility:97,composure:99}),
+  darkCard('23东京Chronicle','暗物质基石','暗物质全能先锋 · 道具协同与多杀收割拉满',['refrag_specialist','clutch_master'],
+    {aim:97,gameSense:99,clutch:98,utility:99,composure:99}),
+  darkCard('23东京Boaster','暗物质统帅','99 顶级暗物质 IGL · 控图指挥与抗压防翻盘顶峰',['clutch_master','refrag_specialist'],
+    {aim:96,gameSense:99,clutch:98,utility:99,composure:99},{iglReading:99,iglCalling:99}),
+  darkCard('25曼谷CHICHOO','暗物质残局','暗物质铁血哨卫 · 单防断后与残局逆转之王',['lurker','clutch_master'],
+    {aim:97,gameSense:99,clutch:99,utility:97,composure:99}),
+]
 export const pinnacle=(id:string)=>peaks.find(p=>p.id===id)
+export const darkMatter=(id:string)=>darkMatters.find(p=>p.id===id)
+export const isSupreme=(id:string)=>Boolean(pinnacle(id)||darkMatter(id))
 export const peakMotherId=(id:string)=>pinnacle(id)?.baseId
-export const edition=(id:string):Card|undefined=>cards[id]??pinnacle(id)
+export const edition=(id:string):Card|undefined=>cards[id]??pinnacle(id)??darkMatter(id)
 
 export function ownedPeaks(c:Club):string[]{
   const list=c.peaksOwned??(c.peak?[c.peak]:[])
@@ -73,8 +125,32 @@ export function fusedPeaks(c:Club):string[]{
   const list=c.peaksFused??(c.peak?[c.peak]:[])
   return [...new Set(list.filter(id=>!!pinnacle(id)))]
 }
+export function ownedDarkMatters(c:Club):string[]{
+  const list=c.darkOwned??[]
+  return [...new Set(list.filter(id=>!!darkMatter(id)))]
+}
 export const hasPeak=(c:Club,id:string)=>ownedPeaks(c).includes(id)
-export const held=(c:Club,id:string)=>!!(Object.prototype.hasOwnProperty.call(cards,id)&&c.owned[id] || hasPeak(c,id))
+export const hasDarkMatter=(c:Club,id:string)=>ownedDarkMatters(c).includes(id)
+export const held=(c:Club,id:string)=>!!(Object.prototype.hasOwnProperty.call(cards,id)&&c.owned[id] || hasPeak(c,id) || hasDarkMatter(c,id))
+export const hasAnyBaseVersion=(c:Club,playerName:string)=>pool.some(p=>p.name===playerName&&(c.owned[p.id]||0)>0)
+export function canCraftDarkMatter(c:Club,id:string):string{
+  const target=darkMatter(id)
+  if(!target)return '未知暗物质黑卡'
+  if(c.result)return '请先完成当前开包结算'
+  if(c.cup?.status==='active'||c.campaignRun)return '请先完成当前进行中的比赛'
+  if(hasDarkMatter(c,id))return '已收藏该暗物质黑卡'
+  if(!hasAnyBaseVersion(c,target.name))return '需先持有 '+target.name+' 任意基础版卡牌后方可定向兑换'
+  if((c.darkShards??0)<DARK_SHARD_COST)return '暗物质碎片不足（需 '+DARK_SHARD_COST+' 碎片）'
+  return ''
+}
+export function craftDarkMatter(c:Club,id:string):Club{
+  if(canCraftDarkMatter(c,id))return c
+  return {
+    ...c,
+    darkShards:(c.darkShards??0)-DARK_SHARD_COST,
+    darkOwned:[...ownedDarkMatters(c),id],
+  }
+}
 export const isMastered=(c:Club,id:string)=>{
   const t=c.training?.[id]
   return !!(cards[id]&&c.owned[id]&&t&&t.xp>=MAX_XP&&(t.path||t.certified))
@@ -237,14 +313,18 @@ export function certify(c:Club,id:string):Club{
 export function matchRewards(tour:Tour,win:boolean,champion:boolean,bestOf:1|3|5=1){
   const xpRate=cupXp[tour]
   const shardRate=cupShards[tour]
+  const coinRate=cupCoins[tour]
   const baseXp=win?xpRate.win:xpRate.loss
   const xpGain=win&&bestOf===5?Math.round(baseXp*1.25):baseXp
   const shardGain=(win?shardRate.win:shardRate.loss)+(champion?shardRate.title+(bestOf===5?1:0):0)
-  return {xpGain,shardGain}
+  const baseCoins=win?coinRate.win:coinRate.loss
+  const winCoins=win&&bestOf===5?Math.round(baseCoins*1.3):baseCoins
+  const coinGain=winCoins+(champion?coinRate.title:0)
+  return {xpGain,shardGain,coinGain}
 }
 export function develop(c:Club,lineup:string[],win:boolean,tour:Tour='cn',champion=false,bestOf:1|3|5=1){
   const training={...c.training}
-  const {xpGain,shardGain}=matchRewards(tour,win,champion,bestOf)
+  const {xpGain,shardGain,coinGain}=matchRewards(tour,win,champion,bestOf)
   for(const id of lineup){
     if(!cards[id])continue
     const t=training[id]??{xp:0}
@@ -260,6 +340,7 @@ export function develop(c:Club,lineup:string[],win:boolean,tour:Tour='cn',champi
     awayWins:(c.awayWins??0)+Number(win&&international),
     laPlusWins:(c.laPlusWins??0)+Number(win&&laPlus),
     shards:(c.shards??0)+shardGain,
+    coins:(c.coins??0)+coinGain,
   }
 }
 export function fusionTier(c:Club){

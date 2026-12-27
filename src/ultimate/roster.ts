@@ -2,7 +2,7 @@ import { AGENTS } from '../data/agents'
 import type { AgentRole, PlayerTraitId, Player, PlayerAttributes, Team, TeamSide } from '../types'
 import { activeBonds, bonds } from './club'
 import type { Card } from './pool'
-import { edition, pinnacle, trained, type Training } from './development'
+import { darkMatter, edition, isSupreme, pinnacle, trained, type Training } from './development'
 
 type Stat=keyof PlayerAttributes
 const roles:Record<Card['role'],[AgentRole,Stat]>={
@@ -25,7 +25,7 @@ const boosts:Record<string,[Stat,number]>={
 
 export function attributes(card:Card,active:string[]):PlayerAttributes{
   const trait=signature.get(card.id)
-  if(!trait&&!pinnacle(card.id))throw Error('未配置卡牌词条')
+  if(!trait&&!isSupreme(card.id))throw Error('未配置卡牌词条')
   const bonus:PlayerAttributes={aim:0,gameSense:0,utility:0,clutch:0,composure:0}
   let budget=3
   for(const b of bonds){
@@ -44,6 +44,8 @@ export function attributes(card:Card,active:string[]):PlayerAttributes{
 
 // 空数组会在引擎里按比赛 ID 和槽位派生特质。典藏出场改用可重复的职业打法。
 export function playStyle(card:Card):PlayerTraitId[]{
+  const dm=darkMatter(card.id)
+  if(dm)return dm.traits
   const peak=pinnacle(card.id)
   if(peak)return peak.traits
   const main:Record<Card['role'],PlayerTraitId>={决斗:'entry_aggro',先锋:'refrag_specialist',哨卫:'lurker',控场:'clutch_master'}
