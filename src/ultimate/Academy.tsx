@@ -6,18 +6,25 @@ import { AceCardModal } from './AceCard'
 import { Player } from './Collectibles'
 import { cards, pool, type Card } from './pool'
 import {
+  canCraftDarkMatter,
   cardCap,
   certify,
+  craftDarkMatter,
+  DARK_SHARD_COST,
+  darkMatters,
   DUPLICATE_BOOST_CAP,
   DUPLICATE_BOOST_STEP,
   fuse,
   fusedPeaks,
   fusionTier,
+  hasAnyBaseVersion,
+  hasDarkMatter,
   hasPeak,
   isMastered,
   level,
   MAX_XP,
   milestones,
+  ownedDarkMatters,
   ownedPeaks,
   paths,
   peakFusionTiers,
@@ -31,6 +38,20 @@ import {
   specialties,
   trained,
 } from './development'
+import {
+  ACTIVE_MAP_POOL,
+  canTrainMap,
+  clubMapMastery,
+  MAP_LOSS_GAIN,
+  MAP_MASTERY_CAP,
+  MAP_MASTERY_DEFAULT,
+  MAP_TRAIN_COST,
+  MAP_TRAIN_GAIN,
+  MAP_WIN_GAIN,
+  mapDisplayName,
+  mapMasteryTier,
+  trainMap,
+} from './mapMastery'
 import { play } from './sound'
 import './academy.css'
 
@@ -79,7 +100,7 @@ function Routes({c,id,save}:{c:Club,id:string,save:Props['save']}){
 }
 
 export function Academy({c,save,notify,team,cup}:{team:()=>void,cup:()=>void}&Props){
-  const [show,setShow]=useState(false)
+  const [tab,setTab]=useState<'train'|'maps'|'peak'|'dark'>('train')
   const [pick,select]=useState('')
   const [inspectId,setInspectId]=useState<string|undefined>()
   const list=pool.filter(p=>c.owned[p.id]).sort((a,b)=>
@@ -91,13 +112,18 @@ export function Academy({c,save,notify,team,cup}:{team:()=>void,cup:()=>void}&Pr
   const player=id&&trained(id,c.training)
   const cap=base?cardCap(base):97
   const peaksList=ownedPeaks(c)
+  const darkList=ownedDarkMatters(c)
+  const mastery=clubMapMastery(c)
+  const avgMap=(ACTIVE_MAP_POOL.reduce((sum,m)=>sum+mastery[m],0)/ACTIVE_MAP_POOL.length).toFixed(1)
   return <section className="ut-academy">
-    <small>梦之队　/　{c.played??0} 场　·　{c.wins??0} 胜　·　{c.laPlusWins??0} 洛+胜　·　{c.shards??0} 碎片　·　巅峰 {peaksList.length}/3</small>
+    <small>梦之队　/　{c.played??0} 场　·　{c.wins??0} 胜　·　{(c.coins??0).toLocaleString()} VC　·　{c.shards??0} 冠军碎片　·　{c.darkShards??0} 暗物质碎片　·　7 图均熟 {avgMap}</small>
     <div className="ut-switch">
-      <button aria-pressed={!show} onClick={()=>setShow(false)}>选手培养</button>
-      <button aria-pressed={show} onClick={()=>setShow(true)}>巅峰融合 {peaksList.length?`(${peaksList.length}/3)`:''}</button>
+      <button aria-pressed={tab==='train'} onClick={()=>setTab('train')}>选手培养</button>
+      <button aria-pressed={tab==='maps'} data-testid="ut-academy-maps-tab" onClick={()=>setTab('maps')}>7 图熟练度（均 {avgMap}）</button>
+      <button aria-pressed={tab==='peak'} onClick={()=>setTab('peak')}>巅峰融合 {peaksList.length?`(${peaksList.length}/3)`:''}</button>
+      <button aria-pressed={tab==='dark'} data-testid="ut-academy-dark-tab" onClick={()=>setTab('dark')}>暗物质兑换 {darkList.length?`(${darkList.length}/6)`:''}</button>
     </div>
-    {show?<Summit {...{c,save,notify,team,cup,onInspect:setInspectId}}/>:!id||!player||!base?
+    {tab==='maps'?<MapMasteryPanel c={c} save={save} notify={notify}/>:tab==='dark'?<DarkMatterForge {...{c,save,notify,team,onInspect:setInspectId}}/>:tab==='peak'?<Summit {...{c,save,notify,team,cup,onInspect:setInspectId}}/>:!id||!player||!base?
       <p>先在仓库拆开首赠包，再让五位选手报名杯赛。赢 3–4 场即可升至 Lv.1，达成 Lv.2 解锁专精。</p>:
       <>
         <div className="ut-training">
@@ -163,14 +189,14 @@ function Summit({c,save,notify,team,cup,onInspect}:{team:()=>void,cup:()=>void,o
       <small>至尊巅峰签约完成　·　已收藏 {owned.length} / 3</small>
       <Player id={latestReveal.id}/>
       <h2>{latestReveal.name} · {latestReveal.trait}</h2>
-      <p>{latestReveal.style}　·　原母卡保留不扣卡；单套杯赛阵容限上阵 1 张巅峰卡</p>
+      <p>{latestReveal.style}　·　原母卡保留不扣卡；单人杯赛与传奇战役不限 98 巅峰与暗物质黑卡上阵数量（同名选手互斥）</p>
       <div className="ut-actions">
         <button className="ut-main" onClick={()=>{team();window.scrollTo(0,0)}}>前往编队 →</button>
         <button onClick={()=>show(undefined)}>继续查看巅峰融合</button>
       </div>
     </div>}
 
-    <p>三张 98 至尊巅峰卡均可长期集齐（按实际融合次数递进，已收藏不可重复融合，直出不提高门槛。可在金包 0.15% / 精选包 0.50% 极低概率直出）　·　融合需持有对应母卡并练至 Lv.4 满级专精（保留母卡不扣卡）　·　单套杯赛阵容限上 1 张巅峰卡（好友联机禁巅峰）。</p>
+    <p>三张 98 至尊巅峰卡均可长期集齐（按实际融合次数递进，已收藏不可重复融合，直出不提高门槛。可在金包 0.15% / 精选包 0.50% 极低概率直出）　·　融合需持有对应母卡并练至 Lv.4 满级专精（保留母卡不扣卡）　·　单人杯赛与传奇战役不限 98 巅峰与暗物质黑卡上阵数量（同名选手互斥）；好友实时对决禁用 98 巅峰与暗物质黑卡以保竞技公平。</p>
 
     <div className="ut-peak-tiers">
       {peakFusionTiers.map((t,idx)=><div key={idx} className={'ut-peak-tier'+(idx<fused.length?' done':idx===fused.length&&!allOwned?' current':'')}>
@@ -233,4 +259,93 @@ function Summit({c,save,notify,team,cup,onInspect}:{team:()=>void,cup:()=>void,o
         }}>确认融合</button></div>
     </dialog>}
   </>
+}
+
+function DarkMatterForge({c,save,notify,team,onInspect}:{team:()=>void,onInspect:(id:string)=>void}&Props){
+  const shards=c.darkShards??0
+  return <div className="ut-dm-forge" data-testid="ut-dm-forge">
+    <p>6 张原创暗物质黑卡可通过三种方式获取：① 卡包商店「暗物质黑卡限定包」1.20% 直出 / 「暗物质豪华包」2.50% 直出；② 通关 24 关传奇战役攒齐 <strong>{DARK_SHARD_COST} 暗物质碎片</strong> 定向兑换（须先持有该选手任意基础版）；③ 转会市场极罕见刷新直购。单人杯赛与传奇战役不限暗物质黑卡与 98 巅峰上阵数量（同名选手互斥）；好友实时对决禁用 98 巅峰与暗物质黑卡以保竞技公平。</p>
+    <div className="ut-dm-forge-bar">
+      <strong>当前暗物质碎片：{shards} / {DARK_SHARD_COST}</strong>
+      <progress value={Math.min(shards,DARK_SHARD_COST)} max={DARK_SHARD_COST}/>
+    </div>
+    <div className="ut-dm-forge-grid">
+      {darkMatters.map(dm=>{
+        const owned=hasDarkMatter(c,dm.id)
+        const hasBase=hasAnyBaseVersion(c,dm.name)
+        const err=canCraftDarkMatter(c,dm.id)
+        return <article key={dm.id} className={'ut-dm-forge-card'+(owned?' owned':'')} data-testid={'ut-dm-card-'+dm.id}>
+          <button type="button" className="ut-dm-forge-card-preview" onClick={()=>onInspect(dm.id)}>
+            <Player id={dm.id} foil={!!c.legacy?.[dm.id]?.foil}/>
+          </button>
+          <div className="ut-dm-forge-info">
+            <h3>{dm.id} <em>{dm.ovr}</em></h3>
+            <p>{dm.style}</p>
+            <div className={'ut-mother-pill'+(hasBase?' ready':'')}>
+              前置条件：持有 {dm.name} 任意基础版（{hasBase?'已满足 ✓':'未持有'}）
+            </div>
+            <div className="ut-dm-forge-actions">
+              {owned ? <button type="button" className="ut-main" onClick={team}>已收藏 · 前往编队 →</button> :
+                <button type="button" className="ut-main" data-testid={'ut-dm-craft-'+dm.id} disabled={!!err} title={err}
+                  onClick={()=>{
+                    const next=craftDarkMatter(c,dm.id)
+                    if(next===c){notify(err||'无法兑换');return}
+                    if(save(next)){notify('定向兑换成功！'+dm.id+' 已加入暗物质殿堂');if(!c.muted)play('peak')}
+                  }}>
+                  {err?err.replace(/^需先持有 /,'缺 '):DARK_SHARD_COST+' 碎片定向兑换'}
+                </button>}
+              <button type="button" className="ut-mini-btn" onClick={()=>onInspect(dm.id)}>详情与履历</button>
+            </div>
+          </div>
+        </article>
+      })}
+    </div>
+  </div>
+}
+
+function MapMasteryPanel({c,save,notify}:Props){
+  const mastery=clubMapMastery(c)
+  const coins=c.coins??0
+  return <div className="ut-maps-panel" data-testid="ut-maps-panel">
+    <p>俱乐部 7 张现役排位图初始熟练度均为 <strong>{MAP_MASTERY_DEFAULT}</strong>（上限 <strong>{MAP_MASTERY_CAP}</strong>）。在单人杯赛或传奇战役完整打完每张地图后自动成长（赢 +{MAP_WIN_GAIN} / 输 +{MAP_LOSS_GAIN}），也可消耗 <strong>{MAP_TRAIN_COST} VC</strong> 进行战术复盘特训 +{MAP_TRAIN_GAIN}。单人杯赛与传奇战役 BP 选图及局内表现真实生效；好友实时对决严格锁定双方 7 图对称 80。</p>
+    <div className="ut-maps-grid">
+      {ACTIVE_MAP_POOL.map(mapId=>{
+        const val=mastery[mapId]
+        const tier=mapMasteryTier(val)
+        const err=canTrainMap(c,mapId)
+        const pct=Math.max(0,Math.min(100,((val-MAP_MASTERY_DEFAULT)/(MAP_MASTERY_CAP-MAP_MASTERY_DEFAULT))*100))
+        return <article key={mapId} className={'ut-map-card tier-'+tier.cls} data-testid={'ut-map-card-'+mapId}>
+          <div className="ut-map-card-head">
+            <div>
+              <strong>{mapDisplayName(mapId)}</strong>
+              <small>{mapId.toUpperCase()}</small>
+            </div>
+            <span className={'ut-map-badge '+tier.cls}>{tier.label}</span>
+          </div>
+          <div className="ut-map-score">
+            <b>{val.toFixed(val%1?1:0)}</b>
+            <small>/ {MAP_MASTERY_CAP}</small>
+          </div>
+          <div className="ut-map-bar"><i style={{width:pct+'%'}}/></div>
+          <button
+            type="button"
+            className="ut-main"
+            data-testid={'ut-map-train-'+mapId}
+            disabled={!!err}
+            title={err || '消耗 600 VC 复盘特训 +2'}
+            onClick={()=>{
+              const next=trainMap(c,mapId)
+              if(next===c){notify(err||'无法特训');return}
+              if(save(next)){
+                notify(mapDisplayName(mapId)+' 战术复盘特训完成：'+val+' → '+clubMapMastery(next)[mapId]+'（-'+MAP_TRAIN_COST+' VC）')
+                if(!c.muted)play('lock')
+              }
+            }}
+          >
+            {val>=MAP_MASTERY_CAP ? '已达上限 92' : coins<MAP_TRAIN_COST ? 'VC 不足（需 600）' : `复盘特训 +${MAP_TRAIN_GAIN}（${MAP_TRAIN_COST} VC）`}
+          </button>
+        </article>
+      })}
+    </div>
+  </div>
 }

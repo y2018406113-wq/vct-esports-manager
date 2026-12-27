@@ -1,7 +1,8 @@
-import type { MapId,Team } from '../types'
+import type { ActiveMapId, MapId,Team } from '../types'
 import type { MatchRules } from '../engine/SimulationLoop'
 import type { Cup,Tour } from './cup'
-import { edition, pinnacle } from './development'
+import { edition, isSupreme } from './development'
+import { clubMapMastery } from './mapMastery'
 
 const plans:Record<Tour,{execution:number,mastery:number,focus:MapId[],signature:string}>={
   cn:{execution:74,mastery:70,focus:['haven','bind'],signature:'战术基础 · 熟练度有限'},
@@ -10,14 +11,15 @@ const plans:Record<Tour,{execution:number,mastery:number,focus:MapId[],signature
   seoul:{execution:95,mastery:84,focus:['sunset','abyss'],signature:'首尔之巅 · 残局、赛点与决胜图爆发'},
   world:{execution:99,mastery:86,focus:['summit','lotus'],signature:'全员精英决策 · 双先锋冠军压迫'},
 }
-export function prepareTeam(home:Team,away:Team,tour:Tour,round:number){
+export function prepareTeam(home:Team,away:Team,tour:Tour,round:number,homeMastery?:Partial<Record<ActiveMapId,number>>){
   const plan=plans[tour]
-  const maps:MapId[]=['abyss','bind','corrode','haven','lotus','summit','sunset']
+  const maps:ActiveMapId[]=['abyss','bind','corrode','haven','lotus','summit','sunset']
+  const mastery=clubMapMastery({mapMastery:homeMastery})
   const offset=round===2?0:round+1
   for(const [i,id] of maps.entries()){
     const focus=plan.focus.indexOf(maps[(i+offset)%maps.length]!)
     away.mapMastery[id]=plan.mastery+(focus===0?5:focus===1?3:0)
-    home.mapMastery[id]=80
+    home.mapMastery[id]=mastery[id]
   }
   for(const p of away.roster){
     p.iglCalling=Math.max(p.iglCalling??0,plan.execution)
@@ -38,7 +40,7 @@ export function tactics(tour:Tour,round:number,announce?:(text:string)=>void,mat
   // 单人杯赛的本职适配只在当前帧叠加。引擎的原始适配表会跨帧复用并存入断点。
   const fitA=match?.teamA.roster
     .filter(p=>edition(match.versions[p.id]!)?.grade==='S')
-    .map(p=>({id:p.id,agents:p.agentPool,bonus:pinnacle(match!.versions[p.id]!) ? .06 : .02}))
+    .map(p=>({id:p.id,agents:p.agentPool,bonus:isSupreme(match!.versions[p.id]!) ? .06 : .02}))
   const fitB=tour==='seoul'||tour==='world'
     ? match?.teamB.roster
         .filter(p=>edition(match.versions[p.id]!)?.grade==='S')

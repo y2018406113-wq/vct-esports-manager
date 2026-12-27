@@ -4,7 +4,7 @@ import { MatchErrorBoundary } from '../components/broadcast/MatchErrorBoundary'
 import { activeBonds, buildUltimateTeamMatchPayload, type Club } from './club'
 import { evaluateThemeChallenges, restoreTrialSquad, startThemeTrial, THEME_BY_ID, type ThemeChallengeId } from './challenges'
 import { cnIssue, fitCN, rating } from './eligibility'
-import { cupShards, cupXp, trained, pinnacle } from './development'
+import { cupCoins, cupShards, cupXp, darkMatter, pinnacle, trained } from './development'
 import { plans } from './pressure'
 import { validCupLineup, abandonCup, canEnterTour, enter, format, levels, order, stages, tourRequirements, tours, unlocked } from './cup'
 import { packs, type Pack } from './pool'
@@ -34,9 +34,8 @@ export default function CupDesk({club,update,exit,team,open}:Props){
   const running=cup?.status==='active'
   const invalidRun=running&&!validCupLineup(cup)
   const lineup=invalidRun?[]:running?cup.lineup:club.squad
-  const peakCount=lineup.filter(id=>!!pinnacle(id)).length
   const ready=running||!!buildUltimateTeamMatchPayload(club)
-  const issue=invalidRun?'旧档报名阵容无效或与比赛记录不符，请放弃本届后重新报名':peakCount>1?'单套杯赛阵容最多同时上阵 1 张巅峰卡，请返回编队调整':tour==='cn'&&!running?cnIssue(lineup):''
+  const issue=invalidRun?'旧档报名阵容无效或与比赛记录不符，请放弃本届后重新报名':tour==='cn'&&!running?cnIssue(lineup):''
   const evaluatedChallenges=evaluateThemeChallenges(club,tour)
   const playableChallenges=evaluatedChallenges.filter(ch=>ch.playable)
   const unavailableChallenges=evaluatedChallenges.filter(ch=>!ch.playable)
@@ -74,7 +73,7 @@ export default function CupDesk({club,update,exit,team,open}:Props){
   const title=status==='out' && cup?.results[round-1]?.winner!=='B'?'本届退赛':status==='won'?'捧杯成功':status==='out'?'止步'+stages[round-1]:event.name
   const locked=cup?.live||cup?.preparation
   const last=cup?.results[round-1]
-  const xpRate=cupXp[tour], shardRate=cupShards[tour]
+  const xpRate=cupXp[tour], shardRate=cupShards[tour], coinRate=cupCoins[tour]
   return <main className="ut ut-tourney">
     <div className="ut-body">
       <div className="ut-way"><button onClick={exit}><ArrowLeft size={16}/> 卡包仓库</button>
@@ -139,7 +138,7 @@ export default function CupDesk({club,update,exit,team,open}:Props){
           {ready&&!invalidRun&&<p>基础 {rating(lineup).toFixed(1)} · 培养后 {(lineup.reduce((sum,id)=>sum+trained(id,club.training).ovr,0)/5).toFixed(1)}</p>}
           {!tourOpen?<button className="ut-main" disabled>尚未解锁 {event.name}</button>:
           issue?<><p className="ut-over" role="alert">{issue}</p>
-            {invalidRun?null:tour==='cn'&&peakCount<=1?<button className="ut-main" onClick={matchSquad}>一键匹配合规阵容</button>:<button className="ut-main" onClick={team}>前往编队调整</button>}</>:
+            {invalidRun?null:tour==='cn'?<button className="ut-main" onClick={matchSquad}>一键匹配合规阵容</button>:<button className="ut-main" onClick={team}>前往编队调整</button>}</>:
           <button className="ut-main" onClick={ready?start:team}>{!ready?'前往编队':locked?'继续比赛':running?'进入'+stages[round]:cup?'再战一届':'进入比赛'}　→</button>}
           {running?<button className="ut-dropout" onClick={()=>{
             if(window.confirm('确定退出本届杯赛？已赢得的卡包会保留。'+(club.trialBackup?'主题试阵原首发将自动还原。':'')))update(c=>abandonCup(c))
@@ -193,9 +192,9 @@ export default function CupDesk({club,update,exit,team,open}:Props){
           </div>)}
         </div>}
       </section>
-      {lineup.map(id=>pinnacle(id)).filter(Boolean).map(p=><p key={p!.id} className="ut-prize-rule">巅峰出场（限 1 张）　{p!.name} · {p!.style}</p>)}
-      <p className="ut-prize-rule">本档收益：胜 +{xpRate.win} 经验 / +{shardRate.win} 碎片（夺冠再 +{shardRate.title} 碎片）{tour!=='cn'?' · 总决赛 BO5 胜场经验 +25% 且夺冠额外 +1 碎片':''} · 负 +{xpRate.loss} 经验 / +{shardRate.loss} 碎片 · 每两败补 1 青训包</p>
-      <p className="ut-prize-rule">本职特工命中修正　·　普通 S +2%　·　巅峰 +6%　·　单套阵容限上 1 张巅峰卡</p>
+      {lineup.map(id=>darkMatter(id)??pinnacle(id)).filter(Boolean).map(p=><p key={p!.id} className="ut-prize-rule">{darkMatter(p!.id)?'暗物质黑卡出场':'巅峰出场'}　{p!.name} · {p!.style}</p>)}
+      <p className="ut-prize-rule">本档收益：胜 +{xpRate.win} 经验 / +{coinRate.win} VC / +{shardRate.win} 碎片（夺冠再 +{coinRate.title} VC、+{shardRate.title} 碎片）{tour!=='cn'?' · 总决赛 BO5 胜场经验 +25%、VC +30% 且夺冠额外 +1 碎片':''} · 负 +{xpRate.loss} 经验 / +{coinRate.loss} VC / +{shardRate.loss} 碎片 · 每两败补 1 青训包</p>
+      <p className="ut-prize-rule">本职特工命中修正　·　普通 S +2%　·　98 巅峰 / 暗物质黑卡 +6%　·　单人杯赛不限 98 巅峰与暗物质黑卡上阵数量（同名互斥 · 好友实时对决禁用）</p>
       {last && <p className="ut-prize-rule">{last.receipts.length?'本轮已入仓　'+last.receipts.flatMap(r=>r.packs.map(p=>packs[p].name)).join(' · '):'本轮未获得新卡包'}</p>}
       {error && <p role="alert">{error}</p>}
     </div>

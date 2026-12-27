@@ -76,7 +76,7 @@ it('三个 98 均按五维加权，复用本人照片，普通 60 卡池与联�
   expect(dupPulled.stock.elite).toBe(2) // spent 1, gained 1 compensation
 })
 
-it('巅峰融合严格校验满级母卡、1→2→3 递进门槛、防重融、以及单套阵容限上 1 张巅峰卡',()=>{
+it('巅峰融合严格校验满级母卡、1→2→3 递进门槛、防重融、以及单人多巅峰上阵与同名互斥',()=>{
   const base=ready(['Life','Biank','Karon'])
   // No mother card owned -> rejected
   const noMother={...base,owned:{...base.owned,'23洛杉矶Demon1':0}}
@@ -116,13 +116,15 @@ it('巅峰融合严格校验满级母卡、1→2→3 递进门槛、防重融、
   expect(f3.peaksFused).toEqual(['巅峰Demon1','巅峰aspas','巅峰ZmjjKK'])
   expect(f3.shards).toBe(0)
 
-  // Max 1 peak card per squad: placing 2nd peak in different slot blocked; replacing same slot allowed; tampered payload rejected
+  // Single-player allows multiple Peak cards for distinct players, while strictly blocking same-player versions
   const withOne=place(f3,0,'巅峰Demon1')
   expect(withOne.squad[0]).toBe('巅峰Demon1')
-  expect(placeIssue(withOne,1,'巅峰aspas')).toContain('最多同时上阵 1 张巅峰卡')
-  expect(place(withOne,1,'巅峰aspas')).toBe(withOne)
-  expect(place(withOne,0,'巅峰aspas').squad[0]).toBe('巅峰aspas')
-  expect(buildUltimateTeamMatchPayload({...withOne,squad:['巅峰Demon1','巅峰aspas','Karon','Less','leaf']})).toBeNull()
+  expect(placeIssue(withOne,1,'巅峰aspas')).toBe('')
+  const withTwo=place(withOne,1,'巅峰aspas')
+  expect(withTwo.squad.slice(0,2)).toEqual(['巅峰Demon1','巅峰aspas'])
+  expect(placeIssue(withTwo,2,'23洛杉矶Demon1')).toContain('同一选手只能上场一个版本')
+  expect(buildUltimateTeamMatchPayload({...withTwo,squad:['巅峰Demon1','巅峰aspas','Karon','Less','leaf']})).not.toBeNull()
+  expect(buildUltimateTeamMatchPayload({...withTwo,squad:['巅峰Demon1','23洛杉矶Demon1','Karon','Less','leaf']})).toBeNull()
   expect(redeem(f3)).toBe(f3)
   expect(redeem({...f3,shards:30})).toMatchObject({shards:0,stock:{elite:1}})
 })

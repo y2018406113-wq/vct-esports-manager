@@ -9,7 +9,7 @@ afterEach(()=>vi.unstubAllGlobals())
 
 it('指南涵盖入门、培养、杯赛、巅峰、收藏和对决',()=>{
   const html=renderToStaticMarkup(<RulesGuide close={()=>{}}/>)
-  for(const label of ['首赠 5 包','Lv.4（2600）','S 级红卡','顶级 IGL','BO5 五局三胜','世界传奇全明星','0.15%','0.50%','传奇兑换','15/18','18/22','96/96','公平房'])expect(html).toContain(label)
+  for(const label of ['首赠 5 包','Lv.4（2600）','S 级红卡','顶级 IGL','BO5 五局三胜','世界传奇全明星','0.15%','0.50%','暗物质黑卡','24 关传奇战役','转会市场','传奇兑换','15/18','18/22','96/96','公平房'])expect(html).toContain(label)
   expect(html.match(/<section>/g)).toHaveLength(6)
 })
 

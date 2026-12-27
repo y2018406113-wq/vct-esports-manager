@@ -4,7 +4,7 @@ import type { MapId } from '../types'
 import type { Club } from './club'
 import { Player } from './Collectibles'
 import { THEME_BY_ID, type ThemeChallengeId } from './challenges'
-import { edition, held, pinnacle, trained } from './development'
+import { darkMatter, edition, held, pinnacle, trained } from './development'
 import {
   applyFoil,
   canApplyFoil,
@@ -64,6 +64,7 @@ export function AceCardModal({
   const [foilCostId, setFoilCostId] = useState('')
   const base = edition(id)
   if (!base) return null
+  const isDark = !!darkMatter(id)
   const isPeak = !!pinnacle(id)
   const grown = trained(id, c.training)
   const career = careerOf(c, id)
@@ -103,9 +104,9 @@ export function AceCardModal({
 
         <div className="ut-ace-head">
           <div>
-            <small>{isPeak ? 'SUPREME PINNACLE · 至尊巅峰' : base.region + ' · ' + base.grade + ' 级典藏'}</small>
+            <small>{isDark ? 'DARK MATTER · 暗物质黑卡' : isPeak ? 'SUPREME PINNACLE · 至尊巅峰' : base.region + ' · ' + base.grade + ' 级典藏'}</small>
             <h2>
-              {base.name} · {isPeak ? '至尊巅峰' : base.event || base.team}
+              {base.name} · {isDark ? '暗物质黑卡' : isPeak ? '至尊巅峰' : base.event || base.team}
             </h2>
           </div>
           <button
@@ -146,11 +147,15 @@ export function AceCardModal({
                   {base.iglCalling >= 90 ? ' · 顶级 IGL 指挥核心' : ''}
                   {career.foil ? ' · 全息鎏金纪念烫印（纯视觉荣誉）' : ''}
                 </p>
-                {(isPeak || isS || base.iglCalling >= 90) && (
+                {(isDark || isPeak || isS || base.iglCalling >= 90) && (
                   <div className="ut-perk-badges" data-testid="ut-perk-badges">
-                    {isPeak ? (
+                    {isDark ? (
+                      <div className="ut-perk-badge perk-dark" data-testid="ut-perk-dark">
+                        <Sparkles size={13} /> 暗物质黑卡特权：杯赛/战役本职特工命中 +6% · 出厂即 {base.ovr} 满级（单人杯赛/战役不限上阵数量 · 同名选手互斥 · 好友实时对决禁用）
+                      </div>
+                    ) : isPeak ? (
                       <div className="ut-perk-badge perk-peak" data-testid="ut-perk-peak">
-                        <Sparkles size={13} /> 至尊巅峰特权：杯赛本职特工命中 +6% · 出厂即 98 满级（单套杯赛阵容限上 1 张）
+                        <Sparkles size={13} /> 至尊巅峰特权：杯赛/战役本职特工命中 +6% · 出厂即 98 满级（单人杯赛/战役不限上阵数量 · 同名选手互斥 · 好友实时对决禁用）
                       </div>
                     ) : isS ? (
                       <div className="ut-perk-badge perk-s" data-testid="ut-perk-s">
@@ -166,7 +171,7 @@ export function AceCardModal({
                 )}
                 {ownedCard ? (
                   <div className="ut-actions">
-                    {!isPeak && onToggleLock && (
+                    {!isPeak && !isDark && onToggleLock && (
                       <button
                         type="button"
                         className="ut-main"

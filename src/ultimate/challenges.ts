@@ -1,7 +1,7 @@
 import type { Club } from './club'
 import { activeBonds, legalSlots } from './club'
 import { canEnterTour, type Tour } from './cup'
-import { edition, ownedPeaks, pinnacle, trained } from './development'
+import { edition, ownedDarkMatters, ownedPeaks, trained } from './development'
 import { cnIssue } from './eligibility'
 import { pool, regions, type Card } from './pool'
 
@@ -78,7 +78,6 @@ export function isValidLineup(ids: string[], tour?: Tour): boolean {
   const resolved = ids.map(id => edition(id))
   if (resolved.some(p => !p)) return false
   if (new Set(resolved.map(p => p!.name)).size !== 5) return false
-  if (ids.filter(id => !!pinnacle(id)).length > 1) return false
   if (tour === 'cn' && cnIssue(ids)) return false
   return true
 }
@@ -119,7 +118,6 @@ interface Candidate {
   id: string
   card: Card
   trainedOvr: number
-  isPeak: boolean
 }
 
 function heldCandidatesByPlayer(c: Club): Candidate[][] {
@@ -129,7 +127,7 @@ function heldCandidatesByPlayer(c: Club): Candidate[][] {
     if (!card) return
     const trainedOvr = trained(id, c.training).ovr
     const list = byName.get(card.name) || []
-    list.push({ id, card, trainedOvr, isPeak: !!pinnacle(id) })
+    list.push({ id, card, trainedOvr })
     byName.set(card.name, list)
   }
   for (const p of pool) {
@@ -137,6 +135,9 @@ function heldCandidatesByPlayer(c: Club): Candidate[][] {
   }
   for (const pid of ownedPeaks(c)) {
     push(pid)
+  }
+  for (const did of ownedDarkMatters(c)) {
+    push(did)
   }
   // Keep deterministic order: highest trainedOvr first within each player group
   return [...byName.values()].map(group =>
@@ -146,7 +147,7 @@ function heldCandidatesByPlayer(c: Club): Candidate[][] {
 
 /**
  * Finds the strongest legal 5-player trial squad for a given theme challenge and tour.
- * Respects: distinct players, held cards, max 1 peak card, CN tour constraints (avg<=84 & S<=1), and theme rule.
+ * Respects: distinct players, held cards, CN tour constraints (avg<=84 & S<=1), and theme rule.
  */
 export function buildThemeSquad(c: Club, challengeId: ThemeChallengeId, tour: Tour): string[] | null {
   if (challengeId === 'underdog' && tour === 'cn') return null
@@ -243,7 +244,6 @@ export function buildThemeSquad(c: Club, challengeId: ThemeChallengeId, tour: To
     baseSum: number,
     trainedSum: number,
     sCount: number,
-    peakCount: number,
     cnCount: number,
     duelCount: number,
     youthCount: number,
@@ -277,8 +277,6 @@ export function buildThemeSquad(c: Club, challengeId: ThemeChallengeId, tour: To
     const group = orderedGroups[idx]!
     // Pick a candidate from this group
     for (const cand of group) {
-      const nextPeak = peakCount + (cand.isPeak ? 1 : 0)
-      if (nextPeak > 1) continue
       const nextS = sCount + (cand.card.grade === 'S' ? 1 : 0)
       if (needCnCap && nextS > 1) continue
       const nextBase = baseSum + cand.card.ovr
@@ -292,7 +290,6 @@ export function buildThemeSquad(c: Club, challengeId: ThemeChallengeId, tour: To
         nextBase,
         nextTrained,
         nextS,
-        nextPeak,
         cnCount + (cand.card.region === 'CN' ? 1 : 0),
         duelCount + (cand.card.role === '决斗' ? 1 : 0),
         youthCount + (cand.card.grade === 'R' || cand.card.grade === 'SR' ? 1 : 0),
@@ -301,10 +298,10 @@ export function buildThemeSquad(c: Club, challengeId: ThemeChallengeId, tour: To
       picked.pop()
     }
     // Or skip this player group
-    dfs(idx + 1, baseSum, trainedSum, sCount, peakCount, cnCount, duelCount, youthCount, regionMask)
+    dfs(idx + 1, baseSum, trainedSum, sCount, cnCount, duelCount, youthCount, regionMask)
   }
 
-  dfs(0, 0, 0, 0, 0, 0, 0, 0, 0)
+  dfs(0, 0, 0, 0, 0, 0, 0, 0)
   return bestIds
 }
 

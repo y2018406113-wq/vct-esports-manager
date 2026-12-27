@@ -35,6 +35,18 @@ location = /ws/duel {
     proxy_send_timeout 90s;
     proxy_buffering off;
 }
+
+# 全服轻量真人玩家拍卖行（复用同一 Node 22 进程，原子落盘到 MARKET_DATA_FILE）
+location ^~ /api/market/ {
+    proxy_pass http://127.0.0.1:8787;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_read_timeout 15s;
+    proxy_send_timeout 15s;
+    proxy_buffering off;
+}
 ```
 
 `DUEL_LOCAL_TEST=1 DUEL_TEST_CLOCK_RATE=8` 只供本机模拟加速验收，禁止在生产配置启用。真实时间默认 1x。

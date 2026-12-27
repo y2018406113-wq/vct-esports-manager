@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { ReplayObservation } from '../engine/HighlightRecorder'
 import { Portrait } from './Collectibles'
-import { edition, pinnacle } from './development'
+import { darkMatter, edition, pinnacle } from './development'
 import { morale, type Spotlight, type spotlightFeed } from './events'
 import { play, silence } from './sound'
 
@@ -46,7 +46,7 @@ export function createRelay(feed:ReturnType<typeof spotlightFeed>,bestOf:1|3|5,s
   return {observe,clear,mute:(value:boolean)=>{muted=value;if(value)silence()},dispose:()=>window.clearTimeout(timer)}
 }
 
-export function Broadcast({badge,active,bulletin:b,star}:{badge:string,active:string[],bulletin?:Bulletin,star?:ReturnType<typeof pinnacle>}){
+export function Broadcast({badge,active,bulletin:b,star}:{badge:string,active:string[],bulletin?:Bulletin,star?:ReturnType<typeof pinnacle>|ReturnType<typeof darkMatter>}){
   const [intro,setIntro]=useState(!!star)
   useEffect(()=>{
     if(!star)return
@@ -61,7 +61,7 @@ export function Broadcast({badge,active,bulletin:b,star}:{badge:string,active:st
     {intro&&star&&!b&&<div className="ut-moment ut-entrance" role="status">
       <Portrait image={star.image} name={star.name}/>
       <strong>{star.name}<small>{star.trait}　·　{star.ovr}</small></strong>
-      <em>巅峰登场</em>
+      <em>{darkMatter(star.id)?'暗物质降临':'巅峰登场'}</em>
     </div>}
     {b && <div role="status" key={b.key} className="ut-moment" data-event={b.key}>
       {card && <Portrait key={card.id} image={card.image} name={card.name}/>}

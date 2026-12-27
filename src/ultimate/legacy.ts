@@ -2,7 +2,7 @@ import type { MapId } from '../types'
 import type { SimulationSnapshot } from '../engine/SimulationLoop'
 import type { Club, Quest } from './club'
 import type { Cup, Tour } from './cup'
-import { edition, held, pinnacle } from './development'
+import { edition, held, isSupreme } from './development'
 import { byGrade, cards, pool, type Grade } from './pool'
 
 export const MAX_HIGHLIGHTS = 3
@@ -277,21 +277,24 @@ export function recordSeriesLegacy(
   return { legacy: nextLegacy, legacyRecorded: nextRecorded }
 }
 
-export type ProtectionReason = 'cup' | 'trial' | 'locked' | 'squad' | 'last'
+export type ProtectionReason = 'cup' | 'campaign' | 'trial' | 'locked' | 'squad' | 'consignment' | 'last'
 
 export function protectionReasons(c: Club, id: string): ProtectionReason[] {
   const reasons: ProtectionReason[] = []
   if (c.cup?.status === 'active' && c.cup.lineup.includes(id)) reasons.push('cup')
+  if (c.campaignRun && !c.campaignRun.settled && c.campaignRun.lineup.includes(id)) reasons.push('campaign')
   if (c.trialBackup?.squad.includes(id)) reasons.push('trial')
   if (c.locked.includes(id)) reasons.push('locked')
   if (c.squad.includes(id)) reasons.push('squad')
-  if ((c.owned[id] || 0) <= 1) reasons.push('last')
+  const listed = (c.market?.consignments ?? []).filter(item => item.cardId === id).length
+  if (listed > 0) reasons.push('consignment')
+  if ((c.owned[id] || 0) - listed <= 1) reasons.push('last')
   return reasons
 }
 
 /**
- * Number of copies of a base card that may be safely sacrificed (for SBC, Legendary Exchange, or Commemorative Foil).
- * Strictly protects: last collection copy, locked cards, active squad, trial backup squad, and active cup lineup.
+ * Number of copies of a base card that may be safely sacrificed (for SBC, Legendary Exchange, Commemorative Foil, Quick Sell, or Consignment).
+ * Strictly protects: last collection copy, locked cards, active squad, trial backup squad, active cup/campaign lineups, and active consignments.
  */
 export function spareCopies(c: Club, id: string): number {
   if (!Object.prototype.hasOwnProperty.call(cards, id)) return 0
@@ -299,7 +302,9 @@ export function spareCopies(c: Club, id: string): number {
   if (c.squad.includes(id)) return 0
   if (c.trialBackup?.squad.includes(id)) return 0
   if (c.cup?.status === 'active' && c.cup.lineup.includes(id)) return 0
-  return Math.max(0, (c.owned[id] || 0) - 1)
+  if (c.campaignRun && !c.campaignRun.settled && c.campaignRun.lineup.includes(id)) return 0
+  const listed = (c.market?.consignments ?? []).filter(item => item.cardId === id).length
+  return Math.max(0, (c.owned[id] || 0) - 1 - listed)
 }
 
 export function dexCount(c: Club): number {
@@ -437,7 +442,7 @@ export function isFullDex(c: Club): boolean {
 export function foilCostGrade(targetId: string): Grade | undefined {
   const card = edition(targetId)
   if (!card) return undefined
-  return pinnacle(targetId) ? 'S' : card.grade
+  return isSupreme(targetId) ? 'S' : card.grade
 }
 
 export function foilEligibleSpares(c: Club, targetId: string): string[] {

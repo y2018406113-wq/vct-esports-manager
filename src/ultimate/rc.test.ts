@@ -11,15 +11,15 @@ function storage(c:Club){
 const full:Club={...initial(),owned:Object.fromEntries(pool.map(p=>[p.id,2])),peaksOwned:peaks.map(p=>p.id),
   training:Object.fromEntries(pool.map(p=>[p.id,{xp:MAX_XP,path:'strike' as const}]))}
 
-it('空阵、手选、全满自动编队、试阵、还原和旧档均遵守单巅峰与同名互斥',()=>{
+it('空阵、手选、全满自动编队、试阵、还原和旧档均遵守单人多巅峰放开与严格同名互斥',()=>{
   const empty=initial()
   expect(strongestSquad(empty)).toBe(empty)
   const first=place(full,0,'巅峰Demon1')
   expect(place(first,1,'23洛杉矶Demon1')).toBe(first)
-  expect(place(first,1,'巅峰aspas')).toBe(first)
+  expect(place(first,1,'巅峰aspas').squad.slice(0,2)).toEqual(['巅峰Demon1','巅峰aspas'])
   const best=strongestSquad(full)
   expect(buildUltimateTeamMatchPayload(best)).not.toBeNull()
-  expect(best.squad.filter(id=>id.startsWith('巅峰'))).toHaveLength(1)
+  expect(best.squad.filter(id=>id.startsWith('巅峰'))).toHaveLength(3)
   expect(startThemeTrial(best,'youth_storm','tokyo')).toBe(best)
   const trial=startThemeTrial(best,'youth_storm','cn')
   expect(trial.trialBackup?.squad).toEqual(best.squad)
@@ -28,17 +28,19 @@ it('空阵、手选、全满自动编队、试阵、还原和旧档均遵守单�
   expect(restoreTrialSquad(read(storage(trial))).squad).toEqual(best.squad)
   const squad=['巅峰Demon1','巅峰aspas','23洛杉矶Demon1','Life','Life','Less']
   const dirty={...trial,squad,trialBackup:{...trial.trialBackup!,squad}}
-  const clean=['巅峰Demon1','','','Life','']
+  const clean=['巅峰Demon1','巅峰aspas','','Life','']
   expect(read(storage(dirty)).squad).toEqual(clean)
   expect(restoreTrialSquad(dirty).squad).toEqual(clean)
   expect(read(storage(dirty)).trialBackup?.squad).toEqual(clean)
 })
 
-it('按培养后总评选择，包括与巅峰同名的高分普通版的机会成本',()=>{
+it('按培养后总评选择最强不同选手，放开多巅峰后优先上阵高分巅峰且严格同名互斥',()=>{
   const owned=Object.fromEntries(['23洛杉矶Demon1','Life','Less','Biank','leaf'].map(id=>[id,1]))
   const c={...full,owned,peaksOwned:['巅峰Demon1','巅峰aspas']}
-  expect(strongestSquad(c).squad).toContain('巅峰aspas')
-  expect(strongestSquad(c).squad).toContain('23洛杉矶Demon1')
+  const picked=strongestSquad(c).squad
+  expect(picked).toContain('巅峰aspas')
+  expect(picked).toContain('巅峰Demon1')
+  expect(picked).not.toContain('23洛杉矶Demon1')
 })
 
 it('直出不得重复融合，下一张仍从首档递进',()=>{

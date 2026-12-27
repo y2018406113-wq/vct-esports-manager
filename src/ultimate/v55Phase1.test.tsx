@@ -5,7 +5,7 @@ import { MatchSimulator } from '../engine/SimulationLoop'
 import { AceCardModal } from './AceCard'
 import { commit, initial, key, read, type Club } from './club'
 import { enter, format, order, settle, tours, type Tour } from './cup'
-import { cardCap, cupShards, cupXp, GRADE_CAP, matchRewards, MAX_XP, milestones, peaks, pinnacle, preview, specialize, trained } from './development'
+import { cardCap, cupShards, cupXp, darkMatter, GRADE_CAP, matchRewards, MAX_XP, milestones, peaks, pinnacle, preview, specialize, trained } from './development'
 import { morale } from './events'
 import { careerOf, EXCHANGE_GATES, exchangeStatus } from './legacy'
 import { PackPoolModal } from './PackPoolModal'
@@ -124,6 +124,7 @@ describe('V5.5 第一弹：卡包卡池预览与真实抽卡 10 万次大样本 
 
     const N = 100000
     const rand = seeded(20261227 + packKeys.indexOf(pack) * 97)
+    let darkHits = 0
     let peakHits = 0
     let sHits = 0
     let ssrHits = 0
@@ -135,12 +136,15 @@ describe('V5.5 第一弹：卡包卡池预览与真实抽卡 10 万次大样本 
       if (!headlinerAllowed.has(hero!)) throw Error(pack + ' drew unlisted headliner: ' + hero)
       if (!fillerAllowed.has(f1!) || !fillerAllowed.has(f2!)) throw Error(pack + ' drew unlisted filler')
       cardHits.set(hero!, (cardHits.get(hero!) || 0) + 1)
-      if (pinnacle(hero!)) peakHits++
+      if (darkMatter(hero!)) darkHits++
+      else if (pinnacle(hero!)) peakHits++
       else if (cards[hero!]!.grade === 'S') sHits++
       else if (cards[hero!]!.grade === 'SSR') ssrHits++
       else if (cards[hero!]!.grade === 'SR') srHeadHits++
     }
 
+    if (pv.rates.dark === 0) expect(darkHits).toBe(0)
+    else expect(Math.abs(darkHits / N - pv.rates.dark)).toBeLessThan(0.0015)
     if (pv.rates.peak === 0) expect(peakHits).toBe(0)
     else expect(Math.abs(peakHits / N - pv.rates.peak)).toBeLessThan(0.0009)
     expect(Math.abs(sHits / N - pv.rates.S)).toBeLessThan(0.006)
