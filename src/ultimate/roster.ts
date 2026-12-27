@@ -10,11 +10,11 @@ const roles:Record<Card['role'],[AgentRole,Stat]>={
 }
 // 五维已包含签名属性，不再加点。实战打法单独指定。
 const traits:Record<Stat,string>={
-  aim:'24首尔ZmjjKK 23东京ZmjjKK Life whzy 23洛杉矶Demon1 22伊斯坦布尔aspas 22雷克雅未克yay zekken Less 23东京Derke cNed Wo0t Keiko 24上海t3xture something Jinggg BuZz Dep',
-  gameSense:'24首尔nobody Biank heybay yosemite 23洛杉矶Boostio 23洛杉矶C0M leaf trent 23东京Chronicle 23东京Boaster nAts 23东京Leo ANGE1 Enzo Magnum Lakia Zest Laz',
-  clutch:'24首尔Smoggy 25曼谷CHICHOO FengF s0m Shao mindfreak',
-  utility:'24首尔S1Mon Lysoar Knight 23洛杉矶Ethan bang MaKo f0rsakeN Karon d4v41 SugarZ3ro',
-  composure:'24首尔CHICHOO 24马德里TenZ 23洛杉矶Jawgemo mada 23东京Alfajer Boo benjyfishy 24首尔Meteor',
+  aim:'24首尔ZmjjKK 23东京ZmjjKK Life whzy 23洛杉矶Demon1 22伊斯坦布尔aspas 22雷克雅未克yay zekken Less 23东京Derke cNed Wo0t Keiko 24上海t3xture something Jinggg BuZz Dep 25多伦多Rarga Kai Cryocells OXY 24上海MiniBoo kaajak Sayf 25曼谷iZu Primmie Meiy Jemkin',
+  gameSense:'24首尔nobody Biank heybay yosemite 23洛杉矶Boostio 23洛杉矶C0M leaf trent 23东京Chronicle 23东京Boaster nAts 23东京Leo ANGE1 Enzo Magnum Lakia Zest Laz SiuFatBB BerLIN 24马德里johnqt valyn Sacy Saadhak kiNgg RieNs trexx 24上海Munchkin 25曼谷stax invy',
+  clutch:'24首尔Smoggy 25曼谷CHICHOO FengF s0m Shao mindfreak vo0kashu SUYGETSU Flashback',
+  utility:'24首尔S1Mon Lysoar Knight 23洛杉矶Ethan bang MaKo f0rsakeN Karon d4v41 SugarZ3ro Spring rushia AAAAY JonahP Zyppan paTiTek PatMen',
+  composure:'24首尔CHICHOO 24马德里TenZ 23洛杉矶Jawgemo mada 23东京Alfajer Boo benjyfishy 24首尔Meteor Happywei tex Jamppi',
 }
 const stats=Object.keys(traits) as Stat[]
 export const signature=new Map(stats.flatMap(stat=>traits[stat].split(' ').map(id=>[id,stat] as const)))

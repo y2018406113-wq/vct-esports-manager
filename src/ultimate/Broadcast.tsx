@@ -8,7 +8,7 @@ import { play, silence } from './sound'
 export type Bulletin=Spotlight | {key:'morale',message:string,expires:number}
 
 // 记账成功后才显示。只保存本系列的最高已播层级，续播回滚不会重播相同片段。
-export function createRelay(feed:ReturnType<typeof spotlightFeed>,bestOf:1|3,seoul:boolean,
+export function createRelay(feed:ReturnType<typeof spotlightFeed>,bestOf:1|3|5,seoul:boolean,
   muted:boolean,restored:Record<string,number>={},display:(b?:Bulletin)=>void,
   save:(next:Record<string,number>)=>boolean){
   let aired=restored,visible:Bulletin|undefined,timer=0,lastSound=-Infinity

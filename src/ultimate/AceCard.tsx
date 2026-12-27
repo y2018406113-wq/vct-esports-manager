@@ -89,7 +89,7 @@ export function AceCardModal({
   }
 
   return (
-    <div className="ut-screen" onClick={onClose}>
+    <div className="ut-screen ut-screen-top" onClick={onClose}>
       <div
         role="dialog"
         aria-modal="true"
@@ -143,9 +143,27 @@ export function AceCardModal({
                 </div>
                 <p>
                   基础 {base.ovr} · 杯赛培养后 {grown.ovr} · {base.grade}
-                  {base.iglCalling >= 90 ? ' · 高级指挥核心' : ''}
+                  {base.iglCalling >= 90 ? ' · 顶级 IGL 指挥核心' : ''}
                   {career.foil ? ' · 全息鎏金纪念烫印（纯视觉荣誉）' : ''}
                 </p>
+                {(isPeak || isS || base.iglCalling >= 90) && (
+                  <div className="ut-perk-badges" data-testid="ut-perk-badges">
+                    {isPeak ? (
+                      <div className="ut-perk-badge perk-peak" data-testid="ut-perk-peak">
+                        <Sparkles size={13} /> 至尊巅峰特权：杯赛本职特工命中 +6% · 出厂即 98 满级（单套杯赛阵容限上 1 张）
+                      </div>
+                    ) : isS ? (
+                      <div className="ut-perk-badge perk-s" data-testid="ut-perk-s">
+                        <Sparkles size={13} /> S 级特权：杯赛本职特工命中 +2% · 培养上限 97（普通 SSR 上限 95）
+                      </div>
+                    ) : null}
+                    {base.iglCalling >= 90 && (
+                      <div className="ut-perk-badge perk-igl" data-testid="ut-perk-igl">
+                        <Shield size={13} /> 顶级 IGL 指挥（不计入面板总评，实战大幅提升全队战术与胜率）
+                      </div>
+                    )}
+                  </div>
+                )}
                 {ownedCard ? (
                   <div className="ut-actions">
                     {!isPeak && onToggleLock && (
@@ -272,7 +290,7 @@ export function AceCardModal({
                     </p>
                   ) : !fullDex ? (
                     <p className="ut-ace-empty">
-                      点亮全部 60/60 基础图鉴后解锁，消耗 1 张同品质多余副本为已出战或夺冠卡牌加装典藏全息鎏金烫印边框。
+                      点亮全部 {pool.length}/{pool.length} 基础图鉴后解锁，消耗 1 张同品质多余副本为已出战或夺冠卡牌加装典藏全息鎏金烫印边框。
                     </p>
                   ) : career.matches <= 0 && career.titles <= 0 ? (
                     <p className="ut-ace-empty">该卡尚未出战或夺冠，先随队打完至少 1 场杯赛后即可烫印。</p>
@@ -403,7 +421,7 @@ export function LegendaryExchangePanel({ c, save, notify }: ExchangeProps) {
       </div>
 
       <p className="ut-exchange-rule">
-        阀门铁律：S 级图鉴 ≥ {EXCHANGE_GATES.S}/12、SSR 级图鉴 ≥ {EXCHANGE_GATES.SSR}/13 开启　·　严格同品质 4 换 1（禁止跨档）　·　S 与 SSR 终身各限兑 {EXCHANGE_LIMIT} 次　·　严守末张 / 锁卡 / 首发 / 试阵备份保护。
+        阀门铁律：S 级图鉴 ≥ {EXCHANGE_GATES.S}/{byGrade.S.length}、SSR 级图鉴 ≥ {EXCHANGE_GATES.SSR}/{byGrade.SSR.length} 开启　·　严格同品质 4 换 1（禁止跨档）　·　S 与 SSR 终身各限兑 {EXCHANGE_LIMIT} 次　·　严守末张 / 锁卡 / 首发 / 试阵备份保护。
       </p>
 
       {!st.unlocked ? (

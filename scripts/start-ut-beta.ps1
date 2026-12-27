@@ -25,7 +25,7 @@ try {
   Start-Sleep 2
   if($relay.HasExited -or $preview.HasExited){throw 'Local port in use or service could not start'}
   $health=Invoke-RestMethod "http://127.0.0.1:$env:DUEL_PORT/health" -TimeoutSec 5
-  if($health.poolVersion -ne 'ut-beta-20261227-v2' -or $health.protocolVersion -ne 2 -or $health.clockRate -ne 1){throw 'Wrong relay version'}
+  if($health.poolVersion -ne 'ut-beta-20261227-v3' -or $health.protocolVersion -ne 2 -or $health.clockRate -ne 1){throw 'Wrong relay version'}
   $url="http://127.0.0.1:$previewPort/?legends"
   if(!$NoBrowser){Start-Process $url}
   Write-Host "Local beta: $url"

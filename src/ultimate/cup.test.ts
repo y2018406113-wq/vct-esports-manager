@@ -1,6 +1,6 @@
 import { expect,it } from 'vitest'
 import { available,commit,initial,key,openPack,read,stageOf,submit,type Club } from './club'
-import { enter,settle } from './cup'
+import { enter,format,settle } from './cup'
 import { fuse,peaks,specialize } from './development'
 import { pool } from './pool'
 
@@ -111,13 +111,15 @@ it('新档拆首赠按长线杯赛成长，CN 夺冠解锁东京但不速成满�
   for(let round=0;round<12;round++){
     if(c.cup?.status!=='active')c=enter(c,'season-'+round.toString(16),()=>.4,round<6?'cn':'tokyo')
     expect(fuse(c,id)).toBe(c)
-    const isBo3=c.cup!.tour==='tokyo'&&c.cup!.results.length===2
+    const bestOf=format(c.cup!.tour!,c.cup!.results.length)
     const {id:matchId,teamA,teamB}=c.cup!.match
-    const report:Parameters<typeof settle>[1]=isBo3
-      ? {matchId,teamA,teamB,phase:'MATCH_END',
-          bo3:{seriesId:matchId,bestOf:3,currentMapIndex:1,mapOrder:['haven','bind','sunset'],mapScores:[],teamAMapsWon:2,teamBMapsWon:0},
-          mapScoreRecords:['haven','bind'].map(m=>({mapId:m as 'haven'|'bind',teamAScore:13,teamBScore:8,winnerId:teamA.id,mvpPlayerId:teamA.roster[0]!.id}))}
-      : final(c,true)
+    const allMaps=['haven','bind','sunset','lotus','abyss'] as const
+    const needed=Math.ceil(bestOf/2)
+    const report:Parameters<typeof settle>[1]=bestOf===1
+      ? final(c,true)
+      : {matchId,teamA,teamB,phase:'MATCH_END',
+          bo3:{seriesId:matchId,bestOf,currentMapIndex:needed-1,mapOrder:allMaps.slice(0,bestOf),mapScores:[],teamAMapsWon:needed,teamBMapsWon:0},
+          mapScoreRecords:allMaps.slice(0,needed).map(m=>({mapId:m,teamAScore:13,teamBScore:8,winnerId:teamA.id,mvpPlayerId:teamA.roster[0]!.id}))}
     c=settle(c,report)
   }
   expect(c.played).toBe(12)

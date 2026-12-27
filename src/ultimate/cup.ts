@@ -68,7 +68,12 @@ export function unlocked(c:Club){
   }
   return top
 }
-export const format=(tour:Tour,round:number)=>tour==='world'||tour!=='cn' && round===2?3:1
+export function format(tour:Tour,round:number):1|3|5{
+  if(tour==='cn')return 1
+  if(round===2)return 5
+  if(tour==='tokyo')return round===1?3:1
+  return 3
+}
 export function fixture(runId:string,round:number,lineup:string[],tour:Tour='cn',training?:Training){
   const id=runId+'-'+tour+'-'+round
   const enemy=tours[tour].field[round]!
@@ -152,7 +157,7 @@ export function settle(c:Club,s:Final):Club{
   if(won)grant('win',[cup.winPacks[round]!])
   if(champion)grant('title',tours[tour].bonus)
   const results:Cup['results']=[...cup.results,{id:s.matchId,score,winner,receipts}]
-  const growth=develop(c,cup.lineup,won,tour,champion)
+  const growth=develop(c,cup.lineup,won,tour,champion,bestOf)
   if(!won && (growth.played-growth.wins)%2===0)grant('consolation',['basic'])
   const next=won && !champion ? fixture(cup.runId,round+1,cup.lineup,tour,growth.training) : cup.match
   const cleared=champion?Math.max(tierCleared(c),Math.min(order.length-1,order.indexOf(tour)+1)):tierCleared(c)

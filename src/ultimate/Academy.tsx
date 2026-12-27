@@ -110,6 +110,10 @@ export function Academy({c,save,notify,team,cup}:{team:()=>void,cup:()=>void}&Pr
           <div>
             <h2>{id}　<em>Lv.{lv}</em></h2>
             <p>基础 {base.ovr} → 杯赛 {player.ovr}（{base.grade} 级上限 {cap}）　·　{xp} / {MAX_XP} 经验</p>
+            {(base.grade==='S'||base.iglCalling>=90)&&<div className="ut-perk-badges compact">
+              {base.grade==='S'&&<div className="ut-perk-badge perk-s">S 级特权：杯赛本职特工命中 +2% · 培养上限 97（普通 SSR 上限 95）</div>}
+              {base.iglCalling>=90&&<div className="ut-perk-badge perk-igl">顶级 IGL 指挥（不计入面板总评，实战大幅提升全队战术与胜率）</div>}
+            </div>}
             {player.ovr>=cap&&<small>总评已达本稀有度上限（{cap}） · 单项最高 99</small>}
             <progress max={MAX_XP} value={xp}/>
             <div className="ut-milestones">
@@ -120,7 +124,7 @@ export function Academy({c,save,notify,team,cup}:{team:()=>void,cup:()=>void}&Pr
           </div>
           <Routes c={c} id={id} save={save}/>
         </div>
-        <p>杯赛阶梯经验：胜场 CN +45 / 东京 +65 / 洛杉矶 +85 / 首尔 +110 / 全明星 +140；败场 CN +12 / 东京 +20 / 洛杉矶 +28 / 首尔 +38 / 全明星 +50。</p>
+        <p>杯赛阶梯经验：胜场 CN +45 / 东京 +65 / 洛杉矶 +85 / 首尔 +110 / 全明星 +140（国际大赛总决赛 BO5 胜场经验 +25%、夺冠额外 +1 碎片）；败场 CN +12 / 东京 +20 / 洛杉矶 +28 / 首尔 +38 / 全明星 +50。</p>
         <p>重复卡加速：每多持有 1 份同版 +{DUPLICATE_BOOST_STEP}（上限 +{DUPLICATE_BOOST_CAP}，已计 {t?.boost??0}，不扣卡）。分稀有度封顶：R ≤ 85 / SR ≤ 90 / SSR ≤ 95 / S ≤ 97 / 巅峰 98（基础 95–96 特殊卡至少保留 +1 成长空间）。</p>
         <div className="ut-actions"><button onClick={team}>调整首发</button><button className="ut-main" onClick={cup}>前往杯赛 →</button></div>
         <div className="ut-library">{list.map(p=><button key={p.id} aria-pressed={id===p.id} onClick={()=>{select(p.id);window.scrollTo(0,0)}}>

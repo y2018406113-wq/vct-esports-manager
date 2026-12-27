@@ -53,7 +53,7 @@ it('三个 98 均按五维加权，复用本人照片，普通 60 卡池与联�
     for(const fair of [true,false])expect(lineupIssue([p.id,...rentals.fair.slice(1)],fair)).toBeTruthy()
     expect(place(ready(),0,p.id).squad).toEqual(squad)
     const c=place(fuse(ready(),p.id),0,p.id)
-    expect(Object.keys(c.owned)).toHaveLength(60)
+    expect(Object.keys(c.owned)).toHaveLength(96)
     expect(place(c,1,p.image.slice(4))).toBe(c)
     expect(buildUltimateTeamMatchPayload(c)!.lineup[0]!.ovr).toBe(98)
     expect(enter({...c,unlocked:1},'r1',Math.random,'tokyo').cup!.match.teamA.roster[0]).toMatchObject({rating:98,traits:p.traits})

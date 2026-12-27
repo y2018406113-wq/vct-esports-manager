@@ -7,7 +7,7 @@ import { byGrade, cards, pool, type Grade } from './pool'
 
 export const MAX_HIGHLIGHTS = 3
 export const MAX_LEGACY_RECORDED = 160
-export const EXCHANGE_GATES = { S: 10, SSR: 11 } as const
+export const EXCHANGE_GATES = { S: 15, SSR: 18 } as const
 export const EXCHANGE_COST = 4
 export const EXCHANGE_LIMIT = 2
 export type ExchangeGrade = keyof typeof EXCHANGE_GATES
@@ -448,7 +448,7 @@ export function foilEligibleSpares(c: Club, targetId: string): string[] {
 
 export function canApplyFoil(c: Club, targetId: string, costCardId: string): string {
   if (c.result) return '请先完成当前开包结算'
-  if (!isFullDex(c)) return '需先点亮全部 60/60 基础图鉴后解锁纪念烫印'
+  if (!isFullDex(c)) return '需先点亮全部 ' + pool.length + '/' + pool.length + ' 基础图鉴后解锁纪念烫印'
   if (!held(c, targetId)) return '尚未持有目标卡牌'
   const career = careerOf(c, targetId)
   if (career.foil) return '该卡牌已完成纪念烫印'

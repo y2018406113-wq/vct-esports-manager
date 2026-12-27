@@ -65,8 +65,9 @@ export function spotlightFeed(match:Cup['match'],side:TeamSide='A'){
 }
 
 // 依据固定队的系列胜图数判断赛点，BO1 不把首图当成决胜图。
-export function morale(frame:Frame,bestOf:1|3){
+export function morale(frame:Frame,bestOf:1|3|5){
   if(frame.phase!=='BUY_PHASE')return
-  if(bestOf===3 && frame.bo3.currentMapIndex===2 && frame.round.roundNumber===1)return '决胜图'
-  if((bestOf===1 || frame.bo3.teamAMapsWon===1) && frame.teamARounds>=12 && frame.teamARounds>frame.teamBRounds)return '赛点'
+  if(bestOf>1 && frame.bo3.currentMapIndex===bestOf-1 && frame.round.roundNumber===1)return '决胜图'
+  const needed=Math.ceil(bestOf/2)
+  if((bestOf===1 || frame.bo3.teamAMapsWon===needed-1) && frame.teamARounds>=12 && frame.teamARounds>frame.teamBRounds)return '赛点'
 }

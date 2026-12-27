@@ -87,6 +87,7 @@ describe('authoritative friend duel (Beta 2.2: full 2.5D observer, VCT timeouts,
     expect(() => validateEnvelope({ v: 1, poolVersion: POOL_VERSION, type: 'PING' })).toThrow('协议版本不匹配')
     expect(() => validateEnvelope({ v: 99, poolVersion: POOL_VERSION, type: 'PING' })).toThrow('协议版本不匹配')
     expect(() => validateEnvelope({ v: 2, poolVersion: 'ut-beta-20261227-v1', type: 'PING' })).toThrow('Card pool version mismatch')
+    expect(() => validateEnvelope({ v: 2, poolVersion: 'ut-beta-20261227-v2', type: 'PING' })).toThrow('Card pool version mismatch')
     expect(validateEnvelope({ v: 2, poolVersion: POOL_VERSION, type: 'PING' }).type).toBe('PING')
     expect(lineupIssue(rentals.fair, true)).toBe('')
     expect(lineupIssue(rentals.peak, true)).not.toBe('')

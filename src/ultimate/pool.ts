@@ -7,7 +7,7 @@ export type Grade = 'R'|'SR'|'SSR'|'S'
 const events = {
   '24首尔':'2024-seoul', '23东京':'2023-tokyo', '23洛杉矶':'2023-losangeles',
   '22伊斯坦布尔':'2022-istanbul', '25曼谷':'2025-bangkok', '24马德里':'2024-madrid',
-  '22雷克雅未克':'2022-reykjavik', '24上海':'2024-shanghai',
+  '22雷克雅未克':'2022-reykjavik', '24上海':'2024-shanghai', '25多伦多':'2025-toronto',
 }
 type Row = [string, string, keyof typeof roles, number, string, (keyof typeof events)?]
 function roster(region:Region, rows:Row[]) {
@@ -35,6 +35,15 @@ export const pool = [
     ['Knight','BLG','先锋',77,'先声夺人'],
     ['heybay','TE','控场',76,'临场应变'],
     ['yosemite','BLG','哨卫',74,'绕后奇袭'],
+    ['Rarga','XLG','决斗',94,'破阵烈焰','25多伦多'],
+    ['Spring','WOL','控场',90,'狼群脊梁'],
+    ['Kai','TE','决斗',89,'锋芒毕露'],
+    ['vo0kashu','DRG','哨卫',88,'寒冰堡垒'],
+    ['SiuFatBB','WOL','先锋',84,'热血统帅'],
+    ['Happywei','XLG','哨卫',82,'稳健防线'],
+    ['BerLIN','FPX','控场',79,'奇谋控图'],
+    ['rushia','BLG','控场',78,'暗涌封烟'],
+    ['AAAAY','FPX','先锋',76,'多面协防'],
   ]),
   ...roster('AMERICAS', [
     ['Demon1','EG','决斗',97,'恶魔降临','23洛杉矶'],
@@ -52,6 +61,15 @@ export const pool = [
     ['trent','G2','先锋',78,'致命侦察'],
     ['bang','100T','控场',76,'静默封烟'],
     ['mada','NRG','决斗',75,'先手开道'],
+    ['johnqt','SEN','哨卫',94,'马德里统帅','24马德里'],
+    ['valyn','G2','控场',91,'冷血司令'],
+    ['Sacy','SEN','先锋',90,'双冠老兵'],
+    ['Cryocells','100T','决斗',85,'冰锋长狙'],
+    ['OXY','C9','决斗',83,'疾风破阵'],
+    ['Saadhak','LOUD','先锋',82,'桑巴大脑'],
+    ['kiNgg','LEV','控场',79,'安第斯王'],
+    ['JonahP','G2','先锋',78,'钢铁拼图'],
+    ['tex','LEV','哨卫',77,'冷面守区'],
   ]),
   ...roster('EMEA', [
     ['Derke','FNC','决斗',96,'北境锋刃','23东京'],
@@ -69,6 +87,15 @@ export const pool = [
     ['benjyfishy','TH','哨卫',76,'致命架点'],
     ['Enzo','TL','先锋',75,'猎场回声'],
     ['Magnum','KC','哨卫',74,'侧翼壁垒'],
+    ['MiniBoo','TH','决斗',95,'疾电突袭','24上海'],
+    ['RieNs','TH','先锋',91,'苍穹猎鹰'],
+    ['SUYGETSU','NAVI','哨卫',90,'冰血残局'],
+    ['kaajak','FNC','决斗',89,'新星利刃'],
+    ['Sayf','VIT','决斗',85,'独行孤狼'],
+    ['trexx','VIT','先锋',82,'精准拆解'],
+    ['Zyppan','NAVI','先锋',79,'爆弹节拍'],
+    ['Jamppi','TL','哨卫',78,'全能老枪'],
+    ['paTiTek','TH','控场',77,'火线救主'],
   ]),
   ...roster('PACIFIC', [
     ['t3xture','GEN','决斗',93,'撕裂防线','24上海'],
@@ -86,6 +113,15 @@ export const pool = [
     ['SugarZ3ro','ZETA','控场',76,'幻烟迷阵'],
     ['Laz','ZETA','哨卫',75,'单人防区'],
     ['mindfreak','PRX','控场',74,'逆转时刻'],
+    ['Munchkin','GEN','先锋',94,'上海统帅','24上海'],
+    ['stax','T1','先锋',94,'曼谷铁血','25曼谷'],
+    ['iZu','T1','决斗',95,'曼谷双枪','25曼谷'],
+    ['Primmie','TLN','决斗',90,'泰坦枪王'],
+    ['PatMen','PRX','先锋',85,'纸龙新刃'],
+    ['Flashback','DRX','哨卫',82,'暗影单带'],
+    ['Meiy','DFM','决斗',79,'樱刃疾锋'],
+    ['invy','TS','先锋',78,'岛屿脊梁'],
+    ['Jemkin','RRQ','决斗',77,'冷冽尖刀'],
   ]),
 ]
 export type Card = typeof pool[number]
@@ -136,4 +172,162 @@ export function championPool(pack:'laWinner'|'seoulWinner',s:boolean,roll:number
     return s && roll<.8?[demon,demon,cards['23洛杉矶Boostio']!]:all
   }
   return roll<(s?.9:.8)?all.filter(c=>c.team==='EDG' && c.event==='24首尔'):all
+}
+
+export type PackPreviewTier = 'PEAK' | Grade
+export interface PackPreviewCard {
+  id: string
+  featured: boolean
+  rate: number
+  slot: 'headliner' | 'filler' | 'both'
+}
+export interface PackPreviewGroup {
+  tier: PackPreviewTier
+  label: string
+  headlinerRate: number
+  fillerRate: number
+  cards: PackPreviewCard[]
+}
+export interface PackPreviewData {
+  pack: Pack
+  rates: {
+    peak: number
+    S: number
+    SSR: number
+    SR: number
+    fillerSR: number
+    fillerR: number
+  }
+  groups: PackPreviewGroup[]
+  allIds: string[]
+}
+
+function buildWeightedList(
+  baseList: Card[],
+  tierRate: number,
+  weightedPool: Card[] | null,
+  weightedProb: number,
+): PackPreviewCard[] {
+  const weights = new Map<string, number>()
+  const featuredIds = new Set<string>()
+  const baseWeight = weightedPool ? (1 - weightedProb) / baseList.length : 1 / baseList.length
+  for (const c of baseList) weights.set(c.id, (weights.get(c.id) || 0) + tierRate * baseWeight)
+  if (weightedPool && weightedPool.length > 0 && weightedProb > 0) {
+    const share = (tierRate * weightedProb) / weightedPool.length
+    for (const c of weightedPool) {
+      featuredIds.add(c.id)
+      weights.set(c.id, (weights.get(c.id) || 0) + share)
+    }
+  }
+  return baseList
+    .slice()
+    .sort((a, b) => Number(featuredIds.has(b.id)) - Number(featuredIds.has(a.id)) || b.ovr - a.ovr || a.id.localeCompare(b.id))
+    .map(c => ({
+      id: c.id,
+      featured: featuredIds.has(c.id),
+      rate: weights.get(c.id) || 0,
+      slot: 'headliner' as const,
+    }))
+}
+
+/**
+ * Dynamically derives the exact pack pool, per-tier rates, and featured cards
+ * directly from the same `packs` / `early` / `byGrade` / `championPool` / `peakIds`
+ * tables used by `draw()`.
+ */
+export function packPreview(pack: Pack): PackPreviewData {
+  const p = packs[pack]
+  const group = pack === 'basic' || pack === 'league' || pack === 'gold' ? early : byGrade
+  const srHead = Math.max(0, +(1 - p.peak - p.s - p.gold).toFixed(6))
+  const groups: PackPreviewGroup[] = []
+
+  if (p.peak > 0) {
+    groups.push({
+      tier: 'PEAK',
+      label: '98 至尊巅峰（彩蛋直出）',
+      headlinerRate: p.peak,
+      fillerRate: 0,
+      cards: peakIds.map(id => ({ id, featured: true, rate: p.peak / peakIds.length, slot: 'headliner' })),
+    })
+  }
+
+  if (p.s > 0) {
+    let sCards: PackPreviewCard[]
+    if ('target' in p) {
+      sCards = [{ id: p.target, featured: true, rate: p.s, slot: 'headliner' }]
+    } else if (pack === 'laWinner') {
+      sCards = buildWeightedList(byGrade.S, p.s, championPool('laWinner', true, 0), 0.8)
+    } else if (pack === 'seoulWinner') {
+      sCards = buildWeightedList(byGrade.S, p.s, championPool('seoulWinner', true, 0), 0.9)
+    } else if ('event' in p) {
+      sCards = buildWeightedList(byGrade.S, p.s, byGrade.S.filter(c => c.event === p.event), 0.8)
+    } else {
+      sCards = buildWeightedList(group.S, p.s, null, 0)
+    }
+    groups.push({
+      tier: 'S',
+      label: 'S 级传奇红卡',
+      headlinerRate: p.s,
+      fillerRate: 0,
+      cards: sCards,
+    })
+  }
+
+  if (p.gold > 0) {
+    let ssrCards: PackPreviewCard[]
+    if (pack === 'seoulWinner') {
+      ssrCards = buildWeightedList(byGrade.SSR, p.gold, championPool('seoulWinner', false, 0), 0.8)
+    } else if (pack === 'laWinner') {
+      ssrCards = buildWeightedList(byGrade.SSR, p.gold, null, 0)
+    } else {
+      ssrCards = buildWeightedList(group.SSR, p.gold, null, 0)
+    }
+    groups.push({
+      tier: 'SSR',
+      label: 'SSR 级大师金卡',
+      headlinerRate: p.gold,
+      fillerRate: 0,
+      cards: ssrCards,
+    })
+  }
+
+  groups.push({
+    tier: 'SR',
+    label: srHead > 0 ? 'SR 级精英紫卡（主位 / 副位）' : 'SR 级精英紫卡（其余 2 张副位）',
+    headlinerRate: srHead,
+    fillerRate: 0.35,
+    cards: byGrade.SR
+      .slice()
+      .sort((a, b) => b.ovr - a.ovr || a.id.localeCompare(b.id))
+      .map(c => ({
+        id: c.id,
+        featured: false,
+        rate: srHead / byGrade.SR.length,
+        slot: srHead > 0 ? 'both' : 'filler',
+      })),
+  })
+
+  groups.push({
+    tier: 'R',
+    label: 'R 级新锐蓝卡（其余 2 张副位）',
+    headlinerRate: 0,
+    fillerRate: 0.65,
+    cards: byGrade.R
+      .slice()
+      .sort((a, b) => b.ovr - a.ovr || a.id.localeCompare(b.id))
+      .map(c => ({
+        id: c.id,
+        featured: false,
+        rate: 0,
+        slot: 'filler',
+      })),
+  })
+
+  const allIds = [...new Set(groups.flatMap(g => g.cards.map(c => c.id)))]
+  return {
+    pack,
+    rates: { peak: p.peak, S: p.s, SSR: p.gold, SR: srHead, fillerSR: 0.35, fillerR: 0.65 },
+    groups,
+    allIds,
+  }
 }

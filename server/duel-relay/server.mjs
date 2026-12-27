@@ -15,6 +15,8 @@ const localOrigins = new Set([
   'http://localhost:4300',
   'http://127.0.0.1:4302',
   'http://localhost:4302',
+  'http://127.0.0.1:4303',
+  'http://localhost:4303',
   'http://127.0.0.1:4301',
   'http://localhost:4301',
   'http://127.0.0.1:5173',

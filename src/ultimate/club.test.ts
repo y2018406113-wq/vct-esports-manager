@@ -9,9 +9,9 @@ function seeded(seed:number){
 const full=(copies=1):ReturnType<typeof initial>=>({...initial(),played:45,owned:Object.fromEntries(pool.map(p=>[p.id,copies]))})
 describe('传奇典藏',()=>{
   it('四区、分档、卡面与实拍清单',()=>{
-    expect(Object.keys(cards)).toHaveLength(60)
-    expect(regions.map(r=>pool.filter(p=>p.region===r).length)).toEqual([15,15,15,15])
-    expect(Object.values(byGrade).map(a=>a.length)).toEqual([20,15,13,12])
+    expect(Object.keys(cards)).toHaveLength(96)
+    expect(regions.map(r=>pool.filter(p=>p.region===r).length)).toEqual([24,24,24,24])
+    expect(Object.values(byGrade).map(a=>a.length)).toEqual([32,24,22,18])
     expect(byGrade.S.every(p=>p.image && p.event)).toBe(true)
     expect(pool.every(p=>p.trait.length>=4 && p.trait.length<=6)).toBe(true)
   })

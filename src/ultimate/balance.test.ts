@@ -84,7 +84,8 @@ it('15 队实际评级、图熟练单调递增、不降级传奇 IGL、AI 正向
     }
     expect(Object.values(m.teamA.mapMastery).every(v=>v===80)).toBe(true)
     expect(Math.min(...Object.values(m.teamB.mapMastery).slice(0,7))).toBe(expectedMastery[tour])
-    if(tour==='world')expect(format(tour,round)).toBe(3)
+    const expectedBo=tour==='cn'?[1,1,1]:tour==='tokyo'?[1,3,5]:[3,3,5]
+    expect(format(tour,round)).toBe(expectedBo[round])
   }
   // Legendary IGLs are not downgraded
   const fnc=fixture('r1',2,legends,'tokyo').teamB.roster.find(p=>p.name==='Boaster')!
