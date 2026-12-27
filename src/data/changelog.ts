@@ -1,6 +1,6 @@
 import archiveUrl from './changelogArchive.json?url';
 
-export const APP_VERSION = 'v5.5.0';
+export const APP_VERSION = 'v5.6.0';
 
 export interface ChangelogRelease {
   version: string;
@@ -11,15 +11,14 @@ export interface ChangelogRelease {
 
 // Update APP_VERSION and LATEST_CHANGELOG on release; move the old latest to
 // changelogArchive.json, updating ARCHIVE_COUNT. History must stay lazy.
-export const LATEST_CHANGELOG: ChangelogRelease = {version:APP_VERSION,title:'《传奇典藏》暗物质季大版本',entries:[
-    {title:'VC 经济与 14 档卡包商店',description:'新增电竞币（VC）、赛区/决斗/指挥/暗物质豪华包与五连礼盒，支持重复卡一键快卖与未拆卡包卖包换 VC。'},
-    {title:'全服玩家真人拍卖行',description:'主站支持真人挂牌与秒拍，内置价格走廊防砸盘、10% 交易税与并发防重拍；镜像站自动切本地动态行情。'},
-    {title:'6 张暗物质黑卡与阵容解禁',description:'新增 6 张 99/98 黑金暗物质卡、Walkout 3.0 与碎片兑换；单人杯赛/战役放开黑卡与巅峰人数限制（同名互斥，好友对决仍禁用）。'},
-    {title:'6 章 24 关「VCT 传奇战役」',description:'重走经典 VCT 历程，含第 6 章暗物质试炼与 5 黑卡暗物质全明星 BO5 终极对决。'},
-    {title:'俱乐部 7 图地图熟练度',description:'实战与复盘特训双轨提升（80→92）带来真实赛场增益，好友实时对决对称锁定 80。'},
+export const LATEST_CHANGELOG: ChangelogRelease = {version:APP_VERSION,title:'《传奇典藏》V5.6 品质跃迁与拍卖行 2.0',note:'2026-12-27',entries:[
+    {title:'原创战术卡面焕新',description:'决斗翼刃、先锋脉冲眼、控场星环、哨卫棱镜，四种位置纹章搭配四大赛区图腾。全套原创矢量卡面区分六档品质，暗物质卡独享星云流光。'},
+    {title:'全服拍卖行 2.0',description:'搜选手名，按品质、赛区、位置筛选，或只看图鉴还缺的卡。支持按价格、总评、上架时间排序，新增捡漏与溢价标记。全服和本地寄售有 VC 待领时，转会市场都会亮红点。'},
+    {title:'每日三项、每周三项传奇任务',description:'在卡包仓库查看任务。打比赛、拆包、训练特训和市场交易都能推进进度，红点亮起即可一键领取已完成的奖励。'},
+    {title:'八项体验修复',description:'修复页面切换时的 Hook 顺序异常、战役与杯赛重叠、战役结算阵容版本逐位校验不严、无关操作刷新首批货架、镜像站误发市场请求、连点重复交易、小屏徽章遮挡和本地寄售漏提醒。'},
   ]};
 
-export const ARCHIVE_COUNT = 47;
+export const ARCHIVE_COUNT = 48;
 let archiveLoad: Promise<readonly ChangelogRelease[]> | undefined;
 
 // Fetch a versioned data asset, not a module: a failed history request must
