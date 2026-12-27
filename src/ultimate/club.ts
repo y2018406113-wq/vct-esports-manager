@@ -1,4 +1,5 @@
-import { cards, draw, pool, type Pack } from './pool'
+import { byGrade, cards, draw, pool, type Pack } from './pool'
+import { clubMapMastery, defaultMapMastery, type ClubMapMastery } from './mapMastery'
 
 import {
   DARK_DUP_COINS,
@@ -29,6 +30,7 @@ export interface Club {
   darkOwned?:string[]
   darkShards?:number
   coins?:number
+  mapMastery?:Partial<ClubMapMastery>
   market?:import('./market').MarketState
   campaigns?:import('./campaign').CampaignProgress
   campaignRun?:import('./campaign').CampaignRun
@@ -65,11 +67,13 @@ export interface Club {
     duplicates:boolean[]
     peakCompensation?:{id:string,shards:number,elitePacks:number}
     darkCompensation?:{id:string,darkShards:number,coins:number}
+    boxAllIds?:string[]
+    boxSummary?:{packCount:number,totalCards:number,sPlusCount:number,ssrCount:number,newCount:number}
   }
 }
 export function initial():Club {
   return {schemaVersion:BETA_SCHEMA,poolVersion:POOL_VERSION,economyVersion:ECONOMY_VERSION,revision:0,stock:{basic:3,league:2},gifts:{basic:3,league:2},owned:{},progress:{cycle:0,clutch:0,demon:0,king:0},
-    locked:[], squad:['','','','',''],earned:[],muted:false,trainingVersion:3,peaksOwned:[],peaksFused:[],darkOwned:[],darkShards:0,coins:WELCOME_COINS,laPlusWins:0}
+    locked:[], squad:['','','','',''],earned:[],muted:false,trainingVersion:3,peaksOwned:[],peaksFused:[],darkOwned:[],darkShards:0,coins:WELCOME_COINS,mapMastery:defaultMapMastery(),laPlusWins:0}
 }
 export function read(store:Storage):Club {
   const raw=store.getItem(key)
@@ -82,7 +86,7 @@ export function read(store:Storage):Club {
 function migrateClub(club:Club):Club {
   if(club.schemaVersion===1&&club.poolVersion==='ut-beta-20261227-v1'&&club.economyVersion===1)
     return {...club,poolVersion:POOL_VERSION,economyVersion:ECONOMY_VERSION,
-      peak:undefined,peaksOwned:[],peaksFused:[],darkOwned:[],darkShards:0,coins:WELCOME_COINS,training:{},trainingVersion:3,played:0,wins:0,awayWins:0,laPlusWins:0,shards:0}
+      peak:undefined,peaksOwned:[],peaksFused:[],darkOwned:[],darkShards:0,coins:WELCOME_COINS,mapMastery:defaultMapMastery(),training:{},trainingVersion:3,played:0,wins:0,awayWins:0,laPlusWins:0,shards:0}
   const normalized=club.schemaVersion===1&&club.poolVersion==='ut-beta-20261227-v2'&&club.economyVersion===ECONOMY_VERSION
     ? {...club,poolVersion:POOL_VERSION}
     : club
@@ -91,6 +95,7 @@ function migrateClub(club:Club):Club {
   const darkOwned=ownedDarkMatters(normalized)
   const darkShards=normalized.darkShards??0
   const coins=normalized.coins??WELCOME_COINS
+  const mapMastery=clubMapMastery(normalized)
   if(normalized.trainingVersion===undefined||normalized.trainingVersion===2){
     const peaksOwned=ownedPeaks(normalized)
     const peaksFused=fusedPeaks(normalized)
@@ -104,6 +109,7 @@ function migrateClub(club:Club):Club {
       darkOwned,
       darkShards,
       coins,
+      mapMastery,
       laPlusWins:normalized.laPlusWins??0,
     }
   }
@@ -111,8 +117,8 @@ function migrateClub(club:Club):Club {
   const peaksOwned=ownedPeaks(normalized)
   const peaksFused=fusedPeaks(normalized)
   if(!normalized.peaksOwned||!normalized.peaksFused||normalized.laPlusWins===undefined||
-    normalized.coins===undefined||normalized.darkOwned===undefined||normalized.darkShards===undefined){
-    return {...normalized,peak:peaksOwned[0],peaksOwned,peaksFused,darkOwned,darkShards,coins,laPlusWins:normalized.laPlusWins??0}
+    normalized.coins===undefined||normalized.darkOwned===undefined||normalized.darkShards===undefined||!normalized.mapMastery){
+    return {...normalized,peak:peaksOwned[0],peaksOwned,peaksFused,darkOwned,darkShards,coins,mapMastery,laPlusWins:normalized.laPlusWins??0}
   }
   return normalized
 }
@@ -142,7 +148,6 @@ export function openPack(c:Club,pack:Pack,random=Math.random):Club {
   if(c.result || !c.stock[pack]) return c
   // 同档混存时先拆比赛所得，赛后直接开包也按正常掉率。
   const left=c.gifts?.[pack]===c.stock[pack]?c.gifts?.[pack]:0
-  const ids=left?drawRookies(c,random):draw(pack,random)
   const owned={...c.owned}
   const stock={...c.stock,[pack]:c.stock[pack]!-1}
   let shards=c.shards??0
@@ -152,12 +157,16 @@ export function openPack(c:Club,pack:Pack,random=Math.random):Club {
   const nextDark=[...ownedDarkMatters(c)]
   let peakCompensation:{id:string,shards:number,elitePacks:number}|undefined
   let darkCompensation:{id:string,darkShards:number,coins:number}|undefined
-  const duplicates=ids.map(id=>{
+  const credit=(id:string):boolean=>{
     if(darkMatter(id)){
       if(nextDark.includes(id)){
         darkShards+=DARK_DUP_SHARDS
         coins+=DARK_DUP_COINS
-        darkCompensation={id,darkShards:DARK_DUP_SHARDS,coins:DARK_DUP_COINS}
+        darkCompensation={
+          id,
+          darkShards:(darkCompensation?.darkShards??0)+DARK_DUP_SHARDS,
+          coins:(darkCompensation?.coins??0)+DARK_DUP_COINS,
+        }
         return true
       }
       nextDark.push(id)
@@ -167,14 +176,51 @@ export function openPack(c:Club,pack:Pack,random=Math.random):Club {
       if(nextPeaks.includes(id)){
         shards+=PEAK_DUP_SHARDS
         stock.elite=(stock.elite??0)+1
-        peakCompensation={id,shards:PEAK_DUP_SHARDS,elitePacks:1}
+        peakCompensation={
+          id,
+          shards:(peakCompensation?.shards??0)+PEAK_DUP_SHARDS,
+          elitePacks:(peakCompensation?.elitePacks??0)+1,
+        }
         return true
       }
       nextPeaks.push(id)
       return false
     }
     return add(owned,id)
-  })
+  }
+
+  let ids:string[]
+  let duplicates:boolean[]
+  let boxAllIds:string[]|undefined
+  let boxSummary:{packCount:number,totalCards:number,sPlusCount:number,ssrCount:number,newCount:number}|undefined
+
+  if(pack==='deluxe_box'){
+    // 五连精选礼盒：一次开出 5 包共 15 张卡，保底至少 1 张 S / 至尊巅峰 / 暗物质黑卡
+    const batches=[0,1,2,3,4].map(()=>draw('deluxe_box',random))
+    const isSPlus=(id:string)=>Boolean(darkMatter(id)||pinnacle(id)||cards[id]?.grade==='S')
+    if(!batches.some(b=>isSPlus(b[0]!))){
+      const guaranteedS=byGrade.S[Math.floor(random()*byGrade.S.length)]!.id
+      batches[4]![0]=guaranteedS
+    }
+    const allIds=batches.flat()
+    const allDups=allIds.map(id=>credit(id))
+    const rank=(id:string)=>(darkMatter(id)?400:pinnacle(id)?300:cards[id]?.grade==='S'?200:cards[id]?.grade==='SSR'?100:0)+(edition(id)?.ovr??0)
+    const indexed=allIds.map((id,idx)=>({id,dup:allDups[idx]!,score:rank(id)})).sort((a,b)=>b.score-a.score)
+    ids=indexed.slice(0,3).map(x=>x.id)
+    duplicates=indexed.slice(0,3).map(x=>x.dup)
+    boxAllIds=allIds
+    boxSummary={
+      packCount:5,
+      totalCards:allIds.length,
+      sPlusCount:allIds.filter(isSPlus).length,
+      ssrCount:allIds.filter(id=>cards[id]?.grade==='SSR').length,
+      newCount:allDups.filter(d=>!d).length,
+    }
+  }else{
+    ids=left?drawRookies(c,random):draw(pack,random)
+    duplicates=ids.map(id=>credit(id))
+  }
+
   return {
     ...c,
     owned,
@@ -193,6 +239,7 @@ export function openPack(c:Club,pack:Pack,random=Math.random):Club {
       duplicates,
       ...(peakCompensation?{peakCompensation}:{}),
       ...(darkCompensation?{darkCompensation}:{}),
+      ...(boxAllIds?{boxAllIds,boxSummary}:{}),
     },
   }
 }

@@ -38,6 +38,20 @@ import {
   specialties,
   trained,
 } from './development'
+import {
+  ACTIVE_MAP_POOL,
+  canTrainMap,
+  clubMapMastery,
+  MAP_LOSS_GAIN,
+  MAP_MASTERY_CAP,
+  MAP_MASTERY_DEFAULT,
+  MAP_TRAIN_COST,
+  MAP_TRAIN_GAIN,
+  MAP_WIN_GAIN,
+  mapDisplayName,
+  mapMasteryTier,
+  trainMap,
+} from './mapMastery'
 import { play } from './sound'
 import './academy.css'
 
@@ -86,7 +100,7 @@ function Routes({c,id,save}:{c:Club,id:string,save:Props['save']}){
 }
 
 export function Academy({c,save,notify,team,cup}:{team:()=>void,cup:()=>void}&Props){
-  const [tab,setTab]=useState<'train'|'peak'|'dark'>('train')
+  const [tab,setTab]=useState<'train'|'maps'|'peak'|'dark'>('train')
   const [pick,select]=useState('')
   const [inspectId,setInspectId]=useState<string|undefined>()
   const list=pool.filter(p=>c.owned[p.id]).sort((a,b)=>
@@ -99,14 +113,17 @@ export function Academy({c,save,notify,team,cup}:{team:()=>void,cup:()=>void}&Pr
   const cap=base?cardCap(base):97
   const peaksList=ownedPeaks(c)
   const darkList=ownedDarkMatters(c)
+  const mastery=clubMapMastery(c)
+  const avgMap=(ACTIVE_MAP_POOL.reduce((sum,m)=>sum+mastery[m],0)/ACTIVE_MAP_POOL.length).toFixed(1)
   return <section className="ut-academy">
-    <small>梦之队　/　{c.played??0} 场　·　{c.wins??0} 胜　·　{c.shards??0} 冠军碎片　·　{c.darkShards??0} 暗物质碎片　·　巅峰 {peaksList.length}/3 · 暗物质 {darkList.length}/6</small>
+    <small>梦之队　/　{c.played??0} 场　·　{c.wins??0} 胜　·　{(c.coins??0).toLocaleString()} VC　·　{c.shards??0} 冠军碎片　·　{c.darkShards??0} 暗物质碎片　·　7 图均熟 {avgMap}</small>
     <div className="ut-switch">
       <button aria-pressed={tab==='train'} onClick={()=>setTab('train')}>选手培养</button>
+      <button aria-pressed={tab==='maps'} data-testid="ut-academy-maps-tab" onClick={()=>setTab('maps')}>7 图熟练度（均 {avgMap}）</button>
       <button aria-pressed={tab==='peak'} onClick={()=>setTab('peak')}>巅峰融合 {peaksList.length?`(${peaksList.length}/3)`:''}</button>
       <button aria-pressed={tab==='dark'} data-testid="ut-academy-dark-tab" onClick={()=>setTab('dark')}>暗物质兑换 {darkList.length?`(${darkList.length}/6)`:''}</button>
     </div>
-    {tab==='dark'?<DarkMatterForge {...{c,save,notify,team,onInspect:setInspectId}}/>:tab==='peak'?<Summit {...{c,save,notify,team,cup,onInspect:setInspectId}}/>:!id||!player||!base?
+    {tab==='maps'?<MapMasteryPanel c={c} save={save} notify={notify}/>:tab==='dark'?<DarkMatterForge {...{c,save,notify,team,onInspect:setInspectId}}/>:tab==='peak'?<Summit {...{c,save,notify,team,cup,onInspect:setInspectId}}/>:!id||!player||!base?
       <p>先在仓库拆开首赠包，再让五位选手报名杯赛。赢 3–4 场即可升至 Lv.1，达成 Lv.2 解锁专精。</p>:
       <>
         <div className="ut-training">
@@ -280,6 +297,53 @@ function DarkMatterForge({c,save,notify,team,onInspect}:{team:()=>void,onInspect
               <button type="button" className="ut-mini-btn" onClick={()=>onInspect(dm.id)}>详情与履历</button>
             </div>
           </div>
+        </article>
+      })}
+    </div>
+  </div>
+}
+
+function MapMasteryPanel({c,save,notify}:Props){
+  const mastery=clubMapMastery(c)
+  const coins=c.coins??0
+  return <div className="ut-maps-panel" data-testid="ut-maps-panel">
+    <p>俱乐部 7 张现役排位图初始熟练度均为 <strong>{MAP_MASTERY_DEFAULT}</strong>（上限 <strong>{MAP_MASTERY_CAP}</strong>）。在单人杯赛或传奇战役完整打完每张地图后自动成长（赢 +{MAP_WIN_GAIN} / 输 +{MAP_LOSS_GAIN}），也可消耗 <strong>{MAP_TRAIN_COST} VC</strong> 进行战术复盘特训 +{MAP_TRAIN_GAIN}。单人杯赛与传奇战役 BP 选图及局内表现真实生效；好友实时对决严格锁定双方 7 图对称 80。</p>
+    <div className="ut-maps-grid">
+      {ACTIVE_MAP_POOL.map(mapId=>{
+        const val=mastery[mapId]
+        const tier=mapMasteryTier(val)
+        const err=canTrainMap(c,mapId)
+        const pct=Math.max(0,Math.min(100,((val-MAP_MASTERY_DEFAULT)/(MAP_MASTERY_CAP-MAP_MASTERY_DEFAULT))*100))
+        return <article key={mapId} className={'ut-map-card tier-'+tier.cls} data-testid={'ut-map-card-'+mapId}>
+          <div className="ut-map-card-head">
+            <div>
+              <strong>{mapDisplayName(mapId)}</strong>
+              <small>{mapId.toUpperCase()}</small>
+            </div>
+            <span className={'ut-map-badge '+tier.cls}>{tier.label}</span>
+          </div>
+          <div className="ut-map-score">
+            <b>{val.toFixed(val%1?1:0)}</b>
+            <small>/ {MAP_MASTERY_CAP}</small>
+          </div>
+          <div className="ut-map-bar"><i style={{width:pct+'%'}}/></div>
+          <button
+            type="button"
+            className="ut-main"
+            data-testid={'ut-map-train-'+mapId}
+            disabled={!!err}
+            title={err || '消耗 600 VC 复盘特训 +2'}
+            onClick={()=>{
+              const next=trainMap(c,mapId)
+              if(next===c){notify(err||'无法特训');return}
+              if(save(next)){
+                notify(mapDisplayName(mapId)+' 战术复盘特训完成：'+val+' → '+clubMapMastery(next)[mapId]+'（-'+MAP_TRAIN_COST+' VC）')
+                if(!c.muted)play('lock')
+              }
+            }}
+          >
+            {val>=MAP_MASTERY_CAP ? '已达上限 92' : coins<MAP_TRAIN_COST ? 'VC 不足（需 600）' : `复盘特训 +${MAP_TRAIN_GAIN}（${MAP_TRAIN_COST} VC）`}
+          </button>
         </article>
       })}
     </div>

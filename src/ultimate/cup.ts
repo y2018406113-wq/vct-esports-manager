@@ -7,6 +7,7 @@ import { prepareTeam } from './pressure'
 import { develop, level as cardLevel, MAX_XP, type Training } from './development'
 import { isValidLineup, earnedThemeStamps, restoreTrialSquad } from './challenges'
 import { recordSeriesLegacy } from './legacy'
+import { applyMapMasteryFromMatch, type ClubMapMastery } from './mapMastery'
 import { settleMarketAfterMatch } from './market'
 import { buildSide } from './roster'
 
@@ -75,12 +76,12 @@ export function format(tour:Tour,round:number):1|3|5{
   if(tour==='tokyo')return round===1?3:1
   return 3
 }
-export function fixture(runId:string,round:number,lineup:string[],tour:Tour='cn',training?:Training){
+export function fixture(runId:string,round:number,lineup:string[],tour:Tour='cn',training?:Training,mapMastery?:Partial<ClubMapMastery>){
   const id=runId+'-'+tour+'-'+round
   const enemy=tours[tour].field[round]!
   const home=buildSide(id,'A',lineup,'梦之队',undefined,training)
   const away=buildSide(id,'B',enemy.ids,enemy.name,levels[tour][round])
-  prepareTeam(home.team,away.team,tour,round)
+  prepareTeam(home.team,away.team,tour,round,mapMastery)
   return {id,teamA:home.team,teamB:away.team,versions:{...home.versions,...away.versions},
     firstBan:(parseInt(runId.slice(-1),16)+round)%2?'B' as const:'A' as const}
 }
@@ -107,7 +108,7 @@ export function enter(c:Club, runId:string,random=Math.random,tour:Tour='cn'):Cl
   if(tour==='cn' && cnIssue(lineup))return c
   // 开赛就固定单胜掉率，断点重播和写入重试不重新抽奖。
   const winPacks=tours[tour].field.map(():Pack=>tours[tour].reward??(random()<.7?'basic':'league'))
-  return {...c,unlocked:tierCleared(c),cup:{tour,runId,lineup,winPacks,status:'active',match:fixture(runId,0,lineup,tour,c.training),results:[]}}
+  return {...c,unlocked:tierCleared(c),cup:{tour,runId,lineup,winPacks,status:'active',match:fixture(runId,0,lineup,tour,c.training,c.mapMastery),results:[]}}
 }
 
 type Final=Pick<SimulationSnapshot,'matchId'|'phase'|'teamA'|'teamB'|'bo3'|'mapScoreRecords'> & {
@@ -159,15 +160,16 @@ export function settle(c:Club,s:Final):Club{
   if(champion)grant('title',tours[tour].bonus)
   const results:Cup['results']=[...cup.results,{id:s.matchId,score,winner,receipts}]
   const growth=develop(c,cup.lineup,won,tour,champion,bestOf)
+  const mapMastery=applyMapMasteryFromMatch(c.mapMastery,maps,teamA.id)
   if(!won && (growth.played-growth.wins)%2===0)grant('consolation',['basic'])
-  const next=won && !champion ? fixture(cup.runId,round+1,cup.lineup,tour,growth.training) : cup.match
+  const next=won && !champion ? fixture(cup.runId,round+1,cup.lineup,tour,growth.training,mapMastery) : cup.match
   const cleared=champion?Math.max(tierCleared(c),Math.min(order.length-1,order.indexOf(tour)+1)):tierCleared(c)
   const selected=cup.live?.coachNotes?.find(note=>note.pickedBy==='A')?.mapId
   const picks=selected?[...(c.picks||[]),selected].slice(-6):c.picks
   const nextStatus:'active'|'won'|'out'=champion?'won':won?'active':'out'
   const stampsEarned=earnedThemeStamps(c,cup.lineup,tour,won)
   const legacyUpdate=recordSeriesLegacy(c,cup,s,won,champion,score,stampsEarned)
-  const settled:Club=settleMarketAfterMatch({...c,...growth,...legacyUpdate,picks,stock,unlocked:cleared,titles:(c.titles||0)+Number(champion),cup:{
+  const settled:Club=settleMarketAfterMatch({...c,...growth,...legacyUpdate,mapMastery,picks,stock,unlocked:cleared,titles:(c.titles||0)+Number(champion),cup:{
     ...cup,results,aired:undefined,match:next,status:nextStatus,live:undefined,preparation:undefined,
   }})
   return nextStatus==='active'?settled:restoreTrialSquad(settled)

@@ -178,7 +178,7 @@ describe('V5.5 第二弹：电竞币（VC）全经济闭环与卡包商店', () 
     expect(settle(won, snap)).toBe(won)
 
     // Pack shop: buy all 6 shop packs & reject negative balance
-    let rich = fullClub(2, { coins: 30000, stock: {}, gifts: {} })
+    let rich = fullClub(2, { coins: 100000, stock: {}, gifts: {} })
     for (const offer of SHOP_PACKS) {
       const before = rich.coins!
       rich = buyShopPack(rich, offer.pack)

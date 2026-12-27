@@ -1,0 +1,97 @@
+.ut-sandbox-fab {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 45;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid #f7d58b;
+  background: linear-gradient(125deg, #271b0d, #563913 55%, #1d150b);
+  color: #fff3cf;
+  font: 800 13px/1 "Microsoft YaHei", sans-serif;
+  box-shadow: 0 10px 28px #000b, 0 0 18px #f5c35b44;
+  cursor: pointer;
+}
+.ut-sandbox-fab:hover {
+  filter: brightness(1.14);
+  transform: translateY(-1px);
+}
+.ut-sandbox-drawer {
+  position: fixed;
+  right: 18px;
+  bottom: 72px;
+  z-index: 46;
+  width: min(340px, calc(100vw - 24px));
+  padding: 16px;
+  border-radius: 10px;
+  border: 1px solid #f5cf7a88;
+  background: linear-gradient(155deg, #1b1726f6, #0d0f18f8);
+  color: #fff8e9;
+  box-shadow: 0 18px 46px #000c, 0 0 24px #f5c35b22;
+}
+.ut-sandbox-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.ut-sandbox-head strong {
+  font-size: 14px;
+  color: #ffe39e;
+}
+.ut-sandbox-head button {
+  min-height: 28px;
+  padding: 0 9px;
+  border-radius: 4px;
+  border: 1px solid #ffffff2a;
+  color: #d6d9e4;
+  font-size: 12px;
+}
+.ut-sandbox-sub {
+  margin: 0 0 10px;
+  font-size: 11.5px;
+  color: #b7bed0;
+  line-height: 1.45;
+}
+.ut-sandbox-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 7px;
+}
+.ut-sandbox-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  padding: 9px 11px;
+  border-radius: 6px;
+  border: 1px solid #f5cf7a44;
+  background: #ffffff0a;
+  color: #fff7e4;
+  cursor: pointer;
+}
+.ut-sandbox-btn:hover {
+  background: #f5cf7a1f;
+  border-color: #f5cf7aaa;
+}
+.ut-sandbox-btn b {
+  font-size: 13px;
+  color: #ffe39e;
+}
+.ut-sandbox-btn small {
+  font-size: 11px;
+  color: #b7bed0;
+  margin-top: 2px;
+}
+.ut-sandbox-btn.danger {
+  border-color: #ff6b8166;
+  background: #ff475714;
+}
+.ut-sandbox-btn.danger b {
+  color: #ff9aa8;
+}

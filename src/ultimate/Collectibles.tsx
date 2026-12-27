@@ -37,8 +37,12 @@ function regionCrest(region:Region){
 const regionNames:Record<Region,string>={CN:'中国赛区 · VCT CN',AMERICAS:'美洲赛区 · VCT AMERICAS',EMEA:'欧洲赛区 · VCT EMEA',PACIFIC:'太平洋赛区 · VCT PACIFIC'}
 
 export function tierOf(pack:Pack){
-  if(pack==='darkMatter')return 5
-  return Math.min(4,packKeys.indexOf(pack))
+  if(pack==='darkMatter'||pack==='dm_deluxe')return 5
+  if(pack==='deluxe_box'||pack==='legend'||pack==='king'||pack==='demon'||pack==='seoulWinner'||pack==='laWinner')return 4
+  if(pack==='elite'||pack==='duelist_pack'||pack==='igl_pack'||pack==='la'||pack==='seoul')return 3
+  if(pack==='gold'||pack==='cn_pack'||pack==='americas_pack'||pack==='emea_pack'||pack==='pacific_pack')return 2
+  if(pack==='league')return 1
+  return 0
 }
 export function Foil({pack}:{pack:Pack}){
   const tier=tierOf(pack)
@@ -300,6 +304,12 @@ export function Opening({pack,club,tear,finish}:StageProps){
             <i style={{width:Math.min(100,hero[key])+'%'}}/>
           </div>)}
         </div>
+        {phase===5 && result.boxSummary && result.boxAllIds && <div className="ut-box-summary" data-testid="ut-box-summary">
+          <strong>五连精选礼盒 · 共开出 {result.boxSummary.totalCards} 张卡牌（S+/至尊 {result.boxSummary.sPlusCount} · SSR {result.boxSummary.ssrCount} · 新图鉴 {result.boxSummary.newCount}）</strong>
+          <div className="ut-box-chips">
+            {result.boxAllIds.map((bid,idx)=><span key={bid+'-'+idx} className={'ut-box-chip grade'+(darkMatter(bid)?'DM':pinnacle(bid)?'PEAK':cards[bid]?.grade??'R')}>{bid}</span>)}
+          </div>
+        </div>}
         {phase===5 && comp && <div className="ut-peak-comp" role="status" data-testid="ut-peak-comp">
           已持有 {comp.id} · 自动折算 <strong>+{comp.shards} 冠军碎片</strong> + <strong>{comp.elitePacks} 个 88+ 巅峰精选包</strong>
         </div>}

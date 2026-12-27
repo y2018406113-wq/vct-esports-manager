@@ -1,4 +1,4 @@
-import type { MapId, MatchPreparation, SerializedLiveMatchState } from '../types'
+import type { ActiveMapId, MapId, MatchPreparation, SerializedLiveMatchState } from '../types'
 import type { SimulationSnapshot } from '../engine/SimulationLoop'
 import { buildUltimateTeamMatchPayload, type Club } from './club'
 import { isValidLineup, restoreTrialSquad } from './challenges'
@@ -11,6 +11,7 @@ import {
   type Training,
 } from './development'
 import { recordSeriesLegacy } from './legacy'
+import { applyMapMasteryFromMatch, clubMapMastery, type ClubMapMastery } from './mapMastery'
 import { settleMarketAfterMatch } from './market'
 import { cards, type Pack } from './pool'
 import { buildSide } from './roster'
@@ -310,13 +311,20 @@ export function campaignLineupIssue(lineup: string[], stage: CampaignStage): str
   return ''
 }
 
-export function buildCampaignFixture(runId: string, stage: CampaignStage, lineup: string[], training?: Training) {
+export function buildCampaignFixture(
+  runId: string,
+  stage: CampaignStage,
+  lineup: string[],
+  training?: Training,
+  mapMastery?: Partial<ClubMapMastery>,
+) {
   const id = runId + '-' + stage.id
   const home = buildSide(id, 'A', lineup, '梦之队', undefined, training)
   const away = buildSide(id, 'B', [...stage.enemyIds], stage.enemyName, stage.enemyOvr)
-  const maps: MapId[] = ['abyss', 'bind', 'corrode', 'haven', 'lotus', 'summit', 'sunset']
+  const maps: ActiveMapId[] = ['abyss', 'bind', 'corrode', 'haven', 'lotus', 'summit', 'sunset']
+  const mastery = clubMapMastery({ mapMastery })
   for (const m of maps) {
-    home.team.mapMastery[m] = 80
+    home.team.mapMastery[m] = mastery[m]
     const focusIdx = stage.focusMaps.indexOf(m)
     away.team.mapMastery[m] = stage.mapMastery + (focusIdx === 0 ? 5 : focusIdx === 1 ? 3 : 0)
   }
@@ -348,7 +356,7 @@ export function enterCampaign(c: Club, stageId: string, runId: string): Club {
       stageId,
       runId,
       lineup,
-      match: buildCampaignFixture(runId, stage, lineup, c.training),
+      match: buildCampaignFixture(runId, stage, lineup, c.training, c.mapMastery),
     },
   }
 }
@@ -443,10 +451,12 @@ export function settleCampaign(c: Club, s: FinalSnapshot): Club {
     results: [],
   }
   const legacyUpdate = recordSeriesLegacy(c, pseudoCup, s, won, isFirstClear && stage.indexInChapter === 3, score, [])
+  const mapMastery = applyMapMasteryFromMatch(c.mapMastery, maps, teamA.id)
 
   const updated: Club = {
     ...c,
     ...legacyUpdate,
+    mapMastery,
     training,
     stock,
     played: (c.played ?? 0) + 1,

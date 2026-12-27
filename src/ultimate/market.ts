@@ -1,7 +1,22 @@
 import type { Club } from './club'
 import { darkMatter, darkMatters, hasDarkMatter, ownedDarkMatters } from './development'
 import { sbcTargetBlockedReason, spareCopies } from './legacy'
+import {
+  AUCTION_MAX_LISTINGS_PER_SELLER,
+  AUCTION_TAX_RATE,
+  auctionNetProceeds,
+  marketBasePrice,
+  priceRange,
+} from './marketPrice'
 import { byGrade, cards, pool, type Card, type Grade, type Pack } from './pool'
+
+export {
+  AUCTION_MAX_LISTINGS_PER_SELLER,
+  AUCTION_TAX_RATE,
+  auctionNetProceeds,
+  marketBasePrice,
+  priceRange,
+}
 
 export const QUICK_SELL_VALUE: Record<Grade, number> = {
   R: 60,
@@ -10,25 +25,63 @@ export const QUICK_SELL_VALUE: Record<Grade, number> = {
   S: 1400,
 }
 
+export type ShopCategory = 'core' | 'region' | 'role' | 'dark'
+
 export interface ShopPackOffer {
   pack: Pack
   price: number
   tag: string
+  category: ShopCategory
   highlight?: boolean
 }
 
 export const SHOP_PACKS: readonly ShopPackOffer[] = [
-  { pack: 'basic', price: 350, tag: '入门补强' },
-  { pack: 'league', price: 900, tag: '进阶抽卡' },
-  { pack: 'gold', price: 2400, tag: '保底 SSR · 0.15% 巅峰' },
-  { pack: 'elite', price: 4800, tag: '保底 88+ · 0.5% 巅峰' },
-  { pack: 'darkMatter', price: 6500, tag: '1.2% 暗物质黑卡 · 0.5% 巅峰', highlight: true },
-  { pack: 'legend', price: 8800, tag: '高概率 S · 0.5% 巅峰' },
+  { pack: 'basic', price: 350, tag: '入门补强 · 保底 SR', category: 'core' },
+  { pack: 'league', price: 900, tag: '进阶抽卡 · 保底 SR', category: 'core' },
+  { pack: 'gold', price: 2400, tag: '保底 SSR · 0.15% 巅峰', category: 'core' },
+  { pack: 'elite', price: 4800, tag: '保底 88+ · 0.5% 巅峰', category: 'core' },
+  { pack: 'legend', price: 8800, tag: '高概率 S · 0.5% 巅峰', category: 'core' },
+  { pack: 'deluxe_box', price: 10500, tag: '5 连精选礼盒 · 15 卡必出 S+', category: 'core', highlight: true },
+  { pack: 'cn_pack', price: 1600, tag: 'CN 赛区 80% 强加权', category: 'region' },
+  { pack: 'americas_pack', price: 1600, tag: 'AMERICAS 80% 强加权', category: 'region' },
+  { pack: 'emea_pack', price: 1600, tag: 'EMEA 80% 强加权', category: 'region' },
+  { pack: 'pacific_pack', price: 1600, tag: 'PACIFIC 80% 强加权', category: 'region' },
+  { pack: 'duelist_pack', price: 2200, tag: '决斗枪男 80% 强加权', category: 'role' },
+  { pack: 'igl_pack', price: 2200, tag: '顶级指挥/控场/先锋 80% 强加权', category: 'role' },
+  { pack: 'darkMatter', price: 6500, tag: '1.2% 暗物质黑卡 · 0.5% 巅峰', category: 'dark', highlight: true },
+  { pack: 'dm_deluxe', price: 11800, tag: '2.5% 暗物质黑卡 · 0.8% 巅峰 · 34% S', category: 'dark', highlight: true },
 ] as const
 
 export const SHOP_PRICE_BY_PACK: Partial<Record<Pack, number>> = Object.fromEntries(
   SHOP_PACKS.map(item => [item.pack, item.price]),
 )
+
+/**
+ * Unopened pack quick-sell VC payout (~55%–60% of shop price).
+ * Strictly below SHOP_PRICE_BY_PACK for every buyable pack to eliminate arbitrage.
+ */
+export const PACK_SELL_VALUE: Record<Pack, number> = {
+  basic: 200,
+  league: 520,
+  gold: 1400,
+  elite: 2800,
+  la: 2200,
+  seoul: 2200,
+  laWinner: 2600,
+  seoulWinner: 2600,
+  demon: 3200,
+  legend: 5100,
+  king: 3200,
+  darkMatter: 3800,
+  cn_pack: 920,
+  americas_pack: 920,
+  emea_pack: 920,
+  pacific_pack: 920,
+  duelist_pack: 1280,
+  igl_pack: 1280,
+  dm_deluxe: 6800,
+  deluxe_box: 6000,
+}
 
 export const MARKET_REFRESH_COST = 150
 export const MARKET_AUTO_REFRESH_MATCHES = 2
@@ -75,17 +128,6 @@ function seededRng(seed: number) {
     s = (Math.imul(s, 1664525) + 1013904223) >>> 0
     return s / 4294967296
   }
-}
-
-export function marketBasePrice(cardId: string): number {
-  const dm = darkMatter(cardId)
-  if (dm) return dm.ovr >= 99 ? 26000 : 24000
-  const card = cards[cardId]
-  if (!card) return 0
-  if (card.grade === 'R') return 140 + Math.max(0, card.ovr - 74) * 16
-  if (card.grade === 'SR') return 420 + Math.max(0, card.ovr - 80) * 36
-  if (card.grade === 'SSR') return 1500 + Math.max(0, card.ovr - 88) * 110
-  return 4800 + Math.max(0, card.ovr - 90) * 500
 }
 
 export function classifyTrend(multiplier: number): MarketTrend {
@@ -180,6 +222,91 @@ export function buyShopPack(c: Club, pack: Pack): Club {
       ...c.stock,
       [pack]: (c.stock[pack] || 0) + 1,
     },
+  }
+}
+
+export function canSellPack(c: Club, pack: Pack, qty = 1): string {
+  if (c.result) return '请先完成当前开包结算'
+  if (!Number.isInteger(qty) || qty < 1) return '出售数量无效'
+  if ((c.stock[pack] || 0) < qty) return '卡包库存不足，无法出售'
+  return ''
+}
+
+export function sellPack(c: Club, pack: Pack, qty = 1): Club {
+  if (canSellPack(c, pack, qty)) return c
+  const nextStock = (c.stock[pack] || 0) - qty
+  const gain = PACK_SELL_VALUE[pack] * qty
+  const gifts = c.gifts && c.gifts[pack] !== undefined
+    ? { ...c.gifts, [pack]: Math.min(c.gifts[pack]!, nextStock) }
+    : c.gifts
+  return {
+    ...c,
+    coins: (c.coins ?? 0) + gain,
+    stock: {
+      ...c.stock,
+      [pack]: nextStock,
+    },
+    ...(gifts ? { gifts } : {}),
+  }
+}
+
+export function canListLiveAuctionCard(c: Club, cardId: string): string {
+  if (c.result) return '请先完成当前开包结算'
+  if (!cards[cardId]) return '仅支持挂牌基础 96 卡多余副本'
+  if (spareCopies(c, cardId) < 1) {
+    return cardId + ' 受末张/锁定/首发/试阵备份/杯赛/战役/寄售保护或无多余副本'
+  }
+  return ''
+}
+
+export function deductForLiveListing(c: Club, cardId: string): Club {
+  if (canListLiveAuctionCard(c, cardId)) return c
+  return {
+    ...c,
+    owned: {
+      ...c.owned,
+      [cardId]: c.owned[cardId]! - 1,
+    },
+  }
+}
+
+export function refundFromLiveCancel(c: Club, cardId: string): Club {
+  if (!cards[cardId]) return c
+  return {
+    ...c,
+    owned: {
+      ...c.owned,
+      [cardId]: (c.owned[cardId] || 0) + 1,
+    },
+  }
+}
+
+export function canBuyLiveAuctionCard(c: Club, cardId: string, price: number): string {
+  if (c.result) return '请先完成当前开包结算'
+  if (!cards[cardId]) return '非法的卡牌挂单'
+  const sbcReason = sbcTargetBlockedReason(c, cardId)
+  if (sbcReason) return sbcReason
+  if ((c.coins ?? 0) < price) return '电竞币不足（需 ' + price + ' VC）'
+  return ''
+}
+
+export function applyLiveAuctionBuy(c: Club, cardId: string, price: number): Club {
+  if (canBuyLiveAuctionCard(c, cardId, price)) return c
+  return {
+    ...c,
+    coins: (c.coins ?? 0) - price,
+    owned: {
+      ...c.owned,
+      [cardId]: (c.owned[cardId] || 0) + 1,
+    },
+  }
+}
+
+export function creditLiveAuctionClaim(c: Club, netCoins: number): Club {
+  if (!Number.isInteger(netCoins) || netCoins <= 0) return c
+  return {
+    ...c,
+    coins: (c.coins ?? 0) + netCoins,
   }
 }
 

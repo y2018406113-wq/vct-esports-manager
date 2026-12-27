@@ -148,6 +148,14 @@ export const packs = {
   legend:{name:'S 级巅峰精选',cup:'',info:'保底 SSR · 含巅峰 0.5%',dark:0,peak:0.005,s:0.25,gold:0.745},
   king:{name:'ZmjjKK 专属', cup:'', info:'必出 96 S', dark:0, peak:0, s:1, gold:0, target:'24首尔ZmjjKK'},
   darkMatter:{name:'暗物质黑卡限定', cup:'', info:'保底 SSR+ · 黑卡 1.2% · 巅峰 0.5%', dark:0.012, peak:0.005, s:0.22, gold:0.763},
+  cn_pack:{name:'CN 东方锋芒包', cup:'', info:'CN 赛区 80% 强加权 · 保底 SSR+', dark:0, peak:0.001, s:0.12, gold:0.879, region:'CN' as Region},
+  americas_pack:{name:'AMERICAS 美洲火力包', cup:'', info:'AMERICAS 80% 强加权 · 保底 SSR+', dark:0, peak:0.001, s:0.12, gold:0.879, region:'AMERICAS' as Region},
+  emea_pack:{name:'EMEA 欧洲战术包', cup:'', info:'EMEA 80% 强加权 · 保底 SSR+', dark:0, peak:0.001, s:0.12, gold:0.879, region:'EMEA' as Region},
+  pacific_pack:{name:'PACIFIC 太平洋风暴包', cup:'', info:'PACIFIC 80% 强加权 · 保底 SSR+', dark:0, peak:0.001, s:0.12, gold:0.879, region:'PACIFIC' as Region},
+  duelist_pack:{name:'决斗枪男包', cup:'', info:'决斗位 80% 强加权 · 保底 SSR+', dark:0, peak:0.002, s:0.16, gold:0.838, role:'决斗' as keyof typeof roles},
+  igl_pack:{name:'顶级指挥战术包', cup:'', info:'高 IGL/控场/先锋 80% 强加权 · 保底 SSR+', dark:0, peak:0.002, s:0.16, gold:0.838, iglFocus:true},
+  dm_deluxe:{name:'暗物质豪华包', cup:'', info:'保底 SSR+ · 黑卡 2.5% · 巅峰 0.8%', dark:0.025, peak:0.008, s:0.34, gold:0.627},
+  deluxe_box:{name:'五连精选礼盒', cup:'', info:'五连精选折扣 · 15 卡必出 S/至尊保底', dark:0.006, peak:0.005, s:0.25, gold:0.739, bundle:5},
 }
 export type Pack = keyof typeof packs
 export const packKeys = Object.keys(packs) as Pack[]
@@ -156,12 +164,34 @@ export const byGrade = {R:groups('R'),SR:groups('SR'),SSR:groups('SSR'),S:groups
 // 初阶奖与循环兑换仍有红卡，但冠军核心只进精英、主题与专属包。
 const regular=(list:Card[])=>list.filter(p=>p.ovr<95 && !['22伊斯坦布尔aspas','24首尔Smoggy'].includes(p.id))
 const early={S:regular(byGrade.S),SSR:regular(byGrade.SSR)}
+function themedPoolForPack(pack:Pack, grade:'S'|'SSR'):{pool:Card[], prob:number}|null {
+  const p=packs[pack]
+  const source=byGrade[grade]
+  if('region' in p){
+    const sub=source.filter(c=>c.region===p.region)
+    return sub.length?{pool:sub, prob:0.8}:null
+  }
+  if('role' in p){
+    const sub=source.filter(c=>c.role===p.role)
+    return sub.length?{pool:sub, prob:0.8}:null
+  }
+  if('iglFocus' in p){
+    const sub=source.filter(c=>c.iglCalling>=86 || c.role==='控场' || c.role==='先锋')
+    return sub.length?{pool:sub, prob:0.8}:null
+  }
+  return null
+}
 export function draw(pack: Pack, random=Math.random) {
   const p = packs[pack]
   const pick = (a:Card[])=>a[Math.floor(random()*a.length)]!.id
   const roll = random()
   const group=pack==='basic'||pack==='league'||pack==='gold'?early:byGrade
   const champion=pack==='laWinner'||pack==='seoulWinner'
+  const pickThemed=(grade:'S'|'SSR', base:Card[])=>{
+    const themed=themedPoolForPack(pack, grade)
+    if(themed && random()<themed.prob)return pick(themed.pool)
+    return pick(base)
+  }
   const star = p.dark && roll < p.dark
     ? darkMatterIds[Math.floor(random()*darkMatterIds.length)]!
     : p.peak && roll < p.dark + p.peak
@@ -169,8 +199,10 @@ export function draw(pack: Pack, random=Math.random) {
       : champion ? pick(championPool(pack,roll<p.s,random()))
       : 'target' in p ? p.target
       : roll < p.dark + p.peak + p.s
-        ? pick('event' in p && random()<0.8 ? byGrade.S.filter(c=>c.event===p.event) : group.S)
-        : pick(roll<p.dark+p.peak+p.s+p.gold ? group.SSR : byGrade.SR)
+        ? ('event' in p ? pick(random()<0.8 ? byGrade.S.filter(c=>c.event===p.event) : group.S) : pickThemed('S', group.S))
+        : roll < p.dark+p.peak+p.s+p.gold
+          ? pickThemed('SSR', group.SSR)
+          : pick(byGrade.SR)
   const extra = ()=>pick(random()<0.65 ? byGrade.R : byGrade.SR)
   return [star, ...[extra(), extra()].sort((a,b)=>cards[b]!.ovr-cards[a]!.ovr)]
 }
@@ -284,7 +316,10 @@ export function packPreview(pack: Pack): PackPreviewData {
     } else if ('event' in p) {
       sCards = buildWeightedList(byGrade.S, p.s, byGrade.S.filter(c => c.event === p.event), 0.8)
     } else {
-      sCards = buildWeightedList(group.S, p.s, null, 0)
+      const themed = themedPoolForPack(pack, 'S')
+      sCards = themed
+        ? buildWeightedList(group.S, p.s, themed.pool, themed.prob)
+        : buildWeightedList(group.S, p.s, null, 0)
     }
     groups.push({
       tier: 'S',
@@ -302,7 +337,10 @@ export function packPreview(pack: Pack): PackPreviewData {
     } else if (pack === 'laWinner') {
       ssrCards = buildWeightedList(byGrade.SSR, p.gold, null, 0)
     } else {
-      ssrCards = buildWeightedList(group.SSR, p.gold, null, 0)
+      const themed = themedPoolForPack(pack, 'SSR')
+      ssrCards = themed
+        ? buildWeightedList(group.SSR, p.gold, themed.pool, themed.prob)
+        : buildWeightedList(group.SSR, p.gold, null, 0)
     }
     groups.push({
       tier: 'SSR',

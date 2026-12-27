@@ -1,4 +1,4 @@
-import { lazy, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { ArrowLeft, Volume2, VolumeX, Trophy, Lock, Check, Plus, Layers, Sparkles, RotateCw, AlertTriangle, RefreshCw, Eye, Coins, ShoppingBag } from 'lucide-react'
 import { FirstVisitFanNotice, FooterFanDisclaimer } from '../components/lobby/FanWorkDisclaimer'
 import { packs, packKeys, pool, regions, type Pack } from './pool'
@@ -14,7 +14,7 @@ import { Academy } from './Academy'
 import { restoreTrialSquad, THEME_BY_ID } from './challenges'
 import { dexCount, isFullDex } from './legacy'
 import { darkMatter, darkMatters, hasDarkMatter, isSupreme, ownedDarkMatters, ownedPeaks, pinnacle, type Training } from './development'
-import { buyShopPack, canBuyShopPack, SHOP_PACKS } from './market'
+import { buyShopPack, canBuyShopPack, canSellPack, PACK_SELL_VALUE, sellPack, SHOP_PACKS, type ShopCategory } from './market'
 import { play, silence, unlock } from './sound'
 import './collection.css'
 
@@ -23,6 +23,7 @@ import { ViewBoundary } from '../components/loadPanel'
 
 const CupDesk=lazy(()=>import('./CupDesk'))
 const DuelDesk=lazy(()=>import('./duel/DuelDesk'))
+const SandboxPanel=import.meta.env.VITE_UT_SANDBOX==='1'?lazy(()=>import('./SandboxPanel')):null
 type Props={c:Club,save:(next:Club)=>boolean,notify:(text:string)=>void}
 const views=['卡包仓库','传奇战役','转会市场','传奇 SBC','梦之队编队','俱乐部图鉴','成长中心']
 const amount=(c:Club)=>packKeys.reduce((n,p)=>n+(c.stock[p]||0),0)
@@ -36,15 +37,26 @@ const blockerLabels:Record<SbcBlockerReason,string>={
 function Warehouse({c,save,notify,select,cup,grow,campaign,market}:Props & {cup:()=>void,grow:()=>void,campaign:()=>void,market:()=>void,select:(pack:Pack)=>void}){
   const [previewPack,setPreviewPack]=useState<Pack|undefined>()
   const [inspectId,setInspectId]=useState<string|undefined>()
+  const [shopCat,setShopCat]=useState<'all'|ShopCategory>('all')
   const regular=packKeys.filter(k=>packs[k].cup)
   const keys=[...packKeys.filter(k=>!packs[k].cup && c.stock[k]),...regular.filter(k=>k!=='la' || c.stock.la)]
   const coins=c.coins??0
   const dmOwned=ownedDarkMatters(c)
+  const filteredOffers=shopCat==='all'?SHOP_PACKS:SHOP_PACKS.filter(o=>o.category===shopCat)
   function handleShopBuy(pack:Pack,price:number){
     const err=canBuyShopPack(c,pack)
     if(err){notify(err);return}
     if(save(buyShopPack(c,pack))){
       notify('购买成功！'+packs[pack].name+' ×1 已入仓（-'+price+' VC）')
+      if(!c.muted)play('lock')
+    }
+  }
+  function handlePackSell(pack:Pack){
+    const err=canSellPack(c,pack,1)
+    if(err){notify(err);return}
+    const gain=PACK_SELL_VALUE[pack]
+    if(save(sellPack(c,pack,1))){
+      notify('已出售未拆 '+packs[pack].name+' ×1 · +'+gain.toLocaleString()+' VC')
       if(!c.muted)play('lock')
     }
   }
@@ -72,22 +84,36 @@ function Warehouse({c,save,notify,select,cup,grow,campaign,market}:Props & {cup:
           <span>{c.gifts?.[k]&&c.gifts[k]===c.stock[k]?'首赠 ×'+c.gifts[k]+' · 77–82 保底 SR':packs[k].info+' · S '+ +(packs[k].s*100).toFixed(1)+'%'+(packs[k].dark?' · 黑卡 '+(packs[k].dark*100).toFixed(1)+'%':'')+(packs[k].peak?' · 巅峰 '+(packs[k].peak*100).toFixed(2)+'%':'')}</span>
           <b>{c.stock[k]?'× '+c.stock[k]:'暂无库存'}</b>
         </button>
-        <button type="button" className="ut-pack-preview-btn" data-testid={'ut-pack-preview-'+k} onClick={()=>setPreviewPack(k)}>
-          <Eye size={13}/> 查看卡池
-        </button>
+        <div className="ut-pack-btn-row">
+          <button type="button" className="ut-pack-preview-btn" data-testid={'ut-pack-preview-'+k} onClick={()=>setPreviewPack(k)}>
+            <Eye size={13}/> 查看卡池
+          </button>
+          {!!c.stock[k] && <button type="button" className="ut-pack-sell-btn" data-testid={'ut-pack-sell-'+k} onClick={()=>handlePackSell(k)}>
+            卖包 +{PACK_SELL_VALUE[k]} VC
+          </button>}
+        </div>
       </div>)}
     </section>
 
     <section className="ut-shop-panel" data-testid="ut-pack-shop">
       <div className="ut-shop-head">
         <div>
-          <small>PACK SHOP · 纯单机电竞币直购（零充值）</small>
+          <small>PACK SHOP · 14 档特色卡包电竞币直购（零充值 · 卖包严防套利）</small>
           <h2><ShoppingBag size={18}/> 卡包商店</h2>
         </div>
         <span className="ut-market-pill"><Coins size={14}/> 当前余额 {coins.toLocaleString()} VC</span>
       </div>
+      <div className="ut-shop-tabs" role="tablist" aria-label="卡包商店分类">
+        {([
+          ['all','全部卡包 ('+SHOP_PACKS.length+')'],
+          ['core','常规与礼盒'],
+          ['region','四大赛区限定'],
+          ['role','位置战术主题'],
+          ['dark','暗物质至尊'],
+        ] as const).map(([cat,label])=><button key={cat} type="button" aria-pressed={shopCat===cat} data-testid={'ut-shop-cat-'+cat} onClick={()=>setShopCat(cat)}>{label}</button>)}
+      </div>
       <div className="ut-shop-grid">
-        {SHOP_PACKS.map(offer=>{
+        {filteredOffers.map(offer=>{
           const affordable=coins>=offer.price
           return <article key={offer.pack} className={'ut-shop-card tier'+tierOf(offer.pack)+(offer.highlight?' highlight':'')} data-testid={'ut-shop-card-'+offer.pack}>
             <div className="ut-shop-card-top">
@@ -112,8 +138,8 @@ function Warehouse({c,save,notify,select,cup,grow,campaign,market}:Props & {cup:
       </div>
     </section>
 
-    <div className="ut-note"><Layers size={18}/> 每包 3 张　·　整包概率公示　·　黑卡包 1.2% 暗物质直出 / 金包 0.15% / 精选包 0.50% 巅峰直出</div>
-    <p>青训、联赛与国际赛金包限基础 94 分及以下（不含首尔 Smoggy、伊斯坦布尔 aspas）；暗物质黑卡限定包含 1.20% 概率直出 98–99 原创暗物质黑卡 + 0.50% 巅峰直出，重复暗物质自动折算 +200 暗物质碎片 + 2,500 VC；重复巅峰折算 +120 冠军碎片 + 1 个 88+ 巅峰精选包。</p>
+    <div className="ut-note"><Layers size={18}/> 每包 3 张（五连精选礼盒一次 15 卡）　·　整包概率公示　·　暗物质豪华包 2.5% / 限定包 1.2% 黑卡直出</div>
+    <p>青训、联赛与国际赛金包限基础 94 分及以下（不含首尔 Smoggy、伊斯坦布尔 aspas）；暗物质豪华包含 2.50% 暗物质黑卡 + 0.80% 巅峰直出，重复暗物质自动折算 +200 暗物质碎片 + 2,500 VC；重复巅峰折算 +120 冠军碎片 + 1 个 88+ 巅峰精选包；所有未拆卡包均可一键回收换 VC（回收价约买价 57%–58%，严防套利）。</p>
     {previewPack && <PackPoolModal pack={previewPack} c={c} onInspect={id=>setInspectId(id)} onClose={()=>setPreviewPack(undefined)}/>}
     {inspectId && <AceCardModal c={c} id={inspectId} save={save} notify={notify} onClose={()=>setInspectId(undefined)}/>}
   </>
@@ -448,6 +474,7 @@ function ClubHome({duel}:{duel:()=>void}){
         </div>
       </>}
       {message && <div className="ut-toast" role="status">{message}</div>}
+      {SandboxPanel && !stage && <Suspense fallback={null}><SandboxPanel c={c} save={save} notify={notify}/></Suspense>}
     </main>
     {!stage && <FooterFanDisclaimer/>}
   </PhotoMode.Provider>

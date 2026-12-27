@@ -1,9 +1,12 @@
 import { createServer } from 'node:http'
 import { randomInt, randomBytes, randomUUID, createHash } from 'node:crypto'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { WebSocketServer, WebSocket } from 'ws'
 import { DuelRoom } from '../../src/ultimate/duel/authority.ts'
 import { POOL_VERSION } from '../../src/ultimate/version.ts'
 import { DUEL_PROTOCOL_VERSION, validateEnvelope, validRules } from '../../src/ultimate/duel/model.ts'
+import { AuctionHouse, handleMarketHttp } from './auction.ts'
 
 const port = Number(process.env.DUEL_PORT || 8787)
 const localOrigins = new Set([
@@ -19,6 +22,8 @@ const localOrigins = new Set([
   'http://localhost:4303',
   'http://127.0.0.1:4304',
   'http://localhost:4304',
+  'http://127.0.0.1:4305',
+  'http://localhost:4305',
   'http://127.0.0.1:4301',
   'http://localhost:4301',
   'http://127.0.0.1:5173',
@@ -30,12 +35,15 @@ const key = (code, side) => code + ':' + side
 const clockRate = Math.max(1, Math.min(100, Number(process.env.DUEL_TEST_CLOCK_RATE) || 1))
 if (clockRate !== 1 && process.env.DUEL_LOCAL_TEST !== '1') throw Error('Test clock is restricted to explicit local QA')
 const originTime = Date.now(), mono = performance.now(), now = () => originTime + Math.floor((performance.now() - mono) * clockRate)
-const server = createServer((req, res) => {
+const defaultMarketFile = resolve(dirname(fileURLToPath(import.meta.url)), '.market-state.json')
+const auction = new AuctionHouse({ dataFile: process.env.MARKET_DATA_FILE || defaultMarketFile })
+const server = createServer(async (req, res) => {
   if (req.url === '/health') {
     res.writeHead(200, { 'Content-Type': 'application/json' })
-    res.end(JSON.stringify({ ok: true, rooms: rooms.size, clockRate, poolVersion: POOL_VERSION, protocolVersion: DUEL_PROTOCOL_VERSION }))
+    res.end(JSON.stringify({ ok: true, rooms: rooms.size, clockRate, poolVersion: POOL_VERSION, protocolVersion: DUEL_PROTOCOL_VERSION, market: true }))
     return
   }
+  if (await handleMarketHttp(req, res, auction, localOrigins)) return
   res.writeHead(404)
   res.end()
 })
