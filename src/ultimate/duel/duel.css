@@ -1,0 +1,191 @@
+.duel-shell{max-width:1280px;margin:0 auto;padding:24px 18px 56px;min-height:100vh;color:#f4efe4;background:radial-gradient(ellipse at 18% 8%,#4a172455,transparent 46%),radial-gradient(ellipse at 82% 8%,#0f3b4a55,transparent 46%),linear-gradient(180deg,#0b0f18,#101624 55%,#090c14);overflow-x:clip}
+.duel-shell *,.duel-control *,.duel-report *{box-sizing:border-box;min-width:0}
+
+/* Studio Header */
+.duel-studio-header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;padding:12px 16px;border:1px solid #ffffff22;background:linear-gradient(95deg,#171c2b,#111622 50%,#12212c);border-radius:10px}
+.duel-brand-title{display:flex;flex-direction:column;gap:2px}
+.duel-brand-title small{font:800 11px/1.2 "Barlow Condensed",sans-serif;letter-spacing:.2em;color:#f3cb7e}
+.duel-brand-title strong{font-size:17px;letter-spacing:.03em;color:#fff8ea}
+.duel-status-chip{padding:5px 12px;border-radius:99px;font-size:12px;font-weight:700;background:#1e2638;border:1px solid #485873;color:#b8c4d9}
+.duel-status-chip.online{background:#12332a;border-color:#4ae2b3;color:#7df7d2;box-shadow:0 0 16px #37d6a333}
+
+/* Main Stage Panels */
+.duel-stage{border:1px solid #72604488;background:linear-gradient(145deg,#1b1f30ee,#0f1420f2);padding:clamp(14px,2.5vw,26px);border-radius:12px;margin-top:18px;overflow-wrap:anywhere;box-shadow:0 24px 60px #00000066}
+.duel-stage h1{font-size:clamp(24px,3.6vw,42px);font-weight:900;color:#f6d58d;margin:4px 0 10px;letter-spacing:.02em}
+.duel-stage h2{font-size:18px;font-weight:800;color:#fff6e2;margin:0 0 10px}
+.duel-line,.duel-intents,.duel-roster{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:7px 0}
+.duel-shell button,.duel-shell input,.duel-shell select,.duel-control button,.duel-control select,.duel-report button{color:#eef2fa;background:#1d283a;border:1px solid #4e617c;border-radius:6px;padding:8px 13px;min-height:40px;max-width:100%;font-size:14px;transition:border-color .18s,background-color .18s,transform .15s}
+.duel-shell button:not(:disabled):hover,.duel-control button:not(:disabled):hover{border-color:#f3cb7e;background:#26344a}
+.duel-shell button:disabled,.duel-control button:disabled,.duel-control select:disabled,.duel-report button:disabled{opacity:.44;cursor:not-allowed}
+.duel-primary{background:linear-gradient(115deg,#d4a962,#ffe8b3 52%,#e5ba72)!important;color:#181414!important;border-color:#ffdf9c!important;font-weight:800}
+.duel-full-btn{width:100%;margin-top:10px}
+.duel-stage input[readonly]{width:100%;margin:8px 0 0;font-size:12px;color:#b8c7dc;background:#0c111b;border-color:#35445b}
+.duel-stage label,.duel-intents label{display:grid;gap:4px;flex:1 1 135px;color:#a9b7cc;font-size:12px}
+
+/* Entry Screen */
+.duel-entry-hero{padding-bottom:16px;border-bottom:1px solid #ffffff1a;margin-bottom:18px}
+.duel-entry-hero small{font:800 12px "Barlow Condensed",sans-serif;letter-spacing:.22em;color:#f3cb7e}
+.duel-entry-hero p{margin:0 0 12px;color:#c8cfdd;font-size:14px}
+.duel-feature-pills{display:flex;flex-wrap:wrap;gap:8px}
+.duel-feature-pills span{padding:4px 10px;border-radius:99px;font-size:12px;font-weight:700;background:#172235;border:1px solid #4d678b;color:#cde4ff}
+.duel-entry-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.duel-entry-card{padding:18px;border-radius:10px;background:linear-gradient(155deg,#171e2f,#101521);border:1px solid #ffffff1e;display:flex;flex-direction:column;gap:8px}
+.duel-entry-hint{margin:0;font-size:13px;color:#aeb8c9}
+.duel-map-strip{margin-top:18px;padding-top:14px;border-top:1px solid #ffffff16}
+.duel-map-strip>small{display:block;font-size:12px;letter-spacing:.14em;color:#f3cb7e;margin-bottom:8px;font-weight:700}
+.duel-map-chips{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}
+.duel-map-chip{padding:8px 10px;border-radius:7px;background:#121a28;border:1px solid #354761;text-align:center}
+.duel-map-chip strong{display:block;font-size:13px;color:#f5f1e6}
+.duel-map-chip span{display:block;font-size:10px;color:#8fa2be;margin-top:2px}
+
+/* Lobby VCT Studio 2.0 VS Matchup Stage */
+.duel-vs-topbar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:14px;margin-bottom:16px}
+.duel-invite-card{flex:1 1 320px;padding:12px 14px;border-radius:10px;background:linear-gradient(120deg,#25202f,#121826);border:1px solid #e4bd7266}
+.duel-invite-card small{font:800 11px "Barlow Condensed",sans-serif;letter-spacing:.18em;color:#f3cb7e}
+.duel-invite-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:4px}
+.duel-invite-row h1{margin:0;font:900 clamp(28px,4vw,42px)/1 "Barlow Condensed",monospace;letter-spacing:.12em}
+.duel-rule-badges{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.duel-rule-badges span{padding:6px 11px;border-radius:6px;font-size:12px;font-weight:800;border:1px solid #ffffff26}
+.badge-gold{background:#3a2b14;border-color:#e5bd6e!important;color:#ffe4a3}
+.badge-red{background:#3c1622;border-color:#ff5b6e!important;color:#ffadb7}
+.badge-cyan{background:#12343c;border-color:#4ae0d2!important;color:#9cf7ef}
+.badge-blue{background:#162f46;border-color:#4ec7f5!important;color:#a5e8ff}
+.badge-slate{background:#1d2535;color:#cfd9ea}
+
+/* Red vs Cyan Diagonal Broadcast Stage */
+.duel-vs-arena{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 74px minmax(0,1fr);gap:12px;align-items:stretch;padding:16px;border-radius:12px;overflow:hidden;border:1px solid #ffffff22;background:linear-gradient(112deg,#3c131fdd 0,#17131fee 44%,#0e1b26ee 56%,#0f3542dd 100%)}
+.duel-vs-arena:before{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(112deg,transparent 47%,#ff4c6366 49.6%,#ffe19488 50%,#4ee2d466 50.4%,transparent 53%)}
+.duel-vs-emblem{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+.duel-vs-emblem span{display:grid;place-items:center;width:58px;height:58px;border-radius:50%;font:italic 900 26px/1 "Barlow Condensed",sans-serif;color:#141218;background:linear-gradient(135deg,#ffe29d,#e2a753);box-shadow:0 0 28px #ffcf7288,0 0 0 3px #141824}
+.duel-vs-emblem small{margin-top:6px;font:800 9px "Barlow Condensed",sans-serif;letter-spacing:.18em;color:#f5d593}
+
+.duel-vs-camp{position:relative;z-index:1;display:flex;flex-direction:column;gap:10px;padding:12px;border-radius:10px;background:#0c101acc;border:1px solid #ffffff1c}
+.duel-vs-camp.camp-A{border-top:3px solid #ff586c}
+.duel-vs-camp.camp-B{border-top:3px solid #4be3d2}
+.duel-vs-camp.is-ready{box-shadow:inset 0 0 0 1px #52e5b280}
+.duel-camp-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap}
+.duel-camp-tag{display:block;font:800 10px "Barlow Condensed",sans-serif;letter-spacing:.16em;color:#c9d2e2}
+.camp-A .duel-camp-tag{color:#ff8a97}
+.camp-B .duel-camp-tag{color:#6eece0}
+.duel-camp-head h3{margin:2px 0 0;font-size:18px;font-weight:900;color:#fff8ea}
+.duel-camp-meta{text-align:right;font-size:12px}
+.duel-camp-meta b{display:block;color:#f5d18c;margin-top:3px}
+.duel-led{display:inline-block;padding:2px 8px;border-radius:99px;font-size:11px;font-weight:800}
+.duel-led.led-ready{background:#12382b;color:#73f5c4;border:1px solid #4ee6af}
+.duel-led.led-prep{background:#3a2c12;color:#ffd984;border:1px solid #e0ad4f}
+.duel-led.led-wait{background:#1d2433;color:#99a6bd;border:1px solid #48566e}
+
+/* 5-player real photo card arrays */
+.duel-vs-cards{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.duel-vs-slot{position:relative;border-radius:6px;overflow:hidden;background:#121826;border:1px solid #ffffff24;aspect-ratio:10/14}
+.duel-vs-slot.grade-S{border-color:#ff5468;box-shadow:0 0 12px #ff365244}
+.duel-vs-slot.grade-SSR{border-color:#eab24c}
+.duel-vs-slot.grade-SR{border-color:#5a92ff}
+.duel-vs-slot .ut-original-art{position:absolute;inset:0;width:100%;height:100%}
+.duel-vs-slot .ut-photo img{object-fit:cover;object-position:50% 24%}
+.duel-vs-slot:after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(transparent 48%,#060912e6 90%)}
+.duel-slot-ovr{position:absolute;top:4px;left:5px;z-index:2;font:900 15px/1 "Barlow Condensed",sans-serif;color:#fff8e6;text-shadow:0 1px 4px #000}
+.duel-slot-grade{position:absolute;top:4px;right:4px;z-index:2;font:800 9px/1 "Barlow Condensed",sans-serif;padding:2px 4px;border-radius:3px;background:#0a0e18cc;color:#ffd88c}
+.duel-slot-info{position:absolute;left:4px;right:4px;bottom:4px;z-index:2;text-align:center}
+.duel-slot-info strong{display:block;font-size:11px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.duel-slot-info small{display:block;font-size:9px;color:#c3cee0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.duel-slot-blank{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#6c7d99;border:1px dashed #43536d;border-radius:6px}
+.duel-slot-blank span{font:800 16px "Barlow Condensed",sans-serif}
+.duel-slot-blank small{font-size:10px}
+
+.duel-lobby-deck{margin-top:14px;display:grid;gap:12px}
+.duel-deck-actions{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;padding:12px 14px;border-radius:10px;background:#111726;border:1px solid #ffffff1c}
+.duel-picker-panel{padding:12px 14px;border-radius:10px;background:#0e1420;border:1px solid #ffffff16}
+.duel-picked-chip{background:#342619!important;border-color:#e4b964!important;color:#ffe6aa!important}
+
+/* BP Desk */
+.duel-bp-head{justify-content:space-between}
+.duel-bp-head small{display:block;font:800 12px "Barlow Condensed",sans-serif;letter-spacing:.18em;color:#f3cb7e}
+.duel-turn-mine{color:#7af6cb;font-weight:800;margin:4px 0 12px}
+.duel-turn-foe{color:#b7c2d6;margin:4px 0 12px}
+.duel-maps{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.duel-map-card{display:flex;flex-direction:column;align-items:flex-start;padding:12px!important;background:linear-gradient(145deg,#1d293e,#121927)!important;border-color:#51688a!important}
+.duel-map-card strong{font-size:16px;color:#fff7e8}
+.duel-map-card small{display:block;color:#93a6c4;font-size:11px;margin-top:4px}
+.duel-veto-log{margin:14px 0 0;padding-left:20px;color:#c3cede;font-size:13px;display:grid;gap:4px}
+
+/* In-Match Studio Broadcast Control Bar */
+.duel-control{margin-bottom:8px;padding:10px 14px;border:1px solid #796544;background:linear-gradient(180deg,#161e2e,#101624);color:#ece8de;border-radius:10px;overflow-wrap:anywhere;box-shadow:0 10px 28px #00000055}
+.duel-studio-top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding-bottom:8px;border-bottom:1px solid #ffffff18}
+.duel-studio-id,.duel-studio-badges{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.duel-live-dot{width:9px;height:9px;border-radius:50%;background:#ff3b56;box-shadow:0 0 10px #ff3b56;display:inline-block}
+.duel-side-chip{padding:2px 8px;border-radius:4px;font-size:12px;font-weight:800}
+.duel-side-chip.side-A{background:#471723;color:#ff9ba6;border:1px solid #ff5b6e}
+.duel-side-chip.side-B{background:#123b3b;color:#7bf2e3;border:1px solid #4ae0d2}
+.duel-conn-pill{font-size:12px;color:#b8c6dc}
+
+.duel-studio-teams{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;margin-top:8px}
+.duel-mini-team{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:4px 10px;border-radius:6px;background:#0c111c;border:1px solid #ffffff14;font-size:12px}
+.duel-mini-name{font-weight:800}
+.duel-quota-dots{display:inline-flex;gap:3px}
+.duel-quota-dots i{width:7px;height:7px;border-radius:50%;background:#3a4559;display:inline-block}
+.duel-quota-dots i.on{background:#f5cf81;box-shadow:0 0 6px #f5cf81}
+.duel-bond-pill{font-size:11px;color:#ffe29d}
+
+.duel-control button{padding:5px 10px;min-height:34px;font-size:12px}
+.duel-control select{padding:5px 8px;min-height:34px;font-size:12px;width:100%}
+.duel-clock{font-family:"Barlow Condensed",monospace;color:#f5d18c;font-size:22px;white-space:nowrap}
+.duel-team-A{color:#ff8894}.duel-team-B{color:#62e4d1}
+.duel-badge-observer{padding:3px 9px;border-radius:4px;background:#18364a;border:1px solid #4cc9f0;color:#a5ebff;font-size:12px}
+.duel-period-tag{padding:3px 8px;border-radius:4px;background:#242c3e;border:1px solid #637391;color:#d6deec;font-size:12px}
+.duel-queued-tag{font-style:normal;color:#f5d18c;font-weight:700}
+.duel-copy-success{padding:10px 12px;color:#89ffde;background:#10322e;border-radius:6px;margin:8px 0}
+.duel-alert{padding:10px 12px;background:#4e2235;border:1px solid #ff6b8188;border-radius:6px;margin:8px 0}
+
+/* Timeout 30s Dynamic Progress Bar + Blind-Pick Confidentiality Glow */
+.duel-timeout-banner{padding:10px 12px;background:linear-gradient(115deg,#431c31,#1e1d36 60%,#162436);border:1px solid #f2c76e;border-radius:8px;margin:8px 0;box-shadow:0 0 22px #f2c76e2a}
+.duel-timeout-head,.duel-prep-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}
+.duel-timeout-title{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.duel-lock-glow{display:inline-flex;align-items:center;padding:2px 9px;border-radius:99px;font-size:11px;font-weight:800;color:#fff4d2;background:#472c14;border:1px solid #f7cf78;box-shadow:0 0 12px #f7cf7866}
+.duel-timer-bar{display:flex;align-items:center;gap:10px;margin:8px 0 4px}
+.duel-timer-track{flex:1;height:7px;border-radius:99px;background:#ffffff1c;overflow:hidden}
+.duel-timer-fill{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#ff596b,#f7cf78 55%,#52e8d4);transition:width .12s linear}
+.duel-prep-banner{padding:8px 12px;background:#182438;border:1px solid #4c678d;border-radius:8px;margin:8px 0;font-size:12px}
+.duel-opponent-pill{padding:3px 10px;border-radius:99px;background:#263650;border:1px solid #8fa9cf;color:#f7d68d;font-size:12px;font-weight:700}
+.duel-blind-note{margin:4px 0 0;font-size:12px;color:#ded5c7}
+.duel-revealed{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:7px 11px;background:#163130;border:1px solid #47c6a9;border-radius:7px;margin:7px 0;font-size:12px}
+.duel-timeout-cta{background:linear-gradient(110deg,#3d2335,#262844)!important;border-color:#e5b966!important;color:#ffe6ab!important;font-weight:800}
+.duel-emote-toast{padding:4px 10px;border-radius:5px;background:#233048;color:#ffe4a6;font-size:12px;display:inline-block;margin-top:4px}
+
+.duel-flash,.duel-mvp{display:flex;align-items:center;gap:8px;padding:8px;border:1px solid #d4ab59;background:linear-gradient(100deg,#562e32,#292231);border-radius:6px}
+.duel-flash .ut-original-art,.duel-mvp .ut-original-art{display:block;width:54px;height:60px;overflow:hidden;flex-shrink:0}
+.duel-flash svg,.duel-mvp svg{width:100%;height:100%;object-fit:cover}
+.duel-report{padding:10px;color:#f7d58d;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.duel-report h3,.duel-report p{width:100%}
+.duel-peak-strip{justify-content:space-between;font-size:11px}
+.duel-peak-strip>div,.duel-peak-strip span{display:flex;gap:5px;align-items:center;flex-wrap:wrap}
+.duel-peak-strip .ut-original-art{height:26px;width:24px;overflow:hidden;display:block}
+.duel-peak-strip svg{height:100%;width:100%;object-fit:cover}
+
+@media(max-width:960px){
+  .duel-vs-arena{grid-template-columns:1fr;gap:10px}
+  .duel-vs-arena:before{display:none}
+  .duel-vs-emblem{flex-direction:row;gap:10px}
+  .duel-vs-emblem span{width:44px;height:44px;font-size:20px}
+  .duel-map-chips{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@media(max-width:640px){
+  .duel-shell{padding:10px 10px 36px}
+  .duel-studio-header{padding:10px}
+  .duel-brand-title strong{font-size:14px}
+  .duel-entry-grid{grid-template-columns:1fr}
+  .duel-map-chips{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .duel-vs-arena{padding:10px}
+  .duel-vs-camp{padding:8px}
+  .duel-vs-cards{gap:4px}
+  .duel-slot-ovr{font-size:12px}
+  .duel-slot-grade{font-size:8px;padding:1px 3px}
+  .duel-slot-info strong{font-size:9px}
+  .duel-slot-info small{display:none}
+  .duel-control{padding:8px}
+  .duel-intents label{flex-basis:110px}
+  .duel-control .duel-line{gap:5px}
+  .duel-control button{font-size:11px;padding:4px 7px}
+  .duel-stage button{font-size:12px;padding:7px 10px}
+  .duel-invite-row{flex-wrap:wrap}
+}

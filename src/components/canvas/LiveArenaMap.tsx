@@ -7,9 +7,11 @@ import { supportsProMap } from './holo/mapProfiles';
 import './holo/view.css';
 
 type Props = TacticalMapProps & Pick<HoloFrame,'abilityHighlights' | 'spikeTimerSec'> & {
+  privateView?: boolean;
   onEnableHolo?: () => void;
   following?: boolean;
   onFollowPov?: (id: string | null) => void;
+  povRestrictedSide?: 'A'|'B';
 };
 const preferenceKey='vct_live_map_view';
 type View='2d'|'holo';
@@ -36,11 +38,11 @@ class HoloBoundary extends Component<{ fallback: ReactNode; fail: () => void; ch
   render() { return this.state.failed ? this.props.fallback : this.props.children; }
 }
 
-function ProMapToggle({ following, onFollowPov, abilityHighlights, spikeTimerSec, onEnableHolo, ...props }: Props) {
+function ProMapToggle({ privateView, following, onFollowPov, povRestrictedSide, abilityHighlights, spikeTimerSec, onEnableHolo, ...props }: Props) {
   const {force2D}=useContext(MatchRecovery);
   const [manual,setManual]=useState(false);
   const lowMemory=(globalThis.navigator as (Navigator & {deviceMemory?:number})|undefined)?.deviceMemory;
-  const [preferred, setPreferred] = useState<View>(preferredArenaView);
+  const [preferred, setPreferred] = useState<View>(privateView ? 'holo' : preferredArenaView);
   const [failed, setFailed] = useState(false);
   const fallback = useCallback(() => setFailed(true), []);
   const hologram = !failed && !props.pingModeEnabled && preferred === 'holo' && (manual || (!force2D && !(lowMemory && lowMemory<=2)));
@@ -52,14 +54,14 @@ function ProMapToggle({ following, onFollowPov, abilityHighlights, spikeTimerSec
       {hologram ? (
         <HoloBoundary key="tactical-2.5d" fallback={loading} fail={fallback}>
           <Suspense fallback={loading}>
-            <HoloMap key="webgl-diorama" frame={{ ...props, following, abilityHighlights, spikeTimerSec }} onFollowPov={onFollowPov} onUnavailable={fallback} />
+            <HoloMap key="webgl-diorama" frame={{ ...props, following, abilityHighlights, spikeTimerSec }} onFollowPov={onFollowPov} povRestrictedSide={povRestrictedSide} onUnavailable={fallback} />
           </Suspense>
         </HoloBoundary>
       ) : tactical}
       <div className="holo-switch" role="group" aria-label={props.map.nameZh + '视图'}>
-        <button type="button" data-testid="arena-mode-2d" aria-pressed={!hologram} onClick={() => { rememberView('2d'); setPreferred('2d'); }}>2D</button>
+        <button type="button" data-testid="arena-mode-2d" aria-pressed={!hologram} onClick={() => { if (!privateView) rememberView('2d'); setPreferred('2d'); }}>2D</button>
         <button type="button" data-testid="arena-mode-holo" aria-pressed={hologram} disabled={failed} title="全息视图只读，标点须使用 2D"
-          onClick={() => { onEnableHolo?.(); setManual(true); rememberView('holo'); setPreferred('holo'); }}>2.5D</button>
+          onClick={() => { onEnableHolo?.(); setManual(true); if (!privateView) rememberView('holo'); setPreferred('holo'); }}>2.5D</button>
       </div>
       {failed && <span className="holo-unavailable" role="status">全息渲染不可用，已恢复 2D</span>}
       {props.pingModeEnabled && preferred === 'holo' && !failed && <span className="holo-unavailable" role="status">标点使用 2D</span>}
@@ -69,6 +71,6 @@ function ProMapToggle({ following, onFollowPov, abilityHighlights, spikeTimerSec
 
 export function LiveArenaMap(props: Props) {
   if (supportsProMap(props.map)) return <ProMapToggle key={props.map.id} {...props} />;
-  const { following, onFollowPov, abilityHighlights, spikeTimerSec, onEnableHolo, ...tactical } = props;
+  const { following, onFollowPov, povRestrictedSide, abilityHighlights, spikeTimerSec, onEnableHolo, ...tactical } = props;
   return <LazyTacticalMap {...tactical} />;
 }

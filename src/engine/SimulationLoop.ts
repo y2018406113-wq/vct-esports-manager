@@ -136,12 +136,20 @@ function cloneMapScore(score: MapScoreRecord): MapScoreRecord {
   };
 }
 
+/** Optional rules for independent exhibitions. No globals or career save dependencies. */
+export interface MatchRules {
+  contact: (frame: CombatStepContext, series: Bo3ProgressState) => void;
+  onBuy: (sim: MatchSimulator, history: readonly RoundHistoryEntry[], attacking: TeamSide) => void;
+}
+
 export interface MatchSimulatorOptions {
+  rules?: MatchRules;
+  neutralMorale?: boolean;
   bansBySide?:import('../types').SeriesMapBans;
   matchId: string;
   teamA: Team;
   teamB: Team;
-  bestOf: 3 | 5;
+  bestOf: 1 | 3 | 5;
   mapOrder?: MapId[];
   mapDrafts?: MatchMapDraftConfig[];
   controlledSide?: TeamSide;
@@ -172,6 +180,8 @@ export type SimAudioCue =
 export type SeriesPlayerTotals = CombatPlayerTotals;
 
 export interface SimulationSnapshot {
+  /** Optional remote view policy; offline simulators never set it. */
+  vision?: 'fog' | 'observer';
   matchId: string;
   teamA: Team;
   teamB: Team;
@@ -277,7 +287,7 @@ export function selectTeamAgents(team: Team, mapId?: MapId): Record<string, stri
 export function pickSeriesMaps(
   teamA: Team,
   teamB: Team,
-  bestOf: 3 | 5,
+  bestOf: 1 | 3 | 5,
 ): MapId[] {
   const byMasteryA = [...MAP_IDS].sort(
     (a, b) => (teamA.mapMastery[b] ?? 75) - (teamA.mapMastery[a] ?? 75),
@@ -292,6 +302,7 @@ export function pickSeriesMaps(
     (a, b) => (teamB.mapMastery[a] ?? 75) - (teamB.mapMastery[b] ?? 75),
   );
 
+  if (bestOf === 1) return [byMasteryA[0]!];
   if (bestOf === 3) {
     // 7-map pool BO3: Ban A -> Ban B -> Pick A -> Pick B -> Ban A -> Ban B -> remaining 1 map Decider (zero duplicates)
     const banned = new Set<MapId>();
@@ -515,7 +526,9 @@ export class MatchSimulator {
   private internationalPressure?: ReadonlyMap<string,OpeningPressure>;
   private internationalPressureRows?: readonly OpeningPressure[];
 
+  private readonly rules?: MatchRules;
   constructor(options: MatchSimulatorOptions) {
+    this.rules = options.rules;
     this.matchId = options.matchId;
     this.historicalMapPool = options.restoreState?.historicalMapPool ?? options.historicalMapPool;
     // Combat and utility IDs share the checkpointed match sequence, including after a reload.
@@ -567,7 +580,7 @@ export class MatchSimulator {
     for (const team of [options.teamA, options.teamB]) {
       const participants = drafted ? allPlayers.filter(p=>p.teamId===team.id) : team.roster;
       // 士气 / 状态 / 化学反应只作用于本场运行时副本，绝不写回 Player 基础属性
-      const modifiers = resolveTeamMoraleModifiers({
+      const modifiers = options.neutralMorale ? {} : resolveTeamMoraleModifiers({
         matchId: options.matchId,
         teamId: team.id,
         playerIds: participants.map((p) => p.id),
@@ -625,6 +638,7 @@ export class MatchSimulator {
         ? options.mapOrder
         : pickSeriesMaps(options.teamA, options.teamB, options.bestOf));
 
+    if (options.bestOf === 1 && mapOrder.length !== 1) throw new Error('BO1 必须且只能选择一张地图');
     this.validateMapOrder(mapOrder);
     this.bo3 = {
       seriesId: options.matchId,
@@ -648,10 +662,10 @@ export class MatchSimulator {
     this.startMap(options.initialScore?.roundNumber ?? 1);
   }
 
-  public static restore(saved: SerializedLiveMatchState, scoreOnlyMap?: ScoreOnlyMap): MatchSimulator {
+  public static restore(saved: SerializedLiveMatchState, scoreOnlyMap?: ScoreOnlyMap, neutralMorale = false, rules?: MatchRules): MatchSimulator {
     saved = canonicalSavedAgents(saved);
     return new MatchSimulator({
-      matchId: saved.matchId,
+      matchId: saved.matchId, neutralMorale, rules,
       teamA: saved.teamA,
       teamB: saved.teamB,
       bestOf: saved.bestOf,
@@ -1792,6 +1806,39 @@ export class MatchSimulator {
     }
   }
 
+  /** Authoritative friend-duel helper: applies a validated 3-round timeout buff during BUY_PHASE without touching career timeout state. */
+  public applyExternalTimeoutBuff(side: TeamSide, buff: TimeoutBuffType): boolean {
+    if (this.phase !== 'BUY_PHASE') return false;
+    const buffLabels: Record<TimeoutBuffType, string> = {
+      ANTI_ECO_PROTOCOL: '复盘对手习惯（架枪反应与 Refrag 精准度↑）',
+      CLUTCH_COMPOSURE: '稳住队内心态（残局与抗压枪法↑）',
+      UTILITY_SYNC: '提速爆弹执行（道具同步与突破移速↑）',
+      PISTOL_EXECUTE_BOOST: '铁血回防纪律（转点速度、回防同步与假拆↑）',
+    };
+    if (!Object.prototype.hasOwnProperty.call(buffLabels, buff)) return false;
+    const buffObj: ActiveTimeoutBuffState = {
+      buff,
+      remainingRounds: 3,
+      startsAt: this.roundNumber,
+      duringRound: false,
+      delegated: false,
+    };
+    if (side === 'A') {
+      this.timeoutBuffStateA = buffObj;
+    } else {
+      this.timeoutBuffStateB = buffObj;
+    }
+    this.lastSelectedBuff = buff;
+    const team = side === 'A' ? this.teamA : this.teamB;
+    this.addCommentary(
+      `🔥 ${team.shortName} 战术暂停布置完成：【${buffLabels[buff]}】，未来 ${buffObj.remainingRounds} 回合强力生效！`,
+      'TACTIC',
+      'highlight',
+    );
+    this.captureRoundStartCheckpoint();
+    return true;
+  }
+
   public consumeAudioCues(): SimAudioCue[] {
     if (this.pendingAudioCues.length === 0) return [];
     const copy = [...this.pendingAudioCues];
@@ -2313,6 +2360,7 @@ export class MatchSimulator {
     frame.internationalPressure = this.internationalPressure;
     frame.compositionRelaySec = this.compositionRelaySec;
     frame.aceSupport = aceSupport;
+    this.rules?.contact(frame, this.bo3);
     return this.combatResolver.step(dt, frame, this.observeEnemy);
   }
 
@@ -2940,6 +2988,7 @@ export class MatchSimulator {
       this.decrementTimeoutBuffsAtRoundEnd();
       this.setupRound(this.roundNumber + 1);
       this.coachTimeoutAfterLosses();
+      this.rules?.onBuy(this, this.roundHistory, this.attackingSide);
       return;
     }
 

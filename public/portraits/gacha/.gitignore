@@ -1,0 +1,5 @@
+# Local reference portraits only: public release requires rights clearance.
+*.webp
+*.jpg
+*.jpeg
+*.png

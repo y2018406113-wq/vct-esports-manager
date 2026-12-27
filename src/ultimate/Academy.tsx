@@ -1,0 +1,232 @@
+import { useEffect, useRef, useState } from 'react'
+import { RotateCw } from 'lucide-react'
+import { showModalCompat } from '../utils/showModalCompat'
+import type { Club } from './club'
+import { AceCardModal } from './AceCard'
+import { Player } from './Collectibles'
+import { cards, pool, type Card } from './pool'
+import {
+  cardCap,
+  certify,
+  DUPLICATE_BOOST_CAP,
+  DUPLICATE_BOOST_STEP,
+  fuse,
+  fusedPeaks,
+  fusionTier,
+  hasPeak,
+  isMastered,
+  level,
+  MAX_XP,
+  milestones,
+  ownedPeaks,
+  paths,
+  peakFusionTiers,
+  peakMotherId,
+  peaks,
+  pinnacle,
+  preview,
+  redeem,
+  requirements,
+  specialize,
+  specialties,
+  trained,
+} from './development'
+import { play } from './sound'
+import './academy.css'
+
+type Props={c:Club,save:(next:Club)=>boolean,notify:(text:string)=>void}
+const stats=['aim','gameSense','clutch','utility','composure'] as const
+const labels=['枪法','意识','残局','道具','抗压']
+
+function changes(from:Card,to:Card){
+  return stats.map((k,i)=>to[k]>from[k]?labels[i]+' '+from[k]+'→'+to[k]+' (+'+(to[k]-from[k])+')':'')
+    .filter(Boolean).join('　')||'五维已达本阶段上限'
+}
+function Routes({c,id,save}:{c:Club,id:string,save:Props['save']}){
+  const t=c.training?.[id]??{xp:0},lv=level(t.xp),p=trained(id,c.training),base=cards[id]!,cap=cardCap(base)
+  const busy=c.cup?.status==='active'&&c.cup.lineup.includes(id)
+  const next=milestones[lv]
+  const progress=next&&trained(id,{[id]:{...t,xp:next}})
+  const choices=(['strike','support'] as const).map((path,i)=>({
+    path,name:specialties[p.role][i]+' · '+paths[path],...preview(id,t,path),
+  }))
+  if(t.certified)return <div className="ut-routes"><strong>封顶结业 · 已计入满级专精</strong><p>旧档五维完整保留。</p></div>
+  if(t.path)return <div className="ut-routes">
+    <strong>已专精 · {choices.find(r=>r.path===t.path)!.name}</strong>
+    <p>{progress?'下一级　'+changes(p,progress):'满级 · 已计入融合条件'}</p>
+    {(t.legacy||t.legacyFloor)&&<small>已保留旧档属性下限，升级不会扣点。</small>}
+  </div>
+  if(lv===4&&choices.every(r=>!r.gain))return <div className="ut-routes">
+    <strong>旧档五维已封顶</strong>
+    <p>两条路线均无法再加点。结业会保留现有属性，计入满级专精，不扣材料。</p>
+    <button disabled={busy} onClick={()=>{
+      if(window.confirm('确认封顶结业？保留五维，不选择路线，计入满级专精。'))save(certify(c,id))
+    }}>{busy?'本届结束后可结业':'确认封顶结业'}</button>
+  </div>
+  return <div className="ut-routes">
+    <strong>{busy?'本届结束后选择':lv<2?'达到 Lv.2（'+milestones[1]+' 经验）后选择':'选择专精 · 确认后固定'}</strong>
+    {choices.map(({path,name,after,max,gain})=>{
+      const delta=changes(p,after)
+      return <button key={path} disabled={lv<2||busy||!gain} onClick={()=>{
+        if(window.confirm(id+' · '+name+'\n'+delta+'\n确认后此版本专精无法更换。'))save(specialize(c,id,path))
+      }}>
+        <b>{name}</b>
+        <small>{lv<2?'练到二级并选择':'选择后'}　{delta}</small>
+        <small>总评 {p.ovr}→{after.ovr}{after.ovr>=cap?'（本档上限 '+cap+'）':''}{lv<4?'　满级 '+max.ovr:''}</small>
+      </button>
+    })}
+  </div>
+}
+
+export function Academy({c,save,notify,team,cup}:{team:()=>void,cup:()=>void}&Props){
+  const [show,setShow]=useState(false)
+  const [pick,select]=useState('')
+  const [inspectId,setInspectId]=useState<string|undefined>()
+  const list=pool.filter(p=>c.owned[p.id]).sort((a,b)=>
+    Number(c.squad.includes(b.id))-Number(c.squad.includes(a.id))||
+    (c.training?.[b.id]?.xp??0)-(c.training?.[a.id]?.xp??0)||b.ovr-a.ovr)
+  const id=pick||list[0]?.id
+  const base=id&&cards[id], t=id?c.training?.[id]:undefined
+  const lv=level(t?.xp??0),xp=t?.xp??0
+  const player=id&&trained(id,c.training)
+  const cap=base?cardCap(base):97
+  const peaksList=ownedPeaks(c)
+  return <section className="ut-academy">
+    <small>梦之队　/　{c.played??0} 场　·　{c.wins??0} 胜　·　{c.laPlusWins??0} 洛+胜　·　{c.shards??0} 碎片　·　巅峰 {peaksList.length}/3</small>
+    <div className="ut-switch">
+      <button aria-pressed={!show} onClick={()=>setShow(false)}>选手培养</button>
+      <button aria-pressed={show} onClick={()=>setShow(true)}>巅峰融合 {peaksList.length?`(${peaksList.length}/3)`:''}</button>
+    </div>
+    {show?<Summit {...{c,save,notify,team,cup,onInspect:setInspectId}}/>:!id||!player||!base?
+      <p>先在仓库拆开首赠包，再让五位选手报名杯赛。赢 3–4 场即可升至 Lv.1，达成 Lv.2 解锁专精。</p>:
+      <>
+        <div className="ut-training">
+          <div className="ut-training-card-col">
+            <Player id={id} training={c.training} foil={!!c.legacy?.[id]?.foil}/>
+            <button type="button" className="ut-academy-flip-btn" data-testid="ut-academy-flip-btn" onClick={()=>setInspectId(id)}>
+              <RotateCw size={13}/> 翻转查看王牌履历
+            </button>
+          </div>
+          <div>
+            <h2>{id}　<em>Lv.{lv}</em></h2>
+            <p>基础 {base.ovr} → 杯赛 {player.ovr}（{base.grade} 级上限 {cap}）　·　{xp} / {MAX_XP} 经验</p>
+            {player.ovr>=cap&&<small>总评已达本稀有度上限（{cap}） · 单项最高 99</small>}
+            <progress max={MAX_XP} value={xp}/>
+            <div className="ut-milestones">
+              {milestones.map((m,i)=><span key={m} className={xp>=m?'reached':''}>Lv.{i+1} · {m}</span>)}
+            </div>
+            <p>{lv===4?'满级 · 可继续培养其他版本':'距下一级还差 '+(milestones[lv]!-xp)+' 经验'}　·　{c.squad.includes(id)?'首发':'候补'}</p>
+            <div className="ut-stats">{stats.map((k,i)=><span key={k}>{labels[i]}<b>{player[k]}</b>{player[k]===99?'已满':'+'+(player[k]-base[k])}</span>)}</div>
+          </div>
+          <Routes c={c} id={id} save={save}/>
+        </div>
+        <p>杯赛阶梯经验：胜场 CN +45 / 东京 +65 / 洛杉矶 +85 / 首尔 +110 / 全明星 +140；败场 CN +12 / 东京 +20 / 洛杉矶 +28 / 首尔 +38 / 全明星 +50。</p>
+        <p>重复卡加速：每多持有 1 份同版 +{DUPLICATE_BOOST_STEP}（上限 +{DUPLICATE_BOOST_CAP}，已计 {t?.boost??0}，不扣卡）。分稀有度封顶：R ≤ 85 / SR ≤ 90 / SSR ≤ 95 / S ≤ 97 / 巅峰 98（基础 95–96 特殊卡至少保留 +1 成长空间）。</p>
+        <div className="ut-actions"><button onClick={team}>调整首发</button><button className="ut-main" onClick={cup}>前往杯赛 →</button></div>
+        <div className="ut-library">{list.map(p=><button key={p.id} aria-pressed={id===p.id} onClick={()=>{select(p.id);window.scrollTo(0,0)}}>
+          <Player id={p.id} training={c.training} foil={!!c.legacy?.[p.id]?.foil}/><span>{c.squad.includes(p.id)?'首发 · ':''}Lv.{level(c.training?.[p.id]?.xp??0)}　{c.training?.[p.id]?.xp??0} / {MAX_XP}</span>
+        </button>)}</div>
+      </>}
+    {inspectId && <AceCardModal c={c} id={inspectId} initialFlipped save={save} notify={notify} onClose={()=>setInspectId(undefined)}/>}
+  </section>
+}
+
+function Summit({c,save,notify,team,cup,onInspect}:{team:()=>void,cup:()=>void,onInspect:(id:string)=>void}&Props){
+  const owned=ownedPeaks(c)
+  const fused=fusedPeaks(c)
+  const defaultTarget=peaks.find(h=>!owned.includes(h.id))?.id ?? peaks[0]!.id
+  const [id,select]=useState(defaultTarget)
+  const [confirm,ask]=useState(false)
+  const [reveal,show]=useState<string|undefined>()
+  const modal=useRef<HTMLDialogElement>(null)
+  useEffect(()=>{if(confirm&&modal.current)return showModalCompat(modal.current)},[confirm])
+  useEffect(()=>{if(reveal)window.scrollTo(0,0)},[reveal])
+  const p=pinnacle(id)!
+  const alreadyOwned=hasPeak(c,id)
+  const alreadyFused=fused.includes(id)
+  const motherId=peakMotherId(id)!
+  const motherOwned=!!c.owned[motherId]
+  const motherMastered=isMastered(c,motherId)
+  const tierIndex=Math.min(fused.length,peakFusionTiers.length-1)
+  const tier=fusionTier(c)
+  const goals=requirements(c,id)
+  const ready=!alreadyOwned&&!alreadyFused&&fused.length<peaks.length&&goals.every(([,n,total])=>n>=total)
+  const allOwned=owned.length>=peaks.length
+  const latestReveal=reveal?pinnacle(reveal):undefined
+
+  return <>
+    {latestReveal && <div className="ut-coronation unveil">
+      <small>至尊巅峰签约完成　·　已收藏 {owned.length} / 3</small>
+      <Player id={latestReveal.id}/>
+      <h2>{latestReveal.name} · {latestReveal.trait}</h2>
+      <p>{latestReveal.style}　·　原母卡保留不扣卡；单套杯赛阵容限上阵 1 张巅峰卡</p>
+      <div className="ut-actions">
+        <button className="ut-main" onClick={()=>{team();window.scrollTo(0,0)}}>前往编队 →</button>
+        <button onClick={()=>show(undefined)}>继续查看巅峰融合</button>
+      </div>
+    </div>}
+
+    <p>三张 98 至尊巅峰卡均可长期集齐（按实际融合次数递进，已收藏不可重复融合，直出不提高门槛。可在金包 0.15% / 精选包 0.50% 极低概率直出）　·　融合需持有对应母卡并练至 Lv.4 满级专精（保留母卡不扣卡）　·　单套杯赛阵容限上 1 张巅峰卡（好友联机禁巅峰）。</p>
+
+    <div className="ut-peak-tiers">
+      {peakFusionTiers.map((t,idx)=><div key={idx} className={'ut-peak-tier'+(idx<fused.length?' done':idx===fused.length&&!allOwned?' current':'')}>
+        <b>第 {idx+1} 张融合门槛</b>
+        <span>{t.played} 场 · {t.wins} 胜 · {t.laPlusWins} 洛+胜 · {t.masters} 满级 · {t.shards} 碎片</span>
+      </div>)}
+    </div>
+
+    <div className="ut-summit">
+      <div className="ut-trio">{peaks.map(hero=>{
+        const isHeld=owned.includes(hero.id)
+        const mId=hero.baseId
+        const mOk=isMastered(c,mId)
+        return <button key={hero.id} aria-pressed={hero.id===id} className={isHeld?'owned-peak':''} onClick={()=>select(hero.id)}>
+          <Player id={hero.id} foil={!!c.legacy?.[hero.id]?.foil}/>
+          <b>{hero.name} {isHeld?'✓ 已收藏':''}</b>
+          <small>{hero.style}</small>
+          <div className={'ut-mother-pill'+(mOk?' ready':c.owned[mId]?' progress':'')}>
+            母卡 {mId}：{mOk?'Lv.4 满级专精 ✓':c.owned[mId]?'Lv.'+level(c.training?.[mId]?.xp??0)+'（需 Lv.4 专精）':'未持有'}
+          </div>
+          {stats.map((k,i)=><span key={k}>{labels[i]} <strong>{hero[k]}</strong></span>)}
+        </button>
+      })}</div>
+
+      <div className="ut-goals" data-testid="ut-peak-goals">
+        <h2>{allOwned?'三巅峰已全收集':alreadyOwned?p.name+' 已收藏':'第 '+(tierIndex+1)+' 张融合条件 · '+p.name}</h2>
+        {!allOwned && !alreadyOwned && goals.map(([label,n,total])=>{
+          const isMother=label.startsWith('母卡 ')
+          return <div key={label} className={'ut-goal-item'+(isMother?' is-mother':'')}>
+            <div className="ut-goal-row">
+              <span className="ut-goal-label">{isMother?'母卡 '+motherId+' · Lv.4 满级':label}</span>
+              <b className="ut-goal-val">{n}/{total} · {n>=total?'✓':'差 '+(total-n)}</b>
+            </div>
+            <progress value={Math.min(n,total)} max={total}/>
+          </div>
+        })}
+        {!allOwned && !alreadyOwned && <p>
+          母卡校验：需持有 <strong>{motherId}</strong> 且达 Lv.4 满级专精（当前：{motherMastered?'已达标 ✓':motherOwned?'已持有，继续杯赛升级并选专精':'尚未获得母卡'}）。融合保留母卡不扣卡，消耗 {tier.shards} 碎片。
+        </p>}
+        <p>碎片按杯赛分档：CN 胜 1/冠 +2 · 东京 胜 2/冠 +3 · 洛杉矶 胜 3/冠 +4 · 首尔 胜 3/冠 +5 · 全明星 胜 4/冠 +6（败场统一 +1）。</p>
+        {ready&&c.cup?.status!=='active'?<button className="ut-main" onClick={()=>ask(true)}>融合 {p.name}（-{tier.shards} 碎片）→</button>:
+          alreadyOwned?<button className="ut-main" onClick={()=>{team();window.scrollTo(0,0)}}>前往编队上阵 →</button>:
+          <button className="ut-main" onClick={cup}>{c.cup?.status==='active'?'先完成本届杯赛':'前往杯赛冲刺 →'}</button>}
+        {alreadyOwned && <div className="ut-redeem-box">
+          <button type="button" onClick={()=>onInspect(p.id)}><RotateCw size={14} className="inline mr-1"/>翻转查看 {p.name} 王牌履历</button>
+        </div>}
+        {owned.length>0 && <div className="ut-redeem-box">
+          <button disabled={(c.shards??0)<30} onClick={()=>{if(save(redeem(c)))notify('88+ 巅峰精选包已入仓')}}>30 碎片兑换 88+ 巅峰精选包</button>
+        </div>}
+      </div>
+    </div>
+
+    {confirm&&<dialog ref={modal} onCancel={()=>ask(false)} className="ut-modal ut-confirm" aria-label="巅峰融合确认">
+      <h2>确认融合 {p.name}？</h2><Player id={p.id}/>
+      <p>将消耗 {tier.shards} 冠军碎片（剩余 {(c.shards??0)-tier.shards}），保留母卡 {motherId} 不扣卡。当前为第 {tierIndex+1} 次巅峰融合，后续可继续冲击其余巅峰卡。</p>
+      <div className="ut-actions"><button autoFocus onClick={()=>ask(false)}>返回比较</button>
+        <button className="ut-main" onClick={()=>{
+          ask(false)
+          if(save(fuse(c,id))){show(id);if(!c.muted)play('peak')}
+        }}>确认融合</button></div>
+    </dialog>}
+  </>
+}

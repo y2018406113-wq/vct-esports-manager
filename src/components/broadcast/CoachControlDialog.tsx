@@ -14,6 +14,7 @@ import { MatchdayDialog } from './MatchdayDialog';
 import './CoachControlDialog.css';
 
 interface Props {
+  privateSession?: boolean;
   board: CoachBoard;
   map: TacticalMapData;
   teamId: string;
@@ -28,7 +29,7 @@ export const openingPresetKey = (teamId: string, board: CoachBoard) =>
   ['coach-opening-v1', teamId, board.mapId, board.attacking ? 'attack' : 'defense'].join(':');
 
 const OpeningSetupHolo=lazy(()=>import('./OpeningSetupHolo'));
-export function CoachControlDialog({ board, map, teamId, initialPlayerId, setupOnly=false, halfKey, onApply, onDismiss }: Props) {
+export function CoachControlDialog({ privateSession, board, map, teamId, initialPlayerId, setupOnly=false, halfKey, onApply, onDismiss }: Props) {
   const [setupView,setSetupView]=useState(setupOnly);
   const [mapView,setMapView]=useState<'2d'|'holo'>('2d');
   const holoUnavailable=useCallback(()=>setMapView('2d'),[]);
@@ -357,14 +358,16 @@ export function CoachControlDialog({ board, map, teamId, initialPlayerId, setupO
           </div>
         </div>
         <footer>
-          <p role="status">{notice || (board.next ? '仅下一回合生效，不改变当前装备或站位。' : '实时生效 · 预设按地图、攻守方与战队分别保存。')}</p>
+          <p role="status">{notice || (privateSession ? '仅限本场比赛' : board.next ? '仅下一回合生效，不改变当前装备或站位。' : '实时生效 · 预设按地图、攻守方与战队分别保存。')}</p>
           <div className="coach-tools">
             <button type="button" data-testid="coach-reset" onClick={() => apply([], '已恢复全队 AI 默认。')}><RotateCcw/> 恢复 AI 默认</button>
+            {!privateSession && <>
             <button type="button" data-testid="coach-load" onClick={load}>套用预设</button>
             {halfKey&&<button type="button" data-testid="opening-half-save" onClick={saveHalf} disabled={!orders.some(o=>o.pose)}>设为本图本半场默认</button>}
             {halfKey&&<button type="button" data-testid="opening-half-reset" onClick={resetHalf}>重置本半场默认</button>}
             <button type="button" data-testid="opening-only-round" onClick={()=>setNotice('本次调整仅本回合生效，不改半场默认。')}>仅本回合生效</button>
             <button type="button" data-testid="coach-save" disabled={!orders.length} onClick={save}>保存{side}预设</button>
+            </>}
           </div>
         </footer>
       </div>

@@ -48,7 +48,7 @@ export interface InitMatchSessionPayload {
   teamAId: string;
   teamBId: string;
   controlledSide?: TeamSide;
-  bestOf: 3 | 5;
+  bestOf: 1 | 3 | 5;
   mapOrder: MapId[];
   initialPlayers: LivePlayerState[];
 }
@@ -144,7 +144,7 @@ function createInitialMatchState(): MatchState {
   };
 }
 
-export const useMatchStore = create<MatchStore>((set, get) => ({
+export const createMatchStore = () => create<MatchStore>((set, get) => ({
   ...createInitialMatchState(),
 
   initMatchSession: (payload) => {
@@ -293,3 +293,5 @@ export const useMatchStore = create<MatchStore>((set, get) => ({
 
   resetMatchSession: () => set(createInitialMatchState()),
 }));
+
+export const useMatchStore = createMatchStore();
