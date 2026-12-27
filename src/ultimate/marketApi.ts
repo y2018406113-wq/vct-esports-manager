@@ -53,6 +53,7 @@ export function marketApiBase(
   if (!host) return null
   if (host.endsWith('.tcloudbaseapp.com') || host.endsWith('.github.io')) return null
   if (host === '127.0.0.1' || host === 'localhost') {
+    if (loc.port === '4308' || loc.port === '4309') return 'http://' + host + ':8808'
     if (loc.port === '4306' || loc.port === '4307') return 'http://' + host + ':8806'
     if (loc.port === '4304' || loc.port === '4305') return `http://${host}:8804`
     if (loc.port === '4303') return `http://${host}:8803`

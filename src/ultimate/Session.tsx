@@ -31,7 +31,7 @@ export default function Session({club,update,exit,open}:{club:Club,update:Update
   const [notice,announce]=useState('')
   const [bulletin,display]=useState<Bulletin>()
   const [badge]=useState(()=>tours[club.cup!.tour??'cn'].name+' · '+stages[club.cup!.results.length])
-  const [active]=useState(()=>activeBonds(club.cup!.lineup))
+  const [active]=useState(()=>activeBonds(club.cup!.lineup,club.training))
   const [session]=useState<IndependentSession & {relay:ReturnType<typeof createRelay>}>(()=>{
     const {match,preparation,live}=club.cup!
     const {id:matchId,teamA,teamB,firstBan}=match

@@ -383,7 +383,7 @@ export function startThemeTrial(c: Club, challengeId: ThemeChallengeId, tour: To
   return {
     ...c,
     squad,
-    earned: [...new Set([...c.earned, ...activeBonds(squad)])],
+    earned: [...new Set([...c.earned, ...activeBonds(squad,c.training)])],
     trialBackup: {
       squad: originalSquad,
       challengeId,

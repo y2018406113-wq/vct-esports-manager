@@ -1,3 +1,4 @@
+import type { Draft } from './draft'
 import { activeCampaign, clearCampaignReport } from './campaignState'
 import { advance } from './missions'
 import { byGrade, cards, draw, pool, type Pack } from './pool'
@@ -7,6 +8,7 @@ import {
   DARK_DUP_COINS,
   DARK_DUP_SHARDS,
   darkMatter,
+  draftPrice,
   edition,
   fusedPeaks,
   held,
@@ -25,6 +27,12 @@ export const key = BETA_KEY
 export const choices = ['24首尔Smoggy','25曼谷CHICHOO']
 export type Quest = 'cycle'|'clutch'|'demon'|'king'
 export interface Club {
+  draft?:Draft
+  ticketDay?:string
+  tickets?:number
+  crowns?:number
+  trophies?:Partial<Record<import('./cup').Tour,number>>
+  evoTarget?:string
   missions?:import('./missions').Missions
   peak?:string
   peaksOwned?:string[]
@@ -77,10 +85,27 @@ export function initial():Club {
   return {schemaVersion:BETA_SCHEMA,poolVersion:POOL_VERSION,economyVersion:ECONOMY_VERSION,revision:0,stock:{basic:3,league:2},gifts:{basic:3,league:2},owned:{},progress:{cycle:0,clutch:0,demon:0,king:0},
     locked:[], squad:['','','','',''],earned:[],muted:false,trainingVersion:3,peaksOwned:[],peaksFused:[],darkOwned:[],darkShards:0,coins:WELCOME_COINS,mapMastery:defaultMapMastery(),laPlusWins:0}
 }
+// 旧版没有预算。保留已选球员、旧选项、临时强化和实况，不给已结束的旧局补发奖励。
+function migrateDraft(c:Club & {draftRun?:Draft}){
+  const old=c.draft??c.draftRun
+  if(!old)return
+  c.draft=old
+  delete c.draftRun
+  if(old.bounty)return
+  const d:Draft={...old,bounty:{coins:0,shards:0,gold:0},budget:0,rerolls:2}
+  if(old.phase==='pick'){
+    d.budget=Math.max(15-old.lineup.reduce((n,id)=>n+draftPrice(id),0),4-old.lineup.length+Math.min(...old.options.map(draftPrice)))
+  }
+  if(old.phase==='live'||old.phase==='loot')d.contract='steady'
+  if(String(old.phase)==='swap')d.phase='loot'
+  if(old.phase==='replace')d.legacySlot=(old as Draft & {slot:number}).slot
+  c.draft=d
+}
 export function read(store:Storage):Club {
   const raw=store.getItem(key)
   if(!raw)return initial()
   const club=clearCampaignReport(migrateClub(JSON.parse(raw) as Club))
+  migrateDraft(club)
   club.squad=legalSlots(club,club.squad)
   if(club.trialBackup)club.trialBackup.squad=legalSlots(club,club.trialBackup.squad)
   return club
@@ -371,7 +396,7 @@ export function submit(c:Club,q:Quest,step:number,ids:string[],choice?:string,co
 }
 
 const champions=(team:string,event:string)=>pool.filter(p=>p.team===team && p.event===event).map(p=>p.id)
-export const bonds = [
+const classicBonds = [
   {name:'首尔之巅',details:'24 EDG 五人',ids:champions('EDG','24首尔')},
   {name:'洛杉矶恶魔',details:'23 EG 五人',ids:champions('EG','23洛杉矶')},
   {name:'双冠银河战舰',details:'23 FNC 五人',ids:champions('FNC','23东京')},
@@ -379,10 +404,35 @@ export const bonds = [
   {name:'中路禁行区',details:'东京 ZmjjKK + 洛杉矶 Demon1 或 22 yay',ids:['23东京ZmjjKK','23洛杉矶Demon1','22雷克雅未克yay']},
   {name:'五决斗抽象阵',details:'五名决斗首发',ids:[]},
 ]
-export function activeBonds(squad:string[]){
+export const bonds = [...classicBonds,
+  {name:'四大赛区联军',details:'四赛区同场',ids:[]},
+  {name:'CN 全华班',details:'五名 CN 赛区',ids:[]},
+  {name:'双哨卫铁壁',details:'至少两名哨卫',ids:[]},
+  {name:'顶级指挥大脑阵',details:'两名指挥 ≥ 90',ids:[]},
+  {name:'EVO 本命领衔',details:'一名破界王牌',ids:[]},
+  {name:'暗物质银河战舰',details:'三名暗物质',ids:[]},
+]
+export function bondProgress(squad:string[],training?:Training){
+  const rows=squad.flatMap(id=>edition(id)??[])
+  const extra=[
+    [new Set(rows.map(p=>p.region)).size,4],
+    [rows.filter(p=>p.region==='CN').length,5],
+    [rows.filter(p=>p.role==='哨卫').length,2],
+    [rows.filter(p=>p.iglCalling>=90).length,2],
+    [rows.filter(p=>training?.[p.id]?.evo?.stage===3).length,1],
+    [rows.filter(p=>darkMatter(p.id)).length,3],
+  ] as const
   const has=(id:string)=>squad.includes(id)
-  return bonds.filter(({ids})=>ids.length===0 ? squad.filter(id=>edition(id)?.role==='决斗').length===5 :
-    ids.length===3 ? has(ids[0]!) && ids.slice(1).some(has) : ids.every(has)).map(b=>b.name)
+  return bonds.map(({ids,name},i)=>{
+    const [count,goal]=i>=classicBonds.length?extra[i-classicBonds.length]!:
+      !ids.length?[rows.filter(p=>p.role==='决斗').length,5] as const:
+      ids.length===3?[Number(has(ids[0]!))+Number(ids.slice(1).some(has)),2] as const:
+      [ids.filter(has).length,ids.length] as const
+    return {name,count:Math.min(count,goal),goal}
+  })
+}
+export function activeBonds(squad:string[],training?:Training){
+  return bondProgress(squad,training).filter(b=>b.count===b.goal).map(b=>b.name)
 }
 export function placeIssue(c:Club,index:number,id:string):string{
   if(index<0 || index>=5)return '阵容位置无效'
@@ -433,20 +483,20 @@ export function strongestSquad(c:Club):Club {
     remaining.splice(remaining.indexOf(pick),1)
   }
   if(squad.length!==5)return c
-  return {...c,squad,earned:[...new Set([...c.earned,...activeBonds(squad)])]}
+  return {...c,squad,earned:[...new Set([...c.earned,...activeBonds(squad,c.training)])]}
 }
 export function place(c:Club,index:number,id:string){
   if(placeIssue(c,index,id))return c
   const squad=c.squad.slice()
   squad[index]=id
-  return {...c,squad,earned:[...new Set([...c.earned,...activeBonds(squad)])]}
+  return {...c,squad,earned:[...new Set([...c.earned,...activeBonds(squad,c.training)])]}
 }
 export function buildUltimateTeamMatchPayload(c:Club) {
   if(c.squad.length!==5 || c.squad.some(id=>!held(c,id)) ||
     new Set(c.squad.map(id=>edition(id)!.name)).size!==5)return null
   return Object.freeze({
     lineup:Object.freeze(c.squad.map(id=>Object.freeze({...trained(id,c.training)}))),
-    bonds:Object.freeze(activeBonds(c.squad)),
+    bonds:Object.freeze(activeBonds(c.squad,c.training)),
   })
 }
 

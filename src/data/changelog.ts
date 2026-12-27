@@ -1,6 +1,6 @@
 import archiveUrl from './changelogArchive.json?url';
 
-export const APP_VERSION = 'v5.6.2';
+export const APP_VERSION = 'v5.7.0';
 
 export interface ChangelogRelease {
   version: string;
@@ -11,13 +11,15 @@ export interface ChangelogRelease {
 
 // Update APP_VERSION and LATEST_CHANGELOG on release; move the old latest to
 // changelogArchive.json, updating ARCHIVE_COUNT. History must stay lazy.
-export const LATEST_CHANGELOG: ChangelogRelease = {version:APP_VERSION,title:'《传奇典藏》暗物质黑卡稀缺度重校',note:'2026-12-27',entries:[
-    {title:'系统货架',description:'暗物质黑卡刷出率降至 0.8%，每批最多 1 张，直购价上调至 88,000–128,000 VC。手动刷新每次 300 VC。'},
-    {title:'暗物质卡包',description:'限定包 8,800 VC，黑卡概率 0.35%。豪华包 18,800 VC，黑卡概率 0.85%。卖包回收价同步调整，防止套利。'},
-    {title:'定向兑换',description:'持有对应选手基础版后，消耗 250 碎片可兑换暗物质黑卡。比赛期间仍可兑换，旧战报不会误锁。'},
+export const LATEST_CHANGELOG: ChangelogRelease = {version:APP_VERSION,title:'《传奇典藏》V5.7 独创玩法大版本',note:'2026-12-27',entries:[
+    {title:'VCT 掠夺选秀 · 搜打撤豪赌 2.0',description:'每天送 1 张免费门票。用 15 枚选秀币组队，有 2 次重摇机会，选人时实时查看羁绊。王牌闪耀轮可试玩 99 暗物质黑卡或 98 巅峰卡。'},
+    {title:'赢下对手，挖走王牌',description:'赛前侦察对手五人阵容，从三份赏金契约中选一份。击败强队，可从对方五人中掠夺 1 名王牌。3 胜、4 胜时，见好就收安全撤离，还是押宝冲锋？'},
+    {title:'5 胜封王',description:'带走 6,500 VC、20 暗物质碎片和永久选秀王冠，再从暗物质限定包与 S 级巅峰精选包中任选一包。'},
+    {title:'传奇进化实验室（EVO Lab）',description:'免费绑定 R / SR / SSR 本命卡，完成 3 阶段真实赛场里程碑，最高分别升至 91 / 94 / 96。永久点亮 EVO 霓虹棱镜进化镀层与赛场特质。好友实时对决仍只使用基础属性。'},
+    {title:'俱乐部化学反应 2.0',description:'12 套战术羁绊一目了然。去图鉴的荣誉陈列室看看你的收藏，还能在本地离线生成并下载 1200×675 的俱乐部战绩名片 PNG。'},
   ]};
 
-export const ARCHIVE_COUNT = 50;
+export const ARCHIVE_COUNT = 51;
 let archiveLoad: Promise<readonly ChangelogRelease[]> | undefined;
 
 // Fetch a versioned data asset, not a module: a failed history request must

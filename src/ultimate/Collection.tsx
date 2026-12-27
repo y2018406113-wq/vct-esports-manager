@@ -1,3 +1,6 @@
+import { DraftDesk } from './DraftDesk'
+import { TrophyRoom,bonus } from './Honors'
+import './modes.css'
 import { activeCampaign, clearCampaignReport } from './campaignState'
 import { claimable, claimMissions, currentMissions, missions } from './missions'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
@@ -56,7 +59,7 @@ function MissionBoard({c,save,notify}:Props){
   </details>
 }
 
-function Warehouse({c,save,notify,select,cup,grow,campaign,market}:Props & {cup:()=>void,grow:()=>void,campaign:()=>void,market:()=>void,select:(pack:Pack)=>void}){
+function Warehouse({c,save,notify,select,cup,grow,campaign,draft,market}:Props & {cup:()=>void,grow:()=>void,campaign:()=>void,draft:()=>void,market:()=>void,select:(pack:Pack)=>void}){
   const [previewPack,setPreviewPack]=useState<Pack|undefined>()
   const [inspectId,setInspectId]=useState<string|undefined>()
   const [shopCat,setShopCat]=useState<'all'|ShopCategory>('all')
@@ -87,6 +90,7 @@ function Warehouse({c,save,notify,select,cup,grow,campaign,market}:Props & {cup:
       <div><small>COLLECTION　/　01</small><h1>卡包仓库 <em>{amount(c)}</em></h1></div>
       <div className="ut-heading-btns">
         <button type="button" className="ut-mini-btn ut-nav-shortcut" onClick={campaign}>24 关传奇战役</button>
+        <button className="ut-mini-btn" onClick={draft}>VCT 掠夺选秀</button>
         <button type="button" className="ut-mini-btn ut-nav-shortcut" onClick={market}>转会市场</button>
         <button className="ut-main" onClick={cup}><Trophy size={18}/>{c.cup?.status==='active'?'继续征程':c.titles?'传奇杯赛':'CN 挑战杯'}　→</button>
       </div>
@@ -312,7 +316,7 @@ function Library({c,save,notify,mode,onPick,picked=[]}:{c:Club,save?:Props['save
       return <button key={id} disabled={!book && (!num || (mode==='sbc' && (locked||first||trial||frozen||num<=1)))}
         className={known?'':'unknown'} draggable={mode==='team'} onDragStart={e=>e.dataTransfer.setData('text/plain',id)}
         onClick={()=>book?setDetail(id):onPick(id)}>
-        <Player id={id} lazy training={mode==='team'?c.training:undefined} foil={foiled}/>
+        <Player id={id} lazy training={mode==='team'||c.training?.[id]?.evo?c.training:undefined} foil={foiled}/>
         <span>{p.team} · {darkMatter(id)?'DM':p.grade}　{known?'×'+num:'未获'}</span>
         {book && <small>{darkMatter(id)?'暗物质黑卡':pinnacle(id)?'至尊巅峰':p.event || p.region}{stampsCount?' · 刻印 '+stampsCount:''}</small>}
         <b>{locked && <Lock size={13}/>}{frozen?'杯赛':trial?'试阵备份':first?'首发':num>1?'重复':''}</b>
@@ -330,7 +334,7 @@ function Team({c,save,notify}:Props){
     const timer=window.setTimeout(()=>setBanner(''),2100)
     return ()=>window.clearTimeout(timer)
   },[banner])
-  const active=activeBonds(c.squad)
+  const active=activeBonds(c.squad,c.training)
   function put(i:number,id:string){
     if(i<0){notify('先点首发卡腾出一个位置');return}
     const reason=placeIssue(c,i,id)
@@ -366,8 +370,8 @@ function Team({c,save,notify}:Props){
         <RotateCw size={12}/> {id}
       </button>)}
     </div>}
-    <div className="ut-bonds">{bonds.map(b=><div className={active.includes(b.name)?'done':''} key={b.name}>
-      <strong>{c.earned.includes(b.name)?'★ ':'◇ '}{b.name}</strong><small>{b.details}</small></div>)}</div>
+    <p>化学反应 {active.length} / 12 · ★ 曾激活 · 亮灯为当前生效 · 单人同项取高，每人合计至多 +3</p><div className="ut-bonds">{bonds.map(b=><div className={active.includes(b.name)?'done':''} key={b.name}>
+      <strong>{c.earned.includes(b.name)?'★ ':'◇ '}{b.name}</strong><small>{b.details} · {bonus(b.name)}</small></div>)}</div>
     <Library c={c} save={save} notify={notify} mode="team" onPick={id=>put(slot,id)}/>
     {inspectId && <AceCardModal c={c} id={inspectId} initialFlipped save={save} notify={notify} onClose={()=>setInspectId(undefined)}/>}
     {banner && <div className="ut-flash"><strong>羁绊激活　//　{banner}</strong></div>}
@@ -397,6 +401,8 @@ function WritableCollection({duel}:{duel:()=>void}){
   return <ViewBoundary exit={()=>location.reload()}><ClubHome duel={duel}/></ViewBoundary>
 }
 function ClubHome({duel}:{duel:()=>void}){
+  const [draft,setDraft]=useState(false)
+  const [room,setRoom]=useState(false)
   const [guide,setGuide]=useState(false)
   const [photos,setPhotos]=useState(photosEnabled)
   const [c,setClub]=useState(()=>read(localStorage))
@@ -453,7 +459,7 @@ function ClubHome({duel}:{duel:()=>void}){
         {guide && <RulesGuide close={()=>setGuide(false)}/>}
         <header>
           <a href="./" aria-label="返回生涯大厅"><ArrowLeft size={19}/></a>
-          <strong><i>VCT</i>　传奇典藏 <small>V5.6 · 暗物质季</small></strong>
+          <strong><i>VCT</i>　传奇典藏 <small>V5.7 · 掠夺选秀</small></strong>
           <button className="ut-guide-trigger" aria-haspopup="dialog" onClick={()=>setGuide(true)}>玩法规则</button>
           <button className="ut-main" onClick={duel}>好友实时对决</button>
           <nav>{views.map((v,i)=><button key={v} aria-pressed={view===i} onClick={()=>{if(i!==view&&!update(clearCampaignReport))return;silence();setMessage('');setView(i);window.scrollTo(0,0)}}>{v}{i===2&&<ProceedsBadge c={c} live={pending}/>}{i===0&&rewards>0&&<b className="ut-dot" data-testid="ut-rewards">{rewards}</b>}</button>)}</nav>
@@ -468,13 +474,17 @@ function ClubHome({duel}:{duel:()=>void}){
             setPhotos(!photos)
             try{localStorage.setItem(photoKey,photos?'off':'on')}catch{notify('本次切换仅在当前页面生效')}
           }}>实拍卡面 · {photos?'开':'关'}</button>}
-          {view===0 && <Warehouse {...props} grow={()=>setView(6)} campaign={()=>setView(1)} market={()=>setView(2)} cup={()=>{setDesk(true);window.scrollTo(0,0)}} select={setStage}/>}
-          {view===1 && <CampaignDesk c={c} update={update} team={()=>setView(4)} open={pack=>{setStage(pack);window.scrollTo(0,0)}} notify={notify}/>}
+          {view===0 && <Warehouse {...props} grow={()=>setView(6)} campaign={()=>{setDraft(false);setView(1)}} draft={()=>{setDraft(true);setView(1)}} market={()=>setView(2)} cup={()=>{setDesk(true);window.scrollTo(0,0)}} select={setStage}/>}
+           {view===1&&<div className="ut-switch"><button aria-pressed={!draft} onClick={()=>setDraft(false)}>24 关传奇战役</button><button aria-pressed={draft} onClick={()=>setDraft(true)}>VCT 掠夺选秀</button></div>}
+          {view===1&&draft&&<DraftDesk c={c} update={update}/>}
+          {view===1 && !draft && <CampaignDesk c={c} update={update} team={()=>setView(4)} open={pack=>{setStage(pack);window.scrollTo(0,0)}} notify={notify}/>}
           {view===2 && <MarketDesk {...props} onPending={setPending}/>}
           {view===3 && <SBC {...props}/>}
           {view===4 && <Team {...props}/>}
           {view===6 && <Academy {...props} team={()=>{setView(4);window.scrollTo(0,0)}} cup={()=>{setDesk(true);window.scrollTo(0,0)}}/>}
-          {view===5 && <><small>ARCHIVE　/　04</small><h1>俱乐部图鉴 <em>{dexCount(c)} / {pool.length}</em></h1>
+           {view===5&&<div className="ut-switch"><button aria-pressed={!room} onClick={()=>setRoom(false)}>卡牌图鉴</button><button aria-pressed={room} onClick={()=>setRoom(true)}>荣誉陈列室</button></div>}
+          {view===5&&room&&<TrophyRoom c={c}/>}
+          {view===5 && !room && <><small>ARCHIVE　/　04</small><h1>俱乐部图鉴 <em>{dexCount(c)} / {pool.length}</em></h1>
             <p>点击卡牌查看能力并翻转查看「我的王牌」生涯履历与荣誉刻印　·　{isFullDex(c)?'✦ 满图鉴纪念烫印已解锁（纯视觉荣誉）':'点亮全部 '+pool.length+'/'+pool.length+' 基础图鉴后解锁全息鎏金纪念烫印'}</p>
             <section className="ut-dm-sanctuary" data-testid="ut-dm-sanctuary">
               <div className="ut-dm-sanctuary-head">

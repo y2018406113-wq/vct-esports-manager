@@ -1,0 +1,34 @@
+.ut-mode{padding:clamp(14px,3vw,40px);border:1px solid #46556b;background:radial-gradient(ellipse at 96% 0,#383560,transparent 56%),linear-gradient(135deg,#102a35,#09111e 48%);border-radius:14px}
+.ut-mode>small,.ut-chem span,.ut-track .lit,.ut-bonds .done strong{color:#76ffdc}
+.ut-mode h3,.ut-mode h2,.ut-mode p,.ut-chem{margin:16px 0}
+.ut-mode h3,.ut-mode h2,.ut-shine,.ut-mode a{color:#ffdc90}
+.ut-track,.ut-offers,.ut-prizes{display:grid;gap:12px;margin:18px 0;grid-template-columns:repeat(5,minmax(0,1fr))}
+.ut-offers.ut-three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.ut-prizes,.ut-offers{grid-template-columns:repeat(auto-fit,minmax(min(166px,100%),1fr))}
+.ut-track span,.ut-prizes div,.ut-offers button{background:#a8ddff0b;border:1px solid #54819566;border-radius:8px;padding:14px;overflow-wrap:anywhere}
+.ut-track b,.ut-offers b,.ut-prizes b{display:block;color:#ffdc90;margin:6px 0}
+.ut-offers button{font-size:18px;min-height:120px;transition:background .15s}
+.ut-offers button:hover,.ut-bonds .done{background:#54e5cd19;border-color:#54e5cd}
+.ut-offers button small,.ut-prizes,.ut-chem,.ut-offers b{font-size:13px}
+.ut-offers .ut-card{max-width:188px;margin:auto;font-size:26px}
+.ut-chem span{display:inline-block;padding:5px 9px;background:#214446;border-radius:5px;margin:4px}
+.ut-mode input{background:#060c17;color:white;padding:12px;max-width:100%;border:1px solid #537686}
+.ut-mode img{width:100%;margin-top:16px}
+.ut-mode .ut-actions,.ut-evo-target{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+.ut-evo-target .ut-card{width:180px;font-size:26px}
+.ut-evo-record{display:block;color:#92ffe4;background:linear-gradient(110deg,#0e414e,#462569);border-left:3px solid #f4b0ff;padding:10px;margin:6px 0;font-size:13px}
+.ut-card.ut-evo{box-shadow:inset 0 0 0 3px #69fff3,inset 0 0 36px #d953fc;background:linear-gradient(148deg,#7aeedc,#3a266f 38%,#182239 58%,#ca62c6)}
+.ut-evo .ut-prism{position:absolute;z-index:3;right:4%;bottom:26%;padding:2px 6px;color:#110d24;background:linear-gradient(100deg,#6cffdd,#ffbef6);font:bold italic .55em sans-serif;transform:skew(-10deg)}
+@media(prefers-reduced-motion:no-preference){.ut-shine,.ut-evo .ut-prism{animation:ut57-glow 1.6s alternate infinite}}
+@keyframes ut57-glow{to{filter:drop-shadow(0 0 7px #60ffe9)}}
+@media(max-width:700px){
+.ut-track{gap:3px;font-size:11px}
+.ut-track span{padding:5px}
+.ut-offers,.ut-prizes{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.ut-offers button{font-size:15px;padding:8px}
+.ut-offers .ut-card{font-size:20px}
+.ut-offers.ut-three{grid-template-columns:1fr}
+.ut-offers.ut-three button{display:grid;grid-template-columns:90px 1fr;align-items:center}
+.ut-offers.ut-three button .ut-card{grid-row:span 2;font-size:14px}
+.ut-switch button{font-size:16px;margin-right:10px}
+}

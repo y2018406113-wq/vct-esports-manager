@@ -286,8 +286,8 @@ export class DuelRoom {
   }
 
   private beginBP(now: number) {
-    const a = buildSide(this.matchId, 'A', this.seats.A!.lineup, this.seats.A!.name)
-    const b = buildSide(this.matchId, 'B', this.seats.B!.lineup, this.seats.B!.name)
+    const a = buildSide(this.matchId, 'A', this.seats.A!.lineup, this.seats.A!.name, undefined, undefined, true)
+    const b = buildSide(this.matchId, 'B', this.seats.B!.lineup, this.seats.B!.name, undefined, undefined, true)
     a.team.shortName = 'A · ' + this.seats.A!.name.slice(0, 8)
     b.team.shortName = 'B · ' + this.seats.B!.name.slice(0, 8)
     this.teams = { teamA: a.team, teamB: b.team }

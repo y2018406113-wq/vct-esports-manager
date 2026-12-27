@@ -1,3 +1,4 @@
+import { evoWin } from './development'
 import { activeCampaign } from './campaignState'
 import { advance } from './missions'
 import type { ActiveMapId, MapId, MatchPreparation, SerializedLiveMatchState } from '../types'
@@ -364,7 +365,7 @@ export function abandonCampaign(c: Club): Club {
   return restoreTrialSquad({ ...c, campaignRun: undefined })
 }
 
-type FinalSnapshot = Pick<SimulationSnapshot, 'matchId' | 'phase' | 'teamA' | 'teamB' | 'bo3' | 'mapScoreRecords'> & {
+export type FinalSnapshot = Pick<SimulationSnapshot, 'matchId' | 'phase' | 'teamA' | 'teamB' | 'bo3' | 'mapScoreRecords'> & {
   seriesTotals?: SimulationSnapshot['seriesTotals']
 }
 
@@ -374,45 +375,10 @@ export function settleCampaign(c: Club, s: FinalSnapshot): Club {
   const stage = CAMPAIGN_BY_ID[run.stageId]
   if (!stage) return c
   if (run.match.teamA.roster.length !== 5 || run.match.teamA.roster.some((p,i) => run.match.versions[p.id] !== run.lineup[i]) || campaignLineupIssue(run.lineup, stage)) throw Error('战役报名阵容不合规')
-  const { teamA, teamB } = run.match
-  const bestOf = stage.bestOf
-  const needed = Math.ceil(bestOf / 2)
-  const { bo3, mapScoreRecords: maps } = s
-  if (
-    s.teamA.id !== teamA.id ||
-    s.teamB.id !== teamB.id ||
-    bo3.bestOf !== bestOf ||
-    bo3.seriesId !== s.matchId ||
-    bo3.mapOrder.length !== bestOf ||
-    new Set(bo3.mapOrder).size !== bestOf ||
-    maps.length < needed ||
-    maps.length > bestOf ||
-    bo3.currentMapIndex !== maps.length - 1
-  ) {
-    throw Error('战役终场记录不完整')
-  }
-  let a = 0
-  let b = 0
-  maps.forEach(({ teamAScore: x, teamBScore: y, winnerId, mapId }, i) => {
-    if (
-      a === needed ||
-      b === needed ||
-      mapId !== bo3.mapOrder[i] ||
-      ![x, y].every(n => Number.isInteger(n) && n >= 0) ||
-      Math.max(x, y) !== Math.max(13, Math.min(x, y) + 2) ||
-      winnerId !== (x > y ? teamA : teamB).id
-    ) {
-      throw Error('战役地图胜方不一致')
-    }
-    if (x > y) a++
-    else b++
-  })
-  if (Math.max(a, b) !== needed || a !== bo3.teamAMapsWon || b !== bo3.teamBMapsWon) {
-    throw Error('战役系列胜方不一致')
-  }
-
-  const won = a === needed
-  const score = bestOf === 1 ? maps[0]!.teamAScore + ' : ' + maps[0]!.teamBScore : a + ' : ' + b
+  const {won,score}=validatedResult(run,s,stage.bestOf)
+  const bestOf=stage.bestOf
+  const {teamA}=run.match
+  const maps=s.mapScoreRecords
   const prevCleared = campaignCleared(c)
   const isFirstClear = won && !prevCleared.includes(stage.id)
   const xpGain = won ? stage.replayXp : Math.round(stage.replayXp * 0.35)
@@ -483,5 +449,48 @@ export function settleCampaign(c: Club, s: FinalSnapshot): Club {
     },
   }
 
-  return restoreTrialSquad(settleMarketAfterMatch(updated))
+  return restoreTrialSquad(settleMarketAfterMatch(won?evoWin(updated,run.lineup,stage.chapter>=3,bestOf,stage.title+' · '+score+' 击败 '+stage.enemyName):updated))
+}
+
+export function validatedResult(run:CampaignRun,s:FinalSnapshot,bestOf:1|3|5){
+  const { teamA, teamB } = run.match
+
+  const needed = Math.ceil(bestOf / 2)
+  const { bo3, mapScoreRecords: maps } = s
+  if (
+    s.teamA.id !== teamA.id ||
+    s.teamB.id !== teamB.id ||
+    bo3.bestOf !== bestOf ||
+    bo3.seriesId !== s.matchId ||
+    bo3.mapOrder.length !== bestOf ||
+    new Set(bo3.mapOrder).size !== bestOf ||
+    maps.length < needed ||
+    maps.length > bestOf ||
+    bo3.currentMapIndex !== maps.length - 1
+  ) {
+    throw Error('战役终场记录不完整')
+  }
+  let a = 0
+  let b = 0
+  maps.forEach(({ teamAScore: x, teamBScore: y, winnerId, mapId }, i) => {
+    if (
+      a === needed ||
+      b === needed ||
+      mapId !== bo3.mapOrder[i] ||
+      ![x, y].every(n => Number.isInteger(n) && n >= 0) ||
+      Math.max(x, y) !== Math.max(13, Math.min(x, y) + 2) ||
+      winnerId !== (x > y ? teamA : teamB).id
+    ) {
+      throw Error('战役地图胜方不一致')
+    }
+    if (x > y) a++
+    else b++
+  })
+  if (Math.max(a, b) !== needed || a !== bo3.teamAMapsWon || b !== bo3.teamBMapsWon) {
+    throw Error('战役系列胜方不一致')
+  }
+
+  const won = a === needed
+  const score = bestOf === 1 ? maps[0]!.teamAScore + ' : ' + maps[0]!.teamBScore : a + ' : ' + b
+  return {won,score}
 }

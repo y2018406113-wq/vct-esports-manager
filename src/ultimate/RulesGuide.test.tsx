@@ -7,10 +7,10 @@ import { PhotoMode, Player } from './Collectibles'
 
 afterEach(()=>vi.unstubAllGlobals())
 
-it('指南涵盖入门、培养、杯赛、巅峰、收藏和对决',()=>{
+it('指南涵盖入门、培养、杯赛、巅峰、收藏、对决和选秀进化',()=>{
   const html=renderToStaticMarkup(<RulesGuide close={()=>{}}/>)
-  for(const label of ['首赠 5 包','Lv.4（2600）','S 级红卡','顶级 IGL','BO5 五局三胜','世界传奇全明星','0.15%','0.50%','暗物质黑卡','24 关传奇战役','转会市场','传奇兑换','15/18','18/22','96/96','公平房'])expect(html).toContain(label)
-  expect(html.match(/<section>/g)).toHaveLength(6)
+  for(const label of ['首赠 5 包','Lv.4（2600）','S 级红卡','顶级 IGL','BO5 五局三胜','世界传奇全明星','0.15%','0.50%','暗物质黑卡','24 关传奇战役','转会市场','传奇兑换','15/18','18/22','96/96','公平房','掠夺选秀','安全撤离','绝境豪赌','终极卡包','传奇进化实验室','化学反应 2.0','荣誉陈列室'])expect(html).toContain(label)
+  expect(html.match(/<section>/g)).toHaveLength(7)
 })
 
 it.each(['a.tcloudbaseapp.com','team.github.io'])('静态镜像 %s 直接引导至主站',hostname=>{

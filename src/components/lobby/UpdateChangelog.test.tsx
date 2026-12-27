@@ -77,14 +77,15 @@ describe('version announcement', () => {
     expect(renderToStaticMarkup(<UpdateChangelog ready/>)).not.toContain('<dialog');
   });
 
-  it('announces the v5.6.2 rarity changes to players who already viewed v5.6.1', () => {
-    const localStorage = fakeStorage('v5.6.1');
+  it('announces the v5.7.0 original modes to players who already viewed v5.6.2', () => {
+    const localStorage = fakeStorage('v5.6.2');
     vi.stubGlobal('window', { localStorage });
     expect(initialChangelogMode()).toBe('auto');
     const html = renderToStaticMarkup(<UpdateChangelog ready/>);
-    expect(html).toContain('v5.6.2');
-    expect(html).toContain('《传奇典藏》暗物质黑卡稀缺度重校');
-    expect(archiveData[0]?.version).toBe('v5.6.1');
+    expect(html).toContain('v5.7.0');
+    expect(html).toContain('《传奇典藏》V5.7 独创玩法大版本');
+    for (const label of ['VCT 掠夺选秀', '传奇进化实验室', '12 套战术羁绊', '荣誉陈列室']) expect(html).toContain(label);
+    expect(archiveData[0]?.version).toBe('v5.6.2');
     nextChangelogMode('auto', 'dismiss');
     expect(initialChangelogMode()).toBeNull();
   });
