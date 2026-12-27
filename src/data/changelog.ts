@@ -1,6 +1,6 @@
 import archiveUrl from './changelogArchive.json?url';
 
-export const APP_VERSION = 'v5.4.1';
+export const APP_VERSION = 'v5.5.0';
 
 export interface ChangelogRelease {
   version: string;
@@ -11,14 +11,15 @@ export interface ChangelogRelease {
 
 // Update APP_VERSION and LATEST_CHANGELOG on release; move the old latest to
 // changelogArchive.json, updating ARCHIVE_COUNT. History must stay lazy.
-export const LATEST_CHANGELOG: ChangelogRelease = {version:APP_VERSION,title:'传奇典藏第一弹更新',entries:[
-    {title:'卡包「查看卡池」预览',description:'开包前可直接浏览各卡包可出卡池、分档概率与已收集进度，保底与返还一目了然。'},
-    {title:'四大国际赛真 BO5 总决赛',description:'东京大师赛、洛杉矶冠军赛、首尔冠军赛与传奇全明星决赛升级为五图三胜 BO5，并支持图间调整。'},
-    {title:'基础卡池扩容至 96 张',description:'新增 36 位全新选手面孔，同步扩展基础收藏与纪念门槛，旧档资产自动无损承接。'},
-    {title:'S 级红卡特权与顶级 IGL 标识',description:'S 级红卡专属高阶特权与顶级指挥（IGL）直观徽章全面透出，排兵布阵更清晰。'},
+export const LATEST_CHANGELOG: ChangelogRelease = {version:APP_VERSION,title:'《传奇典藏》暗物质季大版本',entries:[
+    {title:'VC 经济与 14 档卡包商店',description:'新增电竞币（VC）、赛区/决斗/指挥/暗物质豪华包与五连礼盒，支持重复卡一键快卖与未拆卡包卖包换 VC。'},
+    {title:'全服玩家真人拍卖行',description:'主站支持真人挂牌与秒拍，内置价格走廊防砸盘、10% 交易税与并发防重拍；镜像站自动切本地动态行情。'},
+    {title:'6 张暗物质黑卡与阵容解禁',description:'新增 6 张 99/98 黑金暗物质卡、Walkout 3.0 与碎片兑换；单人杯赛/战役放开黑卡与巅峰人数限制（同名互斥，好友对决仍禁用）。'},
+    {title:'6 章 24 关「VCT 传奇战役」',description:'重走经典 VCT 历程，含第 6 章暗物质试炼与 5 黑卡暗物质全明星 BO5 终极对决。'},
+    {title:'俱乐部 7 图地图熟练度',description:'实战与复盘特训双轨提升（80→92）带来真实赛场增益，好友实时对决对称锁定 80。'},
   ]};
 
-export const ARCHIVE_COUNT = 46;
+export const ARCHIVE_COUNT = 47;
 let archiveLoad: Promise<readonly ChangelogRelease[]> | undefined;
 
 // Fetch a versioned data asset, not a module: a failed history request must

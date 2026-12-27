@@ -77,14 +77,14 @@ describe('version announcement', () => {
     expect(renderToStaticMarkup(<UpdateChangelog ready/>)).not.toContain('<dialog');
   });
 
-  it('announces the v5.4.1 phase 1 update to players who already viewed v5.4.0', () => {
-    const localStorage = fakeStorage('v5.4.0');
+  it('announces the v5.5.0 dark matter update to players who already viewed v5.4.1', () => {
+    const localStorage = fakeStorage('v5.4.1');
     vi.stubGlobal('window', { localStorage });
     expect(initialChangelogMode()).toBe('auto');
     const html = renderToStaticMarkup(<UpdateChangelog ready/>);
-    expect(html).toContain('v5.4.1');
-    expect(html).toContain('传奇典藏第一弹更新');
-    expect(archiveData[0]?.version).toBe('v5.4.0');
+    expect(html).toContain('v5.5.0');
+    expect(html).toContain('《传奇典藏》暗物质季大版本');
+    expect(archiveData[0]?.version).toBe('v5.4.1');
     nextChangelogMode('auto', 'dismiss');
     expect(initialChangelogMode()).toBeNull();
   });
