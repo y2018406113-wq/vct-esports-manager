@@ -1,11 +1,12 @@
 import { lazy, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, Volume2, VolumeX, Trophy, Lock, Check, Plus, Layers, Sparkles, RotateCw, AlertTriangle, RefreshCw } from 'lucide-react'
+import { ArrowLeft, Volume2, VolumeX, Trophy, Lock, Check, Plus, Layers, Sparkles, RotateCw, AlertTriangle, RefreshCw, Eye } from 'lucide-react'
 import { FirstVisitFanNotice, FooterFanDisclaimer } from '../components/lobby/FanWorkDisclaimer'
 import { packs, packKeys, pool, regions, type Pack } from './pool'
 import { activeBonds, applySbcSwaps, requiredGames, bonds, canPick, challenges, checks, choices, commit, key,
   openPack, strongestSquad, place, placeIssue, precheckSbc, quests, read, solve, stageOf, submit, type Club, type Quest, type SbcBlockerReason, type SbcPrecheck } from './club'
 import { PhotoMode, Foil, Opening, Player, tierOf } from './Collectibles'
 import { AceCardModal, LegendaryExchangePanel } from './AceCard'
+import { PackPoolModal } from './PackPoolModal'
 import { RulesGuide } from './RulesGuide'
 import { Academy } from './Academy'
 import { restoreTrialSquad, THEME_BY_ID } from './challenges'
@@ -29,7 +30,9 @@ const blockerLabels:Record<SbcBlockerReason,string>={
   squad:'现役首发',
   last:'末张收藏',
 }
-function Warehouse({c,select,cup,grow}:Props & {cup:()=>void,grow:()=>void,select:(pack:Pack)=>void}){
+function Warehouse({c,save,notify,select,cup,grow}:Props & {cup:()=>void,grow:()=>void,select:(pack:Pack)=>void}){
+  const [previewPack,setPreviewPack]=useState<Pack|undefined>()
+  const [inspectId,setInspectId]=useState<string|undefined>()
   const regular=packKeys.filter(k=>packs[k].cup)
   const keys=[...packKeys.filter(k=>!packs[k].cup && c.stock[k]),...regular.filter(k=>k!=='la' || c.stock.la)]
   return <>
@@ -39,16 +42,22 @@ function Warehouse({c,select,cup,grow}:Props & {cup:()=>void,grow:()=>void,selec
     </div>
     <button className="ut-goal-link" onClick={grow}><Sparkles size={18}/>{ownedPeaks(c).length?'已收藏巅峰 '+ownedPeaks(c).length+'/3 · '+ownedPeaks(c).join(' / '):(c.played??0)?'巅峰三卡融合　·　已完赛 '+c.played+' 场':'开包组队，冲刺长线赛季与巅峰融合'}　·　成长中心 →</button>
     <section className={'ut-shelf'+(keys.length>5?' extended':'')}>
-      {keys.map(k=><button key={k} className={'ut-product tier'+tierOf(k)+(c.stock[k]?'':' empty')}
-        onClick={()=>c.stock[k]?select(k):cup()}>
-        <Foil pack={k}/>
-        <strong>{packs[k].name}</strong>
-        <span>{c.gifts?.[k]&&c.gifts[k]===c.stock[k]?'首赠 ×'+c.gifts[k]+' · 77–82 保底 SR':packs[k].info+' · S '+ +(packs[k].s*100).toFixed(1)+'%'+(packs[k].peak?' · 巅峰 '+(packs[k].peak*100).toFixed(2)+'%':'')}</span>
-        <b>{c.stock[k]?'× '+c.stock[k]:'暂无库存'}</b>
-      </button>)}
+      {keys.map(k=><div key={k} className={'ut-product tier'+tierOf(k)+(c.stock[k]?'':' empty')}>
+        <button type="button" className="ut-product-open" onClick={()=>c.stock[k]?select(k):cup()}>
+          <Foil pack={k}/>
+          <strong>{packs[k].name}</strong>
+          <span>{c.gifts?.[k]&&c.gifts[k]===c.stock[k]?'首赠 ×'+c.gifts[k]+' · 77–82 保底 SR':packs[k].info+' · S '+ +(packs[k].s*100).toFixed(1)+'%'+(packs[k].peak?' · 巅峰 '+(packs[k].peak*100).toFixed(2)+'%':'')}</span>
+          <b>{c.stock[k]?'× '+c.stock[k]:'暂无库存'}</b>
+        </button>
+        <button type="button" className="ut-pack-preview-btn" data-testid={'ut-pack-preview-'+k} onClick={()=>setPreviewPack(k)}>
+          <Eye size={13}/> 查看卡池
+        </button>
+      </div>)}
     </section>
     <div className="ut-note"><Layers size={18}/> 每包 3 张　·　整包概率公示　·　金包巅峰直出 0.15% / 精选包 0.50%（青训/联赛 0%）</div>
     <p>青训、联赛与国际赛金包限基础 94 分及以下（不含首尔 Smoggy、伊斯坦布尔 aspas）；金包（0.15%）与 88+ / S 级巅峰精选（0.50%）可极低概率直出 98 巅峰满级卡，抽到重复巅峰自动折算 +120 冠军碎片 + 1 个 88+ 巅峰精选包。</p>
+    {previewPack && <PackPoolModal pack={previewPack} c={c} onInspect={id=>setInspectId(id)} onClose={()=>setPreviewPack(undefined)}/>}
+    {inspectId && <AceCardModal c={c} id={inspectId} save={save} notify={notify} onClose={()=>setInspectId(undefined)}/>}
   </>
 }
 function Slots({ids,size,remove,drop,focus,training,legacy}:{training?:Training,legacy?:Club['legacy'],ids:string[],size:number,remove:(i:number)=>void,drop?:(i:number,id:string)=>void,focus?:number}){
@@ -341,7 +350,7 @@ function ClubHome({duel}:{duel:()=>void}){
           {view===1 && <SBC {...props}/>}
           {view===2 && <Team {...props}/>}
           {view===3 && <><small>ARCHIVE　/　04</small><h1>俱乐部图鉴 <em>{dexCount(c)} / {pool.length}</em></h1>
-            <p>点击卡牌查看能力并翻转查看「我的王牌」生涯履历与荣誉刻印　·　{isFullDex(c)?'✦ 满图鉴纪念烫印已解锁（纯视觉荣誉）':'点亮全部 60/60 后解锁全息鎏金纪念烫印'}</p>
+            <p>点击卡牌查看能力并翻转查看「我的王牌」生涯履历与荣誉刻印　·　{isFullDex(c)?'✦ 满图鉴纪念烫印已解锁（纯视觉荣誉）':'点亮全部 '+pool.length+'/'+pool.length+' 后解锁全息鎏金纪念烫印'}</p>
             <LegendaryExchangePanel {...props}/>
             <Library c={c} save={save} notify={notify} mode="book" onPick={id=>{
               const locked=c.locked.includes(id)

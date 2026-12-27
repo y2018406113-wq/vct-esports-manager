@@ -74,8 +74,9 @@ export function tactics(tour:Tour,round:number,announce?:(text:string)=>void,mat
       }
       const a=frame.teamAScore!,b=frame.teamBScore!
       const clutch=frame.clutchPlayerId && frame.players.some(p=>p.teamSide==='B'&&p.playerId===frame.clutchPlayerId)
+      const deciderIdx=(series.bestOf??3)-1
       const special=boss && tour==='la' && !frame.firstBloodTaken?8:
-        boss && tour==='seoul' && (clutch||series.currentMapIndex===2||(a!==b && Math.max(a,b)>=12))?7:
+        boss && tour==='seoul' && (clutch||series.currentMapIndex===deciderIdx||(a!==b && Math.max(a,b)>=12))?7:
         boss && tour==='world'?2:0
       const resilience=frame.timeoutBuffTeamB?3:0
       frame.teamBStyleRating=Math.min(108,frame.teamBStyleRating!+special+resilience)

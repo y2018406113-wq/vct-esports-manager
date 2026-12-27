@@ -373,44 +373,44 @@ describe('Beta 2.4 SBC 首发冲突智能预检与一键替补解套', () => {
   })
 })
 
-describe('Beta 2.4 传奇兑换（同档 4 换 1）与满图鉴纪念烫印（60/60）', () => {
-  it('严格执行 10/12 与 11/13 阀门、禁止跨档、终身各限 2 次、SBC 限定前置、保护规则与幂等', () => {
+describe('Beta 2.4 / V5.5 传奇兑换（同档 4 换 1）与满图鉴纪念烫印（96/96）', () => {
+  it('严格执行 15/18 与 18/22 阀门、禁止跨档、终身各限 2 次、SBC 限定前置、保护规则与幂等', () => {
     const sCards = byGrade.S.map(p => p.id)
     const ssrCards = byGrade.SSR.map(p => p.id)
     // Pick 2 non-SBC-exclusive S cards to leave missing
     const nonSbcS = sCards.filter(id => !['23洛杉矶Demon1', '24首尔ZmjjKK', '24首尔Smoggy', '25曼谷CHICHOO'].includes(id))
     const missingS1 = nonSbcS[0]!
     const missingS2 = nonSbcS[1]!
-    const ownedS10 = sCards.filter(id => id !== missingS1 && id !== missingS2)
+    const ownedS16 = sCards.filter(id => id !== missingS1 && id !== missingS2)
 
-    // 1. Below gate (9/12 S, 10/13 SSR) -> rejected
+    // 1. Below gate (14/18 S, 17/22 SSR) -> rejected
     const belowGate: Club = {
       ...initial(),
       owned: {
-        ...Object.fromEntries(ownedS10.slice(0, 9).map(id => [id, 5])),
-        ...Object.fromEntries(ssrCards.slice(0, 10).map(id => [id, 5])),
+        ...Object.fromEntries(ownedS16.slice(0, 14).map(id => [id, 5])),
+        ...Object.fromEntries(ssrCards.slice(0, 17).map(id => [id, 5])),
       },
       squad: ['', '', '', '', ''],
     }
     expect(exchangeStatus(belowGate, 'S').unlocked).toBe(false)
-    expect(exchangeCard(belowGate, 'S', missingS1, Array(4).fill(ownedS10[0]!))).toBe(belowGate)
+    expect(exchangeCard(belowGate, 'S', missingS1, Array(4).fill(ownedS16[0]!))).toBe(belowGate)
     expect(exchangeStatus(belowGate, 'SSR').unlocked).toBe(false)
-    expect(exchangeCard(belowGate, 'SSR', ssrCards[11]!, Array(4).fill(ssrCards[0]!))).toBe(belowGate)
+    expect(exchangeCard(belowGate, 'SSR', ssrCards[20]!, Array(4).fill(ssrCards[0]!))).toBe(belowGate)
 
-    // 2. At gate (10/12 S, 11/13 SSR)
-    const offerS = ownedS10[0]!
+    // 2. At gate (15/18 S -> using 16/18, 18/22 SSR)
+    const offerS = ownedS16[0]!
     const offerSSR = ssrCards[0]!
     const atGate: Club = {
       ...initial(),
       owned: {
-        ...Object.fromEntries(ownedS10.map(id => [id, 6])),
-        ...Object.fromEntries(ssrCards.slice(0, 11).map(id => [id, 6])),
+        ...Object.fromEntries(ownedS16.map(id => [id, 6])),
+        ...Object.fromEntries(ssrCards.slice(0, 18).map(id => [id, 6])),
       },
       squad: ['', '', '', '', ''],
     }
     // Cross-grade sacrifice or cross-grade target rejected
     expect(canExchangeCard(atGate, 'S', missingS1, [offerS, offerS, offerS, offerSSR])).toBeTruthy()
-    expect(exchangeCard(atGate, 'S', ssrCards[11]!, Array(4).fill(offerS))).toBe(atGate)
+    expect(exchangeCard(atGate, 'S', ssrCards[20]!, Array(4).fill(offerS))).toBe(atGate)
 
     // Protection checks: last copy, locked, active squad, trialBackup, active cup
     const onlyFour = { ...atGate, owned: { ...atGate.owned, [offerS]: 4 } }
@@ -450,26 +450,26 @@ describe('Beta 2.4 传奇兑换（同档 4 换 1）与满图鉴纪念烫印（60
     expect(ex1.owned[offerS]).toBe(2)
     expect(ex1.exchanges).toEqual({ S: 1, SSR: 0 })
     // Duplicate click on same target is rejected idempotently
-    expect(exchangeCard(ex1, 'S', missingS1, Array(4).fill(ownedS10[1]!))).toBe(ex1)
+    expect(exchangeCard(ex1, 'S', missingS1, Array(4).fill(ownedS16[1]!))).toBe(ex1)
     // Stale concurrent commit throws
     expect(() => commit(store, atGate, ex1)).toThrow()
 
-    const ex2 = exchangeCard(ex1, 'S', missingS2, Array(4).fill(ownedS10[1]!))
+    const ex2 = exchangeCard(ex1, 'S', missingS2, Array(4).fill(ownedS16[1]!))
     expect(ex2.exchanges!.S).toBe(EXCHANGE_LIMIT)
     // 3rd S exchange rejected even if another card were missing
     const ex3Check = { ...ex2, owned: { ...ex2.owned, [missingS2]: 0 } }
-    expect(canExchangeCard(ex3Check, 'S', missingS2, Array(4).fill(ownedS10[2]!))).toContain('终身限')
-    expect(exchangeCard(ex3Check, 'S', missingS2, Array(4).fill(ownedS10[2]!))).toBe(ex3Check)
+    expect(canExchangeCard(ex3Check, 'S', missingS2, Array(4).fill(ownedS16[2]!))).toContain('终身限')
+    expect(exchangeCard(ex3Check, 'S', missingS2, Array(4).fill(ownedS16[2]!))).toBe(ex3Check)
 
     // SSR has its own independent 2-use lifetime cap
-    const ssrEx1 = exchangeCard(ex2, 'SSR', ssrCards[11]!, Array(4).fill(offerSSR))
-    expect(ssrEx1.owned[ssrCards[11]!]).toBe(1)
+    const ssrEx1 = exchangeCard(ex2, 'SSR', ssrCards[20]!, Array(4).fill(offerSSR))
+    expect(ssrEx1.owned[ssrCards[20]!]).toBe(1)
     expect(ssrEx1.exchanges).toEqual({ S: 2, SSR: 1 })
-    const ssrEx2 = exchangeCard(ssrEx1, 'SSR', ssrCards[12]!, Array(4).fill(ssrCards[1]!))
+    const ssrEx2 = exchangeCard(ssrEx1, 'SSR', ssrCards[21]!, Array(4).fill(ssrCards[1]!))
     expect(ssrEx2.exchanges).toEqual({ S: 2, SSR: 2 })
   })
 
-  it('满 60/60 图鉴解锁纪念烫印：消耗 1 张同品质多余副本、零属性变化、完整保留战绩与刻印', () => {
+  it('满 96/96 图鉴解锁纪念烫印：消耗 1 张同品质多余副本、零属性变化、完整保留战绩与刻印', () => {
     const base = makeFullClub(2, { squad: ['Life', 'FengF', 'Lysoar', 'Biank', 'whzy'] })
     // Give 24首尔ZmjjKK a real match legacy record & stamp
     const withLegacy: Club = {
@@ -505,9 +505,9 @@ describe('Beta 2.4 传奇兑换（同档 4 换 1）与满图鉴纪念烫印（60
       },
     }
 
-    // 59/60 blocked
+    // 95/96 blocked
     const notFull = { ...withLegacy, owned: { ...withLegacy.owned, yosemite: 0 } }
-    expect(canApplyFoil(notFull, '24首尔ZmjjKK', '23东京Derke')).toContain('60/60')
+    expect(canApplyFoil(notFull, '24首尔ZmjjKK', '23东京Derke')).toContain('96/96')
     expect(applyFoil(notFull, '24首尔ZmjjKK', '23东京Derke')).toBe(notFull)
 
     // Unplayed card blocked

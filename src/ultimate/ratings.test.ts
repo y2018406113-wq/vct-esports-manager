@@ -6,9 +6,9 @@ import {getTeamIglStats,getIglModifiersSummary} from '../engine/IglModifiers'
 import {average,lineupIssue,rentals} from './duel/model'
 import {activeBonds,available,atRisk,initial,stageOf,solve,checks} from './club'
 
-it('all sixty approved profile identities are complete, five-dimensional and UT OVR is exactly weighted',()=>{
- expect(pool).toHaveLength(60)
- expect(new Set(pool.map(p=>p.id)).size).toBe(60)
+it('all ninety-six approved profile identities are complete, five-dimensional and UT OVR is exactly weighted',()=>{
+ expect(pool).toHaveLength(96)
+ expect(new Set(pool.map(p=>p.id)).size).toBe(96)
  for(const c of pool){
   const profile=profileFor(c.id)
   expect(c.ovr).toBe(ultimateRating(c));expect(c.ovr).toBe(profile.ovr)

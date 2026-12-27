@@ -1,5 +1,7 @@
 import { useCoachDialog } from '../components/lobby/useCoachDialog'
 import { milestones, peakFusionTiers } from './development'
+import { EXCHANGE_GATES } from './legacy'
+import { byGrade, pool } from './pool'
 
 export function RulesGuide({close}:{close:()=>void}){
   const ref=useCoachDialog()
@@ -19,18 +21,19 @@ export function RulesGuide({close}:{close:()=>void}){
       <section>
         <h3>02　卡牌品质与培养</h3>
         <p>常规培养上限为 R 85、SR 90、SSR 95、S 97。部分高基础 SSR 有保底成长，可超过 95，最高 97。</p>
+        <p><b>红卡特权与 IGL 指挥</b>　S 级红卡享有杯赛本职特工命中 +2% 与培养上限 97（普通 SSR 上限 95），因此基础分相近时上限与实战更强；顶级 IGL 指挥（指挥 ≥ 90）的指挥价值不计入面板总评，但实战大幅提升全队战术与胜率。</p>
         <p><b>累计经验</b>　{milestones.map((xp,i)=>'Lv.'+(i+1)+'（'+xp+'）').join(' → ')}。Lv.2 解锁「突破」或「协防」专精，Lv.4 满级。</p>
         <p>杯赛档次越高，出场经验越多。输球也有经验，但比赢球少。重复卡可加速成长，不扣卡。</p>
       </section>
       <section>
         <h3>03　下一档杯赛怎么开？</h3>
-        <p>场次按所有档位累计，以下条件需同时满足。</p>
+        <p>场次按所有档位累计，以下条件需同时满足。四大国际杯赛总决赛均为真实 <b>BO5 五局三胜</b>（7 图 2 Ban 5 Pick），总决赛 BO5 胜场经验 +25%、夺冠额外 +1 冠军碎片。</p>
         <dl>
-          <dt>CN 挑战杯</dt><dd>组好 5 人首发即可参赛</dd>
-          <dt>东京大师赛</dt><dd>CN 1 冠</dd>
-          <dt>洛杉矶冠军赛</dt><dd>东京 1 冠，完赛 12 场</dd>
-          <dt>首尔巅峰殿堂</dt><dd>洛杉矶 1 冠，完赛 24 场，2 名 Lv.3 及以上</dd>
-          <dt>世界传奇全明星</dt><dd>首尔 1 冠，完赛 36 场，3 名 Lv.4</dd>
+          <dt>CN 挑战杯</dt><dd>组好 5 人首发即可参赛 · 八强/半决赛/总决赛全 BO1</dd>
+          <dt>东京大师赛</dt><dd>CN 1 冠 · 八强 BO1 / 半决赛 BO3 / 总决赛 BO5</dd>
+          <dt>洛杉矶冠军赛</dt><dd>东京 1 冠，完赛 12 场 · 八强 BO3 / 半决赛 BO3 / 总决赛 BO5</dd>
+          <dt>首尔巅峰殿堂</dt><dd>洛杉矶 1 冠，完赛 24 场，2 名 Lv.3 及以上 · 八强 BO3 / 半决赛 BO3 / 总决赛 BO5</dd>
+          <dt>世界传奇全明星</dt><dd>首尔 1 冠，完赛 36 场，3 名 Lv.4 · 八强 BO3 / 半决赛 BO3 / 总决赛 BO5</dd>
         </dl>
       </section>
       <section>
@@ -47,7 +50,7 @@ export function RulesGuide({close}:{close:()=>void}){
         <p><b>我的王牌</b>　点开图鉴卡牌，翻面查看生涯履历、最多 3 场代表战和主题刻印。荣誉不加属性。</p>
         <p><b>传奇主题挑战</b>　根据持卡生成挑战。「一键试阵」先备份 5 人首发，杯赛结束或取消试阵后自动还原。</p>
         <p><b>传奇 SBC</b>　按任务要求提交多余卡。先预检首发冲突，有合适人选时可一键替补。</p>
-        <p><b>传奇兑换</b>　图鉴点亮 S 10/12 或 SSR 11/13 后，开放对应档位多余卡 4 换 1，每档终身限 2 次。末张、锁卡、首发和试阵备份受保护。集齐 60/60 解锁全息鎏金纪念烫印。</p>
+        <p><b>传奇兑换</b>　图鉴点亮 S {EXCHANGE_GATES.S}/{byGrade.S.length} 或 SSR {EXCHANGE_GATES.SSR}/{byGrade.SSR.length} 后，开放对应档位多余卡 4 换 1，每档终身限 2 次。末张、锁卡、首发和试阵备份受保护。集齐 {pool.length}/{pool.length} 解锁全息鎏金纪念烫印。</p>
       </section>
       <section>
         <h3>06　好友实时对决</h3>

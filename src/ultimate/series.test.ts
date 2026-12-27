@@ -1,6 +1,6 @@
 import { expect,it } from 'vitest'
 import { bonds,commit,initial,openPack,read,type Club } from './club'
-import { enter,order,settle,tours,unlocked,type Tour } from './cup'
+import { enter,format,order,settle,tours,unlocked,type Tour } from './cup'
 import { MAX_XP,trained } from './development'
 import { cards,championPool,draw,packs,pool } from './pool'
 import { MatchSimulator } from '../engine/SimulationLoop'
@@ -13,18 +13,23 @@ function start(tour:Tour){
   const c={...initial(),...readyProgress(),unlocked:4,stock:{},squad:tour==='cn'?tours.cn.field[0]!.ids:tours[tour].field[2]!.ids,owned:Object.fromEntries(pool.map(p=>[p.id,1]))}
   return enter(c,'test-1',()=>0.5,tour)
 }
-function end(c:Club,outcomes:string):Parameters<typeof settle>[1]{
+function end(c:Club,outcomes:string,bestOfOverride?:1|3|5):Parameters<typeof settle>[1]{
   const {id,teamA,teamB}=c.cup!.match
-  const mapOrder=outcomes.length===1?['haven'] as const:['haven','bind','sunset'] as const
+  const bo=bestOfOverride??format(c.cup!.tour??'cn',c.cup!.results.length)
+  const poolMaps=['haven','bind','sunset','lotus','abyss'] as const
+  const mapOrder=poolMaps.slice(0,bo)
   const wins=outcomes.split('').filter(s=>s==='A').length
-  return {matchId:id,teamA,teamB,phase:'MATCH_END',bo3:{bestOf:mapOrder.length,mapOrder:[...mapOrder],seriesId:id,
+  return {matchId:id,teamA,teamB,phase:'MATCH_END',bo3:{bestOf:bo,mapOrder:[...mapOrder],seriesId:id,
     currentMapIndex:outcomes.length-1,mapScores:[],teamAMapsWon:wins,teamBMapsWon:outcomes.length-wins},
     mapScoreRecords:[...outcomes].map((v,i)=>({mapId:mapOrder[i]!,teamAScore:v==='A'?15:13,teamBScore:v==='A'?13:15,
       winnerId:v==='A'?teamA.id:teamB.id,mvpPlayerId:teamA.roster[0]!.id}))}
 }
 function finals(tour:Tour){
   let c=start(tour)
-  for(let i=0;i<2;i++)c=settle(c,end(c,tour==='world'?'AA':'A'))
+  for(let i=0;i<2;i++){
+    const bo=format(tour,i)
+    c=settle(c,end(c,bo===1?'A':'AA'))
+  }
   return c
 }
 it('沿用旧首冠解锁东京，逐级解锁且重打低档不降级',()=>{
@@ -33,15 +38,16 @@ it('沿用旧首冠解锁东京，逐级解锁且重打低档不降级',()=>{
   expect(enter(base,'test-2',Math.random,'tokyo')).toBe(base)
   order.forEach((t,i)=>{
     const c={...finals(t),unlocked:i}
-    expect(settle(c,end(c,t==='cn'?'A':'AA')).unlocked).toBe(Math.min(4,i+1))
+    expect(settle(c,end(c,t==='cn'?'A':'AAA')).unlocked).toBe(Math.min(4,i+1))
   })
 })
-it.each(['tokyo','la','seoul','world'] as const)('%s 决赛只按系列记一次，胜奖与冠军另计，败者保留两包',tour=>{
+it.each(['tokyo','la','seoul','world'] as const)('%s 总决赛真 BO5 只按系列记一次，胜奖与冠军另计，败者保留两包',tour=>{
   const c=finals(tour)
-  expect(settle(c,{...end(c,'AA'),phase:'ROUND_END'})).toBe(c)
-  expect(()=>settle(c,end(c,'A'))).toThrow()
-  expect(()=>settle(c,end(c,'AAB'))).toThrow()
-  for(const line of ['AA','ABA','BAA','ABB','BB']){
+  expect(settle(c,{...end(c,'AAA'),phase:'ROUND_END'})).toBe(c)
+  expect(()=>settle(c,end(c,'AA',3))).toThrow()
+  expect(()=>settle(c,end(c,'AA'))).toThrow()
+  expect(()=>settle(c,end(c,'AAAB'))).toThrow()
+  for(const line of ['AAA','AABA','ABABA','BABAB','BBAB','BBB']){
     const s=end(c,line)
     const next=settle(JSON.parse(JSON.stringify(c)),s)
     const won=line.endsWith('A')
@@ -53,10 +59,10 @@ it.each(['tokyo','la','seoul','world'] as const)('%s 决赛只按系列记一次
     else expect(next.stock.basic).toBe(won?3:2)
   }
 })
-it('BO3 双页冲突、终场和撕封写失败可恢复，重载不重抽',()=>{
+it('BO5 双页冲突、终场和撕封写失败可恢复，重载不重抽',()=>{
   let raw=JSON.stringify(finals('la')),reject=true
   const store:Storage={length:1,clear(){},removeItem(){},key:()=>null,getItem:()=>raw,setItem:(_:string,v:string)=>{if(reject)throw Error('quota');raw=v}}
-  const c=read(store),s=end(c,'ABA')
+  const c=read(store),s=end(c,'ABABA')
   expect(()=>commit(store,c,settle(c,s))).toThrow('quota')
   expect(read(store)).toEqual(c)
   reject=false
@@ -80,7 +86,7 @@ it.each(['laWinner','seoulWinner'] as const)('%s 冠军分支边界、穷举权�
   for(const s of [true,false]){
     const t=la?(s?.8:0):s?.9:.8
     const special=championPool(pack,s,0),all=championPool(pack,s,t)
-    expect(all).toHaveLength(s?12:13)
+    expect(all).toHaveLength(s?18:22)
     for(const list of [special,all])expect(list.every(c=>c.grade===(s?'S':'SSR'))).toBe(true)
     const rate=(a:typeof all)=>a.filter(c=>target(c.id)).length/a.length
     prob+=(s?sRate:1-sRate)*(t*rate(special)+(1-t)*rate(all))
@@ -92,7 +98,7 @@ it.each(['laWinner','seoulWinner'] as const)('%s 冠军分支边界、穷举权�
   }
   expect(Math.abs(hits/100000-prob)).toBeLessThan(.005)
 })
-it.each(['la','seoul'] as const)('%s 真引擎同卡镜像换图续播，技能击杀与战报不串队',tour=>{
+it.each(['la','seoul'] as const)('%s 真引擎同卡镜像 BO5 换图续播，技能击杀与战报不串队',tour=>{
   const c=finals(tour),m=c.cup!.match
   const ids=Object.keys(m.versions)
   expect(new Set(ids).size).toBe(10)
@@ -105,12 +111,13 @@ it.each(['la','seoul'] as const)('%s 真引擎同卡镜像换图续播，技能�
     expect(p.rating).toBe(trained(id,c.training).ovr)
     expect(p.rating).toBeGreaterThanOrEqual(cards[id]!.ovr)
   }
-  const sim=new MatchSimulator({teamA:m.teamA,teamB:m.teamB,matchId:m.id,bestOf:3,mapOrder:['bind','haven','sunset'],
+  const sim=new MatchSimulator({teamA:m.teamA,teamB:m.teamB,matchId:m.id,bestOf:5,mapOrder:['bind','haven','sunset','lotus','abyss'],
     initialScore:{teamARounds:12,teamBRounds:0,roundNumber:13}})
   sim.fastForwardMap()
   const state=sim.exportSessionState(false)!
   expect(state.bo3.currentMapIndex).toBe(1)
-  // 第二图也从换边赛点断点开始，完整三图由浏览器另测。
+  expect(state.bestOf).toBe(5)
+  // 第二图也从换边赛点断点开始，完整五图续播与结算
   Object.assign(state,{teamARounds:12,teamBRounds:0,roundNumber:13,attackingSide:'B'})
   const game=MatchSimulator.restore(JSON.parse(JSON.stringify(state)))
   game.skipBuyPhase()
@@ -127,13 +134,13 @@ it.each(['la','seoul'] as const)('%s 真引擎同卡镜像换图续播，技能�
   expect(report.seriesTotals.map(p=>p.playerId).sort()).toEqual(ids.sort())
   for(const map of report.mapScoreRecords)expect(map.playerTotals!.every(p=>sides.get(p.playerId)===p.teamSide)).toBe(true)
   expect(settle(c,report).cup!.results.length).toBe(3)
-})
+},30000)
 
 it('全明星首冠和重夺都只发一份巅峰精选，重播不重复领奖',()=>{
   let c=start('world')
   for(let run=1;run<=2;run++){
     if(run===2)c=enter(c,'test-2',Math.random,'world')
-    for(const result of ['AA','ABA','BAA']){
+    for(const result of ['AA','ABA','BAABA']){
       const report=end(c,result)
       c=settle(c,report)
       expect(settle(c,report)).toBe(c)

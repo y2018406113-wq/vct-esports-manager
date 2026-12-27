@@ -11,7 +11,10 @@
 .ut-way button{min-height:44px;color:#fff}
 .ut-bracket{padding:40px 5% 26px 0}
 .ut-bracket small{color:#efbc84;letter-spacing:.28em;font:800 15px var(--display)}
-.ut-bracket h1{font-size:clamp(42px,6vw,80px);line-height:1.2;letter-spacing:-.05em;margin:10px 0 14px}
+.ut-bracket h1{font-size:clamp(42px,6vw,80px);line-height:1.2;letter-spacing:-.05em;margin:10px 0 14px;display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+.ut-bo5-badge{display:inline-flex;align-items:center;padding:4px 12px;font:800 14px/1.2 var(--display),"Microsoft YaHei",sans-serif;letter-spacing:.1em;color:#221506;background:linear-gradient(115deg,#dfb15b,#fff0ba 50%,#e2aa4a);border:1px solid #fff3c7;box-shadow:0 0 22px #f5c35166;vertical-align:middle}
+.ut-road li.is-bo5{border-top-color:#f0c66c}
+.ut-road b.ut-road-bo5{color:#ffe494;font-size:15px;padding:3px 9px;background:linear-gradient(115deg,#4c3110,#281a0c);border:1px solid #f5cb73b3;box-shadow:0 0 14px #f5c35133;letter-spacing:.06em}
 .ut-bounty{text-align:center;position:relative}
 .ut-bounty>div{justify-content:center;height:154px;margin-bottom:26px}
 .ut-bounty strong{font-size:18px;color:var(--gold)}
@@ -139,6 +142,8 @@
   .ut-tours small{font-size:10px;letter-spacing:0}
   .ut-road strong{font-size:15px}
   .ut-bracket h1{font-size:clamp(24px,7vw,34px)}
+  .ut-bo5-badge{font-size:11px;padding:2px 8px}
+  .ut-road b.ut-road-bo5{display:inline-block;margin-top:4px;font-size:12px;padding:2px 6px}
   .ut-rival{padding:8px;font-size:13px}
 }
 

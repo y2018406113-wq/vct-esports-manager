@@ -234,12 +234,17 @@ export function certify(c:Club,id:string):Club{
   if(!canChoose(c,id,t)||!(t.legacy||t.legacyFloor)||t.xp<MAX_XP||preview(id,t,'strike').gain||preview(id,t,'support').gain)return c
   return {...c,training:{...c.training,[id]:{...t,certified:true}}}
 }
-export function develop(c:Club,lineup:string[],win:boolean,tour:Tour='cn',champion=false){
-  const training={...c.training}
+export function matchRewards(tour:Tour,win:boolean,champion:boolean,bestOf:1|3|5=1){
   const xpRate=cupXp[tour]
   const shardRate=cupShards[tour]
-  const xpGain=win?xpRate.win:xpRate.loss
-  const shardGain=(win?shardRate.win:shardRate.loss)+(champion?shardRate.title:0)
+  const baseXp=win?xpRate.win:xpRate.loss
+  const xpGain=win&&bestOf===5?Math.round(baseXp*1.25):baseXp
+  const shardGain=(win?shardRate.win:shardRate.loss)+(champion?shardRate.title+(bestOf===5?1:0):0)
+  return {xpGain,shardGain}
+}
+export function develop(c:Club,lineup:string[],win:boolean,tour:Tour='cn',champion=false,bestOf:1|3|5=1){
+  const training={...c.training}
+  const {xpGain,shardGain}=matchRewards(tour,win,champion,bestOf)
   for(const id of lineup){
     if(!cards[id])continue
     const t=training[id]??{xp:0}

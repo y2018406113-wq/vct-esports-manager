@@ -42,14 +42,17 @@
 .tier2,.gradeSSR,.ut-stage.gilded{--metal:#ffe2a2;--shade:#653207;--flare:#efae3a}
 .tier3{--metal:#e6dfff;--shade:#3a176d;--flare:#b783ff}
 .tier4,.gradeS,.blazing{--metal:#ffe3a7;--shade:#670e1f;--flare:#fb3149}
-.ut-product{position:relative;min-width:0;text-align:center;color:var(--metal);padding:26px 0}
+.ut-product{position:relative;min-width:0;text-align:center;color:var(--metal);padding:26px 0 8px;display:flex;flex-direction:column;align-items:center}
 .ut-product:before{content:"";position:absolute;top:0;left:-5%;right:-5%;bottom:60px;background:radial-gradient(ellipse,var(--flare),transparent 68%);opacity:.27;z-index:-1}
-.ut-product strong,.ut-product>span:not(.ut-foil),.ut-product b{display:block}
+.ut-product-open{width:100%;text-align:center;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+.ut-product strong,.ut-product-open>span:not(.ut-foil),.ut-product b{display:block}
 .ut-product strong{color:#fff9ef;font-size:20px;letter-spacing:.04em;margin-top:30px}
-.ut-product>span:not(.ut-foil){font-size:13px;color:#c7c6cd;margin:6px 0 12px}
+.ut-product-open>span:not(.ut-foil){font-size:13px;color:#c7c6cd;margin:6px 0 12px}
 .ut-product b{font:800 24px var(--display)}
 .ut-product.empty b{font:700 15px/29px "Microsoft YaHei",sans-serif}
 .ut-product.empty .ut-foil{filter:brightness(.76)}
+.ut-pack-preview-btn{margin-top:10px;display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:34px;padding:0 13px;border:1px solid #efd39966;background:#101420cc;color:var(--gold);font-size:12px;font-weight:700;letter-spacing:.04em;border-radius:4px;white-space:nowrap}
+.ut-pack-preview-btn:hover{background:#efd39926;border-color:var(--gold);color:#fff7e2}
 .ut-foil,.ut-card{display:block;position:relative;width:100%;isolation:isolate;color:var(--metal);-webkit-user-select:none;user-select:none}
 .ut-foil{width:87%;max-width:235px;margin:auto;transform:perspective(700px) rotateY(-9deg) rotateZ(-3deg);transition:transform .35s;
   background:linear-gradient(95deg,#05061099,#ffffff3b 3%,transparent 8%,#fff1 14%,transparent 23%,#0003 86%,#fff3 94%,#0007 98%,#fff7),
@@ -201,7 +204,7 @@
   .ut-shelf{grid-gap:10px}
   .ut-shelf.extended{grid-template-columns:repeat(4,1fr)}
   .ut-product strong{font-size:16px}
-  .ut-product>span:not(.ut-foil){font-size:12px}
+  .ut-product-open>span:not(.ut-foil){font-size:12px}
   .ut-foil{width:95%}
   .ut-brand,.ut-edition{font-size:13px}
   .ut-sbc{grid-template-columns:215px minmax(0,1fr);grid-gap:3%}
@@ -223,7 +226,7 @@
   .ut-shelf:before{display:none}
   .ut-product{padding:0}
   .ut-product strong{margin-top:14px}
-  .ut-product>span:not(.ut-foil){margin:3px 0}
+  .ut-product-open>span:not(.ut-foil){margin:3px 0}
   .ut-foil{width:83%}
   .ut-sbc{display:block}
   .ut aside{display:grid;grid-template-columns:repeat(2,1fr);margin-bottom:20px;grid-gap:0 6px}
@@ -491,4 +494,73 @@
   .ut header>button:last-child{grid-area:1/4}
   .ut header>.ut-guide-trigger,.ut header>.ut-main{grid-column:span 2;margin:5px 4px;justify-content:center;font-size:14px}
   .ut header nav{grid-column:1/-1}
+}
+
+/* V5.5 Phase 1: Pack Pool Preview Modal & S-Card / IGL Privilege Badges */
+.ut-screen.ut-pool-screen{z-index:16}
+.ut-screen.ut-screen-top{z-index:24}
+.ut-pool-modal{max-width:920px;width:94%;padding:24px 26px 26px}
+.ut-pool-head{display:flex;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;gap:12px;padding-right:36px;margin-bottom:14px}
+.ut-pool-head small{display:block;color:var(--gold);letter-spacing:.15em;font:800 11px var(--display)}
+.ut-pool-head h2{display:flex;align-items:center;gap:8px;margin:4px 0 0;font-size:23px}
+.ut-pool-counter{display:flex;align-items:baseline;gap:8px;padding:7px 14px;background:#0a0d16d9;border:1px solid #efd39966}
+.ut-pool-counter span{font-size:12px;color:var(--mist)}
+.ut-pool-counter strong{font:800 22px/1 var(--display);color:#73ebae}
+.ut-pool-counter em{font-style:normal;font-size:14px;color:var(--mist)}
+.ut-pool-rates{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:10px}
+.ut-pool-rates .rate-pill{display:inline-flex;align-items:center;gap:5px;padding:5px 10px;background:#0e1220;border:1px solid var(--line);font-size:12px;color:#e6e5ed}
+.ut-pool-rates .rate-pill b{color:#fff7e2;font-family:var(--display);font-size:14px}
+.ut-pool-rates .rate-pill.peak{border-color:#ffd87d;background:linear-gradient(110deg,#3d1320,#1c0e18);color:#ffe494}
+.ut-pool-rates .rate-pill.gradeS{border-color:#fb314988;background:#3a1019b8;color:#ffd9c9}
+.ut-pool-rates .rate-pill.gradeSSR{border-color:#efae3a88;background:#3a240cb8;color:#ffe6aa}
+.ut-pool-rates .rate-pill.gradeSR{border-color:#4285ff88;background:#101f44b8;color:#cfe2ff}
+.ut-pool-rates .rate-pill.filler{color:var(--mist)}
+.ut-pool-sub{margin:0 0 14px;font-size:12px;color:var(--mist);line-height:1.55}
+.ut-pool-groups{display:flex;flex-direction:column;gap:14px}
+.ut-pool-group{padding:12px 14px;background:#0b0e17c9;border:1px solid #ffffff1c}
+.ut-pool-group.tier-PEAK{border-color:#ffd87d88;background:linear-gradient(125deg,#2d101ad9,#0d0f18e0)}
+.ut-pool-group.tier-S{border-color:#fb314966}
+.ut-pool-group.tier-SSR{border-color:#efae3a55}
+.ut-pool-group-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-bottom:10px;padding-bottom:7px;border-bottom:1px solid #ffffff17}
+.ut-pool-group-head strong{font-size:14px;color:var(--gold)}
+.ut-pool-group.tier-S .ut-pool-group-head strong{color:#ff8a97}
+.ut-pool-group.tier-SSR .ut-pool-group-head strong{color:#ffd98a}
+.ut-pool-group.tier-SR .ut-pool-group-head strong{color:#9bc5ff}
+.ut-pool-group.tier-R .ut-pool-group-head strong{color:#a8dce8}
+.ut-pool-group-head span{font-size:12px;color:var(--mist)}
+.ut-pool-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px}
+.ut-pool-item{text-align:left;padding:9px 10px;background:#121624;border:1px solid #ffffff1f;border-left:3px solid var(--flare);color:#fff7e8;display:flex;flex-direction:column;gap:4px}
+.ut-pool-item:hover{border-color:var(--gold);background:#1a1f33;transform:translateY(-2px)}
+.ut-pool-item.is-peak{border-left-color:#ffd87d;background:linear-gradient(120deg,#2c101b,#141320)}
+.ut-pool-item.unlit{border-style:dashed;border-left-style:solid;opacity:.92}
+.ut-pool-item-top{display:flex;align-items:baseline;gap:8px}
+.ut-pool-ovr{font:800 20px/1 var(--display);color:var(--metal);min-width:24px}
+.ut-pool-name{font-size:13px;font-weight:800;color:#fff8ea;line-height:1.25}
+.ut-pool-name em{display:inline-block;margin-left:5px;padding:0 5px;font-style:normal;font-size:10px;font-weight:700;color:var(--gold);background:#ffffff12;border-radius:2px}
+.ut-pool-item-meta{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px;color:var(--mist)}
+.ut-pool-igl{padding:0 5px;font-size:10px;font-weight:800;color:#ffe49c;background:#3a2810;border:1px solid #d4aa5866;border-radius:2px;white-space:nowrap}
+.ut-pool-item-foot{display:flex;flex-wrap:wrap;gap:5px;margin-top:2px}
+.ut-pool-tag{display:inline-flex;align-items:center;gap:3px;padding:2px 6px;font-size:10px;font-weight:700;border-radius:2px}
+.ut-pool-tag.featured{background:#4f2414;border:1px solid #ffb96b99;color:#ffe29e}
+.ut-pool-tag.owned{background:#123426;border:1px solid #73ebae66;color:#7df3ba}
+.ut-pool-tag.missing{background:#1b1e2c;border:1px solid #ffffff29;color:#b8bcc8}
+
+.ut-perk-badges{display:flex;flex-direction:column;gap:7px;margin:12px 0 4px;text-align:left}
+.ut-perk-badges.compact{margin:8px 0 10px}
+.ut-perk-badge{display:flex;align-items:center;gap:7px;padding:8px 11px;font-size:12px;font-weight:700;line-height:1.45;border-radius:4px}
+.ut-perk-badge svg{flex-shrink:0}
+.ut-perk-badge.perk-s{background:linear-gradient(110deg,#4c1220e6,#201018e6);border:1px solid #ff637888;color:#ffe5dc}
+.ut-perk-badge.perk-peak{background:linear-gradient(110deg,#4d1624f2,#2c1e0ff2);border:1px solid #ffd87d;color:#fff2c6}
+.ut-perk-badge.perk-igl{background:linear-gradient(110deg,#3b2b12e6,#181722e6);border:1px solid #efd39980;color:#ffe9b0}
+
+@media(max-width:720px){
+  .ut-pool-modal{padding:18px 14px 20px}
+  .ut-pool-head h2{font-size:18px}
+  .ut-pool-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+  .ut-pool-item{padding:8px}
+  .ut-pool-ovr{font-size:17px}
+  .ut-pack-preview-btn{width:100%;max-width:144px;min-height:32px;font-size:11px;margin-top:8px}
+}
+@media(max-width:420px){
+  .ut-pool-grid{grid-template-columns:1fr}
 }

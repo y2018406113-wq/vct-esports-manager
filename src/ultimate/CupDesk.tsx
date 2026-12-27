@@ -84,14 +84,14 @@ export default function CupDesk({club,update,exit,team,open}:Props){
         return <button key={id}
           aria-pressed={tour===id} className={openNow?'':'tour-locked'} disabled={!!running && tour!==id} onClick={()=>{select(id);setError('')}}>
           {!openNow && <Lock size={13} className="inline mr-1"/>}{['CN','东京','洛杉矶','首尔','全明星'][i]}
-          <small>{!openNow?'点击查看门槛':i===0?'BO1':id==='world'?'全程 BO3':'决赛 BO3'}</small>
+          <small>{!openNow?'点击查看门槛':id==='cn'?'全程 BO1':id==='tokyo'?'BO1/3 · BO5 决赛':'BO3 · BO5 决赛'}</small>
         </button>
       })}</nav>
       <section className="ut-bracket">
         <div>
           <small>VCT　/　{event.tag}</small>
-          <h1>{title}</h1>
-          <p>{status==='out'?'已赢取的卡包全部保留，下一届从八强赛开始。':status==='won'?(3+event.bonus.length)+' 包已发放，随时可以再战。':tour==='cn'?'单败淘汰　·　三轮 BO1　·　免费参赛':tour==='world'?'全程 BO3　·　双先锋冠军 Boss 压迫':'免费参赛　·　决赛三图两胜'}</p>
+          <h1>{title}{tour!=='cn' && <span className="ut-bo5-badge" data-testid="ut-bo5-badge">BO5 总决赛</span>}</h1>
+          <p>{status==='out'?'已赢取的卡包全部保留，下一届从八强赛开始。':status==='won'?(3+event.bonus.length)+' 包已发放，随时可以再战。':tour==='cn'?'单败淘汰　·　三轮 BO1　·　免费参赛':tour==='tokyo'?'八强 BO1 · 半决赛 BO3 · 总决赛真 BO5（7 图 2 Ban 5 Pick · 五局三胜）':'八强/半决赛 BO3 · 总决赛真 BO5（7 图 2 Ban 5 Pick · 五局三胜）'}</p>
         </div>
         <div className="ut-bounty"><div>{event.bonus.map((pack,i)=><Foil pack={pack} key={i}/>)}</div>
           <strong>冠军加奖</strong><p>{extra}</p></div>
@@ -110,10 +110,11 @@ export default function CupDesk({club,update,exit,team,open}:Props){
       <ol className="ut-road">{event.field.map((op,i)=>{
         const result=cup?.results[i]
         const pack=result?.receipts[0]?.packs[0]
-        return <li key={op.name} className={result?.winner==='A'?'won':result?'lost':(!cup||running)&&round===i?'now':''}>
+        const bo=format(tour,i)
+        return <li key={op.name} className={(result?.winner==='A'?'won':result?'lost':(!cup||running)&&round===i?'now':'')+(bo===5?' is-bo5':'')}>
           <span>0{i+1}　{stages[i]}</span>
           <strong>{op.name} <small>OVR {levels[tour][i]}</small></strong>
-          <b>{result?result.score:'BO'+format(tour,i)}</b>
+          <b className={bo===5?'ut-road-bo5':''}>{result?result.score:bo===5?'BO5 总决赛':'BO'+bo}</b>
           {pack && <em><Check size={14}/>{packs[pack].name} +1</em>}
         </li>
       })}</ol>
@@ -193,7 +194,7 @@ export default function CupDesk({club,update,exit,team,open}:Props){
         </div>}
       </section>
       {lineup.map(id=>pinnacle(id)).filter(Boolean).map(p=><p key={p!.id} className="ut-prize-rule">巅峰出场（限 1 张）　{p!.name} · {p!.style}</p>)}
-      <p className="ut-prize-rule">本档收益：胜 +{xpRate.win} 经验 / +{shardRate.win} 碎片（夺冠再 +{shardRate.title} 碎片） · 负 +{xpRate.loss} 经验 / +{shardRate.loss} 碎片 · 每两败补 1 青训包</p>
+      <p className="ut-prize-rule">本档收益：胜 +{xpRate.win} 经验 / +{shardRate.win} 碎片（夺冠再 +{shardRate.title} 碎片）{tour!=='cn'?' · 总决赛 BO5 胜场经验 +25% 且夺冠额外 +1 碎片':''} · 负 +{xpRate.loss} 经验 / +{shardRate.loss} 碎片 · 每两败补 1 青训包</p>
       <p className="ut-prize-rule">本职特工命中修正　·　普通 S +2%　·　巅峰 +6%　·　单套阵容限上 1 张巅峰卡</p>
       {last && <p className="ut-prize-rule">{last.receipts.length?'本轮已入仓　'+last.receipts.flatMap(r=>r.packs.map(p=>packs[p].name)).join(' · '):'本轮未获得新卡包'}</p>}
       {error && <p role="alert">{error}</p>}

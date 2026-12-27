@@ -60,28 +60,31 @@ function migrateClub(club:Club):Club {
   if(club.schemaVersion===1&&club.poolVersion==='ut-beta-20261227-v1'&&club.economyVersion===1)
     return {...club,poolVersion:POOL_VERSION,economyVersion:ECONOMY_VERSION,
       peak:undefined,peaksOwned:[],peaksFused:[],training:{},trainingVersion:3,played:0,wins:0,awayWins:0,laPlusWins:0,shards:0}
-  if(club.schemaVersion!==BETA_SCHEMA||club.poolVersion!==POOL_VERSION||club.economyVersion!==ECONOMY_VERSION)
+  const normalized=club.schemaVersion===1&&club.poolVersion==='ut-beta-20261227-v2'&&club.economyVersion===ECONOMY_VERSION
+    ? {...club,poolVersion:POOL_VERSION}
+    : club
+  if(normalized.schemaVersion!==BETA_SCHEMA||normalized.poolVersion!==POOL_VERSION||normalized.economyVersion!==ECONOMY_VERSION)
     throw Error('Unsupported beta save version')
-  if(club.trainingVersion===undefined||club.trainingVersion===2){
-    const peaksOwned=ownedPeaks(club)
-    const peaksFused=fusedPeaks(club)
+  if(normalized.trainingVersion===undefined||normalized.trainingVersion===2){
+    const peaksOwned=ownedPeaks(normalized)
+    const peaksFused=fusedPeaks(normalized)
     return {
-      ...club,
+      ...normalized,
       trainingVersion:3,
-      training:migrateTraining(club.training??{},club.trainingVersion),
+      training:migrateTraining(normalized.training??{},normalized.trainingVersion),
       peak:peaksOwned[0],
       peaksOwned,
       peaksFused,
-      laPlusWins:club.laPlusWins??0,
+      laPlusWins:normalized.laPlusWins??0,
     }
   }
-  if(club.trainingVersion!==3)throw Error('Unsupported training version')
-  const peaksOwned=ownedPeaks(club)
-  const peaksFused=fusedPeaks(club)
-  if(!club.peaksOwned||!club.peaksFused||club.laPlusWins===undefined){
-    return {...club,peak:peaksOwned[0],peaksOwned,peaksFused,laPlusWins:club.laPlusWins??0}
+  if(normalized.trainingVersion!==3)throw Error('Unsupported training version')
+  const peaksOwned=ownedPeaks(normalized)
+  const peaksFused=fusedPeaks(normalized)
+  if(!normalized.peaksOwned||!normalized.peaksFused||normalized.laPlusWins===undefined){
+    return {...normalized,peak:peaksOwned[0],peaksOwned,peaksFused,laPlusWins:normalized.laPlusWins??0}
   }
-  return club
+  return normalized
 }
 // 单次写入包含整包/奖励/消耗。过期的界面操作不得覆盖后续进度。
 export function commit(store:Storage, previous:Club, next:Club) {

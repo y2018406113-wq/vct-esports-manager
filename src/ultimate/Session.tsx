@@ -3,7 +3,7 @@ import { LiveMatchView, type IndependentSession } from '../components/broadcast/
 import { AudioEngine } from '../engine/AudioEngine'
 import { createMatchStore } from '../store/useMatchStore'
 import type { Club } from './club'
-import { cupShards, cupXp, pinnacle } from './development'
+import { matchRewards, pinnacle } from './development'
 import { Foil } from './Collectibles'
 import { packs, type Pack } from './pool'
 import { scouting, tactics } from './pressure'
@@ -83,13 +83,13 @@ export default function Session({club,update,exit,open}:{club:Club,update:Update
   const [debut]=useState(!club.cup!.live)
   const tour=club.cup!.tour??'cn'
   const star=club.cup!.lineup.map(pinnacle).find(Boolean)
-  const result=club.cup!.results.find(r=>r.id===session.config.matchId)
+  const resultIndex=club.cup!.results.findIndex(r=>r.id===session.config.matchId)
+  const result=resultIndex>=0?club.cup!.results[resultIndex]:undefined
   const rewards=result?.receipts.flatMap(r=>r.packs)??[]
   const first=rewards[rewards.length-1]
   const won=result?.winner==='A'
   const champion=won && club.cup!.status==='won'
-  const gainedXp=won?cupXp[tour].win:cupXp[tour].loss
-  const gainedShards=(won?cupShards[tour].win:cupShards[tour].loss)+(champion?cupShards[tour].title:0)
+  const {xpGain:gainedXp,shardGain:gainedShards}=matchRewards(tour,won,champion,session.config.bestOf)
   const warning=unsaved && <div role="status" className="circuit-panel p-2">
     进度暂未保存，请检查浏览器存储权限和剩余空间，勿刷新或关闭页面。
     <button type="button" className="circuit-link min-h-11 px-3" onClick={()=>{if(pendingSave.current)persist(pendingSave.current)}}>重试保存</button>
