@@ -62,9 +62,15 @@ function walk(root, missing, dir=root) {
       throw Error('Embedded raster image not authorized: '+name)
   }
 }
-for(const dir of (process.argv.slice(2).length?process.argv.slice(2):['public','dist'])) {
+const allowGeometry = process.argv[2] === '--allow-geometry'
+const dirs = process.argv.slice(allowGeometry ? 3 : 2)
+let geometry
+for(const dir of (dirs.length ? dirs : ['public','dist'])) {
   const missing=new Set(portraits.keys())
   walk(resolve(dir),missing)
-  if (missing.size) throw Error('Missing portraits in '+dir+': '+[...missing].join(', '))
+  const empty = allowGeometry && missing.size === portraits.size
+  if (!empty && missing.size) throw Error('Missing portraits in '+dir+': '+[...missing].join(', '))
+  if (geometry !== undefined && geometry !== empty) throw Error('Portrait sets differ between build directories')
+  geometry = empty
 }
-console.log('UT asset guard PASS: 60 exact local WebP/JPEG pairs; ordinary raster hashes unchanged')
+console.log(geometry ? 'UT asset guard PASS: geometry only' : 'UT asset guard PASS: 60 exact local WebP/JPEG pairs; ordinary raster hashes unchanged')

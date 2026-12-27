@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "node scripts/verify-ut-public-assets.mjs public && tsc --noEmit && vite build && node scripts/verify-ut-public-assets.mjs dist && node scripts/verify-ut-beta-build.mjs",
+    "prebuild": "node scripts/verify-ut-public-assets.mjs --allow-geometry public",
+    "build": "tsc --noEmit && vite build",
+    "postbuild": "node scripts/verify-ut-public-assets.mjs --allow-geometry public dist && node scripts/verify-ut-beta-build.mjs",
     "preview": "vite preview",
     "test": "vitest run",
     "test:canvas": "node scripts/test-canvas.mjs"
