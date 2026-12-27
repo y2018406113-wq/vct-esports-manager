@@ -248,11 +248,22 @@ describe('V5.5 Final — 8 New Packs, Sampling Consistency & Anti-Arbitrage Pack
       expect(sellVal / offer.price).toBeGreaterThanOrEqual(0.54)
       expect(sellVal / offer.price).toBeLessThanOrEqual(0.62)
     }
+    // Plan A: Dark Matter pack prices & strict 57%–59% anti-arbitrage sell ratios
+    expect(SHOP_PRICE_BY_PACK.darkMatter).toBe(8800)
+    expect(SHOP_PRICE_BY_PACK.dm_deluxe).toBe(18800)
+    for (const p of ['darkMatter', 'dm_deluxe'] as const) {
+      const ratio = PACK_SELL_VALUE[p] / SHOP_PRICE_BY_PACK[p]!
+      expect(PACK_SELL_VALUE[p]).toBeLessThan(SHOP_PRICE_BY_PACK[p]!)
+      expect(ratio).toBeGreaterThanOrEqual(0.57)
+      expect(ratio).toBeLessThanOrEqual(0.59)
+    }
   })
 
-  it('matches dm_deluxe 2.50% Dark Matter / 0.80% Peak and regional/role pack weighting with packPreview()', () => {
+  it('matches dm_deluxe 0.85% Dark Matter / 0.80% Peak and regional/role pack weighting with packPreview()', () => {
+    expect(packPreview('darkMatter').rates.dark).toBe(0.0035)
+    expect(packPreview('dm_deluxe').rates.dark).toBe(0.0085)
     const rng = makeRng(991122)
-    const N = 40_000
+    const N = 100_000
     let darkHits = 0
     let peakHits = 0
     let sHits = 0
@@ -262,10 +273,10 @@ describe('V5.5 Final — 8 New Packs, Sampling Consistency & Anti-Arbitrage Pack
       else if (pinnacle(star!)) peakHits++
       else if (cards[star!]?.grade === 'S') sHits++
     }
-    expect(darkHits / N).toBeGreaterThan(0.021)
-    expect(darkHits / N).toBeLessThan(0.029)
+    expect(darkHits / N).toBeGreaterThan(0.0068)
+    expect(darkHits / N).toBeLessThan(0.0102)
     expect(peakHits / N).toBeGreaterThan(0.006)
-    expect(peakHits / N).toBeLessThan(0.011)
+    expect(peakHits / N).toBeLessThan(0.0105)
     expect(sHits / N).toBeGreaterThan(0.32)
     expect(sHits / N).toBeLessThan(0.36)
 
@@ -466,7 +477,21 @@ describe('V5.5 Final — Club 7-Map Mastery Progression & Friend Duel 80 Symmetr
     expect(html).toContain('对称 80')
     expect(html).toContain('卖包换 VC')
     expect(html).toContain('不限暗物质黑卡与 98 巅峰上阵数量')
+    expect(html).toContain('8,800 VC')
+    expect(html).toContain('18,800 VC')
+    expect(html).toContain('0.35%')
+    expect(html).toContain('0.85%')
+    expect(html).toContain('250 暗物质碎片')
+    expect(html).toContain('88,000–128,000 VC')
+    expect(html).toContain('300 VC')
     expect(html).not.toContain('合计最多同时上阵 1 张')
+    expect(html).not.toContain('6,500 VC')
+    expect(html).not.toContain('11,800 VC')
+    expect(html).not.toContain('1.20%')
+    expect(html).not.toContain('2.50%')
+    expect(html).not.toContain('100 暗物质碎片')
+    expect(html).not.toContain('22,000–28,000 VC')
+    expect(html).not.toContain('150 VC')
   })
 
   it('allows full 5-Dark-Matter single-player Cup & Campaign squads and strongestSquad while enforcing same-name exclusion and Friend Duel PvP ban', () => {

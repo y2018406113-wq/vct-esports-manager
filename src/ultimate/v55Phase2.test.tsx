@@ -56,10 +56,15 @@ import {
   cancelConsignment,
   canListConsignment,
   canQuickSell,
+  canRefreshMarket,
   deductForLiveListing,
+  generateMarketListings,
   marketSellableCopies,
   ensureMarket,
   listConsignment,
+  MARKET_DARK_MATTER_RATE,
+  MARKET_DARK_PRICE_MAX,
+  MARKET_DARK_PRICE_MIN,
   MARKET_REFRESH_COST,
   MAX_CONSIGNMENTS,
   QUICK_SELL_VALUE,
@@ -259,15 +264,45 @@ describe('V5.5 第二弹：动态行情转会市场（买卡 + 寄售卖卡 + �
     const afterSbc = { ...sbcClub, progress: { ...sbcClub.progress, demon: 3 } }
     expect(canBuyMarketListing(afterSbc, 'test-demon')).toBe('')
 
-    // Manual refresh spends 150 VC and changes listings
+    // Manual refresh spends 300 VC and changes listings
+    expect(MARKET_REFRESH_COST).toBe(300)
+    expect(canRefreshMarket({ ...bought, coins: 299 })).toContain('300 VC')
+    expect(canRefreshMarket({ ...bought, coins: 300 })).toBe('')
     const refreshed = refreshMarket(bought)
-    expect(refreshed.coins).toBe(bought.coins! - MARKET_REFRESH_COST)
+    expect(refreshed.coins).toBe(bought.coins! - 300)
     expect(refreshed.market!.seed).not.toBe(bought.market!.seed)
 
     // Auto refresh triggers after +2 completed matches
     const afterTwo = settleMarketAfterMatch({ ...refreshed, played: (refreshed.played ?? 0) + 2 })
     expect(afterTwo.market!.refreshedAtPlayed).toBe((refreshed.played ?? 0) + 2)
     expect(afterTwo.market!.seed).not.toBe(refreshed.market!.seed)
+  })
+
+  it('暗物质黑卡硬核稀缺方案 A：系统货架刷出率 ≤ 1.5%（基准 0.8%）、每批最多 1 张、标价严格落于 [88,000, 128,000]', () => {
+    expect(MARKET_DARK_MATTER_RATE).toBe(0.008)
+    expect(MARKET_DARK_PRICE_MIN).toBe(88000)
+    expect(MARKET_DARK_PRICE_MAX).toBe(128000)
+    const batches = 10000
+    let dmBatches = 0
+    let dmSeen = 0
+    for (let i = 0; i < batches; i++) {
+      const listings = generateMarketListings(10007 + i * 7919, i % 50)
+      const dmItems = listings.filter(item => Boolean(darkMatter(item.cardId)))
+      expect(dmItems.length).toBeLessThanOrEqual(1)
+      if (dmItems.length > 0) {
+        dmBatches++
+        for (const item of dmItems) {
+          dmSeen++
+          const dm = darkMatter(item.cardId)!
+          expect(item.basePrice).toBe(dm.ovr >= 99 ? 112000 : 98000)
+          expect(item.price).toBeGreaterThanOrEqual(88000)
+          expect(item.price).toBeLessThanOrEqual(128000)
+        }
+      }
+    }
+    expect(dmSeen).toBeGreaterThan(20)
+    expect(dmBatches / batches).toBeLessThanOrEqual(0.015)
+    expect(dmBatches / batches).toBeGreaterThan(0.003)
   })
 
   it('挂牌寄售上限 5 单、118%–135% 溢价、1–2 场自动成交、随时撤单零丢卡、寄售中副本严禁重复消耗', () => {
@@ -308,7 +343,7 @@ describe('V5.5 第二弹：动态行情转会市场（买卡 + 寄售卖卡 + �
   })
 })
 
-describe('V5.5 第二弹：暗物质黑卡（6 张）、1.20% 统计抽样、碎片兑换与单人不限张/同名互斥/PvP 禁用', () => {
+describe('V5.5 第二弹：暗物质黑卡（6 张）、0.35% 统计抽样、250 碎片兑换与单人不限张/同名互斥/PvP 禁用', () => {
   it('6 张暗物质黑卡结构/OVR 公式正确、纯几何零实拍照片、好友联机严格禁用', () => {
     expect(darkMatters).toHaveLength(6)
     expect(darkMatters.map(d => d.id)).toEqual([...darkMatterIds])
@@ -330,9 +365,9 @@ describe('V5.5 第二弹：暗物质黑卡（6 张）、1.20% 统计抽样、碎
     }
   })
 
-  it('暗物质黑卡限定包 10 万次抽样 1.20% 黑卡 + 0.50% 巅峰直出，重复黑卡自动补 200 碎片 + 2,500 VC', () => {
+  it('暗物质黑卡限定包 10 万次抽样 0.35% 黑卡 + 0.50% 巅峰直出，重复黑卡自动补 200 碎片 + 2,500 VC', () => {
     const pv = packPreview('darkMatter')
-    expect(pv.rates.dark).toBe(0.012)
+    expect(pv.rates.dark).toBe(0.0035)
     expect(pv.rates.peak).toBe(0.005)
     const rand = seeded(202655)
     let dmHits = 0
@@ -343,7 +378,7 @@ describe('V5.5 第二弹：暗物质黑卡（6 张）、1.20% 统计抽样、碎
       if (darkMatter(hero!)) dmHits++
       else if (hero!.startsWith('巅峰')) peakHits++
     }
-    expect(Math.abs(dmHits / N - 0.012)).toBeLessThan(0.0015)
+    expect(Math.abs(dmHits / N - 0.0035)).toBeLessThan(0.001)
     expect(Math.abs(peakHits / N - 0.005)).toBeLessThan(0.0009)
 
     // Direct pull & duplicate compensation
@@ -362,20 +397,26 @@ describe('V5.5 第二弹：暗物质黑卡（6 张）、1.20% 统计抽样、碎
     expect(dup.coins).toBe(100 + DARK_DUP_COINS)
   })
 
-  it('100 暗物质碎片兑换严检基础卡前置，单人放开多暗物质/巅峰上阵并严守同名互斥', () => {
+  it('250 暗物质碎片兑换严检 249 拦截与基础卡前置，单人放开多暗物质/巅峰上阵并严守同名互斥', () => {
+    expect(DARK_SHARD_COST).toBe(250)
     // Missing base version -> rejected!
     const noBase: Club = { ...initial(), darkShards: DARK_SHARD_COST, owned: {} }
     expect(canCraftDarkMatter(noBase, '黑卡·Boaster')).toContain('任意基础版')
     expect(craftDarkMatter(noBase, '黑卡·Boaster')).toBe(noBase)
 
-    // Owning base version + 100 shards -> succeeds
+    // 249 shards with base version -> strictly rejected!
+    const shortShards: Club = { ...initial(), darkShards: 249, owned: { '23东京Boaster': 1 } }
+    expect(canCraftDarkMatter(shortShards, '黑卡·Boaster')).toContain('250 碎片')
+    expect(craftDarkMatter(shortShards, '黑卡·Boaster')).toBe(shortShards)
+
+    // Owning base version + 250 shards -> succeeds
     const withBase: Club = { ...noBase, owned: { '23东京Boaster': 1 } }
     const crafted = craftDarkMatter(withBase, '黑卡·Boaster')
     expect(crafted.darkShards).toBe(0)
     expect(ownedDarkMatters(crafted)).toEqual(['黑卡·Boaster'])
     // Cannot craft same card twice
-    expect(craftDarkMatter({ ...crafted, darkShards: 200 }, '黑卡·Boaster')).toBeTypeOf('object')
-    expect(ownedDarkMatters(craftDarkMatter({ ...crafted, darkShards: 200 }, '黑卡·Boaster'))).toEqual(['黑卡·Boaster'])
+    expect(craftDarkMatter({ ...crafted, darkShards: 300 }, '黑卡·Boaster')).toBeTypeOf('object')
+    expect(ownedDarkMatters(craftDarkMatter({ ...crafted, darkShards: 300 }, '黑卡·Boaster'))).toEqual(['黑卡·Boaster'])
 
     // Single-player allows multiple Dark Matter + Peak cards for distinct players, while strictly blocking same-player versions
     const bothClub = fullClub(1, {
@@ -515,8 +556,13 @@ describe('V5.5 第二弹：24 关 VCT 传奇战役（6 章 × 4 关、构筑规�
     expect(walkHtml).toContain('walk-dark')
 
     const poolHtml = renderToStaticMarkup(<PackPoolModal pack="darkMatter" c={club} onInspect={() => {}} onClose={() => {}} />)
-    expect(poolHtml).toContain('1.2%')
+    expect(poolHtml).toContain('0.35%')
+    expect(poolHtml).not.toContain('1.2%')
     expect(poolHtml).toContain('DARK MATTER')
+
+    const deluxeHtml = renderToStaticMarkup(<PackPoolModal pack="dm_deluxe" c={club} onInspect={() => {}} onClose={() => {}} />)
+    expect(deluxeHtml).toContain('0.85%')
+    expect(deluxeHtml).not.toContain('2.5%')
 
     const aceHtml = renderToStaticMarkup(<AceCardModal c={club} id="黑卡·Boaster" onClose={() => {}} />)
     expect(aceHtml).toContain('暗物质黑卡特权')
@@ -550,13 +596,17 @@ describe('v5.6.1 战报清理与余卡交易', () => {
     expect(opened.campaignRun).toBeUndefined()
   })
 
-  it('153 碎片在战役、杯赛或旧战报下兑换 Demon1 只改变碎片和黑卡收藏', () => {
+  it('249 碎片被拒、250+ 碎片在战役、杯赛或旧战报下兑换 Demon1 无比赛误锁且只改变碎片和黑卡收藏', () => {
     const active = enterCampaign(fullClub(), 'ch1-1', 'campaign')
     const done = settleCampaign(active, makeFinal(active.campaignRun!.match, 1))
     const cup = enter(fullClub(), 'cup')
     expect(cup.cup?.status).toBe('active')
     for (const state of [active, done, cup]) {
-      const c = { ...state, darkShards: 153 }
+      const blocked = { ...state, darkShards: 249 }
+      expect(canCraftDarkMatter(blocked, '黑卡·Demon1')).toContain('250 碎片')
+      expect(craftDarkMatter(blocked, '黑卡·Demon1')).toBe(blocked)
+
+      const c = { ...state, darkShards: 303 }
       const before = structuredClone(c)
       expect(craftDarkMatter(c, '黑卡·Demon1')).toEqual({ ...before, darkShards: 53, darkOwned: ['黑卡·Demon1'] })
     }

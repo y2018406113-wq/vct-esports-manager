@@ -264,7 +264,7 @@ function Summit({c,save,notify,team,cup,onInspect}:{team:()=>void,cup:()=>void,o
 function DarkMatterForge({c,save,notify,team,onInspect}:{team:()=>void,onInspect:(id:string)=>void}&Props){
   const shards=c.darkShards??0
   return <div className="ut-dm-forge" data-testid="ut-dm-forge">
-    <p>6 张原创暗物质黑卡可通过三种方式获取：① 卡包商店「暗物质黑卡限定包」1.20% 直出 / 「暗物质豪华包」2.50% 直出；② 通关 24 关传奇战役攒齐 <strong>{DARK_SHARD_COST} 暗物质碎片</strong> 定向兑换（须先持有该选手任意基础版）；③ 转会市场极罕见刷新直购。单人杯赛与传奇战役不限暗物质黑卡与 98 巅峰上阵数量（同名选手互斥）；好友实时对决禁用 98 巅峰与暗物质黑卡以保竞技公平。</p>
+    <p>6 张原创暗物质黑卡可通过三种方式获取：① 卡包商店「暗物质黑卡限定包」0.35% 直出 / 「暗物质豪华包」0.85% 直出；② 通关 24 关传奇战役与每周任务攒齐 <strong>{DARK_SHARD_COST} 暗物质碎片</strong> 定向兑换（须先持有该选手任意基础版）；③ 转会市场系统动态货架极罕见刷新（≤ 1%）以 88,000–128,000 VC 直购。单人杯赛与传奇战役不限暗物质黑卡与 98 巅峰上阵数量（同名选手互斥）；好友实时对决禁用 98 巅峰与暗物质黑卡以保竞技公平。</p>
     <div className="ut-dm-forge-bar">
       <strong>当前暗物质碎片：{shards} / {DARK_SHARD_COST}</strong>
       <progress value={Math.min(shards,DARK_SHARD_COST)} max={DARK_SHARD_COST}/>

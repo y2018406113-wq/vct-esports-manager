@@ -147,14 +147,14 @@ export const packs = {
   demon:{name:'Demon1 专属', cup:'', info:'必出 96 S', dark:0, peak:0, s:1, gold:0, target:'23洛杉矶Demon1'},
   legend:{name:'S 级巅峰精选',cup:'',info:'保底 SSR · 含巅峰 0.5%',dark:0,peak:0.005,s:0.25,gold:0.745},
   king:{name:'ZmjjKK 专属', cup:'', info:'必出 96 S', dark:0, peak:0, s:1, gold:0, target:'24首尔ZmjjKK'},
-  darkMatter:{name:'暗物质黑卡限定', cup:'', info:'保底 SSR+ · 黑卡 1.2% · 巅峰 0.5%', dark:0.012, peak:0.005, s:0.22, gold:0.763},
+  darkMatter:{name:'暗物质黑卡限定', cup:'', info:'保底 SSR+ · 黑卡 0.35% · 巅峰 0.5%', dark:0.0035, peak:0.005, s:0.22, gold:0.7715},
   cn_pack:{name:'CN 东方锋芒包', cup:'', info:'CN 赛区 80% 强加权 · 保底 SSR+', dark:0, peak:0.001, s:0.12, gold:0.879, region:'CN' as Region},
   americas_pack:{name:'AMERICAS 美洲火力包', cup:'', info:'AMERICAS 80% 强加权 · 保底 SSR+', dark:0, peak:0.001, s:0.12, gold:0.879, region:'AMERICAS' as Region},
   emea_pack:{name:'EMEA 欧洲战术包', cup:'', info:'EMEA 80% 强加权 · 保底 SSR+', dark:0, peak:0.001, s:0.12, gold:0.879, region:'EMEA' as Region},
   pacific_pack:{name:'PACIFIC 太平洋风暴包', cup:'', info:'PACIFIC 80% 强加权 · 保底 SSR+', dark:0, peak:0.001, s:0.12, gold:0.879, region:'PACIFIC' as Region},
   duelist_pack:{name:'决斗枪男包', cup:'', info:'决斗位 80% 强加权 · 保底 SSR+', dark:0, peak:0.002, s:0.16, gold:0.838, role:'决斗' as keyof typeof roles},
   igl_pack:{name:'顶级指挥战术包', cup:'', info:'高 IGL/控场/先锋 80% 强加权 · 保底 SSR+', dark:0, peak:0.002, s:0.16, gold:0.838, iglFocus:true},
-  dm_deluxe:{name:'暗物质豪华包', cup:'', info:'保底 SSR+ · 黑卡 2.5% · 巅峰 0.8%', dark:0.025, peak:0.008, s:0.34, gold:0.627},
+  dm_deluxe:{name:'暗物质豪华包', cup:'', info:'保底 SSR+ · 黑卡 0.85% · 巅峰 0.8%', dark:0.0085, peak:0.008, s:0.34, gold:0.6435},
   deluxe_box:{name:'五连精选礼盒', cup:'', info:'五连精选折扣 · 15 卡必出 S/至尊保底', dark:0.006, peak:0.005, s:0.25, gold:0.739, bundle:5},
 }
 export type Pack = keyof typeof packs
