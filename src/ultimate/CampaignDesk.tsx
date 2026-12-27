@@ -13,7 +13,7 @@ import {
   isStageUnlocked,
 } from './campaign'
 import { Player } from './Collectibles'
-import { DARK_SHARD_COST, isSupreme, trained } from './development'
+import { DARK_SHARD_COST, trained } from './development'
 import { packs, type Pack } from './pool'
 import type { Update } from './Session'
 
@@ -43,7 +43,6 @@ export function CampaignDesk({ c, update, team, open, notify }: CampaignDeskProp
   const activeStage = activeRun ? CAMPAIGN_BY_ID[activeRun.stageId] : undefined
   const chapterMeta = CAMPAIGN_CHAPTERS.find(ch => ch.chapter === chapter)!
   const chapterStages = CAMPAIGN_STAGES.filter(s => s.chapter === chapter)
-  const supremeCount = c.squad.filter(id => isSupreme(id)).length
 
   function startStage(stageId: string) {
     if (c.cup?.status === 'active') {
@@ -131,12 +130,6 @@ export function CampaignDesk({ c, update, team, open, notify }: CampaignDeskProp
             </button>
           </div>
         </div>
-      )}
-
-      {supremeCount > 1 && (
-        <p className="ut-over" role="alert">
-          单套战役阵容最多同时上阵 1 张至尊王牌（98 巅峰或暗物质黑卡），请前往编队调整。
-        </p>
       )}
 
       <div className="ut-chapters" role="tablist" aria-label="选择战役章节" data-testid="ut-campaign-chapters">

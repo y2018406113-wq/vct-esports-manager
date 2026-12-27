@@ -299,7 +299,7 @@ describe('V5.5 第二弹：动态行情转会市场（买卡 + 寄售卖卡 + �
   })
 })
 
-describe('V5.5 第二弹：暗物质黑卡（6 张）、1.20% 统计抽样、碎片兑换与单阵限 1 至尊王牌', () => {
+describe('V5.5 第二弹：暗物质黑卡（6 张）、1.20% 统计抽样、碎片兑换与单人不限张/同名互斥/PvP 禁用', () => {
   it('6 张暗物质黑卡结构/OVR 公式正确、纯几何零实拍照片、好友联机严格禁用', () => {
     expect(darkMatters).toHaveLength(6)
     expect(darkMatters.map(d => d.id)).toEqual([...darkMatterIds])
@@ -353,7 +353,7 @@ describe('V5.5 第二弹：暗物质黑卡（6 张）、1.20% 统计抽样、碎
     expect(dup.coins).toBe(100 + DARK_DUP_COINS)
   })
 
-  it('100 暗物质碎片兑换严检基础卡前置，全链路严守「98 巅峰 + 暗物质黑卡合计最多上阵 1 张」', () => {
+  it('100 暗物质碎片兑换严检基础卡前置，单人放开多暗物质/巅峰上阵并严守同名互斥', () => {
     // Missing base version -> rejected!
     const noBase: Club = { ...initial(), darkShards: DARK_SHARD_COST, owned: {} }
     expect(canCraftDarkMatter(noBase, '黑卡·Boaster')).toContain('任意基础版')
@@ -368,28 +368,35 @@ describe('V5.5 第二弹：暗物质黑卡（6 张）、1.20% 统计抽样、碎
     expect(craftDarkMatter({ ...crafted, darkShards: 200 }, '黑卡·Boaster')).toBeTypeOf('object')
     expect(ownedDarkMatters(craftDarkMatter({ ...crafted, darkShards: 200 }, '黑卡·Boaster'))).toEqual(['黑卡·Boaster'])
 
-    // Combined Peak + Dark Matter <= 1 guard across placeIssue, place, strongestSquad, payload, isValidLineup
+    // Single-player allows multiple Dark Matter + Peak cards for distinct players, while strictly blocking same-player versions
     const bothClub = fullClub(1, {
-      peaksOwned: [peaks[0]!.id],
-      darkOwned: ['黑卡·Boaster', '黑卡·ZmjjKK'],
+      peaksOwned: [peaks[0]!.id, peaks[2]!.id],
+      darkOwned: ['黑卡·Boaster', '黑卡·ZmjjKK', '黑卡·Demon1', '黑卡·Chronicle', '黑卡·CHICHOO'],
       squad: ['Life', 'FengF', 'Lysoar', 'Biank', 'whzy'],
     })
-    const withDm = place(bothClub, 0, '黑卡·Boaster')
-    expect(withDm.squad[0]).toBe('黑卡·Boaster')
-    // Adding a Peak card in slot 1 is blocked
-    expect(placeIssue(withDm, 1, peaks[0]!.id)).toContain('至尊王牌')
-    expect(place(withDm, 1, peaks[0]!.id)).toBe(withDm)
-    // Adding a 2nd Dark Matter card in slot 1 is blocked
-    expect(placeIssue(withDm, 1, '黑卡·ZmjjKK')).toContain('至尊王牌')
-    expect(place(withDm, 1, '黑卡·ZmjjKK')).toBe(withDm)
-    // Replacing same slot 0 is allowed
-    expect(place(withDm, 0, '黑卡·ZmjjKK').squad[0]).toBe('黑卡·ZmjjKK')
-    // Tampered payload & lineup validation reject 2 supreme cards
-    expect(buildUltimateTeamMatchPayload({ ...withDm, squad: ['黑卡·Boaster', peaks[0]!.id, 'Lysoar', 'Biank', 'whzy'] })).toBeNull()
-    expect(isValidLineup(['黑卡·Boaster', peaks[0]!.id, 'Lysoar', 'Biank', 'whzy'])).toBe(false)
-    // strongestSquad picks at most 1 supreme card
+    let squadClub = place(bothClub, 0, '黑卡·Boaster')
+    expect(squadClub.squad[0]).toBe('黑卡·Boaster')
+    // Adding Peak Demon1 in slot 1 is ALLOWED (distinct player)
+    expect(placeIssue(squadClub, 1, peaks[0]!.id)).toBe('')
+    squadClub = place(squadClub, 1, peaks[0]!.id)
+    // Adding Dark Matter ZmjjKK in slot 2 is ALLOWED (distinct player)
+    expect(placeIssue(squadClub, 2, '黑卡·ZmjjKK')).toBe('')
+    squadClub = place(squadClub, 2, '黑卡·ZmjjKK')
+    // Same-player exclusion: Peak ZmjjKK or base/S ZmjjKK is STRICTLY BLOCKED
+    expect(placeIssue(squadClub, 3, '巅峰ZmjjKK')).toContain('同一选手只能上场一个版本')
+    expect(placeIssue(squadClub, 3, '24首尔ZmjjKK')).toContain('同一选手只能上场一个版本')
+    expect(placeIssue(squadClub, 3, '黑卡·Demon1')).toContain('同一选手只能上场一个版本')
+    // Valid multi-supreme payload & lineup pass
+    expect(buildUltimateTeamMatchPayload(squadClub)).not.toBeNull()
+    expect(isValidLineup(squadClub.squad)).toBe(true)
+    // Full 5 Dark Matter squad passes
+    const fiveDm = ['黑卡·ZmjjKK', '黑卡·Demon1', '黑卡·Chronicle', '黑卡·Boaster', '黑卡·CHICHOO']
+    expect(isValidLineup(fiveDm)).toBe(true)
+    expect(buildUltimateTeamMatchPayload({ ...bothClub, squad: fiveDm })).not.toBeNull()
+    // strongestSquad picks all 5 distinct Dark Matter cards automatically!
     const best = strongestSquad(bothClub)
-    expect(best.squad.filter(id => id.startsWith('巅峰') || id.startsWith('黑卡·'))).toHaveLength(1)
+    expect(best.squad.filter(id => id.startsWith('黑卡·'))).toHaveLength(5)
+    expect(new Set(best.squad.map(id => id.replace(/^黑卡·|^巅峰/, ''))).size).toBe(5)
   })
 })
 

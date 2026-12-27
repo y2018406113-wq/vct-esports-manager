@@ -8,7 +8,6 @@ import {
   edition,
   fusedPeaks,
   held,
-  isSupreme,
   migrateTraining,
   ownedDarkMatters,
   ownedPeaks,
@@ -386,7 +385,6 @@ export function placeIssue(c:Club,index:number,id:string):string{
   if(!id)return ''
   if(!held(c,id))return '尚未持有该卡牌'
   if(c.squad.some((v,i)=>i!==index && edition(v)?.name===edition(id)?.name))return '同一选手只能上场一个版本'
-  if(isSupreme(id) && c.squad.some((v,i)=>i!==index && isSupreme(v)))return '单套杯赛/战役阵容最多同时上阵 1 张至尊王牌（98 巅峰或暗物质黑卡），请先移出或替换当前至尊卡'
   return ''
 }
 export function legalSlots(c:Club,ids:string[]){
@@ -398,22 +396,40 @@ export function legalSlots(c:Club,ids:string[]){
   return squad
 }
 
-// 分别枚举不带至尊卡和每个单至尊卡（巅峰或暗物质黑卡）方案，按培养后总评比较，同名只留最高分。
+// 单人杯赛/战役不限暗物质黑卡与 98 巅峰数量，按培养后总评降序自动排出最强 5 人（严格同名互斥，同分优先补齐位置）。
 export function strongestSquad(c:Club):Club {
   if(c.trialBackup||c.cup?.status==='active'||(c.campaignRun&&!c.campaignRun.settled))return c
-  const ranked=pool.filter(p=>c.owned[p.id]).map(p=>trained(p.id,c.training)).sort((a,b)=>b.ovr-a.ovr)
-  let best:string[]=[],score=0
-  for(const supreme of ['', ...ownedDarkMatters(c), ...ownedPeaks(c)]){
-    const squad=supreme?[supreme]:[]
-    for(const p of ranked){
-      if(!squad.some(id=>edition(id)!.name===p.name))squad.push(p.id)
-      if(squad.length===5)break
+  const candidates=[
+    ...ownedDarkMatters(c),
+    ...ownedPeaks(c),
+    ...pool.filter(p=>c.owned[p.id]).map(p=>p.id),
+  ].map(id=>({
+    id,
+    card:trained(id,c.training),
+    tier:darkMatter(id)?2:pinnacle(id)?1:0,
+  }))
+  const byName=new Map<string,typeof candidates[number]>()
+  for(const item of candidates){
+    const prev=byName.get(item.card.name)
+    if(!prev || item.card.ovr>prev.card.ovr || (item.card.ovr===prev.card.ovr && item.tier>prev.tier)){
+      byName.set(item.card.name,item)
     }
-    const total=squad.reduce((sum,id)=>sum+trained(id,c.training).ovr,0)
-    if(squad.length===5&&total>score){best=squad;score=total}
   }
-  if(!best.length)return c
-  return {...c,squad:best,earned:[...new Set([...c.earned,...activeBonds(best)])]}
+  const ranked=[...byName.values()].sort((a,b)=>b.card.ovr-a.card.ovr||b.tier-a.tier||a.id.localeCompare(b.id))
+  if(ranked.length<5)return c
+  const squad:string[]=[]
+  const coveredRoles=new Set<string>()
+  const remaining=ranked.slice()
+  while(squad.length<5 && remaining.length){
+    const topOvr=remaining[0]!.card.ovr
+    const tied=remaining.filter(x=>x.card.ovr===topOvr)
+    const pick=tied.find(x=>!coveredRoles.has(x.card.role)) ?? tied[0]!
+    squad.push(pick.id)
+    coveredRoles.add(pick.card.role)
+    remaining.splice(remaining.indexOf(pick),1)
+  }
+  if(squad.length!==5)return c
+  return {...c,squad,earned:[...new Set([...c.earned,...activeBonds(squad)])]}
 }
 export function place(c:Club,index:number,id:string){
   if(placeIssue(c,index,id))return c
@@ -423,8 +439,7 @@ export function place(c:Club,index:number,id:string){
 }
 export function buildUltimateTeamMatchPayload(c:Club) {
   if(c.squad.length!==5 || c.squad.some(id=>!held(c,id)) ||
-    new Set(c.squad.map(id=>edition(id)!.name)).size!==5 ||
-    c.squad.filter(id=>isSupreme(id)).length>1)return null
+    new Set(c.squad.map(id=>edition(id)!.name)).size!==5)return null
   return Object.freeze({
     lineup:Object.freeze(c.squad.map(id=>Object.freeze({...trained(id,c.training)}))),
     bonds:Object.freeze(activeBonds(c.squad)),

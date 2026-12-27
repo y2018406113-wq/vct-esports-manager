@@ -320,7 +320,7 @@ function Team({c,save,notify}:Props){
     if(!c.muted)play(first.length?'bond':'lock')
     setSlot(id?n.squad.indexOf(''):i)
   }
-  const activeSupreme=c.squad.find(id=>isSupreme(id))
+  const activeSupremes=c.squad.filter(id=>isSupreme(id))
   const filledStarters=c.squad.filter(Boolean)
   return <div className="ut-team">
     <small>DREAM TEAM　/　03</small><h1>梦之队编队</h1>
@@ -335,7 +335,7 @@ function Team({c,save,notify}:Props){
       if(next===c){notify('请先收集 5 名不同选手');return}
       if(save(next)){setSlot(-1);notify('已按培养后总评排出最强首发')}
     }}>一键最强编队</button>
-    <p>点选或拖入卡牌　·　点击首发移出　·　单套杯赛/战役阵容中「98 巅峰 + 暗物质黑卡」合计限上 1 张至尊王牌{activeSupreme?'（当前已上阵：'+activeSupreme+'）':''}</p>
+    <p>点选或拖入卡牌　·　点击首发移出　·　单人杯赛与传奇战役不限暗物质黑卡与 98 巅峰上阵数量（同名选手互斥）；好友实时对决禁用 98 巅峰与暗物质黑卡{activeSupremes.length?'（当前已上阵至尊王牌 '+activeSupremes.length+' 张）':''}</p>
     <Slots size={5} training={c.training} legacy={c.legacy} ids={c.squad} focus={slot} remove={i=>c.squad[i]?put(i,''):setSlot(i)} drop={put}/>
     {filledStarters.length>0 && <div className="ut-team-ace-bar" data-testid="ut-team-ace-bar">
       <span>王牌翻面履历：</span>

@@ -6,7 +6,6 @@ import {
   DUPLICATE_BOOST_CAP,
   DUPLICATE_BOOST_STEP,
   edition,
-  isSupreme,
   MAX_XP,
   type Training,
 } from './development'
@@ -243,7 +242,7 @@ export const CAMPAIGN_STAGES: readonly CampaignStage[] = [
     title: '暗物质全明星 BO5', subtitle: '五黑卡终极殿堂五局三胜决战！', enemyName: '暗物质全明星',
     enemyIds: ['黑卡·Demon1', '黑卡·ZmjjKK', '黑卡·Chronicle', '黑卡·Boaster', '黑卡·CHICHOO'], enemyOvr: 98.5, bestOf: 5,
     mapMastery: 88, focusMaps: ['summit', 'sunset'],
-    rule: { label: 'S 级及以上 ≥ 2 · 限 1 张至尊王牌', minS: 2 },
+    rule: { label: 'S 级及以上 ≥ 2', minS: 2 },
     firstClear: { coins: 2500, darkShards: 20, pack: 'darkMatter' }, replayCoins: 750, replayXp: 185,
   },
 ] as const
@@ -289,10 +288,7 @@ export function isStageUnlocked(c: Club, stageId: string): boolean {
 }
 
 export function campaignLineupIssue(lineup: string[], stage: CampaignStage): string {
-  if (!isValidLineup(lineup)) return '请先在梦之队编队选满 5 名不同选手（巅峰+黑卡合计限 1 张）'
-  if (lineup.filter(id => isSupreme(id)).length > 1) {
-    return '单套战役阵容最多同时上阵 1 张至尊王牌（98 巅峰或暗物质黑卡）'
-  }
+  if (!isValidLineup(lineup)) return '请先在梦之队编队选满 5 名不同选手（同名选手互斥）'
   const resolved = lineup.map(id => edition(id)!)
   const rule = stage.rule
   if (!rule) return ''

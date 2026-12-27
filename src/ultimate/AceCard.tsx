@@ -151,11 +151,11 @@ export function AceCardModal({
                   <div className="ut-perk-badges" data-testid="ut-perk-badges">
                     {isDark ? (
                       <div className="ut-perk-badge perk-dark" data-testid="ut-perk-dark">
-                        <Sparkles size={13} /> 暗物质黑卡特权：杯赛/战役本职特工命中 +6% · 出厂即 {base.ovr} 满级（单套阵容巅峰+黑卡合计限上 1 张 · 好友联机禁用）
+                        <Sparkles size={13} /> 暗物质黑卡特权：杯赛/战役本职特工命中 +6% · 出厂即 {base.ovr} 满级（单人杯赛/战役不限上阵数量 · 同名选手互斥 · 好友实时对决禁用）
                       </div>
                     ) : isPeak ? (
                       <div className="ut-perk-badge perk-peak" data-testid="ut-perk-peak">
-                        <Sparkles size={13} /> 至尊巅峰特权：杯赛本职特工命中 +6% · 出厂即 98 满级（单套阵容巅峰+黑卡合计限上 1 张）
+                        <Sparkles size={13} /> 至尊巅峰特权：杯赛/战役本职特工命中 +6% · 出厂即 98 满级（单人杯赛/战役不限上阵数量 · 同名选手互斥 · 好友实时对决禁用）
                       </div>
                     ) : isS ? (
                       <div className="ut-perk-badge perk-s" data-testid="ut-perk-s">

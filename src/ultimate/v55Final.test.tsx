@@ -6,10 +6,11 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { AuctionError, AuctionHouse, handleMarketHttp } from '../../server/duel-relay/auction'
 import { EventEmitter } from 'node:events'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { initial, openPack, place, read, type Club } from './club'
-import { abandonCampaign, enterCampaign, settleCampaign } from './campaign'
+import { buildUltimateTeamMatchPayload, initial, openPack, place, placeIssue, read, strongestSquad, type Club } from './club'
+import { abandonCampaign, CAMPAIGN_BY_ID, campaignLineupIssue, enterCampaign, settleCampaign } from './campaign'
 import { abandonCup, enter, fixture, settle } from './cup'
-import { darkMatter, pinnacle } from './development'
+import { darkMatter, edition, pinnacle } from './development'
+import { lineupIssue as duelLineupIssue } from './duel/model'
 import {
   ACTIVE_MAP_POOL,
   applyMapMasteryFromMatch,
@@ -457,12 +458,63 @@ describe('V5.5 Final — Club 7-Map Mastery Progression & Friend Duel 80 Symmetr
     expect(duelRoom.code).toBe('123456')
   })
 
-  it('updates RulesGuide with live auction house, pack selling, and 7-map mastery rules', () => {
+  it('updates RulesGuide with live auction house, pack selling, 7-map mastery and uncapped single-player supreme rules', () => {
     const html = renderToStaticMarkup(<RulesGuide close={() => {}} />)
     expect(html).toContain('全服真人玩家拍卖行')
     expect(html).toContain('10%')
     expect(html).toContain('俱乐部 7 图熟练度')
     expect(html).toContain('对称 80')
     expect(html).toContain('卖包换 VC')
+    expect(html).toContain('不限暗物质黑卡与 98 巅峰上阵数量')
+    expect(html).not.toContain('合计最多同时上阵 1 张')
+  })
+
+  it('allows full 5-Dark-Matter single-player Cup & Campaign squads and strongestSquad while enforcing same-name exclusion and Friend Duel PvP ban', () => {
+    const fiveDm = ['黑卡·ZmjjKK', '黑卡·Demon1', '黑卡·Chronicle', '黑卡·Boaster', '黑卡·CHICHOO']
+    let c: Club = {
+      ...initial(),
+      unlocked: 4,
+      played: 60,
+      wins: 50,
+      owned: { '24首尔ZmjjKK': 2, '23东京ZmjjKK': 1, '23洛杉矶Demon1': 1, Life: 1, FengF: 1 },
+      peaksOwned: [...peakIds],
+      darkOwned: [...darkMatterIds],
+    }
+
+    // Place all 5 Dark Matter cards manually with zero count-cap rejection
+    fiveDm.forEach((id, i) => {
+      expect(placeIssue(c, i, id)).toBe('')
+      c = place(c, i, id)
+    })
+    expect(c.squad).toEqual(fiveDm)
+    expect(buildUltimateTeamMatchPayload(c)).not.toBeNull()
+
+    // Same-player exclusion still strictly blocks every morphology combination
+    expect(placeIssue(c, 1, '巅峰ZmjjKK')).toContain('同一选手只能上场一个版本')
+    expect(placeIssue(c, 1, '24首尔ZmjjKK')).toContain('同一选手只能上场一个版本')
+    expect(placeIssue(c, 1, '23东京ZmjjKK')).toContain('同一选手只能上场一个版本')
+    expect(placeIssue(c, 0, '巅峰Demon1')).toContain('同一选手只能上场一个版本')
+    expect(placeIssue(c, 0, '23洛杉矶Demon1')).toContain('同一选手只能上场一个版本')
+
+    // Single-player Cup (Tokyo/World) & Campaign (Ch1-1 / Ch6-4) accept 5 Dark Matter squad cleanly
+    const cupEntered = enter(c, 'dm5-cup', () => 0.1, 'tokyo')
+    expect(cupEntered.cup?.status).toBe('active')
+    expect(cupEntered.cup?.lineup).toEqual(fiveDm)
+
+    expect(campaignLineupIssue(fiveDm, CAMPAIGN_BY_ID['ch1-1']!)).toBe('')
+    expect(campaignLineupIssue(fiveDm, CAMPAIGN_BY_ID['ch6-4']!)).toBe('')
+    const campEntered = enterCampaign(c, 'ch1-1', 'dm5-camp')
+    expect(campEntered.campaignRun?.lineup).toEqual(fiveDm)
+
+    // strongestSquad builds a 5-Dark-Matter squad with 5 distinct players
+    const auto = strongestSquad({ ...c, squad: ['', '', '', '', ''] })
+    expect(auto.squad).toHaveLength(5)
+    expect(auto.squad.every(id => Boolean(darkMatter(id)))).toBe(true)
+    expect(new Set(auto.squad.map(id => edition(id)!.name)).size).toBe(5)
+
+    // Friend Duel (PvP) STILL strictly bans Dark Matter and 98 Peak cards
+    expect(duelLineupIssue(fiveDm, false)).toContain('必须选择五张合法卡牌')
+    expect(duelLineupIssue(['巅峰ZmjjKK', 'Life', 'FengF', 'Lysoar', 'Biank'], false)).toContain('必须选择五张合法卡牌')
+    expect(duelLineupIssue(['黑卡·ZmjjKK', 'Life', 'FengF', 'Lysoar', 'Biank'], false)).toContain('必须选择五张合法卡牌')
   })
 })

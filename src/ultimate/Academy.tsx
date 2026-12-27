@@ -189,14 +189,14 @@ function Summit({c,save,notify,team,cup,onInspect}:{team:()=>void,cup:()=>void,o
       <small>至尊巅峰签约完成　·　已收藏 {owned.length} / 3</small>
       <Player id={latestReveal.id}/>
       <h2>{latestReveal.name} · {latestReveal.trait}</h2>
-      <p>{latestReveal.style}　·　原母卡保留不扣卡；单套杯赛阵容限上阵 1 张巅峰卡</p>
+      <p>{latestReveal.style}　·　原母卡保留不扣卡；单人杯赛与传奇战役不限 98 巅峰与暗物质黑卡上阵数量（同名选手互斥）</p>
       <div className="ut-actions">
         <button className="ut-main" onClick={()=>{team();window.scrollTo(0,0)}}>前往编队 →</button>
         <button onClick={()=>show(undefined)}>继续查看巅峰融合</button>
       </div>
     </div>}
 
-    <p>三张 98 至尊巅峰卡均可长期集齐（按实际融合次数递进，已收藏不可重复融合，直出不提高门槛。可在金包 0.15% / 精选包 0.50% 极低概率直出）　·　融合需持有对应母卡并练至 Lv.4 满级专精（保留母卡不扣卡）　·　单套杯赛阵容限上 1 张巅峰卡（好友联机禁巅峰）。</p>
+    <p>三张 98 至尊巅峰卡均可长期集齐（按实际融合次数递进，已收藏不可重复融合，直出不提高门槛。可在金包 0.15% / 精选包 0.50% 极低概率直出）　·　融合需持有对应母卡并练至 Lv.4 满级专精（保留母卡不扣卡）　·　单人杯赛与传奇战役不限 98 巅峰与暗物质黑卡上阵数量（同名选手互斥）；好友实时对决禁用 98 巅峰与暗物质黑卡以保竞技公平。</p>
 
     <div className="ut-peak-tiers">
       {peakFusionTiers.map((t,idx)=><div key={idx} className={'ut-peak-tier'+(idx<fused.length?' done':idx===fused.length&&!allOwned?' current':'')}>
@@ -264,7 +264,7 @@ function Summit({c,save,notify,team,cup,onInspect}:{team:()=>void,cup:()=>void,o
 function DarkMatterForge({c,save,notify,team,onInspect}:{team:()=>void,onInspect:(id:string)=>void}&Props){
   const shards=c.darkShards??0
   return <div className="ut-dm-forge" data-testid="ut-dm-forge">
-    <p>6 张原创暗物质黑卡可通过三种方式获取：① 卡包商店「暗物质黑卡限定包」1.20% 直出；② 通关 24 关传奇战役攒齐 <strong>{DARK_SHARD_COST} 暗物质碎片</strong> 定向兑换（须先持有该选手任意基础版）；③ 转会市场极罕见刷新直购。单套杯赛/战役阵容中「98 巅峰 + 暗物质黑卡」合计限上 1 张，好友联机禁用。</p>
+    <p>6 张原创暗物质黑卡可通过三种方式获取：① 卡包商店「暗物质黑卡限定包」1.20% 直出 / 「暗物质豪华包」2.50% 直出；② 通关 24 关传奇战役攒齐 <strong>{DARK_SHARD_COST} 暗物质碎片</strong> 定向兑换（须先持有该选手任意基础版）；③ 转会市场极罕见刷新直购。单人杯赛与传奇战役不限暗物质黑卡与 98 巅峰上阵数量（同名选手互斥）；好友实时对决禁用 98 巅峰与暗物质黑卡以保竞技公平。</p>
     <div className="ut-dm-forge-bar">
       <strong>当前暗物质碎片：{shards} / {DARK_SHARD_COST}</strong>
       <progress value={Math.min(shards,DARK_SHARD_COST)} max={DARK_SHARD_COST}/>
