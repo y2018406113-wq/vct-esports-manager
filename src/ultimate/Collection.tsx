@@ -18,7 +18,7 @@ import { RulesGuide } from './RulesGuide'
 import { Academy } from './Academy'
 import { restoreTrialSquad, THEME_BY_ID } from './challenges'
 import { dexCount, isFullDex } from './legacy'
-import { darkMatter, darkMatters, hasDarkMatter, isSupreme, ownedDarkMatters, ownedPeaks, pinnacle, type Training } from './development'
+import { DARK_SHARD_COST, darkMatter, darkMatters, hasDarkMatter, isSupreme, ownedDarkMatters, ownedPeaks, pinnacle, type Training } from './development'
 import { buyShopPack, canBuyShopPack, canSellPack, PACK_SELL_VALUE, sellPack, SHOP_PACKS, type ShopCategory } from './market'
 import { play, silence, unlock } from './sound'
 import './collection.css'
@@ -98,7 +98,7 @@ function Warehouse({c,save,notify,select,cup,grow,campaign,draft,market}:Props &
     <MissionBoard c={c} save={save} notify={notify}/>
     <div className="ut-wallet-strip" data-testid="ut-wallet-strip">
       <span><Coins size={15}/> 电竞币 <b>{coins.toLocaleString()} VC</b></span>
-      <span><Sparkles size={15}/> 暗物质碎片 <b>{c.darkShards??0} / 100</b></span>
+      <span><Sparkles size={15}/> 暗物质碎片 <b>{c.darkShards??0} / {DARK_SHARD_COST}</b></span>
       <span>暗物质黑卡 <b>{dmOwned.length} / {darkMatters.length}</b></span>
       <span>98 巅峰 <b>{ownedPeaks(c).length} / 3</b></span>
     </div>
@@ -108,7 +108,7 @@ function Warehouse({c,save,notify,select,cup,grow,campaign,draft,market}:Props &
         <button type="button" className="ut-product-open" onClick={()=>c.stock[k]?select(k):cup()}>
           <Foil pack={k}/>
           <strong>{packs[k].name}</strong>
-          <span>{c.gifts?.[k]&&c.gifts[k]===c.stock[k]?'首赠 ×'+c.gifts[k]+' · 77–82 保底 SR':packs[k].info+' · S '+ +(packs[k].s*100).toFixed(1)+'%'+(packs[k].dark?' · 黑卡 '+(packs[k].dark*100).toFixed(1)+'%':'')+(packs[k].peak?' · 巅峰 '+(packs[k].peak*100).toFixed(2)+'%':'')}</span>
+          <span>{c.gifts?.[k]&&c.gifts[k]===c.stock[k]?'首赠 ×'+c.gifts[k]+' · 77–82 保底 SR':packs[k].info+' · S '+ +(packs[k].s*100).toFixed(1)+'%'+(packs[k].dark?' · 黑卡 '+(packs[k].dark*100).toFixed(2)+'%':'')+(packs[k].peak?' · 巅峰 '+(packs[k].peak*100).toFixed(2)+'%':'')}</span>
           <b>{c.stock[k]?'× '+c.stock[k]:'暂无库存'}</b>
         </button>
         <div className="ut-pack-btn-row">
@@ -165,8 +165,8 @@ function Warehouse({c,save,notify,select,cup,grow,campaign,draft,market}:Props &
       </div>
     </section>
 
-    <div className="ut-note"><Layers size={18}/> 每包 3 张（五连精选礼盒一次 15 卡）　·　整包概率公示　·　暗物质豪华包 2.5% / 限定包 1.2% 黑卡直出</div>
-    <p>青训、联赛与国际赛金包限基础 94 分及以下（不含首尔 Smoggy、伊斯坦布尔 aspas）；暗物质豪华包含 2.50% 暗物质黑卡 + 0.80% 巅峰直出，重复暗物质自动折算 +200 暗物质碎片 + 2,500 VC；重复巅峰折算 +120 冠军碎片 + 1 个 88+ 巅峰精选包；所有未拆卡包均可一键回收换 VC（回收价约买价 57%–58%，严防套利）。</p>
+    <div className="ut-note"><Layers size={18}/> 每包 3 张（五连精选礼盒一次 15 卡）　·　整包概率公示　·　暗物质豪华包 0.85% / 限定包 0.35% 黑卡直出</div>
+    <p>青训、联赛与国际赛金包限基础 94 分及以下（不含首尔 Smoggy、伊斯坦布尔 aspas）；暗物质限定包（8,800 VC）含 0.35% 暗物质黑卡 + 0.50% 巅峰直出，暗物质豪华包（18,800 VC）含 0.85% 暗物质黑卡 + 0.80% 巅峰直出，重复暗物质自动折算 +200 暗物质碎片 + 2,500 VC；重复巅峰折算 +120 冠军碎片 + 1 个 88+ 巅峰精选包；所有未拆卡包均可一键回收换 VC（回收价约买价 57%–59%，严防套利）。</p>
     {previewPack && <PackPoolModal pack={previewPack} c={c} onInspect={id=>setInspectId(id)} onClose={()=>setPreviewPack(undefined)}/>}
     {inspectId && <AceCardModal c={c} id={inspectId} save={save} notify={notify} onClose={()=>setInspectId(undefined)}/>}
   </>
@@ -493,7 +493,7 @@ function ClubHome({duel}:{duel:()=>void}){
                   <h2>暗物质黑卡殿堂 <em>{ownedDarkMatters(c).length} / {darkMatters.length}</em></h2>
                 </div>
                 <button type="button" className="ut-mini-btn" onClick={()=>setView(6)}>
-                  <Sparkles size={13}/> 暗物质碎片兑换（{c.darkShards??0}/100）→
+                  <Sparkles size={13}/> 暗物质碎片兑换（{c.darkShards??0}/{DARK_SHARD_COST}）→
                 </button>
               </div>
               <div className="ut-dm-grid">

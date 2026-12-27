@@ -700,7 +700,7 @@ export function MarketDesk({ c, save, notify, onPending }: Props) {
       {tab === 'buy' && (
         <>
           <p className="ut-market-note">
-            系统动态货架防冷场：每完成 {MARKET_AUTO_REFRESH_MATCHES} 场杯赛/战役自动刷新一批行情（当前再打 {matchesUntilRefresh} 场自动刷新），围绕基准价 ±20% 浮动。专属 SBC 限定卡须先完成对应 SBC 后方可直购；暗物质黑卡有极罕见机会以 22,000–28,000 VC 刷新上架！
+            系统动态货架防冷场：每完成 {MARKET_AUTO_REFRESH_MATCHES} 场杯赛/战役自动刷新一批行情（当前再打 {matchesUntilRefresh} 场自动刷新，手动刷新 {MARKET_REFRESH_COST} VC），围绕基准价 ±20% 浮动。专属 SBC 限定卡须先完成对应 SBC 后方可直购；暗物质黑卡有极罕见机会（≤ 1%，每批最多 1 张）以 88,000–128,000 VC 刷新上架！
           </p>
           <div className="ut-market-grid" data-testid="ut-market-shelf">
             {!shelf.length && <p>没有符合条件的卡牌，请调整筛选。</p>}

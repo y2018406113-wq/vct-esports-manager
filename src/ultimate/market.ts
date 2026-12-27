@@ -49,8 +49,8 @@ export const SHOP_PACKS: readonly ShopPackOffer[] = [
   { pack: 'pacific_pack', price: 1600, tag: 'PACIFIC 80% 强加权', category: 'region' },
   { pack: 'duelist_pack', price: 2200, tag: '决斗枪男 80% 强加权', category: 'role' },
   { pack: 'igl_pack', price: 2200, tag: '顶级指挥/控场/先锋 80% 强加权', category: 'role' },
-  { pack: 'darkMatter', price: 6500, tag: '1.2% 暗物质黑卡 · 0.5% 巅峰', category: 'dark', highlight: true },
-  { pack: 'dm_deluxe', price: 11800, tag: '2.5% 暗物质黑卡 · 0.8% 巅峰 · 34% S', category: 'dark', highlight: true },
+  { pack: 'darkMatter', price: 8800, tag: '0.35% 暗物质黑卡 · 0.5% 巅峰', category: 'dark', highlight: true },
+  { pack: 'dm_deluxe', price: 18800, tag: '0.85% 暗物质黑卡 · 0.8% 巅峰 · 34% S', category: 'dark', highlight: true },
 ] as const
 
 export const SHOP_PRICE_BY_PACK: Partial<Record<Pack, number>> = Object.fromEntries(
@@ -73,18 +73,21 @@ export const PACK_SELL_VALUE: Record<Pack, number> = {
   demon: 3200,
   legend: 5100,
   king: 3200,
-  darkMatter: 3800,
+  darkMatter: 5100,
   cn_pack: 920,
   americas_pack: 920,
   emea_pack: 920,
   pacific_pack: 920,
   duelist_pack: 1280,
   igl_pack: 1280,
-  dm_deluxe: 6800,
+  dm_deluxe: 10900,
   deluxe_box: 6000,
 }
 
-export const MARKET_REFRESH_COST = 150
+export const MARKET_REFRESH_COST = 300
+export const MARKET_DARK_MATTER_RATE = 0.008
+export const MARKET_DARK_PRICE_MIN = 88000
+export const MARKET_DARK_PRICE_MAX = 128000
 export const MARKET_AUTO_REFRESH_MATCHES = 2
 export const MAX_CONSIGNMENTS = 5
 export const MARKET_LISTING_COUNT = 9
@@ -152,10 +155,10 @@ export function generateMarketListings(seed: number, played: number): MarketList
   }
 
   const slots: (() => string | null)[] = [
-    // Wildcard top slot: 6% ultra-rare Dark Matter dream listing, 34% S, 60% SSR
+    // Wildcard top slot: 0.8% ultra-rare Dark Matter dream listing (max 1 per batch), 39.2% S, 60% SSR
     () => {
       const r = rng()
-      if (r < 0.06) return pickOne(darkMatters)
+      if (r < MARKET_DARK_MATTER_RATE) return pickOne(darkMatters)
       if (r < 0.40) return pickOne(byGrade.S)
       return pickOne(byGrade.SSR)
     },
@@ -174,9 +177,9 @@ export function generateMarketListings(seed: number, played: number): MarketList
     if (!cardId) return
     const basePrice = marketBasePrice(cardId)
     const isDm = Boolean(darkMatter(cardId))
-    const mult = isDm ? 0.92 + rng() * 0.16 : 0.8 + rng() * 0.4
+    const mult = isDm ? 0.90 + rng() * 0.24 : 0.8 + rng() * 0.4
     const raw = Math.round((basePrice * mult) / 10) * 10
-    const price = isDm ? Math.min(28000, Math.max(22000, raw)) : Math.max(80, raw)
+    const price = isDm ? Math.min(MARKET_DARK_PRICE_MAX, Math.max(MARKET_DARK_PRICE_MIN, raw)) : Math.max(80, raw)
     listings.push({
       listingId: `mkt-${seed}-${played}-${idx}`,
       cardId,

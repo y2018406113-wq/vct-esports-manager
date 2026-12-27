@@ -77,14 +77,14 @@ describe('version announcement', () => {
     expect(renderToStaticMarkup(<UpdateChangelog ready/>)).not.toContain('<dialog');
   });
 
-  it('announces the v5.6.1 market hotfix to players who already viewed v5.6.0', () => {
-    const localStorage = fakeStorage('v5.6.0');
+  it('announces the v5.6.2 rarity changes to players who already viewed v5.6.1', () => {
+    const localStorage = fakeStorage('v5.6.1');
     vi.stubGlobal('window', { localStorage });
     expect(initialChangelogMode()).toBe('auto');
     const html = renderToStaticMarkup(<UpdateChangelog ready/>);
-    expect(html).toContain('v5.6.1');
-    expect(html).toContain('《传奇典藏》暗物质兑换与市场交易体验热修');
-    expect(archiveData[0]?.version).toBe('v5.6.0');
+    expect(html).toContain('v5.6.2');
+    expect(html).toContain('《传奇典藏》暗物质黑卡稀缺度重校');
+    expect(archiveData[0]?.version).toBe('v5.6.1');
     nextChangelogMode('auto', 'dismiss');
     expect(initialChangelogMode()).toBeNull();
   });

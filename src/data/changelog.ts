@@ -1,6 +1,6 @@
 import archiveUrl from './changelogArchive.json?url';
 
-export const APP_VERSION = 'v5.6.1';
+export const APP_VERSION = 'v5.6.2';
 
 export interface ChangelogRelease {
   version: string;
@@ -11,12 +11,13 @@ export interface ChangelogRelease {
 
 // Update APP_VERSION and LATEST_CHANGELOG on release; move the old latest to
 // changelogArchive.json, updating ARCHIVE_COUNT. History must stay lazy.
-export const LATEST_CHANGELOG: ChangelogRelease = {version:APP_VERSION,title:'《传奇典藏》暗物质兑换与市场交易体验热修',note:'2026-12-27',entries:[
-    {title:'比赛期间也能兑换黑卡',description:'持有对应基础卡和 100 碎片即可兑换，已报名阵容保持不变。旧战报造成的误锁刷新后自动解除。'},
-    {title:'首发余卡可以卖了',description:'首发、试阵和比赛共保留 1 张本体，第 2 张起可快卖、寄售或挂牌。手动加锁仍保护全部副本，市场可查看暂不可售的原因。'},
+export const LATEST_CHANGELOG: ChangelogRelease = {version:APP_VERSION,title:'《传奇典藏》暗物质黑卡稀缺度重校',note:'2026-12-27',entries:[
+    {title:'系统货架',description:'暗物质黑卡刷出率降至 0.8%，每批最多 1 张，直购价上调至 88,000–128,000 VC。手动刷新每次 300 VC。'},
+    {title:'暗物质卡包',description:'限定包 8,800 VC，黑卡概率 0.35%。豪华包 18,800 VC，黑卡概率 0.85%。卖包回收价同步调整，防止套利。'},
+    {title:'定向兑换',description:'持有对应选手基础版后，消耗 250 碎片可兑换暗物质黑卡。比赛期间仍可兑换，旧战报不会误锁。'},
   ]};
 
-export const ARCHIVE_COUNT = 49;
+export const ARCHIVE_COUNT = 50;
 let archiveLoad: Promise<readonly ChangelogRelease[]> | undefined;
 
 // Fetch a versioned data asset, not a module: a failed history request must
