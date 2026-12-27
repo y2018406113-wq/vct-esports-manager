@@ -1,3 +1,4 @@
+import { activeCampaign, clearCampaignReport } from './campaignState'
 import { lazy, Suspense, useState } from 'react'
 import { Check, Coins, Lock, Shield, Sparkles, Star, Swords } from 'lucide-react'
 import { MatchErrorBoundary } from '../components/broadcast/MatchErrorBoundary'
@@ -29,8 +30,9 @@ interface CampaignDeskProps {
 
 export function CampaignDesk({ c, update, team, open, notify }: CampaignDeskProps) {
   const [chapter, setChapter] = useState(() => {
-    if (c.campaignRun && !c.campaignRun.settled) {
-      return CAMPAIGN_BY_ID[c.campaignRun.stageId]?.chapter ?? 1
+    const run = activeCampaign(c)
+    if (run) {
+      return CAMPAIGN_BY_ID[run.stageId]?.chapter ?? 1
     }
     const cleared = campaignCleared(c)
     const nextStage = CAMPAIGN_STAGES.find(s => !cleared.includes(s.id))
@@ -39,7 +41,7 @@ export function CampaignDesk({ c, update, team, open, notify }: CampaignDeskProp
   const [watch, setWatch] = useState(false)
 
   const cleared = campaignCleared(c)
-  const activeRun = c.campaignRun && !c.campaignRun.settled ? c.campaignRun : undefined
+  const activeRun = activeCampaign(c)
   const activeStage = activeRun ? CAMPAIGN_BY_ID[activeRun.stageId] : undefined
   const chapterMeta = CAMPAIGN_CHAPTERS.find(ch => ch.chapter === chapter)!
   const chapterStages = CAMPAIGN_STAGES.filter(s => s.chapter === chapter)
@@ -72,9 +74,7 @@ export function CampaignDesk({ c, update, team, open, notify }: CampaignDeskProp
 
   function leaveSession() {
     setWatch(false)
-    if (c.campaignRun?.settled) {
-      update(cur => ({ ...cur, campaignRun: undefined }))
-    }
+    update(clearCampaignReport)
     window.scrollTo(0, 0)
   }
 

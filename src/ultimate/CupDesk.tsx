@@ -1,3 +1,4 @@
+import { activeCampaign } from './campaignState'
 import { lazy, Suspense, useState } from 'react'
 import { ArrowLeft, Trophy, Check, Lock, Sparkles, RotateCcw, Award } from 'lucide-react'
 import { MatchErrorBoundary } from '../components/broadcast/MatchErrorBoundary'
@@ -35,7 +36,7 @@ export default function CupDesk({club,update,exit,team,open}:Props){
   const invalidRun=running&&!validCupLineup(cup)
   const lineup=invalidRun?[]:running?cup.lineup:club.squad
   const ready=running||!!buildUltimateTeamMatchPayload(club)
-  const issue=!running&&club.campaignRun&&!club.campaignRun.settled?'请先完成或放弃当前传奇战役':invalidRun?'旧档报名阵容无效或与比赛记录不符，请放弃本届后重新报名':tour==='cn'&&!running?cnIssue(lineup):''
+  const issue=!running&&activeCampaign(club)?'请先完成或放弃当前传奇战役':invalidRun?'旧档报名阵容无效或与比赛记录不符，请放弃本届后重新报名':tour==='cn'&&!running?cnIssue(lineup):''
   const evaluatedChallenges=evaluateThemeChallenges(club,tour)
   const playableChallenges=evaluatedChallenges.filter(ch=>ch.playable)
   const unavailableChallenges=evaluatedChallenges.filter(ch=>!ch.playable)

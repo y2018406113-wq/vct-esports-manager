@@ -1,6 +1,6 @@
 import archiveUrl from './changelogArchive.json?url';
 
-export const APP_VERSION = 'v5.6.0';
+export const APP_VERSION = 'v5.6.1';
 
 export interface ChangelogRelease {
   version: string;
@@ -11,14 +11,12 @@ export interface ChangelogRelease {
 
 // Update APP_VERSION and LATEST_CHANGELOG on release; move the old latest to
 // changelogArchive.json, updating ARCHIVE_COUNT. History must stay lazy.
-export const LATEST_CHANGELOG: ChangelogRelease = {version:APP_VERSION,title:'《传奇典藏》V5.6 品质跃迁与拍卖行 2.0',note:'2026-12-27',entries:[
-    {title:'原创战术卡面焕新',description:'决斗翼刃、先锋脉冲眼、控场星环、哨卫棱镜，四种位置纹章搭配四大赛区图腾。全套原创矢量卡面区分六档品质，暗物质卡独享星云流光。'},
-    {title:'全服拍卖行 2.0',description:'搜选手名，按品质、赛区、位置筛选，或只看图鉴还缺的卡。支持按价格、总评、上架时间排序，新增捡漏与溢价标记。全服和本地寄售有 VC 待领时，转会市场都会亮红点。'},
-    {title:'每日三项、每周三项传奇任务',description:'在卡包仓库查看任务。打比赛、拆包、训练特训和市场交易都能推进进度，红点亮起即可一键领取已完成的奖励。'},
-    {title:'八项体验修复',description:'修复页面切换时的 Hook 顺序异常、战役与杯赛重叠、战役结算阵容版本逐位校验不严、无关操作刷新首批货架、镜像站误发市场请求、连点重复交易、小屏徽章遮挡和本地寄售漏提醒。'},
+export const LATEST_CHANGELOG: ChangelogRelease = {version:APP_VERSION,title:'《传奇典藏》暗物质兑换与市场交易体验热修',note:'2026-12-27',entries:[
+    {title:'比赛期间也能兑换黑卡',description:'持有对应基础卡和 100 碎片即可兑换，已报名阵容保持不变。旧战报造成的误锁刷新后自动解除。'},
+    {title:'首发余卡可以卖了',description:'首发、试阵和比赛共保留 1 张本体，第 2 张起可快卖、寄售或挂牌。手动加锁仍保护全部副本，市场可查看暂不可售的原因。'},
   ]};
 
-export const ARCHIVE_COUNT = 48;
+export const ARCHIVE_COUNT = 49;
 let archiveLoad: Promise<readonly ChangelogRelease[]> | undefined;
 
 // Fetch a versioned data asset, not a module: a failed history request must

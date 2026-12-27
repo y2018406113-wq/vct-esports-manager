@@ -1,3 +1,4 @@
+import { activeCampaign, clearCampaignReport } from './campaignState'
 import { claimable, claimMissions, currentMissions, missions } from './missions'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { ArrowLeft, Volume2, VolumeX, Trophy, Lock, Check, Plus, Layers, Sparkles, RotateCw, AlertTriangle, RefreshCw, Eye, Coins, ShoppingBag } from 'lucide-react'
@@ -352,7 +353,7 @@ function Team({c,save,notify}:Props){
         if(save(restoreTrialSquad(c)))notify('已取消试阵并还原原 5 人首发')
       }}>取消试阵并还原原阵</button>}
     </div>}
-    <button className="ut-main" disabled={!!c.trialBackup||c.cup?.status==='active'||(!!c.campaignRun&&!c.campaignRun.settled)} onClick={()=>{
+    <button className="ut-main" disabled={!!c.trialBackup||c.cup?.status==='active'||!!activeCampaign(c)} onClick={()=>{
       const next=strongestSquad(c)
       if(next===c){notify('请先收集 5 名不同选手');return}
       if(save(next)){setSlot(-1);notify('已按培养后总评排出最强首发')}
@@ -455,7 +456,7 @@ function ClubHome({duel}:{duel:()=>void}){
           <strong><i>VCT</i>　传奇典藏 <small>V5.6 · 暗物质季</small></strong>
           <button className="ut-guide-trigger" aria-haspopup="dialog" onClick={()=>setGuide(true)}>玩法规则</button>
           <button className="ut-main" onClick={duel}>好友实时对决</button>
-          <nav>{views.map((v,i)=><button key={v} aria-pressed={view===i} onClick={()=>{silence();setMessage('');setView(i);window.scrollTo(0,0)}}>{v}{i===2&&<ProceedsBadge c={c} live={pending}/>}{i===0&&rewards>0&&<b className="ut-dot" data-testid="ut-rewards">{rewards}</b>}</button>)}</nav>
+          <nav>{views.map((v,i)=><button key={v} aria-pressed={view===i} onClick={()=>{if(i!==view&&!update(clearCampaignReport))return;silence();setMessage('');setView(i);window.scrollTo(0,0)}}>{v}{i===2&&<ProceedsBadge c={c} live={pending}/>}{i===0&&rewards>0&&<b className="ut-dot" data-testid="ut-rewards">{rewards}</b>}</button>)}</nav>
           <button aria-label={c.muted?'打开音效':'静音'} onClick={()=>{
             if(c.muted){unlock();play('lock')}else silence()
             save({...c,muted:!c.muted})

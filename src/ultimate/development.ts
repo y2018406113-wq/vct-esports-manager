@@ -138,7 +138,6 @@ export function canCraftDarkMatter(c:Club,id:string):string{
   const target=darkMatter(id)
   if(!target)return '未知暗物质黑卡'
   if(c.result)return '请先完成当前开包结算'
-  if(c.cup?.status==='active'||c.campaignRun)return '请先完成当前进行中的比赛'
   if(hasDarkMatter(c,id))return '已收藏该暗物质黑卡'
   if(!hasAnyBaseVersion(c,target.name))return '需先持有 '+target.name+' 任意基础版卡牌后方可定向兑换'
   if((c.darkShards??0)<DARK_SHARD_COST)return '暗物质碎片不足（需 '+DARK_SHARD_COST+' 碎片）'

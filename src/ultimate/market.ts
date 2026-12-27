@@ -1,7 +1,7 @@
 import { advance } from './missions'
 import type { Club } from './club'
 import { darkMatter, darkMatters, hasDarkMatter, ownedDarkMatters } from './development'
-import { sbcTargetBlockedReason, spareCopies } from './legacy'
+import { sbcTargetBlockedReason } from './legacy'
 import {
   AUCTION_MAX_LISTINGS_PER_SELLER,
   AUCTION_TAX_RATE,
@@ -253,11 +253,18 @@ export function sellPack(c: Club, pack: Pack, qty = 1): Club {
   }
 }
 
+// All lineups share the same retained base copy. Local listings still occupy inventory.
+export function marketSellableCopies(c: Club, id: string): number {
+  if (!Object.prototype.hasOwnProperty.call(cards, id) || c.locked.includes(id)) return 0
+  const listed = (c.market?.consignments ?? []).filter(item => item.cardId === id).length
+  return Math.max(0, (c.owned[id] || 0) - 1 - listed)
+}
+
 export function canListLiveAuctionCard(c: Club, cardId: string): string {
   if (c.result) return '请先完成当前开包结算'
   if (!cards[cardId]) return '仅支持挂牌基础 96 卡多余副本'
-  if (spareCopies(c, cardId) < 1) {
-    return cardId + ' 受末张/锁定/首发/试阵备份/杯赛/战役/寄售保护或无多余副本'
+  if (marketSellableCopies(c, cardId) < 1) {
+    return cardId + ' 受末张/锁定/寄售保护或无多余副本'
   }
   return ''
 }
@@ -320,7 +327,7 @@ export function canQuickSell(c: Club, cardId: string, qty = 1): string {
   if (!Number.isInteger(qty) || qty < 1) return '回收数量无效'
   const card = cards[cardId]
   if (!card) return '仅支持回收基础 96 卡多余副本'
-  if (spareCopies(c, cardId) < qty) return cardId + ' 受末张/锁定/首发/试阵备份/杯赛/战役/寄售保护或多余副本不足'
+  if (marketSellableCopies(c, cardId) < qty) return cardId + ' 受末张/锁定/寄售保护或多余副本不足'
   return ''
 }
 
@@ -411,8 +418,8 @@ export function canListConsignment(c: Club, cardId: string): string {
   }
   const card = cards[cardId]
   if (!card) return '仅支持寄售基础 96 卡多余副本'
-  if (spareCopies(c, cardId) < 1) {
-    return cardId + ' 受末张/锁定/首发/试阵备份/杯赛/战役/寄售保护或无多余副本'
+  if (marketSellableCopies(c, cardId) < 1) {
+    return cardId + ' 受末张/锁定/寄售保护或无多余副本'
   }
   return ''
 }
@@ -520,7 +527,7 @@ export function sellableSpares(c: Club): { card: Card; spares: number; quickPric
   return pool
     .map(card => ({
       card,
-      spares: spareCopies(c, card.id),
+      spares: marketSellableCopies(c, card.id),
       quickPrice: QUICK_SELL_VALUE[card.grade],
     }))
     .filter(row => row.spares > 0)

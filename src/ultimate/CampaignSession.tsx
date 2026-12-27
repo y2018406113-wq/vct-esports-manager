@@ -1,3 +1,4 @@
+import { activeCampaign, clearCampaignReport } from './campaignState'
 import { useEffect, useRef, useState } from 'react'
 import { LiveMatchView, type IndependentSession } from '../components/broadcast/LiveMatchView'
 import { AudioEngine } from '../engine/AudioEngine'
@@ -59,7 +60,7 @@ export default function CampaignSession({
     }
     let pending = ''
     const feed = spotlightFeed(match)
-    const current = (c: Club) => c.campaignRun?.match.id === matchId && !c.campaignRun.settled
+    const current = (c: Club) => activeCampaign(c)?.match.id === matchId
     const relay = createRelay(feed, bestOf, active.includes('首尔之巅'), club.muted, run.aired, display, aired =>
       update(c => (current(c) ? { ...c, campaignRun: { ...c.campaignRun!, aired } } : c)),
     )
@@ -185,7 +186,7 @@ export default function CampaignSession({
               返回战役
             </button>
             {settled?.pack && (
-              <button type="button" className="circuit-cta px-4" onClick={() => open(settled.pack!)}>
+              <button type="button" className="circuit-cta px-4" onClick={() => { if (update(clearCampaignReport)) open(settled.pack!) }}>
                 拆{packs[settled.pack].name} →
               </button>
             )}

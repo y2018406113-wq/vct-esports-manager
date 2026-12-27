@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { autoCompleteBPVeto, buildAutoMatchDrafts, createInitialBPVetoState } from '../engine/BPEngine'
 import { AceCardModal } from './AceCard'
+import { clearCampaignReport } from './campaignState'
 import { CampaignDesk } from './CampaignDesk'
 import {
   abandonCampaign,
@@ -16,6 +17,7 @@ import {
 import {
   available,
   buildUltimateTeamMatchPayload,
+  commit,
   initial,
   key,
   openPack,
@@ -54,6 +56,8 @@ import {
   cancelConsignment,
   canListConsignment,
   canQuickSell,
+  deductForLiveListing,
+  marketSellableCopies,
   ensureMarket,
   listConsignment,
   MARKET_REFRESH_COST,
@@ -191,17 +195,17 @@ describe('V5.5 第二弹：电竞币（VC）全经济闭环与卡包商店', () 
     expect(buyShopPack(broke, 'basic')).toBe(broke)
   })
 
-  it('快速回收严格按 R60/SR160/SSR480/S1400 发币，严守末张/锁卡/首发/试阵/杯赛/战役保护', () => {
+  it('快速回收严格按 R60/SR160/SSR480/S1400 发币，保护末张和锁卡，允许首发与试阵余卡出售', () => {
     const c = fullClub(2, {
       coins: 0,
       locked: ['24首尔ZmjjKK'],
       squad: ['Life', 'FengF', 'Lysoar', 'Biank', 'whzy'],
       trialBackup: { squad: ['Knight', 'heybay', 'yosemite', 'leaf', 'trent'], challengeId: 'cn_pride', tour: 'cn' },
     })
-    // Protected cards rejected
+    // Manual locks protect every copy.
     expect(canQuickSell(c, '24首尔ZmjjKK')).toBeTruthy()
-    expect(canQuickSell(c, 'Life')).toBeTruthy()
-    expect(canQuickSell(c, 'Knight')).toBeTruthy()
+    expect(canQuickSell(c, 'Life')).toBe('')
+    expect(canQuickSell(c, 'Knight')).toBe('')
     expect(quickSellCard({ ...c, owned: { ...c.owned, Dep: 1 } }, 'Dep')).toEqual({ ...c, owned: { ...c.owned, Dep: 1 } })
 
     // Unprotected spare cards sell cleanly for exact grade values
@@ -525,5 +529,64 @@ describe('V5.5 第二弹：24 关 VCT 传奇战役（6 章 × 4 关、构筑规�
     const campHtml = renderToStaticMarkup(<CampaignDesk c={{ ...club, result: undefined }} update={() => true} team={() => {}} open={() => {}} notify={() => {}} />)
     expect(campHtml).toContain('传奇战役')
     expect(campHtml).toContain('2023 东京大师赛之路')
+  })
+})
+
+describe('v5.6.1 战报清理与余卡交易', () => {
+  it('战报仅供赛后展示，切页、直接拆包和旧档读入均清除，未完赛仍可续赛', () => {
+    const active = enterCampaign(fullClub(), 'ch1-1', 'campaign')
+    const done = settleCampaign(active, makeFinal(active.campaignRun!.match, 1))
+    expect(clearCampaignReport(active)).toBe(active)
+    const store = makeStore(active)
+    const report = commit(store, active, done)
+    expect(report.campaignRun?.settled?.pack).toBeTruthy()
+    expect(JSON.parse(store.getItem(key)!).campaignRun).toBeUndefined()
+    expect(read(makeStore(done)).campaignRun).toBeUndefined()
+    const left = clearCampaignReport(report)
+    expect(left.campaignRun).toBeUndefined()
+    expect(left.campaigns).toEqual(done.campaigns)
+    const opened = openPack(left, report.campaignRun!.settled!.pack!)
+    expect(opened.result).toBeTruthy()
+    expect(opened.campaignRun).toBeUndefined()
+  })
+
+  it('153 碎片在战役、杯赛或旧战报下兑换 Demon1 只改变碎片和黑卡收藏', () => {
+    const active = enterCampaign(fullClub(), 'ch1-1', 'campaign')
+    const done = settleCampaign(active, makeFinal(active.campaignRun!.match, 1))
+    const cup = enter(fullClub(), 'cup')
+    expect(cup.cup?.status).toBe('active')
+    for (const state of [active, done, cup]) {
+      const c = { ...state, darkShards: 153 }
+      const before = structuredClone(c)
+      expect(craftDarkMatter(c, '黑卡·Demon1')).toEqual({ ...before, darkShards: 53, darkOwned: ['黑卡·Demon1'] })
+    }
+  })
+
+  it.each(['24首尔ZmjjKK', '23东京ZmjjKK'])('%s 首发、试阵、杯赛和战役共用本体，锁卡全保护', id => {
+    const c = fullClub(2, { squad: [id, 'FengF', 'Lysoar', 'Biank', 'whzy'] })
+    const cup = enter(c, 'cup', seeded(1), 'tokyo')
+    const active = enterCampaign(c, 'ch1-1', 'campaign')
+    expect(cup.cup?.lineup).toContain(id)
+    expect(active.campaignRun?.lineup).toContain(id)
+    const trial = fullClub(2, { trialBackup: { squad: c.squad, challengeId: 'cn_pride', tour: 'cn' } })
+    for (const state of [c, trial, cup, active]) {
+      expect(spareCopies(state, id)).toBe(0)
+      expect(marketSellableCopies(state, id)).toBe(1)
+      const locked = { ...state, locked: [id] }
+      const listed = listConsignment(state, id)
+      expect(listed.market?.consignments).toHaveLength(1)
+      expect(marketSellableCopies({ ...listed, owned: { ...state.owned, [id]: 3 } }, id)).toBe(1)
+      for (const sell of [quickSellCard, deductForLiveListing]) {
+        expect(sell(locked, id)).toBe(locked)
+        expect(sell(listed, id)).toBe(listed)
+        const after = sell(state, id)
+        expect(after.owned[id]).toBe(1)
+        expect(sell(after, id)).toBe(after)
+        expect(after.squad).toEqual(state.squad)
+        expect(after.trialBackup).toEqual(state.trialBackup)
+        expect(after.cup).toEqual(state.cup)
+        expect(after.campaignRun).toEqual(state.campaignRun)
+      }
+    }
   })
 })

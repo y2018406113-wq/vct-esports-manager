@@ -1,3 +1,4 @@
+import { activeCampaign } from './campaignState'
 import { advance } from './missions'
 import type { ActiveMapId, MapId, MatchPreparation, SerializedLiveMatchState } from '../types'
 import type { SimulationSnapshot } from '../engine/SimulationLoop'
@@ -342,7 +343,7 @@ export function buildCampaignFixture(
 export function enterCampaign(c: Club, stageId: string, runId: string): Club {
   const stage = CAMPAIGN_BY_ID[stageId]
   if (!stage || !isStageUnlocked(c, stageId)) return c
-  if (c.result || c.cup?.status === 'active' || (c.campaignRun && !c.campaignRun.settled)) return c
+  if (c.result || c.cup?.status === 'active' || activeCampaign(c)) return c
   const payload = buildUltimateTeamMatchPayload(c)
   if (!payload) return c
   const lineup = payload.lineup.map(p => p.id)
@@ -368,8 +369,8 @@ type FinalSnapshot = Pick<SimulationSnapshot, 'matchId' | 'phase' | 'teamA' | 't
 }
 
 export function settleCampaign(c: Club, s: FinalSnapshot): Club {
-  const run = c.campaignRun
-  if (!run || run.settled || run.match.id !== s.matchId || s.phase !== 'MATCH_END') return c
+  const run = activeCampaign(c)
+  if (!run || run.match.id !== s.matchId || s.phase !== 'MATCH_END') return c
   const stage = CAMPAIGN_BY_ID[run.stageId]
   if (!stage) return c
   if (run.match.teamA.roster.length !== 5 || run.match.teamA.roster.some((p,i) => run.match.versions[p.id] !== run.lineup[i]) || campaignLineupIssue(run.lineup, stage)) throw Error('战役报名阵容不合规')

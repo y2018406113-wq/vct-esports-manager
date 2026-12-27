@@ -1,3 +1,4 @@
+import { activeCampaign } from './campaignState'
 import { advance } from './missions'
 import type { MatchPreparation, SerializedLiveMatchState, TeamSide } from '../types'
 import type { SimulationSnapshot } from '../engine/SimulationLoop'
@@ -104,7 +105,7 @@ export interface Cup {
 }
 export function enter(c:Club, runId:string,random=Math.random,tour:Tour='cn'):Club{
   const payload=buildUltimateTeamMatchPayload(c)
-  if((c.campaignRun && !c.campaignRun.settled) || !canEnterTour(c,tour) || !payload || c.cup?.status==='active' || c.result)return c
+  if(activeCampaign(c) || !canEnterTour(c,tour) || !payload || c.cup?.status==='active' || c.result)return c
   const lineup=payload.lineup.map(p=>p.id)
   if(tour==='cn' && cnIssue(lineup))return c
   // 开赛就固定单胜掉率，断点重播和写入重试不重新抽奖。

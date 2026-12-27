@@ -1,3 +1,4 @@
+import { activeCampaign, clearCampaignReport } from './campaignState'
 import { advance } from './missions'
 import { byGrade, cards, draw, pool, type Pack } from './pool'
 import { clubMapMastery, defaultMapMastery, type ClubMapMastery } from './mapMastery'
@@ -79,7 +80,7 @@ export function initial():Club {
 export function read(store:Storage):Club {
   const raw=store.getItem(key)
   if(!raw)return initial()
-  const club=migrateClub(JSON.parse(raw) as Club)
+  const club=clearCampaignReport(migrateClub(JSON.parse(raw) as Club))
   club.squad=legalSlots(club,club.squad)
   if(club.trialBackup)club.trialBackup.squad=legalSlots(club,club.trialBackup.squad)
   return club
@@ -127,7 +128,7 @@ function migrateClub(club:Club):Club {
 export function commit(store:Storage, previous:Club, next:Club) {
   if(read(store).revision!==previous.revision) throw Error('进度已更新，请刷新查看')
   const saved={...next,schemaVersion:BETA_SCHEMA,poolVersion:POOL_VERSION,economyVersion:ECONOMY_VERSION,revision:previous.revision+1}
-  store.setItem(key,JSON.stringify(saved))
+  store.setItem(key,JSON.stringify(clearCampaignReport(saved)))
   return saved
 }
 function add(owned:Club['owned'], id:string) {
@@ -277,7 +278,7 @@ export function available(c:Club,s:Stage,id:string) {
   const p=cards[id]
   if(!p || c.locked.includes(id) || c.squad.includes(id) || (c.trialBackup?.squad.includes(id)??false) ||
     (c.cup?.status==='active' && c.cup.lineup.includes(id)) ||
-    (c.campaignRun && !c.campaignRun.settled && c.campaignRun.lineup.includes(id)))return 0
+    (activeCampaign(c)?.lineup.includes(id)))return 0
   if(s.american && p.region!=='AMERICAS')return 0
   if(s.guns && p.role!=='决斗' && p.role!=='控场')return 0
   if(s.duplicates && (p.ovr>=88 || p.grade==='SSR' || p.grade==='S'))return 0
@@ -401,7 +402,7 @@ export function legalSlots(c:Club,ids:string[]){
 
 // 单人杯赛/战役不限暗物质黑卡与 98 巅峰数量，按培养后总评降序自动排出最强 5 人（严格同名互斥，同分优先补齐位置）。
 export function strongestSquad(c:Club):Club {
-  if(c.trialBackup||c.cup?.status==='active'||(c.campaignRun&&!c.campaignRun.settled))return c
+  if(c.trialBackup||c.cup?.status==='active'||activeCampaign(c))return c
   const candidates=[
     ...ownedDarkMatters(c),
     ...ownedPeaks(c),
@@ -485,7 +486,7 @@ function isSquadUnlockableForSbc(c: Club, id: string): boolean {
   if (c.locked.includes(id)) return false
   if (c.trialBackup?.squad.includes(id)) return false
   if (c.cup?.status === 'active' && c.cup.lineup.includes(id)) return false
-  if (c.campaignRun && !c.campaignRun.settled && c.campaignRun.lineup.includes(id)) return false
+  if (activeCampaign(c)?.lineup.includes(id)) return false
   return true
 }
 

@@ -1,3 +1,4 @@
+import { activeCampaign } from './campaignState'
 import type { MapId } from '../types'
 import type { SimulationSnapshot } from '../engine/SimulationLoop'
 import type { Club, Quest } from './club'
@@ -282,7 +283,7 @@ export type ProtectionReason = 'cup' | 'campaign' | 'trial' | 'locked' | 'squad'
 export function protectionReasons(c: Club, id: string): ProtectionReason[] {
   const reasons: ProtectionReason[] = []
   if (c.cup?.status === 'active' && c.cup.lineup.includes(id)) reasons.push('cup')
-  if (c.campaignRun && !c.campaignRun.settled && c.campaignRun.lineup.includes(id)) reasons.push('campaign')
+  if (activeCampaign(c)?.lineup.includes(id)) reasons.push('campaign')
   if (c.trialBackup?.squad.includes(id)) reasons.push('trial')
   if (c.locked.includes(id)) reasons.push('locked')
   if (c.squad.includes(id)) reasons.push('squad')
@@ -293,7 +294,7 @@ export function protectionReasons(c: Club, id: string): ProtectionReason[] {
 }
 
 /**
- * Number of copies of a base card that may be safely sacrificed (for SBC, Legendary Exchange, Commemorative Foil, Quick Sell, or Consignment).
+ * Number of copies of a base card that may be safely sacrificed (for SBC, Legendary Exchange, or Commemorative Foil).
  * Strictly protects: last collection copy, locked cards, active squad, trial backup squad, active cup/campaign lineups, and active consignments.
  */
 export function spareCopies(c: Club, id: string): number {
@@ -302,7 +303,7 @@ export function spareCopies(c: Club, id: string): number {
   if (c.squad.includes(id)) return 0
   if (c.trialBackup?.squad.includes(id)) return 0
   if (c.cup?.status === 'active' && c.cup.lineup.includes(id)) return 0
-  if (c.campaignRun && !c.campaignRun.settled && c.campaignRun.lineup.includes(id)) return 0
+  if (activeCampaign(c)?.lineup.includes(id)) return 0
   const listed = (c.market?.consignments ?? []).filter(item => item.cardId === id).length
   return Math.max(0, (c.owned[id] || 0) - 1 - listed)
 }

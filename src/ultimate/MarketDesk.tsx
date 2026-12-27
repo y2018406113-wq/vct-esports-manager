@@ -1,4 +1,4 @@
-import { regions, roles } from './pool'
+import { pool, regions, roles } from './pool'
 import { Portrait } from './Collectibles'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Coins, RefreshCw, ShoppingBag, Tag, RotateCcw, Sparkles, Check, Lock, Globe, Gavel, Wallet, WifiOff } from 'lucide-react'
@@ -33,6 +33,7 @@ import {
   refreshMarket,
   refundFromLiveCancel,
   sellableSpares,
+  marketSellableCopies,
   type MarketTrend,
 } from './market'
 import {
@@ -128,6 +129,14 @@ export function MarketDesk({ c, save, notify, onPending }: Props) {
   const played = c.played ?? 0
   const matchesUntilRefresh = Math.max(0, MARKET_AUTO_REFRESH_MATCHES - (played - market.refreshedAtPlayed))
   const spares = sellableSpares(c)
+  const blocked = pool.filter(card => (c.owned[card.id] ?? 0) >= 2 && !marketSellableCopies(c, card.id))
+  const saleInfo = <>
+    <p>首发、试阵备份和进行中的比赛共保留 1 张本体，第 2 张起可出售。手动加锁卡、仅剩 1 张的末卡、98 巅峰和暗物质唯一藏品不可交易。</p>
+    {blocked.length > 0 && <details>
+      <summary>暂不可售的重复卡（{blocked.length} 种）· 查看原因</summary>
+      {blocked.map(({ id }) => <p key={id}>{id} · {c.locked.includes(id) ? '已手动加锁' : '余卡已全部在本地寄售中'}</p>)}
+    </details>}
+  </>
   const coins = c.coins ?? 0
 
   const refreshLive = useCallback(async () => {
@@ -539,10 +548,11 @@ export function MarketDesk({ c, save, notify, onPending }: Props) {
               <div className="ut-live-sell-box" data-testid="ut-live-list-box">
                 <div className="ut-consign-head">
                   <strong>
-                    <Tag size={15} /> 挂牌多余副本到全服拍卖行（严守末张 / 锁卡 / 首发 / 试阵 / 杯赛与战役保护）
+                    <Tag size={15} /> 挂牌多余副本到全服拍卖行
                   </strong>
                   <span>服务端强制校验价格走廊（防 1 VC 倒货与天价洗钱），成交扣 10% 税，48 小时未成交自动退回。</span>
                 </div>
+                {saleInfo}
                 {spares.length > 0 && selectedCorridor ? (
                   <div className="ut-live-list-form">
                     <select
@@ -597,7 +607,7 @@ export function MarketDesk({ c, save, notify, onPending }: Props) {
                     </div>
                   </div>
                 ) : (
-                  <p className="ut-ace-empty">暂无可挂牌的多余基础卡副本（拆包获重复卡后即可挂牌全服交易）。</p>
+                  <p className="ut-ace-empty">暂无可挂牌的多余基础卡副本。</p>
                 )}
               </div>
 
@@ -811,7 +821,8 @@ export function MarketDesk({ c, save, notify, onPending }: Props) {
           </div>
 
           <div className="ut-spares-box" data-testid="ut-spares-box">
-            <strong>可出售多余副本（严守末张 / 锁卡 / 首发 / 试阵备份 / 杯赛与战役阵容 / 寄售保护）</strong>
+            <strong>可出售多余副本</strong>
+            {saleInfo}
             <p className="ut-market-note">
               快速回收保底价：R 60 VC · SR 160 VC · SSR 480 VC · S 1,400 VC；本地寄售赚 118%–135% 溢价，或切到「全服玩家拍卖行」挂牌由真人玩家自由竞购。
             </p>
@@ -824,7 +835,7 @@ export function MarketDesk({ c, save, notify, onPending }: Props) {
                       <div>
                         <strong>{card.id}</strong>
                         <small>
-                          {card.grade} · {card.region} · 可售多余 ×{count}
+                          {card.grade} · {card.region} · 可售余卡 ×{count}
                         </small>
                       </div>
                     </button>
@@ -851,7 +862,7 @@ export function MarketDesk({ c, save, notify, onPending }: Props) {
                 ))}
               </div>
             ) : (
-              <p className="ut-ace-empty">暂无可出售的多余副本（末张、锁定、首发、试阵备份、进行中杯赛/战役和已寄售卡均自动受保护）。</p>
+              <p className="ut-ace-empty">暂无可出售的多余副本。</p>
             )}
           </div>
         </div>
