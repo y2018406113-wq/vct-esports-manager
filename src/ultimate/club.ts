@@ -1,3 +1,4 @@
+import type { Draft } from './draft'
 import { activeCampaign, clearCampaignReport } from './campaignState'
 import { advance } from './missions'
 import { byGrade, cards, draw, pool, type Pack } from './pool'
@@ -7,6 +8,7 @@ import {
   DARK_DUP_COINS,
   DARK_DUP_SHARDS,
   darkMatter,
+  draftPrice,
   edition,
   fusedPeaks,
   held,
@@ -25,7 +27,7 @@ export const key = BETA_KEY
 export const choices = ['24首尔Smoggy','25曼谷CHICHOO']
 export type Quest = 'cycle'|'clutch'|'demon'|'king'
 export interface Club {
-  draft?:import('./draft').Draft
+  draft?:Draft
   ticketDay?:string
   tickets?:number
   crowns?:number
@@ -83,10 +85,27 @@ export function initial():Club {
   return {schemaVersion:BETA_SCHEMA,poolVersion:POOL_VERSION,economyVersion:ECONOMY_VERSION,revision:0,stock:{basic:3,league:2},gifts:{basic:3,league:2},owned:{},progress:{cycle:0,clutch:0,demon:0,king:0},
     locked:[], squad:['','','','',''],earned:[],muted:false,trainingVersion:3,peaksOwned:[],peaksFused:[],darkOwned:[],darkShards:0,coins:WELCOME_COINS,mapMastery:defaultMapMastery(),laPlusWins:0}
 }
+// 旧版没有预算。保留已选球员、旧选项、临时强化和实况，不给已结束的旧局补发奖励。
+function migrateDraft(c:Club & {draftRun?:Draft}){
+  const old=c.draft??c.draftRun
+  if(!old)return
+  c.draft=old
+  delete c.draftRun
+  if(old.bounty)return
+  const d:Draft={...old,bounty:{coins:0,shards:0,gold:0},budget:0,rerolls:2}
+  if(old.phase==='pick'){
+    d.budget=Math.max(15-old.lineup.reduce((n,id)=>n+draftPrice(id),0),4-old.lineup.length+Math.min(...old.options.map(draftPrice)))
+  }
+  if(old.phase==='live'||old.phase==='loot')d.contract='steady'
+  if(String(old.phase)==='swap')d.phase='loot'
+  if(old.phase==='replace')d.legacySlot=(old as Draft & {slot:number}).slot
+  c.draft=d
+}
 export function read(store:Storage):Club {
   const raw=store.getItem(key)
   if(!raw)return initial()
   const club=clearCampaignReport(migrateClub(JSON.parse(raw) as Club))
+  migrateDraft(club)
   club.squad=legalSlots(club,club.squad)
   if(club.trialBackup)club.trialBackup.squad=legalSlots(club,club.trialBackup.squad)
   return club
@@ -393,19 +412,27 @@ export const bonds = [...classicBonds,
   {name:'EVO 本命领衔',details:'一名破界王牌',ids:[]},
   {name:'暗物质银河战舰',details:'三名暗物质',ids:[]},
 ]
-export function activeBonds(squad:string[],training?:Training){
+export function bondProgress(squad:string[],training?:Training){
   const rows=squad.flatMap(id=>edition(id)??[])
   const extra=[
-    new Set(rows.map(p=>p.region)).size===4,
-    rows.filter(p=>p.region==='CN').length===5,
-    rows.filter(p=>p.role==='哨卫').length>=2,
-    rows.filter(p=>p.iglCalling>=90).length>=2,
-    rows.some(p=>training?.[p.id]?.evo?.stage===3),
-    rows.filter(p=>darkMatter(p.id)).length>=3,
-  ]
+    [new Set(rows.map(p=>p.region)).size,4],
+    [rows.filter(p=>p.region==='CN').length,5],
+    [rows.filter(p=>p.role==='哨卫').length,2],
+    [rows.filter(p=>p.iglCalling>=90).length,2],
+    [rows.filter(p=>training?.[p.id]?.evo?.stage===3).length,1],
+    [rows.filter(p=>darkMatter(p.id)).length,3],
+  ] as const
   const has=(id:string)=>squad.includes(id)
-  return bonds.filter(({ids},i)=>i>=classicBonds.length?extra[i-classicBonds.length]:ids.length===0 ? squad.filter(id=>edition(id)?.role==='决斗').length===5 :
-    ids.length===3 ? has(ids[0]!) && ids.slice(1).some(has) : ids.every(has)).map(b=>b.name)
+  return bonds.map(({ids,name},i)=>{
+    const [count,goal]=i>=classicBonds.length?extra[i-classicBonds.length]!:
+      !ids.length?[rows.filter(p=>p.role==='决斗').length,5] as const:
+      ids.length===3?[Number(has(ids[0]!))+Number(ids.slice(1).some(has)),2] as const:
+      [ids.filter(has).length,ids.length] as const
+    return {name,count:Math.min(count,goal),goal}
+  })
+}
+export function activeBonds(squad:string[],training?:Training){
+  return bondProgress(squad,training).filter(b=>b.count===b.goal).map(b=>b.name)
 }
 export function placeIssue(c:Club,index:number,id:string):string{
   if(index<0 || index>=5)return '阵容位置无效'

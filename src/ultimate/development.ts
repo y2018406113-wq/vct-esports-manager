@@ -119,6 +119,7 @@ export const isSupreme=(id:string)=>Boolean(pinnacle(id)||darkMatter(id))
 export const peakMotherId=(id:string)=>pinnacle(id)?.baseId
 export const edition=(id:string):Card|undefined=>cards[id]??pinnacle(id)??darkMatter(id)
 
+export const draftPrice=(id:string)=>isSupreme(id)?5:({R:1,SR:2,SSR:3,S:4})[edition(id)!.grade]
 export function ownedPeaks(c:Club):string[]{
   const list=c.peaksOwned??(c.peak?[c.peak]:[])
   return [...new Set(list.filter(id=>!!pinnacle(id)))]

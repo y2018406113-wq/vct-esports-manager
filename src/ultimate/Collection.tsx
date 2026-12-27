@@ -90,7 +90,7 @@ function Warehouse({c,save,notify,select,cup,grow,campaign,draft,market}:Props &
       <div><small>COLLECTION　/　01</small><h1>卡包仓库 <em>{amount(c)}</em></h1></div>
       <div className="ut-heading-btns">
         <button type="button" className="ut-mini-btn ut-nav-shortcut" onClick={campaign}>24 关传奇战役</button>
-        <button className="ut-mini-btn" onClick={draft}>VCT 选秀征程</button>
+        <button className="ut-mini-btn" onClick={draft}>VCT 掠夺选秀</button>
         <button type="button" className="ut-mini-btn ut-nav-shortcut" onClick={market}>转会市场</button>
         <button className="ut-main" onClick={cup}><Trophy size={18}/>{c.cup?.status==='active'?'继续征程':c.titles?'传奇杯赛':'CN 挑战杯'}　→</button>
       </div>
@@ -459,7 +459,7 @@ function ClubHome({duel}:{duel:()=>void}){
         {guide && <RulesGuide close={()=>setGuide(false)}/>}
         <header>
           <a href="./" aria-label="返回生涯大厅"><ArrowLeft size={19}/></a>
-          <strong><i>VCT</i>　传奇典藏 <small>V5.7 · 选秀征程</small></strong>
+          <strong><i>VCT</i>　传奇典藏 <small>V5.7 · 掠夺选秀</small></strong>
           <button className="ut-guide-trigger" aria-haspopup="dialog" onClick={()=>setGuide(true)}>玩法规则</button>
           <button className="ut-main" onClick={duel}>好友实时对决</button>
           <nav>{views.map((v,i)=><button key={v} aria-pressed={view===i} onClick={()=>{if(i!==view&&!update(clearCampaignReport))return;silence();setMessage('');setView(i);window.scrollTo(0,0)}}>{v}{i===2&&<ProceedsBadge c={c} live={pending}/>}{i===0&&rewards>0&&<b className="ut-dot" data-testid="ut-rewards">{rewards}</b>}</button>)}</nav>
@@ -475,7 +475,7 @@ function ClubHome({duel}:{duel:()=>void}){
             try{localStorage.setItem(photoKey,photos?'off':'on')}catch{notify('本次切换仅在当前页面生效')}
           }}>实拍卡面 · {photos?'开':'关'}</button>}
           {view===0 && <Warehouse {...props} grow={()=>setView(6)} campaign={()=>{setDraft(false);setView(1)}} draft={()=>{setDraft(true);setView(1)}} market={()=>setView(2)} cup={()=>{setDesk(true);window.scrollTo(0,0)}} select={setStage}/>}
-           {view===1&&<div className="ut-switch"><button aria-pressed={!draft} onClick={()=>setDraft(false)}>24 关传奇战役</button><button aria-pressed={draft} onClick={()=>setDraft(true)}>VCT 选秀征程</button></div>}
+           {view===1&&<div className="ut-switch"><button aria-pressed={!draft} onClick={()=>setDraft(false)}>24 关传奇战役</button><button aria-pressed={draft} onClick={()=>setDraft(true)}>VCT 掠夺选秀</button></div>}
           {view===1&&draft&&<DraftDesk c={c} update={update}/>}
           {view===1 && !draft && <CampaignDesk c={c} update={update} team={()=>setView(4)} open={pack=>{setStage(pack);window.scrollTo(0,0)}} notify={notify}/>}
           {view===2 && <MarketDesk {...props} onPending={setPending}/>}

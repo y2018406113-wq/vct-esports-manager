@@ -1,4 +1,4 @@
-import { draftRules, formatOf, settleDraft } from './draft'
+import { contracts, draftRules, formatOf, settleDraft, vault } from './draft'
 import { activeCampaign, clearCampaignReport } from './campaignState'
 import { useEffect, useRef, useState } from 'react'
 import { LiveMatchView, type IndependentSession } from '../components/broadcast/LiveMatchView'
@@ -46,7 +46,7 @@ export default function CampaignSession({
     ? {...c,draft:{...c.draft!,run:{...c.draft!.run!,...fields}}}
     : {...c,campaignRun:{...c.campaignRun!,...fields}}
   const stage = CAMPAIGN_BY_ID[run.stageId]!
-  const [badge] = useState(() => draft?'选秀征程 · '+club.draft!.hex.join(' / '):'传奇战役 · 第 ' + stage.chapter + ' 章 · ' + stage.title)
+  const [badge] = useState(() => draft?contracts[club.draft!.contract!].name+' · 保险箱 '+vault(club.draft!).coins+' VC · '+vault(club.draft!).shards+' 碎片':'传奇战役 · 第 ' + stage.chapter + ' 章 · ' + stage.title)
   const [active] = useState(() => activeBonds(run.lineup,draft?undefined:club.training))
 
   const [session] = useState<IndependentSession & { relay: ReturnType<typeof createRelay> }>(() => {
@@ -182,7 +182,7 @@ export default function CampaignSession({
                 <Foil pack={settled.pack} />
               </div>
             )}
-            {draft&&settled&&<strong>{settled.score} · {club.draft!.wins} 胜 {club.draft!.losses} 败 · {club.draft!.phase==='end'?'奖励已入库':settled.won?'领取战利品':'重整旗鼓'}</strong>}
+            {draft&&settled&&<strong>{settled.score} · {club.draft!.wins} 胜 {club.draft!.losses} 败 · 赏金契约{club.draft!.met?'达成':'未达成'} · {club.draft!.phase==='end'?'折半入库':club.draft!.phase==='crown'?'封王待领奖':settled.won?'掠夺对手':'重整旗鼓'}</strong>}
             {!draft && settled && (
               <strong>
                 {settled.won ? (settled.firstClear ? '★ 首通成功' : '重玩胜利') : '挑战惜败'} · +{settled.xp} 经验 · +
@@ -191,7 +191,7 @@ export default function CampaignSession({
               </strong>
             )}
             <button type="button" className="circuit-link px-3" onClick={leave}>
-              {draft?'返回征程':'返回战役'}
+              {draft?'返回掠夺选秀':'返回战役'}
             </button>
             {settled?.pack && (
               <button type="button" className="circuit-cta px-4" onClick={() => { if (update(clearCampaignReport)) open(settled.pack!) }}>
