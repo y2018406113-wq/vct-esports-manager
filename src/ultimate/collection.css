@@ -458,3 +458,37 @@
   .ut-highlight-stat{text-align:left}
   .ut-exchange-panel{padding:14px 12px}
 }
+
+.ut header>.ut-guide-trigger{width:auto;padding:0 13px;margin-left:16px;color:var(--gold);border:1px solid #efd39980;border-radius:6px;font-weight:bold;white-space:nowrap}
+.ut header>.ut-guide-trigger:hover{background:#efd39918}
+.ut-guide{margin:auto;width:min(960px,94vw);max-height:88vh;max-height:88dvh;padding:0;background:#11141d;color:#e4e5eb;border:1px solid #efd39966;border-radius:14px;overflow:hidden}
+.ut-guide[open]{display:flex;flex-direction:column}
+.ut-guide::backdrop{background:#020409c9}
+.ut-guide-title{display:flex;align-items:center;justify-content:space-between;padding:10px 20px;border-bottom:1px solid var(--line)}
+.ut .ut-guide-title h2{font-size:21px;margin:0}
+.ut-guide-title button{color:var(--gold);min-width:52px;min-height:44px}
+.ut-guide-body{overflow:auto;overscroll-behavior:contain;padding:18px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;line-height:1.7}
+.ut-guide-body section{background:#ffffff06;border:1px solid var(--line);border-radius:9px;padding:16px}
+.ut-guide-body section:first-child{background:linear-gradient(120deg,#e9b25e17,transparent);border-color:#efd39955}
+.ut-guide-body h3,.ut-guide-body summary,.ut-guide-body dt{color:var(--gold)}
+.ut-guide-body h3{font-size:17px;font-weight:bold}
+.ut-guide-body p,.ut-guide-body dl,.ut-guide-body details{margin-top:8px}
+.ut-guide-body summary{cursor:pointer}
+.ut-guide-body dl{display:grid;grid-template-columns:auto 1fr;gap:9px 14px}
+@media(max-width:1350px){.ut header nav{padding:0}.ut header nav button{padding:0 9px}}
+@media(max-width:1050px){
+  .ut header{height:auto;flex-wrap:wrap;padding:6px 3% 0;justify-content:space-between}
+  .ut header nav{order:3;width:100%;height:46px;justify-content:space-between}
+  .ut header nav button{padding:0 4px}
+}
+@media(max-width:720px){
+  .ut-guide-body{display:block;padding:10px;font-size:14px}
+  .ut-guide-body section+section{margin-top:10px}
+  .ut-guide-title{padding:5px 12px}
+  .ut .ut-guide-title h2{font-size:17px}
+  .ut header{display:grid;grid-template-columns:44px 1fr 1fr 44px}
+  .ut header strong{grid-column:2/4;text-align:center}
+  .ut header>button:last-child{grid-area:1/4}
+  .ut header>.ut-guide-trigger,.ut header>.ut-main{grid-column:span 2;margin:5px 4px;justify-content:center;font-size:14px}
+  .ut header nav{grid-column:1/-1}
+}

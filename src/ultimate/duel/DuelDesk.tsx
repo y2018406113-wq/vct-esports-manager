@@ -198,6 +198,28 @@ function VsCardArray({ side, ids, title, statusText, ready, isSelf }: { side: Si
 }
 
 export default function DuelDesk({ exit }: { exit: () => void }) {
+  if (/\.(tcloudbaseapp\.com|github\.io)\.?$/i.test(location.hostname)) {
+    return <main className="duel-shell duel-studio">
+      <FirstVisitFanNotice />
+      <section className="duel-stage duel-entry">
+        <div className="duel-entry-hero">
+          <small>传奇典藏 · 好友实时对决</small>
+          <h1>约好友对战，请前往主站</h1>
+          <p>当前为纯静态加速镜像，完整支持《传奇典藏》全部单人玩法，包括开包、杯赛、培养、巅峰融合、SBC 和图鉴。</p>
+        </div>
+        <div className="duel-entry-card">
+          <p>实时联机需要主站中继。两站的本地存档各自独立。</p>
+          <a className="duel-primary duel-mirror-link" href="https://djmgr.cn/?legends" target="_blank" rel="noopener noreferrer">打开主站 · https://djmgr.cn/?legends</a>
+          <button onClick={exit}>返回典藏</button>
+        </div>
+      </section>
+      <FooterFanDisclaimer />
+    </main>
+  }
+  return <LiveDuelDesk exit={exit} />
+}
+
+function LiveDuelDesk({ exit }: { exit: () => void }) {
   const [club] = useState(getClub)
   const [resume, setResume] = useState(storedResume)
   const [code, setCode] = useState(() => new URLSearchParams(location.search).get('room') || '')

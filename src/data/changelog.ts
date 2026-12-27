@@ -1,6 +1,6 @@
 import archiveUrl from './changelogArchive.json?url';
 
-export const APP_VERSION = 'v5.3.2';
+export const APP_VERSION = 'v5.4.0';
 
 export interface ChangelogRelease {
   version: string;
@@ -11,14 +11,14 @@ export interface ChangelogRelease {
 
 // Update APP_VERSION and LATEST_CHANGELOG on release; move the old latest to
 // changelogArchive.json, updating ARCHIVE_COUNT. History must stay lazy.
-export const LATEST_CHANGELOG: ChangelogRelease = {version:'v5.3.2',title:'职业下包与开局站位升级',entries:[
-    {title:'安全下包优先',description:'清空包点后带包人优先下包，队友掩护回防口；残秒立即就近安装，遵守4秒下包时限。'},
-    {title:'13图开局站位',description:'校准双方屏障与合法站位区，买枪期或战术暂停可用2D/2.5D拖拽摆位、快捷阵型及半场默认。自动暂停默认关闭，不打断观战。'},
-    {title:'观战与生涯体验',description:'简洁/完整观战切换、自动模拟/秒结算、新手引导、合约跳转、球探扣费确认及财务流水；300+ ACS才触发爆发新闻。'},
-    {title:'2027档案与玩家社区',description:'修正5CM及12名CN选手档案和编辑持久化，更新玩家微信群二维码与域名迁档引导。'},
+export const LATEST_CHANGELOG: ChangelogRelease = {version:APP_VERSION,title:'大版本更新：全新模式「VCT 传奇典藏」公测上线！',entries:[
+    {title:'拆开首赠 5 包',description:'从大厅进入传奇典藏，看 Walkout 登场，选出 5 名不同选手，向五档杯赛发起挑战。'},
+    {title:'把首发练成王牌',description:'打杯赛积累经验，选择突破或协防专精。98 至尊巅峰可从金包、精选包直接开出，也能用满级专精母卡融合。'},
+    {title:'留下代表战',description:'翻转卡牌查看「我的王牌」，一键试阵迎战主题挑战，用多余卡完成传奇 SBC。'},
+    {title:'约好友上主站对决',description:'全图 2.5D 实时转播，VCT 战术暂停暗选交锋。仅用基础卡，禁用培养加成和巅峰卡。'},
   ]};
 
-export const ARCHIVE_COUNT = 44;
+export const ARCHIVE_COUNT = 45;
 let archiveLoad: Promise<readonly ChangelogRelease[]> | undefined;
 
 // Fetch a versioned data asset, not a module: a failed history request must

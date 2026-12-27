@@ -6,6 +6,7 @@ import { activeBonds, applySbcSwaps, requiredGames, bonds, canPick, challenges, 
   openPack, strongestSquad, place, placeIssue, precheckSbc, quests, read, solve, stageOf, submit, type Club, type Quest, type SbcBlockerReason, type SbcPrecheck } from './club'
 import { PhotoMode, Foil, Opening, Player, tierOf } from './Collectibles'
 import { AceCardModal, LegendaryExchangePanel } from './AceCard'
+import { RulesGuide } from './RulesGuide'
 import { Academy } from './Academy'
 import { restoreTrialSquad, THEME_BY_ID } from './challenges'
 import { dexCount, isFullDex } from './legacy'
@@ -252,7 +253,8 @@ function Team({c,save,notify}:Props){
   </div>
 }
 const photoKey='vct_ut_beta_photos'
-function photosEnabled(){
+export function photosEnabled(){
+  if(!import.meta.env.UT_PHOTOS)return false
   try{return localStorage.getItem(photoKey)!=='off'}catch{return true}
 }
 export default function Collection(){
@@ -269,6 +271,7 @@ function WritableCollection({duel}:{duel:()=>void}){
   return <ViewBoundary exit={()=>location.reload()}><ClubHome duel={duel}/></ViewBoundary>
 }
 function ClubHome({duel}:{duel:()=>void}){
+  const [guide,setGuide]=useState(false)
   const [photos,setPhotos]=useState(photosEnabled)
   const [c,setClub]=useState(()=>read(localStorage))
   const [desk,setDesk]=useState(false)
@@ -311,9 +314,11 @@ function ClubHome({duel}:{duel:()=>void}){
       {stage?<Opening key={stage+(c.revision-(c.result?1:0))} pack={stage} club={c} tear={()=>{if(!save(openPack(c,stage)))setStage(undefined)}} finish={next=>{
         if(!c.result || save({...c,result:undefined})){setStage(next);window.scrollTo(0,0)}
       }}/>:<>
+        {guide && <RulesGuide close={()=>setGuide(false)}/>}
         <header>
           <a href="./" aria-label="返回生涯大厅"><ArrowLeft size={19}/></a>
           <strong><i>VCT</i>　传奇典藏 <small>公测 · 2.5 RC</small></strong>
+          <button className="ut-guide-trigger" aria-haspopup="dialog" onClick={()=>setGuide(true)}>玩法规则</button>
           <button className="ut-main" onClick={duel}>好友实时对决</button>
           <nav>{views.map((v,i)=><button key={v} aria-pressed={view===i} onClick={()=>{silence();setMessage('');setView(i);window.scrollTo(0,0)}}>{v}</button>)}</nav>
           <button aria-label={c.muted?'打开音效':'静音'} onClick={()=>{
@@ -322,10 +327,10 @@ function ClubHome({duel}:{duel:()=>void}){
           }}>{c.muted?<VolumeX/>:<Volume2/>}</button>
         </header>
         <div className="ut-body">
-          <button className="ut-photo-toggle" aria-pressed={photos} onClick={()=>{
+          {import.meta.env.UT_PHOTOS && <button className="ut-photo-toggle" aria-pressed={photos} onClick={()=>{
             setPhotos(!photos)
             try{localStorage.setItem(photoKey,photos?'off':'on')}catch{notify('本次切换仅在当前页面生效')}
-          }}>实拍卡面 · {photos?'开':'关'}</button>
+          }}>实拍卡面 · {photos?'开':'关'}</button>}
           {view===0 && <Warehouse {...props} grow={()=>setView(4)} cup={()=>{setDesk(true);window.scrollTo(0,0)}} select={setStage}/>}
           {view===4 && <Academy {...props} team={()=>{setView(2);window.scrollTo(0,0)}} cup={()=>{setDesk(true);window.scrollTo(0,0)}}/>}
           {view===1 && <SBC {...props}/>}

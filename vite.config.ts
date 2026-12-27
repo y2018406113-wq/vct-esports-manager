@@ -2,7 +2,7 @@ import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import postcss from 'postcss';
 import type { Plugin } from 'vite';
@@ -39,6 +39,10 @@ function ios14Styles():Plugin {
 }
 
 export default defineConfig({
+  define: {
+    'import.meta.env.UT_PHOTOS': Object.keys(JSON.parse(readFileSync('scripts/ut-portrait-hashes.json','utf8')))
+      .every(file=>existsSync(resolve('public/portraits/gacha/b',file))),
+  },
   plugins: [react(), tailwindcss(), ios14Styles(), {
     name:'site-police-filing-badge',
     apply:'build',

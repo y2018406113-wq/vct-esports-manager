@@ -1,0 +1,29 @@
+import { renderToStaticMarkup } from 'react-dom/server'
+import { afterEach, expect, it, vi } from 'vitest'
+import { RulesGuide } from './RulesGuide'
+import { photosEnabled } from './Collection'
+import DuelDesk from './duel/DuelDesk'
+import { PhotoMode, Player } from './Collectibles'
+
+afterEach(()=>vi.unstubAllGlobals())
+
+it('指南涵盖入门、培养、杯赛、巅峰、收藏和对决',()=>{
+  const html=renderToStaticMarkup(<RulesGuide close={()=>{}}/>)
+  for(const label of ['首赠 5 包','Lv.4（2600）','世界传奇全明星','0.15%','0.50%','传奇兑换','公平房'])expect(html).toContain(label)
+  expect(html.match(/<section>/g)).toHaveLength(6)
+})
+
+it.each(['a.tcloudbaseapp.com','team.github.io'])('静态镜像 %s 直接引导至主站',hostname=>{
+  vi.stubGlobal('location',{hostname})
+  const html=renderToStaticMarkup(<DuelDesk exit={()=>{}}/>)
+  expect(html).toContain('href="https://djmgr.cn/?legends"')
+  expect(html).not.toContain('duel-create')
+})
+
+it('纯几何构建忽略旧实拍偏好，不渲染图片请求',()=>{
+  vi.stubGlobal('localStorage',{getItem:()=> 'on'})
+  vi.stubEnv('UT_PHOTOS',undefined)
+  const html=renderToStaticMarkup(<PhotoMode.Provider value={photosEnabled()}><Player id="23东京Boaster"/></PhotoMode.Provider>)
+  expect(html).toContain('data-original-art')
+  expect(html).not.toContain('<img')
+})

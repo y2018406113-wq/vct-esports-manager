@@ -1,0 +1,59 @@
+import { useCoachDialog } from '../components/lobby/useCoachDialog'
+import { milestones, peakFusionTiers } from './development'
+
+export function RulesGuide({close}:{close:()=>void}){
+  const ref=useCoachDialog()
+  return <dialog ref={ref} className="ut-guide" aria-labelledby="ut-guide-title"
+    onCancel={event=>{event.preventDefault();close()}}>
+    <div className="ut-guide-title">
+      <h2 id="ut-guide-title">传奇典藏 · 玩法与规则指南</h2>
+      <button data-dialog-start onClick={close}>关闭</button>
+    </div>
+    <div className="ut-guide-body" tabIndex={0}>
+      <section>
+        <h3>01　3 步快速上手</h3>
+        <p><b>拆包组队</b>　在卡包仓库拆完首赠 5 包，每包 3 张。到「梦之队编队」点「一键最强编队」，选出 5 名不同选手。</p>
+        <p><b>打第一场</b>　回仓库点「CN 挑战杯」。从这里一路挑战五档杯赛，赢卡包、经验和冠军碎片。</p>
+        <p><b>培养主力</b>　去「成长中心」选专精，留好多余卡做传奇 SBC，再冲击巅峰融合。</p>
+      </section>
+      <section>
+        <h3>02　卡牌品质与培养</h3>
+        <p>常规培养上限为 R 85、SR 90、SSR 95、S 97。部分高基础 SSR 有保底成长，可超过 95，最高 97。</p>
+        <p><b>累计经验</b>　{milestones.map((xp,i)=>'Lv.'+(i+1)+'（'+xp+'）').join(' → ')}。Lv.2 解锁「突破」或「协防」专精，Lv.4 满级。</p>
+        <p>杯赛档次越高，出场经验越多。输球也有经验，但比赢球少。重复卡可加速成长，不扣卡。</p>
+      </section>
+      <section>
+        <h3>03　下一档杯赛怎么开？</h3>
+        <p>场次按所有档位累计，以下条件需同时满足。</p>
+        <dl>
+          <dt>CN 挑战杯</dt><dd>组好 5 人首发即可参赛</dd>
+          <dt>东京大师赛</dt><dd>CN 1 冠</dd>
+          <dt>洛杉矶冠军赛</dt><dd>东京 1 冠，完赛 12 场</dd>
+          <dt>首尔巅峰殿堂</dt><dd>洛杉矶 1 冠，完赛 24 场，2 名 Lv.3 及以上</dd>
+          <dt>世界传奇全明星</dt><dd>首尔 1 冠，完赛 36 场，3 名 Lv.4</dd>
+        </dl>
+      </section>
+      <section>
+        <h3>04　98 至尊巅峰怎么拿？</h3>
+        <p>Demon1、aspas、ZmjjKK 三选一上场，每套杯赛阵容最多 1 张巅峰。</p>
+        <p><b>开包直出</b>　国际赛金包每包 0.15%，巅峰精选包每包 0.50%。开出即满级，重复自动补偿 120 冠军碎片和 1 个精选包。</p>
+        <p><b>巅峰融合</b>　在成长中心把对应母卡练到 Lv.4 并选好专精。达标后消耗碎片，保留母卡。第 1、2、3 次融合依次提高门槛，直出不计次数。</p>
+        <details><summary>查看三次融合条件</summary>
+          {peakFusionTiers.map((t,i)=><p key={t.played}>第 {i+1} 次　完赛 {t.played} 场，胜 {t.wins} 场，其中洛杉矶及以上 {t.laPlusWins} 胜，满级专精 {t.masters} 人，{t.shards} 碎片。</p>)}
+        </details>
+      </section>
+      <section>
+        <h3>05　收藏、试阵与兑换</h3>
+        <p><b>我的王牌</b>　点开图鉴卡牌，翻面查看生涯履历、最多 3 场代表战和主题刻印。荣誉不加属性。</p>
+        <p><b>传奇主题挑战</b>　根据持卡生成挑战。「一键试阵」先备份 5 人首发，杯赛结束或取消试阵后自动还原。</p>
+        <p><b>传奇 SBC</b>　按任务要求提交多余卡。先预检首发冲突，有合适人选时可一键替补。</p>
+        <p><b>传奇兑换</b>　图鉴点亮 S 10/12 或 SSR 11/13 后，开放对应档位多余卡 4 换 1，每档终身限 2 次。末张、锁卡、首发和试阵备份受保护。集齐 60/60 解锁全息鎏金纪念烫印。</p>
+      </section>
+      <section>
+        <h3>06　好友实时对决</h3>
+        <p>在主站创建房间，把 6 位房间号发给好友。经典战和公平房都只用基础卡，禁用培养加成与巅峰卡。公平房还要求首发均评 ≤ 84，最多 1 张 S。</p>
+        <p>通过全图 2.5D 转播指挥比赛。每队 VCT 教练战术暂停上半场 2 次，下半场重置为 2 次，加时 1 次。战术暗选保密，双方锁定后同步揭示。</p>
+      </section>
+    </div>
+  </dialog>
+}
