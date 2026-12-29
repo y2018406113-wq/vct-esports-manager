@@ -278,10 +278,10 @@ describe('V5.5 第二弹：动态行情转会市场（买卡 + 寄售卖卡 + �
     expect(afterTwo.market!.seed).not.toBe(refreshed.market!.seed)
   })
 
-  it('暗物质黑卡硬核稀缺方案 A：系统货架刷出率 ≤ 1.5%（基准 0.8%）、每批最多 1 张、标价严格落于 [88,000, 128,000]', () => {
-    expect(MARKET_DARK_MATTER_RATE).toBe(0.008)
-    expect(MARKET_DARK_PRICE_MIN).toBe(88000)
-    expect(MARKET_DARK_PRICE_MAX).toBe(128000)
+  it('暗物质黑卡硬核稀缺方案 A：系统货架刷出率 ≤ 0.6%（基准 0.25%）、每批最多 1 张、标价严格落于 [180,000, 240,000]', () => {
+    expect(MARKET_DARK_MATTER_RATE).toBe(0.0025)
+    expect(MARKET_DARK_PRICE_MIN).toBe(180000)
+    expect(MARKET_DARK_PRICE_MAX).toBe(240000)
     const batches = 10000
     let dmBatches = 0
     let dmSeen = 0
@@ -294,15 +294,15 @@ describe('V5.5 第二弹：动态行情转会市场（买卡 + 寄售卖卡 + �
         for (const item of dmItems) {
           dmSeen++
           const dm = darkMatter(item.cardId)!
-          expect(item.basePrice).toBe(dm.ovr >= 99 ? 112000 : 98000)
-          expect(item.price).toBeGreaterThanOrEqual(88000)
-          expect(item.price).toBeLessThanOrEqual(128000)
+          expect(item.basePrice).toBe(dm.ovr >= 99 ? 220000 : 195000)
+          expect(item.price).toBeGreaterThanOrEqual(180000)
+          expect(item.price).toBeLessThanOrEqual(240000)
         }
       }
     }
-    expect(dmSeen).toBeGreaterThan(20)
-    expect(dmBatches / batches).toBeLessThanOrEqual(0.015)
-    expect(dmBatches / batches).toBeGreaterThan(0.003)
+    expect(dmSeen).toBeGreaterThan(8)
+    expect(dmBatches / batches).toBeLessThanOrEqual(0.006)
+    expect(dmBatches / batches).toBeGreaterThan(0.0008)
   })
 
   it('挂牌寄售上限 5 单、118%–135% 溢价、1–2 场自动成交、随时撤单零丢卡、寄售中副本严禁重复消耗', () => {
@@ -343,13 +343,14 @@ describe('V5.5 第二弹：动态行情转会市场（买卡 + 寄售卖卡 + �
   })
 })
 
-describe('V5.5 第二弹：暗物质黑卡（6 张）、0.35% 统计抽样、250 碎片兑换与单人不限张/同名互斥/PvP 禁用', () => {
-  it('6 张暗物质黑卡结构/OVR 公式正确、纯几何零实拍照片、好友联机严格禁用', () => {
-    expect(darkMatters).toHaveLength(6)
+describe('V5.5 第二弹：暗物质黑卡（12 张）、0.25% 统计抽样、400 碎片兑换与单人不限张/同名互斥/PvP 禁用', () => {
+  it('12 张暗物质黑卡结构/OVR 公式正确、纯几何零实拍照片、好友联机严格禁用', () => {
+    expect(darkMatters).toHaveLength(12)
     expect(darkMatters.map(d => d.id)).toEqual([...darkMatterIds])
-    expect(darkMatters.filter(d => d.ovr === 99)).toHaveLength(3)
-    expect(darkMatters.filter(d => d.ovr === 98)).toHaveLength(3)
+    expect(darkMatters.filter(d => d.ovr === 99)).toHaveLength(6)
+    expect(darkMatters.filter(d => d.ovr === 98)).toHaveLength(6)
     expect(darkMatter('黑卡·Boaster')!.iglCalling).toBe(99)
+    expect(darkMatter('黑卡·Munchkin')!.iglCalling).toBe(99)
 
     for (const dm of darkMatters) {
       expect(dm.ovr).toBe(ultimateRating(dm))
@@ -365,9 +366,9 @@ describe('V5.5 第二弹：暗物质黑卡（6 张）、0.35% 统计抽样、250
     }
   })
 
-  it('暗物质黑卡限定包 10 万次抽样 0.35% 黑卡 + 0.50% 巅峰直出，重复黑卡自动补 200 碎片 + 2,500 VC', () => {
+  it('暗物质黑卡限定包 10 万次抽样 0.25% 黑卡 + 0.50% 巅峰直出，重复黑卡自动补 200 碎片 + 2,500 VC', () => {
     const pv = packPreview('darkMatter')
-    expect(pv.rates.dark).toBe(0.0035)
+    expect(pv.rates.dark).toBe(0.0025)
     expect(pv.rates.peak).toBe(0.005)
     const rand = seeded(202655)
     let dmHits = 0
@@ -378,7 +379,7 @@ describe('V5.5 第二弹：暗物质黑卡（6 张）、0.35% 统计抽样、250
       if (darkMatter(hero!)) dmHits++
       else if (hero!.startsWith('巅峰')) peakHits++
     }
-    expect(Math.abs(dmHits / N - 0.0035)).toBeLessThan(0.001)
+    expect(Math.abs(dmHits / N - 0.0025)).toBeLessThan(0.001)
     expect(Math.abs(peakHits / N - 0.005)).toBeLessThan(0.0009)
 
     // Direct pull & duplicate compensation
@@ -397,16 +398,16 @@ describe('V5.5 第二弹：暗物质黑卡（6 张）、0.35% 统计抽样、250
     expect(dup.coins).toBe(100 + DARK_DUP_COINS)
   })
 
-  it('250 暗物质碎片兑换严检 249 拦截与基础卡前置，单人放开多暗物质/巅峰上阵并严守同名互斥', () => {
-    expect(DARK_SHARD_COST).toBe(250)
+  it('400 暗物质碎片兑换严检 399 拦截与基础卡前置，单人放开多暗物质/巅峰上阵并严守同名互斥', () => {
+    expect(DARK_SHARD_COST).toBe(400)
     // Missing base version -> rejected!
     const noBase: Club = { ...initial(), darkShards: DARK_SHARD_COST, owned: {} }
     expect(canCraftDarkMatter(noBase, '黑卡·Boaster')).toContain('任意基础版')
     expect(craftDarkMatter(noBase, '黑卡·Boaster')).toBe(noBase)
 
-    // 249 shards with base version -> strictly rejected!
-    const shortShards: Club = { ...initial(), darkShards: 249, owned: { '23东京Boaster': 1 } }
-    expect(canCraftDarkMatter(shortShards, '黑卡·Boaster')).toContain('250 碎片')
+    // 399 shards with base version -> strictly rejected!
+    const shortShards: Club = { ...initial(), darkShards: 399, owned: { '23东京Boaster': 1 } }
+    expect(canCraftDarkMatter(shortShards, '黑卡·Boaster')).toContain('400 碎片')
     expect(craftDarkMatter(shortShards, '黑卡·Boaster')).toBe(shortShards)
 
     // Owning base version + 250 shards -> succeeds
@@ -450,11 +451,11 @@ describe('V5.5 第二弹：暗物质黑卡（6 张）、0.35% 统计抽样、250
   })
 })
 
-describe('V5.5 第二弹：24 关 VCT 传奇战役（6 章 × 4 关、构筑规则、首通幂等与 BO5 决战）', () => {
-  it('6 大章节 × 4 关 = 24 关结构完整、对手卡有效、逐关解锁与第 6 章构筑规则校验', () => {
-    expect(CAMPAIGN_CHAPTERS).toHaveLength(6)
-    expect(CAMPAIGN_STAGES).toHaveLength(24)
-    expect(new Set(CAMPAIGN_STAGES.map(s => s.id)).size).toBe(24)
+describe('V5.5 第二弹：28 关 VCT 传奇与炼狱试炼战役（7 章 × 4 关、构筑规则、首通幂等与 BO5 决战）', () => {
+  it('7 大章节 × 4 关 = 28 关结构完整、对手卡有效、逐关解锁与第 6–7 章构筑规则校验', () => {
+    expect(CAMPAIGN_CHAPTERS).toHaveLength(7)
+    expect(CAMPAIGN_STAGES).toHaveLength(28)
+    expect(new Set(CAMPAIGN_STAGES.map(s => s.id)).size).toBe(28)
 
     for (const s of CAMPAIGN_STAGES) {
       expect(s.enemyIds).toHaveLength(5)
@@ -466,20 +467,24 @@ describe('V5.5 第二弹：24 关 VCT 传奇战役（6 章 × 4 关、构筑规�
     expect(isStageUnlocked(fresh, 'ch1-1')).toBe(true)
     expect(isStageUnlocked(fresh, 'ch1-2')).toBe(false)
     expect(isStageUnlocked(fresh, 'ch6-4')).toBe(false)
+    expect(isStageUnlocked(fresh, 'ch7-4')).toBe(false)
 
-    // Chapter 6 rules: ch6-1 maxAvg<=92, ch6-2 minCn>=2, ch6-3 minS>=2
+    // Chapter 6 & 7 rules: ch6-1 maxAvg<=92, ch6-2 minCn>=2, ch6-3 minS>=2, ch7-1 minRegions>=4, ch7-2 minS>=5
     const highSquad = ['24首尔ZmjjKK', '23洛杉矶Demon1', '23东京Chronicle', '24首尔Smoggy', '25曼谷CHICHOO']
     expect(campaignLineupIssue(highSquad, CAMPAIGN_BY_ID['ch6-1']!)).toContain('≤ 92')
     const noCnSquad = ['23洛杉矶Demon1', '22伊斯坦布尔aspas', '23东京Derke', 'MaKo', 'nAts']
     expect(campaignLineupIssue(noCnSquad, CAMPAIGN_BY_ID['ch6-2']!)).toContain('至少 2 名 CN 赛区选手')
     const lowSquad = ['Life', 'FengF', 'Lysoar', 'Biank', 'whzy']
     expect(campaignLineupIssue(lowSquad, CAMPAIGN_BY_ID['ch6-3']!)).toContain('至少 2 张 S 级及以上')
+    expect(campaignLineupIssue(lowSquad, CAMPAIGN_BY_ID['ch7-1']!)).toContain('4 大赛区')
+    expect(campaignLineupIssue(lowSquad, CAMPAIGN_BY_ID['ch7-2']!)).toContain('至少 5 张 S 级及以上')
   })
 
-  it('24 关逐关存读档，恢复锁定阵容后每次仅结算一次', () => {
+  it('28 关逐关存读档，恢复锁定阵容后每次仅结算一次', () => {
     let c = fullClub()
     for (const stage of CAMPAIGN_STAGES) {
-      if (stage.rule?.minS) c.squad = ['24首尔ZmjjKK', '23洛杉矶Demon1', 'Lysoar', 'Biank', 'whzy']
+      if (stage.rule?.minRegions) c.squad = ['24首尔ZmjjKK', '23洛杉矶Demon1', '23东京Chronicle', '24上海Munchkin', '24首尔Smoggy']
+      else if (stage.rule?.minS) c.squad = ['24首尔ZmjjKK', '23洛杉矶Demon1', '23东京Chronicle', '24上海Munchkin', '25曼谷CHICHOO']
       c = read(makeStore(enterCampaign(c, stage.id, 'recover-' + stage.order)))
       expect(c.campaignRun?.stageId).toBe(stage.id)
       const final = makeFinal(c.campaignRun!.match, stage.bestOf)
@@ -488,6 +493,7 @@ describe('V5.5 第二弹：24 关 VCT 传奇战役（6 章 × 4 关、构筑规�
       expect(settleCampaign(c, final)).toBe(c)
     }
     expect(c.missions?.progress).toMatchObject({wins:5,stages:2})
+    expect(c.prismaticShards).toBe(32)
   })
 
   it('首通发奖幂等防重领、重玩不重复发首通大礼、第 6-4 暗物质 BO5 决战 7 图 2 Ban 5 Pick 结算正常', () => {
@@ -556,12 +562,13 @@ describe('V5.5 第二弹：24 关 VCT 传奇战役（6 章 × 4 关、构筑规�
     expect(walkHtml).toContain('walk-dark')
 
     const poolHtml = renderToStaticMarkup(<PackPoolModal pack="darkMatter" c={club} onInspect={() => {}} onClose={() => {}} />)
-    expect(poolHtml).toContain('0.35%')
+    expect(poolHtml).toContain('0.25%')
     expect(poolHtml).not.toContain('1.2%')
     expect(poolHtml).toContain('DARK MATTER')
 
     const deluxeHtml = renderToStaticMarkup(<PackPoolModal pack="dm_deluxe" c={club} onInspect={() => {}} onClose={() => {}} />)
-    expect(deluxeHtml).toContain('0.85%')
+    expect(deluxeHtml).toContain('0.65%')
+    expect(deluxeHtml).toContain('0.08%')
     expect(deluxeHtml).not.toContain('2.5%')
 
     const aceHtml = renderToStaticMarkup(<AceCardModal c={club} id="黑卡·Boaster" onClose={() => {}} />)
@@ -596,17 +603,17 @@ describe('v5.6.1 战报清理与余卡交易', () => {
     expect(opened.campaignRun).toBeUndefined()
   })
 
-  it('249 碎片被拒、250+ 碎片在战役、杯赛或旧战报下兑换 Demon1 无比赛误锁且只改变碎片和黑卡收藏', () => {
+  it('399 碎片被拒、400+ 碎片在战役、杯赛或旧战报下兑换 Demon1 无比赛误锁且只改变碎片和黑卡收藏', () => {
     const active = enterCampaign(fullClub(), 'ch1-1', 'campaign')
     const done = settleCampaign(active, makeFinal(active.campaignRun!.match, 1))
     const cup = enter(fullClub(), 'cup')
     expect(cup.cup?.status).toBe('active')
     for (const state of [active, done, cup]) {
-      const blocked = { ...state, darkShards: 249 }
-      expect(canCraftDarkMatter(blocked, '黑卡·Demon1')).toContain('250 碎片')
+      const blocked = { ...state, darkShards: 399 }
+      expect(canCraftDarkMatter(blocked, '黑卡·Demon1')).toContain('400 碎片')
       expect(craftDarkMatter(blocked, '黑卡·Demon1')).toBe(blocked)
 
-      const c = { ...state, darkShards: 303 }
+      const c = { ...state, darkShards: 453 }
       const before = structuredClone(c)
       expect(craftDarkMatter(c, '黑卡·Demon1')).toEqual({ ...before, darkShards: 53, darkOwned: ['黑卡·Demon1'] })
     }

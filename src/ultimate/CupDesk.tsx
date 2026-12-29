@@ -6,7 +6,7 @@ import { MatchErrorBoundary } from '../components/broadcast/MatchErrorBoundary'
 import { activeBonds, buildUltimateTeamMatchPayload, type Club } from './club'
 import { evaluateThemeChallenges, restoreTrialSquad, startThemeTrial, THEME_BY_ID, type ThemeChallengeId } from './challenges'
 import { cnIssue, fitCN, rating } from './eligibility'
-import { cupCoins, cupShards, cupXp, darkMatter, pinnacle, trained } from './development'
+import { cupCoins, cupShards, cupXp, darkMatter, pinnacle, prismatic, trained } from './development'
 import { plans } from './pressure'
 import { validCupLineup, abandonCup, canEnterTour, enter, format, levels, order, stages, tourRequirements, tours, unlocked } from './cup'
 import { packs, type Pack } from './pool'
@@ -121,7 +121,7 @@ export default function CupDesk({club,update,exit,team,open}:Props){
       })}</ol>
       <div className="ut-rival">
         <strong>决赛　{plans[tour].signature}</strong>
-        <span>{tour==='cn'?'基础均评 ≤ 84　·　至多 1 张 S 卡':tour==='tokyo'?'封锁强图　·　保留传奇 IGL 指挥':'连丢 '+(tour==='la'?4:tour==='world'?2:3)+' 分自动暂停　·　'+(tour==='seoul'||tour==='world'?'AI S 卡对称 +2% 适配':'调整攻防节奏')}</span>
+        <span>{tour==='cn'?'基础均评 ≤ 84　·　至多 1 张 S 卡':tour==='tokyo'?'封锁强图　·　保留传奇 IGL 指挥':'连丢 '+(tour==='la'?4:tour==='world'?2:3)+' 分自动暂停　·　'+(tour==='seoul'||tour==='world'?'AI 高阶卡对称适配（S +2% / 黑卡 +5%）':'调整攻防节奏')}</span>
       </div>
       <p className="ut-prize-rule">每胜一轮获得 1 包　·　{event.reward?packs[event.reward].name+'，按系列结算':'70% 青训 / 30% 联赛'}</p>
       {club.trialBackup && <div className="ut-trial-banner" data-testid="ut-trial-banner" role="status">
@@ -195,9 +195,9 @@ export default function CupDesk({club,update,exit,team,open}:Props){
           </div>)}
         </div>}
       </section>
-      {lineup.map(id=>darkMatter(id)??pinnacle(id)).filter(Boolean).map(p=><p key={p!.id} className="ut-prize-rule">{darkMatter(p!.id)?'暗物质黑卡出场':'巅峰出场'}　{p!.name} · {p!.style}</p>)}
-      <p className="ut-prize-rule">本档收益：胜 +{xpRate.win} 经验 / +{coinRate.win} VC / +{shardRate.win} 碎片（夺冠再 +{coinRate.title} VC、+{shardRate.title} 碎片）{tour!=='cn'?' · 总决赛 BO5 胜场经验 +25%、VC +30% 且夺冠额外 +1 碎片':''} · 负 +{xpRate.loss} 经验 / +{coinRate.loss} VC / +{shardRate.loss} 碎片 · 每两败补 1 青训包</p>
-      <p className="ut-prize-rule">本职特工命中修正　·　普通 S +2%　·　98 巅峰 / 暗物质黑卡 +6%　·　单人杯赛不限 98 巅峰与暗物质黑卡上阵数量（同名互斥 · 好友实时对决禁用）</p>
+      {lineup.map(id=>prismatic(id)??darkMatter(id)??pinnacle(id)).filter(Boolean).map(p=><p key={p!.id} className="ut-prize-rule">{prismatic(p!.id)?'幻彩永恒出场':darkMatter(p!.id)?'暗物质黑卡出场':'巅峰出场'}　{p!.name} · {p!.style}</p>)}
+      <p className="ut-prize-rule">本档收益：胜 +{xpRate.win} 经验 / +{coinRate.win} VC / +{shardRate.win} 碎片（夺冠再 +{coinRate.title} VC、+{shardRate.title} 碎片{tour==='world'?'、+4 永恒星辉':''}）{tour!=='cn'?' · 总决赛 BO5 胜场经验 +25%、VC +30% 且夺冠额外 +1 碎片':''} · 负 +{xpRate.loss} 经验 / +{coinRate.loss} VC / +{shardRate.loss} 碎片 · 每两败补 1 青训包</p>
+      <p className="ut-prize-rule">本职特工命中修正　·　普通 S +2%　·　98 巅峰 / 暗物质黑卡 +5%（高阶 AI 对称生效）　·　幻彩永恒 +8%　·　单人杯赛不限上阵数量（同名互斥 · 好友实时对决禁用）</p>
       {last && <p className="ut-prize-rule">{last.receipts.length?'本轮已入仓　'+last.receipts.flatMap(r=>r.packs.map(p=>packs[p].name)).join(' · '):'本轮未获得新卡包'}</p>}
       {error && <p role="alert">{error}</p>}
     </div>

@@ -842,7 +842,7 @@
 .ut .ut-card:before{background:repeating-linear-gradient(163deg,#fff1 0,transparent 1px,transparent 4px),linear-gradient(125deg,transparent 60%,#fff1 61%,transparent 77%)}
 .ut-card.gradeSR:after{box-shadow:inset 0 0 0 2px var(--metal),inset 0 0 0 4px #122138,inset 0 0 0 5px #b2e9ff80}
 .ut-card.gradeSSR:after{box-shadow:inset 0 0 0 3px var(--metal),inset 0 0 0 5px #482e10,inset 0 0 0 6px #ffe8a4,inset 0 0 30px #ffb72e44}
-.ut-card.gradeS:not(.ut-peak):not(.ut-dark){background:repeating-linear-gradient(53deg,transparent 0,transparent 13%,#ffc55c24 13.5%,transparent 14%),linear-gradient(130deg,#2f0308,#aa192a 52%,#1f0910)}
+.ut-card.gradeS:not(.ut-peak):not(.ut-dark):not(.ut-prismatic){background:repeating-linear-gradient(53deg,transparent 0,transparent 13%,#ffc55c24 13.5%,transparent 14%),linear-gradient(130deg,#2f0308,#aa192a 52%,#1f0910)}
 .ut .ut-card.gradeS.ut-peak{--gem:#ffc343;--ink:#4e300a;--metal:#ffe39b;background:radial-gradient(ellipse at center,#70420d,#161009 65%)}
 .ut .ut-card.ut-peak .ut-sash{top:9%;color:#fff1bb;background:#694105}
 .ut .ut-card.ut-dark{background:radial-gradient(ellipse at 72% 35%,#9349c4,transparent 39%),radial-gradient(ellipse at 13% 54%,#56217c,transparent 43%),#090511}
@@ -878,6 +878,194 @@
 .ut-trading{margin:auto;padding:20px 32px;color:#ffebc3;background:#191c27;border:1px solid #ecba64}
 
 dialog.ut-card-dialog,dialog.evo-confirm { margin:auto; color:inherit; border:0; }
+
+/* V7.1: Prismatic Eternal Cards (100 OVR Pure Geometric Holographic Prism) & Walkout 4.0 (Safari 13 / iOS 14 Safe) */
+.ut .ut-card.ut-prismatic,
+.ut-card.ut-prismatic{
+  overflow:hidden;
+  --metal:#fff6d1;--shade:#14082c;--flare:#68fff4;
+  background:
+    radial-gradient(ellipse at 22% 18%,#68fff45c,transparent 48%),
+    radial-gradient(ellipse at 82% 28%,#ff6ec766,transparent 46%),
+    radial-gradient(ellipse at 50% 82%,#ffe8834d,transparent 52%),
+    linear-gradient(128deg,#0c1028 0%,#241046 28%,#102a3d 55%,#391247 78%,#0a0e22 100%);
+  background-size:220% 220%;
+  box-shadow:0 0 0 1px #68fff4cc,0 0 28px #ff6ec777,0 0 46px #68fff444,0 16px 32px -10px #000;
+}
+.ut-card.ut-prismatic:after{
+  background:
+    linear-gradient(112deg,transparent calc(var(--light,72%) - 16%),#68fff455 var(--light,72%),transparent calc(var(--light,72%) + 14%)),
+    linear-gradient(248deg,transparent calc(var(--light2,28%) - 14%),#ff6ec755 var(--light2,28%),transparent calc(var(--light2,28%) + 14%)),
+    linear-gradient(transparent 54%,#180933dd 80%,#090617 97%);
+  box-shadow:inset 0 0 0 2px #fff4c8,inset 0 0 0 4px #1b0c36,inset 0 0 0 6px #68fff4b8,inset 0 0 36px #ff6ec780;
+}
+.ut-card.ut-prismatic .ut-sash{
+  background:linear-gradient(90deg,#0f7c8a,#9a29a8 48%,#c67c16);
+  border-bottom:1px solid #fff4c8;
+  color:#fffdf2;
+  text-shadow:0 1px 6px #000;
+}
+.ut-card.ut-prismatic .ut-number{color:#ffffff;text-shadow:0 0 10px #68fff4,0 2px 6px #000}
+.ut-card.ut-prismatic .ut-number strong{
+  background:linear-gradient(180deg,#ffffff 15%,#68fff4 52%,#ffe883 92%);
+  -webkit-background-clip:text;
+  background-clip:text;
+  color:transparent;
+}
+.ut-prism-rim{
+  position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:2;
+  overflow:hidden;
+}
+.ut-prism-rim:before{
+  content:"";position:absolute;top:-50%;left:-100%;height:200%;width:300%;
+  background:conic-gradient(from 0deg,#68fff4,#ff6ec7,#ffe883,#9c7aff,#5fe8ff,#ff6ec7,#68fff4);
+}
+.ut-prism-rim{
+  clip-path:polygon(0 0,100% 0,100% 100%,0 100%,0 0,3% 2.5%,3% 97.5%,97% 97.5%,97% 2.5%,3% 2.5%);
+  opacity:.9;
+}
+.ut-prismatic .ut-glint{
+  background:linear-gradient(125deg,transparent 24%,#68fff4aa 38%,#ffffffcc 49%,#ff6ec7aa 60%,transparent 74%);
+  clip-path:none;
+  transform:translateX(-135%);
+}
+@keyframes ut-rainbow-turn{to{transform:rotate(360deg)}}
+@keyframes ut-prism-shift{
+  0%{background-position:0% 50%}
+  50%{background-position:100% 50%}
+  100%{background-position:0% 50%}
+}
+@keyframes ut-prism-rim-pulse{
+  0%{opacity:.55;filter:hue-rotate(0deg)}
+  50%{opacity:1;filter:hue-rotate(120deg)}
+  100%{opacity:.55;filter:hue-rotate(240deg)}
+}
+@keyframes ut-prism-beam{
+  0%,100%{opacity:.48;transform:translateX(-50%) scaleX(1)}
+  50%{opacity:.88;transform:translateX(-50%) scaleX(1.16)}
+}
+@media(prefers-reduced-motion:no-preference){
+  .ut-card.ut-prismatic{animation:ut-prism-shift 6s ease-in-out infinite}
+  .ut-prism-rim:before{animation:ut-rainbow-turn 5s linear infinite}
+  .ut-prism-rim{animation:ut-prism-rim-pulse 4.2s linear infinite}
+  .ut-prismatic .ut-glint{animation:ut-scan 3.4s ease-in-out infinite}
+}
+@media(max-width:600px){
+  .walk-prism .ut-starfall span:nth-child(even){display:none}
+  .walk-prism .ut-shockwave{box-shadow:none}
+  .ut-library .ut-card.ut-prismatic,.ut-slots .ut-card.ut-prismatic{animation:none}
+  .ut-library .ut-prism-rim,.ut-slots .ut-prism-rim{animation:none}
+}
+
+/* Walkout 4.0 Prismatic Stage */
+.ut-stage.walk-prism{
+  --metal:#fff6d1;--shade:#14082c;--flare:#68fff4;
+  background:
+    radial-gradient(ellipse at 50% 40%,#3f1568 0,#121a3c 38%,#090616 74%,#03020a 100%);
+}
+.ut-stage.walk-prism .ut-beam{
+  opacity:.74;
+  background:linear-gradient(90deg,transparent 8%,#68fff4 30%,#ff6ec7 50%,#ffe883 70%,transparent 92%);
+  clip-path:polygon(16% 0,84% 0,64% 88%,36% 88%);
+}
+.ut-stage.walk-prism .ut-beam-l{
+  position:absolute;top:0;left:50%;width:44vmax;height:100%;pointer-events:none;
+  background:linear-gradient(90deg,transparent,#68fff4aa 48%,transparent);
+  transform:translateX(-66%) rotate(-18deg);
+  opacity:.55;
+}
+.ut-stage.walk-prism .ut-beam-r{
+  position:absolute;top:0;left:50%;width:44vmax;height:100%;pointer-events:none;
+  background:linear-gradient(90deg,transparent,#ff6ec7aa 52%,transparent);
+  transform:translateX(-34%) rotate(18deg);
+  opacity:.55;
+}
+.ut-stage.walk-prism .ut-shockwave{
+  border-color:#68fff4;
+  box-shadow:0 0 56px #68fff4,inset 0 0 38px #ff6ec7;
+}
+.ut-stage.walk-prism .ut-shockwave-2{
+  border-color:#ffe883;
+  box-shadow:0 0 64px #ff6ec7,inset 0 0 42px #68fff4;
+  animation-delay:.28s;
+}
+.ut-stage.walk-prism .ut-tier-plaque{
+  border-color:#68fff4;
+  background:linear-gradient(100deg,#12243df2,#3c125ff2 48%,#4a2612f2);
+  box-shadow:0 0 50px #68fff488,0 0 34px #ff6ec788,inset 0 0 18px #ffe88355;
+}
+.ut-prism-crest-tag{
+  border-color:#68fff4!important;
+  color:#ffffff!important;
+  background:linear-gradient(90deg,#12495a,#7a1d88,#8a5912)!important;
+  box-shadow:0 0 26px #68fff488!important;
+}
+.ut-stage.walk-prism .prize0{
+  filter:drop-shadow(0 0 42px #68fff4) drop-shadow(0 0 24px #ff6ec7);
+}
+.ut-stage.walk-prism .ut-walk-stats>div{
+  border-color:#68fff480;
+  background:linear-gradient(180deg,#1e1142e6,#09071ae6);
+}
+.ut-prism-comp{
+  border-color:#68fff4!important;
+  background:linear-gradient(95deg,#122d44f2,#44145af2)!important;
+  box-shadow:0 0 30px #68fff466!important;
+}
+.ut-perk-badge.perk-prism{
+  background:linear-gradient(110deg,#12354cf2,#46125ef2 55%,#4a2910f2);
+  border:1px solid #68fff4;
+  color:#f5ffff;
+}
+.ut-pool-rates .rate-pill.prism{
+  border-color:#68fff4;
+  background:linear-gradient(110deg,#12354c,#431159);
+  color:#e8ffff;
+}
+.ut-pool-group.tier-PRISM{
+  border-color:#68fff4aa;
+  background:linear-gradient(125deg,#132c45e6,#33114fe6);
+}
+.ut-pool-group.tier-PRISM .ut-pool-group-head strong{color:#88fff8}
+.ut-pool-item.is-prism{
+  border-left-color:#68fff4;
+  background:linear-gradient(120deg,#162f4a,#33114f);
+}
+.ut-prism-sanctuary{
+  margin:18px 0 22px;padding:18px 20px;
+  border:1px solid #68fff488;
+  background:linear-gradient(125deg,#0f2238e8,#2c1049e8 55%,#14142ae8);
+  box-shadow:0 0 28px #68fff422;
+}
+.ut-prism-grid{
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:14px;
+  margin-top:14px;
+}
+@media(max-width:800px){
+  .ut-prism-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ut-prism-grid .ut-dm-tile{font-size:23px}
+}
+.ut-dm-tile .ut-card{overflow:hidden}
+.ut-prism-reqs{
+  display:grid;
+  gap:6px;
+  margin:10px 0 12px;
+}
+.ut-prism-req{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  font-size:12px;
+  padding:5px 9px;
+  border:1px solid #ffffff1c;
+  background:#0a0d1c99;
+}
+.ut-prism-req.ok{border-color:#68fff488;color:#b8fff9}
+.ut-prism-req b{color:#ffe883}
+.ut-prism-req.ok b{color:#68fff4}
 dialog.ut-card-dialog { width:100%; height:100%; max-width:none; max-height:none; padding:0; }
 dialog.ut-card-dialog:not([open]) { display:none; }
 dialog.evo-confirm { position:fixed; padding:24px; line-height:1.7; border-top:2px solid var(--gold); }

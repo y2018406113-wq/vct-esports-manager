@@ -3,7 +3,8 @@ import { useCoachDialog } from '../components/lobby/useCoachDialog'
 import { activeBonds, bonds, type Club } from './club'
 import { campaignCleared } from './campaign'
 import { order, tours } from './cup'
-import { activateEvo, evoCaps, ownedDarkMatters, trained, type Training } from './development'
+import { activateEvo, darkMatters, evoCaps, ownedDarkMatters, ownedPrismatics, prismatics, trained, type Training } from './development'
+import { CAMPAIGN_STAGES } from './campaign'
 import { pool } from './pool'
 import { dexCount } from './legacy'
 import { Player } from './Collectibles'
@@ -15,7 +16,7 @@ export function bonus(name:string){
 }
 export function Chemistry({lineup,training}:{lineup:string[],training?:Training}){
   const active=activeBonds(lineup,training)
-  return <div className="ut-chem">化学反应 {active.length} / 12 · 单人每人合计至多 +3
+  return <div className="ut-chem">化学反应 {active.length} / {bonds.length} · 单人每人合计至多 +3
     {bonds.filter(b=>active.includes(b.name)).map(b=><span key={b.name}>✦ {b.name} · {b.details} · {bonus(b.name)}</span>)}
   </div>
 }
@@ -69,7 +70,7 @@ export function honors(c:Club){
   const cups=order.map(t=>c.trophies?.[t]??0)
   return {cups,unassigned:Math.max(0,(c.titles??0)-cups.reduce((a,b)=>a+b,0)),crowns:c.crowns??0,
     stages:campaignCleared(c).length,evo:Object.values(c.training??{}).filter(t=>t.evo?.stage===3).length,
-    dark:ownedDarkMatters(c).length,dex:dexCount(c),active:activeBonds(c.squad,c.training)}
+    dark:ownedDarkMatters(c).length,prismatic:ownedPrismatics(c).length,dex:dexCount(c),active:activeBonds(c.squad,c.training)}
 }
 export function poster(c:Club,name:string,canvas:HTMLCanvasElement){
   canvas.width=1200
@@ -122,10 +123,10 @@ export function poster(c:Club,name:string,canvas:HTMLCanvasElement){
   })
   label('✦  '+(h.active.join('    /    ')||'自由阵容'),54,460,22,mint)
   label(order.map((t,i)=>tours[t].name+' ×'+h.cups[i]).join('     '),54,514,21)
-  label('总冠 '+(c.titles??0)+'     战役 '+h.stages+'/24     EVO '+h.evo+'     暗物质 '+h.dark+'/6     图鉴 '+h.dex+'/'+pool.length,54,565,25,gold)
+  label('总冠 '+(c.titles??0)+'     战役 '+h.stages+'/'+CAMPAIGN_STAGES.length+'     幻彩 '+h.prismatic+'/'+prismatics.length+'     暗物质 '+h.dark+'/'+darkMatters.length+'     图鉴 '+h.dex+'/'+pool.length,54,565,24,gold)
   g.fillStyle=mint
   g.fillRect(54,603,1090,2)
-  label('LEGENDS     /     V5.7',54,645,18,mint)
+  label('LEGENDS     /     V7.1',54,645,18,mint)
   label('djmgr.cn',1020,646,24)
   return canvas.toDataURL('image/png')
 }
@@ -137,7 +138,7 @@ export function TrophyRoom({c}:{c:Club}){
     <small>CLUB RECORD　/　总冠 {c.titles??0}　{h.unassigned?'含旧档未分档 '+h.unassigned+' 冠':''}</small>
     <h2>荣誉陈列室　♛ {h.crowns} 次封王</h2>
     <div className="ut-prizes">{order.map((t,i)=><div key={t}><b>🏆 {tours[t].name}</b> × {h.cups[i]}</div>)}</div>
-    <p>传奇战役 {h.stages}/24　·　EVO {h.evo}　·　暗物质 {h.dark}/6　·　图鉴 {h.dex}/{pool.length}</p>
+    <p>传奇战役 {h.stages}/{CAMPAIGN_STAGES.length}　·　EVO {h.evo}　·　幻彩永恒 {h.prismatic}/{prismatics.length}　·　暗物质 {h.dark}/{darkMatters.length}　·　图鉴 {h.dex}/{pool.length}</p>
     <div className="ut-offers">{c.squad.map((id,i)=>id?<Player key={i} id={id} training={c.training}/>:<div key={i}>0{i+1}　待招募</div>)}</div>
     <Chemistry lineup={c.squad} training={c.training}/>
     <div className="ut-actions"><input aria-label="俱乐部名" maxLength={18} value={name} onChange={e=>{rename(e.target.value);show('')}}/>

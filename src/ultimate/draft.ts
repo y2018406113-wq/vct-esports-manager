@@ -4,25 +4,30 @@ import { draftPrice as price, darkMatters, edition, isSupreme, peaks } from './d
 import { CAMPAIGN_STAGES, buildCampaignFixture, validatedResult, type CampaignRun, type FinalSnapshot } from './campaign'
 import type { MatchRules } from '../engine/SimulationLoop'
 
+export const DRAFT_TICKET_COST = 3000
+export const DRAFT_DAILY_PAID_LIMIT = 3
+export const DRAFT_BUDGET = 13
+export const DRAFT_REROLLS = 1
+
 export const hexes={
-  手枪局统御:'每半场首回合战术 +16',
-  残局收割机:'全员冷静、残局 +7',
-  下狗逆袭:'每名 R / SR 提供全队战术 +3，至少 +2',
-  决斗双核:'首杀前战术 +4，双决斗时提升到 +12',
-  铁血指挥:'队长指挥、阅读 +12，全员意识 +3',
-  连胜势能:'全队五维 +1，每胜再 +1',
-  控图窒息:'全员道具 +6，防守评级 +6',
-  极限翻盘:'落后时战术 +10，落后 4 分起 +16',
+  手枪局统御:'每半场首回合战术 +10',
+  残局收割机:'全员冷静、残局 +5',
+  下狗逆袭:'每名 R / SR 提供全队战术 +2，至少 +2',
+  决斗双核:'首杀前战术 +3，双决斗时提升到 +8',
+  铁血指挥:'队长指挥、阅读 +10，全员意识 +2',
+  连胜势能:'全队五维 +1，每 2 胜再 +1（上限 +2）',
+  控图窒息:'全员道具 +4，防守评级 +4',
+  极限翻盘:'落后时战术 +7，落后 4 分起 +11',
 }
 type Hex=keyof typeof hexes
 export const positions=['决斗','先锋','控场','哨卫','自由']
 export const contracts={
   steady:{name:'稳健推进',rule:'正常难度 · 胜利后掠夺或强化',bonus:'保留本档基础奖励'},
-  risk:{name:'绝境豪赌',rule:'对手全图熟练度 +6、均评 +3',bonus:'获胜 +600 VC · +4 暗物质碎片'},
-  blitz:{name:'速通零封',rule:'单图净胜 ≥5 分，决赛须 2∶0',bonus:'达标 +1 国际赛金包 · +3 暗物质碎片'},
+  risk:{name:'绝境豪赌',rule:'对手全图熟练度 +8、均评 +4',bonus:'获胜 +400 VC · +2 暗物质碎片'},
+  blitz:{name:'速通零封',rule:'单图净胜 ≥5 分，BO3 须 2∶0',bonus:'达标 +1 联赛常规包 · +1 暗物质碎片'},
 }
 export type Contract=keyof typeof contracts
-interface Reward {coins:number,shards:number,gold:number,pack:Pack}
+interface Reward {coins:number,shards:number,starlight:number,gold:number,league:number,pack:Pack}
 export interface Draft {
   id:string
   lineup:string[]
@@ -36,36 +41,70 @@ export interface Draft {
   run?:CampaignRun
   budget:number
   rerolls:number
-  bounty:{coins:number,shards:number,gold:number}
+  bounty:{coins:number,shards:number,gold:number,league?:number}
   contract?:Contract
   met?:boolean
   recruit?:string
   receipt?:Reward
   legacySlot?:number
 }
-export const prizes:{coins:number,pack:Pack,shards:number}[]=[
-  {coins:400,pack:'basic',shards:0},{coins:800,pack:'league',shards:0},
-  {coins:1400,pack:'league',shards:3},{coins:2400,pack:'gold',shards:6},
-  {coins:4000,pack:'elite',shards:12},{coins:6500,pack:'darkMatter',shards:20},
+export const prizes:{coins:number,pack:Pack,shards:number,starlight:number}[]=[
+  {coins:200,pack:'basic',shards:0,starlight:0},
+  {coins:500,pack:'basic',shards:0,starlight:0},
+  {coins:1000,pack:'league',shards:1,starlight:0},
+  {coins:1800,pack:'gold',shards:3,starlight:0},
+  {coins:2800,pack:'elite',shards:6,starlight:0},
+  {coins:4200,pack:'legend',shards:10,starlight:3},
 ]
-export function vault(d:Draft,half=false):Reward{
+export function draftPaidUsed(c:Club,day=new Date().toDateString()):number{
+  return c.draftPaidDay===day?(c.draftPaidCount??0):0
+}
+export function draftPaidRemaining(c:Club,day=new Date().toDateString()):number{
+  return Math.max(0,DRAFT_DAILY_PAID_LIMIT-draftPaidUsed(c,day))
+}
+export function canStartDraft(c:Club,day=new Date().toDateString()):string{
+  if(c.draft&&c.draft.phase!=='end')return '当前有进行中的掠夺选秀'
+  const free=day!==c.ticketDay, tickets=c.tickets??0
+  if(free||tickets>0)return ''
+  if(draftPaidRemaining(c,day)<=0)return '今日付费入场已达上限（'+DRAFT_DAILY_PAID_LIMIT+'/'+DRAFT_DAILY_PAID_LIMIT+' 场），明日 0 点重置'
+  if((c.coins??0)<DRAFT_TICKET_COST)return '电竞币不足（需 '+DRAFT_TICKET_COST.toLocaleString('en-US')+' VC）'
+  return ''
+}
+export function vault(d:Draft,busted=false):Reward{
   const base=prizes[d.wins]!
-  const divisor=half?2:1
-  const savings=d.lineup.length===5?150*d.budget:0
-  return {coins:Math.floor((base.coins+d.bounty.coins+savings)/divisor),
-    shards:Math.floor((base.shards+d.bounty.shards)/divisor),gold:Math.floor(d.bounty.gold/divisor),pack:base.pack}
+  if(busted){
+    // 累计两败出局：清零本局全部累计 VC、暗物质碎片、永恒星辉与额外赏金包，仅留基础参与包。
+    return {coins:0,shards:0,starlight:0,gold:0,league:0,pack:'basic'}
+  }
+  const savings=d.lineup.length===5?100*d.budget:0
+  return {
+    coins:base.coins+d.bounty.coins+savings,
+    shards:base.shards+d.bounty.shards,
+    starlight:base.starlight,
+    gold:d.bounty.gold,
+    league:d.bounty.league??0,
+    pack:base.pack,
+  }
 }
 function pay(c:Club,d:Draft,reward:Reward):Club{
   const stock={...c.stock}
   stock[reward.pack]=(stock[reward.pack]??0)+1
   if(reward.gold)stock.gold=(stock.gold??0)+reward.gold
-  return {...c,stock,coins:(c.coins??0)+reward.coins,darkShards:(c.darkShards??0)+reward.shards,
-    crowns:(c.crowns??0)+Number(d.wins===5),draft:{...d,phase:'end',receipt:reward,options:[]}}
+  if(reward.league)stock.league=(stock.league??0)+reward.league
+  return {
+    ...c,
+    stock,
+    coins:(c.coins??0)+reward.coins,
+    darkShards:(c.darkShards??0)+reward.shards,
+    prismaticShards:(c.prismaticShards??0)+reward.starlight,
+    crowns:(c.crowns??0)+Number(d.wins===5),
+    draft:{...d,phase:'end',receipt:reward,options:[]},
+  }
 }
-export function extract(c:Club,choice:'leave'|'push'|'darkMatter'|'legend'):Club{
+export function extract(c:Club,choice:'leave'|'push'|'legend'|'elite'):Club{
   const d=c.draft
   if(!d)return c
-  if(d.phase==='crown'&&d.wins===5&&(choice==='darkMatter'||choice==='legend'))return pay(c,d,{...vault(d),pack:choice})
+  if(d.phase==='crown'&&d.wins===5&&(choice==='legend'||choice==='elite'))return pay(c,d,{...vault(d),pack:choice})
   if(d.phase!=='extract'||(d.wins!==3&&d.wins!==4))return c
   if(choice==='leave')return pay(c,d,vault(d))
   if(choice==='push')return {...c,draft:{...d,phase:'ready'}}
@@ -100,9 +139,10 @@ function offers(d:Draft,previous:string[]=[]){
   const choices:string[]=[]
   const used=new Set([...previous,...d.lineup].map(id=>edition(id)!.name))
   const normal=pool.filter(p=>!used.has(p.name)&&(!missing.length||p.role===missing[0]))
+  // 幻彩永恒彩卡永不进入掠夺选秀池；仅 98 巅峰与暗物质黑卡可作为闪耀候选（首现 14%，闪耀重摇 30%）。
   const high=[...peaks,...darkMatters].filter(p=>!used.has(p.name)&&(missing.includes(p.role)||missing.length<5-d.lineup.length))
   const add=(id:string)=>{choices.push(id);used.add(edition(id)!.name)}
-  if(high.length&&Math.random()<(previous.some(isSupreme)?.72:.28))add(draw(high).id)
+  if(high.length&&Math.random()<(previous.some(isSupreme)?0.30:0.14))add(draw(high).id)
   while(choices.length<3){
     const force=choices.length===2&&!choices.some(id=>price(id)<=spendingLimit(d))
     const eligible=normal.filter(p=>!used.has(p.name)&&(!force||price(p.id)<=spendingLimit(d)))
@@ -116,16 +156,40 @@ export function reroll(c:Club):Club{
   return {...c,draft:{...d,rerolls:d.rerolls-1,options:offers(d,d.options)}}
 }
 function opponent(wins:number){
-  return draw(CAMPAIGN_STAGES.filter(s=>s.chapter===wins+1)).id
+  const chapter=wins<=1?wins+1:wins===2?3:wins===3?5:6
+  const list=CAMPAIGN_STAGES.filter(s=>s.chapter===chapter && (wins<4 || s.indexInChapter>=2))
+  return draw(list.length?list:CAMPAIGN_STAGES.filter(s=>s.chapter===chapter)).id
 }
 export function startDraft(c:Club,day=new Date().toDateString()):Club{
-  if(c.draft&&c.draft.phase!=='end')return c
+  if(canStartDraft(c,day))return c
   const free=day!==c.ticketDay, tickets=c.tickets??0
-  const cost=free||tickets?0:1500
-  if((c.coins??0)<cost)return c
-  const draft:Draft={id:'draft-'+crypto.getRandomValues(new Uint32Array(2)).join('-'),budget:15,rerolls:2,bounty:{coins:0,shards:0,gold:0},lineup:[],boosts:{},hex:[],options:[],phase:'pick',wins:0,losses:0,opponent:opponent(0)}
+  const usingPaid=!free&&tickets<=0
+  const cost=usingPaid?DRAFT_TICKET_COST:0
+  const nextPaidCount=usingPaid?draftPaidUsed(c,day)+1:draftPaidUsed(c,day)
+  const draft:Draft={
+    id:'draft-'+crypto.getRandomValues(new Uint32Array(2)).join('-'),
+    budget:DRAFT_BUDGET,
+    rerolls:DRAFT_REROLLS,
+    bounty:{coins:0,shards:0,gold:0,league:0},
+    lineup:[],
+    boosts:{},
+    hex:[],
+    options:[],
+    phase:'pick',
+    wins:0,
+    losses:0,
+    opponent:opponent(0),
+  }
   draft.options=offers(draft)
-  return {...c,ticketDay:day,tickets:free?tickets:Math.max(0,tickets-1),coins:(c.coins??0)-cost,draft}
+  return {
+    ...c,
+    ticketDay:day,
+    tickets:free?tickets:Math.max(0,tickets-1),
+    draftPaidDay:usingPaid?day:c.draftPaidDay,
+    draftPaidCount:usingPaid?nextPaidCount:c.draftPaidCount,
+    coins:(c.coins??0)-cost,
+    draft,
+  }
 }
 export function defeated(d:Draft){
   const m=d.run?.match
@@ -173,56 +237,62 @@ export function choose(c:Club,value:string):Club{
     default:return c
   }
 }
-export const formatOf=(d:Draft)=>d.wins===4?3:1
+export const formatOf=(d:Draft)=>d.wins>=3?3:1
 export const rival=(d:Draft)=>CAMPAIGN_STAGES.find(s=>s.id===d.opponent)!
-export const rivalRating=(d:Draft)=>76+4*d.wins
+export const rivalRating=(d:Draft)=>[84,88,92,95,98][d.wins]??98
 export function kickoff(c:Club,contract:Contract):Club{
   const d=c.draft
-  if(!d||d.phase!=='ready'||!Object.hasOwn(contracts,contract))return c
+  if(!d||d.phase!=='ready'||!Object.prototype.hasOwnProperty.call(contracts,contract))return c
   const stage=rival(d),runId=d.id+'-'+(d.wins+d.losses)
-  const match=buildCampaignFixture(runId,{...stage,enemyOvr:rivalRating(d)+(contract==='risk'?3:0)},d.lineup)
+  const baseMastery=[80,83,86,89,92][d.wins]??92
+  const match=buildCampaignFixture(runId,{...stage,mapMastery:baseMastery,enemyOvr:rivalRating(d)+(contract==='risk'?4:0)},d.lineup)
   if(contract==='risk'){
     const mastery=match.teamB.mapMastery
-    for(const map of Object.keys(mastery) as (keyof typeof mastery)[])mastery[map]+=6
+    for(const map of Object.keys(mastery) as (keyof typeof mastery)[])mastery[map]+=8
   }
   const team=match.teamA
+  // 临时队按胜场磨合，后两轮面对双 BO3 时带入已积累的地图经验。
+  for(const map of Object.keys(team.mapMastery) as (keyof typeof team.mapMastery)[])team.mapMastery[map]=80+5*d.wins
+  const streakGain=d.hex.includes('连胜势能')?Math.min(2,1+Math.floor(d.wins/2)):0
   for(const p of team.roster){
     const boost=d.boosts[match.versions[p.id]!]??0
     p.rating=Math.min(99,p.rating+boost)
     for(const stat of ['aim','clutch','composure','utility','gameSense'] as const){
-      p[stat]=Math.min(99,p[stat]+boost+(d.hex.includes('连胜势能')?1+d.wins:0))
+      p[stat]=Math.min(99,p[stat]+boost+streakGain+2*d.wins)
     }
     if(d.hex.includes('残局收割机')){
-      p.clutch=Math.min(99,p.clutch+7)
-      p.composure=Math.min(99,p.composure+7)
+      p.clutch=Math.min(99,p.clutch+5)
+      p.composure=Math.min(99,p.composure+5)
     }
-    if(d.hex.includes('控图窒息'))p.utility=Math.min(99,p.utility+6)
+    if(d.hex.includes('控图窒息'))p.utility=Math.min(99,p.utility+4)
     if(d.hex.includes('铁血指挥')){
-      p.gameSense=Math.min(99,p.gameSense+3)
+      p.gameSense=Math.min(99,p.gameSense+2)
       if(p.isIgl){
-        p.iglCalling=Math.min(99,p.iglCalling!+12)
-        p.iglReading=Math.min(99,p.iglReading!+12)
+        p.iglCalling=Math.min(99,p.iglCalling!+10)
+        p.iglReading=Math.min(99,p.iglReading!+10)
       }
     }
   }
   team.name='选秀梦之队'
   team.attackRating=Math.round(team.roster.reduce((s,p)=>s+p.rating,0)/5)
-  team.defenseRating=team.attackRating+(d.hex.includes('控图窒息')?6:0)
+  team.defenseRating=team.attackRating+(d.hex.includes('控图窒息')?4:0)
   return {...c,draft:{...d,phase:'live',contract,met:undefined,run:{runId,stageId:stage.id,lineup:d.lineup,match}}}
 }
 export function draftRules(d:Draft,rules:MatchRules):MatchRules{
   const rows=d.lineup.map(id=>edition(id)!)
   const cheap=rows.filter(p=>p.grade==='R'||p.grade==='SR').length
   const dual=rows.filter(p=>p.role==='决斗').length>=2
+  const aiHex=d.wins>=4?5:d.wins===3?3:d.wins===2?2:0
   return {...rules,contact(frame,series){
     rules.contact?.(frame,series)
     const a=frame.teamAScore!,b=frame.teamBScore!
-    let boost=0
-    if(d.hex.includes('手枪局统御')&&(a+b===0||a+b===12))boost+=16
-    if(d.hex.includes('下狗逆袭'))boost+=Math.max(2,cheap*3)
-    if(d.hex.includes('决斗双核')&&!frame.firstBloodTaken)boost+=dual?12:4
-    if(d.hex.includes('极限翻盘')&&a<b)boost+=b-a>=4?16:10
-    frame.teamAStyleRating=Math.min(120,frame.teamAStyleRating!+boost)
+    let boost=2*d.hex.length
+    if(d.hex.includes('手枪局统御')&&(a+b===0||a+b===12))boost+=10
+    if(d.hex.includes('下狗逆袭'))boost+=Math.max(2,cheap*2)
+    if(d.hex.includes('决斗双核')&&!frame.firstBloodTaken)boost+=dual?8:3
+    if(d.hex.includes('极限翻盘')&&a<b)boost+=b-a>=4?11:7
+    frame.teamAStyleRating=Math.min(110,frame.teamAStyleRating!+boost)
+    if(aiHex>0)frame.teamBStyleRating=Math.min(110,frame.teamBStyleRating!+aiHex)
   }}
 }
 export function settleDraft(c:Club,s:FinalSnapshot):Club{
@@ -232,9 +302,9 @@ export function settleDraft(c:Club,s:FinalSnapshot):Club{
   const wins=d.wins+Number(won),losses=d.losses+Number(!won)
   const met=won&&(d.contract!=='blitz'||(formatOf(d)===3?s.bo3.teamBMapsWon===0:
     s.mapScoreRecords[0]!.teamAScore-s.mapScoreRecords[0]!.teamBScore>=5))
-  const bounty={...d.bounty}
-  if(met&&d.contract==='risk'){bounty.coins+=600;bounty.shards+=4}
-  if(met&&d.contract==='blitz'){bounty.gold++;bounty.shards+=3}
+  const bounty={...d.bounty,league:d.bounty.league??0}
+  if(met&&d.contract==='risk'){bounty.coins+=400;bounty.shards+=2}
+  if(met&&d.contract==='blitz'){bounty.league+=1;bounty.shards+=1}
   const draft:Draft={...d,wins,losses,met,bounty,phase:wins===5?'crown':won?'loot':'ready',
     opponent:won&&wins<5?opponent(wins):d.opponent,
     run:{...run,live:undefined,preparation:undefined,settled:{won,score,firstClear:false,coins:0,xp:0,darkShards:0}}}

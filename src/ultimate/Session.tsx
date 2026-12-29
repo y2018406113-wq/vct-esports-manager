@@ -3,7 +3,7 @@ import { LiveMatchView, type IndependentSession } from '../components/broadcast/
 import { AudioEngine } from '../engine/AudioEngine'
 import { createMatchStore } from '../store/useMatchStore'
 import type { Club } from './club'
-import { darkMatter, matchRewards, pinnacle } from './development'
+import { darkMatter, matchRewards, pinnacle, prismatic } from './development'
 import { Foil } from './Collectibles'
 import { packs, type Pack } from './pool'
 import { scouting, tactics } from './pressure'
@@ -82,7 +82,7 @@ export default function Session({club,update,exit,open}:{club:Club,update:Update
   },[session])
   const [debut]=useState(!club.cup!.live)
   const tour=club.cup!.tour??'cn'
-  const star=club.cup!.lineup.map(id=>darkMatter(id)??pinnacle(id)).find(Boolean)
+  const star=club.cup!.lineup.map(id=>prismatic(id)??darkMatter(id)??pinnacle(id)).find(Boolean)
   const resultIndex=club.cup!.results.findIndex(r=>r.id===session.config.matchId)
   const result=resultIndex>=0?club.cup!.results[resultIndex]:undefined
   const rewards=result?.receipts.flatMap(r=>r.packs)??[]
@@ -96,11 +96,11 @@ export default function Session({club,update,exit,open}:{club:Club,update:Update
   </div>
   return <div className="ut-match" onPointerDownCapture={()=>{if(!club.muted)unlock()}} onKeyDownCapture={()=>{if(!club.muted)unlock()}}>
     {warning}
-    <LiveMatchView session={session} broadcastSlot={<Broadcast star={debut?star:undefined} badge={notice||(star?(darkMatter(star.id)?'暗物质 · ':'巅峰 · ')+star.name+'　':'')+badge} active={active} bulletin={bulletin}/>} onExitToCareer={leave}
+    <LiveMatchView session={session} broadcastSlot={<Broadcast star={debut?star:undefined} badge={notice||(star?(prismatic(star.id)?'幻彩永恒 · ':darkMatter(star.id)?'暗物质 · ':'巅峰 · ')+star.name+'　':'')+badge} active={active} bulletin={bulletin}/>} onExitToCareer={leave}
     resultFooter={<div className="ut-drops">
       {warning}
       <div className="ut-bundle">{rewards.map((p,i)=><Foil key={i} pack={p}/>)}</div>
-      {result&&<strong>{won?'胜利 · +'+gainedXp+' 经验':'惜败 · +'+gainedXp+' 经验'}　+{gainedCoins} VC　+{gainedShards} 碎片　{rewards.length} 包入仓</strong>}
+      {result&&<strong>{won?'胜利 · +'+gainedXp+' 经验':'惜败 · +'+gainedXp+' 经验'}　+{gainedCoins} VC　+{gainedShards} 碎片{champion&&tour==='world'?'　+4 永恒星辉':''}　{rewards.length} 包入仓</strong>}
       <button type="button" className="circuit-link px-3" onClick={leave}>返回杯赛</button>
       {first && <button type="button" className="circuit-cta px-4" onClick={()=>open(first)}>拆{packs[first].name} →</button>}
     </div>}/></div>

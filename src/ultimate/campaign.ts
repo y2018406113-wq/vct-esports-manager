@@ -9,6 +9,7 @@ import {
   DUPLICATE_BOOST_CAP,
   DUPLICATE_BOOST_STEP,
   edition,
+  isSupreme,
   MAX_XP,
   type Training,
 } from './development'
@@ -23,6 +24,7 @@ export interface CampaignRule {
   maxAvg?: number
   minCn?: number
   minS?: number
+  minRegions?: number
 }
 
 export interface CampaignStage {
@@ -42,10 +44,12 @@ export interface CampaignStage {
   firstClear: {
     coins: number
     darkShards: number
+    prismaticShards?: number
     pack?: Pack
   }
   replayCoins: number
   replayXp: number
+  replayStarlight?: number
 }
 
 export interface CampaignChapter {
@@ -62,6 +66,7 @@ export const CAMPAIGN_CHAPTERS: readonly CampaignChapter[] = [
   { chapter: 4, title: '2024 首尔 CN 登顶', era: 'CHAMPIONS SEOUL 2024', summary: '见证 CN 赛区历史性夺冠之路，总决赛真 BO5 对决 24 EDG！' },
   { chapter: 5, title: '2025 曼谷 & 多伦多新王', era: 'BANGKOK & TORONTO 2025', summary: '直面 T1 铁血推进、XLG 锐气与 25 国际新王 BO5 终局。' },
   { chapter: 6, title: '暗物质巅峰试炼', era: 'DARK MATTER TRIALS', summary: '终极构筑限制与 5 张暗物质黑卡全明星 BO5 终极决战！' },
+  { chapter: 7, title: '炼狱试炼', era: 'HELL TRIALS · PRISMATIC', summary: '直面 OVR 99–100 暗物质与幻彩永恒四真神 BO5 终极考验，赢取永恒星辉并解锁幻彩铸造资格！' },
 ] as const
 
 export const CAMPAIGN_STAGES: readonly CampaignStage[] = [
@@ -190,28 +195,28 @@ export const CAMPAIGN_STAGES: readonly CampaignStage[] = [
     id: 'ch5-1', chapter: 5, indexInChapter: 0, order: 16,
     title: 'T1 铁血推进', subtitle: '曼谷冠军铁血班底', enemyName: '25 T1',
     enemyIds: ['25曼谷iZu', '25曼谷stax', '24首尔Meteor', 'BuZz', 'MaKo'], enemyOvr: 92, bestOf: 1,
-    mapMastery: 82, focusMaps: ['corrode', 'haven'],
+    mapMastery: 90, focusMaps: ['corrode', 'haven'],
     firstClear: { coins: 1200, darkShards: 5, pack: 'gold' }, replayCoins: 340, replayXp: 95,
   },
   {
     id: 'ch5-2', chapter: 5, indexInChapter: 1, order: 17,
     title: 'G2 复仇之火', subtitle: '美洲霸主极致运营 BO3', enemyName: '25 G2',
     enemyIds: ['valyn', 'leaf', 'trent', 'JonahP', 'Cryocells'], enemyOvr: 94, bestOf: 3,
-    mapMastery: 84, focusMaps: ['bind', 'lotus'],
+    mapMastery: 90, focusMaps: ['bind', 'lotus'],
     firstClear: { coins: 1400, darkShards: 6, pack: 'elite' }, replayCoins: 400, replayXp: 110,
   },
   {
     id: 'ch5-3', chapter: 5, indexInChapter: 2, order: 18,
     title: 'XLG & WOL CN 锐气', subtitle: 'CN 新生代冠军班底 BO3', enemyName: 'CN 新势力',
     enemyIds: ['25多伦多Rarga', 'Spring', 'Happywei', 'SiuFatBB', 'Kai'], enemyOvr: 95.5, bestOf: 3,
-    mapMastery: 85, focusMaps: ['summit', 'abyss'],
+    mapMastery: 90, focusMaps: ['summit', 'abyss'],
     firstClear: { coins: 1700, darkShards: 7, pack: 'elite' }, replayCoins: 460, replayXp: 120,
   },
   {
     id: 'ch5-4', chapter: 5, indexInChapter: 3, order: 19,
     title: '25 新王加冕 BO5', subtitle: '曼谷与多伦多冠军合流 BO5', enemyName: '25 新王联队',
     enemyIds: ['25曼谷CHICHOO', '25多伦多Rarga', '25曼谷iZu', '25曼谷stax', 'PatMen'], enemyOvr: 97, bestOf: 5,
-    mapMastery: 86, focusMaps: ['summit', 'lotus'],
+    mapMastery: 90, focusMaps: ['summit', 'lotus'],
     firstClear: { coins: 2200, darkShards: 12, pack: 'darkMatter' }, replayCoins: 580, replayXp: 150,
   },
 
@@ -219,34 +224,68 @@ export const CAMPAIGN_STAGES: readonly CampaignStage[] = [
   {
     id: 'ch6-1', chapter: 6, indexInChapter: 0, order: 20,
     title: '限制级突围', subtitle: '基础均评 ≤ 92 奇袭欧陆精英 BO3', enemyName: '欧洲银河',
-    enemyIds: ['23东京Derke', '23东京Chronicle', '23东京Alfajer', '23东京Leo', 'kaajak'], enemyOvr: 95, bestOf: 3,
-    mapMastery: 85, focusMaps: ['haven', 'lotus'],
+    enemyIds: ['23东京Derke', '23东京Chronicle', '23东京Alfajer', '23东京Leo', 'kaajak'], enemyOvr: 95.5, bestOf: 3,
+    mapMastery: 90, focusMaps: ['haven', 'lotus'],
     rule: { label: '基础均评 ≤ 92', maxAvg: 92 },
     firstClear: { coins: 1600, darkShards: 8, pack: 'elite' }, replayCoins: 480, replayXp: 130,
   },
   {
     id: 'ch6-2', chapter: 6, indexInChapter: 1, order: 21,
     title: 'CN 荣耀试炼', subtitle: '至少 2 名 CN 选手迎战美洲全明星 BO3', enemyName: '美洲全明星',
-    enemyIds: ['23洛杉矶Demon1', '22伊斯坦布尔aspas', '24马德里TenZ', '24马德里johnqt', 'valyn'], enemyOvr: 96.5, bestOf: 3,
-    mapMastery: 86, focusMaps: ['bind', 'sunset'],
+    enemyIds: ['23洛杉矶Demon1', '22伊斯坦布尔aspas', '24马德里TenZ', '24马德里johnqt', 'valyn'], enemyOvr: 97, bestOf: 3,
+    mapMastery: 91, focusMaps: ['bind', 'sunset'],
     rule: { label: 'CN 选手 ≥ 2', minCn: 2 },
     firstClear: { coins: 1900, darkShards: 10, pack: 'legend' }, replayCoins: 540, replayXp: 140,
   },
   {
     id: 'ch6-3', chapter: 6, indexInChapter: 2, order: 22,
     title: '传奇压迫', subtitle: '至少 2 张 S 级以上王牌迎战巅峰梦之队 BO3', enemyName: '巅峰梦之队',
-    enemyIds: ['巅峰Demon1', '24首尔Smoggy', '25曼谷CHICHOO', '23东京Chronicle', '24首尔nobody'], enemyOvr: 97.5, bestOf: 3,
-    mapMastery: 87, focusMaps: ['abyss', 'summit'],
+    enemyIds: ['巅峰Demon1', '黑卡·Smoggy', '黑卡·CHICHOO', '23东京Chronicle', '24首尔nobody'], enemyOvr: 98, bestOf: 3,
+    mapMastery: 91, focusMaps: ['abyss', 'summit'],
     rule: { label: 'S 级及以上 ≥ 2', minS: 2 },
     firstClear: { coins: 2100, darkShards: 12, pack: 'darkMatter' }, replayCoins: 600, replayXp: 155,
   },
   {
     id: 'ch6-4', chapter: 6, indexInChapter: 3, order: 23,
     title: '暗物质全明星 BO5', subtitle: '五黑卡终极殿堂五局三胜决战！', enemyName: '暗物质全明星',
-    enemyIds: ['黑卡·Demon1', '黑卡·ZmjjKK', '黑卡·Chronicle', '黑卡·Boaster', '黑卡·CHICHOO'], enemyOvr: 98.5, bestOf: 5,
-    mapMastery: 88, focusMaps: ['summit', 'sunset'],
+    enemyIds: ['黑卡·Demon1', '黑卡·ZmjjKK', '黑卡·Chronicle', '黑卡·Boaster', '黑卡·CHICHOO'], enemyOvr: 98.8, bestOf: 5,
+    mapMastery: 92, focusMaps: ['summit', 'sunset'],
     rule: { label: 'S 级及以上 ≥ 2', minS: 2 },
     firstClear: { coins: 2500, darkShards: 20, pack: 'darkMatter' }, replayCoins: 750, replayXp: 185,
+  },
+
+  // Chapter 7: Hell Trials (4 ultra-hard BO5 stages vs Dark Matter & Prismatic Gods -> 32 Starlight first clear + 2/win replay)
+  {
+    id: 'ch7-1', chapter: 7, indexInChapter: 0, order: 24,
+    title: '四海炼狱 BO5', subtitle: '四赛区齐聚迎战暗物质全明星 BO5', enemyName: '四海暗物质联军',
+    enemyIds: ['黑卡·ZmjjKK', '黑卡·TenZ', '黑卡·Leo', '黑卡·t3xture', '黑卡·Munchkin'], enemyOvr: 99.0, bestOf: 5,
+    mapMastery: 93, focusMaps: ['haven', 'lotus'],
+    rule: { label: '四大赛区全覆盖', minRegions: 4 },
+    firstClear: { coins: 2600, darkShards: 12, prismaticShards: 6, pack: 'elite' }, replayCoins: 760, replayXp: 185, replayStarlight: 2,
+  },
+  {
+    id: 'ch7-2', chapter: 7, indexInChapter: 1, order: 25,
+    title: '暗潮铁壁 BO5', subtitle: '全员 S 级以上破阵双黑卡控制体系 BO5', enemyName: '暗物质铁血战舰',
+    enemyIds: ['黑卡·Demon1', '黑卡·aspas', '黑卡·Boaster', '黑卡·Smoggy', '黑卡·CHICHOO'], enemyOvr: 99.3, bestOf: 5,
+    mapMastery: 93, focusMaps: ['bind', 'sunset'],
+    rule: { label: '全员 S 级及以上（5/5）', minS: 5 },
+    firstClear: { coins: 2800, darkShards: 14, prismaticShards: 8, pack: 'legend' }, replayCoins: 800, replayXp: 188, replayStarlight: 2,
+  },
+  {
+    id: 'ch7-3', chapter: 7, indexInChapter: 2, order: 26,
+    title: '双星幻彩 BO5', subtitle: '直面双幻彩真神与暗物质王牌 BO5', enemyName: '幻彩先遣队',
+    enemyIds: ['彩卡·ZmjjKK', '彩卡·Chronicle', '黑卡·Boaster', '黑卡·Meteor', '黑卡·aspas'], enemyOvr: 99.7, bestOf: 5,
+    mapMastery: 94, focusMaps: ['abyss', 'summit'],
+    rule: { label: '全员 S 级及以上（5/5）', minS: 5 },
+    firstClear: { coins: 3000, darkShards: 16, prismaticShards: 8, pack: 'legend' }, replayCoins: 840, replayXp: 190, replayStarlight: 2,
+  },
+  {
+    id: 'ch7-4', chapter: 7, indexInChapter: 3, order: 27,
+    title: '幻彩神殿终局 BO5', subtitle: '幻彩狙神 + 四暗物质终极 BO5！', enemyName: '幻彩永恒神殿',
+    enemyIds: ['彩卡·ZmjjKK', '黑卡·Chronicle', '黑卡·TenZ', '黑卡·Meteor', '黑卡·t3xture'], enemyOvr: 100.0, bestOf: 5,
+    mapMastery: 94, focusMaps: ['summit', 'sunset'],
+    rule: { label: '全员 S 级及以上（5/5）', minS: 5 },
+    firstClear: { coins: 3500, darkShards: 20, prismaticShards: 10, pack: 'darkMatter' }, replayCoins: 900, replayXp: 195, replayStarlight: 2,
   },
 ] as const
 
@@ -273,6 +312,7 @@ export interface CampaignRun {
     firstClear: boolean
     coins: number
     darkShards: number
+    prismaticShards?: number
     xp: number
     pack?: Pack
   }
@@ -304,8 +344,12 @@ export function campaignLineupIssue(lineup: string[], stage: CampaignStage): str
     if (cnCount < rule.minCn) return '本关要求至少 ' + rule.minCn + ' 名 CN 赛区选手（当前 ' + cnCount + '）'
   }
   if (rule.minS !== undefined) {
-    const sCount = resolved.filter(p => p.grade === 'S').length
+    const sCount = resolved.filter(p => p.grade === 'S' || isSupreme(p.id)).length
     if (sCount < rule.minS) return '本关要求至少 ' + rule.minS + ' 张 S 级及以上卡牌（当前 ' + sCount + '）'
+  }
+  if (rule.minRegions !== undefined) {
+    const regionCount = new Set(resolved.map(p => p.region)).size
+    if (regionCount < rule.minRegions) return '本关要求覆盖至少 ' + rule.minRegions + ' 大赛区（当前 ' + regionCount + '）'
   }
   return ''
 }
@@ -325,9 +369,15 @@ export function buildCampaignFixture(
   for (const m of maps) {
     home.team.mapMastery[m] = mastery[m]
     const focusIdx = stage.focusMaps.indexOf(m)
-    away.team.mapMastery[m] = stage.mapMastery + (focusIdx === 0 ? 5 : focusIdx === 1 ? 3 : 0)
+    away.team.mapMastery[m] = stage.mapMastery + (stage.chapter === 7 ? 0 : focusIdx === 0 ? 5 : focusIdx === 1 ? 3 : 0)
   }
-  const exec = Math.min(99, 74 + stage.chapter * 4)
+  // 炼狱备战仅作用于本场攻防战术，按七张现役地图的训练进度计入。
+  if (stage.chapter === 7) {
+    const preparation = Math.max(0, Math.floor(maps.reduce((sum, m) => sum + mastery[m], 0) / maps.length) - 82)
+    home.team.attackRating += preparation
+    home.team.defenseRating += preparation
+  }
+  const exec = stage.chapter === 7 ? stage.mapMastery : Math.min(99, 74 + stage.chapter * 4)
   for (const p of away.team.roster) {
     p.iglCalling = Math.max(p.iglCalling ?? 0, exec)
     p.iglReading = Math.max(p.iglReading ?? 0, exec)
@@ -384,6 +434,7 @@ export function settleCampaign(c: Club, s: FinalSnapshot): Club {
   const xpGain = won ? stage.replayXp : Math.round(stage.replayXp * 0.35)
   const coinGain = (won ? stage.replayCoins : Math.round(stage.replayCoins * 0.35)) + (isFirstClear ? stage.firstClear.coins : 0)
   const darkShardGain = isFirstClear ? stage.firstClear.darkShards : 0
+  const prismaticShardGain = isFirstClear ? (stage.firstClear.prismaticShards ?? 0) : (won ? (stage.replayStarlight ?? 0) : 0)
   const rewardPack = isFirstClear ? stage.firstClear.pack : undefined
 
   const training = { ...c.training }
@@ -428,6 +479,7 @@ export function settleCampaign(c: Club, s: FinalSnapshot): Club {
     wins: (c.wins ?? 0) + Number(won),
     coins: (c.coins ?? 0) + coinGain,
     darkShards: (c.darkShards ?? 0) + darkShardGain,
+    prismaticShards: (c.prismaticShards ?? 0) + prismaticShardGain,
     campaigns: {
       cleared: nextCleared,
       stars: nextCleared.length,
@@ -443,6 +495,7 @@ export function settleCampaign(c: Club, s: FinalSnapshot): Club {
         firstClear: isFirstClear,
         coins: coinGain,
         darkShards: darkShardGain,
+        ...(prismaticShardGain ? { prismaticShards: prismaticShardGain } : {}),
         xp: xpGain,
         ...(rewardPack ? { pack: rewardPack } : {}),
       },

@@ -5,7 +5,7 @@ import type { MapId } from '../types'
 import type { Club } from './club'
 import { Player } from './Collectibles'
 import { THEME_BY_ID, type ThemeChallengeId } from './challenges'
-import { darkMatter, edition, held, pinnacle, trained } from './development'
+import { darkMatter, edition, held, pinnacle, prismatic, trained } from './development'
 import {
   applyFoil,
   canApplyFoil,
@@ -66,6 +66,7 @@ export function AceCardModal({
   const base = edition(id)
   const modal=useCoachDialog(!!base)
   if (!base) return null
+  const isPrismatic = !!prismatic(id)
   const isDark = !!darkMatter(id)
   const isPeak = !!pinnacle(id)
   const grown = trained(id, c.training)
@@ -105,9 +106,9 @@ export function AceCardModal({
 
         <div className="ut-ace-head">
           <div>
-            <small>{isDark ? 'DARK MATTER · 暗物质黑卡' : isPeak ? 'SUPREME PINNACLE · 至尊巅峰' : base.region + ' · ' + base.grade + ' 级典藏'}</small>
+            <small>{isPrismatic ? 'PRISMATIC ETERNAL · 幻彩永恒' : isDark ? 'DARK MATTER · 暗物质黑卡' : isPeak ? 'SUPREME PINNACLE · 至尊巅峰' : base.region + ' · ' + base.grade + ' 级典藏'}</small>
             <h2>
-              {base.name} · {isDark ? '暗物质黑卡' : isPeak ? '至尊巅峰' : base.event || base.team}
+              {base.name} · {isPrismatic ? '幻彩永恒' : isDark ? '暗物质黑卡' : isPeak ? '至尊巅峰' : base.event || base.team}
             </h2>
           </div>
           <button
@@ -145,19 +146,23 @@ export function AceCardModal({
                 </div>
                 <p>
                   {evo&&<span className="ut-evo-record">EVO {evo.stage}/3 · {evo.wins} 胜 {evo.stage>=2&&'· 大赛之心（关键局五维 +3）'}</span>}
-                  基础 {base.ovr} · 杯赛培养后 {grown.ovr} · {base.grade}
+                  基础 {base.ovr} · 杯赛培养后 {grown.ovr} · {isPrismatic?'幻彩永恒':isDark?'暗物质':isPeak?'巅峰':base.grade}
                   {base.iglCalling >= 90 ? ' · 顶级 IGL 指挥核心' : ''}
                   {career.foil ? ' · 全息鎏金纪念烫印（纯视觉荣誉）' : ''}
                 </p>
-                {(isDark || isPeak || isS || base.iglCalling >= 90) && (
+                {(isPrismatic || isDark || isPeak || isS || base.iglCalling >= 90) && (
                   <div className="ut-perk-badges" data-testid="ut-perk-badges">
-                    {isDark ? (
+                    {isPrismatic ? (
+                      <div className="ut-perk-badge perk-prism" data-testid="ut-perk-prism">
+                        <Sparkles size={13} /> 幻彩永恒特权：杯赛/战役本职特工命中 +8% · 关键局全队永恒光环 +4 · 三词条含大赛之心 · OVR {base.ovr}（荣耀绑定不可交易 · 好友实时对决禁用）
+                      </div>
+                    ) : isDark ? (
                       <div className="ut-perk-badge perk-dark" data-testid="ut-perk-dark">
-                        <Sparkles size={13} /> 暗物质黑卡特权：杯赛/战役本职特工命中 +6% · 出厂即 {base.ovr} 满级（单人杯赛/战役不限上阵数量 · 同名选手互斥 · 好友实时对决禁用）
+                        <Sparkles size={13} /> 暗物质黑卡特权：杯赛/战役本职特工命中 +5% · 出厂即 {base.ovr} 满级（单人杯赛/战役不限上阵数量 · 同名选手互斥 · 好友实时对决禁用）
                       </div>
                     ) : isPeak ? (
                       <div className="ut-perk-badge perk-peak" data-testid="ut-perk-peak">
-                        <Sparkles size={13} /> 至尊巅峰特权：杯赛/战役本职特工命中 +6% · 出厂即 98 满级（单人杯赛/战役不限上阵数量 · 同名选手互斥 · 好友实时对决禁用）
+                        <Sparkles size={13} /> 至尊巅峰特权：杯赛/战役本职特工命中 +5% · 出厂即 98 满级（单人杯赛/战役不限上阵数量 · 同名选手互斥 · 好友实时对决禁用）
                       </div>
                     ) : isS ? (
                       <div className="ut-perk-badge perk-s" data-testid="ut-perk-s">
@@ -173,7 +178,7 @@ export function AceCardModal({
                 )}
                 {ownedCard ? (
                   <div className="ut-actions">
-                    {!isPeak && !isDark && onToggleLock && (
+                    {!isPeak && !isDark && !isPrismatic && onToggleLock && (
                       <button
                         type="button"
                         className="ut-main"

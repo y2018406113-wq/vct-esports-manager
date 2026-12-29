@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { cards, packKeys, packs, roles, type Pack, type Region } from './pool'
-import { darkMatter, edition, trained, pinnacle, type Training } from './development'
+import { darkMatter, edition, trained, pinnacle, prismatic, type Training } from './development'
 import type { Club } from './club'
 import portraits from './portraits.json'
 import { play, silence } from './sound'
@@ -112,24 +112,42 @@ function Emblem({role}:{role:keyof typeof roles}){
 
 export function Portrait({name,image,peak=false}:{image?:string,name:string,lazy?:boolean,peak?:boolean}){
   const photosOn=useContext(PhotoMode)
+  const isPr=Boolean(image?.startsWith('pr:'))
   const isDm=Boolean(image?.startsWith('dm:'))
-  const id=isDm?image!.slice(3):image?.startsWith('art:')?image.slice(4):''
+  const id=isPr||isDm?image!.slice(3):image?.startsWith('art:')?image.slice(4):''
   const p=edition(id)
-  const stem=!isDm && photosOn && cards[id]?.name===name && photos[id]
+  const stem=!isDm && !isPr && photosOn && cards[id]?.name===name && photos[id]
   const region=p?.region??'CN', role=p?.role??'决斗'
   const initials=name.replace(/[^a-z0-9]/gi,'').slice(0,2).toUpperCase()
-  return <span className={'ut-original-art'+(isDm?' ut-dm-art':'')} data-original-art="true"
-    data-region={region} data-role={role} data-dark-matter={isDm||undefined} role="img" aria-label={(isDm?'暗物质 ':'')+name}>
+  const gradId='utprg-'+(initials||'UT')
+  return <span className={'ut-original-art'+(isPr?' ut-prism-art':isDm?' ut-dm-art':'')} data-original-art="true"
+    data-region={region} data-role={role} data-dark-matter={isDm||undefined} data-prismatic={isPr||undefined} role="img" aria-label={(isPr?'幻彩永恒 ':isDm?'暗物质 ':'')+name}>
     <svg viewBox="0 0 200 210" fill="currentColor" aria-hidden="true">
-      <path d={totems[region]} fill="none" stroke={bands[region]} strokeWidth="5" opacity=".46"/>
-      <path d={totems[region]} transform="translate(0 7)" fill="none" stroke={bands[region]} opacity=".84"/>
+      {isPr && <defs>
+        <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#68fff4"/>
+          <stop offset="35%" stopColor="#ff73d0"/>
+          <stop offset="68%" stopColor="#ffe883"/>
+          <stop offset="100%" stopColor="#9c7aff"/>
+        </linearGradient>
+      </defs>}
+      <path d={totems[region]} fill="none" stroke={isPr?'url(#'+gradId+')':bands[region]} strokeWidth={isPr?'6':'5'} opacity={isPr?'.72':'.46'}/>
+      <path d={totems[region]} transform="translate(0 7)" fill="none" stroke={isPr?'#fff5d6':bands[region]} opacity=".84"/>
+      {isPr && <g fill="none" stroke={'url(#'+gradId+')'}>
+        <ellipse cx="100" cy="105" rx="89" ry="26" strokeWidth="3.2" transform="rotate(-24 100 105)" opacity=".88"/>
+        <ellipse cx="100" cy="105" rx="89" ry="26" strokeWidth="2.4" strokeDasharray="24 8 6 8" transform="rotate(24 100 105)" opacity=".82"/>
+        <circle cx="100" cy="105" r="78" strokeWidth="1.2" strokeDasharray="8 6" opacity=".55"/>
+        <path d="M100 3 104 15 115 9 109 20 121 24 109 28 115 39 104 33 100 45 96 33 85 39 91 28 79 24 91 20 85 9 96 15Z" fill="#fff"/>
+        <path d="M100 3 108 21 128 14 114 29 124 38 100 31 76 38 86 29 72 14 92 21Z" fill={'url(#'+gradId+')'} stroke="#fff" strokeWidth="1.2"/>
+        <path d="M4 12 46 44 24 54Z M196 12 154 44 176 54Z M6 184 42 152 30 194Z M194 184 158 152 170 194Z" fill={'url(#'+gradId+')'} stroke="none" opacity=".78"/>
+      </g>}
       {isDm && <path d="M3 13 50 60 43 37 92 90 66 80 27 40ZM199 172 158 132 160 154 107 111 150 136 139 112ZM163 2 124 64 130 33Z" fill="#ce87ff"/>}
       {peak && <g fill="#ffdb7c">
         {Array.from({length:18},(_,i)=><path key={i} transform={'rotate('+i*20+' 100 105)'} d="M97 20 100 5 103 20 100 92Z" opacity=".5"/>)}
         <path d="M68 10 88 21 100 3 112 21 132 10 124 34H76Z"/>
       </g>}
       <Emblem role={role}/>
-      <path d="M68 167H132L124 195H76Z" fill="#090d1b" stroke="currentColor"/>
+      <path d="M68 167H132L124 195H76Z" fill={isPr?'#100a24':'#090d1b'} stroke={isPr?'url(#'+gradId+')':'currentColor'} strokeWidth={isPr?'2.5':'1'}/>
       <text x="100" y="189" textAnchor="middle" fill="#fff" fontSize="23" fontWeight="900" fontFamily="Arial,sans-serif">{initials||'UT'}</text>
     </svg>
     {(import.meta.env.UT_PHOTOS || import.meta.env.MODE==='test') && stem && <Photo key={stem} stem={stem}/>}
@@ -140,23 +158,25 @@ export function CaptainBadge({calling}:{calling:number}){
   return calling>=90?<span className="ut-captain" title={'指挥能力 '+calling}>指挥 · {calling}</span>:null
 }
 export function Player({id,lazy=false,training,foil=false}:{id:string,lazy?:boolean,training?:Training,foil?:boolean}){
-  const p=trained(id,training), peak=pinnacle(id), dm=darkMatter(id)
-  return <span className={'ut-card grade'+p.grade+(training?.[id]?.evo?.stage===3?' ut-evo':'')+(dm?' ut-dark':peak?' ut-peak peak-'+p.name:'')+(foil?' ut-foil-framed':'')} data-card={id} data-dark={dm?'true':undefined} data-foil={foil?'true':undefined} aria-label={p.id+' '+p.ovr+' '+(dm?'DARK_MATTER':p.grade)}
+  const p=trained(id,training), peak=pinnacle(id), dm=darkMatter(id), pr=prismatic(id)
+  return <span className={'ut-card grade'+p.grade+(training?.[id]?.evo?.stage===3?' ut-evo':'')+(pr?' ut-prismatic':dm?' ut-dark':peak?' ut-peak peak-'+p.name:'')+(foil?' ut-foil-framed':'')} data-card={id} data-prismatic={pr?'true':undefined} data-dark={dm?'true':undefined} data-foil={foil?'true':undefined} aria-label={p.id+' '+p.ovr+' '+(pr?'PRISMATIC':dm?'DARK_MATTER':p.grade)}
     onMouseMove={e=>{
-      if((p.grade!=='S' && !foil && !dm)||window.matchMedia('(prefers-reduced-motion: reduce)').matches)return
+      if((p.grade!=='S' && !foil && !dm && !pr)||window.matchMedia('(prefers-reduced-motion: reduce)').matches)return
       const el=e.currentTarget, rect=el.getBoundingClientRect()
       const x=(e.clientX-rect.left)/rect.width,y=(e.clientY-rect.top)/rect.height
       el.style.transform='perspective(700px) rotateY('+(x-.5)*18+'deg) rotateX('+(y-.5)*-15+'deg)'
       el.style.setProperty('--light',x*100+'%')
+      if(pr)el.style.setProperty('--light2',(1-x)*100+'%')
     }}
-    onMouseLeave={e=>{e.currentTarget.style.transform='';e.currentTarget.style.removeProperty('--light')}}>
+    onMouseLeave={e=>{e.currentTarget.style.transform='';e.currentTarget.style.removeProperty('--light');e.currentTarget.style.removeProperty('--light2')}}>
     <Portrait peak={!!peak} image={p.image} lazy={lazy} key={id} name={p.name}/>
-    {(dm||peak||p.grade==='S') && <span className="ut-glint" aria-hidden="true"/>}
+    {pr && <span className="ut-prism-rim" aria-hidden="true"/>}
+    {(pr||dm||peak||p.grade==='S') && <span className="ut-glint" aria-hidden="true"/>}
     <CaptainBadge calling={p.iglCalling}/>
     {training?.[id]?.evo?.stage===3&&<span className="ut-prism">EVO</span>}
     {foil && <span className="ut-foil-seal" aria-label="纪念烫印">✦ 烫印</span>}
     <span className="ut-number"><strong>{p.ovr}</strong>{p.role}<small>{p.region}</small></span>
-    {(p.event||peak||dm) && <span className="ut-sash">{dm?'暗物质':peak?'至尊巅峰':p.event}</span>}
+    {(p.event||peak||dm||pr) && <span className="ut-sash">{pr?'幻彩永恒':dm?'暗物质':peak?'至尊巅峰':p.event}</span>}
     <span className="ut-id">{p.name}<small>{p.trait}</small></span>
   </span>
 }
@@ -169,21 +189,23 @@ const walkStats=[
   ['composure','抗压'],
 ] as const
 
-type StageProps={pack:Pack,club:Club,tear:()=>void,finish:(next?:Pack)=>void}
-export function Opening({pack,club,tear,finish}:StageProps){
+const prismColors=['#68fff4','#ff6ec7','#ffe883','#9c7aff','#6ee7ff','#ffa36c']
+type StageProps={pack:Pack,club:Club,tear:()=>void,finish:(next?:Pack)=>void,autoPlay?:boolean}
+export function Opening({pack,club,tear,finish,autoPlay=false}:StageProps){
   const result=club.result
   const hero=result ? edition(result.ids[0]!) : undefined
+  const isPrism=Boolean(hero && prismatic(hero.id))
   const isDark=Boolean(hero && darkMatter(hero.id))
   const isPeak=Boolean(hero && pinnacle(hero.id))
-  const isS=Boolean(hero && hero.grade==='S' && !isPeak && !isDark)
+  const isS=Boolean(hero && hero.grade==='S' && !isPeak && !isDark && !isPrism)
   const isSSR=Boolean(hero && hero.grade==='SSR')
   const isSR=Boolean(hero && hero.grade==='SR')
-  const qualityClass=isDark?'walk-dark blazing':isPeak?'walk-peak blazing':isS?'walk-s blazing':isSSR?'walk-ssr gilded':isSR?'walk-sr':'walk-r'
-  const dramatic=isDark||isPeak||isS||isSSR
-  const [phase,setPhase]=useState(result?5:0)
+  const qualityClass=isPrism?'walk-prism blazing':isDark?'walk-dark blazing':isPeak?'walk-peak blazing':isS?'walk-s blazing':isSSR?'walk-ssr gilded':isSR?'walk-sr':'walk-r'
+  const dramatic=isPrism||isDark||isPeak||isS||isSSR
+  const [phase,setPhase]=useState(result && !autoPlay ? 5 : 0)
   const [holding,setHolding]=useState(false)
   const timer=useRef<number|undefined>(undefined)
-  const started=useRef(false)
+  const started=useRef(autoPlay && !!result)
   const skip=useRef(false)
   const mute=club.muted
   const burst=()=>{
@@ -195,32 +217,39 @@ export function Opening({pack,club,tear,finish}:StageProps){
   }
   useEffect(()=>{
     if(!result || !started.current)return
-    const times=(isDark||isPeak)?[560,1220,1900,2640,3420]:dramatic?[520,1080,1640,2240,2920]:[280,680,1040,1360,1740]
+    if(isPrism && window.matchMedia('(prefers-reduced-motion: reduce)').matches){setPhase(5);return}
+    const times=isPrism?[620,1380,2180,3050,3950]:(isDark||isPeak)?[560,1220,1900,2640,3420]:dramatic?[520,1080,1640,2240,2920]:[280,680,1040,1360,1740]
     const timers=times.map((ms,i)=>window.setTimeout(()=>{
       if(skip.current)return
       if(!dramatic && i===2)return
       setPhase(i+1)
       if(!mute && i<4){
-        if(i===3 && (isDark||isPeak))play('peak')
+        if(i===3 && isPrism)play('prism')
+        else if(i===3 && (isDark||isPeak))play('peak')
         else if(i===3 && isS)play('drop')
         else play('hit')
       }
     },ms))
     return ()=>timers.forEach(window.clearTimeout)
-  },[result,mute,dramatic,isDark,isPeak,isS])
+  },[result,mute,dramatic,isPrism,isDark,isPeak,isS])
   useEffect(()=>()=>{silence();window.clearTimeout(timer.current)},[])
 
-  const tierLabel=isDark?'DARK MATTER · 暗物质黑卡 '+hero!.ovr:isPeak?'SUPREME PINNACLE · 至尊巅峰 98':isS?'LEGEND S · 烈焰红金':isSSR?'MASTER SSR · 琥珀金':isSR?'ELITE SR · 紫晶':'ROOKIE R · 银蓝'
+  const tierLabel=isPrism?'PRISMATIC ETERNAL · 幻彩永恒 '+hero!.ovr:isDark?'DARK MATTER · 暗物质黑卡 '+hero!.ovr:isPeak?'SUPREME PINNACLE · 至尊巅峰 98':isS?'LEGEND S · 烈焰红金':isSSR?'MASTER SSR · 琥珀金':isSR?'ELITE SR · 紫晶':'ROOKIE R · 银蓝'
   const next=club.stock[pack]?pack:packKeys.find(k=>club.stock[k])
   const comp=result?.peakCompensation
   const darkComp=result?.darkCompensation
-  const sparkCount=(isDark||isPeak)?56:isS?44:isSSR?34:18
+  const prismComp=result?.prismaticCompensation
+  const sparkCount=isPrism?64:(isDark||isPeak)?56:isS?44:isSSR?34:18
+  const starCount=isPrism?64:28
 
-  return <div className={'ut-stage tier'+tierOf(pack)+(result?' '+qualityClass:'')} data-testid="ut-walkout-stage" data-walkout-tier={isDark?'dark':isPeak?'peak':hero?.grade??'idle'} role="dialog" aria-modal="true" aria-label="开包舞台">
+  return <div className={'ut-stage tier'+tierOf(pack)+(result?' '+qualityClass:'')} data-testid="ut-walkout-stage" data-walkout-tier={isPrism?'prism':isDark?'dark':isPeak?'peak':hero?.grade??'idle'} role="dialog" aria-modal="true" aria-label="开包舞台">
     <div className="ut-beam"/>
+    {isPrism && <div className="ut-beam ut-beam-l" aria-hidden="true"/>}
+    {isPrism && <div className="ut-beam ut-beam-r" aria-hidden="true"/>}
     <div className="ut-halo"/>
-    {(isDark||isPeak) && <div className="ut-shockwave" aria-hidden="true"/>}
-    {(isDark||isPeak) && <div className="ut-starfall" aria-hidden="true">{Array.from({length:28},(_,i)=><span key={i} style={{left:(i*3.6)%100+'%',animationDelay:(i%9)*0.14+'s',animationDuration:(1.1+(i%4)*0.32)+'s'}}/>)}</div>}
+    {(isPrism||isDark||isPeak) && <div className="ut-shockwave" aria-hidden="true"/>}
+    {isPrism && <div className="ut-shockwave ut-shockwave-2" aria-hidden="true"/>}
+    {(isPrism||isDark||isPeak) && <div className="ut-starfall" aria-hidden="true">{Array.from({length:starCount},(_,i)=><span key={i} style={{left:(i*(100/starCount))%100+'%',animationDelay:(i%11)*0.11+'s',animationDuration:(0.95+(i%5)*0.26)+'s',...(isPrism?{background:'linear-gradient(transparent,'+prismColors[i%prismColors.length]+',#fff)'}:{})}}/>)}</div>}
 
     {!result ? <>
       <button className="ut-skip" onClick={()=>finish()}>返回仓库</button>
@@ -263,7 +292,11 @@ export function Opening({pack,club,tear,finish}:StageProps){
       </div>}
 
       {phase===3 && hero && <div key="clue3" className="ut-clue clue3">
-        {isDark ? <>
+        {isPrism ? <>
+          <span className="ut-peak-crest-tag ut-prism-crest-tag">PRISMATIC ETERNAL · {hero.ovr}</span>
+          <span>幻彩永恒降临</span>
+          <small>全息星轨棱镜 · VCT 殿堂真神</small>
+        </> : isDark ? <>
           <span className="ut-peak-crest-tag">DARK MATTER · {hero.ovr}</span>
           <span>暗物质黑卡降临</span>
           <small>黑曜石星云 · 传说终极形态</small>
@@ -277,29 +310,34 @@ export function Opening({pack,club,tear,finish}:StageProps){
         </>}
       </div>}
 
-      {phase>=4 && hero && <div className={'ut-result'+(isDark||isPeak?' peak-result':'')}>
+      {phase>=4 && hero && <div className={'ut-result'+(isPrism?' prism-result peak-result':isDark||isPeak?' peak-result':'')}>
         <div className="ut-tier-plaque" data-testid="ut-walkout-plaque">
           <span className="ut-tier-plaque-line">{tierLabel}</span>
-          {(isDark||isPeak) && <b>{hero.id} · {hero.trait}</b>}
+          {(isPrism||isDark||isPeak) && <b>{hero.id} · {hero.trait}</b>}
         </div>
         {result.ids.map((id,i)=>{
           const card=edition(id)!
+          const cardPrism=prismatic(id)
           const cardDark=darkMatter(id)
           const cardPeak=pinnacle(id)
-          return <div className={'ut-prize prize'+i+(cardDark||cardPeak?' prize-peak':'')} key={i}>
+          return <div className={'ut-prize prize'+i+(cardPrism?' prize-prism prize-peak':cardDark||cardPeak?' prize-peak':'')} key={i}>
             {(i===0 || phase===5) && <>
               <Player id={id} training={club.training?.[id]?.evo?club.training:undefined}/>
-              <small>{cardDark && result.duplicates[i]
-                ? '重复暗物质 · 已折算碎片与 VC'
-                : cardDark
-                  ? card.ovr+' 暗物质黑卡 · 直接满级入库'
-                  : cardPeak && result.duplicates[i]
-                    ? '重复巅峰 · 已折算补偿'
-                    : cardPeak
-                      ? '98 至尊巅峰 · 直接满级入库'
-                      : result.duplicates[i]
-                        ? '重复 · 可交易 / SBC / 加速'
-                        : card.grade+' · 已收藏'}</small>
+              <small>{cardPrism && result.duplicates[i]
+                ? '重复幻彩 · 已折算星辉与 VC'
+                : cardPrism
+                  ? card.ovr+' 幻彩永恒 · 真神直接满级入库'
+                  : cardDark && result.duplicates[i]
+                    ? '重复暗物质 · 已折算碎片与 VC'
+                    : cardDark
+                      ? card.ovr+' 暗物质黑卡 · 直接满级入库'
+                      : cardPeak && result.duplicates[i]
+                        ? '重复巅峰 · 已折算补偿'
+                        : cardPeak
+                          ? '98 至尊巅峰 · 直接满级入库'
+                          : result.duplicates[i]
+                            ? '重复 · 可交易 / SBC / 加速'
+                            : card.grade+' · 已收藏'}</small>
             </>}
           </div>
         })}
@@ -313,7 +351,7 @@ export function Opening({pack,club,tear,finish}:StageProps){
         {phase===5 && result.boxSummary && result.boxAllIds && <div className="ut-box-summary" data-testid="ut-box-summary">
           <strong>五连精选礼盒 · 共开出 {result.boxSummary.totalCards} 张卡牌（S+/至尊 {result.boxSummary.sPlusCount} · SSR {result.boxSummary.ssrCount} · 新图鉴 {result.boxSummary.newCount}）</strong>
           <div className="ut-box-chips">
-            {result.boxAllIds.map((bid,idx)=><span key={bid+'-'+idx} className={'ut-box-chip grade'+(darkMatter(bid)?'DM':pinnacle(bid)?'PEAK':cards[bid]?.grade??'R')}>{bid}</span>)}
+            {result.boxAllIds.map((bid,idx)=><span key={bid+'-'+idx} className={'ut-box-chip grade'+(prismatic(bid)?'PRISM':darkMatter(bid)?'DM':pinnacle(bid)?'PEAK':cards[bid]?.grade??'R')}>{bid}</span>)}
           </div>
         </div>}
         {phase===5 && comp && <div className="ut-peak-comp" role="status" data-testid="ut-peak-comp">
@@ -321,6 +359,9 @@ export function Opening({pack,club,tear,finish}:StageProps){
         </div>}
         {phase===5 && darkComp && <div className="ut-peak-comp ut-dark-comp" role="status" data-testid="ut-dark-comp">
           已持有 {darkComp.id} · 自动折算 <strong>+{darkComp.darkShards} 暗物质碎片</strong> + <strong>+{darkComp.coins} VC</strong>
+        </div>}
+        {phase===5 && prismComp && <div className="ut-peak-comp ut-prism-comp" role="status" data-testid="ut-prism-comp">
+          已持有 {prismComp.id} · 自动折算 <strong>+{prismComp.starlight} 永恒星辉</strong> + <strong>+{prismComp.coins} VC</strong>
         </div>}
         {phase===5 && <div className="ut-actions"><button onClick={()=>finish()}>返回仓库</button>
           {next && <button className="ut-main" onClick={()=>finish(next)}>再拆一包 · {packs[next].name}</button>}</div>}

@@ -1,7 +1,7 @@
 import type { Club } from './club'
 import { activeBonds, legalSlots } from './club'
 import { canEnterTour, type Tour } from './cup'
-import { edition, ownedDarkMatters, ownedPeaks, trained } from './development'
+import { edition, ownedDarkMatters, ownedPeaks, ownedPrismatics, trained } from './development'
 import { cnIssue } from './eligibility'
 import { pool, regions, type Card } from './pool'
 
@@ -138,6 +138,9 @@ function heldCandidatesByPlayer(c: Club): Candidate[][] {
   }
   for (const did of ownedDarkMatters(c)) {
     push(did)
+  }
+  for (const prid of ownedPrismatics(c)) {
+    push(prid)
   }
   // Keep deterministic order: highest trainedOvr first within each player group
   return [...byName.values()].map(group =>

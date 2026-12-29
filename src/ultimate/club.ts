@@ -15,8 +15,12 @@ import {
   migrateTraining,
   ownedDarkMatters,
   ownedPeaks,
+  ownedPrismatics,
   PEAK_DUP_SHARDS,
   pinnacle,
+  prismatic,
+  PRISMATIC_DUP_COINS,
+  PRISMATIC_DUP_STARLIGHT,
   trained,
   WELCOME_COINS,
   type Training,
@@ -30,6 +34,8 @@ export interface Club {
   draft?:Draft
   ticketDay?:string
   tickets?:number
+  draftPaidDay?:string
+  draftPaidCount?:number
   crowns?:number
   trophies?:Partial<Record<import('./cup').Tour,number>>
   evoTarget?:string
@@ -39,6 +45,8 @@ export interface Club {
   peaksFused?:string[]
   darkOwned?:string[]
   darkShards?:number
+  prismaticOwned?:string[]
+  prismaticShards?:number
   coins?:number
   mapMastery?:Partial<ClubMapMastery>
   market?:import('./market').MarketState
@@ -77,13 +85,14 @@ export interface Club {
     duplicates:boolean[]
     peakCompensation?:{id:string,shards:number,elitePacks:number}
     darkCompensation?:{id:string,darkShards:number,coins:number}
+    prismaticCompensation?:{id:string,starlight:number,coins:number}
     boxAllIds?:string[]
     boxSummary?:{packCount:number,totalCards:number,sPlusCount:number,ssrCount:number,newCount:number}
   }
 }
 export function initial():Club {
   return {schemaVersion:BETA_SCHEMA,poolVersion:POOL_VERSION,economyVersion:ECONOMY_VERSION,revision:0,stock:{basic:3,league:2},gifts:{basic:3,league:2},owned:{},progress:{cycle:0,clutch:0,demon:0,king:0},
-    locked:[], squad:['','','','',''],earned:[],muted:false,trainingVersion:3,peaksOwned:[],peaksFused:[],darkOwned:[],darkShards:0,coins:WELCOME_COINS,mapMastery:defaultMapMastery(),laPlusWins:0}
+    locked:[], squad:['','','','',''],earned:[],muted:false,trainingVersion:3,peaksOwned:[],peaksFused:[],darkOwned:[],darkShards:0,prismaticOwned:[],prismaticShards:0,coins:WELCOME_COINS,mapMastery:defaultMapMastery(),laPlusWins:0}
 }
 // 旧版没有预算。保留已选球员、旧选项、临时强化和实况，不给已结束的旧局补发奖励。
 function migrateDraft(c:Club & {draftRun?:Draft}){
@@ -113,14 +122,18 @@ export function read(store:Storage):Club {
 function migrateClub(club:Club):Club {
   if(club.schemaVersion===1&&club.poolVersion==='ut-beta-20261227-v1'&&club.economyVersion===1)
     return {...club,poolVersion:POOL_VERSION,economyVersion:ECONOMY_VERSION,
-      peak:undefined,peaksOwned:[],peaksFused:[],darkOwned:[],darkShards:0,coins:WELCOME_COINS,mapMastery:defaultMapMastery(),training:{},trainingVersion:3,played:0,wins:0,awayWins:0,laPlusWins:0,shards:0}
-  const normalized=club.schemaVersion===1&&club.poolVersion==='ut-beta-20261227-v2'&&club.economyVersion===ECONOMY_VERSION
-    ? {...club,poolVersion:POOL_VERSION}
+      peak:undefined,peaksOwned:[],peaksFused:[],darkOwned:[],darkShards:0,prismaticOwned:[],prismaticShards:0,coins:WELCOME_COINS,mapMastery:defaultMapMastery(),training:{},trainingVersion:3,played:0,wins:0,awayWins:0,laPlusWins:0,shards:0}
+  const normalized=club.schemaVersion===1&&
+    (club.poolVersion==='ut-beta-20261227-v2'||club.poolVersion===POOL_VERSION)&&
+    (club.economyVersion===2||club.economyVersion===ECONOMY_VERSION)
+    ? {...club,poolVersion:POOL_VERSION,economyVersion:ECONOMY_VERSION}
     : club
   if(normalized.schemaVersion!==BETA_SCHEMA||normalized.poolVersion!==POOL_VERSION||normalized.economyVersion!==ECONOMY_VERSION)
     throw Error('Unsupported beta save version')
   const darkOwned=ownedDarkMatters(normalized)
   const darkShards=normalized.darkShards??0
+  const prismaticOwned=ownedPrismatics(normalized)
+  const prismaticShards=normalized.prismaticShards??0
   const coins=normalized.coins??WELCOME_COINS
   const mapMastery=clubMapMastery(normalized)
   if(normalized.trainingVersion===undefined||normalized.trainingVersion===2){
@@ -135,6 +148,8 @@ function migrateClub(club:Club):Club {
       peaksFused,
       darkOwned,
       darkShards,
+      prismaticOwned,
+      prismaticShards,
       coins,
       mapMastery,
       laPlusWins:normalized.laPlusWins??0,
@@ -144,8 +159,9 @@ function migrateClub(club:Club):Club {
   const peaksOwned=ownedPeaks(normalized)
   const peaksFused=fusedPeaks(normalized)
   if(!normalized.peaksOwned||!normalized.peaksFused||normalized.laPlusWins===undefined||
-    normalized.coins===undefined||normalized.darkOwned===undefined||normalized.darkShards===undefined||!normalized.mapMastery){
-    return {...normalized,peak:peaksOwned[0],peaksOwned,peaksFused,darkOwned,darkShards,coins,mapMastery,laPlusWins:normalized.laPlusWins??0}
+    normalized.coins===undefined||normalized.darkOwned===undefined||normalized.darkShards===undefined||
+    normalized.prismaticOwned===undefined||normalized.prismaticShards===undefined||!normalized.mapMastery){
+    return {...normalized,peak:peaksOwned[0],peaksOwned,peaksFused,darkOwned,darkShards,prismaticOwned,prismaticShards,coins,mapMastery,laPlusWins:normalized.laPlusWins??0}
   }
   return normalized
 }
@@ -179,12 +195,29 @@ export function openPack(c:Club,pack:Pack,random=Math.random):Club {
   const stock={...c.stock,[pack]:c.stock[pack]!-1}
   let shards=c.shards??0
   let darkShards=c.darkShards??0
+  let prismaticShards=c.prismaticShards??0
   let coins=c.coins??0
   const nextPeaks=[...ownedPeaks(c)]
   const nextDark=[...ownedDarkMatters(c)]
+  const nextPrism=[...ownedPrismatics(c)]
   let peakCompensation:{id:string,shards:number,elitePacks:number}|undefined
   let darkCompensation:{id:string,darkShards:number,coins:number}|undefined
+  let prismaticCompensation:{id:string,starlight:number,coins:number}|undefined
   const credit=(id:string):boolean=>{
+    if(prismatic(id)){
+      if(nextPrism.includes(id)){
+        prismaticShards+=PRISMATIC_DUP_STARLIGHT
+        coins+=PRISMATIC_DUP_COINS
+        prismaticCompensation={
+          id,
+          starlight:(prismaticCompensation?.starlight??0)+PRISMATIC_DUP_STARLIGHT,
+          coins:(prismaticCompensation?.coins??0)+PRISMATIC_DUP_COINS,
+        }
+        return true
+      }
+      nextPrism.push(id)
+      return false
+    }
     if(darkMatter(id)){
       if(nextDark.includes(id)){
         darkShards+=DARK_DUP_SHARDS
@@ -224,14 +257,14 @@ export function openPack(c:Club,pack:Pack,random=Math.random):Club {
   if(pack==='deluxe_box'){
     // 五连精选礼盒：一次开出 5 包共 15 张卡，保底至少 1 张 S / 至尊巅峰 / 暗物质黑卡
     const batches=[0,1,2,3,4].map(()=>draw('deluxe_box',random))
-    const isSPlus=(id:string)=>Boolean(darkMatter(id)||pinnacle(id)||cards[id]?.grade==='S')
+    const isSPlus=(id:string)=>Boolean(prismatic(id)||darkMatter(id)||pinnacle(id)||cards[id]?.grade==='S')
     if(!batches.some(b=>isSPlus(b[0]!))){
       const guaranteedS=byGrade.S[Math.floor(random()*byGrade.S.length)]!.id
       batches[4]![0]=guaranteedS
     }
     const allIds=batches.flat()
     const allDups=allIds.map(id=>credit(id))
-    const rank=(id:string)=>(darkMatter(id)?400:pinnacle(id)?300:cards[id]?.grade==='S'?200:cards[id]?.grade==='SSR'?100:0)+(edition(id)?.ovr??0)
+    const rank=(id:string)=>(prismatic(id)?500:darkMatter(id)?400:pinnacle(id)?300:cards[id]?.grade==='S'?200:cards[id]?.grade==='SSR'?100:0)+(edition(id)?.ovr??0)
     const indexed=allIds.map((id,idx)=>({id,dup:allDups[idx]!,score:rank(id)})).sort((a,b)=>b.score-a.score)
     ids=indexed.slice(0,3).map(x=>x.id)
     duplicates=indexed.slice(0,3).map(x=>x.dup)
@@ -254,11 +287,13 @@ export function openPack(c:Club,pack:Pack,random=Math.random):Club {
     owned,
     shards,
     darkShards,
+    prismaticShards,
     coins,
     peak:nextPeaks[0],
     peaksOwned:nextPeaks,
     peaksFused:fusedPeaks(c),
     darkOwned:nextDark,
+    prismaticOwned:nextPrism,
     gifts:left?{...c.gifts,[pack]:left-1}:c.gifts,
     stock,
     result:{
@@ -267,6 +302,7 @@ export function openPack(c:Club,pack:Pack,random=Math.random):Club {
       duplicates,
       ...(peakCompensation?{peakCompensation}:{}),
       ...(darkCompensation?{darkCompensation}:{}),
+      ...(prismaticCompensation?{prismaticCompensation}:{}),
       ...(boxAllIds?{boxAllIds,boxSummary}:{}),
     },
   }
@@ -411,6 +447,8 @@ export const bonds = [...classicBonds,
   {name:'顶级指挥大脑阵',details:'两名指挥 ≥ 90',ids:[]},
   {name:'EVO 本命领衔',details:'一名破界王牌',ids:[]},
   {name:'暗物质银河战舰',details:'三名暗物质',ids:[]},
+  {name:'幻彩神殿',details:'两名幻彩永恒',ids:[]},
+  {name:'幻彩四圣',details:'四名幻彩永恒',ids:[]},
 ]
 export function bondProgress(squad:string[],training?:Training){
   const rows=squad.flatMap(id=>edition(id)??[])
@@ -421,12 +459,20 @@ export function bondProgress(squad:string[],training?:Training){
     [rows.filter(p=>p.iglCalling>=90).length,2],
     [rows.filter(p=>training?.[p.id]?.evo?.stage===3).length,1],
     [rows.filter(p=>darkMatter(p.id)).length,3],
+    [rows.filter(p=>prismatic(p.id)).length,2],
+    [rows.filter(p=>prismatic(p.id)).length,4],
   ] as const
   const has=(id:string)=>squad.includes(id)
+  const hasSeoulMember=(id:string)=>{
+    if(has(id))return true
+    const baseName=cards[id]?.name
+    return Boolean(baseName && squad.some(s=>(darkMatter(s)||prismatic(s))&&edition(s)?.name===baseName))
+  }
   return bonds.map(({ids,name},i)=>{
     const [count,goal]=i>=classicBonds.length?extra[i-classicBonds.length]!:
       !ids.length?[rows.filter(p=>p.role==='决斗').length,5] as const:
       ids.length===3?[Number(has(ids[0]!))+Number(ids.slice(1).some(has)),2] as const:
+      name==='首尔之巅'?[ids.filter(hasSeoulMember).length,ids.length] as const:
       [ids.filter(has).length,ids.length] as const
     return {name,count:Math.min(count,goal),goal}
   })
@@ -450,17 +496,18 @@ export function legalSlots(c:Club,ids:string[]){
   return squad
 }
 
-// 单人杯赛/战役不限暗物质黑卡与 98 巅峰数量，按培养后总评降序自动排出最强 5 人（严格同名互斥，同分优先补齐位置）。
+// 单人杯赛/战役不限幻彩永恒、暗物质黑卡与 98 巅峰数量，按培养后总评降序自动排出最强 5 人（严格同名互斥，同分优先补齐位置）。
 export function strongestSquad(c:Club):Club {
   if(c.trialBackup||c.cup?.status==='active'||activeCampaign(c))return c
   const candidates=[
+    ...ownedPrismatics(c),
     ...ownedDarkMatters(c),
     ...ownedPeaks(c),
     ...pool.filter(p=>c.owned[p.id]).map(p=>p.id),
   ].map(id=>({
     id,
     card:trained(id,c.training),
-    tier:darkMatter(id)?2:pinnacle(id)?1:0,
+    tier:prismatic(id)?3:darkMatter(id)?2:pinnacle(id)?1:0,
   }))
   const byName=new Map<string,typeof candidates[number]>()
   for(const item of candidates){
@@ -592,6 +639,7 @@ export function precheckSbc(c: Club, s: Stage): SbcPrecheck {
   const reservedForSbc = new Set(relaxedIds)
   const benchIds = [
     ...pool.filter(p => (c.owned[p.id] || 0) > 0).map(p => p.id),
+    ...ownedPrismatics(c),
     ...ownedDarkMatters(c),
     ...ownedPeaks(c),
   ].filter(id => !reservedForSbc.has(id))

@@ -5,7 +5,7 @@ export const missions = [
   {id:'packs',label:'拆开任意两包',target:2,reward:'500 VC',coins:500},
   {id:'train',label:'完成专精、结业或地图特训',target:1,reward:'常规赛包 ×1',coins:0},
   {id:'wins',label:'赢下五场杯赛或战役',target:5,reward:'2,500 VC · 暗物质碎片 ×3',coins:2500},
-  {id:'stages',label:'通关两个不同关卡或夺冠一次',target:2,reward:'国际大师包 ×1 · 暗物质碎片 ×5',coins:0},
+  {id:'stages',label:'通关两个不同关卡或夺冠一次',target:2,reward:'国际大师包 ×1 · 暗物质碎片 ×5 · 永恒星辉 ×8',coins:0},
   {id:'trade',label:'购卡、挂牌或快卖一次',target:1,reward:'1,500 VC',coins:1500},
 ] as const
 type Id = typeof missions[number]['id']
@@ -57,14 +57,14 @@ export function claimMissions(c:Club, only?:Id):Club {
   const rewards=claimable(m).filter(({id})=>!only||only===id)
   if(!rewards.length)return c
   const stock={...c.stock}
-  let coins=c.coins??0, darkShards=c.darkShards??0
+  let coins=c.coins??0, darkShards=c.darkShards??0, prismaticShards=c.prismaticShards??0
   for(const reward of rewards){
     const {id}=reward
     m.claimed.push(id)
     coins+=reward.coins
     if(id==='train')stock.league=(stock.league??0)+1
     if(id==='wins')darkShards+=3
-    if(id==='stages'){stock.gold=(stock.gold??0)+1;darkShards+=5}
+    if(id==='stages'){stock.gold=(stock.gold??0)+1;darkShards+=5;prismaticShards+=8}
   }
-  return {...c,missions:m,stock,coins,darkShards}
+  return {...c,missions:m,stock,coins,darkShards,prismaticShards}
 }

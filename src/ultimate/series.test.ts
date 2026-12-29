@@ -1,8 +1,8 @@
 import { expect,it } from 'vitest'
 import { bonds,commit,initial,openPack,read,type Club } from './club'
 import { enter,format,order,settle,tours,unlocked,type Tour } from './cup'
-import { MAX_XP,trained } from './development'
-import { cards,championPool,draw,packs,pool } from './pool'
+import { MAX_XP,edition,trained } from './development'
+import { cards,championPool,darkMatterIds,draw,packs,pool } from './pool'
 import { MatchSimulator } from '../engine/SimulationLoop'
 
 const readyProgress=()=>({
@@ -10,7 +10,7 @@ const readyProgress=()=>({
   training:{Life:{xp:MAX_XP,path:'strike' as const},Biank:{xp:MAX_XP,path:'strike' as const},Karon:{xp:MAX_XP,path:'strike' as const}},
 })
 function start(tour:Tour){
-  const c={...initial(),...readyProgress(),unlocked:4,stock:{},squad:tour==='cn'?tours.cn.field[0]!.ids:tours[tour].field[2]!.ids,owned:Object.fromEntries(pool.map(p=>[p.id,1]))}
+  const c={...initial(),...readyProgress(),unlocked:4,stock:{},darkOwned:[...darkMatterIds],squad:tour==='cn'?tours.cn.field[0]!.ids:tours[tour].field[2]!.ids,owned:Object.fromEntries(pool.map(p=>[p.id,1]))}
   return enter(c,'test-1',()=>0.5,tour)
 }
 function end(c:Club,outcomes:string,bestOfOverride?:1|3|5):Parameters<typeof settle>[1]{
@@ -107,9 +107,9 @@ it.each(['la','seoul'] as const)('%s 真引擎同卡镜像 BO5 换图续播，�
   const expectedXp=tour==='la'?170:220
   for(const p of m.teamA.roster){
     const id=m.versions[p.id]!
-    expect(c.training?.[id]?.xp).toBe(expectedXp)
+    if(cards[id])expect(c.training?.[id]?.xp).toBe(expectedXp)
     expect(p.rating).toBe(trained(id,c.training).ovr)
-    expect(p.rating).toBeGreaterThanOrEqual(cards[id]!.ovr)
+    expect(p.rating).toBeGreaterThanOrEqual(edition(id)!.ovr)
   }
   const sim=new MatchSimulator({teamA:m.teamA,teamB:m.teamB,matchId:m.id,bestOf:5,mapOrder:['bind','haven','sunset','lotus','abyss'],
     initialScore:{teamARounds:12,teamBRounds:0,roundNumber:13}})

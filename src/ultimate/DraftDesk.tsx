@@ -2,7 +2,7 @@ import { lazy, Suspense, useState } from 'react'
 import { MatchErrorBoundary } from '../components/broadcast/MatchErrorBoundary'
 import { Player, Foil } from './Collectibles'
 import { edition, isSupreme } from './development'
-import { choose, contracts, defeated, extract, formatOf, hexes, kickoff, nextRole, previewBonds, price,
+import { canStartDraft, choose, contracts, defeated, DRAFT_BUDGET, DRAFT_DAILY_PAID_LIMIT, DRAFT_REROLLS, DRAFT_TICKET_COST, draftPaidRemaining, extract, formatOf, hexes, kickoff, nextRole, previewBonds, price,
   prizes, recruitable, reroll, rival, rivalRating, spendingLimit, startDraft, vault, type Contract, type Draft } from './draft'
 import { packs } from './pool'
 import type { Club } from './club'
@@ -13,11 +13,12 @@ import './raid.css'
 const Session=lazy(()=>import('./CampaignSession'))
 const money=(n:number)=>n.toLocaleString('en-US')+' VC'
 const rating=(d:Draft,id:string)=>Math.min(99,edition(id)!.ovr+(d.boosts[id]??0))
-const steps=['首战','突围','撤离点','撤离点','封王 BO3']
+const steps=['首战','突围','撤离点','撤离 BO3','封王 BO3']
 function Contents({reward,choice=false}:{reward:ReturnType<typeof vault>,choice?:boolean}){
   return <span className="raid-items"><b>{money(reward.coins)}</b>
     <span>◆ {reward.shards} 暗物质碎片</span>
-    <span>{choice?'终极包二选一':packs[reward.pack].name+' ×1'}{reward.gold>0&&' ＋ 金包 ×'+reward.gold}</span>
+    {reward.starlight>0&&<span>✦ {reward.starlight} 永恒星辉</span>}
+    <span>{choice?'精选包二选一':packs[reward.pack].name+' ×1'}{reward.gold>0&&' ＋ 金包 ×'+reward.gold}{reward.league>0&&' ＋ 联赛包 ×'+reward.league}</span>
   </span>
 }
 
@@ -49,7 +50,10 @@ export function DraftDesk({c,update}:{c:Club,update:Update}){
   if(watch&&d?.run)return <MatchErrorBoundary mode="掠夺选秀" onExit={exit}>
     <Suspense fallback={<p>正在准备实况…</p>}><Session draft club={c} update={update} exit={exit} open={exit}/></Suspense>
   </MatchErrorBoundary>
-  const free=c.ticketDay!==new Date().toDateString()
+  const today=new Date().toDateString()
+  const free=c.ticketDay!==today
+  const paidLeft=draftPaidRemaining(c,today)
+  const startErr=canStartDraft(c,today)
   const act=(change:(cur:Club)=>Club)=>{
     if(update(cur=>cur.draft===d?change(cur):cur))document.querySelector('.raid')?.scrollIntoView({block:'start'})
   }
@@ -63,28 +67,28 @@ export function DraftDesk({c,update}:{c:Club,update:Update}){
   const select=d&&(pick||d.phase==='replace'||d.phase==='boost')
   return <section className="raid" data-phase={d?.phase??'lobby'}>
     <div className="raid-top">
-      <div><small>VCT　 /　 搜打撤豪赌 2.0　 ·　 ♛ {c.crowns??0}</small>
+      <div><small>VCT　 /　 高压搜打撤 3.0　 ·　 ♛ {c.crowns??0}</small>
         <h1>掠夺选秀 {d&&<em>{d.wins} 胜　{d.losses} 败</em>}</h1></div>
       {d&&(!lobby||d.receipt)&&<div className="raid-vault"><strong>💼 {d.receipt?'已入账':'当前战利品保险箱'}</strong>
         <Contents reward={d.receipt??vault(d)} choice={d.phase==='crown'}/>
-        {!lobby&&<small>余币 +{pick?0:150*d.budget} VC　·　契约 +{d.bounty.coins} VC / +{d.bounty.shards} 碎片 / +{d.bounty.gold} 金包</small>}
+        {!lobby&&<small>余币 +{pick?0:100*d.budget} VC　·　契约 +{d.bounty.coins} VC / +{d.bounty.shards} 碎片{(d.bounty.league??0)>0?' / +'+(d.bounty.league??0)+' 联赛包':''}</small>}
       </div>}
     </div>
     <div className="raid-path">{steps.map((label,i)=><span key={i} className={i<(d?.wins??0)?'lit':i===d?.wins&&!lobby?'now':''}>
       {i<(d?.wins??0)?'✓':'0'+(i+1)}　{label}</span>)}</div>
     {lobby?<div className="raid-panel">
-      <h2>{d?.wins===5?'👑 封王成功':d?.receipt?d.losses===2?'两败出局 · 折半撤退':'安全撤离 · 全额落袋':'带走对手的王牌，还是带着赏金撤离？'}</h2>
-      <p>15 币选 5 人，2 次重摇。胜者可夺走对手一人。三胜、四胜可撤离，五胜封王。累计两败，VC、碎片、额外金包各折半取整，保留胜档基础包。</p>
-      <button className="ut-main" disabled={!free&&!c.tickets&&(c.coins??0)<1500} onClick={()=>act(cur=>startDraft(cur))}>
-        {free?'今日免费入场':c.tickets?'使用门票 ×1':'1,500 VC 购票入场'}　→</button>
-      <p>每天免费一次，不累计　·　额外门票 {c.tickets??0}　·　余额 {money(c.coins??0)}</p>
-      <div className="raid-prizes">{prizes.map((p,i)=><div key={i}><strong>{i} 胜</strong><Contents reward={{...p,gold:0}} choice={i===5}/></div>)}</div>
+      <h2>{d?.wins===5?'👑 封王成功':d?.receipt?d.losses===2?'两败出局 · 保险箱清零':'安全撤离 · 全额落袋':'带走对手的王牌，还是带着赏金撤离？'}</h2>
+      <p>{DRAFT_BUDGET} 币选 5 人，{DRAFT_REROLLS} 次重摇（幻彩彩卡不入池）。每枚海克斯战术 +2，每胜全队图熟 +5、五维 +2。对手基准 84→88→92→95(BO3)→98(BO3)。三胜、四胜可撤离，五胜封王获精选包 + 4,200 VC + 10 碎片 + 3 永恒星辉。累计两败出局清零全部累计 VC 与碎片，仅留基础参与包！</p>
+      <button className="ut-main" data-testid="ut-draft-start" disabled={!!startErr} title={startErr} onClick={()=>act(cur=>startDraft(cur))}>
+        {free?'今日免费入场':c.tickets?'使用门票 ×1':paidLeft<=0?'今日付费场次已满（0/'+DRAFT_DAILY_PAID_LIMIT+'）':DRAFT_TICKET_COST.toLocaleString('en-US')+' VC 购票入场（今剩 '+paidLeft+'/'+DRAFT_DAILY_PAID_LIMIT+'）'}　→</button>
+      <p>每天免费 1 次，付费每局 {DRAFT_TICKET_COST.toLocaleString('en-US')} VC（每日限 {DRAFT_DAILY_PAID_LIMIT} 场，今日剩余 {paidLeft}/{DRAFT_DAILY_PAID_LIMIT}）　·　额外门票 {c.tickets??0}　·　余额 {money(c.coins??0)}</p>
+      <div className="raid-prizes">{prizes.map((p,i)=><div key={i}><strong>{i} 胜</strong><Contents reward={{...p,gold:0,league:0}} choice={i===5}/></div>)}</div>
     </div>:<>
       {pick&&<div className="raid-bar"><h2>第 {d.lineup.length+1}/5 轮 · {nextRole(d)}优先 {d.options.some(isSupreme)&&<em>✦ 王牌闪耀轮</em>}</h2>
-        <b>◈ {d.budget} / 15 币　·　本轮可用 {Math.min(5,spendingLimit(d))} 币</b>
+        <b>◈ {d.budget} / {DRAFT_BUDGET} 币　·　本轮可用 {Math.min(5,spendingLimit(d))} 币</b>
         <button className="raid-reroll" disabled={!d.rerolls} onClick={()=>act(reroll)}>🎲 重摇本轮（剩 {d.rerolls} 次）</button>
       </div>}
-      {pick&&<p>每个空位预留 1 币，选满后每余 1 币存入 150 VC。闪耀轮重摇有 72% 机会再出至尊卡。</p>}
+      {pick&&<p>每个空位预留 1 币，选满后每余 1 币存入 100 VC。闪耀轮首现 14%，重摇有 30% 机会再出至尊卡。</p>}
       {select&&<>
         {!pick&&<div className="raid-bar"><h2>{d.phase==='boost'?'指定强化 · +3 OVR':d.recruit?'谁给 '+edition(d.recruit)!.name+' 让位？':'继续旧局换将'}</h2>
           {d.legacySlot===undefined&&<button onClick={()=>take('back')}>← 返回掠夺桌</button>}</div>}
@@ -107,7 +111,7 @@ export function DraftDesk({c,update}:{c:Club,update:Update}){
         {pick&&d.lineup.length>0&&<Squad d={d}/>}
       </>}
       {d.phase==='hex'&&<>
-        <h2>{d.hex.length?'黑市 · 叠加战术':'选秀总结 · 余币已折现 '+money(150*d.budget)}</h2>
+        <h2>{d.hex.length?'黑市 · 叠加战术':'选秀总结 · 余币已折现 '+money(100*d.budget)}</h2>
         <Squad d={d}/><h3>战术海克斯 · 三选一</h3>
         <div className="raid-grid three">{d.options.map(h=><button className="raid-choice" key={h} onClick={()=>take(h)}>⬡　{h}<small>{hexes[h as keyof typeof hexes]}</small></button>)}</div>
       </>}
@@ -139,19 +143,19 @@ export function DraftDesk({c,update}:{c:Club,update:Update}){
       </>}
       {d.phase==='extract'&&<>
         <h2>撤离窗口 · 第 {d.wins} 胜</h2>
-        <p>目前 {d.losses} 败。冲锋后累计两败，全部 VC、暗物质碎片和额外金包各折半向下取整，保留基础包。{d.wins===4?'下一关是 BO3 封王战。':'第四胜后还有一次撤离机会。'}</p>
+        <p>目前 {d.losses} 败。注意高压规则：冲锋后累计两败将<b>清零本局全部累计 VC、暗物质碎片与赏金包</b>，仅保留青训参与包！{d.wins===4?'下一关是 98 OVR BO3 封王战。':'第四关为 95 OVR BO3，胜后还有一次撤离机会。'}</p>
         <div className="raid-grid two">
           <button className="raid-choice steady" onClick={()=>act(cur=>extract(cur,'leave'))}>🚁 见好就收 · 安全撤离<small>现在全额落袋</small><Contents reward={vault(d)}/></button>
           <button className="raid-choice risk" onClick={()=>act(cur=>extract(cur,'push'))}>🔥 押宝冲锋 · 挑战下一关<small>下一胜基础奖 · 不含现有赏金</small>
-            <Contents reward={{...prizes[d.wins+1]!,gold:0}} choice={d.wins===4}/></button>
+            <Contents reward={{...prizes[d.wins+1]!,gold:0,league:0}} choice={d.wins===4}/></button>
         </div>
-        <div className="raid-danger">若本档出局，仅保留 <Contents reward={vault(d,true)}/></div>
+        <div className="raid-danger">⚠ 若两败出局，仅保留 <Contents reward={vault(d,true)}/></div>
         <Squad d={d}/>
       </>}
       {d.phase==='crown'&&<div className="raid-crown">
-        <h2>👑 选秀封王 · 终极卡包二选一</h2>
-        <p>选择一包，全额领取保险箱并永久点亮王冠 +1</p>
-        <div className="raid-grid two">{(['darkMatter','legend'] as const).map(pack=><button key={pack} className="raid-choice" onClick={()=>act(cur=>extract(cur,pack))}>
+        <h2>👑 选秀封王 · 终极精选包二选一</h2>
+        <p>选择一包，全额领取保险箱（含 +3 永恒星辉）并永久点亮王冠 +1</p>
+        <div className="raid-grid two">{(['legend','elite'] as const).map(pack=><button key={pack} className="raid-choice" onClick={()=>act(cur=>extract(cur,pack))}>
           <Foil pack={pack}/>{packs[pack].name}包<small>{packs[pack].info}</small><b>选择并领取 →</b></button>)}</div>
       </div>}
       {!!d.hex.length&&<div className="raid-traits">{d.hex.map(h=><span key={h}>⬡ {h} · {hexes[h]}</span>)}</div>}

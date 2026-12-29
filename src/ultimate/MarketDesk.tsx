@@ -26,12 +26,14 @@ import {
   ensureMarket,
   listConsignment,
   MARKET_AUTO_REFRESH_MATCHES,
+  MARKET_DAILY_REFRESH_LIMIT,
   MARKET_REFRESH_COST,
   MAX_CONSIGNMENTS,
   priceRange,
   quickSellCard,
   refreshMarket,
   refundFromLiveCancel,
+  remainingMarketRefreshes,
   sellableSpares,
   marketSellableCopies,
   type MarketTrend,
@@ -131,7 +133,7 @@ export function MarketDesk({ c, save, notify, onPending }: Props) {
   const spares = sellableSpares(c)
   const blocked = pool.filter(card => (c.owned[card.id] ?? 0) >= 2 && !marketSellableCopies(c, card.id))
   const saleInfo = <>
-    <p>首发、试阵备份和进行中的比赛共保留 1 张本体，第 2 张起可出售。手动加锁卡、仅剩 1 张的末卡、98 巅峰和暗物质唯一藏品不可交易。</p>
+    <p>首发、试阵备份和进行中的比赛共保留 1 张本体，第 2 张起可出售。手动加锁卡、仅剩 1 张的末卡、98 巅峰、暗物质与幻彩永恒唯一藏品均不可交易。</p>
     {blocked.length > 0 && <details>
       <summary>暂不可售的重复卡（{blocked.length} 种）· 查看原因</summary>
       {blocked.map(({ id }) => <p key={id}>{id} · {c.locked.includes(id) ? '已手动加锁' : '余卡已全部在本地寄售中'}</p>)}
@@ -418,9 +420,10 @@ export function MarketDesk({ c, save, notify, onPending }: Props) {
             className="ut-mini-btn"
             data-testid="ut-market-refresh-btn"
             disabled={!!canRefreshMarket(c)}
+            title={canRefreshMarket(c)}
             onClick={handleRefresh}
           >
-            <RefreshCw size={13} /> 刷新系统货架（{MARKET_REFRESH_COST} VC）
+            <RefreshCw size={13} /> 刷新系统货架（{MARKET_REFRESH_COST} VC · 今剩 {remainingMarketRefreshes(c)}/{MARKET_DAILY_REFRESH_LIMIT}）
           </button>
         </div>
       </div>
@@ -700,7 +703,7 @@ export function MarketDesk({ c, save, notify, onPending }: Props) {
       {tab === 'buy' && (
         <>
           <p className="ut-market-note">
-            系统动态货架防冷场：每完成 {MARKET_AUTO_REFRESH_MATCHES} 场杯赛/战役自动刷新一批行情（当前再打 {matchesUntilRefresh} 场自动刷新，手动刷新 {MARKET_REFRESH_COST} VC），围绕基准价 ±20% 浮动。专属 SBC 限定卡须先完成对应 SBC 后方可直购；暗物质黑卡有极罕见机会（≤ 1%，每批最多 1 张）以 88,000–128,000 VC 刷新上架！
+            系统动态货架防冷场：每完成 {MARKET_AUTO_REFRESH_MATCHES} 场杯赛/战役自动刷新一批行情（当前再打 {matchesUntilRefresh} 场自动刷新；手动刷新 {MARKET_REFRESH_COST} VC，今日剩余刷新 <b>{remainingMarketRefreshes(c)}/{MARKET_DAILY_REFRESH_LIMIT}</b> 次），围绕基准价 ±20% 浮动。专属 SBC 限定卡须先完成对应 SBC 后方可直购；暗物质黑卡有极罕见机会（0.25%，每批最多 1 张）以 180,000–240,000 VC 刷新上架；幻彩永恒彩卡永不上架！
           </p>
           <div className="ut-market-grid" data-testid="ut-market-shelf">
             {!shelf.length && <p>没有符合条件的卡牌，请调整筛选。</p>}

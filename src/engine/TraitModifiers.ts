@@ -20,29 +20,31 @@ export interface TraitMatchContext {
   streakyState?: StreakyRollState;
 }
 
-export function getPlayerTraits(player?: Pick<Player, 'id' | 'role' | 'aim' | 'clutch' | 'utility' | 'agentPool' | 'traits'> | null): PlayerTraitId[] {
+export function getPlayerTraits(player?: Pick<Player, 'id' | 'role' | 'aim' | 'clutch' | 'utility' | 'agentPool' | 'traits'> & { rating?: number; utPrismatic?: boolean } | null): PlayerTraitId[] {
   if (!player) return [];
   if ("allowInferredTraits" in player && player.allowInferredTraits === false && !player.traits?.length) return [];
   if (Array.isArray(player.traits) && player.traits.length > 0) {
-    return player.traits.slice(0, 2);
+    const limit = player.utPrismatic && (player.rating ?? 0) >= 100 ? 3 : 2;
+    return player.traits.slice(0, limit);
   }
   return resolvePlayerTraits(player);
 }
 
 export function hasTrait(
-  player: Pick<Player, 'id' | 'role' | 'aim' | 'clutch' | 'utility' | 'agentPool' | 'traits'> | undefined | null,
+  player: (Pick<Player, 'id' | 'role' | 'aim' | 'clutch' | 'utility' | 'agentPool' | 'traits'> & { rating?: number; utPrismatic?: boolean }) | undefined | null,
   traitId: PlayerTraitId,
 ): boolean {
   const explicit = player?.traits;
-  // getPlayerTraits exposes a copy of at most two entries; membership needs no copy.
+  // getPlayerTraits exposes a copy of at most two entries (three for OVR 100+ Prismatic cards); membership needs no copy.
   if (Array.isArray(explicit) && explicit.length > 0) {
-    return explicit[0] === traitId || (explicit.length > 1 && explicit[1] === traitId);
+    if (explicit[0] === traitId || (explicit.length > 1 && explicit[1] === traitId)) return true;
+    return player?.utPrismatic === true && (player.rating ?? 0) >= 100 && explicit.length > 2 && explicit[2] === traitId;
   }
   return getPlayerTraits(player).includes(traitId);
 }
 
-function clampStat(val: number): number {
-  return Math.max(45, Math.min(99, Math.round(val)));
+function clampStat(val: number, cap = 99): number {
+  return Math.max(45, Math.min(cap, Math.round(val)));
 }
 
 /**
@@ -137,12 +139,13 @@ export function getEffectivePlayerAttributes(
     activeTraitIds.push('big_game');
   }
 
+  const statCap = player.utPrismatic && player.rating >= 100 ? 102 : 99;
   return {
-    aim: clampStat(player.aim + delta),
-    gameSense: clampStat(player.gameSense + delta),
-    clutch: clampStat(player.clutch + delta),
-    utility: clampStat(player.utility + delta),
-    composure: clampStat(player.composure + delta),
+    aim: clampStat(player.aim + delta, statCap),
+    gameSense: clampStat(player.gameSense + delta, statCap),
+    clutch: clampStat(player.clutch + delta, statCap),
+    utility: clampStat(player.utility + delta, statCap),
+    composure: clampStat(player.composure + delta, statCap),
     delta,
     activeTraitIds,
   };

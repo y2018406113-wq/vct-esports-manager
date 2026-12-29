@@ -2,28 +2,31 @@ import { currentMissions, missions } from './missions'
 import { useState } from 'react'
 import { CAMPAIGN_STAGES } from './campaign'
 import { initial, type Club } from './club'
-import { MAX_XP, evoWin } from './development'
+import { MAX_XP, evoWin, ownedPrismatics } from './development'
 import { ACTIVE_MAP_POOL, MAP_MASTERY_CAP, type ClubMapMastery } from './mapMastery'
-import { darkMatterIds, packKeys, peakIds, pool } from './pool'
+import { darkMatterIds, packKeys, peakIds, pool, prismaticIds, type Pack } from './pool'
 import './sandbox.css'
 
 type Props = {
   c: Club
   save: (next: Club) => boolean
   notify: (text: string) => void
+  onOpenWalkout?: (pack: Pack) => void
 }
 
-export default function SandboxPanel({ c, save, notify }: Props) {
+export default function SandboxPanel({ c, save, notify, onOpenWalkout }: Props) {
   const [open, setOpen] = useState(false)
+  const [prismIdx, setPrismIdx] = useState(0)
 
   function grantResources() {
     const next: Club = {
       ...c,
-      coins: (c.coins ?? 0) + 100000,
+      coins: (c.coins ?? 0) + 300000,
       shards: (c.shards ?? 0) + 500,
-      darkShards: (c.darkShards ?? 0) + 500,
+      darkShards: (c.darkShards ?? 0) + 1000,
+      prismaticShards: (c.prismaticShards ?? 0) + 500,
     }
-    if (save(next)) notify('🧪 资源拉满：+100,000 VC · +500 冠军碎片 · +500 暗物质碎片')
+    if (save(next)) notify('🧪 资源拉满：+300,000 VC · +1,000 暗物质碎片 · +500 永恒星辉 · +500 冠军碎片')
   }
 
   function grantAllCards() {
@@ -37,8 +40,32 @@ export default function SandboxPanel({ c, save, notify }: Props) {
       peak: peakIds[0],
       peaksOwned: [...peakIds],
       darkOwned: [...darkMatterIds],
+      prismaticOwned: [...prismaticIds],
     }
-    if (save(next)) notify('🧪 全图鉴已解锁：96 基础卡 ×5 + 3 巅峰 + 6 暗物质黑卡')
+    if (save(next)) notify('🧪 全图鉴已解锁：96 基础卡 ×5 + 3 巅峰 + 12 暗物质黑卡 + 4 幻彩永恒彩卡')
+  }
+
+  function demoPrismaticWalkout() {
+    const heroId = prismaticIds[prismIdx % prismaticIds.length]!
+    setPrismIdx(v => v + 1)
+    const already = ownedPrismatics(c).includes(heroId)
+    const nextPrism = already ? ownedPrismatics(c) : [...ownedPrismatics(c), heroId]
+    const next: Club = {
+      ...c,
+      prismaticOwned: nextPrism,
+      prismaticShards: (c.prismaticShards ?? 0) + (already ? 35 : 0),
+      coins: (c.coins ?? 0) + (already ? 5000 : 0),
+      result: {
+        pack: 'dm_deluxe',
+        ids: [heroId, '24首尔ZmjjKK', 'Life'],
+        duplicates: [already, false, true],
+        ...(already ? { prismaticCompensation: { id: heroId, starlight: 35, coins: 5000 } } : {}),
+      },
+    }
+    if (save(next)) {
+      setOpen(false)
+      onOpenWalkout?.('dm_deluxe')
+    }
   }
 
   function maxAllTraining() {
@@ -82,7 +109,7 @@ export default function SandboxPanel({ c, save, notify }: Props) {
         stars: allStageIds.length,
       },
     }
-    if (save(next)) notify('🧪 已解锁五档杯赛与全部 24 关传奇战役')
+    if (save(next)) notify('🧪 已解锁五档杯赛与全部 7 章 28 关（含第 7 章炼狱试炼 BO5）')
   }
 
   function grantAllPacks() {
@@ -117,15 +144,43 @@ export default function SandboxPanel({ c, save, notify }: Props) {
       {open && (
         <div className="ut-sandbox-drawer" role="region" data-testid="ut-sandbox-drawer" aria-label="老板试玩破解台">
           <div className="ut-sandbox-head">
-            <strong>🧪 老板本地试玩破解台</strong>
+            <strong>🧪 老板本地试玩破解台（4314）</strong>
             <button type="button" onClick={() => setOpen(false)}>
               收起
             </button>
           </div>
           <p className="ut-sandbox-sub">
-            仅本地 4307 试玩版开放，可与 4306 互测全服玩家拍卖行。
+            仅本地 4314 破解试玩版开放，一键畅享 12 暗物质 + 4 幻彩永恒 + Walkout 4.0 + 炼狱第 7 章（正常 4313 生产包零破解代码）。
           </p>
           <div className="ut-sandbox-grid">
+            <button type="button" className="ut-sandbox-btn" data-testid="ut-sb-prism-walkout" onClick={demoPrismaticWalkout}>
+              <b>✦ 模拟开出幻彩永恒彩卡（Walkout 4.0）</b>
+              <small>直接触发全屏棱镜裂变 + 双冲击波 + 64 星瀑演出（轮播 4 真神）</small>
+            </button>
+            <button type="button" className="ut-sandbox-btn" data-testid="ut-sb-allcards" onClick={grantAllCards}>
+              <b>1. 全图鉴 + 12 暗物质 + 4 幻彩彩卡</b>
+              <small>解锁 96 基础卡（×5）+ 3 巅峰 + 全 12 暗物质 + 全 4 幻彩永恒</small>
+            </button>
+            <button type="button" className="ut-sandbox-btn" data-testid="ut-sb-resources" onClick={grantResources}>
+              <b>2. 资源拉满（+500 星辉 / +1,000 碎片）</b>
+              <small>+300,000 VC · +1,000 暗物质碎片 · +500 永恒星辉 · +500 冠军碎片</small>
+            </button>
+            <button type="button" className="ut-sandbox-btn" data-testid="ut-sb-unlockall" onClick={unlockAllContent}>
+              <b>3. 全关卡解锁（含第 7 章炼狱试炼）</b>
+              <small>一键开放五档杯赛与全部 7 章 28 关 BO5</small>
+            </button>
+            <button type="button" className="ut-sandbox-btn" data-testid="ut-sb-maxtrain" onClick={maxAllTraining}>
+              <b>4. 全卡满级 + 专精</b>
+              <small>所有已持有基础卡一键升至 Lv.4 满级专精</small>
+            </button>
+            <button type="button" className="ut-sandbox-btn" data-testid="ut-sb-maxmaps" onClick={maxAllMaps}>
+              <b>5. 7 图熟练度满 92</b>
+              <small>全部 7 张现役排位图拉满 92 绝活熟练度</small>
+            </button>
+            <button type="button" className="ut-sandbox-btn" data-testid="ut-sb-allpacks" onClick={grantAllPacks}>
+              <b>6. 全卡包 ×10</b>
+              <small>全套 {packKeys.length} 种卡包（含豪华暗物质 / 五连礼盒）各 +10</small>
+            </button>
             <button className="ut-sandbox-btn" onClick={()=>save({...c,tickets:(c.tickets??0)+5})}>+5 张选秀门票</button>
             <button className="ut-sandbox-btn" disabled={!c.evoTarget} onClick={()=>{
               const id=c.evoTarget!
@@ -139,30 +194,6 @@ export default function SandboxPanel({ c, save, notify }: Props) {
               for(const {id,target} of missions)m.progress[id]=target
               if(save({...c,missions:m}))notify('今日与本周进度已补齐，请到卡包仓库领取')
             }}>一键完成本周/今日任务</button>
-            <button type="button" className="ut-sandbox-btn" data-testid="ut-sb-resources" onClick={grantResources}>
-              <b>1. 资源拉满</b>
-              <small>+100,000 VC · +500 冠军碎片 · +500 暗物质碎片</small>
-            </button>
-            <button type="button" className="ut-sandbox-btn" data-testid="ut-sb-allcards" onClick={grantAllCards}>
-              <b>2. 全图鉴 &amp; 副本 ×5</b>
-              <small>解锁全部 96 基础卡（×5）+ 3 巅峰 + 6 暗物质黑卡</small>
-            </button>
-            <button type="button" className="ut-sandbox-btn" data-testid="ut-sb-maxtrain" onClick={maxAllTraining}>
-              <b>3. 全卡满级 + 专精</b>
-              <small>所有已持有基础卡一键升至 Lv.4 满级专精</small>
-            </button>
-            <button type="button" className="ut-sandbox-btn" data-testid="ut-sb-maxmaps" onClick={maxAllMaps}>
-              <b>4. 7 图熟练度满 92</b>
-              <small>全部 7 张现役排位图拉满 92 绝活熟练度</small>
-            </button>
-            <button type="button" className="ut-sandbox-btn" data-testid="ut-sb-unlockall" onClick={unlockAllContent}>
-              <b>5. 全关卡解锁</b>
-              <small>一键开放五档杯赛与全部 24 关传奇战役</small>
-            </button>
-            <button type="button" className="ut-sandbox-btn" data-testid="ut-sb-allpacks" onClick={grantAllPacks}>
-              <b>6. 全卡包 ×10</b>
-              <small>全套 20 种卡包（含 8 种新包 / 豪华暗物质 / 五连礼盒）各 +10</small>
-            </button>
             <button type="button" className="ut-sandbox-btn danger" data-testid="ut-sb-reset" onClick={resetToFresh}>
               <b>7. 秒测空白开荒</b>
               <small>清空当前典藏档，一键恢复 5 包新手状态</small>

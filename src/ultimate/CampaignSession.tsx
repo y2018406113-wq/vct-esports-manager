@@ -6,7 +6,7 @@ import { AudioEngine } from '../engine/AudioEngine'
 import { createMatchStore } from '../store/useMatchStore'
 import { activeBonds, type Club } from './club'
 import { CAMPAIGN_BY_ID, settleCampaign } from './campaign'
-import { darkMatter, pinnacle } from './development'
+import { darkMatter, pinnacle, prismatic } from './development'
 import { Foil } from './Collectibles'
 import { packs, type Pack } from './pool'
 import { tactics } from './pressure'
@@ -71,7 +71,7 @@ export default function CampaignSession({
       update(c => (current(c) ? patch(c,{aired}) : c)),
     )
     const tourTier = stage.chapter <= 1 ? 'tokyo' : stage.chapter === 2 ? 'la' : stage.chapter <= 4 ? 'seoul' : 'world'
-    const rules=tactics(tourTier, stage.indexInChapter >= 3 ? 2 : 1, text => {
+    const rules=tactics(tourTier, !draft && stage.chapter < 7 && stage.indexInChapter >= 3 ? 2 : 1, text => {
         pending = text
       }, match)
     return {
@@ -135,7 +135,7 @@ export default function CampaignSession({
   }, [session])
 
   const [debut] = useState(!run.live)
-  const star = run.lineup.map(id => darkMatter(id) ?? pinnacle(id)).find(Boolean)
+  const star = run.lineup.map(id => prismatic(id) ?? darkMatter(id) ?? pinnacle(id)).find(Boolean)
   const settled = run.settled
   const warning = unsaved && (
     <div role="status" className="circuit-panel p-2">
@@ -168,7 +168,7 @@ export default function CampaignSession({
         broadcastSlot={
           <Broadcast
             star={debut ? star : undefined}
-            badge={notice || (star ? (darkMatter(star.id) ? '暗物质 · ' : '巅峰 · ') + star.name + '　' : '') + badge}
+            badge={notice || (star ? (prismatic(star.id) ? '幻彩永恒 · ' : darkMatter(star.id) ? '暗物质 · ' : '巅峰 · ') + star.name + '　' : '') + badge}
             active={active}
             bulletin={bulletin}
           />
@@ -188,6 +188,7 @@ export default function CampaignSession({
                 {settled.won ? (settled.firstClear ? '★ 首通成功' : '重玩胜利') : '挑战惜败'} · +{settled.xp} 经验 · +
                 {settled.coins} VC
                 {settled.darkShards ? ' · +' + settled.darkShards + ' 暗物质碎片' : ''}
+                {settled.prismaticShards ? ' · +' + settled.prismaticShards + ' 永恒星辉' : ''}
               </strong>
             )}
             <button type="button" className="circuit-link px-3" onClick={leave}>

@@ -7,7 +7,7 @@ export const AUCTION_EXPIRE_MS = 48 * 60 * 60 * 1000
 
 export function marketBasePrice(cardId: string): number {
   const dm = darkMatter(cardId)
-  if (dm) return dm.ovr >= 99 ? 112000 : 98000
+  if (dm) return dm.ovr >= 99 ? 220000 : 195000
   const card = cards[cardId]
   if (!card) return 0
   if (card.grade === 'R') return 140 + Math.max(0, card.ovr - 74) * 16

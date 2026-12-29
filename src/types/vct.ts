@@ -373,6 +373,7 @@ export interface EditorSeasonGrowth extends PlayerAttributes {
 }
 
 export interface Player extends PlayerAttributes {
+  utPrismatic?: boolean;
   /** Optional for older saves; in-progress proficiency is scoped to the player. */
   agentStudy?: Partial<Record<string,number>>;
   generationalProdigy?: true;

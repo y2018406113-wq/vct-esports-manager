@@ -4,8 +4,8 @@ import { autoCompleteBPVeto, buildAutoMatchDrafts, createInitialBPVetoState } fr
 import { MatchSimulator } from '../engine/SimulationLoop'
 import { AceCardModal } from './AceCard'
 import { commit, initial, key, read, type Club } from './club'
-import { enter, format, order, settle, tours, type Tour } from './cup'
-import { cardCap, cupShards, cupXp, darkMatter, GRADE_CAP, matchRewards, MAX_XP, milestones, peaks, pinnacle, preview, specialize, trained } from './development'
+import { enter, format, order, settle, type Tour } from './cup'
+import { cardCap, cupShards, cupXp, darkMatter, GRADE_CAP, matchRewards, MAX_XP, milestones, peaks, pinnacle, preview, prismatic, specialize, trained } from './development'
 import { morale } from './events'
 import { careerOf, EXCHANGE_GATES, exchangeStatus } from './legacy'
 import { PackPoolModal } from './PackPoolModal'
@@ -124,6 +124,7 @@ describe('V5.5 第一弹：卡包卡池预览与真实抽卡 10 万次大样本 
 
     const N = 100000
     const rand = seeded(20261227 + packKeys.indexOf(pack) * 97)
+    let prismHits = 0
     let darkHits = 0
     let peakHits = 0
     let sHits = 0
@@ -136,13 +137,16 @@ describe('V5.5 第一弹：卡包卡池预览与真实抽卡 10 万次大样本 
       if (!headlinerAllowed.has(hero!)) throw Error(pack + ' drew unlisted headliner: ' + hero)
       if (!fillerAllowed.has(f1!) || !fillerAllowed.has(f2!)) throw Error(pack + ' drew unlisted filler')
       cardHits.set(hero!, (cardHits.get(hero!) || 0) + 1)
-      if (darkMatter(hero!)) darkHits++
+      if (prismatic(hero!)) prismHits++
+      else if (darkMatter(hero!)) darkHits++
       else if (pinnacle(hero!)) peakHits++
       else if (cards[hero!]!.grade === 'S') sHits++
       else if (cards[hero!]!.grade === 'SSR') ssrHits++
       else if (cards[hero!]!.grade === 'SR') srHeadHits++
     }
 
+    if (pv.rates.prism === 0) expect(prismHits).toBe(0)
+    else expect(Math.abs(prismHits / N - pv.rates.prism)).toBeLessThan(0.0008)
     if (pv.rates.dark === 0) expect(darkHits).toBe(0)
     else expect(Math.abs(darkHits / N - pv.rates.dark)).toBeLessThan(0.0015)
     if (pv.rates.peak === 0) expect(peakHits).toBe(0)
@@ -222,7 +226,7 @@ describe('V5.5 第一弹：国际大赛真 BO5 总决赛专项验证', () => {
         Biank: { xp: MAX_XP, path: 'strike' },
         Karon: { xp: MAX_XP, path: 'strike' },
       },
-      squad: tours.seoul.field[2]!.ids,
+      squad: ['24首尔ZmjjKK', '24首尔Smoggy', '24首尔CHICHOO', '24首尔nobody', '24首尔S1Mon'],
     }
     let c = enter(ready, 'bo5-run-1', () => 0.4, 'seoul')
     const playSeries = (club: Club, outcomes: string): Parameters<typeof settle>[1] => {

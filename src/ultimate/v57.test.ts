@@ -3,7 +3,7 @@ import { activeBonds,bonds,initial,read,type Club } from './club'
 import { abandonCup,enter,format,settle } from './cup'
 import { enterCampaign,settleCampaign,type FinalSnapshot,type CampaignRun } from './campaign'
 import { activateEvo,edition,evoCaps,evoWin,trained } from './development'
-import { choose,defeated,draftRules,extract,formatOf,hexes,kickoff,price,previewBonds,prizes,recruitable,reroll,settleDraft,spendingLimit,startDraft,vault,type Draft } from './draft'
+import { choose,defeated,draftRules,extract,formatOf,hexes,kickoff,price,previewBonds,recruitable,reroll,settleDraft,spendingLimit,startDraft,vault,type Draft } from './draft'
 import { honors,poster } from './Honors'
 import { pool } from './pool'
 import { quickSellCard } from './market'
@@ -30,31 +30,37 @@ function picked(){
   expect(new Set(c.draft!.lineup.map(id=>edition(id)!.name)).size).toBe(5)
   return c
 }
-it('自然日、付费及额外票不重复扣减，闪耀轮不发永久卡',()=>{
+it('自然日、付费及额外票不重复扣减，闪耀轮不发永久卡，每日付费严格上限 3 场',()=>{
   const random=vi.spyOn(Math,'random').mockReturnValue(0)
   try{
     const c=picked()
     expect(c.draft!.lineup[0]).toContain('巅峰')
     expect(startDraft(c)).toBe(c)
-    const done:Club={...c,coins:1500,draft:{...c.draft!,phase:'end'}}
+    const done:Club={...c,coins:3000,draft:{...c.draft!,phase:'end'}}
     expect(startDraft(done).coins).toBe(0)
     expect(startDraft({...done,tickets:5}).tickets).toBe(4)
-    expect(startDraft(done,'明天').coins).toBe(1500)
+    expect(startDraft(done,'明天').coins).toBe(3000)
+    // Daily 3 paid limit check
+    let paidClub:Club={...c,coins:20000,draft:{...c.draft!,phase:'end'}}
+    for(let i=0;i<3;i++){
+      paidClub=startDraft(paidClub)
+      expect(paidClub.draft!.phase).toBe('pick')
+      paidClub={...paidClub,draft:{...paidClub.draft!,phase:'end'}}
+    }
+    expect(startDraft(paidClub)).toBe(paidClub)
     expect(c.owned).toEqual(club().owned)
   }finally{random.mockRestore()}
 })
-it('每轮三名新候选、同名互斥、预算保底和两次重摇',()=>{
+it('每轮三名新候选、同名互斥、13 币预算保底和 1 次重摇',()=>{
   for(let n=0;n<60;n++){
     let c=startDraft(club())
     for(let i=0;i<5;i++){
       if(n%5===i){
-        for(let j=1;j>=0;j--){
-          const before=c.draft!
-          c=reload(reroll(c))
-          expect(c.draft!.rerolls).toBe(j)
-          expect(c.draft!.budget).toBe(before.budget)
-          expect(c.draft!.options.some(x=>before.options.includes(x))).toBe(false)
-        }
+        const before=c.draft!
+        c=reload(reroll(c))
+        expect(c.draft!.rerolls).toBe(0)
+        expect(c.draft!.budget).toBe(before.budget)
+        expect(c.draft!.options.some(x=>before.options.includes(x))).toBe(false)
         expect(reroll(c)).toBe(c)
       }
       const d=c.draft!
@@ -67,7 +73,7 @@ it('每轮三名新候选、同名互斥、预算保底和两次重摇',()=>{
       expect(c.draft!.budget).toBe(d.budget-price(id))
     }
     expect(new Set(c.draft!.lineup.map(id=>edition(id)!.role)).size).toBe(4)
-    expect(vault(c.draft!).coins).toBe(400+150*c.draft!.budget)
+    expect(vault(c.draft!).coins).toBe(200+100*c.draft!.budget)
   }
   expect(previewBonds(squad.slice(0,4),squad[4]!)).toContain('✦ 立即激活 CN 全华班')
   expect(previewBonds(['Life'],'MaKo')).toContain('羁绊进度 2/4 四大赛区联军')
@@ -80,27 +86,27 @@ function play(c:Club,win=true,contract:NonNullable<Draft['contract']>='steady'){
   expect(settleDraft(out,s)).toBe(out)
   return out
 }
-it('豪赌改变实况熟练与评分，速通严格区分 13∶8、13∶9 及 BO3 2∶1',()=>{
+it('豪赌改变实况熟练与评分（+4/+8），速通严格区分 13∶8、13∶9 及 BO3 2∶1',()=>{
   const c=picked()
   const steady=kickoff(c,'steady').draft!.run!.match.teamB
   const risk=kickoff(c,'risk').draft!.run!.match.teamB
-  expect(risk.attackRating).toBe(steady.attackRating+3)
-  expect(risk.mapMastery.haven).toBe(steady.mapMastery.haven+6)
-  expect(play(c,true,'risk').draft!.bounty).toEqual({coins:600,shards:4,gold:0})
+  expect(risk.attackRating).toBe(steady.attackRating+4)
+  expect(risk.mapMastery.haven).toBe(steady.mapMastery.haven+8)
+  expect(play(c,true,'risk').draft!.bounty).toEqual({coins:400,shards:2,gold:0,league:0})
   expect(play(c,false,'risk').draft!.bounty.coins).toBe(0)
   const live=kickoff(c,'blitz')
   const s=final(live.draft!.run!.match,1)
   for(const y of [8,9]){
     s.mapScoreRecords[0]!.teamBScore=y
-    expect(settleDraft(live,s).draft!.bounty.gold).toBe(Number(y===8))
+    expect(settleDraft(live,s).draft!.bounty.league).toBe(Number(y===8))
   }
   const boss=kickoff({...c,draft:{...c.draft!,wins:4}},'blitz')
   const t=final(boss.draft!.run!.match,3)
-  expect(settleDraft(boss,t).draft!.bounty.shards).toBe(3)
+  expect(settleDraft(boss,t).draft!.bounty.shards).toBe(1)
   t.mapScoreRecords.push({...t.mapScoreRecords[0]!,mapId:'sunset'})
   Object.assign(t.mapScoreRecords[1]!,{teamAScore:8,teamBScore:13,winnerId:t.teamB.id})
   Object.assign(t.bo3,{teamBMapsWon:1,currentMapIndex:2})
-  expect(settleDraft(boss,t).draft!.bounty.gold).toBe(0)
+  expect(settleDraft(boss,t).draft!.bounty.league).toBe(0)
 })
 it('掠夺只能选择被击败的五人，替换前断点、同名互斥及黑市强化',()=>{
   const c=play(picked()),d=c.draft!,ids=defeated(d)
@@ -128,14 +134,15 @@ function through(n:number){
   }
   return c
 }
-it.each([0,1,2,3,4])('%i 胜两败折半，保底包与赏金严格幂等',n=>{
-  const c=through(n),d=c.draft!
+it.each([0,1,2,3,4])('%i 胜两败清零累计 VC 与碎片，仅留基础参与包且严格幂等',n=>{
+  const c=through(n)
   const out=play(play(extract(c,'push'),false),false)
   expect(out.draft!.phase).toBe('end')
-  expect(out.coins).toBe(c.coins!+Math.floor((prizes[n]!.coins+d.budget*150+d.bounty.coins)/2))
-  expect(out.darkShards).toBe(Math.floor((prizes[n]!.shards+d.bounty.shards)/2))
-  const pack=prizes[n]!.pack
-  expect(out.stock[pack]).toBe((c.stock[pack]??0)+1+(pack==='gold'?Math.floor(d.bounty.gold/2):0))
+  expect(out.coins).toBe(c.coins!)
+  expect(out.darkShards).toBe(0)
+  expect(out.prismaticShards).toBe(0)
+  const pack='basic'
+  expect(out.stock[pack]).toBe((c.stock[pack]??0)+1)
   expect(extract(out,'leave')).toBe(out)
   expect(out.squad).toEqual(squad)
   expect(out.training).toBeUndefined()
@@ -145,24 +152,25 @@ it.each([3,4])('%i 胜完整撤离，押宝后不可撤回',n=>{
   expect(c.draft!.phase).toBe('extract')
   expect(out.coins).toBe(c.coins!+vault(c.draft!).coins)
   expect(out.darkShards).toBe(vault(c.draft!).shards)
-  expect(out.stock.gold).toBe(c.draft!.bounty.gold+Number(n===3))
+  expect(out.stock.league??0).toBe((c.stock.league??0)+(c.draft!.bounty.league??0))
   expect(extract(out,'leave')).toBe(out)
   const push=extract(c,'push')
   expect(extract(push,'leave')).toBe(push)
 })
-it.each(['darkMatter','legend'] as const)('决战二选一 %s 刷新与重复领取',pack=>{
+it.each(['legend','elite'] as const)('决战二选一 %s（含 +3 永恒星辉、取消黑卡包）刷新与重复领取',pack=>{
   const c=reload(through(5))
   expect(c.draft!.phase).toBe('crown')
   expect(c.coins).toBe(club().coins)
   expect(c.crowns).toBeUndefined()
   const n=reload(extract(c,pack))
-  expect(n.coins).toBe(c.coins!+6500+1200+c.draft!.budget*150)
-  expect(n.darkShards).toBe(37)
-  expect(n.stock.gold).toBe(3)
+  expect(n.coins).toBe(c.coins!+4200+800+c.draft!.budget*100)
+  expect(n.darkShards).toBe(10+4+3)
+  expect(n.prismaticShards).toBe(3)
+  expect(n.stock.league).toBe((c.stock.league??0)+3)
   expect(n.stock[pack]).toBe(1)
   expect(n.crowns).toBe(1)
-  expect(extract(n,'darkMatter')).toBe(n)
   expect(extract(n,'legend')).toBe(n)
+  expect(extract(n,'elite')).toBe(n)
 })
 it('旧 draft 和 draftRun 保留选人、实况及终局，不追发奖励',()=>{
   for(const old of [startDraft(club()),kickoff(picked(),'steady'),play(play(picked(),false),false)]){
@@ -229,17 +237,18 @@ it('逐阶进化、长系列要求、各档突破和联机还原',()=>{
   expect(pure.team.roster[0]!.traits).not.toContain('big_game')
   expect(pure.team.roster[0]!.rating).toBe(edition('Life')!.ovr)
 })
-it('十二套化学反应均可触发并提供实际属性',()=>{
+it('十四套化学反应均可触发并提供实际属性（含幻彩神殿与幻彩四圣）',()=>{
   const t={Life:{xp:0,evo:{stage:3,wins:5,series:true}}}
   const seen=new Set()
   for(const ids of [...bonds.slice(0,5).map(b=>b.ids),squad,['Life','FengF','whzy','Dep','zekken'],
-    ['Life','Less','nAts','MaKo','Biank'],['黑卡·Demon1','黑卡·ZmjjKK','黑卡·Boaster','Life','MaKo']]){
+    ['Life','Less','nAts','MaKo','Biank'],['黑卡·Demon1','黑卡·ZmjjKK','黑卡·Boaster','Life','MaKo'],
+    ['彩卡·ZmjjKK','彩卡·Chronicle','彩卡·TenZ','彩卡·Meteor','黑卡·Boaster']]){
     for(const name of activeBonds(ids,t)){
       seen.add(name)
       expect(ids.some(id=>JSON.stringify(attributes(edition(id)!,[name]))!==JSON.stringify(attributes(edition(id)!,[])))).toBe(true)
     }
   }
-  expect(seen.size).toBe(12)
+  expect(seen.size).toBe(14)
 })
 it('旧总冠无损分列，名片只调用本地绘图',()=>{
   const c={...club(),titles:7,trophies:{world:2},crowns:3}

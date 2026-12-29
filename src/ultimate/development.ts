@@ -52,9 +52,14 @@ export const WELCOME_COINS=800
 export const DUPLICATE_BOOST_STEP=30
 export const DUPLICATE_BOOST_CAP=240
 export const PEAK_DUP_SHARDS=120
-export const DARK_SHARD_COST=250
+export const DARK_SHARD_COST=400
 export const DARK_DUP_SHARDS=200
 export const DARK_DUP_COINS=2500
+export const PRISMATIC_STARLIGHT_COST=100
+export const PRISMATIC_MIN_DARK_MATTERS=6
+export const PRISMATIC_DUP_STARLIGHT=35
+export const PRISMATIC_DUP_COINS=5000
+export const HELL_TRIAL_STAGE_IDS=['ch7-1','ch7-2','ch7-3','ch7-4'] as const
 export const peakFusionTiers=[
   {played:60,wins:35,laPlusWins:15,masters:3,shards:180},
   {played:120,wins:70,laPlusWins:35,masters:8,shards:260},
@@ -98,7 +103,7 @@ function darkCard(
     ovr:ultimateRating(stats),
   }
 }
-// 6 张原创「暗物质黑卡（DARK MATTER）」：纯黑曜石几何视觉（零实拍照片），不计入 96 卡基础图鉴分母，好友联机禁用。
+// 12 张原创「暗物质黑卡（DARK MATTER）」：四大赛区各 3 张，纯黑曜石几何视觉（零实拍照片），不计入 96 卡基础图鉴分母，好友联机禁用。
 export const darkMatters=[
   darkCard('23洛杉矶Demon1','暗物质裁决','暗物质决斗核心 · 破点压枪与残局收割双绝',['entry_aggro','clutch_master'],
     {aim:99,gameSense:99,clutch:99,utility:97,composure:99}),
@@ -112,12 +117,63 @@ export const darkMatters=[
     {aim:96,gameSense:99,clutch:98,utility:99,composure:99},{iglReading:99,iglCalling:99}),
   darkCard('25曼谷CHICHOO','暗物质残局','暗物质铁血哨卫 · 单防断后与残局逆转之王',['lurker','clutch_master'],
     {aim:97,gameSense:99,clutch:99,utility:97,composure:99}),
+  darkCard('24马德里TenZ','暗物质瞬影','暗物质灵动控场 · 极速瞬影拉枪与道具协同兼备',['entry_aggro','clutch_master'],
+    {aim:99,gameSense:98,clutch:99,utility:99,composure:99}),
+  darkCard('24上海t3xture','暗物质裂刃','太平洋暗物质枪王 · 撕裂防线与高频多杀主宰',['entry_aggro','refrag_specialist'],
+    {aim:99,gameSense:99,clutch:99,utility:96,composure:99}),
+  darkCard('23东京Leo','暗物质天眼','暗物质全图信息神 · 零失误道具支援与残局冰血',['refrag_specialist','clutch_master'],
+    {aim:98,gameSense:99,clutch:99,utility:99,composure:99}),
+  darkCard('24首尔Meteor','暗物质陨星','暗物质进攻哨王牌 · 单走破局与边路铁壁兼修',['lurker','clutch_master'],
+    {aim:98,gameSense:98,clutch:98,utility:96,composure:99}),
+  darkCard('24首尔Smoggy','暗物质孤烟','CN 暗物质控场核心 · 烟中残局与稳健补枪双顶峰',['clutch_master','refrag_specialist'],
+    {aim:97,gameSense:99,clutch:99,utility:99,composure:98}),
+  darkCard('24上海Munchkin','暗物质铁律','99 太平洋暗物质顶指 · 铁血纪律与临场读局大师',['clutch_master','refrag_specialist'],
+    {aim:96,gameSense:99,clutch:98,utility:99,composure:99},{iglReading:99,iglCalling:99}),
+]
+
+function prismaticCard(
+  base:string,
+  darkMatterId:string,
+  trait:string,
+  style:string,
+  traits:PlayerTraitId[],
+  stats:PlayerAttributes,
+  iglOverride?:{iglReading:number,iglCalling:number},
+){
+  const p=cards[base]!
+  const id='彩卡·'+p.name
+  return {
+    ...p,
+    id,
+    baseId:base,
+    darkMatterId,
+    trait,
+    style,
+    traits,
+    ...stats,
+    ...(iglOverride??{}),
+    image:'pr:'+id,
+    ovr:ultimateRating(stats),
+  }
+}
+// 首批 4 张最高稀有度「幻彩永恒 · PRISMATIC」彩卡（四赛区 × 四位置各 1，OVR 100，纯几何全息棱镜，不可交易，好友联机禁用）。
+export const prismatics=[
+  prismaticCard('24首尔ZmjjKK','黑卡·ZmjjKK','永恒狙神','幻彩永恒 CN 决斗真神 · 极致大狙首杀与关键局统治（永恒光环）',['entry_aggro','clutch_master','big_game'],
+    {aim:101,gameSense:100,clutch:101,utility:98,composure:101},{iglReading:86,iglCalling:82}),
+  prismaticCard('23东京Chronicle','黑卡·Chronicle','永恒三冠王','幻彩永恒 EMEA 先锋真神 · 三冠全能道具与残局零短板（永恒光环）',['refrag_specialist','clutch_master','big_game'],
+    {aim:100,gameSense:101,clutch:100,utility:101,composure:101},{iglReading:90,iglCalling:88}),
+  prismaticCard('24马德里TenZ','黑卡·TenZ','永恒瞬影','幻彩永恒 AMERICAS 控场真神 · 瞬影突破与烟幕掌控巅峰（永恒光环）',['entry_aggro','clutch_master','big_game'],
+    {aim:100,gameSense:100,clutch:101,utility:100,composure:101},{iglReading:84,iglCalling:81}),
+  prismaticCard('24首尔Meteor','黑卡·Meteor','永恒陨星','幻彩永恒 PACIFIC 哨卫真神 · 双冠进攻哨单防与绝境逆转（永恒光环）',['lurker','clutch_master','big_game'],
+    {aim:100,gameSense:101,clutch:101,utility:99,composure:101},{iglReading:82,iglCalling:80}),
 ]
 export const pinnacle=(id:string)=>peaks.find(p=>p.id===id)
 export const darkMatter=(id:string)=>darkMatters.find(p=>p.id===id)
-export const isSupreme=(id:string)=>Boolean(pinnacle(id)||darkMatter(id))
+export const prismatic=(id:string)=>prismatics.find(p=>p.id===id)
+export const isPrismatic=(id:string)=>Boolean(prismatic(id))
+export const isSupreme=(id:string)=>Boolean(pinnacle(id)||darkMatter(id)||prismatic(id))
 export const peakMotherId=(id:string)=>pinnacle(id)?.baseId
-export const edition=(id:string):Card|undefined=>cards[id]??pinnacle(id)??darkMatter(id)
+export const edition=(id:string):Card|undefined=>cards[id]??pinnacle(id)??darkMatter(id)??prismatic(id)
 
 export const draftPrice=(id:string)=>isSupreme(id)?5:({R:1,SR:2,SSR:3,S:4})[edition(id)!.grade]
 export function ownedPeaks(c:Club):string[]{
@@ -132,10 +188,16 @@ export function ownedDarkMatters(c:Club):string[]{
   const list=c.darkOwned??[]
   return [...new Set(list.filter(id=>!!darkMatter(id)))]
 }
+export function ownedPrismatics(c:Club):string[]{
+  const list=c.prismaticOwned??[]
+  return [...new Set(list.filter(id=>!!prismatic(id)))]
+}
 export const hasPeak=(c:Club,id:string)=>ownedPeaks(c).includes(id)
 export const hasDarkMatter=(c:Club,id:string)=>ownedDarkMatters(c).includes(id)
-export const held=(c:Club,id:string)=>!!(Object.prototype.hasOwnProperty.call(cards,id)&&c.owned[id] || hasPeak(c,id) || hasDarkMatter(c,id))
+export const hasPrismatic=(c:Club,id:string)=>ownedPrismatics(c).includes(id)
+export const held=(c:Club,id:string)=>!!(Object.prototype.hasOwnProperty.call(cards,id)&&c.owned[id] || hasPeak(c,id) || hasDarkMatter(c,id) || hasPrismatic(c,id))
 export const hasAnyBaseVersion=(c:Club,playerName:string)=>pool.some(p=>p.name===playerName&&(c.owned[p.id]||0)>0)
+export const hasClearedHellTrials=(c:Club)=>HELL_TRIAL_STAGE_IDS.every(sid=>(c.campaigns?.cleared??[]).includes(sid))
 export function canCraftDarkMatter(c:Club,id:string):string{
   const target=darkMatter(id)
   if(!target)return '未知暗物质黑卡'
@@ -151,6 +213,37 @@ export function craftDarkMatter(c:Club,id:string):Club{
     ...c,
     darkShards:(c.darkShards??0)-DARK_SHARD_COST,
     darkOwned:[...ownedDarkMatters(c),id],
+  }
+}
+export function prismaticRequirements(c:Club,id:string):[string,number,number][]{
+  const target=prismatic(id)
+  if(!target)return []
+  const dmOwned=ownedDarkMatters(c)
+  const hellDone=HELL_TRIAL_STAGE_IDS.filter(sid=>(c.campaigns?.cleared??[]).includes(sid)).length
+  return [
+    ['持有对应暗物质 '+target.darkMatterId,hasDarkMatter(c,target.darkMatterId)?1:0,1],
+    ['累计收藏暗物质黑卡',dmOwned.length,PRISMATIC_MIN_DARK_MATTERS],
+    ['通关第 7 章炼狱试炼 BO5',hellDone,HELL_TRIAL_STAGE_IDS.length],
+    ['消耗永恒星辉',c.prismaticShards??0,PRISMATIC_STARLIGHT_COST],
+  ]
+}
+export function canCraftPrismatic(c:Club,id:string):string{
+  const target=prismatic(id)
+  if(!target)return '未知幻彩永恒彩卡'
+  if(c.result)return '请先完成当前开包结算'
+  if(hasPrismatic(c,id))return '已收藏该幻彩永恒彩卡'
+  if(!hasDarkMatter(c,target.darkMatterId))return '需先持有对应暗物质 '+target.darkMatterId
+  if(ownedDarkMatters(c).length<PRISMATIC_MIN_DARK_MATTERS)return '需先集齐至少 '+PRISMATIC_MIN_DARK_MATTERS+' 张不同暗物质黑卡（当前 '+ownedDarkMatters(c).length+'/'+PRISMATIC_MIN_DARK_MATTERS+'）'
+  if(!hasClearedHellTrials(c))return '需先通关传奇战役第 7 章「炼狱试炼」全部 4 关 BO5'
+  if((c.prismaticShards??0)<PRISMATIC_STARLIGHT_COST)return '永恒星辉不足（需 '+PRISMATIC_STARLIGHT_COST+' 枚）'
+  return ''
+}
+export function craftPrismatic(c:Club,id:string):Club{
+  if(canCraftPrismatic(c,id))return c
+  return {
+    ...c,
+    prismaticShards:(c.prismaticShards??0)-PRISMATIC_STARLIGHT_COST,
+    prismaticOwned:[...ownedPrismatics(c),id],
   }
 }
 export const isMastered=(c:Club,id:string)=>{

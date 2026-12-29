@@ -7,7 +7,7 @@ import { buildSide } from './roster'
 import { lineupIssue,rentals } from './duel/model'
 import { tactics } from './pressure'
 import { enter,fixture } from './cup'
-import { POOL_VERSION } from './version'
+import { ECONOMY_VERSION, POOL_VERSION } from './version'
 
 const squad=['Life','Biank','Karon','Less','leaf']
 const mastered=(ids:string[])=>Object.fromEntries(ids.map(id=>[id,{xp:MAX_XP,path:'strike' as const}]))
@@ -24,7 +24,7 @@ it('旧版精确迁移，不由历史奖杯、重复卡和荣誉补发成长或�
   let raw=JSON.stringify(oldV1)
   const store={getItem:()=>raw,setItem:(_:string,v:string)=>{raw=v}} as unknown as Storage
   const c=read(store)
-  expect(c).toMatchObject({poolVersion:POOL_VERSION,economyVersion:2,trainingVersion:3,played:0,wins:0,awayWins:0,laPlusWins:0,shards:0,training:{},titles:100,peaksOwned:[],peaksFused:[]})
+  expect(c).toMatchObject({poolVersion:POOL_VERSION,economyVersion:ECONOMY_VERSION,trainingVersion:3,played:0,wins:0,awayWins:0,laPlusWins:0,shards:0,training:{},titles:100,peaksOwned:[],peaksFused:[],prismaticOwned:[],prismaticShards:0})
   expect(c.peak).toBeUndefined()
   expect(c.owned).toEqual(oldV1.owned)
   expect(fuse(c,peaks[0]!.id)).toBe(c)
@@ -192,7 +192,7 @@ it('四条 SBC 校验长线完赛门槛与多余副本，最后一张不可绕�
   }
 })
 
-it('杯赛本职适配：东京仅我方，首尔/全明星 AI S 卡对称 +2%，且不污染原表',()=>{
+it('杯赛本职适配：东京仅我方，首尔/全明星 AI 高阶卡对称适配（S +2% / 巅峰黑卡 +5% / 幻彩 +8%），且不污染原表',()=>{
   const mTokyo=fixture('r1',0,[peaks[0]!.id,'24首尔Smoggy','Karon','Less','Biank'],'tokyo')
   const rulesTokyo=tactics('tokyo',0,undefined,mTokyo)
   const ids=mTokyo.teamA.roster.map(p=>p.id)
@@ -206,7 +206,7 @@ it('杯赛本职适配：东京仅我方，首尔/全明星 AI S 卡对称 +2%�
     expect(frame.playerAgentFitBonus?.[aiTokyo]).toBe(.025)
     return frame.playerAgentFitBonus?.[ids[0]!]
   }
-  expect(testTokyo('jett')).toBeCloseTo(.085)
+  expect(testTokyo('jett')).toBeCloseTo(.075)
   expect(testTokyo('omen')).toBe(.025)
   expect(original[ids[0]!]).toBe(.025)
 
@@ -217,14 +217,14 @@ it('杯赛本职适配：东京仅我方，首尔/全明星 AI S 卡对称 +2%�
   tactics('tokyo',0,undefined,legacy).contact(oldFrame,{} as Parameters<typeof rulesTokyo.contact>[1])
   expect(oldFrame.playerAgentFitBonus?.[ids[0]!]).toBe(.025)
 
-  // World finals: AI S card gets symmetric +2%, boss special +2, and isHighStakesMatch = true
+  // World finals: AI Dark Matter gets symmetric +5%, boss special +6, and isHighStakesMatch = true
   const mWorld=fixture('r2',2,[peaks[0]!.id,'24首尔Smoggy','Karon','Less','Biank'],'world')
   const rulesWorld=tactics('world',2,undefined,mWorld)
   const aiBoss=mWorld.teamB.roster[0]!
   const frameW={players:[{playerId:aiBoss.id,agentId:'jett'}],
     playerAgentFitBonus:{[aiBoss.id]:.025},teamAScore:5,teamBScore:5,teamBStyleRating:98} as unknown as Parameters<typeof rulesWorld.contact>[0]
   rulesWorld.contact(frameW,{currentMapIndex:0} as Parameters<typeof rulesWorld.contact>[1])
-  expect(frameW.playerAgentFitBonus?.[aiBoss.id]).toBeCloseTo(.045)
-  expect(frameW.teamBStyleRating).toBe(100)
+  expect(frameW.playerAgentFitBonus?.[aiBoss.id]).toBeCloseTo(.075)
+  expect(frameW.teamBStyleRating).toBe(104)
   expect(frameW.isHighStakesMatch).toBe(true)
 })

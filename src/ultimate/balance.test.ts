@@ -5,13 +5,14 @@ import { activeBonds,initial,openPack } from './club'
 import { enter,fixture,format,levels,order,tierCleared,tourRequirements,tours,unlocked } from './cup'
 import { MAX_XP } from './development'
 import { cnIssue,fitCN,rating } from './eligibility'
-import { cards,pool } from './pool'
+import { darkMatterIds, cards, pool } from './pool'
 import { scouting,tactics } from './pressure'
 
 const all=Object.fromEntries(pool.map(p=>[p.id,1]))
 const legends=tours.world.field[2]!.ids
 const fullProgress=()=>({
   played:36,
+  darkOwned:[...darkMatterIds],
   training:{Life:{xp:MAX_XP,path:'strike' as const},Biank:{xp:MAX_XP,path:'strike' as const},Karon:{xp:MAX_XP,path:'strike' as const}},
 })
 it('五次首赠无论顺序都能组队，任选五名均评在 77–82，常规库存和旧档不降档',()=>{
@@ -70,9 +71,9 @@ it('旧首尔夺冠记录解锁终局，满足培养台阶后重打东京不会�
   expect(unlocked(old)).toBe(4)
   expect(enter(old,'r2',Math.random,'tokyo').unlocked).toBe(4)
 })
-it('15 队实际评级、图熟练单调递增、不降级传奇 IGL、AI 正向词条与终局双先锋梦之队',()=>{
-  expect(legends).toEqual(['23洛杉矶Demon1','24首尔Smoggy','25曼谷CHICHOO','23东京Chronicle','24首尔nobody'])
-  const expectedMastery={cn:70,tokyo:78,la:81,seoul:84,world:86}
+it('15 队实际评级、图熟练单调递增、不降级传奇 IGL、AI 正向词条与终局五暗物质全明星',()=>{
+  expect(legends).toEqual(['黑卡·Demon1','黑卡·ZmjjKK','黑卡·Chronicle','黑卡·Boaster','黑卡·CHICHOO'])
+  const expectedMastery={cn:70,tokyo:79,la:84,seoul:90,world:93}
   for(const tour of order)for(const round of [0,1,2]){
     const m=fixture('r1',round,legends,tour)
     const roster=m.teamB.roster
@@ -95,7 +96,7 @@ it('15 队实际评级、图熟练单调递增、不降级传奇 IGL、AI 正向
   const edg=fixture('r1',2,legends,'seoul').teamB.roster.find(p=>p.name==='nobody')!
   expect(edg.iglCalling).toBe(97)
   expect(['tokyo','la','seoul'].map(id=>activeBonds(tours[id as keyof typeof tours].field[2]!.ids)[0])).toEqual(['双冠银河战舰','洛杉矶恶魔','首尔之巅'])
-  expect(legends.every(id=>cards[id]!.grade==='S')).toBe(true)
+  expect(legends.every(id=>id.startsWith('黑卡·'))).toBe(true)
 })
 it('二档起按玩家常选图定向禁图',()=>{
   expect(scouting('cn',['bind','bind'])).toBeUndefined()

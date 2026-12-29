@@ -9,9 +9,11 @@ import { Player } from './Collectibles'
 import { cards, pool, type Card } from './pool'
 import {
   canCraftDarkMatter,
+  canCraftPrismatic,
   cardCap,
   certify,
   craftDarkMatter,
+  craftPrismatic,
   DARK_SHARD_COST,
   darkMatters,
   DUPLICATE_BOOST_CAP,
@@ -22,18 +24,23 @@ import {
   hasAnyBaseVersion,
   hasDarkMatter,
   hasPeak,
+  hasPrismatic,
   isMastered,
   level,
   MAX_XP,
   milestones,
   ownedDarkMatters,
   ownedPeaks,
+  ownedPrismatics,
   paths,
   peakFusionTiers,
   peakMotherId,
   peaks,
   pinnacle,
   preview,
+  PRISMATIC_STARLIGHT_COST,
+  prismaticRequirements,
+  prismatics,
   redeem,
   requirements,
   specialize,
@@ -102,7 +109,7 @@ function Routes({c,id,save}:{c:Club,id:string,save:Props['save']}){
 }
 
 export function Academy({c,save,notify,team,cup}:{team:()=>void,cup:()=>void}&Props){
-  const [tab,setTab]=useState<'train'|'maps'|'peak'|'dark'|'evo'>('train')
+  const [tab,setTab]=useState<'train'|'maps'|'peak'|'dark'|'prism'|'evo'>('train')
   const [pick,select]=useState('')
   const [inspectId,setInspectId]=useState<string|undefined>()
   const list=pool.filter(p=>c.owned[p.id]).sort((a,b)=>
@@ -115,18 +122,20 @@ export function Academy({c,save,notify,team,cup}:{team:()=>void,cup:()=>void}&Pr
   const cap=base?t?.evo?Math.max(cardCap(base),evoCaps[base.grade]):cardCap(base):97
   const peaksList=ownedPeaks(c)
   const darkList=ownedDarkMatters(c)
+  const prismList=ownedPrismatics(c)
   const mastery=clubMapMastery(c)
   const avgMap=(ACTIVE_MAP_POOL.reduce((sum,m)=>sum+mastery[m],0)/ACTIVE_MAP_POOL.length).toFixed(1)
   return <section className="ut-academy">
-    <small>梦之队　/　{c.played??0} 场　·　{c.wins??0} 胜　·　{(c.coins??0).toLocaleString()} VC　·　{c.shards??0} 冠军碎片　·　{c.darkShards??0} 暗物质碎片　·　7 图均熟 {avgMap}</small>
+    <small>梦之队　/　{c.played??0} 场　·　{c.wins??0} 胜　·　{(c.coins??0).toLocaleString()} VC　·　{c.shards??0} 冠军碎片　·　{c.darkShards??0} 暗物质碎片　·　{c.prismaticShards??0} 永恒星辉　·　7 图均熟 {avgMap}</small>
     <div className="ut-switch">
       <button aria-pressed={tab==='train'} onClick={()=>setTab('train')}>选手培养</button>
       <button aria-pressed={tab==='maps'} data-testid="ut-academy-maps-tab" onClick={()=>setTab('maps')}>7 图熟练度（均 {avgMap}）</button>
       <button aria-pressed={tab==='peak'} onClick={()=>setTab('peak')}>巅峰融合 {peaksList.length?`(${peaksList.length}/3)`:''}</button>
-      <button aria-pressed={tab==='dark'} data-testid="ut-academy-dark-tab" onClick={()=>setTab('dark')}>暗物质兑换 {darkList.length?`(${darkList.length}/6)`:''}</button>
+      <button aria-pressed={tab==='dark'} data-testid="ut-academy-dark-tab" onClick={()=>setTab('dark')}>暗物质兑换 ({darkList.length}/{darkMatters.length})</button>
+      <button aria-pressed={tab==='prism'} data-testid="ut-academy-prism-tab" onClick={()=>setTab('prism')}>幻彩神殿 ({prismList.length}/{prismatics.length})</button>
       <button aria-pressed={tab==='evo'} onClick={()=>setTab('evo')}>传奇进化</button>
     </div>
-    {tab==='evo'?<Lab {...{c,save,team}}/>:tab==='maps'?<MapMasteryPanel c={c} save={save} notify={notify}/>:tab==='dark'?<DarkMatterForge {...{c,save,notify,team,onInspect:setInspectId}}/>:tab==='peak'?<Summit {...{c,save,notify,team,cup,onInspect:setInspectId}}/>:!id||!player||!base?
+    {tab==='evo'?<Lab {...{c,save,team}}/>:tab==='maps'?<MapMasteryPanel c={c} save={save} notify={notify}/>:tab==='prism'?<PrismaticSanctuaryForge {...{c,save,notify,team,onInspect:setInspectId}}/>:tab==='dark'?<DarkMatterForge {...{c,save,notify,team,onInspect:setInspectId}}/>:tab==='peak'?<Summit {...{c,save,notify,team,cup,onInspect:setInspectId}}/>:!id||!player||!base?
       <p>先在仓库拆开首赠包，再让五位选手报名杯赛。赢 3–4 场即可升至 Lv.1，达成 Lv.2 解锁专精。</p>:
       <>
         <div className="ut-training">
@@ -267,7 +276,7 @@ function Summit({c,save,notify,team,cup,onInspect}:{team:()=>void,cup:()=>void,o
 function DarkMatterForge({c,save,notify,team,onInspect}:{team:()=>void,onInspect:(id:string)=>void}&Props){
   const shards=c.darkShards??0
   return <div className="ut-dm-forge" data-testid="ut-dm-forge">
-    <p>6 张原创暗物质黑卡可通过三种方式获取：① 卡包商店「暗物质黑卡限定包」0.35% 直出 / 「暗物质豪华包」0.85% 直出；② 通关 24 关传奇战役与每周任务攒齐 <strong>{DARK_SHARD_COST} 暗物质碎片</strong> 定向兑换（须先持有该选手任意基础版）；③ 转会市场系统动态货架极罕见刷新（≤ 1%）以 88,000–128,000 VC 直购。单人杯赛与传奇战役不限暗物质黑卡与 98 巅峰上阵数量（同名选手互斥）；好友实时对决禁用 98 巅峰与暗物质黑卡以保竞技公平。</p>
+    <p>{darkMatters.length} 张原创暗物质黑卡（四大赛区各 3 张）可通过三种方式获取：① 卡包商店「暗物质黑卡限定包」0.25% 直出 / 「暗物质豪华包」0.65% 直出；② 通关 28 关传奇战役、高压掠夺选秀与每周任务攒齐 <strong>{DARK_SHARD_COST} 暗物质碎片</strong> 定向兑换（须先持有该选手任意基础版）；③ 转会市场系统动态货架极罕见刷新（0.25%，每日限手刷 5 次）以 180,000–240,000 VC 直购。单人杯赛与传奇战役不限暗物质黑卡与 98 巅峰上阵数量（同名选手互斥）；好友实时对决禁用。</p>
     <div className="ut-dm-forge-bar">
       <strong>当前暗物质碎片：{shards} / {DARK_SHARD_COST}</strong>
       <progress value={Math.min(shards,DARK_SHARD_COST)} max={DARK_SHARD_COST}/>
@@ -298,6 +307,51 @@ function DarkMatterForge({c,save,notify,team,onInspect}:{team:()=>void,onInspect
                   {err?err.replace(/^需先持有 /,'缺 '):DARK_SHARD_COST+' 碎片定向兑换'}
                 </button>}
               <button type="button" className="ut-mini-btn" onClick={()=>onInspect(dm.id)}>详情与履历</button>
+            </div>
+          </div>
+        </article>
+      })}
+    </div>
+  </div>
+}
+
+function PrismaticSanctuaryForge({c,save,notify,team,onInspect}:{team:()=>void,onInspect:(id:string)=>void}&Props){
+  const starlight=c.prismaticShards??0
+  return <div className="ut-dm-forge ut-prism-forge" data-testid="ut-prism-forge">
+    <p><strong>幻彩永恒 · PRISMATIC（OVR 100 · 四赛区四位置真神）</strong>为全服最高稀有度荣耀绑定藏品：不可交易、不进系统货架、不进选秀池、好友实时对决禁用。除「暗物质豪华包」0.08% 极罕彩蛋直出外，仅可于本神殿集齐四重硬核前置荣耀铸造。永恒星辉来源：第 7 章炼狱试炼 4 关 BO5 首通共 32 枚（重玩每胜 +2）、世界传奇全明星 BO5 夺冠 +4、每周终极传奇任务 +8、掠夺选秀 5 胜封王 +3。</p>
+    <div className="ut-dm-forge-bar">
+      <strong>当前永恒星辉：{starlight} / {PRISMATIC_STARLIGHT_COST}</strong>
+      <progress value={Math.min(starlight,PRISMATIC_STARLIGHT_COST)} max={PRISMATIC_STARLIGHT_COST}/>
+    </div>
+    <div className="ut-dm-forge-grid">
+      {prismatics.map(pr=>{
+        const owned=hasPrismatic(c,pr.id)
+        const reqs=prismaticRequirements(c,pr.id)
+        const err=canCraftPrismatic(c,pr.id)
+        return <article key={pr.id} className={'ut-dm-forge-card'+(owned?' owned':'')} data-testid={'ut-prism-card-'+pr.id}>
+          <button type="button" className="ut-dm-forge-card-preview" onClick={()=>onInspect(pr.id)}>
+            <Player id={pr.id} foil={!!c.legacy?.[pr.id]?.foil}/>
+          </button>
+          <div className="ut-dm-forge-info">
+            <h3>{pr.id} <em>{pr.ovr}</em></h3>
+            <p>{pr.style}</p>
+            <div className="ut-prism-reqs">
+              {reqs.map(([label,cur,goal])=><div key={label} className={'ut-prism-req'+(cur>=goal?' ok':'')}>
+                <span>{label}</span>
+                <b>{cur}/{goal} {cur>=goal?'✓':''}</b>
+              </div>)}
+            </div>
+            <div className="ut-dm-forge-actions">
+              {owned ? <button type="button" className="ut-main" onClick={team}>已铸造 · 前往编队 →</button> :
+                <button type="button" className="ut-main" data-testid={'ut-prism-craft-'+pr.id} disabled={!!err} title={err}
+                  onClick={()=>{
+                    const next=craftPrismatic(c,pr.id)
+                    if(next===c){notify(err||'尚未满足铸造条件');return}
+                    if(save(next)){notify('✦ 幻彩永恒铸造成功！'+pr.id+' 已降临幻彩神殿');if(!c.muted)play('prism')}
+                  }}>
+                  {err?'条件未齐 · 暂不可铸造':PRISMATIC_STARLIGHT_COST+' 永恒星辉荣耀铸造'}
+                </button>}
+              <button type="button" className="ut-mini-btn" onClick={()=>onInspect(pr.id)}>真神详情</button>
             </div>
           </div>
         </article>

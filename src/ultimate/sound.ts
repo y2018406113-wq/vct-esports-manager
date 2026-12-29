@@ -1,5 +1,5 @@
 // 瞬态反馈。所有声源共用可淡出的总线，用户手势前不创建音频上下文。
-type Cue='tear'|'hit'|'drop'|'peak'|'lock'|'fusion'|'bond'|'spotlight'
+type Cue='tear'|'hit'|'drop'|'peak'|'prism'|'lock'|'fusion'|'bond'|'spotlight'
 let ctx:AudioContext|undefined
 let bus:GainNode|undefined
 export function unlock(){
@@ -45,6 +45,17 @@ export function play(cue:Cue){
   }else if(cue==='tear'){
     pulse(95,930,.72,.52,'triangle')
     for(let i=0;i<14;i++)pulse(800+i*155,240,.046,.12,'sawtooth',i*.021)
+  }else if(cue==='prism'){
+    // Walkout 4.0 幻彩永恒专属三音阶全息和弦
+    pulse(110,26,2.3,.98,'sine',0)
+    pulse(220,880,.85,.30,'sawtooth',.03)
+    const chords=[[523.25,659.25,783.99,1046.5],[587.33,739.99,880,1174.66],[659.25,830.61,987.77,1318.51]]
+    chords.forEach((notes,step)=>{
+      notes.forEach((f,idx)=>{
+        pulse(f,f*1.008,.75,.16/(idx*.35+1),'triangle',.12+step*.26+idx*.03)
+        pulse(f*2,f*1.99,.55,.08/(idx*.4+1),'sine',.16+step*.26+idx*.035)
+      })
+    })
   }else if(cue==='peak'){
     pulse(140,28,1.9,.98)
     pulse(220,880,.75,.34,'sawtooth',.04)

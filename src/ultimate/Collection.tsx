@@ -18,7 +18,7 @@ import { RulesGuide } from './RulesGuide'
 import { Academy } from './Academy'
 import { restoreTrialSquad, THEME_BY_ID } from './challenges'
 import { dexCount, isFullDex } from './legacy'
-import { DARK_SHARD_COST, darkMatter, darkMatters, hasDarkMatter, isSupreme, ownedDarkMatters, ownedPeaks, pinnacle, type Training } from './development'
+import { DARK_SHARD_COST, darkMatter, darkMatters, hasDarkMatter, hasPrismatic, isSupreme, ownedDarkMatters, ownedPeaks, ownedPrismatics, pinnacle, prismatic, PRISMATIC_STARLIGHT_COST, prismatics, type Training } from './development'
 import { buyShopPack, canBuyShopPack, canSellPack, PACK_SELL_VALUE, sellPack, SHOP_PACKS, type ShopCategory } from './market'
 import { play, silence, unlock } from './sound'
 import './collection.css'
@@ -67,6 +67,7 @@ function Warehouse({c,save,notify,select,cup,grow,campaign,draft,market}:Props &
   const keys=[...packKeys.filter(k=>!packs[k].cup && c.stock[k]),...regular.filter(k=>k!=='la' || c.stock.la)]
   const coins=c.coins??0
   const dmOwned=ownedDarkMatters(c)
+  const prismOwned=ownedPrismatics(c)
   const filteredOffers=shopCat==='all'?SHOP_PACKS:SHOP_PACKS.filter(o=>o.category===shopCat)
   function handleShopBuy(pack:Pack,price:number){
     const err=canBuyShopPack(c,pack)
@@ -89,7 +90,7 @@ function Warehouse({c,save,notify,select,cup,grow,campaign,draft,market}:Props &
     <div className="ut-heading">
       <div><small>COLLECTION　/　01</small><h1>卡包仓库 <em>{amount(c)}</em></h1></div>
       <div className="ut-heading-btns">
-        <button type="button" className="ut-mini-btn ut-nav-shortcut" onClick={campaign}>24 关传奇战役</button>
+        <button type="button" className="ut-mini-btn ut-nav-shortcut" onClick={campaign}>28 关传奇战役</button>
         <button className="ut-mini-btn" onClick={draft}>VCT 掠夺选秀</button>
         <button type="button" className="ut-mini-btn ut-nav-shortcut" onClick={market}>转会市场</button>
         <button className="ut-main" onClick={cup}><Trophy size={18}/>{c.cup?.status==='active'?'继续征程':c.titles?'传奇杯赛':'CN 挑战杯'}　→</button>
@@ -99,16 +100,18 @@ function Warehouse({c,save,notify,select,cup,grow,campaign,draft,market}:Props &
     <div className="ut-wallet-strip" data-testid="ut-wallet-strip">
       <span><Coins size={15}/> 电竞币 <b>{coins.toLocaleString()} VC</b></span>
       <span><Sparkles size={15}/> 暗物质碎片 <b>{c.darkShards??0} / {DARK_SHARD_COST}</b></span>
+      <span><Sparkles size={15}/> 永恒星辉 <b>{c.prismaticShards??0} / {PRISMATIC_STARLIGHT_COST}</b></span>
+      <span>幻彩永恒 <b>{prismOwned.length} / {prismatics.length}</b></span>
       <span>暗物质黑卡 <b>{dmOwned.length} / {darkMatters.length}</b></span>
       <span>98 巅峰 <b>{ownedPeaks(c).length} / 3</b></span>
     </div>
-    <button className="ut-goal-link" onClick={grow}><Sparkles size={18}/>{ownedPeaks(c).length||dmOwned.length?'至尊收藏：巅峰 '+ownedPeaks(c).length+'/3 · 暗物质 '+dmOwned.length+'/6':(c.played??0)?'巅峰三卡融合 & 暗物质殿堂　·　已完赛 '+c.played+' 场':'开包组队，冲刺长线赛季、24 关战役与暗物质黑卡'}　·　成长中心 →</button>
+    <button className="ut-goal-link" onClick={grow}><Sparkles size={18}/>{prismOwned.length||ownedPeaks(c).length||dmOwned.length?'至尊收藏：幻彩 '+prismOwned.length+'/'+prismatics.length+' · 暗物质 '+dmOwned.length+'/'+darkMatters.length+' · 巅峰 '+ownedPeaks(c).length+'/3':(c.played??0)?'幻彩神殿、暗物质殿堂与巅峰融合　·　已完赛 '+c.played+' 场':'开包组队，冲刺 28 关炼狱战役、12 暗物质与 4 大幻彩永恒真神'}　·　成长中心 →</button>
     <section className={'ut-shelf'+(keys.length>5?' extended':'')}>
       {keys.map(k=><div key={k} className={'ut-product tier'+tierOf(k)+(c.stock[k]?'':' empty')}>
         <button type="button" className="ut-product-open" onClick={()=>c.stock[k]?select(k):cup()}>
           <Foil pack={k}/>
           <strong>{packs[k].name}</strong>
-          <span>{c.gifts?.[k]&&c.gifts[k]===c.stock[k]?'首赠 ×'+c.gifts[k]+' · 77–82 保底 SR':packs[k].info+' · S '+ +(packs[k].s*100).toFixed(1)+'%'+(packs[k].dark?' · 黑卡 '+(packs[k].dark*100).toFixed(2)+'%':'')+(packs[k].peak?' · 巅峰 '+(packs[k].peak*100).toFixed(2)+'%':'')}</span>
+          <span>{c.gifts?.[k]&&c.gifts[k]===c.stock[k]?'首赠 ×'+c.gifts[k]+' · 77–82 保底 SR':packs[k].info+' · S '+ +(packs[k].s*100).toFixed(1)+'%'+(packs[k].prism?' · 幻彩 '+(packs[k].prism*100).toFixed(2)+'%':'')+(packs[k].dark?' · 黑卡 '+(packs[k].dark*100).toFixed(2)+'%':'')+(packs[k].peak?' · 巅峰 '+(packs[k].peak*100).toFixed(2)+'%':'')}</span>
           <b>{c.stock[k]?'× '+c.stock[k]:'暂无库存'}</b>
         </button>
         <div className="ut-pack-btn-row">
@@ -165,8 +168,8 @@ function Warehouse({c,save,notify,select,cup,grow,campaign,draft,market}:Props &
       </div>
     </section>
 
-    <div className="ut-note"><Layers size={18}/> 每包 3 张（五连精选礼盒一次 15 卡）　·　整包概率公示　·　暗物质豪华包 0.85% / 限定包 0.35% 黑卡直出</div>
-    <p>青训、联赛与国际赛金包限基础 94 分及以下（不含首尔 Smoggy、伊斯坦布尔 aspas）；暗物质限定包（8,800 VC）含 0.35% 暗物质黑卡 + 0.50% 巅峰直出，暗物质豪华包（18,800 VC）含 0.85% 暗物质黑卡 + 0.80% 巅峰直出，重复暗物质自动折算 +200 暗物质碎片 + 2,500 VC；重复巅峰折算 +120 冠军碎片 + 1 个 88+ 巅峰精选包；所有未拆卡包均可一键回收换 VC（回收价约买价 57%–59%，严防套利）。</p>
+    <div className="ut-note"><Layers size={18}/> 每包 3 张（五连精选礼盒一次 15 卡）　·　整包概率公示　·　暗物质豪华包 0.08% 幻彩彩卡 / 0.65% 黑卡 · 限定包 0.25% 黑卡</div>
+    <p>青训、联赛与国际赛金包限基础 94 分及以下（不含首尔 Smoggy、伊斯坦布尔 aspas）；暗物质限定包（8,800 VC）含 0.25% 暗物质黑卡 + 0.50% 巅峰直出，暗物质豪华包（18,800 VC）含 0.08% 幻彩永恒彩卡 + 0.65% 暗物质黑卡 + 0.80% 巅峰直出，五连精选礼盒（10,500 VC）每包含 0.15% 暗物质黑卡；重复幻彩自动折算 +35 永恒星辉 + 5,000 VC，重复暗物质折算 +200 暗物质碎片 + 2,500 VC，重复巅峰折算 +120 冠军碎片 + 1 个 88+ 巅峰精选包；所有未拆卡包均可一键回收换 VC（回收价约买价 57%–59%，严防套利）。</p>
     {previewPack && <PackPoolModal pack={previewPack} c={c} onInspect={id=>setInspectId(id)} onClose={()=>setPreviewPack(undefined)}/>}
     {inspectId && <AceCardModal c={c} id={inspectId} save={save} notify={notify} onClose={()=>setInspectId(undefined)}/>}
   </>
@@ -293,7 +296,12 @@ function Library({c,save,notify,mode,onPick,picked=[]}:{c:Club,save?:Props['save
   const list=pool.filter(p=>(book || c.owned[p.id]) && (region==='全部' || p.region===region))
   const peaksHeld=ownedPeaks(c)
   const darksHeld=ownedDarkMatters(c)
+  const prismsHeld=ownedPrismatics(c)
   if(mode==='team' || mode==='book'){
+    for(const prid of prismsHeld){
+      const pr=prismatic(prid)
+      if(pr&&(region==='全部'||region===pr.region))list.push(pr)
+    }
     for(const did of darksHeld){
       const d=darkMatter(did)
       if(d&&(region==='全部'||region===d.region))list.push(d)
@@ -303,22 +311,22 @@ function Library({c,save,notify,mode,onPick,picked=[]}:{c:Club,save?:Props['save
       if(p&&(region==='全部'||region===p.region))list.push(p)
     }
   }
-  const left=(id:string)=>(peaksHeld.includes(id)||darksHeld.includes(id)?1:c.owned[id]||0)-picked.filter(x=>x===id).length
+  const left=(id:string)=>(prismsHeld.includes(id)||peaksHeld.includes(id)||darksHeld.includes(id)?1:c.owned[id]||0)-picked.filter(x=>x===id).length
   list.sort((a,b)=>mode==='sbc'? Number(left(b.id)>1)-Number(left(a.id)>1)||a.ovr-b.ovr:b.ovr-a.ovr)
   return <div id="ut-pool">
     <div className="ut-filters">{['全部',...regions].map(r=><button key={r} aria-pressed={r===region} onClick={()=>setRegion(r)}>{r}</button>)}</div>
     {list.length===0 && <p className="ut-note">暂无藏卡，拆包后再来</p>}
     <div className="ut-library">{list.map(p=>{
       const id=p.id,locked=c.locked.includes(id),first=c.squad.includes(id),trial=!!c.trialBackup?.squad.includes(id),frozen=c.cup?.status==='active'&&c.cup.lineup.includes(id),num=left(id)
-      const known=peaksHeld.includes(id)||darksHeld.includes(id)||c.owned[id]!==undefined
+      const known=prismsHeld.includes(id)||peaksHeld.includes(id)||darksHeld.includes(id)||c.owned[id]!==undefined
       const foiled=!!c.legacy?.[id]?.foil
       const stampsCount=c.legacy?.[id]?.stamps?.length??0
       return <button key={id} disabled={!book && (!num || (mode==='sbc' && (locked||first||trial||frozen||num<=1)))}
         className={known?'':'unknown'} draggable={mode==='team'} onDragStart={e=>e.dataTransfer.setData('text/plain',id)}
         onClick={()=>book?setDetail(id):onPick(id)}>
         <Player id={id} lazy training={mode==='team'||c.training?.[id]?.evo?c.training:undefined} foil={foiled}/>
-        <span>{p.team} · {darkMatter(id)?'DM':p.grade}　{known?'×'+num:'未获'}</span>
-        {book && <small>{darkMatter(id)?'暗物质黑卡':pinnacle(id)?'至尊巅峰':p.event || p.region}{stampsCount?' · 刻印 '+stampsCount:''}</small>}
+        <span>{p.team} · {prismatic(id)?'PRISM':darkMatter(id)?'DM':p.grade}　{known?'×'+num:'未获'}</span>
+        {book && <small>{prismatic(id)?'幻彩永恒':darkMatter(id)?'暗物质黑卡':pinnacle(id)?'至尊巅峰':p.event || p.region}{stampsCount?' · 刻印 '+stampsCount:''}</small>}
         <b>{locked && <Lock size={13}/>}{frozen?'杯赛':trial?'试阵备份':first?'首发':num>1?'重复':''}</b>
       </button>
     })}</div>
@@ -362,7 +370,7 @@ function Team({c,save,notify}:Props){
       if(next===c){notify('请先收集 5 名不同选手');return}
       if(save(next)){setSlot(-1);notify('已按培养后总评排出最强首发')}
     }}>一键最强编队</button>
-    <p>点选或拖入卡牌　·　点击首发移出　·　单人杯赛与传奇战役不限暗物质黑卡与 98 巅峰上阵数量（同名选手互斥）；好友实时对决禁用 98 巅峰与暗物质黑卡{activeSupremes.length?'（当前已上阵至尊王牌 '+activeSupremes.length+' 张）':''}</p>
+    <p>点选或拖入卡牌　·　点击首发移出　·　单人杯赛与传奇战役不限幻彩永恒、暗物质黑卡与 98 巅峰上阵数量（同名选手互斥）；好友实时对决禁用幻彩永恒、暗物质黑卡与 98 巅峰{activeSupremes.length?'（当前已上阵至尊王牌 '+activeSupremes.length+' 张）':''}</p>
     <Slots size={5} training={c.training} legacy={c.legacy} ids={c.squad} focus={slot} remove={i=>c.squad[i]?put(i,''):setSlot(i)} drop={put}/>
     {filledStarters.length>0 && <div className="ut-team-ace-bar" data-testid="ut-team-ace-bar">
       <span>王牌翻面履历：</span>
@@ -370,7 +378,7 @@ function Team({c,save,notify}:Props){
         <RotateCw size={12}/> {id}
       </button>)}
     </div>}
-    <p>化学反应 {active.length} / 12 · ★ 曾激活 · 亮灯为当前生效 · 单人同项取高，每人合计至多 +3</p><div className="ut-bonds">{bonds.map(b=><div className={active.includes(b.name)?'done':''} key={b.name}>
+    <p>化学反应 {active.length} / {bonds.length} · ★ 曾激活 · 亮灯为当前生效 · 单人同项取高，每人合计至多 +3</p><div className="ut-bonds">{bonds.map(b=><div className={active.includes(b.name)?'done':''} key={b.name}>
       <strong>{c.earned.includes(b.name)?'★ ':'◇ '}{b.name}</strong><small>{b.details} · {bonus(b.name)}</small></div>)}</div>
     <Library c={c} save={save} notify={notify} mode="team" onPick={id=>put(slot,id)}/>
     {inspectId && <AceCardModal c={c} id={inspectId} initialFlipped save={save} notify={notify} onClose={()=>setInspectId(undefined)}/>}
@@ -409,6 +417,7 @@ function ClubHome({duel}:{duel:()=>void}){
   const [desk,setDesk]=useState(false)
   const [view,setView]=useState(0)
   const [stage,setStage]=useState<Pack|undefined>(c.result?.pack)
+  const [stageAutoPlay,setStageAutoPlay]=useState(false)
   const [message,setMessage]=useState('')
   const [dmInspect,setDmInspect]=useState<string|undefined>()
   const timeout=useRef<number|undefined>(undefined)
@@ -453,13 +462,14 @@ function ClubHome({duel}:{duel:()=>void}){
   return <PhotoMode.Provider value={photos}>
     <FirstVisitFanNotice/>
     <main className="ut" onPointerDownCapture={()=>{if(!c.muted)unlock()}} onKeyDownCapture={()=>{if(!c.muted)unlock()}}>
-      {stage?<Opening key={stage+(c.revision-(c.result?1:0))} pack={stage} club={c} tear={()=>{if(!save(openPack(c,stage)))setStage(undefined)}} finish={next=>{
+      {stage?<Opening key={stage+(c.revision-(c.result?1:0))+(stageAutoPlay?'-demo':'')} autoPlay={stageAutoPlay} pack={stage} club={c} tear={()=>{setStageAutoPlay(false);if(!save(openPack(c,stage)))setStage(undefined)}} finish={next=>{
+        setStageAutoPlay(false)
         if(!c.result || save({...c,result:undefined})){setStage(next);window.scrollTo(0,0)}
       }}/>:<>
         {guide && <RulesGuide close={()=>setGuide(false)}/>}
         <header>
           <a href="./" aria-label="返回生涯大厅"><ArrowLeft size={19}/></a>
-          <strong><i>VCT</i>　传奇典藏 <small>V5.7 · 掠夺选秀</small></strong>
+          <strong><i>VCT</i>　传奇典藏 <small>V7.1 · 幻彩硬核</small></strong>
           <button className="ut-guide-trigger" aria-haspopup="dialog" onClick={()=>setGuide(true)}>玩法规则</button>
           <button className="ut-main" onClick={duel}>好友实时对决</button>
           <nav>{views.map((v,i)=><button key={v} aria-pressed={view===i} onClick={()=>{if(i!==view&&!update(clearCampaignReport))return;silence();setMessage('');setView(i);window.scrollTo(0,0)}}>{v}{i===2&&<ProceedsBadge c={c} live={pending}/>}{i===0&&rewards>0&&<b className="ut-dot" data-testid="ut-rewards">{rewards}</b>}</button>)}</nav>
@@ -468,14 +478,14 @@ function ClubHome({duel}:{duel:()=>void}){
             save({...c,muted:!c.muted})
           }}>{c.muted?<VolumeX/>:<Volume2/>}</button>
         </header>
-        {SandboxPanel && !stage && <Suspense fallback={null}><SandboxPanel c={c} save={save} notify={notify}/></Suspense>}
+        {SandboxPanel && !stage && <Suspense fallback={null}><SandboxPanel c={c} save={save} notify={notify} onOpenWalkout={(pack:Pack)=>{setStageAutoPlay(true);setStage(pack);window.scrollTo(0,0)}}/></Suspense>}
         <div className="ut-body">
           {import.meta.env.UT_PHOTOS && <button className="ut-photo-toggle" aria-pressed={photos} onClick={()=>{
             setPhotos(!photos)
             try{localStorage.setItem(photoKey,photos?'off':'on')}catch{notify('本次切换仅在当前页面生效')}
           }}>实拍卡面 · {photos?'开':'关'}</button>}
           {view===0 && <Warehouse {...props} grow={()=>setView(6)} campaign={()=>{setDraft(false);setView(1)}} draft={()=>{setDraft(true);setView(1)}} market={()=>setView(2)} cup={()=>{setDesk(true);window.scrollTo(0,0)}} select={setStage}/>}
-           {view===1&&<div className="ut-switch"><button aria-pressed={!draft} onClick={()=>setDraft(false)}>24 关传奇战役</button><button aria-pressed={draft} onClick={()=>setDraft(true)}>VCT 掠夺选秀</button></div>}
+           {view===1&&<div className="ut-switch"><button aria-pressed={!draft} onClick={()=>setDraft(false)}>28 关传奇战役</button><button aria-pressed={draft} onClick={()=>setDraft(true)}>VCT 掠夺选秀</button></div>}
           {view===1&&draft&&<DraftDesk c={c} update={update}/>}
           {view===1 && !draft && <CampaignDesk c={c} update={update} team={()=>setView(4)} open={pack=>{setStage(pack);window.scrollTo(0,0)}} notify={notify}/>}
           {view===2 && <MarketDesk {...props} onPending={setPending}/>}
@@ -486,10 +496,31 @@ function ClubHome({duel}:{duel:()=>void}){
           {view===5&&room&&<TrophyRoom c={c}/>}
           {view===5 && !room && <><small>ARCHIVE　/　04</small><h1>俱乐部图鉴 <em>{dexCount(c)} / {pool.length}</em></h1>
             <p>点击卡牌查看能力并翻转查看「我的王牌」生涯履历与荣誉刻印　·　{isFullDex(c)?'✦ 满图鉴纪念烫印已解锁（纯视觉荣誉）':'点亮全部 '+pool.length+'/'+pool.length+' 基础图鉴后解锁全息鎏金纪念烫印'}</p>
+            <section className="ut-prism-sanctuary" data-testid="ut-prism-sanctuary">
+              <div className="ut-dm-sanctuary-head">
+                <div>
+                  <small>PRISMATIC ETERNAL · 最高稀有度 100 OVR 四赛区真神（荣耀绑定 · 不可交易）</small>
+                  <h2>幻彩永恒神殿 <em>{ownedPrismatics(c).length} / {prismatics.length}</em></h2>
+                </div>
+                <button type="button" className="ut-mini-btn" onClick={()=>setView(6)}>
+                  <Sparkles size={13}/> 幻彩荣耀铸造（星辉 {c.prismaticShards??0}/{PRISMATIC_STARLIGHT_COST}）→
+                </button>
+              </div>
+              <div className="ut-prism-grid">
+                {prismatics.map(pr=>{
+                  const got=hasPrismatic(c,pr.id)
+                  return <button key={pr.id} type="button" className={'ut-dm-tile'+(got?' owned':' unknown')} onClick={()=>setDmInspect(pr.id)}>
+                    <Player id={pr.id} foil={!!c.legacy?.[pr.id]?.foil}/>
+                    <span>{pr.name} · {pr.ovr} · {pr.region}</span>
+                    <small>{got?'✦ 已铸造':'未降临'}</small>
+                  </button>
+                })}
+              </div>
+            </section>
             <section className="ut-dm-sanctuary" data-testid="ut-dm-sanctuary">
               <div className="ut-dm-sanctuary-head">
                 <div>
-                  <small>DARK MATTER HALL · 独立至尊殿堂（不计入 96 基础分母）</small>
+                  <small>DARK MATTER HALL · 四赛区全覆盖独立殿堂（不计入 96 基础分母）</small>
                   <h2>暗物质黑卡殿堂 <em>{ownedDarkMatters(c).length} / {darkMatters.length}</em></h2>
                 </div>
                 <button type="button" className="ut-mini-btn" onClick={()=>setView(6)}>
@@ -501,7 +532,7 @@ function ClubHome({duel}:{duel:()=>void}){
                   const got=hasDarkMatter(c,dm.id)
                   return <button key={dm.id} type="button" className={'ut-dm-tile'+(got?' owned':' unknown')} onClick={()=>setDmInspect(dm.id)}>
                     <Player id={dm.id} foil={!!c.legacy?.[dm.id]?.foil}/>
-                    <span>{dm.name} · {dm.ovr}</span>
+                    <span>{dm.name} · {dm.ovr} · {dm.region}</span>
                     <small>{got?'✓ 已收藏':'未点亮'}</small>
                   </button>
                 })}

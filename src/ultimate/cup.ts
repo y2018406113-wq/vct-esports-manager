@@ -38,16 +38,16 @@ export const tours:Record<Tour,Tournament>={
   seoul:{name:'首尔巅峰殿堂',tag:'SEOUL 24',reward:'gold',bonus:['seoulWinner'],field:[
     {name:'无畏',ids:['something','MaKo','nAts','f0rsakeN','Lakia']},
     {name:'银河',ids:['23东京Derke','23东京Boaster','23东京Alfajer','23东京Leo','Biank']},
-    {name:'24 EDG',ids:bonds[0]!.ids},
+    {name:'24 EDG',ids:['黑卡·ZmjjKK','24首尔Smoggy','黑卡·CHICHOO','24首尔nobody','24首尔S1Mon']},
   ]},
   world:{name:'世界传奇全明星',tag:'WORLD ALL-STARS',reward:'gold',bonus:['legend'],field:[
     {name:'不朽',ids:['22伊斯坦布尔aspas','23东京Boaster','23东京Chronicle','24首尔nobody','23东京Alfajer']},
-    {name:'天穹',ids:['23东京Derke','23东京ZmjjKK','24马德里TenZ','23东京Chronicle','23洛杉矶Boostio']},
-    {name:'巅峰梦之队',ids:['23洛杉矶Demon1','24首尔Smoggy','25曼谷CHICHOO','23东京Chronicle','24首尔nobody']},
+    {name:'天穹',ids:['黑卡·TenZ','23东京ZmjjKK','23东京Derke','黑卡·Leo','23洛杉矶Boostio']},
+    {name:'暗物质全明星',ids:['黑卡·Demon1','黑卡·ZmjjKK','黑卡·Chronicle','黑卡·Boaster','黑卡·CHICHOO']},
   ]},
 }
 export const levels:Record<Tour,number[]>={
-  cn:[79,83,87],tokyo:[86,89,92],la:[90,93,95.5],seoul:[93,95.5,97.5],world:[95,97,98.5],
+  cn:[79,83,87],tokyo:[86,89,92],la:[90,93.5,96.5],seoul:[93.5,96,98.5],world:[96,98,99.5],
 }
 export const tierCleared=(c:Club)=>c.cup?.tour==='seoul' && c.cup.status==='won'?4:c.unlocked??(c.titles?1:0)
 export type TourRequirement={label:string,current:number,target:number,ok:boolean}
@@ -173,7 +173,8 @@ export function settle(c:Club,s:Final):Club{
   const nextStatus:'active'|'won'|'out'=champion?'won':won?'active':'out'
   const stampsEarned=earnedThemeStamps(c,cup.lineup,tour,won)
   const legacyUpdate=recordSeriesLegacy(c,cup,s,won,champion,score,stampsEarned)
-  const settled:Club=settleMarketAfterMatch({...evolved,trophies:champion?{...c.trophies,[tour]:(c.trophies?.[tour]??0)+1}:c.trophies,...legacyUpdate,missions:advance(c,{won,champion}),mapMastery,picks,stock,unlocked:cleared,titles:(c.titles||0)+Number(champion),cup:{
+  const worldStarlight=champion&&tour==='world'?4:0
+  const settled:Club=settleMarketAfterMatch({...evolved,prismaticShards:(c.prismaticShards??0)+worldStarlight,trophies:champion?{...c.trophies,[tour]:(c.trophies?.[tour]??0)+1}:c.trophies,...legacyUpdate,missions:advance(c,{won,champion}),mapMastery,picks,stock,unlocked:cleared,titles:(c.titles||0)+Number(champion),cup:{
     ...cup,results,aired:undefined,match:next,status:nextStatus,live:undefined,preparation:undefined,
   }})
   return nextStatus==='active'?settled:restoreTrialSquad(settled)

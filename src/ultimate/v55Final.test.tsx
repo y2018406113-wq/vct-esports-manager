@@ -9,7 +9,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { buildUltimateTeamMatchPayload, initial, openPack, place, placeIssue, read, strongestSquad, type Club } from './club'
 import { abandonCampaign, CAMPAIGN_BY_ID, campaignLineupIssue, enterCampaign, settleCampaign } from './campaign'
 import { abandonCup, enter, fixture, settle } from './cup'
-import { darkMatter, edition, pinnacle } from './development'
+import { darkMatter, edition, pinnacle, prismatic } from './development'
 import { lineupIssue as duelLineupIssue } from './duel/model'
 import {
   ACTIVE_MAP_POOL,
@@ -259,22 +259,28 @@ describe('V5.5 Final — 8 New Packs, Sampling Consistency & Anti-Arbitrage Pack
     }
   })
 
-  it('matches dm_deluxe 0.85% Dark Matter / 0.80% Peak and regional/role pack weighting with packPreview()', () => {
-    expect(packPreview('darkMatter').rates.dark).toBe(0.0035)
-    expect(packPreview('dm_deluxe').rates.dark).toBe(0.0085)
+  it('matches dm_deluxe 0.08% Prismatic / 0.65% Dark Matter / 0.80% Peak and regional/role pack weighting with packPreview()', () => {
+    expect(packPreview('darkMatter').rates.dark).toBe(0.0025)
+    expect(packPreview('dm_deluxe').rates.dark).toBe(0.0065)
+    expect(packPreview('dm_deluxe').rates.prism).toBe(0.0008)
+    expect(packPreview('deluxe_box').rates.dark).toBe(0.0015)
     const rng = makeRng(991122)
     const N = 100_000
+    let prismHits = 0
     let darkHits = 0
     let peakHits = 0
     let sHits = 0
     for (let i = 0; i < N; i++) {
       const [star] = draw('dm_deluxe', rng)
-      if (darkMatter(star!)) darkHits++
+      if (prismatic(star!)) prismHits++
+      else if (darkMatter(star!)) darkHits++
       else if (pinnacle(star!)) peakHits++
       else if (cards[star!]?.grade === 'S') sHits++
     }
-    expect(darkHits / N).toBeGreaterThan(0.0068)
-    expect(darkHits / N).toBeLessThan(0.0102)
+    expect(prismHits / N).toBeGreaterThan(0.0003)
+    expect(prismHits / N).toBeLessThan(0.0015)
+    expect(darkHits / N).toBeGreaterThan(0.005)
+    expect(darkHits / N).toBeLessThan(0.0085)
     expect(peakHits / N).toBeGreaterThan(0.006)
     expect(peakHits / N).toBeLessThan(0.0105)
     expect(sHits / N).toBeGreaterThan(0.32)
@@ -479,11 +485,13 @@ describe('V5.5 Final — Club 7-Map Mastery Progression & Friend Duel 80 Symmetr
     expect(html).toContain('不限暗物质黑卡与 98 巅峰上阵数量')
     expect(html).toContain('8,800 VC')
     expect(html).toContain('18,800 VC')
-    expect(html).toContain('0.35%')
-    expect(html).toContain('0.85%')
-    expect(html).toContain('250 暗物质碎片')
-    expect(html).toContain('88,000–128,000 VC')
+    expect(html).toContain('0.25%')
+    expect(html).toContain('0.65%')
+    expect(html).toContain('0.08%')
+    expect(html).toContain('400 暗物质碎片')
+    expect(html).toContain('180,000–240,000 VC')
     expect(html).toContain('300 VC')
+    expect(html).toContain('幻彩永恒')
     expect(html).not.toContain('合计最多同时上阵 1 张')
     expect(html).not.toContain('6,500 VC')
     expect(html).not.toContain('11,800 VC')

@@ -1,6 +1,6 @@
 import { Check, Eye, Sparkles, Star } from 'lucide-react'
 import type { Club } from './club'
-import { darkMatter, edition, held, pinnacle } from './development'
+import { darkMatter, edition, held, pinnacle, prismatic } from './development'
 import { packPreview, packs, type Pack } from './pool'
 
 interface PackPoolModalProps {
@@ -56,6 +56,11 @@ export function PackPoolModal({ pack, c, onInspect, onClose }: PackPoolModalProp
         </div>
 
         <div className="ut-pool-rates" data-testid="ut-pool-rates">
+          {preview.rates.prism > 0 && (
+            <span className="rate-pill prism">
+              <Sparkles size={12} /> 幻彩永恒 <b>{pct(preview.rates.prism)}</b>
+            </span>
+          )}
           {preview.rates.dark > 0 && (
             <span className="rate-pill dark">
               <Sparkles size={12} /> 暗物质黑卡 <b>{pct(preview.rates.dark)}</b>
@@ -108,15 +113,16 @@ export function PackPoolModal({ pack, c, onInspect, onClose }: PackPoolModalProp
                   {group.cards.map(item => {
                     const card = edition(item.id)
                     if (!card) return null
+                    const isPrism = !!prismatic(item.id)
                     const isDark = !!darkMatter(item.id)
                     const isPeak = !!pinnacle(item.id)
                     const owned = held(c, item.id)
-                    const count = isDark || isPeak ? (owned ? 1 : 0) : c.owned[item.id] || 0
+                    const count = isPrism || isDark || isPeak ? (owned ? 1 : 0) : c.owned[item.id] || 0
                     return (
                       <button
                         key={item.id}
                         type="button"
-                        className={'ut-pool-item grade' + card.grade + (isDark ? ' is-dark' : isPeak ? ' is-peak' : '') + (owned ? ' owned' : ' unlit')}
+                        className={'ut-pool-item grade' + card.grade + (isPrism ? ' is-prism' : isDark ? ' is-dark' : isPeak ? ' is-peak' : '') + (owned ? ' owned' : ' unlit')}
                         data-testid={'ut-pool-card-' + item.id}
                         onClick={() => onInspect(item.id)}
                       >
@@ -124,7 +130,7 @@ export function PackPoolModal({ pack, c, onInspect, onClose }: PackPoolModalProp
                           <b className="ut-pool-ovr">{card.ovr}</b>
                           <span className="ut-pool-name">
                             {card.name}
-                            {isDark ? <em>暗物质</em> : isPeak ? <em>98 巅峰</em> : card.event ? <em>{card.event}</em> : null}
+                            {isPrism ? <em>幻彩永恒</em> : isDark ? <em>暗物质</em> : isPeak ? <em>98 巅峰</em> : card.event ? <em>{card.event}</em> : null}
                           </span>
                         </div>
                         <div className="ut-pool-item-meta">
@@ -136,7 +142,7 @@ export function PackPoolModal({ pack, c, onInspect, onClose }: PackPoolModalProp
                         <div className="ut-pool-item-foot">
                           {item.featured && (
                             <span className="ut-pool-tag featured">
-                              <Star size={10} /> {isDark ? '限定直出' : isPeak ? '彩蛋直出' : isTargetLocked ? '必出锁定' : '主题加权'}
+                              <Star size={10} /> {isPrism ? '极罕彩蛋' : isDark ? '限定直出' : isPeak ? '彩蛋直出' : isTargetLocked ? '必出锁定' : '主题加权'}
                             </span>
                           )}
                           <span className={'ut-pool-tag ' + (owned ? 'owned' : 'missing')}>

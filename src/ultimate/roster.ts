@@ -2,7 +2,7 @@ import { AGENTS } from '../data/agents'
 import type { AgentRole, PlayerTraitId, Player, PlayerAttributes, Team, TeamSide } from '../types'
 import { activeBonds, bonds } from './club'
 import type { Card } from './pool'
-import { darkMatter, edition, isSupreme, pinnacle, trained, type Training } from './development'
+import { darkMatter, edition, isSupreme, pinnacle, prismatic, trained, type Training } from './development'
 
 type Stat=keyof PlayerAttributes
 const roles:Record<Card['role'],[AgentRole,Stat]>={
@@ -23,6 +23,7 @@ export const boosts:Record<string,[Stat,number]>={
   残局双神:['clutch',2],中路禁行区:['gameSense',2],五决斗抽象阵:['aim',1],
   四大赛区联军:['gameSense',2],'CN 全华班':['utility',2],双哨卫铁壁:['composure',2],
   顶级指挥大脑阵:['gameSense',2],'EVO 本命领衔':['clutch',2],暗物质银河战舰:['aim',2],
+  幻彩神殿:['clutch',2],幻彩四圣:['composure',2],
 }
 
 export function attributes(card:Card,active:string[]):PlayerAttributes{
@@ -30,22 +31,27 @@ export function attributes(card:Card,active:string[]):PlayerAttributes{
   if(!trait&&!isSupreme(card.id))throw Error('未配置卡牌词条')
   const bonus:PlayerAttributes={aim:0,gameSense:0,utility:0,clutch:0,composure:0}
   let budget=3
-  for(const b of bonds){
+  // 幻彩阵容优先分配神殿羁绊，避免先被跨赛区羁绊占满预算。
+  const ordered=active.includes('幻彩神殿')?[...bonds.slice(-2),...bonds.slice(0,-2)]:bonds
+  for(const b of ordered){
     if(!active.includes(b.name) || (b.ids.length && !b.ids.includes(card.id)))continue
     const [stat,points]=boosts[b.name]!
     const add=Math.min(budget,Math.max(0,points-bonus[stat]))
     bonus[stat]+=add
     budget-=add
   }
+  const statCap=prismatic(card.id)&&card.ovr>=100?102:99
   for(const key of stats){
     // Role/signature identity is already included in the approved five dimensions.
-    bonus[key]=Math.min(99,card[key]+bonus[key])
+    bonus[key]=Math.min(statCap,card[key]+bonus[key])
   }
   return bonus
 }
 
 // 空数组会在引擎里按比赛 ID 和槽位派生特质。典藏出场改用可重复的职业打法。
 export function playStyle(card:Card):PlayerTraitId[]{
+  const pr=prismatic(card.id)
+  if(pr)return pr.traits
   const dm=darkMatter(card.id)
   if(dm)return dm.traits
   const peak=pinnacle(card.id)
@@ -62,19 +68,25 @@ export function buildSide(fixture:string,side:TeamSide,lineup:string[],name:stri
   if(pure)training=undefined
   const active=pure?[]:activeBonds(lineup,training)
   const versions:Record<string,string>={}
-  // 赛事阵容有独立的训练评级。保留个人差异，临近 99 时按剩余空间同比分配。
+  // 赛事阵容有独立的训练评级。保留个人差异，临近上限时按剩余空间同比分配（安全防除零，仅幻彩解禁至 102）。
   const average=lineup.reduce((n,id)=>n+trained(id,training).ovr,0)/5
-  const scale=target && target>average?(99-target)/(99-average):1
+  const prismCount=lineup.filter(id=>prismatic(id)).length
+  const highTarget=target!==undefined&&(target>=99||average>=99)
+  const scaleCeil=highTarget?Math.max(102,target!+1,average+1):99
+  const scale=target && target>average && scaleCeil>average?(scaleCeil-target)/(scaleCeil-average):1
   const roster:Player[]=lineup.map((version,i)=>{
     const base=trained(version,training)
-    const ovr=target?target+(base.ovr-average)*scale:base.ovr
+    const isPrism=Boolean(prismatic(version))
+    const shift=target && prismCount<5 ? prismCount*(target+(100-average)*scale-100)/(5-prismCount) : 0
+    const ovr=isPrism?base.ovr:target?target+(base.ovr-average)*scale+shift:base.ovr
+    const cardCap=isPrism?102:99
     const card={...base,ovr}
-    if(target)for(const key of stats)card[key]=Math.max(1,Math.min(99,ovr+(base[key]-base.ovr)*Math.min(1,scale)))
+    if(target)for(const key of stats)card[key]=Math.max(1,Math.min(cardCap,ovr+(base[key]-base.ovr)*Math.min(1,scale)))
     const id=teamId+'-'+i
     versions[id]=version
     const role=roles[card.role][0]
     return {
-      id,teamId,role,name:card.name,handle:card.name,nationality:'',rating:card.ovr,
+      ...(isPrism?{utPrismatic:true}:{}),id,teamId,role,name:card.name,handle:card.name,nationality:'',rating:card.ovr,
       ...attributes(card,active),traits:(training?.[version]?.evo?.stage??0)>=2?[...playStyle(base),'big_game' as const]:playStyle(base),iglReading:card.iglReading,iglCalling:card.iglCalling,
       agentPool:AGENTS.filter(a=>a.role===role).map(a=>a.id),
     }

@@ -42,15 +42,15 @@ export const SHOP_PACKS: readonly ShopPackOffer[] = [
   { pack: 'gold', price: 2400, tag: '保底 SSR · 0.15% 巅峰', category: 'core' },
   { pack: 'elite', price: 4800, tag: '保底 88+ · 0.5% 巅峰', category: 'core' },
   { pack: 'legend', price: 8800, tag: '高概率 S · 0.5% 巅峰', category: 'core' },
-  { pack: 'deluxe_box', price: 10500, tag: '5 连精选礼盒 · 15 卡必出 S+', category: 'core', highlight: true },
+  { pack: 'deluxe_box', price: 10500, tag: '5 连精选礼盒 · 15 卡必出 S+ · 0.15% 黑卡', category: 'core', highlight: true },
   { pack: 'cn_pack', price: 1600, tag: 'CN 赛区 80% 强加权', category: 'region' },
   { pack: 'americas_pack', price: 1600, tag: 'AMERICAS 80% 强加权', category: 'region' },
   { pack: 'emea_pack', price: 1600, tag: 'EMEA 80% 强加权', category: 'region' },
   { pack: 'pacific_pack', price: 1600, tag: 'PACIFIC 80% 强加权', category: 'region' },
   { pack: 'duelist_pack', price: 2200, tag: '决斗枪男 80% 强加权', category: 'role' },
   { pack: 'igl_pack', price: 2200, tag: '顶级指挥/控场/先锋 80% 强加权', category: 'role' },
-  { pack: 'darkMatter', price: 8800, tag: '0.35% 暗物质黑卡 · 0.5% 巅峰', category: 'dark', highlight: true },
-  { pack: 'dm_deluxe', price: 18800, tag: '0.85% 暗物质黑卡 · 0.8% 巅峰 · 34% S', category: 'dark', highlight: true },
+  { pack: 'darkMatter', price: 8800, tag: '0.25% 暗物质黑卡 · 0.5% 巅峰', category: 'dark', highlight: true },
+  { pack: 'dm_deluxe', price: 18800, tag: '0.08% 幻彩彩卡 · 0.65% 暗物质 · 0.8% 巅峰', category: 'dark', highlight: true },
 ] as const
 
 export const SHOP_PRICE_BY_PACK: Partial<Record<Pack, number>> = Object.fromEntries(
@@ -85,9 +85,10 @@ export const PACK_SELL_VALUE: Record<Pack, number> = {
 }
 
 export const MARKET_REFRESH_COST = 300
-export const MARKET_DARK_MATTER_RATE = 0.008
-export const MARKET_DARK_PRICE_MIN = 88000
-export const MARKET_DARK_PRICE_MAX = 128000
+export const MARKET_DAILY_REFRESH_LIMIT = 5
+export const MARKET_DARK_MATTER_RATE = 0.0025
+export const MARKET_DARK_PRICE_MIN = 180000
+export const MARKET_DARK_PRICE_MAX = 240000
 export const MARKET_AUTO_REFRESH_MATCHES = 2
 export const MAX_CONSIGNMENTS = 5
 export const MARKET_LISTING_COUNT = 9
@@ -125,6 +126,8 @@ export interface MarketState {
   consignments: ConsignmentItem[]
   pendingLocal?: { count: number; coins: number }
   lastSoldLog?: MarketSoldEntry[]
+  manualRefreshDay?: string
+  manualRefreshCount?: number
 }
 
 function seededRng(seed: number) {
@@ -155,7 +158,7 @@ export function generateMarketListings(seed: number, played: number): MarketList
   }
 
   const slots: (() => string | null)[] = [
-    // Wildcard top slot: 0.8% ultra-rare Dark Matter dream listing (max 1 per batch), 39.2% S, 60% SSR
+    // Wildcard top slot: 0.25% ultra-rare Dark Matter dream listing (max 1 per batch), 39.75% S, 60% SSR
     () => {
       const r = rng()
       if (r < MARKET_DARK_MATTER_RATE) return pickOne(darkMatters)
@@ -349,17 +352,27 @@ export function quickSellCard(c: Club, cardId: string, qty = 1): Club {
   }
 }
 
-export function canRefreshMarket(c: Club): string {
+export function remainingMarketRefreshes(c: Club, day = new Date().toDateString()): number {
+  const m = c.market
+  const used = m && m.manualRefreshDay === day ? m.manualRefreshCount ?? 0 : 0
+  return Math.max(0, MARKET_DAILY_REFRESH_LIMIT - used)
+}
+
+export function canRefreshMarket(c: Club, day = new Date().toDateString()): string {
   if (c.result) return '请先完成当前开包结算'
+  if (remainingMarketRefreshes(c, day) <= 0) {
+    return '今日手动刷新已达上限（' + MARKET_DAILY_REFRESH_LIMIT + '/' + MARKET_DAILY_REFRESH_LIMIT + '），完成 2 场比赛仍可自动刷新'
+  }
   if ((c.coins ?? 0) < MARKET_REFRESH_COST) return '电竞币不足（手动刷新需 ' + MARKET_REFRESH_COST + ' VC）'
   return ''
 }
 
-export function refreshMarket(c: Club, nextSeed?: number): Club {
-  if (canRefreshMarket(c)) return c
+export function refreshMarket(c: Club, nextSeed?: number, day = new Date().toDateString()): Club {
+  if (canRefreshMarket(c, day)) return c
   const prev = ensureMarket(c)
   const played = c.played ?? 0
   const seed = (nextSeed ?? (Math.imul(prev.seed, 1664525) + 1013904223)) >>> 0
+  const used = prev.manualRefreshDay === day ? prev.manualRefreshCount ?? 0 : 0
   return {
     ...c,
     coins: (c.coins ?? 0) - MARKET_REFRESH_COST,
@@ -368,6 +381,8 @@ export function refreshMarket(c: Club, nextSeed?: number): Club {
       seed,
       refreshedAtPlayed: played,
       listings: generateMarketListings(seed, played),
+      manualRefreshDay: day,
+      manualRefreshCount: used + 1,
     },
   }
 }
@@ -511,6 +526,7 @@ export function settleMarketAfterMatch(c: Club): Club {
     ...c,
     owned,
     market: {
+      ...prev,
       pendingLocal,
       seed: nextSeed,
       refreshedAtPlayed,

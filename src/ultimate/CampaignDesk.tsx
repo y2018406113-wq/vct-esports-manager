@@ -15,7 +15,7 @@ import {
   isStageUnlocked,
 } from './campaign'
 import { Player } from './Collectibles'
-import { DARK_SHARD_COST, trained } from './development'
+import { DARK_SHARD_COST, PRISMATIC_STARLIGHT_COST, trained } from './development'
 import { packs, type Pack } from './pool'
 import type { Update } from './Session'
 
@@ -37,7 +37,7 @@ export function CampaignDesk({ c, update, team, open, notify }: CampaignDeskProp
     }
     const cleared = campaignCleared(c)
     const nextStage = CAMPAIGN_STAGES.find(s => !cleared.includes(s.id))
-    return nextStage?.chapter ?? 6
+    return nextStage?.chapter ?? 7
   })
   const [watch, setWatch] = useState(false)
 
@@ -93,7 +93,7 @@ export function CampaignDesk({ c, update, team, open, notify }: CampaignDeskProp
     <section className="ut-campaign" data-testid="ut-campaign-desk">
       <div className="ut-market-head">
         <div>
-          <small>VCT LEGEND CAMPAIGN · 6 章 24 关历史主题战役</small>
+          <small>VCT LEGEND CAMPAIGN · 7 章 28 关历史与炼狱试炼战役</small>
           <h1>
             传奇战役 <em>{cleared.length} / {CAMPAIGN_STAGES.length} ★</em>
           </h1>
@@ -104,6 +104,9 @@ export function CampaignDesk({ c, update, team, open, notify }: CampaignDeskProp
           </span>
           <span className="ut-market-pill dark">
             <Sparkles size={14} /> 暗物质碎片 {c.darkShards ?? 0} / {DARK_SHARD_COST}
+          </span>
+          <span className="ut-market-pill dark">
+            <Sparkles size={14} /> 永恒星辉 {c.prismaticShards ?? 0} / {PRISMATIC_STARLIGHT_COST}
           </span>
           <button type="button" className="ut-mini-btn" onClick={team}>
             调整首发阵容
@@ -166,6 +169,7 @@ export function CampaignDesk({ c, update, team, open, notify }: CampaignDeskProp
             第 {chapterMeta.chapter} 章 · {chapterMeta.title}
           </h2>
           <p>{chapterMeta.summary}</p>
+          {chapterMeta.chapter===7 && <p>炼狱备战 · 七图平均熟练度超过 82 后，每满 1 点，本场攻防战术 +1，最高 +10。</p>}
         </div>
         <div className="ut-chapter-squad">
           <span>当前首发（培养均评 {c.squad.every(Boolean) ? (c.squad.reduce((s, id) => s + trained(id, c.training).ovr, 0) / 5).toFixed(1) : '未满'}）</span>
@@ -223,13 +227,14 @@ export function CampaignDesk({ c, update, team, open, notify }: CampaignDeskProp
                   <b>{done ? '✓ 首通已领' : '★ 首通大礼'}</b>
                   <span>
                     +{stage.firstClear.coins} VC · +{stage.firstClear.darkShards} 暗物质碎片
+                    {stage.firstClear.prismaticShards ? ' · +' + stage.firstClear.prismaticShards + ' 永恒星辉' : ''}
                     {stage.firstClear.pack ? ' · ' + packs[stage.firstClear.pack].name + ' ×1' : ''}
                   </span>
                 </div>
                 <div className="ut-reward-line replay">
                   <b>重玩收益</b>
                   <span>
-                    胜 +{stage.replayCoins} VC · +{stage.replayXp} 经验 · 记录王牌履历
+                    胜 +{stage.replayCoins} VC · +{stage.replayXp} 经验{stage.replayStarlight ? ' · +' + stage.replayStarlight + ' 永恒星辉' : ''} · 记录王牌履历
                   </span>
                 </div>
               </div>
