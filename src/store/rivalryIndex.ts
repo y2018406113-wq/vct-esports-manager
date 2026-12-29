@@ -70,3 +70,65 @@ export function storyMatchLabel(m:StoryMatch) {
   return [m.report.year,m.report.story?.event==='CHALLENGERS'?'挑战者联赛':m.report.competition?STAGE_LABEL[m.report.competition]:'赛事未注明',
     m.final?'决赛':m.elim?'淘汰战':'',m.report.story?.alumni?.length?'旧将重逢':''].filter(Boolean).join(' · ');
 }
+
+export interface RivalryScript {
+  tier: 'rematch' | 'rivalry';
+  badge: string;
+  rival: Rival;
+  headline: string;
+  evidence: string;
+  definingMatch: StoryMatch;
+  lossMapId?: import('../types').MapId;
+  prepKind: 'review_loss_map' | 'new_route';
+  prepLabel: string;
+  prepHint: string;
+}
+
+/**
+ * Generates a factual rivalry/rematch briefing strictly from real archived matches.
+ * Returns undefined when zero completed matches exist between the two clubs (never fabricates history).
+ */
+export function rivalryScript(
+  s: Pick<CareerState, 'matchReports' | 'playerHonors' | 'seasonYear'>,
+  homeId: string,
+  foeId: string,
+): RivalryScript | undefined {
+  const row = rivalries(s, homeId).find((r) => sameClub(r.id, foeId));
+  if (!row || row.wins + row.losses === 0) return undefined;
+
+  const isRivalry = row.heat >= 42 || row.internationalFinals > 0 || row.eliminations > 0;
+  const defining = row.moments[0] ?? row.recent[0];
+  if (!defining) return undefined;
+
+  const stageText = storyMatchLabel(defining);
+  const outcomeText = defining.won
+    ? `曾在 ${stageText} 以 ${defining.score[0]}:${defining.score[1]} 击败 ${row.name}`
+    : `曾在 ${stageText} 以 ${defining.score[0]}:${defining.score[1]} 负于 ${row.name}`;
+
+  // Inspect the latest real loss report for a genuine lost map ID (never fabricated)
+  let lossMapId: import('../types').MapId | undefined;
+  const latestLoss = [...row.moments, ...row.recent].find((m) => !m.won);
+  if (latestLoss) {
+    const weAreA = sameClub(latestLoss.report.teamA.id, homeId);
+    const lostMap = latestLoss.report.maps.find((m) => (weAreA ? m[1] < m[2] : m[2] < m[1]));
+    if (lostMap && lostMap[0]) lossMapId = lostMap[0] as import('../types').MapId;
+  }
+
+  const prepKind: RivalryScript['prepKind'] = lossMapId ? 'review_loss_map' : 'new_route';
+  return {
+    tier: isRivalry ? 'rivalry' : 'rematch',
+    badge: isRivalry ? row.title : '再度交手',
+    rival: row,
+    headline: isRivalry
+      ? `${row.title} · 对阵 ${row.name}（总战绩 ${row.wins} 胜 ${row.losses} 负）`
+      : `再度交手 · 对阵 ${row.name}（历史 ${row.wins} 胜 ${row.losses} 负）`,
+    evidence: `${outcomeText}。热度 ${row.heat}/100，仅基于本档真实交锋记录，不篡改比赛胜率。`,
+    definingMatch: defining,
+    lossMapId,
+    prepKind,
+    prepLabel: lossMapId ? '复盘旧交手失利图（设为约练重点）' : '准备新战术路线（BP 优先看换图博弈）',
+    prepHint: lossMapId
+      ? '将该失利图同步标记为俱乐部约练重点，赛前 BP 与训练直接对照。'
+      : '赛前 BP 优先评估路线 B 主动换图，打乱对手既往熟悉节奏。',
+  };
+}

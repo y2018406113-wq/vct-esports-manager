@@ -1,8 +1,9 @@
 import { useMemo,useState } from 'react';
-import { useCareerStore } from '../../store';
+import { MAPS_BY_ID } from '../../data';
+import { liveMatchScope, useCareerStore } from '../../store';
 import { chronicleClub,chronicleHonoree,sameClub,significantAlumni } from '../../store/chronicleFacts';
 import { dynastyDigest } from '../../store/dynastyChronicle';
-import { rivalries,storyMatchLabel,type Rival,type StoryMatch } from '../../store/rivalryIndex';
+import { rivalries,rivalryScript,storyMatchLabel,type Rival,type StoryMatch } from '../../store/rivalryIndex';
 import { honorScore } from '../../store/playerHonors';
 import type { HeadCoach } from '../../engine/HeadCoach';
 import type { Team } from '../../types';
@@ -36,12 +37,43 @@ function RivalCard({row,expanded=false}:{row:Rival;expanded?:boolean}){
 }
 export function RivalryBrief({home,foe,compact}:{home:Team;foe:Team;compact?:boolean}){
   const state=useCareerStore();
-  const all=useMemo(()=>rivalries(state,home.id),[home.id,state.matchReports,state.playerHonors,state.seasonYear]);
-  const row=all.find(r=>sameClub(r.id,foe.id));
+  const [prepNote,setPrepNote]=useState('');
+  const script=useMemo(()=>rivalryScript(state,home.id,foe.id),[home.id,foe.id,state.matchReports,state.playerHonors,state.seasonYear]);
   const reunion=significantAlumni(foe.roster,home.id,state.seasonYear,state.playerHonors);
-  if(compact&&!row&&!reunion.length)return null;
+  if(compact&&!script&&!reunion.length)return null;
+  const applyPrep=()=>{
+    if(!script)return;
+    const scope=liveMatchScope(state);
+    try {
+      if(script.prepKind==='review_loss_map' && script.lossMapId){
+        localStorage.setItem('scrim-focus:'+scope,script.lossMapId);
+        setPrepNote(`已将失利图「${MAPS_BY_ID[script.lossMapId].nameZh}」设为约练重点`);
+      } else {
+        localStorage.setItem('bp-rivalry-tilt:'+scope,foe.id);
+        setPrepNote('已标记新战术路线倾向：进入 BP 时重点比对路线 B 主动换图');
+      }
+    } catch {
+      setPrepNote('当前环境无法写入本机偏好，仍可手动切换训练或 BP 路线');
+    }
+  };
   return <div className="chronicle-brief" data-testid="rivalry-detail">
-      {row?<RivalCard row={row}/>:<p className="chronicle-muted">当前存档没有双方的完整比分记录。</p>}
+      {script ? <>
+        <section className="mb-2 rounded-control border border-amber-400/35 bg-raised p-2.5 text-xs" data-testid="rivalry-script-card">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <strong className="text-ink">{script.headline}</strong>
+            <span className="rounded bg-amber-400/20 px-1.5 py-0.5 font-bold text-amber-200">{script.badge}</span>
+          </div>
+          <p className="mt-1 text-copy">{script.evidence}</p>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <button type="button" data-testid="rivalry-prep-btn" className="circuit-link min-h-11 px-3 text-xs" onClick={applyPrep}>
+              {script.lossMapId ? `复盘失利图 · ${MAPS_BY_ID[script.lossMapId].nameZh}` : script.prepLabel}
+            </button>
+            <span className="text-muted">{script.prepHint}</span>
+          </div>
+          {prepNote && <p role="status" className="mt-1 text-good">{prepNote}</p>}
+        </section>
+        <RivalCard row={script.rival}/>
+      </> : <p className="chronicle-muted">当前存档没有双方的完整比分记录，不编造宿敌恩怨。</p>}
       {!!reunion.length&&<p>旧将重逢：{reunion.join('、')}曾在 {home.shortName} 获得重要荣誉，现列在对方首发。</p>}
   </div>;
 }

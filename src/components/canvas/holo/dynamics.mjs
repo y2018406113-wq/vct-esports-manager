@@ -119,6 +119,7 @@ function readActor(node,player,map,frame,half,height,measureName) {
     label.style.setProperty('--hp',health+'%');
     if (node.hero) label.style.setProperty('--ascent-hp',hp<=.25 ? '#ff9e8d' : hp<=.58 ? '#ffcc80' : 'var(--holo-pro-team)');
   }
+  node.rank=shape.carrier.visible ? 4 : player.duelAgainst ? 3 : frame.coachFocus===player.playerId ? 2 : node.pov ? 1 : 0;
   const handle=player.handle || player.playerId;
   if (node.name.textContent!==handle) {
     node.name.textContent=handle;
@@ -145,7 +146,12 @@ function nameplate(node,ctx,busy,detail) {
   const width=hero
     ? clamp(heroWidths[detail ? 1 : 0]+(detail ? 43 : 38),detail ? 69 : 54,detail ? 163 : 126)
     : clamp(Math.ceil(node.nameEm*(detail ? 12 : 10))+(detail ? 43 : 14),detail ? 65 : 33,detail ? 146 : 95);
-  const box=presentLabel(label,pin,ctx,busy,width,hero ? (detail ? 25 : 22) : (detail ? 22 : 18),disc);
+  let box=presentLabel(label,pin,ctx,busy,width,hero ? (detail ? 25 : 22) : (detail ? 22 : 18),disc);
+  if (!box) box=presentLabel(label,pin,ctx,busy,28,17,disc);
+  const compact=!!box && box.right-box.left<=29;
+  const name=compact?node.number:(node.player.handle || node.player.playerId);
+  if (name!==node.name.textContent) node.name.textContent=name;
+  label.dataset.compact=String(compact);
   if (!box) return;
   label.dataset.occluded=String(!!node.occlusion?.hidden);
   label.dataset.detail=String(detail);
@@ -247,6 +253,7 @@ export function createHoloDynamics({scene,map,labelLayer,project,heightAt}) {
         actors.set(p.playerId,node);
         group.add(shape.root,vision.root);
       }
+      node.number=p.teamSide+(frame.players.filter(q=>q.teamSide===p.teamSide).indexOf(p)+1);
       readActor(node,p,map,frame,half,ground,measureName);
     }
     for (const [id,node] of actors) {
@@ -300,16 +307,25 @@ export function createHoloDynamics({scene,map,labelLayer,project,heightAt}) {
       if (age>=life) continue;
       addFx('shot:'+shot.id,'shot',time,age,()=>tracer(newPlace(shot.from,deck?9.6:14),newPlace(shot.to,deck?8.9:10),shot.color??'#9dc9de',life));
     }
+    let sparkBudget=12;
     for(const hit of frame.damagePopups??[]) {
       if (!asPoint(hit.position) || !Number.isFinite(hit.amount) || hit.amount<=0) continue;
       const age=recordedEffectAge(hit,frame.roundElapsedSec,now);
-      if(age>=impactLife(hit.headshot))continue;
+      if(age>=impactLife(hit.headshot) || sparkBudget--<=0)continue;
       addFx('hit:'+hit.id,'impact',time,age,()=>sparks(newPlace(hit.position,11),hit.headshot));
     }
     // 职业能力击杀仅从事件显露中读，不把任意击杀补画成开火或爆头。
     for(const event of frame.killFeed??[]) {
       const where=event.victimPosition;
       const age=seconds-event.timestampSec;
+      const visualAge=age/Math.max(1,frame.simSpeed??1);
+      if(event.roundNumber===round && asPoint(where) && visualAge>=-.06 && visualAge<1) {
+        if(event.headshot) addFx('head:'+event.id,'wave',time,Math.max(0,visualAge),()=>pulse(newPlace(where)));
+        if((event.isFirstBlood||event.isRefrag) && asPoint(event.killPosition)) {
+          addFx('line:'+event.id,'shot',time,Math.max(0,visualAge),()=>tracer(newPlace(event.killPosition,14),
+            newPlace(where,10),event.isFirstBlood?'#ffcf60':'#7ae0ff',1.1*Math.max(1,frame.simSpeed??1)));
+        }
+      }
       if(event.roundNumber!==round || !event.abilityId || !asPoint(where) || age<-.06 || age>.65) continue;
       addFx('skill:'+event.id,'wave',time,Math.max(0,age),()=>pulse(newPlace(where)));
     }
@@ -406,7 +422,7 @@ export function createHoloDynamics({scene,map,labelLayer,project,heightAt}) {
     const busy=[...(ctx.reserved??[])];
     const zoom=clamp(ctx.zoom??1,.75,4);
     const detail=ctx.width>=900 || (ctx.width>=380 && zoom>=1.48);
-    const rows=[...actors.values()].sort((a,b)=>Number(b.pov)-Number(a.pov));
+    const rows=[...actors.values()].sort((a,b)=>b.rank-a.rank);
     const mix=ctx.frozen ? 1 : -Math.expm1(-clamp(ctx.dt,0,.067)*29);
     // Compress only the puck rims in a close stack. World positions, sight
     // distances, headings and the authoritative match remain untouched.

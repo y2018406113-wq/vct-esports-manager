@@ -1,10 +1,11 @@
+import { MapPractice } from './MapPractice';
 import { LineupCohesion } from '../lobby/LineupCohesion';
 import { ScrimLabEntry } from './ScrimLabEntry';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Check, ClipboardList, Target } from 'lucide-react';
 import { getTeamAverageRating, MAPS_BY_ID } from '../../data';
 import type { ScrimPlan, ScrimRequest } from '../../store/scrims';
-import { getScrimPlan, useCareerStore } from '../../store/useCareerStore';
+import { liveMatchScope, getScrimPlan, useCareerStore } from '../../store/useCareerStore';
 import type { CareerPhase, MapId, ScrimRecord, Team } from '../../types';
 import { fixturePractice, nextMatchAdvice, practiceMaps, practicePartners, regulationSides, seasonPractice, type PracticeResult } from './scrimBriefing';
 import { TeamBadge } from './TeamBadge';
@@ -18,7 +19,11 @@ function ScrimPlanner({ plan, historical, results, onPlay, onCancel }: {
 }) {
   const { team, opponent } = plan;
   const { cards, best, weakest } = practiceMaps(plan, results);
-  const [mapId, setMap] = useState<MapId>(best?.id ?? plan.maps[0]!);
+  const key='scrim-focus:'+liveMatchScope(useCareerStore.getState());
+  const [focus,setFocus]=useState(()=>{
+    try {return plan.maps.find(id=>id===localStorage.getItem(key));} catch {return undefined;}
+  });
+  const [mapId, setMap] = useState<MapId>(focus ?? best?.id ?? plan.maps[0]!);
   const [partnerId, setPartner] = useState('');
   const [start, setStart] = useState<ScrimRequest['start']>('attack');
   const { choices, closest, specialist } = practicePartners(plan, mapId);
@@ -28,6 +33,8 @@ function ScrimPlanner({ plan, historical, results, onPlay, onCancel }: {
   return <div className="mt-3 space-y-4 border-t border-line pt-4">
     <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
       <h3 className="font-bold text-ink">下场图池</h3>
+      {focus && <span className="text-good">复盘约练重点 · {MAPS_BY_ID[focus].nameZh}
+        <button type="button" className="ml-2 min-h-11" onClick={()=>{try {localStorage.removeItem(key);} catch {return;} setFocus(undefined);}}>取消标记</button></span>}
       <span className="text-caption text-muted">{historical ? '年度实战熟练度仅供选图参考，模拟使用存档阵容与地图参数。' : '地图熟练度'}
         {opponent && ' · 我队 / ' + opponent.shortName}</span>
     </div>
@@ -80,11 +87,11 @@ function ScrimPlanner({ plan, historical, results, onPlay, onCancel }: {
         <p className="text-caption leading-5 text-muted">
           {best && selectedScore === best.own.score ? '检验拿手图，看看下场能否主动选。'
             : weakest && selectedScore === weakest.own.score ? '检查攻守哪一侧丢分，下场决定是否先禁。' : '试一张备选图，防止下场强图被禁。'}
-          {map.scoreOnly && '该图仅支持比分模拟。'} 这里仅生成训练报告。想提升熟练度，请在「我队阵容」选专项练图，两处共用次数。
+          {map.scoreOnly && '该图仅支持比分模拟。'} 约练只生成报告，与专项练图共用训练点。
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" className="circuit-cta min-h-11 flex-1 px-3"
-            onClick={() => onPlay({ token: plan.token, mapId, partnerId: partner.team.id, start })}>确认训练 · 使用 1 场</button>
+            onClick={() => onPlay({ token: plan.token, mapId, partnerId: partner.team.id, start })}>确认训练 · 消耗 1 点</button>
           <button type="button" className="circuit-link" onClick={onCancel}>取消</button>
         </div>
       </div>
@@ -107,15 +114,22 @@ function ResultLine({ result, partner }: { result: PracticeResult; partner?: Tea
       {score.winnerId === teamId ? '胜' : '负'}　{score.teamAScore} : {score.teamBScore}
     </strong>
     <span>{MAPS_BY_ID[result.mapId].nameZh} · 对 {partner?.shortName ?? '未知队伍'}</span>
-    {attack && defense && <span className="text-copy">{firstAttack ? '先攻' : '先守'} · 进攻 {attack.teamA}–{attack.teamB} · 防守 {defense.teamA}–{defense.teamB}
+    {attack && defense && <span className="text-good font-bold">{firstAttack ? '先攻' : '先守'} · 进攻 {attack.teamA}–{attack.teamB} · 防守 {defense.teamA}–{defense.teamB}
       {overtime && ` · 加时 ${overtime.teamA}–${overtime.teamB}`}</span>}
-    {result.masteryGain > 0 && <span className="text-good">专项练图 · 熟练度 +{result.masteryGain}</span>}
+    <span className="text-good">图熟 +{result.masteryGain} · {result.masteryGain ? '专项练图' : '约练仅出报告'}</span>
     <span className="text-caption text-muted">{events[phase]}</span>
   </div>;
 }
 
+export function weakerSide({attack,defense}: NonNullable<ReturnType<typeof regulationSides>>) {
+  // A shortened second half can have fewer wins but a higher round win rate.
+  const difference=attack.teamA*defense.teamB-defense.teamA*attack.teamB;
+  return difference===0 ? undefined : difference<0 ? 'attack' : 'defense';
+}
+
 export function ScrimPanel({ readOnly = false, onOpenClub }: { readOnly?: boolean; onOpenClub?: () => void }) {
   const state = useCareerStore();
+  const [weak,setWeak]=useState<string>();
   const { remainingThisWeek, maxPerWeek } = state.scrimQuota;
   const [editing, setEditing] = useState('');
   const [receipt, setReceipt] = useState<ScrimRecord | null>();
@@ -145,18 +159,20 @@ export function ScrimPanel({ readOnly = false, onOpenClub }: { readOnly?: boolea
   const regular = plan?.fixture.stage === 'REGULAR_SEASON';
   const refresh = regular ? '下一周或进入新赛段时补满' : '我队打完本轮或换赛段时补满';
   if (onOpenClub) {
-    return <><ScrimLabEntry/>{advice && <div className="circuit-panel scrim-panel flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-body">
+    return <>{advice && <div className="circuit-panel scrim-panel flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-body">
       <p><strong className="text-good">下场备战　</strong>{advice}</p>
       <button type="button" className="circuit-link" onClick={onOpenClub}>查看训练报告</button>
     </div>}</>;
   }
+  const sides=latest && regulationSides(latest);
+  const weakSide=sides ? weakerSide(sides) : undefined;
   return <section ref={panel} tabIndex={-1} aria-label="赛间训练赛"
     className="circuit-panel scrim-panel min-w-0 scroll-mt-28 px-4 py-3 text-body sm:px-5">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div>
         <h2 className="flex flex-wrap items-center gap-2 text-base font-bold">
           <Target aria-hidden="true" className="size-4 text-good"/>赛间训练赛
-          {plan && <span className="font-mono text-good">{remainingThisWeek} / {maxPerWeek} 场可用</span>}
+          {plan && <span className="font-mono text-good">训练点 {remainingThisWeek} / {maxPerWeek}</span>}
         </h2>
         <p className="mt-1 text-caption text-muted">{'reason' in prepared ? prepared.reason : <>
           {regular && `第 ${state.currentWeek} 周 · `}
@@ -166,7 +182,7 @@ export function ScrimPanel({ readOnly = false, onOpenClub }: { readOnly?: boolea
       </div>
       {plan && remainingThisWeek > 0 && <button type="button" aria-expanded={Boolean(open)}
         className="circuit-cta min-h-11 px-5" onClick={() => { setEditing(open ? '' : plan.token); setReceipt(undefined); }}>
-        {open ? '收起训练安排' : '安排训练赛'}
+        {open ? '收起训练安排' : '约练拿报告 · 1 点'}
       </button>}
     </div>
     {plan && <LineupCohesion team={plan.team}/>}
@@ -177,8 +193,11 @@ export function ScrimPanel({ readOnly = false, onOpenClub }: { readOnly?: boolea
     <div role="status">
       {latest && <div className="mt-3 border-t border-line pt-3">
         <h3 className="flex items-center gap-2 font-bold"><ClipboardList aria-hidden="true" className="size-4 text-muted"/>最近训练报告</h3>
-        {receipt === latest && results.includes(latest) && <p className="mt-1 text-good">训练完成 · 本期剩余 {remainingThisWeek} 场</p>}
+        {receipt === latest && results.includes(latest) && <p className="mt-1 text-good">训练完成 · 本期剩余 {remainingThisWeek} 点</p>}
         <ResultLine result={latest} partner={state.teams[latest.opponentTeamId]}/>
+        {plan && sides && remainingThisWeek>0 && plan.maps.includes(latest.mapId) && !MAPS_BY_ID[latest.mapId].scoreOnly &&
+          <button type="button" className="circuit-link min-h-11" onClick={()=>setWeak(latest.id)}>专项涨图熟 · 补练{!weakSide?'本图':weakSide==='attack'?'进攻':'防守'} · 1 点</button>}
+        {weak===latest.id && <MapPractice key={latest.id} career={state} activeMaps={[latest.mapId]} initialSide={weakSide}/>}
         {advice && <p className="mt-1 border-l-2 border-good pl-3 leading-6 text-copy"><strong className="text-good">下场备战　</strong>{advice}</p>}
         {!advice && plan && <p className="mt-1 text-caption text-muted">对阵或首发已变，本次报告仅供回看。</p>}
       </div>}

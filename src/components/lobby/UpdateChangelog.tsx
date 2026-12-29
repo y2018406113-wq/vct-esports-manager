@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { BookOpen, ChevronDown } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { APP_VERSION, LATEST_CHANGELOG, ARCHIVE_COUNT, loadChangelogArchive, type ChangelogRelease } from '../../data/changelog';
@@ -63,14 +64,22 @@ export function ChangelogDialog({ manual, onDismiss }: { manual: boolean; onDism
   </dialog>;
 }
 
-export function UpdateChangelog({ ready }: { ready: boolean }) {
+export function UpdateChangelog({ ready, summary=true }: { ready: boolean; summary?:boolean }) {
   const [mode, setMode] = useState(initialChangelogMode);
   const open = ready && mode !== null;
+  const anchor=typeof document==='undefined'?null:document.getElementById('release-anchor');
+  const brief=summary && open && mode==='auto' && <div className="release-brief">
+      <details><summary>{APP_VERSION} · {LATEST_CHANGELOG.title}</summary>
+        <h3>《电竞经理》版本更新公告</h3><ReleaseEntries entries={LATEST_CHANGELOG.entries}/>
+      </details>
+      <button type="button" onClick={()=>setMode(nextChangelogMode(mode,'dismiss'))}>进入游戏</button>
+    </div>;
   return <>
     <button type="button" className="circuit-link changelog-entry" aria-haspopup="dialog"
       onClick={() => setMode(nextChangelogMode(mode, 'open'))}>
       <span>{APP_VERSION} 更新日志</span>
     </button>
-    {open && <ChangelogDialog manual={mode === 'manual'} onDismiss={() => setMode(nextChangelogMode(mode, 'dismiss'))}/>}
+    {anchor ? createPortal(brief,anchor) : brief}
+    {open && mode === 'manual' && <ChangelogDialog manual onDismiss={() => setMode(nextChangelogMode(mode, 'dismiss'))}/>}
   </>;
 }

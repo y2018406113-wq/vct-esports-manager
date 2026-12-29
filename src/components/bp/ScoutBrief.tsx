@@ -4,9 +4,14 @@ import { getTeamIgl } from '../../engine/IglModifiers';
 import type { BPVetoSessionState } from '../../engine/BPEngine';
 import type { MapId, Team, TeamTacticCommand } from '../../types';
 import { commandName } from '../coach/matchday';
-import { scoutVeto } from './scouting';
+import { priorMaps, projectRoutes, scoutVeto } from './scouting';
+import { liveMatchScope, useCareerStore } from '../../store/useCareerStore';
+import { regulationSides, seasonPractice } from '../lobby/scrimBriefing';
+import type { ScheduleMatch } from '../../types';
 
-export function ScoutBrief({ veto, onChoose, onUndo, onAuto }: {
+export function ScoutBrief({ veto, onChoose, onUndo, onAuto, games=[], fixture }: {
+  games?: ScheduleMatch[];
+  fixture?: ScheduleMatch;
   veto: BPVetoSessionState;
   onChoose: (id: MapId) => void;
   onUndo?: () => void;
@@ -20,6 +25,18 @@ export function ScoutBrief({ veto, onChoose, onUndo, onAuto }: {
   const other = report?.alternative;
   const action = report?.banning ? '禁用' : '选出';
   const best = first && MAPS_BY_ID[first.id];
+  const routes=projectRoutes(veto);
+  const history=priorMaps(games,fixture,them.id);
+  const career=useCareerStore.getState();
+  const scrims=fixture && career.userTeamId===us.id ? seasonPractice(career).filter(r=>
+    r.report.phase===career.phase && r.week<=career.currentWeek &&
+    (r.report.fixtureId===fixture.id || games.some(g=>g.id===r.report.fixtureId&&g.status==='COMPLETED'&&g.round<fixture.round))
+    && r.report.lineup?.length===us.roster.length && us.roster.every((p,i)=>r.report.lineup[i]===p.id)
+  ) : [];
+  const last=scrims[0];
+  const sides=last&&regulationSides(last);
+  let rivalryTilt=false;
+  try { rivalryTilt=localStorage.getItem('bp-rivalry-tilt:'+liveMatchScope(career))===them.id; } catch { rivalryTilt=false; }
   return (
     <section data-testid="scout-brief" className="mdm-scout" aria-label="对手报告">
       <div className="mdm-scout-copy">
@@ -37,7 +54,7 @@ export function ScoutBrief({ veto, onChoose, onUndo, onAuto }: {
               step.kind === 'SIDE' ? <strong className="text-ink">起始攻守 · 只决定上半场</strong> :
               '剩余地图缺少双方模拟值，暂不推荐。'}
         </div>
-        {report && first && (
+        {report && first && !routes && (
           <p>
             {report.count === 1 ? '仅这张有双方数值。' : `可比较的 ${report.count} 张图里，我方${first.gap === 0 ? (report.banning ? '至少持平' : '至多持平') :
               first.gap > 0 ? (report.banning ? '优势最小' : '优势最大') : (report.banning ? '落后最多' : '落后最少')}。`}
@@ -53,12 +70,35 @@ export function ScoutBrief({ veto, onChoose, onUndo, onAuto }: {
       <div className="mdm-scout-actions">
         {onUndo && <button type="button" data-testid="undo-veto" onClick={onUndo} className="mdm-low"><Undo2 size={15} />撤销上步</button>}
         <button type="button" data-testid="auto-to-draft" onClick={onAuto} className="mdm-secondary">自动选完 · 去配阵</button>
-        {best && (
+        {best && !routes && (
           <button type="button" data-testid="take-scout-advice" onClick={() => onChoose(best.id)} className="circuit-cta">
             {action}{best.nameZh}{best.scoreOnly ? '（仅比分）' : ''}<ChevronRight size={16} />
           </button>
         )}
       </div>
+      {routes && <div className="scout-routes" data-testid="bp-routes">
+        <p>对手前轮 {history.length} 图 · 本队训练 {scrims.length} 场
+          {!history.length&&!last?' · 无样本，仅按模拟熟练度推演':''}
+          {last&&<> · {MAPS_BY_ID[last.mapId].nameZh} 对 {career.teams[last.opponentTeamId]?.shortName}
+            {sides&&<> 攻 {sides.attack.teamA}–{sides.attack.teamB} / 防 {sides.defense.teamA}–{sides.defense.teamB}</>}</>}
+          {rivalryTilt && <b className="text-warn"> · 宿敌备战倾向：优先评估路线 B 主动换图</b>}
+          {' '}· 后续按自动 BP 预演，仅执行当前一步</p>
+        {[routes.safe,routes.exchange].map(({choice,pickedMaps,offered},i)=>
+          <article key={choice.id}>
+            <strong>{i?'B · 主动换图':'A · 稳健封锁'}</strong>
+            <span>我 {choice.ours} / 敌 {choice.theirs} · 对手该图 {history.filter(m=>m.mapId===choice.id).length} 场</span>
+            <p>{!i ? report?.banning?'保护相对短板，防止对方抢图。':'优先拿相对优势图，选边留给对方。'
+              : report?.banning ? '放出'+best?.nameZh+(offered?.sidePickedBy===veto.userSide?'，若对手抢下，我方选边。':'，有被抢走的风险。')
+              :'改抢另一张熟图，可能让出'+best?.nameZh+'。'}</p>
+            <ol>{pickedMaps.map(m=><li key={m.mapId}>
+              {m.pickedBy==='DECIDER'?'决胜':m.pickedBy===veto.userSide?'我选':'敌选'} · {MAPS_BY_ID[m.mapId].nameZh}
+              {MAPS_BY_ID[m.mapId].scoreOnly?'（仅比分）':''}
+              <span>{m.sidePickedBy===veto.userSide?'我选边':'敌选边'} · 我{m.startingAttackSide===veto.userSide?'先攻':'先守'}</span>
+            </li>)}</ol>
+            <button type="button" className={i?'mdm-secondary':'circuit-cta'} onClick={()=>onChoose(choice.id)}
+              data-testid={i?'take-exchange':'take-scout-advice'}>{action}{MAPS_BY_ID[choice.id].nameZh} →</button>
+          </article>)}
+      </div>}
     </section>
   );
 }

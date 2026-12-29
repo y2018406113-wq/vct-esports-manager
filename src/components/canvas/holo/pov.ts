@@ -22,6 +22,7 @@ type Frame = Pick<HoloFrame,'positionCuts' | 'roundNumber' | 'roundElapsedSec' |
 type Subject = Pick<LivePlayerState,'position' | 'facingRad' | 'playerId'>;
 type FollowPose = Pose & {
   id: string; now: number; round?: number; seconds?: number; revision?: number; cut?: number;
+  holdUntil?:number;
   flight?: { from: Pose; start: number };
 };
 
@@ -34,6 +35,8 @@ export function followPose(prev: FollowPose | undefined, p: Subject, f: Frame, n
   };
   if (!prev || prev.round !== dest.round || prev.revision !== dest.revision ||
       (dest.seconds ?? 0) < (prev.seconds ?? 0) || (prev.id === dest.id && prev.cut !== dest.cut)) return dest;
+  if (!frozen && prev.id!==dest.id && now<(prev.holdUntil??0)) return prev;
+  dest.holdUntil=prev.id!==dest.id ? now+520 : prev.holdUntil;
   const flight = prev.id === dest.id ? prev.flight : {
     from: { x: prev.x, y: prev.y, heading: prev.heading }, start: now,
   };
@@ -46,6 +49,8 @@ export function followPose(prev: FollowPose | undefined, p: Subject, f: Frame, n
     mix = t * t * (3 - 2 * t);
   } else {
     if (frozen || now - prev.now > 180) return dest;
+    if (Math.hypot(prev.x-dest.x,prev.y-dest.y)<2) {dest.x=prev.x;dest.y=prev.y;}
+    if (Math.abs(shortestTurn(prev.heading,dest.heading))<.035) dest.heading=prev.heading;
     mix = -Math.expm1(-Math.max(0, now - prev.now) * .029);
   }
   dest.x = from.x + (dest.x - from.x) * mix;

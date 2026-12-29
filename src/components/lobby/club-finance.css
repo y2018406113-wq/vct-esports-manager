@@ -52,3 +52,6 @@
   .finance-rules table { font-size:.69rem; }
   .finance-rules th,.finance-rules td { padding:.24rem .22rem; }
 }
+
+.finance-notice { padding:0 8px; max-height:32vh; }
+.finance-notice .finance-fold { white-space:nowrap; display:block; width:100%; min-height:44px; overflow:hidden; text-overflow:ellipsis; font-size:13px; font-weight:700; }

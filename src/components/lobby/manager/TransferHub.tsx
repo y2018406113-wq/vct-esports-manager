@@ -1,3 +1,5 @@
+import { expiringPlayers } from '../../../store/contractRenewal';
+import { ContractDesk } from '../ContractDesk';
 import { ArrowLeft, ArrowRight, ArrowRightLeft, ChevronLeft, ChevronRight, Eye, Inbox, Search, Sprout, UserPlus } from 'lucide-react';
 import type { AdvisorTopic, Signing } from '../../../store/smartAdvisor';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
@@ -40,12 +42,14 @@ const tabs = [
 ] as const;
 type Tab = typeof tabs[number][0];
 
-export default function TransferHub({ onExit, initialCustomId, focus, onOpenChallengers, onAdvisorContext, advisorSigning }: {
+export default function TransferHub({ onRoster, onExit, initialCustomId, focus, onOpenChallengers, onAdvisorContext, advisorSigning }: {
   onAdvisorContext?: (topic:AdvisorTopic)=>void; advisorSigning?:Signing;
+  onRoster?:(team:import('../../../types').Team)=>void;
   onExit: () => void; initialCustomId?: string; focus?:'free'|'youth'|'sell'; onOpenChallengers?: () => void;
 }) {
   const state = useCareerStore();
   const home = state.activeSlotId && state.userTeamId ? state.teams[state.userTeamId] : undefined;
+  const [contracts,showContracts]=useState(false);
   const count = pendingOffers(state).length;
   const [tab, setTab] = useState<Tab>(initialCustomId ? 'custom' : focus==='youth'?'youth':'market');
   useEffect(()=>onAdvisorContext?.(tab==='youth'?'academy':'market'),[tab,onAdvisorContext]);
@@ -83,6 +87,14 @@ export default function TransferHub({ onExit, initialCustomId, focus, onOpenChal
         </div> : <button className="mx-primary" onClick={onExit}>选队开档 <ArrowRight size={17}/></button>}
       </header>
 
+      {home&&<section className="mx-panel squad-status" aria-label="本队状态">
+        <strong>首发缺口 {Math.max(0,5-home.roster.length)} · 预算 ${state.clubFinance.balance.toLocaleString('en-US')}</strong>
+        <span>下次开窗 · {window.next}</span>
+        <button className="mx-secondary" onClick={()=>onRoster?.(home)}>查看阵容</button>
+        <button className="mx-secondary" aria-expanded={contracts} onClick={()=>showContracts(v=>!v)}>
+          {contracts?'返回市场':'续约 · 本季到期 '+expiringPlayers(state,home).length+' 人'}</button>
+        {contracts&&<ContractDesk team={home} review/>}
+      </section>}
       {home&&<section className="mx-window mx-panel" aria-label="转会窗状态" data-state={window.open?'open':'locked'}>
         <div><strong>{window.open?'转会窗口开放':'名单锁定期'}</strong><p>{window.open?window.label+' · 开赛前可调整阵容':crossTeamLock(state)}</p>
           <p className="mx-tip">首发 {home.roster.length}/5 · {window.open?'卖人只收转会费，不自动补签':'仍可签自由人或提拔青训'}</p></div>

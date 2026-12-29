@@ -11,7 +11,7 @@ export interface HoloOpeningSetup {
   snap:(point:Point2D)=>Point2D|null;
 }
 export type HoloFrame = Pick<TacticalMapProps,
-  'positionCuts' | 'replayRevision' | 'simSpeed' | 'map' | 'players' | 'activeUtilities' | 'tracers' | 'damagePopups' | 'ultimateCasts' | 'killFeed' |
+  'coachFocus' | 'positionCuts' | 'replayRevision' | 'simSpeed' | 'map' | 'players' | 'activeUtilities' | 'tracers' | 'damagePopups' | 'ultimateCasts' | 'killFeed' |
   'telestratorRoutes' | 'tacticalMarkers' | 'showTelestrator' | 'povPlayerId' | 'attackingSide' | 'spikePlanted' | 'spikePosition' | 'roundNumber' | 'roundPhase' | 'roundElapsedSec' | 'paused' | 'renderSuspended'
 > & { following?: boolean; abilityHighlights?: readonly { playerId: string; label: string }[]; spikeTimerSec?: number; openingSetup?: HoloOpeningSetup };
 

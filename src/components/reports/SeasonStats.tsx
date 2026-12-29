@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useRef } from 'react';
 import { BarChart3, ChevronDown, CircleDot, FileText, ListFilter, Search, Trophy } from 'lucide-react';
 import { REGION_IDS } from '../../data/regions';
 import { seasonMatchArchive } from "../../store/seasonPlayerStats";
@@ -34,7 +34,17 @@ function statCell(row: RankedStats, field: LeaderStat, team: boolean) {
   </span>;
 }
 
-export function SeasonStats() {
+export type StatsFilters={scope:string;year:number;region:RegionId|'ALL';query:string;sort:LeaderStat;
+  page:number;onlyMine:boolean;moreReports:number;competitions:CompetitionSelection;byTeam:boolean};
+export type SeasonStatsProps = {
+  awardYear?:number;onReturn?:()=>void;filters?:{current?:StatsFilters};scope?:string
+};
+export function SeasonStats({awardYear,onReturn,filters,scope=''}:SeasonStatsProps={}) {
+  const previous=awardYear===undefined && filters?.current?.scope===scope ? filters.current : undefined;
+  const honors=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    if(awardYear!==undefined)honors.current?.scrollIntoView({block:'start'});
+  },[awardYear]);
   const state = useCareerStore();
   const open = useOpenReport();
   const archive = useMemo(() => seasonMatchArchive(state), [
@@ -42,19 +52,25 @@ export function SeasonStats() {
     state.kickoffBrackets, state.stage1Regular, state.stage1Playoffs, state.stage2Regular, state.stage2Playoffs,
     state.mastersLondon, state.mastersSantiago, state.championsShanghai, state.regularSchedule, state.playoffsBracket,
   ]);
-  const [year, setYear] = useState(state.seasonYear);
-  const [region, setRegion] = useState<RegionId | 'ALL'>('ALL');
-  const [query, setQuery] = useState('');
-  const [sort, setSort] = useState<LeaderStat>('acs');
-  const [page, setPage] = useState(0);
-  const [onlyMine, setOnlyMine] = useState(false);
-  const [moreReports, setMoreReports] = useState(8);
-  const [competitions, setCompetitions] = useState<CompetitionSelection>('all');
-  const [byTeam, setByTeam] = useState(false);
+  const [year, setYear] = useState(awardYear ?? previous?.year ?? state.seasonYear);
+  const [region, setRegion] = useState<RegionId | 'ALL'>(previous?.region ?? 'ALL');
+  const [query, setQuery] = useState(previous?.query ?? '');
+  const [sort, setSort] = useState<LeaderStat>(previous?.sort ?? 'acs');
+  const [page, setPage] = useState(previous?.page ?? 0);
+  const [onlyMine, setOnlyMine] = useState(previous?.onlyMine ?? false);
+  const [moreReports, setMoreReports] = useState(previous?.moreReports ?? 8);
+  const [competitions, setCompetitions] = useState<CompetitionSelection>(previous?.competitions ?? 'all');
+  const [byTeam, setByTeam] = useState(previous?.byTeam ?? false);
+  const [wide,setWide]=useState(false);
+  const [second,setSecond]=useState<LeaderStat>('kd');
+  const extra=second===sort?(sort==='acs'?'kd':'acs'):second;
+  useEffect(()=>{
+    if(filters&&awardYear===undefined)filters.current={scope,year,region,query,sort,page,onlyMine,moreReports,competitions,byTeam};
+  },[filters,awardYear,scope,year,region,query,sort,page,onlyMine,moreReports,competitions,byTeam]);
   const choose = (scope: CompetitionSelection) => { setCompetitions(scope); setPage(0); setMoreReports(8); };
   const isInternational = competitions !== 'all' && competitions.length === 2 &&
     competitions.includes('masters') && competitions.includes('champions');
-  const seasons = [...new Set([state.seasonYear, ...archive.map(r => r.year)])].sort((a, b) => b - a);
+  const seasons = [...new Set([state.seasonYear,year,...(state.playerHonors?.closedYears??[]), ...archive.map(r => r.year)])].sort((a, b) => b - a);
   const fullSeason = useMemo(() => archive.filter(r => r.year === year).sort(newestReport), [archive, year]);
   const season = useMemo(() => competitions === 'all' ? fullSeason
     : fullSeason.filter(r => competitions.includes(reportCompetition(r))), [fullSeason, competitions]);
@@ -106,7 +122,13 @@ export function SeasonStats() {
       <div><span>榜上选手</span><strong>{players.length}</strong></div>
       <div><span>2D 实况战报</span><strong>{season.filter(r => reportSources(r).has('live')).length}</strong></div>
     </div>
-    <LeagueHonors/>
+    <div ref={honors} className="scroll-mt-16">
+      {awardYear!==undefined&&<div className="flex flex-wrap items-center justify-between px-3">
+        <strong>{year} 赛季 · {season.length} 场 · {players.length} 人上榜</strong>
+        <button className="circuit-link" onClick={onReturn}>返回生涯</button>
+      </div>}
+      <LeagueHonors seasonYear={year} onYear={v=>{setYear(v);setPage(0);setMoreReports(8);}}/>
+    </div>
     <div className="stats-layout">
       <section className="circuit-panel stats-main" aria-labelledby="season-ranking-heading">
         <div className="stats-head">
@@ -129,7 +151,27 @@ export function SeasonStats() {
             : season.length ? '已完赛场次均只有比分，可以切换到战队数据查看胜负。'
             : '该范围暂无已完赛的比赛。'}
         </p> : !visible.length ? <p className="report-empty" role="status">没有匹配的{byTeam ? '战队' : '选手'}，试试其他赛区或关键词。</p> :
-          <div className="report-scroll" tabIndex={0} role="region" aria-label={byTeam ? '战队数据表' : '选手数据表'}>
+          <>
+          <div className="mobile-stats">
+            <div className="mobile-stat-tools">
+              <button type="button" onClick={()=>setWide(!wide)}>{wide?'紧凑榜单':'完整宽表'}</button>
+              {!wide&&<>
+                <label>排序<select value={sort} onChange={e=>{setSort(e.target.value as LeaderStat);setPage(0)}}>
+                  {COLUMNS.map(([k,n])=><option key={k} value={k}>{n}</option>)}</select></label>
+                <label>对比<select value={extra} onChange={e=>setSecond(e.target.value as LeaderStat)}>
+                  {COLUMNS.filter(([k])=>k!==sort).map(([k,n])=><option key={k} value={k}>{n}</option>)}</select></label>
+              </>}
+            </div>
+            {!wide&&visible.slice(currentPage*PAGE_SIZE,(currentPage+1)*PAGE_SIZE).map(({row,index})=>
+              <details key={row.id}>
+                <summary><strong>{index+1}　{'handle' in row ? row.handle : row.team.shortName}</strong>
+                  <b>{statCell(row,sort,byTeam)}</b><span>{statCell(row,extra,byTeam)}</span></summary>
+                <div>{row.team.name} · {row.team.region} · {row.matches} 场 · {sourceLabel(row.sources)}
+                  <div className="grid grid-cols-3 gap-1 py-2">{COLUMNS.map(([k,n])=><span key={k}>{n} {statCell(row,k,byTeam)}</span>)}</div>
+                </div>
+              </details>)}
+          </div>
+          <div className={'report-scroll'+(wide?'':' desktop-board')} tabIndex={0} role="region" aria-label={byTeam ? '战队数据表' : '选手数据表'}>
             <table className="report-table stats-table">
               <thead><tr>
                 <th scope="col">排名</th><th scope="col">{byTeam ? '战队' : '选手 / 战队'}</th><th scope="col">赛区</th>
@@ -152,7 +194,7 @@ export function SeasonStats() {
                   <td><span className="report-chip" data-live={row.sources.has('live')}>{sourceLabel(row.sources)}</span></td>
                 </tr>)}</tbody>
             </table>
-          </div>}
+          </div></>}
         <div className="stats-foot">
           <p>{byTeam ? '场次与胜率含仅比分的比赛；ACS 按有记录的选手回合加权。'
             : '出场成绩随选手。显示当前队伍；过往赛季显示选定范围内最后一次出场的队伍。'}

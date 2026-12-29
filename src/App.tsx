@@ -12,21 +12,24 @@ import { MatchErrorBoundary } from './components/broadcast/MatchErrorBoundary';
 import { TeamSelectLobby } from './components/lobby/TeamSelectLobby';
 import { FirstVisitFanNotice, FooterFanDisclaimer } from './components/lobby/FanWorkDisclaimer';
 import { UpdateChangelog } from './components/lobby/UpdateChangelog';
-import { SeasonSponsor } from './components/lobby/SeasonSponsor';
 import { DisplayDensity } from './components/lobby/DisplayDensity';
-import { MatchReportProvider, type ReviewScrim } from './components/reports/MatchReportDialog';
-import { FinanceDialog, FinanceNotice } from './components/lobby/ClubFinance';
+import { MatchReportProvider, type ReviewScrim } from './components/reports/ReportProvider';
 import { getActiveStageMatches, liveMatchScope, useCareerStore, useMatchStore } from './store';
 import { isSimulatedDynasty } from './store/futureDynasty';
 import type { HeatmapKillPoint, MapScoreRecord, ScheduleMatch, Team } from './types';
 import { lineupNotice } from './store/transferWindow';
+import type { SeasonStatsProps, StatsFilters } from './components/reports/SeasonStats';
 
+const SeasonSponsor = loadPanel(() => import('./components/lobby/SeasonSponsor').then(m=>m.SeasonSponsor));
+const FinanceDialog = loadPanel(() => import('./components/lobby/ClubFinance').then(m=>m.FinanceDialog));
+const FinanceNotice = lazy(() => import('./components/lobby/ClubFinance').then(m=>({default:m.FinanceNotice})));
 const HeadCoachOffice = loadPanel(() => import('./components/lobby/HeadCoachOffice').then(m=>m.HeadCoachOffice));
+const PendingDot = lazy(() => import('./components/lobby/HeadCoachOffice').then(m=>({default:m.PendingDot})));
 const CareerGuide = lazy(() => import('./components/lobby/HeadCoachOffice').then(m=>({default:m.CareerGuide})));
 const ClubSecretary = lazy(() => import('./components/lobby/HeadCoachOffice').then(m=>({default:m.ClubSecretary})));
 const LiveMatchView = loadPanel(() => import('./components/broadcast/LiveMatchView').then(m => m.LiveMatchView));
 const MapLabView = loadPanel<{openPractice?:boolean;reviewScrim?:ReviewScrim}>(() => import('./components/canvas/MapLabView').then(m => m.MapLabView));
-const SeasonStats = loadPanel(() => import('./components/reports/SeasonStats').then(m => m.SeasonStats));
+const SeasonStats = loadPanel<SeasonStatsProps>(() => import('./components/reports/SeasonStats').then(m => m.SeasonStats));
 const TransferHub = lazy(() => import('./components/lobby/manager/TransferHub'));
 const SeasonHub = loadPanel(() => import('./components/lobby/SeasonHub').then(m => m.SeasonHub));
 const TeamRosterModal = lazy(() => import('./components/lobby/TeamRosterModal').then(m => ({default:m.TeamRosterModal})));
@@ -43,7 +46,7 @@ const ChronicleEntry = loadPanel(() => import('./components/reports/ChronicleEnt
 const CareerAwardsNotice = loadPanel(() => import('./components/reports/PlayerHonors').then(m => m.CareerAwardsNotice));
 
 type AppWorkspaceView = 'CAREER' | 'LIVE_MATCH' | 'MAP_LAB' | 'STATS' | 'MARKET' | 'CHALLENGERS' | 'CHALLENGERS_LIVE' | 'COACH';
-type AppWorkspace = { scope: string; view: AppWorkspaceView; match: ScheduleMatch | null; customId?: string; marketFocus?:'free'|'youth'|'sell'; signing?:Signing; contractFocus?:boolean; trainingFocus?:boolean; reviewScrim?:ReviewScrim };
+type AppWorkspace = { scope: string; view: AppWorkspaceView; match: ScheduleMatch | null; customId?: string; marketFocus?:'free'|'youth'|'sell'; signing?:Signing; contractFocus?:boolean; trainingFocus?:boolean; awardYear?:number; reviewScrim?:ReviewScrim };
 
 export function App() {
   const phase = useCareerStore((s) => s.phase);
@@ -72,6 +75,7 @@ export function App() {
   const [noticeReady, setNoticeReady] = useState(false);
   const readyAfterDisclaimer = useCallback(() => setNoticeReady(true), []);
   const [inspectedTeam, setInspectedTeam] = useState<Team | null>(null);
+  const statsFilters=useRef<StatsFilters|undefined>(undefined);
   const draftDirty = useRef(false);
   const onDraftChange = useCallback((dirty: boolean) => { draftDirty.current = dirty; }, []);
   const [workspace, setWorkspace] = useState<AppWorkspace>({ scope, view: 'CAREER', match: null });
@@ -90,14 +94,26 @@ export function App() {
     if (workspaceView !== 'LIVE_MATCH' && workspaceView !== 'CHALLENGERS_LIVE') useMatchStore.getState().resetMatchSession();
   }, [scope, workspace.scope, workspaceView]);
 
+  const [more,setMore]=useState(false);
+  const [guideFinish,setGuideFinish]=useState('');
   useEffect(()=>{
-    const row=document.querySelector<HTMLElement>('.circuit-links');
-    const active=row?.querySelector<HTMLElement>('[aria-current="page"]');
-    if(!row||!active)return;
-    const bounds=row.getBoundingClientRect(), link=active.getBoundingClientRect();
-    if(link.left<bounds.left || link.right>bounds.right)
-      row.scrollLeft+=link.left-bounds.left-(bounds.width-link.width)/2;
-  },[workspaceView,activeSlotId]);
+    if(!guideFinish || guideFinish!==scope || workspaceView!=='CAREER')return;
+    const locate=()=>{
+      const target=document.querySelector<HTMLElement>('.kickoff-desk, [data-testid^="watch-match-btn-"], .tier2-hub');
+      if(!target)return false;
+      target.tabIndex=-1;
+      target.scrollIntoView({block:'center'});
+      target.focus({preventScroll:true});
+      target.classList.add('first-fixture');
+      setGuideFinish('');
+      return true;
+    };
+    if(locate())return;
+    const observer=new MutationObserver(()=>{if(locate())observer.disconnect();});
+    observer.observe(document.body,{childList:true,subtree:true});
+    const stop=setTimeout(()=>observer.disconnect(),4000);
+    return ()=>{clearTimeout(stop);observer.disconnect();};
+  },[guideFinish,scope,workspaceView]);
 
   const handleWatchMatch = (match: ScheduleMatch | null) => {
     // A schedule row can be stale after restoring a slot. The persisted
@@ -156,7 +172,8 @@ export function App() {
     if(!canLeaveDraft(draftDirty.current))return false;
     const s=useCareerStore.getState();
     if(!s.userTeamId||!s.activeSlotId)return false;
-    if(to==='lineup')setInspectedTeam(s.teams[s.userTeamId]??null);
+    if(to==='schedule'){showWorkspace('CAREER');setGuideFinish(scope);}
+    else if(to==='lineup')setInspectedTeam(s.teams[s.userTeamId]??null);
     else if(to==='finance')setSecretaryFinance(scope);
     else if(to==='sponsor'){
       showWorkspace('CAREER');
@@ -229,15 +246,19 @@ export function App() {
             <span className="circuit-wordmark">电竞经理</span>
           </div>
 
-          <div className="circuit-links">
+          <div className="circuit-links" data-more={more} onKeyDown={e=>{if(e.key==='Escape')setMore(false)}}
+            onClick={e=>{if((e.target as Element).closest('button:not(.nav-more),a'))setMore(false)}}>
+            <button type="button" className="nav-more" aria-expanded={more} onClick={()=>setMore(v=>!v)}>更多
+              {activeSlotId && <Suspense fallback={null}><PendingDot/></Suspense>}
+            </button>
             <button
               type="button"
               onClick={() => { if (canLeaveDraft(draftDirty.current)) handleExitToCareer(); }}
               aria-current={workspaceView === 'CAREER' && !lowerDesk ? 'page' : undefined}
-              className="circuit-link"
+              className="circuit-link nav-career"
             >
               <Trophy className="h-4 w-4" />
-              <span>生涯大厅</span>
+              <span>生涯大厅</span><small>生涯</small>
             </button>
             {workspaceView === 'CAREER' && <a href="?legends" className="circuit-link" style={{color:'#edc679'}}
               onClick={event=>{if(!canLeaveDraft(draftDirty.current))event.preventDefault()}}>传奇典藏</a>}
@@ -257,7 +278,7 @@ export function App() {
                 data-live="true"
                 className="circuit-link"
               >
-                <Radio className="h-3.5 w-3.5" />
+                <Radio className="h-3.5 w-3.5" /><small>比赛</small>
                 <span className="coach-resume-label">
                   {activeLiveMatch.awaitingConfirmation ? '确认复盘' : activeLiveMatch.isCareerMatch ? '返回观赛' : '返回焦点战'} <span className="coach-resume-teams">({activeLiveMatch.teamA.shortName} vs {activeLiveMatch.teamB.shortName}{!activeLiveMatch.awaitingConfirmation && ` · R${activeLiveMatch.roundNumber}`})</span>
                 </span>
@@ -270,7 +291,7 @@ export function App() {
                 aria-current={workspaceView === 'LIVE_MATCH' ? 'page' : undefined}
                 className="circuit-link"
               >
-                <Radio className="h-3.5 w-3.5" />
+                <Radio className="h-3.5 w-3.5" /><small>比赛</small>
                 <span>{preparedMatch && workspaceView !== 'LIVE_MATCH' ? '继续备战' : '实况直播间'}</span>
               </button>
             )}
@@ -291,14 +312,15 @@ export function App() {
             </button>}
             {workspaceView === 'CAREER' && <WorkshopButton edition={activeSlotId ? historical && isArchivedSeasonYear(historical.year) ? historical.year : 'classic' : lobbyEdition} />}
             <DisplayDensity />
-            <UpdateChangelog ready={noticeReady}/>
+            <UpdateChangelog ready={noticeReady} summary={!activeSlotId&&workspaceView==='CAREER'}/>
           </div>
           {activeSlotId&&workspaceView!=='LIVE_MATCH'&&workspaceView!=='CHALLENGERS_LIVE'&&workspaceView!=='MAP_LAB'&&
             <Suspense fallback={null}><ClubSecretary key={'secretary:'+scope} onGo={navigateSecretary} context={workspaceView==='MARKET'?marketTopic:workspaceView==='STATS'?'review':workspaceView==='COACH'?(workspace.contractFocus?'contracts':'coach'):lowerDesk&&grassroots?.tier!=='challengers'?'academy':'squad'}/></Suspense>}
         </div>
       </nav>
+      <div id="release-anchor"/>
       {activeSlotId&&inlineGuide&&workspaceView==='CAREER'&&<Suspense fallback={null}><CareerGuide onGo={navigateSecretary}/></Suspense>}
-      <FinanceNotice onOpen={()=>setSecretaryFinance(scope)}/>
+      {activeSlotId && <Suspense fallback={null}><FinanceNotice onOpen={()=>setSecretaryFinance(scope)}/></Suspense>}
       {activeSlotId && <Suspense fallback={null}><FinanceCrisisNotice key={'crisis:' + scope} active={workspaceView==='CAREER' || workspaceView==='MARKET'}
         onMarket={()=>setWorkspace({scope,view:'MARKET',match:null,marketFocus:'free'})}
         onAcademy={()=>setWorkspace({scope,view:'MARKET',match:null,marketFocus:'youth'})}
@@ -318,11 +340,11 @@ export function App() {
         <SeasonGrowthPanel key={'growth:' + scope} />}
       {workspaceView === 'CAREER' && activeSlotId && <><SeasonSponsor key={'sponsor:' + scope} /><CareerNews key={'news:' + scope} /><DynastyRoadmap /></>}
       {workspaceView === 'CAREER' && activeSlotId && <ChronicleEntry/>}
-      {workspaceView === 'CAREER' && activeSlotId && <CareerAwardsNotice onOpen={()=>showWorkspace('STATS')}/>}
+      {workspaceView === 'CAREER' && activeSlotId && <CareerAwardsNotice onOpen={awardYear=>setWorkspace({scope,view:'STATS',match:null,awardYear})}/>}
       {workspaceView === 'CAREER' && activeSlotId && grassroots?.tier === 'vct' && <GrassrootsSeatPanel/>}
       {workspaceView==='COACH' ? <HeadCoachOffice key={'coach:'+scope} contractFocus={workspace.contractFocus}/> : workspaceView === 'MARKET' ? (
         <Suspense fallback={<p className="p-6" role="status">正在打开转会市场…</p>}>
-          <TransferHub key={scope+':'+(workspace.signing?.player.id??workspace.marketFocus??'home')} onAdvisorContext={setMarketTopic} advisorSigning={workspace.signing} onExit={handleExitToCareer} initialCustomId={workspace.customId}
+          <TransferHub key={scope+':'+(workspace.signing?.player.id??workspace.marketFocus??'home')} onRoster={setInspectedTeam} onAdvisorContext={setMarketTopic} advisorSigning={workspace.signing} onExit={handleExitToCareer} initialCustomId={workspace.customId}
             focus={workspace.marketFocus} onOpenChallengers={openChallengers} />
         </Suspense>
       ) : lowerDesk ? (
@@ -339,7 +361,7 @@ export function App() {
           : <ChallengersHub key={scope} initialView={grassroots?.tier === 'challengers' ? 'grassroots' : grassroots ? 'league' : 'academy'}
               onWatchMatch={handleWatchChallengers}/>
       ) : workspaceView === 'STATS' && activeSlotId ? (
-        <SeasonStats key={scope} />
+        <SeasonStats key={scope} filters={statsFilters} scope={scope} awardYear={workspace.awardYear} onReturn={handleExitToCareer} />
       ) : workspaceView === 'MAP_LAB' ? (
         <MapLabView openPractice={workspace.trainingFocus} reviewScrim={workspace.reviewScrim} />
       ) : workspaceView === 'LIVE_MATCH' ? (

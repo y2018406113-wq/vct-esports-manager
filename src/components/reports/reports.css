@@ -125,3 +125,17 @@
   .stats-summary { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .report-two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.mobile-stats { display:none; }
+@media(max-width:720px){
+  .season-data .desktop-board { display:none; }
+  .mobile-stats { display:block; font-size:13px; }
+  .mobile-stat-tools,.mobile-stats summary { display:grid; align-items:center; grid-template-columns:1.55fr 1fr 1fr; min-height:48px; gap:6px; border-bottom:var(--border-board); }
+  .mobile-stat-tools label { display:grid; }
+  .mobile-stat-tools select,.mobile-stat-tools button { min-height:44px; background:var(--color-raised); border-radius:6px; }
+  .mobile-stats summary { cursor:pointer; font-variant-numeric:tabular-nums; }
+  .mobile-stats summary b { color:var(--color-good); }
+  .mobile-stats summary strong { overflow-wrap:anywhere; }
+  .mobile-stats summary strong::before { content:'▸ '; color:#94acbc; }
+  .mobile-stats details[open] summary strong::before { content:'▾ '; }
+}

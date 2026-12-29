@@ -137,6 +137,7 @@ export function FinanceNotice({onOpen}:{onOpen:()=>void}) {
   const scope=useCareerStore(s=>s.activeSlotId);
   const room=useCareerStore(s=>s.clubhouse.lastReport);
   const last=useRef({scope,ledger,room});
+  const [expanded,expand]=useState(false);
   const [receipt,setReceipt]=useState<{scope:string;lines:FinanceEntry[];report?:MatchReport}>();
   useEffect(()=>{
     const previous=last.current;
@@ -145,20 +146,24 @@ export function FinanceNotice({onOpen}:{onOpen:()=>void}) {
     const s=useCareerStore.getState();
     const report=room&&room!==previous.room?s.matchReports[reportKey(s.seasonYear,room.matchId)]:undefined;
     const lines=ledger.slice(previous.ledger.length).filter(row=>row.amount && row.balanceBefore!==undefined);
+    if(lines.length||report?.settlement)expand(false);
     if(lines.length||report?.settlement)setReceipt({scope,lines:lines.slice(-3),report});
   },[ledger,scope,room]);
   useEffect(()=>{
-    if(!receipt) return;
+    if(!receipt || expanded) return;
     const t=setTimeout(()=>setReceipt(undefined),8500);
     return ()=>clearTimeout(t);
-  },[receipt]);
+  },[receipt,expanded]);
   if(!receipt || receipt.scope!==scope) return null;
   return <aside className="finance-notice" role="status" aria-label="俱乐部结算提示">
     <CircleDollarSign size={23} aria-hidden="true"/>
-    <div className="wrap-anywhere">
+    <div className="wrap-anywhere min-w-0">
+      <button className="finance-fold" type="button" aria-expanded={expanded} onClick={()=>expand(!expanded)}>
+        结算 {signed(receipt.lines.reduce((sum,row)=>sum+row.amount,0))} · {expanded?'收起明细':'查看明细'}</button>
+      {expanded&&<>
       {receipt.report&&<SettlementDetails report={receipt.report}/>}
       {receipt.lines.map(row=><p key={row.id}>{row.note} <b>{signed(row.amount)}</b> · {balanceChange(row)}</p>)}
-      <button type="button" className="text-sm font-bold underline" onClick={()=>{setReceipt(undefined);onOpen();}}>查看财务流水</button>
+      <button type="button" className="text-sm font-bold underline" onClick={()=>{setReceipt(undefined);onOpen();}}>查看财务流水</button></>}
     </div>
     <button type="button" className="circuit-link" aria-label="关闭到账提示" onClick={()=>setReceipt(undefined)}><X size={17}/></button>
   </aside>;

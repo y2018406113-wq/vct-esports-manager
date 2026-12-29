@@ -26,6 +26,7 @@ import { LazyTacticalMap } from '../canvas/LazyTacticalMap';
 import { KillFeedOverlay } from './KillFeedOverlay';
 
 interface HighlightReplayModalProps {
+  turn?: boolean;
   clip: HighlightClip;
   onClose: () => void;
 }
@@ -50,12 +51,13 @@ function formatTimeSec(sec: number): string {
 
 export function HighlightReplayModal({
   clip,
+  turn=false,
   onClose,
 }: HighlightReplayModalProps) {
   const fullRound = clip.type === 'FULL_ROUND';
   const start = clip.frames[0]?.roundElapsedSec ?? 0;
   const [playing, setPlaying] = useState(true);
-  const [speed, setSpeed] = useState<ReplaySpeed>(1);
+  const [speed, setSpeed] = useState<ReplaySpeed>(turn?0.5:1);
   const [followHero, setFollowHero] = useState(!fullRound);
   const [currentTimeSec, setCurrentTimeSec] = useState(start);
   const [seekRevision, setSeekRevision] = useState(0);
@@ -107,7 +109,7 @@ export function HighlightReplayModal({
   useEffect(() => {
     handleRestart();
     setFollowHero(!fullRound);
-    setSpeed(1);
+    setSpeed(turn?0.5:1);
   }, [clip.id, fullRound, handleRestart]);
 
   useEffect(() => {
@@ -172,7 +174,7 @@ export function HighlightReplayModal({
           <div className="flex flex-wrap items-center gap-3">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/60 bg-amber-400/20 px-3 py-1 font-mono text-[11px] font-black text-amber-200">
               <Film className="h-3.5 w-3.5" />
-              <span>{fullRound ? '战况回放' : `精彩回放 · ${badgeLabel}`}</span>
+              <span>{turn ? '回看转折 · '+speed+'×' : fullRound ? '战况回放' : `精彩回放 · ${badgeLabel}`}</span>
             </span>
             <div>
               {!fullRound && <div className="flex flex-wrap items-center gap-2 text-sm font-black text-white">

@@ -6,6 +6,7 @@ import { clubKey } from './dynasty';
 import { isFinanceCrisis } from './financeCrisis';
 import { metric, newestReport } from './matchReports';
 import { playerKey, registeredPlayers } from './playerRegions';
+import { lockerRenewalModifier } from './lockerPromises';
 import { contractOf, defaultContract, news } from './transferEngine';
 import type { CareerState } from './useCareerStore';
 
@@ -149,10 +150,11 @@ export function renewalQuote(s:CareerState, playerId:string, years=1, promise:Pr
   const level=Math.max(0,Math.min(.13,(p.rating-78)*.01));
   const performance=acs===undefined?0:Math.max(-.05,Math.min(.09,(acs-190)/640));
   const promiseAdjustment=promise==='core'?-.08:promise==='rotation'?.14:0;
+  const lockerMod=lockerRenewalModifier(s,p);
   const baseline=development
     ? Math.min(Math.max(c.salary*.86, p.rating*65), 5000+Math.max(0,p.rating-68)*330)
     : Math.max(c.salary*.90,defaultContract(p,false).salary*.92);
-  const factor=1+level+performance+rivalPressure-form*.28+promiseAdjustment+
+  const factor=1+level+performance+rivalPressure-form*.28+promiseAdjustment-lockerMod/100+
     (years-1)*(p.rating>=88?.035:-.025) - (development ? .10 : 0);
   const premiumPct=championRenewalPremium(s,team,p);
   const floor=Math.max(100,round100(baseline*factor*(1+premiumPct/100)));

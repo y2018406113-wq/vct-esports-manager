@@ -20,48 +20,43 @@ interface ClutchOverlayProps {
 }
 
 export function ClutchOverlay({ clutchState }: ClutchOverlayProps) {
+  if (!clutchState?.active) return null;
   return (
-    <AnimatePresence>
-      {clutchState && clutchState.active && (
-        <>
-          {/* Breathing Crimson Vignette */}
-          <motion.div
-            key="clutch-vignette"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: [0.35, 0.72, 0.35] }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 1.5, repeat: Infinity, ease: 'easeInOut' }}
-            aria-hidden="true"
-            className="pointer-events-none fixed inset-0 z-30 motion-reduce:hidden"
-            style={{
-              boxShadow: 'inset 0 0 120px rgba(255, 70, 85, 0.45)',
-            }}
-          />
+    <>
+      {/* Breathing Crimson Vignette */}
+      <motion.div
+        key="clutch-vignette"
+        initial={{ opacity: 0 }}
+        animate={{ opacity: [0.35, 0.72, 0.35] }}
+        transition={{ duration: 1.5, repeat: Infinity, ease: 'easeInOut' }}
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-30 motion-reduce:hidden"
+        style={{
+          boxShadow: 'inset 0 0 120px rgba(255, 70, 85, 0.45)',
+        }}
+      />
 
-          {/* Dedicated scoreboard row; never float over the clock or map. */}
-          <motion.div
-            key={`clutch-banner-${clutchState.playerId}-${clutchState.vsLabel}`}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            role="status"
-            data-testid="live-clutch-status"
-            className="flex min-w-0 justify-center border-t border-key/25 bg-key/8 px-2 py-1.5"
-          >
-            <div className="flex min-w-0 max-w-full items-center gap-2 rounded-full border border-key/55 bg-[#180C12] px-3 py-0.5">
-              <HeartPulse className="size-4 shrink-0 text-key motion-safe:animate-pulse" aria-hidden="true" />
-              <span className="shrink-0 font-mono text-xs font-black tracking-wider text-attack uppercase">
-                CLUTCH {clutchState.vsLabel}
-              </span>
-              <span className="h-3 w-px shrink-0 bg-white/20" aria-hidden="true" />
-              <span className="min-w-0 truncate text-xs font-black text-ink" title={clutchState.playerHandle}>
-                {clutchState.playerHandle}
-              </span>
-            </div>
-          </motion.div>
-        </>
-      )}
-    </AnimatePresence>
+      {/* Dedicated scoreboard row; never float over the clock or map. */}
+      <motion.div
+        key={`clutch-banner-${clutchState.playerId}-${clutchState.vsLabel}`}
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        role="status"
+        data-testid="live-clutch-status"
+        className="flex min-w-0 justify-center border-t border-key/25 bg-key/8 px-2 py-1.5"
+      >
+        <div className="flex min-w-0 max-w-full items-center gap-2 rounded-full border border-key/55 bg-[#180C12] px-3 py-0.5">
+          <HeartPulse className="size-4 shrink-0 text-key motion-safe:animate-pulse" aria-hidden="true" />
+          <span className="shrink-0 font-mono text-xs font-black tracking-wider text-attack uppercase">
+            CLUTCH {clutchState.vsLabel}
+          </span>
+          <span className="h-3 w-px shrink-0 bg-white/20" aria-hidden="true" />
+          <span className="min-w-0 truncate text-xs font-black text-ink" title={clutchState.playerHandle}>
+            {clutchState.playerHandle}
+          </span>
+        </div>
+      </motion.div>
+    </>
   );
 }
 

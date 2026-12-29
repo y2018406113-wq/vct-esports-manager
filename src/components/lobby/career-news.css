@@ -9,6 +9,13 @@
   border-radius: var(--radius-board);
   background: linear-gradient(100deg,#251d30,var(--color-panel) 25rem);
 }
+.career-news > .stage-outcome {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  border-bottom: 1px solid var(--color-rule);
+  background: #00e5cc0a;
+  font-weight: 700;
+}
 .career-news > header { display:flex; align-items:center; gap:.35rem; min-width:0; padding-inline:.6rem .3rem; }
 .career-news h2 { display:flex; align-items:center; gap:.4rem; white-space:nowrap; font-size:.86rem; font-weight:800; }
 .career-news h2 :first-child { height:.64rem; width:3px; background:var(--color-hot); }

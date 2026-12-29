@@ -25,6 +25,7 @@ import { MastersTournamentPanel } from './MastersTournamentPanel';
 import { useScrollToTopOnStageChange } from './TournamentStagePresentation';
 import { PlayoffsBracketPanel } from './PlayoffsBracketPanel';
 import { RegularSeasonPanel } from './RegularSeasonPanel';
+import { StageSmartStrip } from './SmartAdvanceBar';
 import { ScrimPanel } from './ScrimPanel';
 import { MapPracticeEntry } from './MapPractice';
 import { RegionBadge } from './PlayerRegion';
@@ -230,6 +231,7 @@ export function SeasonHub({
         {activeTab === 'STAGE' && !viewData && <SeasonStageUnavailable />}
         {activeTab === 'STAGE' && Boolean(viewData) && (
           <>
+            {!protectedCareer && !reviewing && <StageSmartStrip readOnly={protectedCareer || reviewing} />}
             {!protectedCareer && !reviewing && <MapPracticeEntry />}
             {!protectedCareer && !reviewing && <ScrimPanel onOpenClub={() => setActiveTab('CLUB_OPS')} />}
             {viewedStage === 'KICKOFF' && (circuit2024 ?

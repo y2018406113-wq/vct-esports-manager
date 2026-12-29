@@ -240,6 +240,7 @@ export function MapLabView({openPractice=false,reviewScrim}:{openPractice?:boole
   const [selectedMapId, setSelectedMapId] = useState<MapId>('abyss');
   const map = MAPS_BY_ID[selectedMapId];
 
+  const [mode,setMode]=useState(openPractice||reviewScrim?'练习':'演示');
   const [handheld] = useState(isHandheldTactics);
   const [demoRunning, setDemoRunning] = useState(() => !handheld);
   const [demoSpeed, setDemoSpeed] = useState<1 | 2>(1);
@@ -639,7 +640,12 @@ export function MapLabView({openPractice=false,reviewScrim}:{openPractice?:boole
 
   return (
     <div className="broadcast-grid-bg mx-auto max-w-7xl px-4 py-5 sm:px-8">
-      <MapPracticeEntry key={reviewScrim?reviewScrim.opponentId+':'+reviewScrim.map:openPractice?'review-training':'practice'} startOpen={openPractice} reviewScrim={reviewScrim} />
+      <div className="mb-3 flex gap-2" aria-label="战术地图用途">
+        {['演示','练习','赛前应用'].map(label=><button key={label} className="circuit-link min-h-11" aria-pressed={mode===label}
+          onClick={()=>setMode(label)}>{label}</button>)}
+      </div>
+      {mode==='赛前应用'&&<p className="mb-2 text-sm text-copy">设置分图阵容和战术剧本，备战时在 BP 配阵页核对。</p>}
+      <div hidden={mode==='演示'}><MapPracticeEntry key={reviewScrim?reviewScrim.opponentId+':'+reviewScrim.map:mode} startOpen={mode==='练习'} reviewScrim={reviewScrim} /></div>
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Left: PixiJS Broadcast Tactical Radar */}
         <div className="min-w-0 space-y-3 lg:col-span-7">
@@ -800,7 +806,7 @@ export function MapLabView({openPractice=false,reviewScrim}:{openPractice?:boole
             </div>
           </div>
 
-          {/* Layer Visibility Switches */}
+          <details><summary className="min-h-11 cursor-pointer">高级 · 渲染图层与调试</summary>
           <div className="circuit-panel p-4">
             <div className="mb-3 flex items-center gap-2 text-xs font-bold text-copy uppercase">
               <Layers className="h-4 w-4 text-good" />
@@ -1084,6 +1090,7 @@ export function MapLabView({openPractice=false,reviewScrim}:{openPractice?:boole
             </div>
           </div>
 
+          </details>
           {/* Active POV Switcher */}
           <div className="circuit-panel p-4">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-1 wrap-anywhere text-xs font-bold text-copy">

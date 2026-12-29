@@ -51,7 +51,7 @@ const TACTICAL_PHASE_LABELS: Record<TacticalPhase, { text: string; cls: string }
   SAVE: { text: 'SAVE 保枪撤离', cls: 'border-amber-500/35 bg-amber-900/25 text-warn' },
 };
 
-function formatClock(sec: number): string {
+export function formatClock(sec: number): string {
   const s = Math.max(0, Math.ceil(sec));
   const m = Math.floor(s / 60);
   const rem = s % 60;

@@ -876,3 +876,11 @@
   .ut .ut-library .ut-captain{font-size:8px}
 }
 .ut-trading{margin:auto;padding:20px 32px;color:#ffebc3;background:#191c27;border:1px solid #ecba64}
+
+dialog.ut-card-dialog,dialog.evo-confirm { margin:auto; color:inherit; border:0; }
+dialog.ut-card-dialog { width:100%; height:100%; max-width:none; max-height:none; padding:0; }
+dialog.ut-card-dialog:not([open]) { display:none; }
+dialog.evo-confirm { position:fixed; padding:24px; line-height:1.7; border-top:2px solid var(--gold); }
+dialog.evo-confirm p,dialog.evo-confirm ol { margin:16px 0; }
+dialog.evo-confirm button { min-height:44px; }
+dialog.evo-confirm::backdrop { background:#030811db; }

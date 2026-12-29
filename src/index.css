@@ -203,7 +203,6 @@
 @media (max-width: 50rem) {
   .live-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.3rem; }
   .live-actions button { justify-content: center; padding-inline: 0.25rem; }
-  .live-actions [data-testid="exit-to-career-btn"] { display: none; }
   .speed-controls { grid-column: 1 / -1; justify-content: center; margin-left: 0; }
   .live-actions:has([data-testid="skip-buy-btn"]) .speed-controls { grid-column: 2 / -1; }
   .speed-controls button { flex: 1; }
@@ -294,3 +293,32 @@
 .delete-save-dialog { max-height:calc(100vh - 2rem); overflow:auto; }
 .save-migration-guide summary { cursor:pointer; padding-block:.7rem; min-height:44px; color:var(--color-ink); font-weight:700; }
 .save-migration-guide a { justify-self:start; color:var(--color-good); text-decoration:underline; padding:.2rem 0; min-height:44px; display:flex; align-items:center; }
+
+.career-layout { display:flex; flex-direction:column; }
+.career-layout .empty-saves { order:2; }
+.release-brief,.squad-status,.sponsor-hint { display:flex; align-items:center; flex-wrap:wrap; gap:8px; font-size:13px; }
+.release-brief { margin:auto; padding:0 14px; max-width:1280px; color:#96e5dc; background:#10242b; }
+.release-brief details { flex:1; min-width:0; }
+.release-brief summary { cursor:pointer; padding-block:10px; }
+.release-brief button,.sponsor-hint button { min-height:44px; font-weight:700; }
+.squad-status { padding:12px; }
+.squad-status section { width:100%; }
+.first-fixture:focus { outline:2px solid var(--color-good); outline-offset:3px; }
+.sponsor-hint { color:var(--color-warn); }
+.market-entry small,.circuit-links .nav-more,.circuit-links small { display:none; }
+@media(max-width:760px) {
+  .circuit-nav .coach-brand { display:none; }
+  .circuit-nav .circuit-nav-inner { align-items:flex-start; }
+  .circuit-nav .circuit-links { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); overflow:visible; }
+  .circuit-links .nav-more { display:block; order:-1; font-size:14px; min-height:44px; }
+  .nav-more i { display:inline-block; margin-left:4px; vertical-align:top; width:7px; height:7px; border-radius:50%; background:#ff5864; }
+  .circuit-links .nav-career { order:-4; }
+  .circuit-links .market-entry { order:-3; }
+  .circuit-links [data-testid^=nav-live],.circuit-links [data-live=true] { order:-2; }
+  .circuit-links[data-more=false]>:not(.nav-more):not(.nav-career):not(.market-entry):not([data-testid^=nav-live]):not([data-live=true]):not(dialog) { display:none; }
+  .circuit-links .circuit-link { min-height:48px; font-size:12px; white-space:normal; padding:3px; gap:2px; }
+  .circuit-links .nav-career span,.circuit-links .market-entry span:not(.market-count),.circuit-links [data-testid^=nav-live] span,.circuit-links [data-live=true] span { display:none; }
+  .circuit-links small { display:block; font:700 14px system-ui; }
+  .circuit-links[data-more=true]>.circuit-link:not(.nav-career):not(.market-entry):not([data-testid^=nav-live]):not([data-live=true]) { grid-column:span 2; }
+  .circuit-nav-inner .club-secretary { margin-top:3px; }
+}

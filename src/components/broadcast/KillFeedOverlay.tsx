@@ -84,11 +84,11 @@ export function KillFeedOverlay({
       >
         {ev.isFirstBlood === true && (
           <span aria-label="首杀" title="首杀" className="inline-flex shrink-0 items-center gap-0.5 border border-amber-300/50 bg-amber-300/15 px-1 font-mono text-[9px] font-black tracking-wide text-amber-200">
-            <Flame className="size-2.5" aria-hidden="true" />FB
+            <Flame className="size-2.5" aria-hidden="true" />首杀
           </span>
         )}
         {ev.isRefrag === true && (
-          <Repeat className="size-3 shrink-0 text-sky-300" aria-label="补枪" />
+          <span className="inline-flex shrink-0 items-center text-sky-300"><Repeat className="size-3" aria-label="补枪" />补枪</span>
         )}
 
         <span className={`min-w-0 truncate font-black ${killerAtk ? attackerColor : defenderColor}`} title={ev.killerHandle}>
