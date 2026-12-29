@@ -67,6 +67,7 @@ export function ClutchOverlay({ clutchState }: ClutchOverlayProps) {
 
 interface RoundBannerOverlayProps {
   banner: {
+    coachTags?: string[];
     roundNumber: number;
     winnerSide: TeamSide;
     winnerShortName: string;
@@ -128,6 +129,7 @@ export function RoundBannerOverlay({
               {REASON_TEXT[banner.reason]}
               {banner.clutchPlayerHandle ? ` · ${banner.clutchPlayerHandle}` : ''}
             </div>
+            {banner.coachTags?.map(tag=><span key={tag} className="mx-1 rounded-full bg-teal-950 px-2 py-1 text-xs text-teal-200">{tag}</span>)}
             {banner.badge && (
               <div
                 className={`mt-2.5 inline-flex items-center gap-1.5 rounded-full border px-3 py-0.5 font-mono text-[10px] font-black ${MEDAL_LABELS[banner.badge].cls}`}

@@ -32,7 +32,7 @@ export function encodeReviewRound(r:RoundInput, actors:readonly Actor[] = []) {
   // Optional two-byte trailer. Old rows contain exactly 6 + 5*k bytes.
   if(r.orders?.length)for(const side of ['A','B']){
     const order=r.orders.find(o=>o.side===side);
-    buf.push(order?1+orders.indexOf(order.buff)+(order.delegated?4:0)+(order.duringRound?8:0):0);
+    buf.push(order?.buff==='FAKE_WEAK' ? 17+Number(order.delegated)+2*Number(!!order.duringRound) : order?1+orders.indexOf(order.buff)+(order.delegated?4:0)+(order.duringRound?8:0):0);
   }
   return btoa(String.fromCharCode(...buf));
 }
@@ -71,6 +71,7 @@ export function decodeReview(trace:unknown): ReviewRound[] {
     const calls:TimeoutOrder[]=[];
     if(trailer)for(const side of ['A','B'] as const){
       const code=c(s.length-(side==='A'?2:1));
+      if(code>=17&&code<=20)calls.push({side,buff:'FAKE_WEAK',delegated:!!((code-17)&1),...(code>18&&{duringRound:true})});
       if(code>=1&&code<=16)calls.push({side,buff:orders[(code-1)%4]!,delegated:!!((code-1)&4),...((code>8)&&{duringRound:true})});
     }
     rounds.push({n,...(calls.length?{orders:calls}:{}),winner:f&1?'B':'A',attack:f&2?'B':'A',tiers:[a,b],equipment:[money(2),money(4)],kills});

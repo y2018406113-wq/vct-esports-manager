@@ -947,6 +947,36 @@ export function TacticalMap({
     const barrierLayer = new Graphics();
     const debugLayer = new Graphics();
     const telestratorLayer = new Graphics();
+    const intentLayer = new Container();
+    const captions: Text[] = [];
+    let used = 0;
+    function caption(label:string, pos:Point2D, color:number) {
+      let text = captions[used++];
+      if (!text) {
+        text = new Text({text:label,style:{fontSize:17,fontWeight:'bold',fontFamily:'Microsoft YaHei, sans-serif',
+          stroke:{color:0x060f1c,width:4}}});
+        text.anchor.set(.5);
+        captions.push(text);
+        intentLayer.addChild(text);
+      }
+      text.visible = true;
+      text.text = label;
+      text.style.fill = color;
+      const x = Math.min(map.coordinateSpace-text.width/2-6,Math.max(text.width/2+6,pos.x));
+      let y = pos.y < 62 ? pos.y+45 : pos.y-44;
+      // Offset crowded utility cues without moving their actual waypoints.
+      const dy = y < map.coordinateSpace / 2 ? 30 : -30;
+      for (let i = 0; i < used - 1; i++) {
+        const previous = captions[i]!;
+        if (Math.abs(previous.y-y)<29 && Math.abs(previous.x-x)<(previous.width+text.width)/2+12) {
+          y += dy;
+          i = -1;
+        }
+      }
+      text.position.set(x,y);
+      telestratorLayer.roundRect(x-text.width/2-6,y-13,text.width+12,26,12).fill({color:0x04121c,alpha:.9})
+        .stroke({width:1.2,color,alpha:.8});
+    }
     const utilityLayer = new Graphics();
     const utilityLabelsLayer = new Container();
     const combatLayer = new Graphics();
@@ -1138,6 +1168,7 @@ export function TacticalMap({
         barrierLayer,
         debugLayer,
         telestratorLayer,
+        intentLayer,
         utilityLayer,
         utilityLabelsLayer,
         combatLayer,
@@ -1334,6 +1365,8 @@ export function TacticalMap({
 
         // 1. Telestrator Layer (animated marching tactical lines + smoke arcs)
         telestratorLayer.clear();
+        for (const label of captions) label.visible = false;
+        used = 0;
         if (state.showTelestrator) {
           const dashOffset = elapsedSec * 28;
           for (const route of state.telestratorRoutes) {
@@ -1347,6 +1380,16 @@ export function TacticalMap({
                   : 0xfacc15,
             );
 
+            if (route.kind === 'decoy' || route.kind === 'rally') {
+              const pin = route.kind === 'rally' ? route.points[0]! : route.points.at(-1)!;
+              telestratorLayer.circle(pin.x,pin.y,27+8*Math.sin(elapsedSec*5))
+                .fill({color,alpha:.11}).stroke({width:3,color,alpha:.9});
+              caption(route.label ?? '',pin,color);
+              if (route.kind === 'rally' && route.label !== '同步拉出') continue;
+            }
+            if (route.kind === 'beats') {
+              route.points.forEach((p,i) => caption(['①烟','②闪','③突'][i]!,p,color));
+            }
             if (route.kind === 'smoke_arc' && route.points.length >= 2) {
               const p0 = route.points[0]!;
               const p1 = route.points[route.points.length - 1]!;
@@ -1374,6 +1417,11 @@ export function TacticalMap({
                 .stroke({ width: 1.8, color, alpha: 0.85 });
             } else {
               for (let i = 1; i < route.points.length; i++) {
+                if (route.kind==='push' || route.kind==='beats' || route.kind==='rally') {
+                  const a=route.points[i-1]!, b=route.points[i]!;
+                  telestratorLayer.moveTo(a.x,a.y).lineTo(b.x,b.y);
+                  continue;
+                }
                 drawDashedLine(
                   telestratorLayer,
                   route.points[i - 1]!,
@@ -1681,6 +1729,7 @@ export function TacticalMap({
         setDrawProbe('smokeCountdowns', smokeLabels.join(','));
         setDrawProbe('shotTracers', String(visibleTracers));
         setDrawProbe('headshotRings', String(visibleHeadshots));
+        setDrawProbe('tacticalLayers', state.showTelestrator ? state.telestratorRoutes.map(r=>r.kind).join(',') : '');
         setDrawProbe('visualRoundSec', state.roundElapsedSec.toFixed(3));
 
         // 5. Players & Dynamic Wall-Clipped Vision Cones
@@ -1837,6 +1886,13 @@ export function TacticalMap({
             node.agentText.text = getAgentShortCode(p.agentId);
             node.handleText.alpha = 1;
             node.handleText.text = p.handle;
+            if (state.showTelestrator && !p.duelAgainst) {
+              const intent = p.intentLabel ?? '';
+              const tag = p.aiState==='SAVE' ? '保枪撤退' : p.aiState==='FLANK_CLEAR' ? '断后架枪' :
+                intent.includes('同步等待') ? '同步等待' : intent.includes('假拆') ? '假拆' :
+                intent.includes('单摸') ? '单摸' : state.spikePlanted && p.aiState==='RETAKE_STAGING' ? '回防集结' : '';
+              if (tag) caption(tag,p.position,0xd2fdf4);
+            }
           } else {
             // Dead player grey X marker
             node.bodyGfx

@@ -1,3 +1,4 @@
+import { diagnose, timeoutNames } from '../../engine/CoachTimeout';
 import { showModalCompat } from '../../utils/showModalCompat';
 import { Flame, HeartPulse, ShieldCheck, Sparkles, Timer, X, Zap } from 'lucide-react';
 import { useId, useLayoutEffect, useRef } from 'react';
@@ -12,7 +13,7 @@ export function recentEvidence(s:SimulationSnapshot,side:TeamSide){
     const rounds=rows.filter(r=>(r.attack===side)===attack);
     const lost=rounds.filter(r=>r.winner!==side);
     const zones=new Map<string,number>();
-    for(const r of rounds)for(const k of r.kills){
+    for(const r of lost)for(const k of r.kills){
       if(k.victim[1]!==side||!k.dead)continue;
       const d=k.dead;
       const distance=(p:typeof d)=>Math.hypot(p.x-d.x,p.y-d.y);
@@ -36,31 +37,38 @@ export interface TimeoutBuffSpec {
 
 export const COACH_TIMEOUT_BUFFS: TimeoutBuffSpec[] = [
   {
+    id: 'FAKE_WEAK',
+    title: timeoutNames.FAKE_WEAK,
+    subtitle: '进攻 · 拉动轮转',
+    desc: '向失分热点交烟佯攻，主力静步贴近弱侧。',
+    accentCls: 'border-yellow-400/50 bg-yellow-500/10 hover:border-yellow-300',
+  },
+  {
     id: 'ANTI_ECO_PROTOCOL',
-    title: '复盘对手习惯',
-    subtitle: 'OPPONENT TENDENCY READ',
-    desc: '提前架枪，强化卡点与队友补枪。',
+    title: timeoutNames.ANTI_ECO_PROTOCOL,
+    subtitle: '防守 · 开局反清',
+    desc: '加强失分热点的交叉火力，开局用道具抢回前点。',
     accentCls: 'border-sky-400/50 bg-sky-500/12 hover:border-sky-300',
   },
   {
     id: 'CLUTCH_COMPOSURE',
     title: '稳住队内心态',
-    subtitle: 'RESET MORALE & CLUTCH FOCUS',
-    desc: '稳定全队交火，单人残局获得更高命中修正。',
+    subtitle: '通用 · 调整心态',
+    desc: '清除连败交火惩罚。人数劣势时抱团，强化残局和补枪。',
     accentCls: 'border-rose-400/50 bg-rose-500/12 hover:border-rose-300',
   },
   {
     id: 'UTILITY_SYNC',
-    title: '提速爆弹执行',
-    subtitle: 'FAST EXECUTE PROTOCOL',
-    desc: '道具同步提前 0.25 秒，突破提速 10%。',
+    title: timeoutNames.UTILITY_SYNC,
+    subtitle: '进攻 · 分路控图',
+    desc: '先稳住中路和侧翼，再等烟闪落地，两路同步切入。',
     accentCls: 'border-amber-400/50 bg-amber-500/12 hover:border-amber-300',
   },
   {
     id: 'PISTOL_EXECUTE_BOOST',
-    title: '铁血回防纪律',
-    subtitle: 'DISCIPLINED RETAKE & FAKE',
-    desc: '转点提速 12%，回防集结时间缩短 35%。',
+    title: timeoutNames.PISTOL_EXECUTE_BOOST,
+    subtitle: '防守 · 保留道具',
+    desc: '让点保命，集结后烟闪反清，由一人试拆、队友掩护。',
     accentCls: 'border-[#00E5CC]/50 bg-[#00E5CC]/12 hover:border-[#00E5CC]',
   },
 ];
@@ -99,6 +107,7 @@ export function TacticalTimeoutModal({
   }, []);
 
   const attack=snapshot.timeout.orderAttack===side;
+  const diagnosis=diagnose(snapshot.round.roundHistory,side,attack);
   const recent=recentEvidence(snapshot,side);
   const n=snapshot.round.roundHistory.slice(-5).length;
   const halfLabel =
@@ -106,6 +115,7 @@ export function TacticalTimeoutModal({
 
   const iconForBuff = (id: TimeoutBuffType) => {
     switch (id) {
+      case 'FAKE_WEAK':
       case 'ANTI_ECO_PROTOCOL':
         return <Sparkles className="h-5 w-5 text-sky-300" />;
       case 'CLUTCH_COMPOSURE':
@@ -184,9 +194,10 @@ export function TacticalTimeoutModal({
           </div>
         )}
 
-        <p className="px-5 pt-3 text-xs text-slate-400">换边时提速爆弹与回防纪律互换。换图结束指令。</p>
+        <p className="px-5 pt-3 text-xs text-slate-400">{diagnosis.evidence}。未来 3 回合同侧执行，换图结束。</p>
+        <p className="px-5 pt-1 text-sm font-bold text-teal-300">建议 · {timeoutNames[diagnosis.card]}</p>
         <div className="grid grid-cols-1 gap-3 p-5 sm:grid-cols-3">
-          {COACH_TIMEOUT_BUFFS.filter(b=>b.id!==(attack?'PISTOL_EXECUTE_BOOST':'UTILITY_SYNC')).map((b) => (
+          {COACH_TIMEOUT_BUFFS.filter(b=>b.id==='CLUTCH_COMPOSURE'||attack===(b.id==='UTILITY_SYNC'||b.id==='FAKE_WEAK')).map((b) => (
             <button
               key={b.id}
               type="button"

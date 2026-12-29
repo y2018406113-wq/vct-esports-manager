@@ -90,6 +90,9 @@ export function resolveWhiteboardOrder(
       !Array.isArray(marks) || marks.length > 12 || (!route.length && !marks.length && !watch)) {
     return '选手特工、路线或技能标记不符合当前阵容。';
   }
+  if (order.sync && (!Array.isArray(order.sync) || order.sync.some((leg,i) =>
+      !Number.isInteger(leg) || leg < 1 || leg > route.length || (i>0 && order.sync![i-1]! >= leg))))
+    return '同步点必须按路线顺序设置。';
   const legs: Point2D[][] = [];
   let point = player.position;
   for (const [i, goal] of route.entries()) {

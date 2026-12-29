@@ -317,19 +317,17 @@ export function computeShotModifiers(params: {
     headshotChance *= 1 + Math.max(0, (composure - 75) * 0.004);
   }
   if (composureBuff) {
-    const cBoost = (isClutchPlayer ? 0.18 : 0.1) * timeoutAmplifier;
+    const cBoost = isRefragOpportunity ? .09 : (isClutchPlayer || isOutnumbered) ? .04 : .02;
     hitChance *= 1 + cBoost;
-    headshotChance *= 1 + (isClutchPlayer ? 0.16 : 0.1) * timeoutAmplifier;
   }
   if (replayHabitsBuff && (holdingAngleBonus || isRefragOpportunity)) {
-    hitChance *= 1 + 0.13 * timeoutAmplifier;
-    headshotChance *= 1 + 0.1 * timeoutAmplifier;
+    hitChance *= 1 + Math.min(.04,.035 * timeoutAmplifier);
   }
   if (executeBoostBuff && shooterIsDefender === false) {
-    hitChance *= 1 + 0.05 * timeoutAmplifier;
+    hitChance *= 1 + Math.min(.04,.035 * timeoutAmplifier);
   }
   if (retakeDisciplineBuff && shooterIsDefender === true) {
-    hitChance *= 1 + 0.06 * timeoutAmplifier;
+    hitChance *= 1 + Math.min(.04,.035 * timeoutAmplifier);
   }
   if (agentFitBonus !== 0) {
     hitChance *= 1 + agentFitBonus;
@@ -740,7 +738,10 @@ export class CombatResolver {
     this.smoke.tick(ctx, alivePlayers);
     let firstBloodAwarded = ctx.firstBloodTaken;
 
-    for (const shooter of alivePlayers) {
+    // Alternate initiative without consuming the shared shot RNG or changing target lookup.
+    const reverse = (ctx.roundNumber + Math.round(ctx.roundTimeSec / dt)) % 2 === 1;
+    for (let i = 0; i < alivePlayers.length; i++) {
+      const shooter = alivePlayers[reverse ? alivePlayers.length - 1 - i : i]!;
       if (!shooter.alive) continue; // Could have died earlier in this tick
       const areaAim = ctx.areaAimState?.(shooter.playerId);
       if (areaAim === 'running') {
@@ -838,8 +839,17 @@ export class CombatResolver {
         if (isClutchSituation && hasTrait(profile, 'clutch_master')) {
           react *= 0.88;
         }
-        if (shooterTimeoutBuff === 'ANTI_ECO_PROTOCOL') {
-          react *= 0.82; // 复盘对手习惯：架枪与补枪反应时间 -18%
+        if (shooterTimeoutBuff === 'ANTI_ECO_PROTOCOL' && shooterIsDefender === true) {
+          react *= .96;
+        }
+        if (shooterTimeoutBuff === 'PISTOL_EXECUTE_BOOST' && shooterIsDefender === true && ctx.spikePlanted) {
+          react *= .96;
+        }
+        if (shooterTimeoutBuff === 'CLUTCH_COMPOSURE' && (isClutchSituation || isRefragOpp)) {
+          react *= .96;
+        }
+        if ((shooterTimeoutBuff === 'UTILITY_SYNC' || shooterTimeoutBuff === 'FAKE_WEAK') && shooterIsDefender === false) {
+          react *= .96;
         }
         if (shooterIsDefender !== undefined) {
           const defBiasDelta = ctx.map.defenseWinBias - 0.5;
@@ -1012,7 +1022,7 @@ export class CombatResolver {
         isClutchPlayer: ctx.clutchPlayerId === shooter.playerId,
         composureBuff: shooterTimeoutBuff === 'CLUTCH_COMPOSURE',
         replayHabitsBuff: shooterTimeoutBuff === 'ANTI_ECO_PROTOCOL',
-        executeBoostBuff: shooterTimeoutBuff === 'UTILITY_SYNC',
+        executeBoostBuff: shooterTimeoutBuff === 'UTILITY_SYNC' || shooterTimeoutBuff === 'FAKE_WEAK',
         retakeDisciplineBuff: shooterTimeoutBuff === 'PISTOL_EXECUTE_BOOST',
         agentFitBonus: ctx.playerAgentFitBonus?.[shooter.playerId] ?? 0,
         shooterIsDefender,

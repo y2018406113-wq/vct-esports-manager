@@ -106,7 +106,9 @@ export class MatchNotebook {
     if (roundHistory.length > this.observed) {
       const finished = roundHistory.find(row => row.roundNumber === this.pending?.round);
       this.recordOrder(finished?.winnerSide);
-      this.notes[index] = { ...this.notes[index]!, pivot: turningPoint(roundHistory, side) };
+      const coachTags = [...new Set(roundHistory.flatMap(r=>r.coachTags ?? []))];
+      this.notes[index] = { ...this.notes[index]!, pivot: turningPoint(roundHistory, side),
+        ...(coachTags.length && {coachTags}) };
       this.observed = roundHistory.length;
     }
     if (snap.phase !== 'ROUND_END' && snap.phase !== 'MATCH_END') {

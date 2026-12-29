@@ -9,10 +9,10 @@ import type {
   TacticalPhase,
   TacticalTimeoutState,
   Team,
-  TimeoutBuffType,
 } from '../../types';
 import { TeamBadge } from '../lobby/TeamBadge';
 import { simulationMastery } from '../bp/scouting';
+import { timeoutNames } from '../../engine/CoachTimeout';
 import { reasonName } from '../coach/matchday';
 import { ClutchOverlay } from './RoundAndClutchOverlays';
 
@@ -30,12 +30,6 @@ interface BroadcastHeaderProps {
   fog?: boolean;
 }
 
-const TIMEOUT_BUFF_LABELS: Record<TimeoutBuffType, string> = {
-  ANTI_ECO_PROTOCOL: '复盘对手习惯',
-  CLUTCH_COMPOSURE: '稳住队内心态',
-  UTILITY_SYNC: '提速爆弹执行',
-  PISTOL_EXECUTE_BOOST: '铁血回防纪律',
-};
 
 const BUY_STRATEGY_LABELS: Record<BuyStrategy, { text: string; color: string }> = {
   PISTOL: { text: 'PISTOL 手枪局', color: 'border-sky-400/35 bg-sky-500/12 text-info' },
@@ -80,11 +74,6 @@ export function BroadcastHeader({
   const reduceMotion = useReducedMotion();
   const mapsNeeded = Math.ceil(bo3.bestOf / 2);
   const isTeamAAtk = round.attackingSide === 'A';
-  function orderName(buff:TimeoutBuffType,attacking:boolean,startsAt?:number){
-    if((startsAt??0)<=round.roundNumber && (buff==='UTILITY_SYNC'||buff==='PISTOL_EXECUTE_BOOST'))
-      return TIMEOUT_BUFF_LABELS[attacking?'UTILITY_SYNC':'PISTOL_EXECUTE_BOOST'];
-    return TIMEOUT_BUFF_LABELS[buff];
-  }
   const winProbA = Math.round(round.winProbabilityTeamA * 100);
   const winProbB = 100 - winProbA;
 
@@ -200,7 +189,7 @@ export function BroadcastHeader({
                       data-testid="timeout-buff-badge-A"
                       className="rounded border border-purple-400/50 bg-purple-500/20 px-1.5 py-0.5 font-mono text-[11px] font-black text-purple-200"
                     >
-                      <Pause className="inline size-3" /> {timeout.teamABuff.delegated?'托管 · ':''}{orderName(timeout.teamABuff.buff,isTeamAAtk,timeout.teamABuff.startsAt)} · {(timeout.teamABuff.startsAt??0)>round.roundNumber?'下回合起':'剩'}{' '}
+                      <Pause className="inline size-3" /> {timeout.teamABuff.delegated?'托管 · ':''}{timeoutNames[timeout.teamABuff.buff]} · {(timeout.teamABuff.startsAt??0)>round.roundNumber?'下回合起':'剩'}{' '}
                       {timeout.teamABuff.remainingRounds} 回合
                     </span>
                   )}
@@ -371,7 +360,7 @@ export function BroadcastHeader({
                       data-testid="timeout-buff-badge-B"
                       className="rounded border border-purple-400/50 bg-purple-500/20 px-1.5 py-0.5 font-mono text-[11px] font-black text-purple-200"
                     >
-                      <Pause className="inline size-3" /> {timeout.teamBBuff.delegated?'托管 · ':''}{orderName(timeout.teamBBuff.buff,!isTeamAAtk,timeout.teamBBuff.startsAt)} · {(timeout.teamBBuff.startsAt??0)>round.roundNumber?'下回合起':'剩'}{' '}
+                      <Pause className="inline size-3" /> {timeout.teamBBuff.delegated?'托管 · ':''}{timeoutNames[timeout.teamBBuff.buff]} · {(timeout.teamBBuff.startsAt??0)>round.roundNumber?'下回合起':'剩'}{' '}
                       {timeout.teamBBuff.remainingRounds} 回合
                     </span>
                   )}

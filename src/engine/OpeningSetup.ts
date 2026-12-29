@@ -105,7 +105,7 @@ export function formationOrders(map:TacticalMapData,attacking:boolean,players:re
     let d=Infinity;
     for(const q of candidates){const dd=(q.x-anchor.position.x)**2+(q.y-anchor.position.y)**2;if(dd<d){best=q;d=dd}}
     occupied.push(best);
-    return {playerId:p.playerId,agentId:p.agentId,pose:{position:{...best},facingRad:anchor.facingRad}};
+    return {playerId:p.playerId,agentId:p.agentId,pose:{position:{...best},facingRad:anchor.facingRad,lane:z,rush:preset.startsWith("rush-")}};
   });
 }
 

@@ -209,8 +209,15 @@ describe('2D 游戏内烟位校验', () => {
 
   function firstSmokes(game: MatchSimulator) {
     game.skipBuyPhase();
-    for (let i = 0; i < 20; i++) game.stepFixedTick();
-    return game.getSnapshot().activeUtilities.filter(u => u.ownerSide === 'A' && u.utilityType === 'smoke');
+    const deployed = () => game.getSnapshot().activeUtilities.filter(u => u.ownerSide === 'A' && u.utilityType === 'smoke');
+    game.stepFixedTick();
+    expect(deployed()).toHaveLength(0);
+    // V6 等待双人就位，最迟 7 秒开烟。仍检查首次落烟的准确数量和位置。
+    for (let i = 1; i < 7 * 60 + 20; i++) {
+      game.stepFixedTick();
+      if (deployed().length) break;
+    }
+    return deployed();
   }
 
   it.each(sites)('$map.id / $site: 真实选人、购买、教练下令后 2D 快照与锚点一致', ({ map, site }) => {

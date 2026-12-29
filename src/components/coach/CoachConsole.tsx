@@ -50,7 +50,7 @@ export interface CoachConsoleProps {
   tacticalMarkers: TacticalMarker[];
   customPlaybooks: TacticalPlaybook[];
   onSetBuyOrder: (order: CoachBuyOrder) => void;
-  onSetTeamTactic: (tactic: TeamTacticCommand) => void;
+  onSetTeamTactic: (tactic: TeamTacticCommand, rounds?: number) => void;
   onSelectTargetPlayer: (playerId: string | null) => void;
   onSetPlayerMicro: (playerId: string, command: MicroCommandType) => void;
   onTogglePingMode: () => void;
@@ -145,6 +145,7 @@ export function CoachConsole({
     (m) => (m.teamSide ?? 'A') === controlledSide,
   ).length;
 
+  const [repeat,setRepeat] = useState(false);
   const tacticButtons: Array<{ id: TeamTacticCommand; label: string }> = [
     { id: 'DEFAULT', label: '默认控图 Default' },
     { id: 'EXECUTE_A', label: isUserAttacking ? 'A 区爆弹' : '重防 A 区' },
@@ -157,8 +158,8 @@ export function CoachConsole({
           },
         ]
       : []),
-    { id: 'FAKE_ROTATE', label: '假打转点 Fake' },
-    { id: 'AGGRO_INFO', label: '前压抢信息' },
+    ...(isUserAttacking ? [{ id: 'FAKE_ROTATE' as const, label: '假打转点' }] : []),
+    { id: 'AGGRO_INFO', label: isUserAttacking ? '前压抢信息' : '双人前顶探查' },
     { id: 'SAVE', label: '保枪 Save' },
   ];
 
@@ -181,7 +182,7 @@ export function CoachConsole({
   const handleConfirmSavePlaybook = () => {
     const cleanName = pbName.trim() || `${map.nameZh} 自定义战术`;
     const derivedTactic: TeamTacticCommand =
-      pbPace === 'FAKE_SLOW'
+      pbSide === 'Attack' && pbPace === 'FAKE_SLOW'
         ? 'FAKE_ROTATE'
         : pbPace === 'AGGRO_CONTROL'
           ? 'AGGRO_INFO'
@@ -360,13 +361,17 @@ export function CoachConsole({
           </div>
 
           <div className="mt-2 flex flex-wrap gap-1">
+            <button type="button" data-testid="tactic-duration" aria-pressed={repeat}
+              onClick={()=>setRepeat(!repeat)} className="w-full rounded border border-cyan-400/40 p-1 text-xs text-cyan-200">
+              {repeat ? '持续 3 回合 · 换边结束' : '本回合生效'} ⇄
+            </button>
             {tacticButtons.map((tb) => {
               const active = teamTactic === tb.id;
               return (
                 <button
                   key={tb.id}
                   type="button"
-                  onClick={() => onSetTeamTactic(tb.id)}
+                  onClick={() => onSetTeamTactic(tb.id,repeat ? 3 : 1)}
                   data-testid={`coach-tactic-${tb.id}`}
                   disabled={phase === 'ROUND_END' || phase === 'MATCH_END'}
                   aria-pressed={active}
@@ -617,7 +622,7 @@ export function CoachConsole({
                   节奏风格
                 </label>
                 <div className="grid grid-cols-2 gap-1.5">
-                  {PACE_LABELS.map((p) => (
+                  {PACE_LABELS.filter(p => pbSide === 'Attack' || p.id !== 'FAKE_SLOW').map((p) => (
                     <button
                       key={p.id}
                       type="button"

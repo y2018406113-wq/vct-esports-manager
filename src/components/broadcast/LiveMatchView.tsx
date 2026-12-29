@@ -1059,11 +1059,11 @@ function NativeLiveMatchView({
     syncImmediate();
   };
 
-  const handleSetTeamTactic = (tactic: TeamTacticCommand) => {
+  const handleSetTeamTactic = (tactic: TeamTacticCommand, rounds = 1) => {
     handleUnlockAudio();
     const sim = simRef.current;
     if (!sim || !snapshot || snapshot.phase === 'ROUND_END' || snapshot.phase === 'MATCH_END') return;
-    sim.setTeamTactic(snapshot.controlledSide, tactic);
+    sim.setTeamTactic(snapshot.controlledSide, tactic, rounds);
     syncImmediate();
   };
 
@@ -1459,7 +1459,11 @@ function NativeLiveMatchView({
     null;
   const povTeam =
     povPlayer?.teamSide === 'A' ? snapshot.teamA : snapshot.teamB;
-  const latestComment = snapshot.commentaryFeed[0];
+  const latestComment = snapshot.commentaryFeed.find(e=>e.roundNumber===snapshot.round.roundNumber &&
+    (e.category==='KILL' || e.category==='UTILITY' || e.category==='SPIKE')) ?? snapshot.commentaryFeed[0];
+  const order = controlledSide==='A' ? snapshot.timeout.teamABuff : snapshot.timeout.teamBBuff;
+  const tacticalCall = snapshot.commentaryFeed.find(e=>e.roundNumber===snapshot.round.roundNumber && e.category==='TACTIC');
+  const guidance = snapshot.telestratorRoutes.find(r=>r.kind==='rally')?.label ?? tacticalCall?.text ?? snapshot.iglCall;
   // A kill or team call may supersede the action on the same simulation tick.
   // Keep the latest signature briefly, without hiding that higher-priority headline.
   const recentStyle = (snapshot.phase === 'LIVE_ROUND' || snapshot.phase === 'POST_PLANT')
@@ -1891,6 +1895,10 @@ function NativeLiveMatchView({
         <div className="mdm-director circuit-panel p-3">
           {/* Commentary Ticker Row */}
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-2.5">
+            <div data-testid="coach-live-track" className="min-w-0 grow basis-52 rounded-lg border-l-2 border-teal-300 bg-teal-950/40 px-3 py-1.5 text-xs font-semibold text-teal-100">
+              <strong className="text-teal-300">{order ? (order.startsAt??0)>snapshot.round.roundNumber ? '暂停 · 下回合起' : '暂停生效 '+(4-order.remainingRounds)+'/3' : '战术指挥'}　</strong>
+              {guidance ?? '等待开局布置'}
+            </div>
             <div className="flex min-w-0 grow basis-64 items-center gap-2.5">
               <span className="inline-flex shrink-0 items-center gap-1.5 rounded border border-key/40 bg-key/15 px-2 py-0.5 font-mono text-[11px] font-black tracking-wider text-attack">
                 <MessageSquare className="h-3 w-3" />
