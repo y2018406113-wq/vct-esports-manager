@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useState, useRef } from 'react'
+import { useCoachDialog } from '../components/lobby/useCoachDialog'
 import { activeBonds, bonds, type Club } from './club'
 import { campaignCleared } from './campaign'
 import { order, tours } from './cup'
@@ -18,12 +19,35 @@ export function Chemistry({lineup,training}:{lineup:string[],training?:Training}
     {bonds.filter(b=>active.includes(b.name)).map(b=><span key={b.name}>✦ {b.name} · {b.details} · {bonus(b.name)}</span>)}
   </div>
 }
+export function commitEvolution(c:Club,id:string,confirmed:boolean,save:(n:Club)=>boolean) {
+  if(!confirmed || c.evoTarget)return false
+  const next=activateEvo(c,id)
+  return next!==c && save(next)
+}
+
 export function Lab({c,save,team}:{c:Club,save:(n:Club)=>boolean,team:()=>void}){
+  const [preview,inspect]=useState<string>()
+  const submitted=useRef(false)
   const id=c.evoTarget
   const evo=id?c.training?.[id]?.evo:undefined
   const busy=c.cup?.status==='active'||!!(c.campaignRun&&!c.campaignRun.settled)
   const cards=pool.filter(p=>c.owned[p.id]&&p.grade!=='S')
+  const candidate=!id && cards.find(p=>p.id===preview)
+  const dialog=useCoachDialog(!!candidate)
   return <section className="ut-mode">
+    {candidate && <dialog className="ut-modal evo-confirm" ref={dialog} onCancel={()=>inspect(undefined)} aria-label="确认进化">
+      <small>唯一进化槽 · {c.squad.includes(candidate.id)?'当前首发':'未在首发，须先编队才能累计胜场'}</small>
+      <h2>{candidate.name} · {candidate.grade} 上限 {evoCaps[candidate.grade]}</h2>
+      <p>激活后锁定该选手，完成全部三阶段才可换卡。仅单人杯赛或战役计入。</p>
+      <ol><li>① 携卡首发累计 2 胜</li><li>② 再胜东京及以上或战役第 3–6 章</li><li>③ 累计 5 胜，含 BO3 或 BO5 胜利</li></ol>
+      <button type="button" className="ut-mini-btn" data-dialog-start onClick={()=>inspect(undefined)}>取消</button>
+      <button type="button" className="ut-main" disabled={busy} onClick={()=>{
+        if(submitted.current)return
+        submitted.current=true
+        if(commitEvolution(c,candidate.id,true,save))inspect(undefined)
+        else submitted.current=false
+      }}>确认激活 {candidate.name}</button>
+    </dialog>}
     <small>EVOLUTION LAB　/　{honors(c).evo} 张已破界</small>
     <h1>传奇进化 <em>{id??'免费槽位 1 / 1'}</em></h1>
     <p>单人杯赛或战役携卡取胜，单项最高 99，五维加成受破界总评上限约束。激活后须完成全部阶段才可换卡，好友对决不带加成。</p>
@@ -35,8 +59,8 @@ export function Lab({c,save,team}:{c:Club,save:(n:Club)=>boolean,team:()=>void})
     </div></div>:<>
       <p>{busy?'本届比赛结束后可激活':cards.length?'选择一张本命卡 · R 91 / SR 94 / SSR 96 · 单项最高 99':'先从仓库获得 R、SR 或 SSR 卡'}</p>
       <div className="ut-library">{cards.sort((a,b)=>Number(!!c.training?.[b.id]?.evo)-Number(!!c.training?.[a.id]?.evo)).map(p=>
-        <button key={p.id} disabled={busy||!!c.training?.[p.id]?.evo} onClick={()=>save(activateEvo(c,p.id))}>
-          <Player id={p.id} training={c.training}/>{c.training?.[p.id]?.evo?'✦ 已破界':'激活 → '+evoCaps[p.grade]}
+        <button key={p.id} disabled={busy||!!c.training?.[p.id]?.evo} onClick={()=>{submitted.current=false;inspect(p.id)}}>
+          <Player id={p.id} training={c.training}/>{c.training?.[p.id]?.evo?'✦ 已破界':'预览 → '+evoCaps[p.grade]}
         </button>)}</div>
     </>}
   </section>

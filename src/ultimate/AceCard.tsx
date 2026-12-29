@@ -1,3 +1,4 @@
+import { useCoachDialog } from '../components/lobby/useCoachDialog'
 import { useState } from 'react'
 import { Award, Check, Lock, Repeat, RotateCw, Shield, Sparkles, Trophy } from 'lucide-react'
 import type { MapId } from '../types'
@@ -63,6 +64,7 @@ export function AceCardModal({
   const [flipped, setFlipped] = useState(initialFlipped)
   const [foilCostId, setFoilCostId] = useState('')
   const base = edition(id)
+  const modal=useCoachDialog(!!base)
   if (!base) return null
   const isDark = !!darkMatter(id)
   const isPeak = !!pinnacle(id)
@@ -91,10 +93,8 @@ export function AceCardModal({
   }
 
   return (
-    <div className="ut-screen ut-screen-top" onClick={onClose}>
+    <dialog ref={modal} aria-label="王牌履历" className="ut-screen ut-screen-top ut-card-dialog" onCancel={e=>{e.preventDefault();onClose()}} onClick={onClose}>
       <div
-        role="dialog"
-        aria-modal="true"
         className="ut-modal ut-ace-modal"
         data-testid="ut-ace-modal"
         onClick={e => e.stopPropagation()}
@@ -345,7 +345,7 @@ export function AceCardModal({
           )}
         </div>
       </div>
-    </div>
+    </dialog>
   )
 }
 

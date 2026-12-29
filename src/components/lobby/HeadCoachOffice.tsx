@@ -118,7 +118,12 @@ export function HeadCoachOffice({contractFocus}:{contractFocus?:boolean}){
  </main>;
 }
 
-export type SecretaryTarget=AdvisorTarget;
+export type SecretaryTarget=AdvisorTarget|'schedule';
+export function PendingDot(){
+ const state=useCareerStore();
+ const count=secretaryTasks(state).length;
+ return count ? <i aria-label={count+' 项待办'}/> : null;
+}
 interface Task {id:SecretaryTarget; title:string; reason:string; urgent?:boolean}
 export function secretaryTasks(state:ReturnType<typeof useCareerStore.getState>):Task[]{
  const team=state.userTeamId?state.teams[state.userTeamId]:undefined;
@@ -158,8 +163,8 @@ export function CareerGuide({onGo}:{onGo:(to:SecretaryTarget)=>boolean}){
    <section className="secretary-guide" aria-label="新手三步引导">
     <strong><GraduationCap size={17} aria-hidden="true"/> 第 {office.guide+1}/3 步 · {step[0]}</strong>
     <p>{step[1]}</p><div className="coach-office-actions">
-     <button type="button" className="circuit-link min-h-11" onClick={()=>{if(onGo(step[2])){state.setSecretary('step');}}}>前往{step[0]}</button>
-     <button type="button" className="circuit-link min-h-11" onClick={()=>state.setSecretary('step')}>{office.guide===2?'完成引导':'下一步'}</button>
+     <button type="button" className="circuit-link min-h-11" onClick={()=>{if(onGo(step[2]) && office.guide!==2){state.setSecretary('step');}}}>前往{step[0]}</button>
+     <button type="button" className="circuit-link min-h-11" onClick={()=>{if(office.guide!==2||onGo('schedule'))state.setSecretary('step')}}>{office.guide===2?'完成引导 · 定位我队首战':'下一步'}</button>
      <button type="button" className="circuit-link min-h-11" onClick={()=>state.setSecretary('skip')}>跳过引导</button>
     </div>
    </section>

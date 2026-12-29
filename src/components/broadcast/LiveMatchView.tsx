@@ -74,6 +74,7 @@ import { TeamBadge } from '../lobby/TeamBadge';
 import { rivalries } from '../../store/rivalryIndex';
 import { sameClub } from '../../store/chronicleFacts';
 import { matchStakes,recentMulti } from './matchStakes';
+import { QuickBench, MatchStrip, resolveQuickChoice } from './QuickBench';
 import { BroadcastHeader } from './BroadcastHeader';
 import { BroadcastTrendPanel } from './BroadcastTrendPanel';
 import { BuyPhasePanel } from './BuyPhasePanel';
@@ -386,15 +387,15 @@ function NativeLiveMatchView({
   }, []);
   const pauseButtonRef = useRef<HTMLButtonElement>(null);
   const coachRef = useRef<HTMLDivElement>(null);
-  const arenaRef = useRef<HTMLDivElement>(null);
+  const [benchOpen,setBenchOpen] = useState(false);
+  useEffect(()=>{
+    if (benchOpen) coachRef.current?.focus({preventScroll:true});
+  },[benchOpen]);
   const coachId = useId();
   const killFeedId = useId();
-  const jumpToCoach = () => {
-    coachRef.current?.scrollIntoView({ block: 'start' });
-    coachRef.current?.focus({ preventScroll: true });
-  };
+  const jumpToCoach = () => setBenchOpen(v=>!v);
   const backToArena = () => {
-    arenaRef.current?.scrollIntoView({ block: 'start' });
+    setBenchOpen(false);
     pauseButtonRef.current?.focus({ preventScroll: true });
   };
   const highlightRecorderRef = useRef<HighlightRecorder>(new HighlightRecorder());
@@ -1000,8 +1001,8 @@ function NativeLiveMatchView({
     const sim=simRef.current;
     if (!quick || !sim) return;
     setQuick(undefined);
-    sim.setPaused(quick.paused);
-    if (confirm && sim.quickSettleMap(quick.index)) {
+
+    if (resolveQuickChoice(sim,quick,confirm)) {
       highlightRecorderRef.current.reset();
       setHighlights(clips=>clips.filter(c=>c.mapIndex!==quick.index));
       setLastRecordedRound(null);
@@ -1496,7 +1497,11 @@ function NativeLiveMatchView({
         </div>
       )}
 
-      {!snapshot.map.scoreOnly && <div ref={arenaRef} className="mdm-arena mx-auto max-w-[1440px]">
+      {!snapshot.map.scoreOnly && <div className="mdm-arena mx-auto max-w-[1440px]">
+        {broadcastSlot}
+        <MatchStrip snapshot={snapshot} />
+        <details className="arena-details">
+          <summary>比赛详情 · 经济与回合记录</summary>
         <div className="live-density-controls">
           <span>观战视图</span>
           <button type="button" data-testid="live-view-density-toggle" aria-pressed={viewDensity === 'simple'}
@@ -1505,7 +1510,6 @@ function NativeLiveMatchView({
             {viewDensity === 'simple' ? '简洁 · 切换完整' : '完整 · 切换简洁'}
           </button>
         </div>
-        {broadcastSlot}
         {/* Top Official VCT Broadcast Header */}
         <BroadcastHeader fog={Boolean(fog)}
           teamA={snapshot.teamA}
@@ -1531,6 +1535,7 @@ function NativeLiveMatchView({
             {multi&&<span className="text-good wrap-anywhere">{multi}</span>}
           </div>}
         {poolInfo}
+        </details>
 
         {skipMode && (
           <div data-testid="skip-progress" role="status" className="sticky top-16 z-20 flex items-center justify-between gap-2 rounded-board border border-good/40 bg-panel px-3 py-2 text-xs text-copy">
@@ -1574,31 +1579,7 @@ function NativeLiveMatchView({
               <span>{session ? '暂离比赛' : '回大厅'}</span>
             </button>
           )}
-          {!remote&&<><button
-            type="button"
-            onClick={handleTogglePause}
-            ref={pauseButtonRef}
-            aria-pressed={paused}
-            data-testid="pause-toggle-btn"
-            className={`flex min-h-11 items-center gap-1.5 rounded-board px-3.5 py-1.5 text-xs font-black transition ${
-              paused
-                ? 'bg-good text-void hover:bg-good'
-                : 'border border-warn/40 bg-warn/12 text-warn hover:bg-warn/20'
-            }`}
-          >
-            {paused ? (
-              <>
-                <Play className="h-3.5 w-3.5 fill-current" />
-                <span>继续比赛</span>
-              </>
-            ) : (
-              <>
-                <Pause className="h-3.5 w-3.5" />
-                <span>暂停</span>
-              </>
-            )}
-          </button>
-
+          {!remote&&<>
           <button type="button" data-testid="jump-to-coach" onClick={jumpToCoach} aria-controls={coachId}
             className="mdm-console-jump">
             <ClipboardList size={16} />教练台
@@ -1636,7 +1617,7 @@ function NativeLiveMatchView({
             className="flex min-h-11 items-center gap-1.5 rounded-board border border-good/35 bg-good/12 px-3 py-1.5 text-xs font-bold text-good transition hover:bg-good/22"
           >
             <SkipForward className="h-3.5 w-3.5" />
-            <span>跳完本回合</span>
+            <span>跳本回合</span>
           </button>
 
           <button
@@ -1648,7 +1629,7 @@ function NativeLiveMatchView({
             className="mdm-skip-map"
           >
             <FastForward className="h-3.5 w-3.5" />
-            <span>自动模拟</span>
+            <span>续算本图 · 留统计</span>
           </button>
           {!session && <>
           <button type="button" data-testid="quick-map-btn" aria-haspopup="dialog" className="mdm-skip-map"
@@ -1660,12 +1641,12 @@ function NativeLiveMatchView({
               setQuick({index:snapshot.bo3.currentMapIndex,paused:snapshot.paused});
               sim.setPaused(true);
               setPaused(true);
-            }}>真·秒结算</button>
+            }}>从 0:0 重算 · {challengerScope?'估算统计':'仅比分'}</button>
           {quick&&<dialog ref={quickDialog} className="delete-save-dialog" aria-labelledby="quick-map-title"
             onCancel={e=>{e.preventDefault();closeQuick(false);}}>
-            <h2 id="quick-map-title" className="text-lg font-bold">真·秒结算 · {snapshot.map.nameZh}</h2>
-            <p className="my-3">按整图从 0∶0 快算，替换本图当前比分 {snapshot.teamARounds}∶{snapshot.teamBRounds} 及回合记录。{challengerScope?'次级战报使用快算估算的选手数据':'只保留比分，不生成本图选手统计'}，无位置数据或回放。已完成地图保留，系列赛结束后仍需确认。</p>
-            <p className="text-copy">要保留当前进度和详细统计，请取消并选「自动模拟」。逐回合推演可能需要数十秒或更久，期间不录制高光。</p>
+            <h2 id="quick-map-title" className="text-lg font-bold">从 0:0 重算 · {snapshot.map.nameZh}</h2>
+            <p className="my-3">按整图从 0∶0 快算，<strong className="text-attack">覆盖本图 {snapshot.teamARounds}∶{snapshot.teamBRounds}、已打回合与高光。</strong>{challengerScope?'次级战报使用快算估算的选手数据':'只保留比分，不生成本图选手统计'}，无位置数据或回放。已完成地图保留，系列赛结束后仍需确认。</p>
+            <p className="text-copy">要保留当前进度和详细统计，请取消并选「续算本图 · 留统计」。逐回合推演可能需要数十秒或更久，期间不录制高光。</p>
             <div className="mt-4 flex flex-wrap justify-end gap-2">
               <button type="button" className="circuit-link" data-dialog-start onClick={()=>closeQuick(false)}>取消</button>
               <button type="button" className="circuit-cta min-h-11 px-3" onClick={()=>closeQuick(true)}>确认秒结算本图</button>
@@ -1673,29 +1654,12 @@ function NativeLiveMatchView({
           </dialog>}
           </>}
           </>}
-          {/* Speed Controls */}
-          <div className="speed-controls flex items-center gap-1" role="group" aria-label="播放速度">
-            {SIM_SPEEDS.filter(spd=>!remote||spd===1||spd===2).map((spd) => (
-              <button
-                key={`spd-${spd}`}
-                type="button"
-                aria-pressed={simSpeed === spd}
-                data-testid={`speed-btn-${spd}`}
-                onClick={() => handleSpeedChange(spd)}
-                className={`min-h-11 min-w-11 rounded-control px-2 font-mono text-[11px] font-black transition ${
-                  simSpeed === spd
-                    ? 'bg-hover text-ink'
-                    : 'text-muted hover:bg-raised hover:text-ink'
-                }`}
-              >
-                {spd}x
-              </button>
-            ))}
-          </div>
+
         </div>
 
         {/* Buy Phase Detailed Purchase Manifest Panel */}
         {!remote&&!skipMode && snapshot.phase === 'BUY_PHASE' && (
+          <details className="arena-purchases"><summary>购买与开局布置 · 战术画板</summary>
           <BuyPhasePanel
             collapsed={buyCollapsed}
             onToggle={() => setBuyCollapsed(value => !value)}
@@ -1717,7 +1681,7 @@ function NativeLiveMatchView({
             onToggleAutoOpeningPause={toggleAutoOpeningPause}
             onOpenWhiteboard={openWhiteboard}
             onSelectPov={handleSelectPov}
-          />
+          /></details>
         )}
 
         {/* Main 3-Column Broadcast Arena: Left 5v5 | Center Tactical Map | Right 5v5 */}
@@ -1744,15 +1708,6 @@ function NativeLiveMatchView({
 
           {/* Tactical Broadcast Feed + Overlays */}
           <div className="order-1 min-w-0 lg:order-2">
-            <LiveKillFeedDock
-              id={killFeedId}
-              visible={showKillFeed && !activeReplayClip}
-              ultimateCasts={snapshot.ultimateCasts}
-              mapIndex={snapshot.bo3.currentMapIndex}
-              roundNumber={snapshot.round.roundNumber}
-              attackingSide={snapshot.round.attackingSide}
-              killFeed={snapshot.killFeed}
-            />
             <div className="relative" data-testid="live-map-surface">
               {activeReplayClip || snapshot.phase === 'MATCH_END' ? <div className="aspect-square w-full rounded-xl bg-panel" /> : <LiveArenaMap privateView={!!session}
                 key={snapshot.bo3.currentMapIndex}
@@ -1808,7 +1763,69 @@ function NativeLiveMatchView({
                 highlightTags={currentBannerHighlights}
               />
             </div>
-            {/* Keep the court visible even at shorter desktop heights. */}
+            {!remote && !skipMode && <QuickBench snapshot={snapshot} players={controlledPlayers}
+              selected={selectedCoachPlayer?.playerId} select={setSelectedCoachPlayerId}
+              issue={handleSetPlayerMicro} open={jumpToCoach} paused={paused} />}
+            {!skipMode&&<div className="arena-transport">
+          {!remote&&<button
+            type="button"
+            onClick={handleTogglePause}
+            ref={pauseButtonRef}
+            aria-pressed={paused}
+            data-testid="pause-toggle-btn"
+            className={`flex min-h-11 items-center gap-1.5 rounded-board px-3.5 py-1.5 text-xs font-black transition ${
+              paused
+                ? 'bg-good text-void hover:bg-good'
+                : 'border border-warn/40 bg-warn/12 text-warn hover:bg-warn/20'
+            }`}
+          >
+            {paused ? (
+              <>
+                <Play className="h-3.5 w-3.5 fill-current" />
+                <span>继续比赛</span>
+              </>
+            ) : (
+              <>
+                <Pause className="h-3.5 w-3.5" />
+                <span>暂停</span>
+              </>
+            )}
+          </button>}
+          {/* Speed Controls */}
+          <div className="speed-controls flex items-center gap-1" role="group" aria-label="播放速度">
+            {SIM_SPEEDS.filter(spd=>!remote||spd===1||spd===2).map((spd) => (
+              <button
+                key={`spd-${spd}`}
+                type="button"
+                aria-pressed={simSpeed === spd}
+                data-testid={`speed-btn-${spd}`}
+                onClick={() => handleSpeedChange(spd)}
+                className={`min-h-11 min-w-11 rounded-control px-2 font-mono text-[11px] font-black transition ${
+                  simSpeed === spd
+                    ? 'bg-hover text-ink'
+                    : 'text-muted hover:bg-raised hover:text-ink'
+                }`}
+              >
+                {spd}x
+              </button>
+            ))}
+          </div>
+              <div aria-label="近期回合" className="arena-timeline">
+                {snapshot.round.roundHistory.slice(-8).map(r=><i key={r.roundNumber}
+                  title={'R'+r.roundNumber+' · '+(r.winnerSide==='A'?snapshot.teamA:snapshot.teamB).shortName+' 胜'}
+                  data-win={r.winnerSide===controlledSide}/>)}
+              </div>
+            </div>}
+            <LiveKillFeedDock
+              id={killFeedId}
+              visible={showKillFeed && !activeReplayClip}
+              ultimateCasts={snapshot.ultimateCasts}
+              mapIndex={snapshot.bo3.currentMapIndex}
+              roundNumber={snapshot.round.roundNumber}
+              attackingSide={snapshot.round.attackingSide}
+              killFeed={snapshot.killFeed}
+            />
+            <details className="mdm-density-detail"><summary>视角与走势</summary>
             <div className="mdm-density-detail mdm-pov mt-2 w-full">
               <PovFocusCard
                 player={povPlayer}
@@ -1820,6 +1837,7 @@ function NativeLiveMatchView({
               />
             </div>
             {!skipMode && !fog && <div className="mdm-density-detail"><BroadcastTrendPanel snapshot={snapshot} /></div>}
+            </details>
           </div>
 
           {/* Right Team B 5v5 Sidebar */}
@@ -1844,7 +1862,7 @@ function NativeLiveMatchView({
         </div>
 
         {/* Live Coach Console (Zero Map Occlusion, Controls Only User's Team) */}
-        {!remote&&<div inert={Boolean(skipMode)} ref={coachRef} className="mdm-live-coach" id={coachId}
+        {!remote&&<div inert={Boolean(skipMode)} ref={coachRef} hidden={!benchOpen} onKeyDown={e=>{if(e.key==='Escape'&&!e.defaultPrevented)backToArena()}} className="mdm-live-coach" id={coachId}
           tabIndex={-1} role="region" aria-label="临场教练台">
           <div className="mdm-console-nav">
             <span>R{snapshot.round.roundNumber} · {snapshot.teamA.shortName}　{snapshot.teamARounds} : {snapshot.teamBRounds}　{snapshot.teamB.shortName}</span>
@@ -1880,7 +1898,7 @@ function NativeLiveMatchView({
             simRef.current?.clearTacticalMarkers(controlledSide);
             syncImmediate();
           }}
-          onRequestTimeout={handleRequestTacticalTimeout}
+          onRequestTimeout={()=>{setBenchOpen(false);handleRequestTacticalTimeout();}}
           onSavePlaybook={(pb) => {
             const saved = savePlaybook(pb);
             showBoardNotice(`📋 已保存绝活战术：【${saved.name}】`);
@@ -1892,7 +1910,7 @@ function NativeLiveMatchView({
 
         }
         {/* Bottom VCT Live Commentary Ticker & Broadcast Director Controls */}
-        <div className="mdm-director circuit-panel p-3">
+        <details className="mdm-director circuit-panel p-3"><summary>解说记录与导播设置</summary>
           {/* Commentary Ticker Row */}
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-2.5">
             <div data-testid="coach-live-track" className="min-w-0 grow basis-52 rounded-lg border-l-2 border-teal-300 bg-teal-950/40 px-3 py-1.5 text-xs font-semibold text-teal-100">
@@ -2047,7 +2065,7 @@ function NativeLiveMatchView({
 
             </div>
           </div>
-        </div>
+        </details>
 
         {/* Tactical Timeout Broadcast Modal */}
         {!remote&&snapshot.phase === 'TACTICAL_TIMEOUT' &&

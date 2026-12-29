@@ -16,6 +16,6 @@ export function MarketEntry({ current = false }: { current?: boolean }) {
   if (!open) return null;
   return <button type="button" className="circuit-link market-entry" onClick={open}
     data-testid="nav-market" aria-current={current ? 'page' : undefined}>
-    <ArrowRightLeft size={16} aria-hidden="true" /><span>管理中心</span><OfferCount count={count} />
+    <ArrowRightLeft size={16} aria-hidden="true" /><span>管理中心</span><small>管理</small><OfferCount count={count} />
   </button>;
 }

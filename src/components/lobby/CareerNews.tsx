@@ -79,7 +79,7 @@ function NewsCenter({entries, teamId, selected, close}: {
   const scroll = useRef<HTMLDivElement>(null);
   const uid = useId();
   const [tab, setTab] = useState<Tab>('all');
-  const [limit, setLimit] = useState(PAGE_SIZE);
+  const [limit, setLimit] = useState(() => Math.max(PAGE_SIZE, entries.findIndex(item=>item.id===selected)+1));
   const teams = useCareerStore(s => s.teams);
   const visible = useMemo(() => filterNews(entries,tab,teamId),[entries,tab,teamId]);
   const active = TABS.findIndex(([id]) => id === tab);
@@ -156,7 +156,24 @@ export function CareerNews() {
   const reel = useRef<HTMLOListElement>(null);
   const [open,setOpen] = useState<{ selected: string | null } | null>(null);
   const [position,setPosition] = useState({before:false,after:false});
-  const latest = entries.slice(0,5);
+  const phase=useCareerStore(s=>s.phase);
+  const career=useCareerStore(s=>s.careerId);
+  const key='vct:read-news:'+career;
+  const [seen,mark]=useState<string[]>(()=>{
+    try {const list=JSON.parse(localStorage.getItem(key)??'[]'); return Array.isArray(list)?list:[];} catch{return [];}
+  });
+  const mine=entries.filter(x=>teamId&&x.teamIds.some(id=>clubKey(id)===clubKey(teamId)));
+  const result=mine.find(x=>x.kind==='result');
+  const milestone=mine.find(x=>!seen.includes(x.id)&&(
+    x.kind==='chronicle'||x.kind==='honor'||x.kind==='hall-of-fame'||
+    (x.kind==='result'&&x.source.phase&&x.source.phase!==phase)));
+  const latest=milestone?[milestone,...entries.filter(x=>x!==milestone).slice(0,4)]:entries.slice(0,5);
+  function read(item:LeagueNewsItem){
+    setOpen({selected:item.id});
+    const list=[item.id,...seen.filter(id=>id!==item.id)].slice(0,80);
+    mark(list);
+    try {localStorage.setItem(key,JSON.stringify(list));} catch { /* Session only. */ }
+  }
 
   useLayoutEffect(() => {
     const node = reel.current;
@@ -189,12 +206,15 @@ export function CareerNews() {
         新闻中心 <ArrowUpRight size={14} aria-hidden="true"/>
       </button>
     </header>
+    {result && result.source.phase && result.source.phase!==phase && <p className="stage-outcome px-3 py-2 text-sm text-good">
+      {PHASES[result.source.phase]} · {result.title}　{phase==='COMPLETED'?'下一步 · 回顾年度成绩，准备续约':'下一目标 · 核对'+(PHASES[phase]??'新阶段')+'资格与赛程'}
+    </p>}
     {latest.length ? <div className="news-reel">
       <ol ref={reel} aria-label="最新联盟新闻">
         {latest.map(item => <li key={item.id} data-category={item.category}>
           <button type="button" className="news-scan" aria-haspopup="dialog" title={item.title}
-            onClick={() => setOpen({ selected:item.id })}>
-            <span className="news-tag">{LEAGUE_NEWS_META[item.kind].label}</span>
+            onClick={() => read(item)}>
+            <span className="news-tag">{item===milestone?'我队 · 未读 ':''}{LEAGUE_NEWS_META[item.kind].label}</span>
             <strong>{item.title}</strong>
           </button>
         </li>)}

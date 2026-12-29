@@ -34,11 +34,12 @@ import { getTeamIglStats } from '../../engine/IglModifiers';
 import { useCareerStore } from '../../store';
 import type { PlayerRole, RegionId, SaveSlotMeta, SeasonGroup, Team } from '../../types';
 import { ClubMark } from './ClubMark';
-import { ClubComparison } from './ClubComparison';
+import { loadPanel } from '../loadPanel';
+const ClubComparison = loadPanel(() => import('./ClubComparison').then(m=>m.ClubComparison));
 import { GrassrootsEntry } from './challengers/GrassrootsEntry';
 import { useCoachDialog } from './useCoachDialog';
 import './coachroom.css';
-import { getTeamMapMastery } from './teamMapMastery';
+import { getTeamAverageMapMastery } from '../../data';
 import { historicalEdition, load2027Edition, SEASON_YEARS, type CoachingEdition } from '../../data/eras/historicalSeasons';
 
 interface TeamSelectLobbyProps {
@@ -56,14 +57,15 @@ function clubColor(team: Team) {
   return { '--club-color': team.primaryColor } as CSSProperties;
 }
 
-function SelectionSheet({ team, historical, onInspect, onStart }: {
+function SelectionSheet({ team, average, historical, onInspect, onStart }: {
   team: Team;
+  average?: number | null;
   historical: ReturnType<typeof historicalEdition> | null;
   onInspect: () => void;
   onStart: () => void;
 }) {
   const igl = getTeamIglStats(team);
-  const mastery = getTeamMapMastery(team);
+
   return (
     <div className="selection-sheet" style={clubColor(team)}>
       <div className="selection-identity">
@@ -77,7 +79,7 @@ function SelectionSheet({ team, historical, onInspect, onStart }: {
       <div className="selection-operations">
         <button type="button" onClick={onInspect} className="circuit-link"><Eye size={16}/>查看阵容</button>
         <button type="button" onClick={onStart} className="new-career circuit-cta">
-          {historical ? `从 ${historical.year} 开启执教生涯` : '开启 2026 执教生涯'}
+          开始生涯 · {historical?.year ?? 2026}
           <ArrowRight aria-hidden="true" size={16}/>
         </button>
       </div>
@@ -85,7 +87,7 @@ function SelectionSheet({ team, historical, onInspect, onStart }: {
         <dl className="selection-numbers">
           <div><dt>进攻</dt><dd>{team.attackRating.toFixed(1)}</dd></div>
           <div><dt>防守</dt><dd>{team.defenseRating.toFixed(1)}</dd></div>
-          <div><dt>图池均熟</dt><dd>{mastery.average ?? '—'}</dd></div>
+          <div><dt>图池均熟</dt><dd>{average ?? '—'}</dd></div>
           <div><dt>预算</dt><dd>${(team.budget / 1000).toFixed(0)}K</dd></div>
         </dl>
         <h4 className="flex items-center justify-between text-caption text-muted"><span>首发阵容</span><span>游戏内评分</span></h4>
@@ -152,7 +154,13 @@ export function TeamSelectLobby({ onInspectTeam, onEditionChange }: TeamSelectLo
       .map(team => calibrateOpeningTeam(team, historical?.year ?? 2026));
     return defaults && Object.keys(defaults).length ? published.map(t => projectTeam(t, defaults)) : published;
   }, [historical, defaults]);
-  const masteryByTeam = useMemo(() => new Map(eraTeams.map(team => [team.id, getTeamMapMastery(team)])), [eraTeams]);
+  const [archive,setArchive] = useState<typeof import('./teamMapMastery')>();
+  useEffect(() => {
+    if (historical && !archive) void import('./teamMapMastery').then(setArchive, () => setSaveNotice('历史图池暂不可用，请重新载入。'));
+  }, [historical, archive]);
+  const masteryByTeam = useMemo(() => new Map(eraTeams.map(team => [team.id,
+    historical ? archive?.getTeamMapMastery(team).average : getTeamAverageMapMastery(team)
+  ])), [eraTeams, historical, archive]);
   const changeEdition = (next: CoachingEdition) => {
     if(next===2027 && !historicalEdition(2027).playableTeams.length) loadNewSeason();
     setOffset(0); setShowAll(false); setEdition(next); setRegionFilter('ALL'); setGroupFilter('ALL'); setSearchQuery(''); setSelectedTeamId(next==='classic'?'xlg':'');
@@ -200,7 +208,7 @@ export function TeamSelectLobby({ onInspectTeam, onEditionChange }: TeamSelectLo
         const diff = getTeamAverageRating(a) - getTeamAverageRating(b);
         return diff !== 0 ? diff : a.budget - b.budget;
       }
-      const diff = (masteryByTeam.get(b.id)?.average ?? -1) - (masteryByTeam.get(a.id)?.average ?? -1);
+      const diff = (masteryByTeam.get(b.id) ?? -1) - (masteryByTeam.get(a.id) ?? -1);
       return diff !== 0 ? diff : getTeamAverageRating(b) - getTeamAverageRating(a);
     });
   }, [eraTeams, masteryByTeam, regionFilter, groupFilter, searchQuery, sortMode]);
@@ -267,10 +275,10 @@ export function TeamSelectLobby({ onInspectTeam, onEditionChange }: TeamSelectLo
 
   return (
     <main className="career-start">
-      <div className="mx-auto max-w-7xl">
-        <section className="save-strip" aria-labelledby="career-saves-title">
+      <div className="mx-auto max-w-7xl career-layout">
+        <section className={'save-strip'+(saveSlots.length?'':' empty-saves')} aria-labelledby="career-saves-title">
             <div className="portable-save-heading">
-              <h2 id="career-saves-title"><FolderOpen size={17}/>本地生涯存档 ({saveSlots.length})</h2>
+              <h2 id="career-saves-title"><FolderOpen size={17}/>{saveSlots.length ? '继续生涯 · ' : ''}本地生涯存档 ({saveSlots.length})</h2>
               <SaveTransferButton mode="import" label="导入存档"/>
             </div>
             <SaveMigrationGuide />
@@ -307,7 +315,7 @@ export function TeamSelectLobby({ onInspectTeam, onEditionChange }: TeamSelectLo
           }}/>}
         <p className="mb-3 text-sm text-copy empty:hidden" role="status">{saveNotice}</p>
 
-        <GrassrootsEntry />
+
 
         <header className="season-entry" aria-label="选择执教年份">
           <div className="season-cover">
@@ -319,7 +327,7 @@ export function TeamSelectLobby({ onInspectTeam, onEditionChange }: TeamSelectLo
             <p className="entry-summary">
               {edition===2027 ? (editionLoad==='loading'?'正在加载 2027 独立赛季数据…':editionLoad==='failed'?'2027 数据加载失败，请重试。':'CN 12 队赛前名单，其他赛区为 2026 数据模拟投影；1 月待官宣席位使用合法占位。') : previewOnly ? '仅供查阅，阵容和赛历未核实完整，暂不开放执教。'
                 : historical ? `从 ${year} 年启点赛开档，使用当年阵容与赛历。`
-                : '使用 2026 年底转会阵容，从启点赛一路执教到上海全球冠军赛。'}
+                : '经典模拟赛历 · 使用 2026 年底转会阵容，历史年份采用当年阵容与赛历。'}
             </p>
             {edition===2027&&editionLoad==='failed'&&<button type="button" className="circuit-cta" onClick={loadNewSeason}>重试加载</button>}
           </div>
@@ -332,7 +340,7 @@ export function TeamSelectLobby({ onInspectTeam, onEditionChange }: TeamSelectLo
           </div>
         </header>
 
-        <CommunityGroup/>
+
         <details className="season-guide" key={edition} open={previewOnly}>
           <summary>
             <span>{previewOnly ? '赛区资料核验进度' : historical
@@ -399,11 +407,13 @@ export function TeamSelectLobby({ onInspectTeam, onEditionChange }: TeamSelectLo
             <div className="selection-heading">
               <h2>已选执教俱乐部</h2><span>{year} / {historical ? '历史赛季' : '经典数据库'}</span>
             </div>
-            <AiTransferActivity/>
+
             {selectedTeam
-              ? <SelectionSheet team={selectedTeam} historical={historical} onInspect={() => onInspectTeam(selectedTeam)}
+              ? <SelectionSheet team={selectedTeam} average={masteryByTeam.get(selectedTeam.id)} historical={historical} onInspect={() => onInspectTeam(selectedTeam)}
                   onStart={() => startNewCareer(selectedTeam.id)} />
               : <p className="p-5 text-sm text-muted">请先选择一支战队。</p>}
+            <AiTransferActivity/>
+            <GrassrootsEntry />
           </aside>
           <section className="club-browser" ref={listing} tabIndex={-1} aria-labelledby="team-select-title">
             <div className="club-browser-head">
@@ -496,6 +506,7 @@ export function TeamSelectLobby({ onInspectTeam, onEditionChange }: TeamSelectLo
             </nav>}
           </section>
         </div>}
+        <CommunityGroup/>
         {selectedTeam && compare && <ClubComparison team={selectedTeam} challenger={compare}
           onChoose={choose} onClose={() => setCompare(null)}/>}
       </div>

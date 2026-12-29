@@ -1,20 +1,17 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState } from 'react';
 import { FileText, X } from 'lucide-react';
 import { MAPS_BY_ID } from '../../data/maps';
 import { createMatchReport, metric, newestReport, reportCombatAwards, reportKey, reportSources, sameTeamInReport } from '../../store/matchReports';
 import { useCareerStore } from '../../store';
-import type { MapId, MatchReport, ReportSource, ScheduleMatch } from '../../types';
+import type { MatchReport, ReportSource, ScheduleMatch } from '../../types';
 import { useCoachDialog } from '../lobby/useCoachDialog';
 import { MatchFinanceCredits, SettlementDetails } from '../lobby/ClubFinance';
 import { loadPanel, ViewBoundary } from '../loadPanel';
 import './reports.css';
 
 const DeepMatchReview = loadPanel(() => import('./DeepMatchReview').then(m=>m.DeepMatchReview));
-export type ReviewDestination = 'tactics' | 'training' | 'scrim';
-export type ReviewScrim = { opponentId:string; map:MapId };
-
-const ReportOpener = createContext<((report: MatchReport, deep?:boolean) => void) | undefined>(undefined);
-export const useOpenReport = () => useContext(ReportOpener);
+import { useOpenReport, type ReviewDestination, type ReviewScrim } from './ReportProvider';
+export * from './ReportProvider';
 const minute = new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
 export const fixed = (n: number | undefined, digits = 1) => n === undefined ? '—' : n.toFixed(digits);
 
@@ -24,15 +21,6 @@ export function reportDate(at?: string) {
 
 export function sourceLabel(sources: Set<ReportSource>) {
   return sources.size > 1 ? '实况 + 快算估算' : sources.has('live') ? '2D 实况' : sources.has('quick') ? '快算估算' : '仅比分';
-}
-
-export function MatchReportProvider({ children, scope, onReviewGo }: { children: ReactNode; scope: string; onReviewGo: (to:ReviewDestination, seed?:ReviewScrim)=>boolean }) {
-  const [active, set] = useState<{ scope: string; report: MatchReport; deep?:boolean }>();
-  const open = useCallback((report: MatchReport, deep?:boolean) => set({ scope, report, deep }), [scope]);
-  return <ReportOpener.Provider value={open}>
-    {children}
-    {active?.scope === scope && <ReportDialog key={active.report.year+':'+active.report.id} report={active.report} startDeep={active.deep} close={() => set(undefined)} onGo={(to,seed)=>{if(onReviewGo(to,seed))set(undefined);}} />}
-  </ReportOpener.Provider>;
 }
 
 export function MatchReportButton({ match }: { match: ScheduleMatch }) {
@@ -58,7 +46,7 @@ export function LatestMatchReportButton({ teamId }: { teamId: string }) {
   </button>;
 }
 
-function ReportDialog({ report, close, onGo, startDeep }: { report: MatchReport; close: () => void; onGo:(to:ReviewDestination,seed?:ReviewScrim)=>void;startDeep?:boolean }) {
+export function ReportDialog({ report, close, onGo, startDeep }: { report: MatchReport; close: () => void; onGo:(to:ReviewDestination,seed?:ReviewScrim)=>void;startDeep?:boolean }) {
   const [deep,setDeep]=useState(!!startDeep);
   const dialog = useCoachDialog();
   const sources = reportSources(report);

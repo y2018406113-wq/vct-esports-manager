@@ -71,25 +71,25 @@ export function PlayerHonorsButton({player}: {player:Player}) {
   </>;
 }
 
-export function CareerAwardsNotice({onOpen}: {onOpen:()=>void}) {
+export function CareerAwardsNotice({onOpen}: {onOpen:(year:number)=>void}) {
   const year=useCareerStore(s=>s.playerHonors?.closedYears.at(-1));
   if (year===undefined) return null;
   return <section className="mx-auto mt-3 max-w-7xl px-3 md:px-6" aria-label="年度颁奖摘要">
-    <button type="button" className="honor-notice" onClick={onOpen}>
+    <button type="button" className="honor-notice" onClick={()=>onOpen(year)}>
       <Crown size={18} aria-hidden="true"/><span><strong>{year} 赛季年度颁奖</strong><small>查看赛区 MVP、一阵与最佳新秀</small></span>
       <b>查看颁奖与名人堂</b>
     </button>
   </section>;
 }
 
-export function LeagueHonors() {
+export function LeagueHonors({seasonYear,onYear}:{seasonYear?:number;onYear?:(year:number)=>void}={}) {
   const book=useCareerStore(s=>s.playerHonors);
   const managed=useCareerStore(s=>s.userTeamId);
   const managedTeam=useCareerStore(s=>s.userTeamId?s.teams[s.userTeamId]:undefined);
   const people=useMemo(()=>Object.values(book?.players??{}),[book]);
   const years=[...(book?.closedYears??[])].sort((a,b)=>b-a);
   const [picked,setPicked]=useState<number|undefined>();
-  const year=picked??years[0];
+  const year=seasonYear??picked??years[0];
   const [region,setRegion]=useState<RegionId>(managedTeam?.region??'CN');
   const [hallClub,setHallClub]=useState('');
   const [query,setQuery]=useState('');
@@ -146,7 +146,8 @@ export function LeagueHonors() {
         {' '}全球冠军 8、大师赛 5、赛区冠军或 FMVP 3 分；其余个人奖按奖项计 1–3 分，重复徽章不叠分。</p>
     </div> : <div className="honor-league-content" role="region" aria-label="赛区年度颁奖摘要">
       {year!==undefined && <div className="honor-filters">
-        <label>颁奖赛季<select value={year} onChange={e=>setPicked(Number(e.target.value))}>
+        <label>颁奖赛季<select value={year} onChange={e=>(onYear??setPicked)(Number(e.target.value))}>
+          {!years.includes(year)&&<option value={year}>{year} · 暂无颁奖</option>}
           {years.map(y=><option key={y}>{y}</option>)}
         </select></label>
         <label>颁奖赛区<select value={region} onChange={e=>setRegion(e.target.value as RegionId)}>

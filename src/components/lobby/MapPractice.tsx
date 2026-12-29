@@ -12,7 +12,7 @@ import { AgentTraining } from './AgentTraining';
 import { MapAgentPresets } from './MapAgentPresets';
 import { getTeamMapMastery } from './teamMapMastery';
 import type { MapId, ScrimRecord } from '../../types';
-import { practicePartners, seasonPractice } from './scrimBriefing';
+import { practicePartners, regulationSides, seasonPractice } from './scrimBriefing';
 
 export function MapMasteryForm({team,mapId,level}: {team:Team;mapId:MapId;level?:CareerStore['careerDifficulty']}) {
   const condition = masteryCondition(team,mapId,level);
@@ -61,7 +61,7 @@ export function MapPracticeEntry({startOpen=false,reviewScrim}:{startOpen?:boole
       <MasteryTip />
       <button type="button" className="circuit-cta ml-auto flex min-h-11 w-full items-center justify-center gap-2 px-4 sm:w-auto"
         aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
-        专项练图 / 约训练赛 <ChevronDown aria-hidden="true" size={16} className={open ? 'rotate-180' : ''}/>
+        专项涨图熟 · 每图 1 点 <ChevronDown aria-hidden="true" size={16} className={open ? 'rotate-180' : ''}/>
       </button>
     </div>
     <ScrimLabEntry reviewScrim={reviewScrim}/>
@@ -92,9 +92,9 @@ export function MapPracticeEntry({startOpen=false,reviewScrim}:{startOpen?:boole
   </div>;
 }
 
-export function MapPractice({ career, activeMaps }: { career: CareerStore; activeMaps?: MapId[] }) {
+export function MapPractice({ career, activeMaps, initialSide='attack' }: { initialSide?:'attack'|'defense'; career: CareerStore; activeMaps?: MapId[] }) {
   const [selection, setSelection] = useState<{ token: string; maps: MapId[] }>();
-  const [start,setStart]=useState<'attack'|'defense'>('attack');
+  const [start,setStart]=useState<'attack'|'defense'>(initialSide);
   const [receipt, setReceipt] = useState<ScrimRecord[] | null>();
   const [tacticsReceipt,setTacticsReceipt]=useState<{attack:number;defense:number}>();
   const recent = seasonPractice(career).filter(r => r.masteryGain > 0).slice(0, 2);
@@ -168,15 +168,19 @@ export function MapPractice({ career, activeMaps }: { career: CareerStore; activ
           : '陪练 ' + partner.shortName + (start==='attack'?' · 我队先攻':' · 我队先守') + ' · 已选 ' + selected.length + ' 张'}
       </p>
       <button type="button" className="circuit-cta min-h-11 w-full px-4 sm:w-auto" disabled={!selected.length} onClick={train}>
-        约训练赛{selected.length > 0 && ' · 消耗 ' + selected.length + ' 点'}
+        确认专项训练{selected.length > 0 && ' · 消耗 ' + selected.length + ' 点'}
       </button>
     </div>
     <div role="status" className="text-good empty:hidden">
       {tacticsReceipt&&<p data-testid="tactical-growth-receipt">进攻体系 {gainLabel(tacticsReceipt.attack)} · 防守体系 {gainLabel(tacticsReceipt.defense)}</p>}
       {receipt === null && <span className="text-warn">赛程、图池或名额有变化，未扣点，请重新选图。</span>}
       {recent.length > 0 && <p className="text-caption text-muted">{receipt?.includes(recent[0]!) ? '训练完成' : '最近专项训练'}</p>}
-      {recent.map(({ id, report, mapId, masteryGain, opponentTeamId }) =>
-        <p key={id}>{MAPS_BY_ID[mapId].nameZh} · 对 {career.teams[opponentTeamId]?.shortName} {report.score.teamAScore}:{report.score.teamBScore}　熟练度 +{masteryGain}</p>)}
+      {recent.map(record => {
+        const { id, report, mapId, masteryGain, opponentTeamId }=record;
+        const sides=regulationSides(record);
+        return <p key={id}>{MAPS_BY_ID[mapId].nameZh} · 对 {career.teams[opponentTeamId]?.shortName} {report.score.teamAScore}:{report.score.teamBScore}　熟练度 +{masteryGain}
+          {sides && <strong> · 攻 {sides.attack.teamA}–{sides.attack.teamB} / 防 {sides.defense.teamA}–{sides.defense.teamB}</strong>}</p>;
+      })}
     </div>
   </section>;
 }

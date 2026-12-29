@@ -1,3 +1,4 @@
+import { canSignSponsor } from '../../store/seasonSponsor';
 import { useState } from 'react';
 import { Eye, FastForward, Play, Radio, SkipForward, Target, Trophy, Zap } from 'lucide-react';
 import { getTeamAverageRating, REGIONS, REGION_IDS, REGIONS_BY_ID } from '../../data';
@@ -46,6 +47,16 @@ export function KickoffBracketPanel({
 
   const userRegion: RegionId =
     (userTeamId && teams[userTeamId]?.region) || 'CN';
+  const eligible=useCareerStore(canSignSponsor);
+  const slot = useCareerStore(s=>s.activeSlotId);
+  const reminderKey = 'vct:sponsor-hint:'+slot+':'+seasonYear+':'+userTeamId;
+  const [skipSponsor,setSkipSponsor]=useState(()=>{
+    try { return sessionStorage.getItem(reminderKey)==='1'; } catch { return false; }
+  });
+  function dismissSponsor() {
+    setSkipSponsor(true);
+    try { sessionStorage.setItem(reminderKey,'1'); } catch { /* Keep the local dismissal. */ }
+  }
   const [selectedRegion, setSelectedRegion] = useState<RegionId>(userRegion);
 
   const regionMatches = kickoffBrackets?.[selectedRegion] ?? [];
@@ -111,6 +122,10 @@ export function KickoffBracketPanel({
   return (
     <div className="space-y-3">
       <section className="kickoff-desk" aria-label="启点赛进度">
+        {eligible&&!readOnly&&!skipSponsor&&<div className="sponsor-hint">首场前可签赞助，获得签约金。
+          <button type="button" onClick={()=>document.querySelector<HTMLElement>('.sponsor-bar button')?.click()}>去签约</button>
+          <button type="button" onClick={dismissSponsor}>跳过</button>
+        </div>}
         <div className="kickoff-main">
           <div className="kickoff-state">
             <div className="kickoff-title">
@@ -133,7 +148,7 @@ export function KickoffBracketPanel({
                   totalCompleted === totalMatches ? '本阶段比赛已结束' : '我队本轮暂无已确定的对局'}
               </p>}
             </div>}
-            {waitingForByeOpponent && <p className="kickoff-hint">推进首轮后查看对手，或先去俱乐部安排训练赛。</p>}
+            {waitingForByeOpponent && <p className="kickoff-hint">推进 1 轮会结算首轮对阵并锁定跨队转会，我队轮空不计胜负，随后可查看对手。</p>}
             {nextUserMatch && opponent && userTeam && <p className="kickoff-hint">
               首发均分 · 我队 {getTeamAverageRating(userTeam)}　{opponent.shortName} {getTeamAverageRating(opponent)}
             </p>}
