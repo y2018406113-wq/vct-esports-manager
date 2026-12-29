@@ -217,7 +217,7 @@ it('杯赛本职适配：东京仅我方，首尔/全明星 AI 高阶卡对称�
   tactics('tokyo',0,undefined,legacy).contact(oldFrame,{} as Parameters<typeof rulesTokyo.contact>[1])
   expect(oldFrame.playerAgentFitBonus?.[ids[0]!]).toBe(.025)
 
-  // World finals: AI Dark Matter gets symmetric +5%, boss special +6, and isHighStakesMatch = true
+  // World finals: AI Dark Matter gets symmetric +5%, boss special +2, and isHighStakesMatch = true
   const mWorld=fixture('r2',2,[peaks[0]!.id,'24首尔Smoggy','Karon','Less','Biank'],'world')
   const rulesWorld=tactics('world',2,undefined,mWorld)
   const aiBoss=mWorld.teamB.roster[0]!
@@ -225,6 +225,6 @@ it('杯赛本职适配：东京仅我方，首尔/全明星 AI 高阶卡对称�
     playerAgentFitBonus:{[aiBoss.id]:.025},teamAScore:5,teamBScore:5,teamBStyleRating:98} as unknown as Parameters<typeof rulesWorld.contact>[0]
   rulesWorld.contact(frameW,{currentMapIndex:0} as Parameters<typeof rulesWorld.contact>[1])
   expect(frameW.playerAgentFitBonus?.[aiBoss.id]).toBeCloseTo(.075)
-  expect(frameW.teamBStyleRating).toBe(104)
+  expect(frameW.teamBStyleRating).toBe(100)
   expect(frameW.isHighStakesMatch).toBe(true)
 })

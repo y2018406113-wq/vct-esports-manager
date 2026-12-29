@@ -71,7 +71,7 @@ it('旧首尔夺冠记录解锁终局，满足培养台阶后重打东京不会�
   expect(unlocked(old)).toBe(4)
   expect(enter(old,'r2',Math.random,'tokyo').unlocked).toBe(4)
 })
-it('15 队实际评级、图熟练单调递增、不降级传奇 IGL、AI 正向词条与终局五暗物质全明星',()=>{
+it('15 队实际评级、各轮图熟与世界决赛校准、不降级传奇 IGL、AI 正向词条与终局五暗物质全明星',()=>{
   expect(legends).toEqual(['黑卡·Demon1','黑卡·ZmjjKK','黑卡·Chronicle','黑卡·Boaster','黑卡·CHICHOO'])
   const expectedMastery={cn:70,tokyo:79,la:84,seoul:90,world:93}
   for(const tour of order)for(const round of [0,1,2]){
@@ -84,7 +84,7 @@ it('15 队实际评级、图熟练单调递增、不降级传奇 IGL、AI 正向
       expect(v.traits).not.toContain('streaky')
     }
     expect(Object.values(m.teamA.mapMastery).every(v=>v===80)).toBe(true)
-    expect(Math.min(...Object.values(m.teamB.mapMastery).slice(0,7))).toBe(expectedMastery[tour])
+    expect(Math.min(...Object.values(m.teamB.mapMastery).slice(0,7))).toBe(tour==='world' && round===2?90:expectedMastery[tour])
     const expectedBo=tour==='cn'?[1,1,1]:tour==='tokyo'?[1,3,5]:[3,3,5]
     expect(format(tour,round)).toBe(expectedBo[round])
   }
