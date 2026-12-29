@@ -119,6 +119,30 @@ export interface BracketFeed {
 
 /** 赛前安排及能由实况回合记录核实的教练笔记，旧档和纯比分模拟可缺省。 */
 export interface CoachMapNote {
+  calls?: {
+    start: number;
+    attacking: boolean;
+    evidence: string;
+    suggested: string;
+    selected: string;
+    delegated?: boolean;
+    interrupted?: number;
+    before: number;
+  }[];
+  observations?: {
+    round: number;
+    attack: boolean;
+    won: boolean;
+    first?: TeamSide;
+    plant?: boolean;
+    retake?: boolean;
+    defuse?: boolean;
+    skipped?: boolean;
+    missing?: boolean;
+    command: TeamTacticCommand;
+    roles?: PlaybookRoleAssignment[];
+    board?: WhiteboardOrder[];
+  }[];
   coachTags?: string[];
   mapId: MapId;
   side: TeamSide;

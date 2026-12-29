@@ -121,3 +121,6 @@
 @container (max-width: 19rem) {
   .holo-focus button, .holo-switch button { padding-inline: .24rem; min-width: 1.38rem; font-size: .69rem; }
 }
+
+.holo-wrapper .holo-pro-name[data-compact=true] { width:28px; min-width:0; padding:0 2px; font-size:10px; text-align:center; }
+.holo-wrapper .holo-pro-name[data-compact=true] span { max-width:100%; padding:0; }

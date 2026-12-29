@@ -5,7 +5,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { Check, ClipboardList, Target } from 'lucide-react';
 import { getTeamAverageRating, MAPS_BY_ID } from '../../data';
 import type { ScrimPlan, ScrimRequest } from '../../store/scrims';
-import { getScrimPlan, useCareerStore } from '../../store/useCareerStore';
+import { liveMatchScope, getScrimPlan, useCareerStore } from '../../store/useCareerStore';
 import type { CareerPhase, MapId, ScrimRecord, Team } from '../../types';
 import { fixturePractice, nextMatchAdvice, practiceMaps, practicePartners, regulationSides, seasonPractice, type PracticeResult } from './scrimBriefing';
 import { TeamBadge } from './TeamBadge';
@@ -19,7 +19,11 @@ function ScrimPlanner({ plan, historical, results, onPlay, onCancel }: {
 }) {
   const { team, opponent } = plan;
   const { cards, best, weakest } = practiceMaps(plan, results);
-  const [mapId, setMap] = useState<MapId>(best?.id ?? plan.maps[0]!);
+  const key='scrim-focus:'+liveMatchScope(useCareerStore.getState());
+  const [focus,setFocus]=useState(()=>{
+    try {return plan.maps.find(id=>id===localStorage.getItem(key));} catch {return undefined;}
+  });
+  const [mapId, setMap] = useState<MapId>(focus ?? best?.id ?? plan.maps[0]!);
   const [partnerId, setPartner] = useState('');
   const [start, setStart] = useState<ScrimRequest['start']>('attack');
   const { choices, closest, specialist } = practicePartners(plan, mapId);
@@ -29,6 +33,8 @@ function ScrimPlanner({ plan, historical, results, onPlay, onCancel }: {
   return <div className="mt-3 space-y-4 border-t border-line pt-4">
     <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
       <h3 className="font-bold text-ink">下场图池</h3>
+      {focus && <span className="text-good">复盘约练重点 · {MAPS_BY_ID[focus].nameZh}
+        <button type="button" className="ml-2 min-h-11" onClick={()=>{try {localStorage.removeItem(key);} catch {return;} setFocus(undefined);}}>取消标记</button></span>}
       <span className="text-caption text-muted">{historical ? '年度实战熟练度仅供选图参考，模拟使用存档阵容与地图参数。' : '地图熟练度'}
         {opponent && ' · 我队 / ' + opponent.shortName}</span>
     </div>

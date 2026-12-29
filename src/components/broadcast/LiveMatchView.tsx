@@ -84,6 +84,7 @@ import type { CoachBoard } from '../../engine/CoachControl';
 import type { WhiteboardState } from '../../engine/TacticalWhiteboard';
 import { TacticalWhiteboardDialog } from './TacticalWhiteboardDialog';
 import { HighlightReplayModal } from './HighlightReplayModal';
+import { BroadcastMix, directorFeed, streak, turningClip } from './director';
 import { LiveKillFeedDock } from './KillFeedOverlay';
 import { PostMatchSummaryModal } from './PostMatchSummaryModal';
 import { PovFocusCard } from './PovFocusCard';
@@ -305,6 +306,7 @@ function NativeLiveMatchView({
   }, [hydrateStandalonePlaybooks, session]);
 
   const useLiveStore = session?.matchStore ?? useMatchStore;
+  const mix = useRef(new BroadcastMix());
   const audio = session?.audio ?? sharedAudioEngine;
 
   const initMatchSession = useLiveStore((s) => s.initMatchSession);
@@ -417,6 +419,8 @@ function NativeLiveMatchView({
   }, [followedId, followId, fog, snapshot?.controlledSide]);
   const [highlights, setHighlights] = useState<HighlightClip[]>([]);
   const [lastRecordedRound, setLastRecordedRound] = useState<HighlightClip | null>(null);
+  const turning = useMemo(()=>turningClip(lastRecordedRound,highlights),[lastRecordedRound,highlights]);
+  const [returnPaused,setReturnPaused]=useState<boolean|null>(null);
   const [activeReplayClip, setActiveReplayClip] =
     useState<HighlightClip | null>(null);
   const [simSpeed, setSimSpeed] = useState<SimSpeed>(1);
@@ -549,7 +553,7 @@ function NativeLiveMatchView({
     if(!remote||!activeMatchConfig)return;
     return remote.subscribe((snap,cues)=>{
       setSnapshot(snap);setPaused(snap.paused);setSimSpeed(snap.simSpeed);
-      for(const cue of cues){
+      for(const cue of mix.current.filter(cues,snap.simSpeed,performance.now())){
         switch(cue.type){
           case 'SHOT':audio.playShot(cue.weaponId);break;
           case 'HEADSHOT':audio.playHeadshot();break;
@@ -667,7 +671,7 @@ function NativeLiveMatchView({
 
         // Play discrete audio cues
         const cues = sim.consumeAudioCues();
-        for (const cue of session && skip ? [] : cues) {
+        for (const cue of session && skip ? [] : mix.current.filter(cues,snap.simSpeed,performance.now())) {
           switch (cue.type) {
             case 'SHOT':
               audio.playShot(cue.weaponId);
@@ -798,6 +802,26 @@ function NativeLiveMatchView({
     setStorePaused(next);
     if (session) syncImmediate();
     setSnapshot(sim.getSnapshot());
+  };
+
+  const openTurn = () => {
+    const sim=simRef.current;
+    if (!sim || !turning || skipMode || remote) return;
+    setReturnPaused(sim.getSnapshot().paused);
+    sim.setPaused(true);
+    setPaused(true);
+    setStorePaused(true);
+    setActiveReplayClip(turning.clip);
+  };
+
+  const closeReplay = () => {
+    setActiveReplayClip(null);
+    if (returnPaused===null) return;
+    simRef.current?.setPaused(returnPaused);
+    setPaused(returnPaused);
+    setStorePaused(returnPaused);
+    setReturnPaused(null);
+    if (!returnPaused) wakeSimulation.current?.();
   };
 
   const openLastRound = () => {
@@ -964,7 +988,7 @@ function NativeLiveMatchView({
     const sim = simRef.current;
     if (!sim) return '当前比赛不可用。';
     const error = sim.setWhiteboard(plan);
-    if (!error) syncImmediate();
+    if (!error) { notebook.current.board(sim); syncImmediate(); }
     return error;
   };
 
@@ -1047,6 +1071,7 @@ function NativeLiveMatchView({
     const targetSide =
       snapshot.timeout.activeTimeoutTeam ?? snapshot.controlledSide;
     sim.applyTimeoutBuff(targetSide, buff);
+    if (sim.getSnapshot().phase!=='TACTICAL_TIMEOUT') notebook.current.timeout(snapshot, buff);
     syncImmediate();
     // 用完最后一次暂停时，请求按钮会禁用。待对话框卸载后回到始终可用的控件。
     requestAnimationFrame(() => pauseButtonRef.current?.focus());
@@ -1088,6 +1113,7 @@ function NativeLiveMatchView({
       showBoardNotice(error);
       return;
     }
+    if (pb.whiteboard) notebook.current.board(sim);
     showBoardNotice(`📋 已调用绝活战术：【${pb.name}】`);
     syncImmediate();
   };
@@ -1709,7 +1735,7 @@ function NativeLiveMatchView({
           {/* Tactical Broadcast Feed + Overlays */}
           <div className="order-1 min-w-0 lg:order-2">
             <div className="relative" data-testid="live-map-surface">
-              {activeReplayClip || snapshot.phase === 'MATCH_END' ? <div className="aspect-square w-full rounded-xl bg-panel" /> : <LiveArenaMap privateView={!!session}
+              {(activeReplayClip && returnPaused===null) || snapshot.phase === 'MATCH_END' ? <div className="aspect-square w-full rounded-xl bg-panel" /> : <LiveArenaMap privateView={!!session}
                 key={snapshot.bo3.currentMapIndex}
                 map={snapshot.map}
                 abilityHighlights={snapshot.abilityHighlights}
@@ -1746,13 +1772,36 @@ function NativeLiveMatchView({
                 killFeed={snapshot.killFeed}
                 simSpeed={simSpeed}
                 paused={paused}
-                renderSuspended={Boolean(coachEditor || whiteboardEditor)}
+                coachFocus={selectedCoachPlayerId ?? undefined}
+                renderSuspended={Boolean(coachEditor || whiteboardEditor || activeReplayClip)}
                 pingModeEnabled={pingModeEnabled}
                 pingTargetLabel={pingTargetLabel}
                 onMapClick={handleMapClick}
                 onPlayerClick={handleSelectPov}
               />}
 
+
+              {!fog && !skipMode && !activeReplayClip && snapshot.phase!=='MATCH_END' && <>
+                {showKillFeed && (snapshot.phase==='LIVE_ROUND'||snapshot.phase==='POST_PLANT') && <div className="director-cards">
+                  {snapshot.round.clutchState?.active && <strong data-testid="director-clutch">
+                    {snapshot.round.clutchState.vsLabel} · {snapshot.round.clutchState.playerHandle}
+                    {snapshot.round.spikePlanted && ' · 包 '+snapshot.round.spikeTimerSec.toFixed(1)+'s'}
+                    {snapshot.round.isFakeDefuse?' · 假拆':snapshot.round.defuseProgress?' · 拆 '+Math.floor(snapshot.round.defuseProgress*100)+'%':''}
+                  </strong>}
+                  {directorFeed(snapshot.matchId,snapshot.bo3.currentMapIndex,snapshot.round.roundNumber,snapshot.killFeed)
+                    .slice(0,snapshot.round.clutchState?.active?1:2).map(({event:e,kills,revenge})=>
+                    <span key={e.id} data-testid="director-kill">
+                      {kills.some(k=>k.isFirstBlood)&&<b>首杀 </b>}
+                      {revenge && revenge.victimHandle+' 阵亡 → '}{e.killerHandle}
+                      {kills.length>1 && <b> {streak(kills.length)}</b>}
+                      {e.isRefrag?' 补枪':''}{e.throughSmoke?' 穿烟':''}{e.headshot?' 爆头':''} → {e.victimHandle}
+                    </span>)}
+                </div>}
+                {!remote && turning && turning.clip.mapIndex===snapshot.bo3.currentMapIndex && snapshot.phase!=='TACTICAL_TIMEOUT' &&
+                  <button type="button" data-testid="turn-replay" className="director-turn" onClick={openTurn}>
+                    R{turning.clip.roundNumber} · {turning.label}　回看转折
+                  </button>}
+              </>}
 
               {/* Round End, Barrier Drop & Halftime Side-Swap Banners */}
               <BarrierDropBannerOverlay banner={snapshot.round.barrierDropBanner} />
@@ -2133,7 +2182,8 @@ function NativeLiveMatchView({
       {activeReplayClip && (
         <HighlightReplayModal
           clip={activeReplayClip}
-          onClose={() => setActiveReplayClip(null)}
+          turn={returnPaused!==null}
+          onClose={closeReplay}
         />
       )}
     </div>

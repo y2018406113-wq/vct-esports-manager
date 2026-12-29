@@ -35,3 +35,12 @@
   .mdm-review-pivot { gap: .15rem .45rem; }
   .mdm-review-orders > span { padding: .25rem .35rem; }
 }
+
+.coach-chain { margin:.45rem 0; padding:.65rem; border-left:3px solid var(--color-good); background:var(--color-raised); }
+.coach-chain strong,.coach-chain b { color:var(--color-good); }
+.coach-chain .text-attack { color:var(--color-attack); }
+.coach-chain button,.coach-chain select { max-width:100%; min-height:44px; background:var(--color-void); color:var(--color-ink); padding:.35rem .6rem; border:1px solid var(--color-rule); border-radius:.45rem; }
+.coach-chain summary { cursor:pointer; padding:.55rem 0; }
+.coach-pair { display:grid; gap:.5rem; margin:.5rem 0; }
+.coach-pair > div { padding:.45rem; background:var(--color-panel); }
+@container match-review (min-width:860px) { .coach-pair { grid-template-columns:1fr 1fr; } }

@@ -732,7 +732,7 @@ function PreMatchBPStageInner({
                 ))}
               </ol>
               {!veto.completed && (
-                <ScoutBrief veto={veto} onChoose={handleSelectMapAction}
+                <ScoutBrief veto={veto} onChoose={handleSelectMapAction} games={games} fixture={preparationSlot?undefined:fixture}
                   onAuto={() => { setTrail([...trail, veto]); setVeto(autoCompleteBPVeto(veto)); }}
                   onUndo={dirty ? () => {
                     setVeto(trail[trail.length - 1]!);

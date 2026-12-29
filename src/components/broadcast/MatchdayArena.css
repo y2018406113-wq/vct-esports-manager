@@ -218,3 +218,9 @@
   .mdm-arena .arena-purchases { order:-1; }
   .arena-transport>button { padding-inline:8px; }
 }
+
+.director-cards { position:absolute; z-index:6; top:3rem; right:.45rem; pointer-events:none; display:grid; justify-items:end; gap:.2rem; max-width:90%; }
+.director-cards > *, .director-turn { background:rgba(6,18,28,.91); border-left:3px solid #65e4d3; color:#edf6fb; padding:.25rem .45rem; font-size:clamp(10px,1vw,13px); font-weight:650; border-radius:4px; }
+.director-cards b, .director-cards strong { color:#ffdb80; }
+.director-turn { position:absolute; bottom:.5rem; left:.5rem; z-index:7; min-height:44px; color:#ffdb80; border:1px solid #cfac5c; }
+.director-turn:hover { background:#29394b; }

@@ -101,6 +101,7 @@ export interface TacticalMapProps {
   roundPhase?: MatchPhase;
   roundNumber?: number;
   roundElapsedSec?: number;
+  coachFocus?: string;
   killFeed?: KillFeedEvent[];
   simSpeed?: SimSpeed | 0.25;
   paused?: boolean;
@@ -1367,6 +1368,10 @@ export function TacticalMap({
         telestratorLayer.clear();
         for (const label of captions) label.visible = false;
         used = 0;
+        let a=0, b=0;
+        for (const p of state.players) if (p.alive) p.teamSide==='A'?a++:b++;
+        const clutch=Math.min(a,b)===1;
+        telestratorLayer.alpha=clutch?.23:.8;
         if (state.showTelestrator) {
           const dashOffset = elapsedSec * 28;
           for (const route of state.telestratorRoutes) {
@@ -1458,7 +1463,7 @@ export function TacticalMap({
           const pos = util.position;
 
           if (util.utilityType === 'smoke'||util.utilityType==='last-known') {
-            if(util.utilityType==='smoke')drawSmoke(utilityLayer, util, elapsedSec);
+            if(util.utilityType==='smoke')drawSmoke(utilityLayer, util, elapsedSec, clutch);
             else utilityLayer.circle(pos.x,pos.y,util.radius).stroke({width:2,color:0xfacc15,alpha:0.8});
             const timeLabel = util.utilityType==='last-known'?'最后已知': `${(Math.ceil(util.remainingSec * 10) / 10).toFixed(1)}s`;
             if(util.utilityType==='smoke')smokeLabels.push(timeLabel);
@@ -1718,9 +1723,32 @@ export function TacticalMap({
 
         // 4. 由真实射击事件生成曳光和命中特效；回放每次拖动都可重建。
         combatLayer.clear();
+        const marks:string[]=[];
+        for (const [index,e] of state.killFeed.entries()) {
+          const from=e.killPosition, to=e.victimPosition;
+          const age=(state.roundElapsedSec-e.timestampSec)/Math.max(1,state.simSpeed);
+          if (e.roundNumber!==state.roundNumber || age<-.06 || age>1.25 || !to) continue;
+          const alpha=Math.max(.1,1-Math.max(0,age)*.75);
+          if (from && (e.isFirstBlood || e.isRefrag)) {
+            const color=e.isFirstBlood?0xffce69:0x78dcff;
+            combatLayer.moveTo(from.x,from.y).lineTo(to.x,to.y).stroke({width:3.4,color,alpha});
+            drawArrowHead(combatLayer,to,Math.atan2(to.y-from.y,to.x-from.x),17,color,alpha);
+            marks.push(e.isFirstBlood?'first':'trade');
+            const prior=e.isRefrag && state.killFeed.slice(index+1).find(k=>k.roundNumber===e.roundNumber &&
+              k.killerId===e.victimId && k.victimSide===e.killerSide)?.victimPosition;
+            if (prior) combatLayer.moveTo(prior.x,prior.y).lineTo(from.x,from.y).stroke({width:2,color,alpha:alpha*.65});
+          }
+          if(e.headshot && age<.68) {
+            marks.push('head');
+            combatLayer.circle(to.x,to.y,17+Math.max(0,age)*55).stroke({width:3.5,color:0xffd37a,alpha});
+          }
+        }
+        setDrawProbe('directorMarks',marks.join(','));
+        setDrawProbe('clutchFocus',String(clutch));
         let visibleTracers = 0;
         let visibleHeadshots = 0;
         for (const tracer of state.tracers) {
+          if (clutch && !tracer.hit && visibleTracers>=2) continue;
           if (!drawTracer(combatLayer, tracer, effectAgeMs(tracer, state.replayClockSec ?? state.roundElapsedSec, nowMs))) continue;
           visibleTracers++;
           if (tracer.hit === true && tracer.headshot === true) visibleHeadshots++;

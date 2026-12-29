@@ -100,18 +100,18 @@ export function durationRatio(util: Pick<ActiveUtilityInstance, 'remainingSec' |
   return Math.max(0, Math.min(1, util.remainingSec / Math.max(0.01, util.totalSec)));
 }
 
-export function drawSmoke(g: Graphics, util: ActiveUtilityInstance, clock: number) {
+export function drawSmoke(g: Graphics, util: ActiveUtilityInstance, clock: number, quiet=false) {
   const { x, y } = util.position;
   const r = util.radius;
   const tint = util.agentId === 'omen' ? 0xb6a1fb : 0xa8dff1;
   const cycle = clock * 0.6 + util.totalSec;
-  g.circle(x, y, r).fill({ color: 0x334258, alpha: 0.77 });
+  g.circle(x, y, r).fill({ color: 0x334258, alpha: quiet ? .44 : .66 });
   for (let i = 0; i < 4; i++) {
     const a = i * (Math.PI / 2) + cycle;
     g.circle(x + Math.cos(a) * r * 0.27, y + Math.sin(a) * r * 0.22, r * (0.58 + 0.07 * (i % 2)))
       .fill({ color: tint, alpha: 0.16 + 0.035 * (i % 2) });
   }
-  g.circle(x, y, r * 0.79).fill({ color: 0x182039, alpha: 0.48 });
+  g.circle(x, y, r * 0.79).fill({ color: 0x182039, alpha: quiet ? .25 : .4 });
   g.circle(x, y, r + 3).stroke({ color: 0x0c1526, width: 5, alpha: 0.86 });
   g.circle(x, y, r + 3).stroke({ color: tint, width: 1.3, alpha: 0.35 });
   const ratio = durationRatio(util);
