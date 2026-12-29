@@ -3,6 +3,7 @@ import { sanitizeMatchEntryState } from './matchEntry';
 import { COACH_DUTIES, coachFor, coachSkill, defaultHeadCoach, normalizeHeadCoach, type CoachDuty } from '../engine/HeadCoach';
 import { careerRegenIds, readRegenIds, rememberRegenIds } from './regenRegistry';
 import { decide, pendingDecision, type DecisionChoice } from './managerDecisions';
+import { chooseLockerPromise, pendingLockerPromise, settleLockerAfterSeries, type LockerPromiseChoice } from './lockerPromises';
 import { addRetiredCoaches, availableCoaches, coachOfficeDefaults, managedByCoach, normalizeCoachOffice, officeLog, staffEligible, staffBlockReason, coachHireBlock, type CoachOffice } from './coachOffice';
 import { secondTeamCandidates } from './youthAcademy';
 import { bansFromVeto, createInitialBPVetoState } from '../engine/BPEngine';
@@ -240,6 +241,7 @@ export interface CareerActions {
   fireHeadCoach:()=>TransferResult;
   setCoachDuty:(duty:CoachDuty|'all',enabled:boolean)=>void;
   manageDecision:(choice:boolean|DecisionChoice,key?:string)=>void;
+  manageLockerPromise:(choice:boolean|LockerPromiseChoice,key?:string)=>void;
   setSecretary:(action:'hide'|'show'|'step'|'skip')=>void;
 
   startGrassrootsCareer: (config:GrassrootsStartInput, preview?:GrassrootsFoundingSnapshot)=>TransferResult;
@@ -2118,8 +2120,10 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
     const trained={...developed,...study};
     const recorded = { ...next, ...honors, ...training, teams: grown, ...study, ...advanceTransfers(trained, match) };
     const settled = { ...recorded, ...afterSeriesRequests({...state,...recorded},match) };
-    const updated = { ...state, ...settled };
-    const leagueNews = addLeagueNews(state.leagueNews, ...resultNewsEvents(state, settled, match, report, getActiveStageMatches(state)));
+    const preLocker = { ...state, ...settled };
+    const lockerPatch = settleLockerAfterSeries(preLocker, match);
+    const updated = lockerPatch ? { ...preLocker, ...lockerPatch } : preLocker;
+    const leagueNews = addLeagueNews(state.leagueNews, ...resultNewsEvents(state, { ...settled, ...(lockerPatch ?? {}) }, match, report, getActiveStageMatches(state)));
     const clubFinance=settleClubFinance(state,updated,match);
     const owner=state.userTeamId, room=updated.clubhouse.lastReport;
     if(report && owner && room?.matchId===match.id && room.teamId===owner && room!==state.clubhouse.lastReport){
@@ -2137,7 +2141,7 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
         }),
       };
     }
-    set({...settled,teams:payAiFixture(updated,match),leagueNews,clubFinance,...(transferWindow(state).key!==transferWindow(updated).key &&
+    set({...settled,...(lockerPatch ?? {}),teams:payAiFixture(updated,match),leagueNews,clubFinance,...(transferWindow(state).key!==transferWindow(updated).key &&
       updated.phase!=='COMPLETED' && transferWindow(updated).open ? {transferMarket:openWindowOffers(updated)} : {})});
     maintainCoreAfterRound(state);
   };
@@ -2310,6 +2314,20 @@ export const useCareerStore = create<CareerStore>((commit, get) => {
       }else{
         if(!key||s.coachOffice.decisions?.auto||pendingDecision(s)?.key!==key)return;
         const patch=decide(s,choice,false);
+        if(!patch)return;
+        set(patch);
+      }
+      triggerAutoSave();
+    },
+    manageLockerPromise:(choice,key)=>{
+      const s=get();
+      if(!s.activeSlotId||s.activeLiveMatch||s.preparation||s.activeChallengersMatch)return;
+      if(typeof choice==='boolean'){
+        const prev=s.coachOffice.locker ?? {version:1 as const,auto:false,history:[],renewalBonus:{},settledMatches:[]};
+        set({coachOffice:{...s.coachOffice,locker:{...prev,auto:choice}}});
+      }else{
+        if(!key||s.coachOffice.locker?.auto||pendingLockerPromise(s)?.key!==key)return;
+        const patch=chooseLockerPromise(s,choice,false);
         if(!patch)return;
         set(patch);
       }

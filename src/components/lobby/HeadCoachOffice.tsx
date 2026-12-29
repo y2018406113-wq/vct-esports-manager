@@ -11,6 +11,7 @@ import { lineupNotice, transferWindow } from '../../store/transferWindow';
 import { useCareerStore } from '../../store';
 import './coach-office.css';
 import { pendingDecision } from '../../store/managerDecisions';
+import { pendingLockerPromise } from '../../store/lockerPromises';
 const ContractDesk=lazy(()=>import('./ContractDesk').then(m=>({default:m.ContractDesk})));
 const ManagerDecisions=lazy(()=>import('./ManagerDecisions'));
 const labels={bp:'BP 体系',timeout:'临场暂停',training:'赛训培养',locker:'更衣室管理'};
@@ -134,6 +135,13 @@ export function secretaryTasks(state:ReturnType<typeof useCareerStore.getState>)
  if(lineup)list.push({id:'lineup',title:'先补齐首发',reason:lineup,urgent:true});
  if(state.clubFinance.balance<=30000)list.push({id:'finance',title:state.clubFinance.balance<=0?'俱乐部财政预警':'留出续约和运营预算',reason:'当前余额 '+money(state.clubFinance.balance)+'，先核对现金流。',urgent:true});
  if(due.length)list.push({id:'contracts',title:due.length+' 份合同待处理',reason:due.map(p=>p.handle).join('、')+' · 打开合同台核对，不会自动续约。',urgent:true});
+ const activePromise=state.coachOffice.locker?.active;
+ const reqPromise=!state.coachOffice.locker?.auto ? pendingLockerPromise(state) : undefined;
+ if(activePromise && activePromise.status==='active' && activePromise.matchesTarget-activePromise.matchesElapsed<=1){
+   list.push({id:'coach',title:'出场约定临近考核 · '+activePromise.handle,reason:'仅剩最后 1 场正式赛兑现首发承诺，请权衡轮换协同或接受违约后果。',urgent:true});
+ }else if(reqPromise){
+   list.push({id:'coach',title:'更衣室出场约定',reason:reqPromise.headline+' · 可承诺 3 场首发、维持主力或安排二队，也可交给秘书托管。',urgent:true});
+ }
  if(!state.coachOffice.decisions?.auto&&pendingDecision(state))
    list.push({id:'coach',title:'经理人抉择',reason:'安排更衣室沟通，或交给秘书全托管。'});
  const missing=(['Controller','Initiator','Sentinel','Duelist'] as const).filter(role=>!team.roster.some(p=>p.role===role));

@@ -6,6 +6,7 @@ import { createPortal } from 'react-dom';
 import { useCareerStore } from '../../store';
 import { clubKey } from '../../store/dynasty';
 import { LEAGUE_NEWS_META, type LeagueNewsItem } from '../../store/leagueNews';
+import { computeStageFate, prioritizeHeadlines } from '../../store/stageFate';
 import type { CareerPhase, Team } from '../../types';
 import { ClubMark } from './ClubMark';
 import { useCoachDialog } from './useCoachDialog';
@@ -151,23 +152,25 @@ function NewsCenter({entries, teamId, selected, close}: {
 }
 
 export function CareerNews() {
-  const entries = useCareerStore(s => s.leagueNews ?? EMPTY);
-  const teamId = useCareerStore(s => s.userTeamId);
+  const state = useCareerStore();
+  const entries = state.leagueNews ?? EMPTY;
+  const teamId = state.userTeamId;
   const reel = useRef<HTMLOListElement>(null);
   const [open,setOpen] = useState<{ selected: string | null } | null>(null);
   const [position,setPosition] = useState({before:false,after:false});
-  const phase=useCareerStore(s=>s.phase);
-  const career=useCareerStore(s=>s.careerId);
+  const phase=state.phase;
+  const career=state.careerId;
   const key='vct:read-news:'+career;
   const [seen,mark]=useState<string[]>(()=>{
     try {const list=JSON.parse(localStorage.getItem(key)??'[]'); return Array.isArray(list)?list:[];} catch{return [];}
   });
+  const fate=useMemo(()=>computeStageFate(state),[state]);
   const mine=entries.filter(x=>teamId&&x.teamIds.some(id=>clubKey(id)===clubKey(teamId)));
   const result=mine.find(x=>x.kind==='result');
   const milestone=mine.find(x=>!seen.includes(x.id)&&(
-    x.kind==='chronicle'||x.kind==='honor'||x.kind==='hall-of-fame'||
+    x.kind==='chronicle'||x.kind==='honor'||x.kind==='hall-of-fame'||x.kind==='rivalry'||
     (x.kind==='result'&&x.source.phase&&x.source.phase!==phase)));
-  const latest=milestone?[milestone,...entries.filter(x=>x!==milestone).slice(0,4)]:entries.slice(0,5);
+  const latest=useMemo(()=>prioritizeHeadlines(entries,teamId,seen,5),[entries,teamId,seen]);
   function read(item:LeagueNewsItem){
     setOpen({selected:item.id});
     const list=[item.id,...seen.filter(id=>id!==item.id)].slice(0,80);
@@ -206,7 +209,11 @@ export function CareerNews() {
         新闻中心 <ArrowUpRight size={14} aria-hidden="true"/>
       </button>
     </header>
-    {result && result.source.phase && result.source.phase!==phase && <p className="stage-outcome px-3 py-2 text-sm text-good">
+    {fate ? (
+      <p className="stage-outcome px-3 py-2 text-sm text-good" data-testid="stage-fate-banner" data-fate={fate.kind}>
+        <strong>[{fate.badge}]</strong> {fate.headline} · {fate.nextGoal}
+      </p>
+    ) : result && result.source.phase && result.source.phase!==phase && <p className="stage-outcome px-3 py-2 text-sm text-good">
       {PHASES[result.source.phase]} · {result.title}　{phase==='COMPLETED'?'下一步 · 回顾年度成绩，准备续约':'下一目标 · 核对'+(PHASES[phase]??'新阶段')+'资格与赛程'}
     </p>}
     {latest.length ? <div className="news-reel">

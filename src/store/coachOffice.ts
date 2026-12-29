@@ -1,5 +1,6 @@
 import type { Player, Team } from '../types';
 import { COACH_DUTIES, COACH_MARKET, coachFor, normalizeHeadCoach, retiredCoach, type CoachDuty, type HeadCoach } from '../engine/HeadCoach';
+import { normalizeLockerState, type LockerPromiseState } from './lockerPromises';
 import type { CareerState, CareerStore } from './useCareerStore';
 
 export interface CoachOffice {
@@ -11,6 +12,7 @@ export interface CoachOffice {
  log:string[];
  lastTraining?:string;
  decisions?:import('./managerDecisions').Decisions;
+ locker?:LockerPromiseState;
 }
 export const coachOfficeDefaults=(guide:CoachOffice['guide']=3):CoachOffice=>({
  enabled:{bp:false,training:false,academy:false,timeout:false},retired:[],guide,...(guide===0?{inlineGuide:true as const}:{}),hidden:false,log:[],
@@ -25,6 +27,8 @@ export function normalizeCoachOffice(raw:unknown):CoachOffice{
  const d=s.decisions;
  if(d&&typeof d.stage==='string'&&d.stage.length<80&&Number.isInteger(d.done)&&d.done>=0&&d.done<=2&&typeof d.summary==='string')
    result.decisions={auto:d.auto===true,stage:d.stage,done:d.done,summary:d.summary.slice(0,250)};
+ const locker=normalizeLockerState(s.locker);
+ if(locker)result.locker=locker;
  result.retired=Array.isArray(s.retired)?s.retired.slice(0,72).flatMap(c=>{
   const row=normalizeHeadCoach(c);return row?.source==='retired'?[row]:[];
  }):[];

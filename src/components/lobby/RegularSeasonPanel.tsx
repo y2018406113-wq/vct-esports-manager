@@ -2,14 +2,11 @@ import { RivalryEntry } from '../reports/ChronicleEntry';
 import { useMemo, useState } from 'react';
 import {
   Edit3,
-  FastForward,
   Play,
   Radio,
-  SkipForward,
   Swords,
-  Trophy,
-  Zap,
 } from 'lucide-react';
+import { SmartAdvanceBar } from './SmartAdvanceBar';
 import { MAPS_BY_ID, MAP_IDS, REGIONS, REGIONS_BY_ID } from '../../data';
 import { getTeamGroupForStage, matchPoolForCareer, useCareerStore } from '../../store';
 import { cumulativeStandings2024 } from '../../store/format2024';
@@ -406,7 +403,6 @@ export function RegularSeasonPanel({
   onWatchMatch,
   activeMatchId,
 }: RegularSeasonPanelProps) {
-  const seasonYear = useCareerStore((s) => s.seasonYear);
   const historical2024 = useCareerStore((s) => s.historical?.year === 2024);
   const userTeamId = useCareerStore((s) => s.userTeamId);
   const teams = useCareerStore((s) => s.teams);
@@ -423,7 +419,6 @@ export function RegularSeasonPanel({
   );
   const simulateRegularRound = useCareerStore((s) => s.simulateRegularRound);
   const skipNonUserRegionMatches = useCareerStore((s) => s.skipNonUserRegionMatches);
-  const simulateAllRegularSeason = useCareerStore((s) => s.simulateAllRegularSeason);
   const recordManualMatchResult = useCareerStore((s) => s.recordManualMatchResult);
 
   const regularSchedule =
@@ -439,7 +434,8 @@ export function RegularSeasonPanel({
   const [activeRegion, setActiveRegion] = useState<RegionId>(userRegion);
   const [scheduleScope, setScheduleScope] = useState<'REGION' | 'USER' | 'ALL'>('REGION');
   const [groupFilter, setGroupFilter] = useState<SeasonGroup | 'ALL'>('ALL');
-  const [weekFilter, setWeekFilter] = useState<number | 'ALL'>('ALL');
+  const [weekFilter, setWeekFilter] = useState<number | 'CURRENT' | 'ALL'>('CURRENT');
+  const [showOtherRegions, setShowOtherRegions] = useState(false);
   const [manualMatch, setManualMatch] = useState<ScheduleMatch | null>(null);
 
   const stageArg = stageType === 'STAGE_2_REGULAR' ? 'STAGE_2' : 'STAGE_1';
@@ -470,7 +466,7 @@ export function RegularSeasonPanel({
     (m) => m.status === 'PENDING' && m.region !== userRegion,
   );
   const weeks = [...new Set(regularSchedule.map((m) => m.round))].sort((a, b) => a - b);
-  const maxWeek = weeks.at(-1) ?? 1;
+  const maxWeek = weeks[weeks.length - 1] ?? 1;
   const formats = [...new Set(regularSchedule.map((m) => `BO${m.bestOf}`))].join(' / ');
   const stageWeek = useMemo(() => {
     const pending = regularSchedule.filter((m) => m.status === 'PENDING');
@@ -478,6 +474,15 @@ export function RegularSeasonPanel({
     return Math.min(...pending.map((m) => m.round));
   }, [regularSchedule, maxWeek]);
   const displayWeek = readOnly ? stageWeek : currentWeek;
+  const effectiveWeekFilter: number | 'ALL' = weekFilter === 'CURRENT' ? displayWeek : weekFilter;
+
+  const userGroupStandings = userEffectiveGroup === 'Alpha' ? alphaStandings : omegaStandings;
+  const userStanding = userTeamId
+    ? (activeRegion === userRegion
+        ? userGroupStandings
+        : getGroupStandings(userRegion, userEffectiveGroup, stageArg)
+      ).find((row) => row.teamId === userTeamId)
+    : undefined;
 
   const nextUserMatch = useMemo(
     () =>
@@ -503,10 +508,10 @@ export function RegularSeasonPanel({
           return false;
         }
         if (!crossGroup && groupFilter !== 'ALL' && match.group !== groupFilter) return false;
-        if (weekFilter !== 'ALL' && match.round !== weekFilter) return false;
+        if (effectiveWeekFilter !== 'ALL' && match.round !== effectiveWeekFilter) return false;
         return true;
       }),
-    [regularSchedule, scheduleScope, activeRegion, userTeamId, crossGroup, groupFilter, weekFilter],
+    [regularSchedule, scheduleScope, activeRegion, userTeamId, crossGroup, groupFilter, effectiveWeekFilter],
   );
 
   const nextUserTeamA =
@@ -516,80 +521,22 @@ export function RegularSeasonPanel({
 
   return (
     <div className="regular-desk space-y-4">
-      {/* Control Bar */}
-      <div className="regular-actions flex flex-wrap items-center justify-between gap-4 rounded-board border border-line bg-panel p-4">
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-bold tracking-wider text-muted uppercase">
-              {seasonYear} {stageType === 'STAGE_2_REGULAR' ? '第二赛段 Stage 2' : '第一赛段 Stage 1'} 常规赛 · 第 {displayWeek} / {maxWeek} 周
-            </span>
-            <span className="rounded bg-hover px-2 py-0.5 font-mono text-xs font-bold text-good tabular-nums">
-              {completedCount} / {totalCount} 场已完成
-            </span>
-          </div>
-          <div className="h-1.5 w-72 max-w-full overflow-hidden rounded-full bg-hover">
-            <div
-              className="h-full rounded-full bg-gradient-to-r from-key to-good transition-all"
-              style={{
-                width: totalCount > 0 ? `${(completedCount / totalCount) * 100}%` : '0%',
-              }}
-            />
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {!allRegularDone && !readOnly ? (
-            <>
-              <button
-                type="button"
-                disabled={!nextUserMatch}
-                onClick={() => simulateNextUserRegularMatch()}
-                className="flex items-center gap-1.5 rounded-board border border-rule bg-raised px-3.5 py-2 text-xs font-bold text-ink transition hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
-              >
-                <Play className="h-3.5 w-3.5 text-good" />
-                <span>
-                  {nextUserMatch ? '模拟玩家下一场' : '我队常规赛已打完'}
-                </span>
-              </button>
-              {hasOtherRegionPending && (
-                <button
-                  type="button"
-                  onClick={() => skipNonUserRegionMatches()}
-                  className="flex items-center gap-1.5 rounded-board border border-warn/40 bg-warn/15 px-3 py-2 text-xs font-bold text-warn transition hover:bg-warn/25"
-                >
-                  <Zap className="h-3.5 w-3.5" />
-                  <span>跳过非己方赛区</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => simulateRegularRound(displayWeek)}
-                className={`flex items-center gap-1.5 rounded-board px-3.5 py-2 text-xs font-bold transition ${nextUserMatch && onWatchMatch ? 'border border-good/40 bg-good/15 text-good hover:bg-good/25' : 'circuit-cta'}`}
-              >
-                <SkipForward className="h-3.5 w-3.5" />
-                <span>推进第 {displayWeek} 周</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => simulateAllRegularSeason()}
-                className="flex items-center gap-1.5 rounded-board border border-rule bg-raised px-4 py-2 text-xs font-semibold text-copy transition hover:bg-hover"
-              >
-                <FastForward className="h-3.5 w-3.5" />
-                <span>一键完成常规赛</span>
-              </button>
-            </>
-          ) : allRegularDone && onGoToPlayoffs ? (
-            <button
-              type="button"
-              onClick={onGoToPlayoffs}
-              className="flex items-center gap-2 rounded-board bg-gradient-to-r from-key to-amber-500 px-4 py-2 text-xs font-black text-ink shadow-lg transition hover:brightness-110"
-            >
-              <Trophy className="h-4 w-4" />
-              <span>常规赛已完赛 · 查看赛区季后赛</span>
-            </button>
-          ) : null}
-        </div>
-      </div>
+      <SmartAdvanceBar
+        readOnly={readOnly}
+        displayWeek={displayWeek}
+        maxWeek={maxWeek}
+        completedCount={completedCount}
+        totalCount={totalCount}
+        hasNextUserMatch={Boolean(nextUserMatch)}
+        hasOtherRegionPending={hasOtherRegionPending}
+        userStanding={userStanding}
+        qualifyCutoff={crossGroup ? 3 : 4}
+        standingsGetter={() => useCareerStore.getState().getGroupStandings(userRegion, userEffectiveGroup, stageArg)}
+        onSimulateNextUser={() => simulateNextUserRegularMatch()}
+        onSkipOtherRegions={() => skipNonUserRegionMatches()}
+        onSimulateWeek={() => simulateRegularRound(displayWeek)}
+        onGoToPlayoffs={allRegularDone ? onGoToPlayoffs : undefined}
+      />
 
       {/* Highlight User Team's Next Match */}
       {!readOnly && nextUserMatch && nextUserTeamA && nextUserTeamB && (
@@ -679,9 +626,9 @@ export function RegularSeasonPanel({
         </div>
       )}
 
-      {/* Region Tabs */}
-      <div className="flex flex-wrap gap-2">
-        {REGIONS.filter((r)=>!historicalSchedule || regularSchedule.some((m)=>m.region===r.id)).map((region) => {
+      {/* Region Tabs — collapse non-user regions by default to cut visual noise */}
+      <div className="flex flex-wrap items-center gap-2">
+        {REGIONS.filter((r) => (!historicalSchedule || regularSchedule.some((m) => m.region === r.id)) && (showOtherRegions || r.id === userRegion || r.id === activeRegion)).map((region) => {
           const active = activeRegion === region.id;
           const isUserReg = region.id === userRegion;
           return (
@@ -690,7 +637,7 @@ export function RegularSeasonPanel({
               type="button"
               aria-pressed={active}
               onClick={() => setActiveRegion(region.id)}
-              className={`flex items-center gap-2 rounded-board border px-4 py-2 text-xs font-bold uppercase transition ${
+              className={`flex min-h-11 items-center gap-2 rounded-board border px-4 py-2 text-xs font-bold uppercase transition ${
                 active
                   ? 'bg-hover text-ink'
                   : 'border-line bg-panel text-muted hover:text-ink'
@@ -710,6 +657,16 @@ export function RegularSeasonPanel({
             </button>
           );
         })}
+        {REGIONS.filter((r) => !historicalSchedule || regularSchedule.some((m) => m.region === r.id)).length > 1 && (
+          <button
+            type="button"
+            data-testid="toggle-other-regions"
+            onClick={() => setShowOtherRegions((v) => !v)}
+            className="min-h-11 rounded-board border border-line bg-void px-3 py-2 text-xs font-semibold text-muted transition hover:text-ink"
+          >
+            {showOtherRegions ? '收起他区' : '展开其他赛区'}
+          </button>
+        )}
       </div>
 
       <p className="text-xs text-muted">分组榜只统计本赛段已完赛的常规赛，不随下方赛程筛选变化。全年胜负见「全年冠军赛积分」。</p>
@@ -811,7 +768,19 @@ export function RegularSeasonPanel({
             </div>}
 
             {/* Week Filter */}
-            <div className="flex gap-1 rounded-board border border-line bg-void p-1">
+            <div className="flex flex-wrap gap-1 rounded-board border border-line bg-void p-1">
+              <button
+                type="button"
+                aria-pressed={weekFilter === 'CURRENT'}
+                onClick={() => setWeekFilter('CURRENT')}
+                className={`rounded px-2 py-1 text-[11px] font-bold transition ${
+                  weekFilter === 'CURRENT'
+                    ? 'bg-good/20 text-good'
+                    : 'text-muted hover:text-ink'
+                }`}
+              >
+                本周 W{displayWeek}
+              </button>
               <button
                 type="button"
                 aria-pressed={weekFilter === 'ALL'}

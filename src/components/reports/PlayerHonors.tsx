@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Award, Crown, Landmark, Medal, Trophy, X } from 'lucide-react';
 import { REGION_IDS } from '../../data/regions';
 import { internationalAwardLabel } from '../../data/eras/internationalVenues';
@@ -11,8 +12,13 @@ import type { HonorPerson, Player, PlayerHonor, RegionId } from '../../types';
 import { PlayerSeasonAcs } from '../clubhouse/PlayerSeasonAcs';
 import { PlayerMoraleBadge } from '../clubhouse/MoraleBadges';
 import { useCoachDialog } from '../lobby/useCoachDialog';
+import { loadPanel, ViewBoundary } from '../loadPanel';
 import './honors.css';
 import { ChronicleEntry } from './ChronicleEntry';
+
+const HonorNightModal = loadPanel<{ year: number; onClose: () => void; onOpenAwards: (year: number) => void }>(
+  () => import('./HonorNightModal').then((m) => m.HonorNightModal),
+);
 
 const titleKinds = new Set(['champions','masters','regional']);
 const byLatest = (a:PlayerHonor,b:PlayerHonor) => b.year-a.year || b.id.localeCompare(a.id);
@@ -72,13 +78,51 @@ export function PlayerHonorsButton({player}: {player:Player}) {
 }
 
 export function CareerAwardsNotice({onOpen}: {onOpen:(year:number)=>void}) {
-  const year=useCareerStore(s=>s.playerHonors?.closedYears.at(-1));
+  const closedYear=useCareerStore(s=>{
+    const list=s.playerHonors?.closedYears;
+    return list&&list.length?list[list.length-1]:undefined;
+  });
+  const historyYear=useCareerStore(s=>{
+    const h=s.championshipHistory;
+    return h.length?h[h.length-1]!.seasonYear:undefined;
+  });
+  const phase=useCareerStore(s=>s.phase);
+  const offseason=useCareerStore(s=>Boolean(s.historical?.dynasty?.offseason));
+  const careerId=useCareerStore(s=>s.careerId??s.activeSlotId??'');
+  const year=closedYear??(phase==='COMPLETED'||offseason?historyYear:undefined);
+  const [nightOpen,setNightOpen]=useState(false);
+
+  // Auto-present Honor Night once upon season completion (always skippable, never mutates career state)
+  useEffect(()=>{
+    if(year===undefined || (phase!=='COMPLETED' && !offseason)) return;
+    const seenKey=`vct:honor-night:${careerId}:${year}`;
+    try {
+      if(!localStorage.getItem(seenKey)){
+        localStorage.setItem(seenKey,'1');
+        setNightOpen(true);
+      }
+    } catch { /* ignore storage unavailable */ }
+  },[year,phase,offseason,careerId]);
+
   if (year===undefined) return null;
   return <section className="mx-auto mt-3 max-w-7xl px-3 md:px-6" aria-label="年度颁奖摘要">
-    <button type="button" className="honor-notice" onClick={()=>onOpen(year)}>
-      <Crown size={18} aria-hidden="true"/><span><strong>{year} 赛季年度颁奖</strong><small>查看赛区 MVP、一阵与最佳新秀</small></span>
-      <b>查看颁奖与名人堂</b>
-    </button>
+    <div className="flex flex-wrap items-center gap-2">
+      <button type="button" className="honor-notice flex-1" onClick={()=>onOpen(year)}>
+        <Crown size={18} aria-hidden="true"/><span><strong>{year} 赛季年度颁奖</strong><small>查看赛区 MVP、一阵与最佳新秀</small></span>
+        <b>查看颁奖与名人堂</b>
+      </button>
+      <button type="button" data-testid="open-honor-night"
+        className="circuit-cta min-h-11 shrink-0 px-4 text-xs font-black"
+        onClick={()=>setNightOpen(true)}>
+        进入 {year} 荣誉夜
+      </button>
+    </div>
+    {nightOpen && createPortal(
+      <ViewBoundary exit={()=>setNightOpen(false)}>
+        <HonorNightModal year={year} onClose={()=>setNightOpen(false)} onOpenAwards={onOpen}/>
+      </ViewBoundary>,
+      document.body,
+    )}
   </section>;
 }
 

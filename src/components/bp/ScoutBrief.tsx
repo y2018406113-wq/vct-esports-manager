@@ -5,7 +5,7 @@ import type { BPVetoSessionState } from '../../engine/BPEngine';
 import type { MapId, Team, TeamTacticCommand } from '../../types';
 import { commandName } from '../coach/matchday';
 import { priorMaps, projectRoutes, scoutVeto } from './scouting';
-import { useCareerStore } from '../../store/useCareerStore';
+import { liveMatchScope, useCareerStore } from '../../store/useCareerStore';
 import { regulationSides, seasonPractice } from '../lobby/scrimBriefing';
 import type { ScheduleMatch } from '../../types';
 
@@ -35,6 +35,8 @@ export function ScoutBrief({ veto, onChoose, onUndo, onAuto, games=[], fixture }
   ) : [];
   const last=scrims[0];
   const sides=last&&regulationSides(last);
+  let rivalryTilt=false;
+  try { rivalryTilt=localStorage.getItem('bp-rivalry-tilt:'+liveMatchScope(career))===them.id; } catch { rivalryTilt=false; }
   return (
     <section data-testid="scout-brief" className="mdm-scout" aria-label="对手报告">
       <div className="mdm-scout-copy">
@@ -79,6 +81,7 @@ export function ScoutBrief({ veto, onChoose, onUndo, onAuto, games=[], fixture }
           {!history.length&&!last?' · 无样本，仅按模拟熟练度推演':''}
           {last&&<> · {MAPS_BY_ID[last.mapId].nameZh} 对 {career.teams[last.opponentTeamId]?.shortName}
             {sides&&<> 攻 {sides.attack.teamA}–{sides.attack.teamB} / 防 {sides.defense.teamA}–{sides.defense.teamB}</>}</>}
+          {rivalryTilt && <b className="text-warn"> · 宿敌备战倾向：优先评估路线 B 主动换图</b>}
           {' '}· 后续按自动 BP 预演，仅执行当前一步</p>
         {[routes.safe,routes.exchange].map(({choice,pickedMaps,offered},i)=>
           <article key={choice.id}>
