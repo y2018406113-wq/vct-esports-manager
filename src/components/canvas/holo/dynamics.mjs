@@ -347,9 +347,60 @@ export function createHoloDynamics({scene,map,labelLayer,project,heightAt}) {
     }
   }
 
+  let overlay;
+  function drawOrders(frame,ctx) {
+    const routes = frame.showTelestrator ? frame.telestratorRoutes : undefined;
+    const markers = frame.tacticalMarkers;
+    if (!routes?.length && !markers?.length) {
+      if (overlay) overlay.hidden=true;
+      return;
+    }
+    if (!overlay) {
+      overlay = labelLayer.ownerDocument.createElement('canvas');
+      overlay.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
+      labelLayer.prepend(overlay);
+    }
+    overlay.hidden=false;
+    const g=overlay.getContext('2d');
+    if (!g) return;
+    const w=Math.ceil(ctx.width*2), h=Math.ceil(ctx.height*2);
+    if (overlay.width!==w || overlay.height!==h) { overlay.width=w; overlay.height=h; }
+    g.setTransform(2,0,0,2,0,0);
+    g.clearRect(0,0,w,h);
+    g.globalAlpha=.83;
+    g.lineWidth=1.7;
+    g.font='bold 12px sans-serif';
+    const pin=p=>project(newPlace(p,2));
+    function ring(p,title) {
+      g.beginPath();
+      g.arc(p.x,p.y,12+3*Math.sin(ctx.time*4),0,Math.PI*2);
+      g.stroke();
+      if (title) g.fillText(title,p.x+10,p.y-14);
+    }
+    for (const r of routes??[]) {
+      const points=r.points.map(pin);
+      if (points.length<2) continue;
+      g.strokeStyle=g.fillStyle=r.color??'#ffd34e';
+      g.setLineDash(r.kind==='push'||r.kind==='rally'?[]:[6,4]);
+      g.beginPath();
+      for (const p of points) g.lineTo(p.x,p.y);
+      g.stroke();
+      g.setLineDash([]);
+      const p=points.at(-1), q=points.at(-2), a=Math.atan2(p.y-q.y,p.x-q.x);
+      g.beginPath();
+      for (const d of [-.5,.5]) {g.moveTo(p.x,p.y);g.lineTo(p.x-9*Math.cos(a+d),p.y-9*Math.sin(a+d));}
+      g.stroke();
+      if(r.kind==='decoy'||r.kind==='rally')ring(r.kind==='decoy'?p:points[0],r.label);
+      if(r.kind==='beats')points.forEach((v,i)=>g.fillText(['①烟','②闪','③突'][i],v.x,v.y-10));
+    }
+    g.strokeStyle=g.fillStyle='#67ffe2';
+    for (const m of markers??[]) ring(pin(m.position),m.label);
+  }
+
   function update(frame,ctx) {
     if (disposed) return {smokes:0,shots:0,impacts:0,waves:0,recentEffects:0};
     const time=finiteClock(ctx.time);
+    drawOrders(frame,ctx);
     if (!stamp || ctx.changed) sync(frame,time,ctx.frozen);
     stamp++;
     const busy=[...(ctx.reserved??[])];
@@ -453,6 +504,7 @@ export function createHoloDynamics({scene,map,labelLayer,project,heightAt}) {
   return { update, hover:layoutSmoke, dispose() {
     if (disposed) return;
     disposed=true;
+    overlay?.remove();
     for (const node of actors.values()) node.label.remove();
     for (const item of utilities.values()) item.label?.remove();
     actors.clear();

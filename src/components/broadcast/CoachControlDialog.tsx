@@ -353,7 +353,7 @@ export function CoachControlDialog({ privateSession, board, map, teamId, initial
                    <path d="M-10 0H10M0 -10V10" stroke="currentColor" strokeWidth="4"/>
                  </g>
                </svg>}
-               <p>{findNearestCallout(map, pose.position)?.calloutZh} · {Math.round(pose.facingRad * 180 / Math.PI)}° · {aim ? '点击目标调整朝向' : '拖拽或点击绿色区域移动'}，开局架枪 {OPENING_HOLD_SEC} 秒。</p>
+               <p>{findNearestCallout(map, pose.position)?.calloutZh} · {Math.round(pose.facingRad * 180 / Math.PI)}° · {aim ? '点击目标调整朝向' : '拖拽或点击绿色区域移动'}，{pose.rush ? '开局立即推进' : '开局架枪 ' + OPENING_HOLD_SEC + ' 秒'}。</p>
             </section>
           </div>
         </div>

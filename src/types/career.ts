@@ -119,6 +119,7 @@ export interface BracketFeed {
 
 /** 赛前安排及能由实况回合记录核实的教练笔记，旧档和纯比分模拟可缺省。 */
 export interface CoachMapNote {
+  coachTags?: string[];
   mapId: MapId;
   side: TeamSide;
   pickedBy?: TeamSide | 'DECIDER';

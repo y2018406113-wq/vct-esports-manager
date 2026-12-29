@@ -112,7 +112,7 @@ export type ArmorTier = 'NONE' | 'LIGHT' | 'HEAVY';
 
 export type CoachLoadout = Pick<PlayerBuyDetail,
   'primaryWeaponId' | 'primaryPayerId' | 'sidearmId' | 'armorTier' | 'utilityPurchased'> & { keepArmor?: boolean };
-export interface CoachPose { position: Point2D; facingRad: number }
+export interface CoachPose { position: Point2D; facingRad: number; lane?: SiteId | 'Mid'; rush?: boolean }
 export interface CoachOrder {
   playerId: string;
   agentId: string;
@@ -143,6 +143,7 @@ export interface WhiteboardOrder {
   playerId: string;
   agentId: string;
   route: Point2D[];
+  sync?: number[];
   marks: WhiteboardMark[];
   watch?: Point2D;
 }
@@ -289,6 +290,7 @@ export interface RoundStrategyHistory {
 export interface RoundHistoryEntry {
   /** Compact review sample captured before round equipment and kill feed change. */
   reviewRow?: string;
+  coachTags?: string[];
   roundNumber: number;
   winnerSide: TeamSide;
   reason: 'ELIMINATION' | 'SPIKE_DETONATED' | 'SPIKE_DEFUSED' | 'TIME_EXPIRED';
@@ -363,6 +365,7 @@ export type PlayerAIState =
   | 'TRADE'
   | 'PLANTING'
   | 'POST_PLANT'
+  | 'FLANK_CLEAR'
   | 'RETAKE_STAGING'
   | 'RETAKE_EXEC'
   | 'FAKE_DEFUSE'
@@ -470,6 +473,7 @@ export interface KillFeedEvent {
 }
 
 export type TimeoutBuffType =
+  | 'FAKE_WEAK'
   | 'ANTI_ECO_PROTOCOL'
   | 'PISTOL_EXECUTE_BOOST'
   | 'CLUTCH_COMPOSURE'
@@ -509,7 +513,7 @@ export interface TacticalMarker {
 export interface TelestratorRoute {
   id: string;
   label?: string;
-  kind: 'push' | 'smoke_arc' | 'split' | 'retake';
+  kind: 'push' | 'smoke_arc' | 'split' | 'retake' | 'decoy' | 'beats' | 'rally';
   color?: string;
   points: Point2D[];
 }

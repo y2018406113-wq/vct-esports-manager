@@ -1,3 +1,5 @@
+import { HIGH_VALUE_WEAPONS } from './EconomyManager';
+import { timeoutNames } from './CoachTimeout';
 import { openingRegion } from './OpeningSetup';
 import { coachFor, coachVctUtility } from './HeadCoach';
 import type { UltimateCastEvent } from '../types';
@@ -217,6 +219,7 @@ export interface SimulationSnapshot {
   presentation?: BroadcastPresentation;
   telestratorRoutes: TelestratorRoute[];
   lastRoundBanner: {
+    coachTags?: string[];
     roundNumber: number;
     winnerSide: TeamSide;
     winnerShortName: string;
@@ -461,6 +464,7 @@ export class MatchSimulator {
   private pistolSeedA = 1;
   private pistolSeedB = 2;
   private coachOverrides: Partial<Record<TeamSide, boolean>> = {};
+  private repeatCall?: { side: TeamSide; tactic: TeamTacticCommand; attack: boolean; last: number };
   private teamTacticA: TeamTacticCommand = 'DEFAULT';
   private teamTacticB: TeamTacticCommand = 'DEFAULT';
 
@@ -707,6 +711,7 @@ export class MatchSimulator {
     this.currentMap = { ...this.currentMap, scoreOnly: true };
     this.heatmapPoints = this.heatmapPoints.filter(p => p.mapId !== this.currentMap.id);
     this.roundHistory = [];
+    this.repeatCall = undefined;
     this.killFeed = [];
     this.lastRoundBanner = null;
     this.queuedOpening = undefined;
@@ -960,7 +965,6 @@ export class MatchSimulator {
       if (this.coachOpening) for (const order of this.coachOpening.plan.orders) if (order.pose) return true;
     }
     for (const m of this.tacticalMarkers) if ((m.teamSide ?? 'A') === side) return true;
-    for (const p of this.players) if (p.teamSide === side && p.microCommand && p.microCommand !== 'AUTO') return true;
     return false;
   }
 
@@ -985,15 +989,6 @@ export class MatchSimulator {
         (this.whiteboard?.orders.length || this.coachOpening?.plan.orders.some(o => o.pose))) flags[this.controlledSide] = true;
     const markers=this.tacticalMarkers;
     for(let i=0;i<markers.length;i++)flags[markers[i]!.teamSide??'A']=true;
-    if (flags.A && flags.B) return;
-    const players=this.players;
-    for(let i=0;i<players.length;i++){
-      const p=players[i]!,command=p.microCommand;
-      if(command&&command!=='AUTO'){
-        flags[p.teamSide]=true;
-        if(flags.A&&flags.B)break;
-      }
-    }
   }
 
   private refreshInternationalPressure(): void {
@@ -1236,6 +1231,10 @@ export class MatchSimulator {
       if (st) st.roundsPlayed += 1;
     }
 
+    const repeat = this.repeatCall;
+    if (repeat && roundNumber <= repeat.last && repeat.attack === (this.attackingSide === repeat.side)) {
+      this.setTeamTactic(repeat.side, repeat.tactic, repeat.last-roundNumber+1);
+    } else this.repeatCall = undefined;
     const queued = this.queuedOpening;
     this.queuedOpening = undefined;
     if (queued?.mapId === this.currentMap.id && queued.roundNumber === roundNumber &&
@@ -1435,6 +1434,7 @@ export class MatchSimulator {
       this.addCommentary('下回合预案不符合实际预算或站位，改用自动：' + valid.skipped.join('、'), 'TACTIC');
     }
     applyOpening(players, defaults, valid.orders, valid.quotes);
+    this.tacticalAI.setFormation(valid.orders, board.attacking, this.currentMap);
     this.coachOpening = valid.orders.length ? {
       defaults,
       plan: { mapId: board.mapId, roundNumber: board.roundNumber, attacking: board.attacking, orders: valid.orders },
@@ -1533,7 +1533,10 @@ export class MatchSimulator {
     return false;
   }
 
-  public setTeamTactic(side: TeamSide, tactic: TeamTacticCommand): void {
+  public setTeamTactic(side: TeamSide, tactic: TeamTacticCommand, rounds = 1): void {
+    if (rounds > 1 && tactic !== 'DEFAULT') {
+      this.repeatCall = {side,tactic,attack:side===this.attackingSide,last:this.roundNumber+Math.min(3,rounds)-1};
+    } else if (this.repeatCall?.side === side) this.repeatCall = undefined;
     this.coachOverrides[side] = true;
     if (side === 'A') this.teamTacticA = tactic;
     else this.teamTacticB = tactic;
@@ -1761,19 +1764,12 @@ export class MatchSimulator {
   private runningOrder(side: TeamSide) {
     const state = side==='A' ? this.timeoutBuffStateA : this.timeoutBuffStateB;
     if (!state || (state.startsAt ?? 0)>this.roundNumber) return null;
-    if (state.buff==='UTILITY_SYNC' || state.buff==='PISTOL_EXECUTE_BOOST')
-      return side===this.attackingSide?'UTILITY_SYNC':'PISTOL_EXECUTE_BOOST';
     return state.buff;
   }
 
   public applyTimeoutBuff(side: TeamSide, buff: TimeoutBuffType, delegated=false): void {
     if (this.phase !== 'TACTICAL_TIMEOUT' || this.activeTimeoutTeam !== side) return;
-    const buffLabels: Record<TimeoutBuffType, string> = {
-      ANTI_ECO_PROTOCOL: '复盘对手习惯（架枪反应与 Refrag 精准度↑）',
-      CLUTCH_COMPOSURE: '稳住队内心态（残局与抗压枪法↑）',
-      UTILITY_SYNC: '提速爆弹执行（道具同步与突破移速↑）',
-      PISTOL_EXECUTE_BOOST: '铁血回防纪律（转点速度、回防同步与假拆↑）',
-    };
+    const buffLabels = timeoutNames;
     if (!Object.prototype.hasOwnProperty.call(buffLabels, buff)) return;
     if (this.timeoutPreviewWasPaused !== undefined) {
       if ((side === 'A' ? this.timeoutsLeftA : this.timeoutsLeftB) <= 0) return;
@@ -1809,12 +1805,7 @@ export class MatchSimulator {
   /** Authoritative friend-duel helper: applies a validated 3-round timeout buff during BUY_PHASE without touching career timeout state. */
   public applyExternalTimeoutBuff(side: TeamSide, buff: TimeoutBuffType): boolean {
     if (this.phase !== 'BUY_PHASE') return false;
-    const buffLabels: Record<TimeoutBuffType, string> = {
-      ANTI_ECO_PROTOCOL: '复盘对手习惯（架枪反应与 Refrag 精准度↑）',
-      CLUTCH_COMPOSURE: '稳住队内心态（残局与抗压枪法↑）',
-      UTILITY_SYNC: '提速爆弹执行（道具同步与突破移速↑）',
-      PISTOL_EXECUTE_BOOST: '铁血回防纪律（转点速度、回防同步与假拆↑）',
-    };
+    const buffLabels = timeoutNames;
     if (!Object.prototype.hasOwnProperty.call(buffLabels, buff)) return false;
     const buffObj: ActiveTimeoutBuffState = {
       buff,
@@ -2296,6 +2287,10 @@ export class MatchSimulator {
     frame.whiteboard = this.whiteboard;
     frame.controlledSide = this.whiteboard ? this.controlledSide : undefined;
     const defense = this.attackingSide==='A'?'B':'A';
+    frame.fakeWeak = this.runningOrder(this.attackingSide)==='FAKE_WEAK';
+    frame.hotDefense = this.runningOrder(defense)==='ANTI_ECO_PROTOCOL';
+    frame.calmAttack = this.runningOrder(this.attackingSide)==='CLUTCH_COMPOSURE';
+    frame.calmDefense = this.runningOrder(defense)==='CLUTCH_COMPOSURE';
     frame.utilitySyncBuffTeam = this.runningOrder(this.attackingSide)==='UTILITY_SYNC' ? this.attackingSide : null;
     frame.retakeDisciplineBuffTeam = this.runningOrder(defense)==='PISTOL_EXECUTE_BOOST' ? defense : null;
     return this.tacticalAI.step(frame);
@@ -2348,8 +2343,8 @@ export class MatchSimulator {
     frame.teamBScore = this.teamBRounds;
     frame.teamABuyTier = this.teamAEconomy?.buyTier;
     frame.teamBBuyTier = this.teamBEconomy?.buyTier;
-    frame.teamALossStreak = this.lossStreakA;
-    frame.teamBLossStreak = this.lossStreakB;
+    frame.teamALossStreak = frame.timeoutBuffTeamA === 'CLUTCH_COMPOSURE' ? 0 : this.lossStreakA;
+    frame.teamBLossStreak = frame.timeoutBuffTeamB === 'CLUTCH_COMPOSURE' ? 0 : this.lossStreakB;
     frame.isHighStakesMatch = this.isHighStakesMatch;
     frame.streakyStates = this.streakyStates;
     frame.teamAIglStats = this.teamAIglStats;
@@ -2519,13 +2514,16 @@ export class MatchSimulator {
     this.pickupWeapons();
 
     // 4. Combat Resolution (strict Wall LOS, Holding Angle, Refrag, Smoke/Flash penalties, Side Bias, Mastery)
-    const combatOut = this.stepCombatFrame(dt, aiOut.aceFireSupport);
+    // Both sides finish the opening barrier transition before live gunfire.
+    const combatOut = this.roundElapsedSec <= 2 && this.players.every(p=>!p.duelAgainst) && !this.whiteboard ? {shots:[],kills:[]} : this.stepCombatFrame(dt, aiOut.aceFireSupport);
     const ambushMoments = this.tacticalAI.offAngles.drain();
     if (ambushMoments) for (const m of ambushMoments) {
       this.addCommentary(m.text, m.kill ? 'KILL' : 'TACTIC', m.kill ? 'highlight' : 'normal');
     }
 
     for (const shot of combatOut.shots) {
+      if (shot.shooterSide === this.attackingSide && !tracerless(shot.weaponId))
+        this.tacticalAI.hearShot(this.currentMap, shot.from, this.roundElapsedSec);
       this.pendingAudioCues.push({ type: 'SHOT', weaponId: shot.weaponId });
       if (shot.hit && shot.headshot) {
         this.pendingAudioCues.push({ type: 'HEADSHOT' });
@@ -2872,7 +2870,14 @@ export class MatchSimulator {
       }),
       kills:[...this.killFeed].reverse(),
     },this.players.map(p=>[p.playerId,p.teamSide]));
+    const ours = this.controlledSide;
+    const tags = this.tacticalAI.outcomes(ours,this.attackingSide,winnerSide===ours);
+    if (winnerSide===ours && this.runningOrder(ours) && this.roundHistory.length &&
+        this.roundHistory.at(-1)?.winnerSide!==ours) tags.push('暂停止血成功');
+    if (this.players.some(p=>p.teamSide===ours && p.alive && p.aiState==='SAVE' && HIGH_VALUE_WEAPONS.has(p.weaponId)))
+      tags.push('保枪成功');
     const entry: RoundHistoryEntry = {
+      ...(tags.length && {coachTags:tags}),
       roundNumber: this.roundNumber,
       winnerSide,
       reason,
@@ -2891,6 +2896,7 @@ export class MatchSimulator {
 
     const winnerTeam = winnerSide === 'A' ? this.teamA : this.teamB;
     this.lastRoundBanner = {
+      ...(tags.length && {coachTags:tags}),
       roundNumber: this.roundNumber,
       winnerSide,
       winnerShortName: winnerTeam.shortName,
@@ -3475,6 +3481,8 @@ export class MatchSimulator {
         this.teamBIglStats.calling,
       );
     }
+    if (this.coachOpening) this.tacticalAI.setFormation(this.coachOpening.plan.orders,
+      this.controlledSide === this.attackingSide, this.currentMap);
     this.tacticalAI.getPlan().splitThroughMid = saved.splitThroughMid === true;
     this.tacticalAI.syncPositionsToCurrent(this.players);
     this.winProbTeamA = this.computeBaselineWinProbA();
@@ -3577,7 +3585,7 @@ export class MatchSimulator {
       }, cur);
     });
 
-    const telKey = `${this.currentMap.id}:${this.roundNumber}:${this.attackingSide}:${this.spikePlanted}:${aiSnap?.targetSite}:${this.spikeSite ?? ''}:${this.teamTacticA}:${this.teamTacticB}:${this.tacticalMarkers.map((m) => m.id).join(',')}`;
+    const telKey = (aiSnap ? this.tacticalAI.intentKey(this.roundElapsedSec) : "") + `${this.currentMap.id}:${this.roundNumber}:${this.attackingSide}:${this.spikePlanted}:${aiSnap?.targetSite}:${this.spikeSite ?? ''}:${this.teamTacticA}:${this.teamTacticB}:${this.tacticalMarkers.map((m) => m.id).join(',')}`;
     if (telKey !== this.cachedTelestratorKey) {
       this.cachedTelestratorKey = telKey;
       this.cachedTelestratorRoutes = !aiSnap ? [] : this.tacticalAI.buildTelestratorRoutes(
@@ -3587,6 +3595,7 @@ export class MatchSimulator {
         this.spikeSite,
         this.tacticalMarkers,
         this.players,
+        this.roundElapsedSec,
       );
     }
 

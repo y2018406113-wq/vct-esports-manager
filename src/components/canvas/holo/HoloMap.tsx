@@ -41,7 +41,7 @@ export function HoloMap({ frame, onUnavailable, onFollowPov, povRestrictedSide }
 
   return <section className="holo-rig" aria-label={map.nameZh + '全息演播沙盘'} data-following={following || undefined}>
     <div className="holo-surface" ref={canvasHost} data-testid="holo-stage" />
-    <div className="holo-labels" ref={labelHost} aria-hidden="true" />
+    <div className="holo-labels" ref={labelHost} data-routes={frame.showTelestrator ? frame.telestratorRoutes?.length : 0} aria-hidden="true" />
     {following && seat ? (
       <label className="holo-ident holo-follow" data-side={seat.teamSide === frame.attackingSide ? 'attack' : 'defense'}>
         <span><i /> {seat.alive ? 'POV · ' + map.nameZh : '本队已淘汰 · 等待复活'}</span>

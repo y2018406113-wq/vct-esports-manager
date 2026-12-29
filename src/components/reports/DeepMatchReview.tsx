@@ -16,7 +16,7 @@ type ReviewedMap={rows:ReviewRound[];ids:Set<string>};
 const seq=['A','B'] as const;
 
 export function timeoutReviews(rows:ReviewRound[]){
-  const names={ANTI_ECO_PROTOCOL:'复盘对手习惯',CLUTCH_COMPOSURE:'稳住队内心态',UTILITY_SYNC:'提速爆弹执行',PISTOL_EXECUTE_BOOST:'铁血回防纪律'};
+  const names={FAKE_WEAK:'假打转弱侧',ANTI_ECO_PROTOCOL:'热点重防',CLUTCH_COMPOSURE:'稳住队内心态',UTILITY_SYNC:'慢控双路夹击',PISTOL_EXECUTE_BOOST:'铁血回防纪律'};
   return rows.flatMap(r=>(r.orders??[]).map(o=>{
     const rate=(from:number)=>{
       const sample=rows.filter(q=>q.n>=from&&q.n<from+3);

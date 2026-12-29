@@ -70,7 +70,7 @@ interface CallInput {
 
 export function attackCalls(input: CallInput, captain?: TeamIglStats): Weighted<AttackCallId>[] {
   const { target, sites, attackingSide, round } = input;
-  const pick: Weighted<AttackCallId>[] = [{ id: 'spread', site: target, weight: 8 }];
+  const pick: Weighted<AttackCallId>[] = [{ id: 'spread', site: target, weight: .94 }];
   if (!captain?.iglPlayer) return pick;
   const { reading, calling } = captain;
   const read = level(reading), sync = level(calling);
@@ -80,17 +80,17 @@ export function attackCalls(input: CallInput, captain?: TeamIglStats): Weighted<
   const history = summarize(input.attackRead, sites);
   const alternate = sites.filter(s => s !== history.strong).reduce<SiteId | undefined>((best, site) =>
     !best || (history.pressure.get(site) ?? 0) < (history.pressure.get(best) ?? 0) ? site : best, undefined);
-  if (eco && !pistol) pick.push({ id: 'eco', site: history.repeats >= 2 ? alternate ?? target : target, weight: 1.35 + sync });
+  if (eco && !pistol) pick.push({ id: 'eco', site: history.repeats >= 2 ? alternate ?? target : target, weight: 3 + sync });
   if (eco || pistol || !history.strong) return pick;
   if (sync >= 0.33) pick.push({ id: 'quiet', site: target, weight: 0.55 + read * 0.45 });
-  if (sync >= 0.54 && tier === 'Full' && input.attackSupport && history.pressure.get(target) !== undefined &&
+  if (sync >= 0.4 && tier === 'Full' && input.attackSupport && history.repeats < 2 &&
       (history.pressure.get(target) ?? 0) <= 3) {
     pick.push({ id: 'execute', site: target, weight: 0.65 + sync * 0.35 });
   }
-  if (sync >= 0.55 && input.canSplit && input.attackSupport) {
+  if (sync >= 0.4 && input.canSplit && input.attackSupport) {
     pick.push({ id: 'split', site: target, weight: 0.85 + sync * 0.40 });
   }
-  if (sync >= 0.6 && read >= 0.58 && input.attackSupport && history.repeats >= 2 && alternate) {
+  if (sync >= 0.42 && read >= 0.4 && input.attackSupport && history.repeats >= 2 && alternate) {
     pick.push({ id: 'fake', site: alternate, decoy: history.strong, weight: 0.85 + read * 0.65 });
   }
   return pick;
@@ -98,22 +98,26 @@ export function attackCalls(input: CallInput, captain?: TeamIglStats): Weighted<
 
 export function defenseCalls(input: CallInput, captain?: TeamIglStats): Weighted<DefenseCallId>[] {
   const { sites, attackingSide, round } = input;
-  const pick: Weighted<DefenseCallId>[] = [{ id: 'cover', site: sites[0]!, weight: 8 }];
+  const pick: Weighted<DefenseCallId>[] = [{ id: 'cover', site: sites[0]!, weight: .46 }];
   if (!captain?.iglPlayer || round === 1 || round === 13) return pick;
   const read = level(captain.reading), sync = level(captain.calling);
   const tier = input.tiers[attackingSide === 'A' ? 'B' : 'A'];
   const { strong, repeats, earlyHits } = summarize(input.defenseRead, sites);
   if (tier === 'Eco') {
-    if (strong) pick.push({ id: 'ambush', site: strong, weight: 1.5 + read * 0.55 });
+    if (strong) pick.push({ id: 'ambush', site: strong, weight: 3 + read * 0.55 });
     return pick;
   }
-  if (!strong) return pick;
-  if (earlyHits < 2 && sync >= 0.44) pick.push({ id: 'probe', site: strong, weight: 0.75 + sync * 0.35 });
-  if (input.threeLanes && repeats >= 2 && read >= 0.5)
+  if (!strong) {
+    if (sync >= .4 && input.defenseRead.length > 0)
+      pick.push({id:'probe',site:sites[round % sites.length]!,weight:.31});
+    return pick;
+  }
+  if (earlyHits < 2 && sync >= 0.36) pick.push({ id: 'probe', site: strong, weight: 0.75 + sync * 0.35 });
+  if (input.threeLanes && repeats >= 2 && read >= 0.39)
     pick.push({ id: 'shade', site: strong, weight: 0.7 + read * 0.5 });
-  if (repeats >= 3 && read >= 0.76 && sync >= 0.63)
+  if (repeats >= 3 && read >= 0.54 && sync >= 0.48)
     pick.push({ id: 'stack', site: strong, weight: 0.65 + read * 0.40 });
-  if (input.defenseSupport && earlyHits >= 2 && sync >= 0.49)
+  if (input.defenseSupport && earlyHits >= 2 && sync >= 0.38)
     pick.push({ id: 'retake', site: strong, weight: 0.7 + sync * 0.45 });
   return pick;
 }

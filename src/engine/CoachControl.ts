@@ -214,7 +214,12 @@ export function validateOpening(
     if (order.pose) {
       const { position, facingRad } = order.pose;
       if (valid(position) && Number.isFinite(facingRad) && Math.abs(facingRad) <= Math.PI + 0.001) {
+        const { lane, rush } = order.pose;
         next.pose = { position: { x: position.x, y: position.y }, facingRad };
+        if (lane && (lane === 'Mid' || map.sites.includes(lane))) {
+          next.pose.lane = lane;
+          next.pose.rush = board.attacking && rush === true;
+        }
       } else skipped.push(p.handle + ' 站位');
     }
     if (next.buy || next.pose) accepted.push(next);
@@ -260,7 +265,7 @@ export function applyOpening(
     const pose = order?.pose ?? ai;
     p.position = { ...pose.position };
     p.facingRad = pose.facingRad;
-    p.intentLabel = order?.pose ? '教练布置 · 开局架枪' : ai.intentLabel;
+    p.intentLabel = order?.pose?.rush ? '抢占前点' : order?.pose ? '教练布置 · 开局架枪' : ai.intentLabel;
     p.credits = detail.creditsRemaining;
     p.weaponId = detail.primaryWeaponId ?? detail.sidearmId;
     p.sidearmId = detail.sidearmId;

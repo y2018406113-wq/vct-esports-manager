@@ -12,7 +12,7 @@ export interface HoloOpeningSetup {
 }
 export type HoloFrame = Pick<TacticalMapProps,
   'positionCuts' | 'replayRevision' | 'simSpeed' | 'map' | 'players' | 'activeUtilities' | 'tracers' | 'damagePopups' | 'ultimateCasts' | 'killFeed' |
-  'povPlayerId' | 'attackingSide' | 'spikePlanted' | 'spikePosition' | 'roundNumber' | 'roundPhase' | 'roundElapsedSec' | 'paused' | 'renderSuspended'
+  'telestratorRoutes' | 'tacticalMarkers' | 'showTelestrator' | 'povPlayerId' | 'attackingSide' | 'spikePlanted' | 'spikePosition' | 'roundNumber' | 'roundPhase' | 'roundElapsedSec' | 'paused' | 'renderSuspended'
 > & { following?: boolean; abilityHighlights?: readonly { playerId: string; label: string }[]; spikeTimerSec?: number; openingSetup?: HoloOpeningSetup };
 
 export function mapToStage(point: Point2D, space: number, height = 0) {

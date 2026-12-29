@@ -65,7 +65,7 @@ export const ECONOMY_TIER_CALIBRATION = {
   /** Full vs Eco calm precision guard */
   fullVsEcoHitScale: 1.0,
   /** Force vs Eco (including R2 conversion) scaling */
-  forceVsEcoHitScale: 0.955,
+  forceVsEcoHitScale: 1.10,
 } as const;
 
 export const DUEL_AND_SNOWBALL_CALIBRATION = {
@@ -91,60 +91,64 @@ export const POST_PLANT_CALIBRATION = {
   /** Movement speed multiplier for defenders executing post-plant retake */
   retakeMoveSpeedMult: 1.22,
   /** Retake composure bonus, reduced for the shorter fuse and coordinated post-plant tempo. */
-  retakeDefenderHitScale: 1.10,
+  retakeDefenderHitScale: 1.04,
   /** Attacker post-plant crossfire hit multiplier */
-  postPlantAttackerHitScale: 0.935,
+  postPlantAttackerHitScale: 1.0,
 } as const;
 
 export const MAP_TACTICAL_CALIBRATION: Partial<Record<MapId, MapTacticalCalibration>> = {
   abyss: {
-    attackerHitScale: 1.09,
-    defenderHitScale: 0.91,
+    attackerHitScale: 1.152,
+    defenderHitScale: 0.848,
     defaultDurationBiasSec: -1.2,
     preferBackHoldAnchor: false,
   },
   bind: {
-    attackerHitScale: 0.99,
-    defenderHitScale: 1.01,
+    attackerHitScale: 1.052,
+    defenderHitScale: 0.948,
     defaultDurationBiasSec: 0.1,
     preferBackHoldAnchor: false,
   },
   corrode: {
-    attackerHitScale: 0.915,
-    defenderHitScale: 1.085,
+    attackerHitScale: 1.005,
+    defenderHitScale: 0.995,
     defaultDurationBiasSec: -0.1,
     preferBackHoldAnchor: false,
   },
   haven: {
-    attackerHitScale: 1.02,
-    defenderHitScale: 0.98,
+    attackerHitScale: 1.087,
+    defenderHitScale: 0.913,
     defaultDurationBiasSec: -1.0,
     preferBackHoldAnchor: false,
     // B's two defender links favor a late information-led hit, not a blind default.
     openingSiteWeights: { B: 0.55 },
   },
   lotus: {
-    attackerHitScale: 1.005,
-    defenderHitScale: 0.995,
+    attackerHitScale: 1.076,
+    defenderHitScale: 0.924,
     defaultDurationBiasSec: -0.25,
     preferBackHoldAnchor: false,
   },
   summit: {
-    attackerHitScale: 1.07,
-    defenderHitScale: 0.93,
+    attackerHitScale: 1.042,
+    defenderHitScale: 0.958,
     defaultDurationBiasSec: -2.0,
     preferBackHoldAnchor: false,
   },
   sunset: {
-    attackerHitScale: 1.015,
-    defenderHitScale: 0.985,
+    attackerHitScale: 1.084,
+    defenderHitScale: 0.916,
     defaultDurationBiasSec: -0.7,
     preferBackHoldAnchor: false,
   },
-  // Retired map keeps neutral default
+  breeze: {attackerHitScale:1.035,defenderHitScale:.965,defaultDurationBiasSec:0,preferBackHoldAnchor:false},
+  fracture: {attackerHitScale:1.09,defenderHitScale:.91,defaultDurationBiasSec:-.5,preferBackHoldAnchor:false},
+  pearl: {attackerHitScale:1.075,defenderHitScale:.925,defaultDurationBiasSec:0,preferBackHoldAnchor:false},
+  split: {attackerHitScale:1.07,defenderHitScale:.93,defaultDurationBiasSec:0,preferBackHoldAnchor:false},
+  icebox: {attackerHitScale:1.075,defenderHitScale:.925,defaultDurationBiasSec:0,preferBackHoldAnchor:false},
   ascent: {
-    attackerHitScale: 1.0,
-    defenderHitScale: 1.0,
+    attackerHitScale: 1.115,
+    defenderHitScale: .885,
     defaultDurationBiasSec: 0,
     preferBackHoldAnchor: false,
   },

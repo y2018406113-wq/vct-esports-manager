@@ -45,7 +45,7 @@ export function TacticalWhiteboardDialog({ board, map, initialPlayerId, playbook
   const trace = useRef<SVGPathElement | null>(null);
   const playerIndex = board.players.findIndex(p => p.playerId === selected);
   const player = board.players[playerIndex]!;
-  const order = orders.find(o => o.playerId === selected) ??
+  const order: WhiteboardOrder = orders.find(o => o.playerId === selected) ??
     { playerId: selected, agentId: player.agentId, route: [], marks: [] };
   const saved = whiteboardPlaybooks(playbooks, board);
   const editing = saved.find(p => p.name === name.trim());
@@ -256,6 +256,17 @@ export function TacticalWhiteboardDialog({ board, map, initialPlayerId, playbook
                   </button>;
                 })}
               </div>
+              {!!order.route.length && <div className="wb-marker-tools">
+                <p>同步拉出 · 等队友最多 3.5 秒</p>
+                {order.route.map((_,i) => <label key={i} className="wb-snap">
+                  <input type="checkbox" data-testid={'whiteboard-sync-'+(i+1)} checked={order.sync?.includes(i+1) ?? false}
+                    onChange={e=>{
+                      const sync = new Set(order.sync);
+                      if (e.target.checked) sync.add(i+1); else sync.delete(i+1);
+                      edit(orders.map(o=>o===order ? {...o,sync:[...sync].sort((a,b)=>a-b)} : o));
+                    }}/>第 {i+1} 段同步
+                </label>)}
+              </div>}
               {ability && <div className="wb-marker-tools">
                 <p>{ability.nameZh} · {board.next ? '按下一回合库存结算'
                   : '现有 ' + (player.utilityCharges?.[ability.slot] ?? 0) + ' · 已标 ' +

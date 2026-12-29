@@ -37,6 +37,8 @@ function MapReview({ score, note }: { score: MapScoreRecord; note: CoachMapNote 
         <span>{by}</span>
       </div>
       <div className="mdm-review-story">
+        {note.coachTags?.length ? <div className="flex flex-wrap gap-1">{note.coachTags.map(tag =>
+          <span key={tag} className="rounded-full border border-teal-400/30 bg-teal-400/10 px-2 py-1 text-xs text-teal-300">{tag}</span>)}</div> : null}
         {map.scoreOnly ? <span className="text-warn">仅比分，未执行配阵和指令</span> : pivot ? (
           <div className="mdm-review-pivot">
             <span>R{pivot.start}–{pivot.end}</span>
