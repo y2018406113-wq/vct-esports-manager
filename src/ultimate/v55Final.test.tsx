@@ -263,7 +263,7 @@ describe('V5.5 Final — 8 New Packs, Sampling Consistency & Anti-Arbitrage Pack
     expect(packPreview('darkMatter').rates.dark).toBe(0.0025)
     expect(packPreview('dm_deluxe').rates.dark).toBe(0.0065)
     expect(packPreview('dm_deluxe').rates.prism).toBe(0.0008)
-    expect(packPreview('deluxe_box').rates.dark).toBe(0.0015)
+    expect(packPreview('deluxe_box').rates.dark).toBe(0.0005)
     const rng = makeRng(991122)
     const N = 100_000
     let prismHits = 0

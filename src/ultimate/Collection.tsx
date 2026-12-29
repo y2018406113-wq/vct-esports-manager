@@ -169,7 +169,7 @@ function Warehouse({c,save,notify,select,cup,grow,campaign,draft,market}:Props &
     </section>
 
     <div className="ut-note"><Layers size={18}/> 每包 3 张（五连精选礼盒一次 15 卡）　·　整包概率公示　·　暗物质豪华包 0.08% 幻彩彩卡 / 0.65% 黑卡 · 限定包 0.25% 黑卡</div>
-    <p>青训、联赛与国际赛金包限基础 94 分及以下（不含首尔 Smoggy、伊斯坦布尔 aspas）；暗物质限定包（8,800 VC）含 0.25% 暗物质黑卡 + 0.50% 巅峰直出，暗物质豪华包（18,800 VC）含 0.08% 幻彩永恒彩卡 + 0.65% 暗物质黑卡 + 0.80% 巅峰直出，五连精选礼盒（10,500 VC）每包含 0.15% 暗物质黑卡；重复幻彩自动折算 +35 永恒星辉 + 5,000 VC，重复暗物质折算 +200 暗物质碎片 + 2,500 VC，重复巅峰折算 +120 冠军碎片 + 1 个 88+ 巅峰精选包；所有未拆卡包均可一键回收换 VC（回收价约买价 57%–59%，严防套利）。</p>
+    <p>青训、联赛与国际赛金包限基础 94 分及以下（不含首尔 Smoggy、伊斯坦布尔 aspas）；暗物质限定包（8,800 VC）含 0.25% 暗物质黑卡 + 0.50% 巅峰直出，暗物质豪华包（18,800 VC）含 0.08% 幻彩永恒彩卡 + 0.65% 暗物质黑卡 + 0.80% 巅峰直出，五连精选礼盒（10,500 VC）每包含 0.05% 暗物质黑卡；重复幻彩自动折算 +35 永恒星辉 + 5,000 VC，重复暗物质折算 +200 暗物质碎片 + 2,500 VC，重复巅峰折算 +120 冠军碎片 + 1 个 88+ 巅峰精选包；所有未拆卡包均可一键回收换 VC（回收价约买价 57%–59%，严防套利）。</p>
     {previewPack && <PackPoolModal pack={previewPack} c={c} onInspect={id=>setInspectId(id)} onClose={()=>setPreviewPack(undefined)}/>}
     {inspectId && <AceCardModal c={c} id={inspectId} save={save} notify={notify} onClose={()=>setInspectId(undefined)}/>}
   </>

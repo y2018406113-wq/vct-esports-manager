@@ -47,7 +47,7 @@ export const tours:Record<Tour,Tournament>={
   ]},
 }
 export const levels:Record<Tour,number[]>={
-  cn:[79,83,87],tokyo:[86,89,92],la:[90,93.5,96.5],seoul:[93.5,96,98.5],world:[96,98,99.5],
+  cn:[79,83,87],tokyo:[86,89,92],la:[90,93.5,96.5],seoul:[93.5,96,98.5],world:[96,98,98.8],
 }
 export const tierCleared=(c:Club)=>c.cup?.tour==='seoul' && c.cup.status==='won'?4:c.unlocked??(c.titles?1:0)
 export type TourRequirement={label:string,current:number,target:number,ok:boolean}

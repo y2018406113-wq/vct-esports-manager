@@ -42,7 +42,7 @@ export const SHOP_PACKS: readonly ShopPackOffer[] = [
   { pack: 'gold', price: 2400, tag: '保底 SSR · 0.15% 巅峰', category: 'core' },
   { pack: 'elite', price: 4800, tag: '保底 88+ · 0.5% 巅峰', category: 'core' },
   { pack: 'legend', price: 8800, tag: '高概率 S · 0.5% 巅峰', category: 'core' },
-  { pack: 'deluxe_box', price: 10500, tag: '5 连精选礼盒 · 15 卡必出 S+ · 0.15% 黑卡', category: 'core', highlight: true },
+  { pack: 'deluxe_box', price: 10500, tag: '5 连精选礼盒 · 15 卡必出 S+ · 每包 0.05% 黑卡', category: 'core', highlight: true },
   { pack: 'cn_pack', price: 1600, tag: 'CN 赛区 80% 强加权', category: 'region' },
   { pack: 'americas_pack', price: 1600, tag: 'AMERICAS 80% 强加权', category: 'region' },
   { pack: 'emea_pack', price: 1600, tag: 'EMEA 80% 强加权', category: 'region' },

@@ -1,6 +1,6 @@
 import archiveUrl from './changelogArchive.json?url';
 
-export const APP_VERSION = 'v7.0.0';
+export const APP_VERSION = 'v7.1.0';
 
 export interface ChangelogRelease {
   version: string;
@@ -11,13 +11,13 @@ export interface ChangelogRelease {
 
 // Update APP_VERSION and LATEST_CHANGELOG on release; move the old latest to
 // changelogArchive.json, updating ARCHIVE_COUNT. History must stay lazy.
-export const LATEST_CHANGELOG: ChangelogRelease = {version:APP_VERSION,title:'V7.0 直播间重塑、双路线 BP 与长线生涯跃迁',note:'2026-12-29',entries:[
-    {title:'直播间与双端交互重塑',description:'桌面与手机首屏完整展示大尺寸方形球场不裁切，地图下常驻 5 人 + 攻防快捷执教条（点微操不滚走球场），首屏体积瘦身超 28 KB。新增进化预览实名二次确认、「续算本图·留统计 / 0:0 重算」防误触、开屏直达主生涯、2027 单入口训练、手机固定底栏与可切列榜单、46px 财务轻条及 2026 年奖同年直达。'},
-    {title:'双路线 BP、导播高光与 3 回合复盘',description:'BP 升级为「A · 稳健封锁 vs B · 主动换图」双路线纯副本推演；2D/2.5D 强化首杀金线、爆头冲击波、补枪连锁、多杀合牌、残局降噪与非打断式 0.5×「回看转折」；赛后复盘完整对照暂停前 3 局 vs 执行 N/3 回合，支持一键保存套路或标为下周约练重点。'},
-    {title:'长线生涯玩法全面升级',description:'常规赛按钮减负并新增「推进到下一件要我决定的事」智能停点拦截；上线更衣室出场约定（承诺 3 场首发 / 维持主力 / 二队过渡 / 秘书托管）、真实交锋驱动的宿敌剧本与 4 种命运头条，以及可随时跳过的「赛季颁奖荣誉夜」。'},
+export const LATEST_CHANGELOG: ChangelogRelease = {version:APP_VERSION,title:'V7.1 传奇典藏 · 幻彩永恒与炼狱试炼',note:'2026-12-29',entries:[
+    {title:'幻彩永恒 · PRISMATIC｜OVR 100',description:'四赛区、四位置首发彩卡·ZmjjKK、彩卡·Chronicle、彩卡·TenZ、彩卡·Meteor。纯几何全息棱镜流光，Walkout 4.0 全屏三光束裂变与专属音效。自带永恒光环，仅暗物质豪华包 0.08% 直出，或达成四项条件后在幻彩神殿铸造。荣耀绑定，不可交易，好友对决禁用。'},
+    {title:'暗物质黑卡扩充至 12 张',description:'新增黑卡·TenZ、黑卡·t3xture、黑卡·Leo、黑卡·Meteor、黑卡·Smoggy、黑卡·Munchkin，补齐太平洋赛区与顶级指挥，四赛区各 3 张。定向兑换上调至 400 暗物质碎片。五连精选礼盒每包黑卡 0.05%，系统货架每日最多手动刷新 5 次。'},
+    {title:'掠夺选秀与终局挑战',description:'选秀带 13 币、1 次重摇入场，每次付费 3,000 VC，每日限 3 次。五轮对手从 84 升至 98，末两轮 BO3，封王取消暗物质包，2 败清零本次碎片与 VC。世界传奇全明星决赛双方本职命中均加 5%，再挑战传奇战役第 7 章「炼狱试炼」4 关 BO5，赢取永恒星辉铸造彩卡。'},
   ]};
 
-export const ARCHIVE_COUNT = 53;
+export const ARCHIVE_COUNT = 54;
 let archiveLoad: Promise<readonly ChangelogRelease[]> | undefined;
 
 // Fetch a versioned data asset, not a module: a failed history request must

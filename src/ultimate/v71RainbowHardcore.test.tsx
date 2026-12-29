@@ -257,7 +257,7 @@ describe('V7.1 暗物质扩充（6→12，四赛区 3/3/3/3）与幻彩永恒（
   })
 })
 
-describe('V7.1 封堵速刷漏洞：选秀 3.0 + 五连 0.15% + 系统货架每日限 5 刷 + 炼狱第 7 章 + 存档迁移', () => {
+describe('V7.1 封堵速刷漏洞：选秀 3.0 + 五连 0.05% + 系统货架每日限 5 刷 + 炼狱第 7 章 + 存档迁移', () => {
   it('掠夺选秀参数重校：13 币 / 1 重摇 / 3,000 VC 每日限 3 付费 / AI 84→98 / R4-R5 双 BO3 / 2 败清零 / 5 胜无黑卡包', () => {
     expect(DRAFT_BUDGET).toBe(13)
     expect(DRAFT_REROLLS).toBe(1)
@@ -294,13 +294,13 @@ describe('V7.1 封堵速刷漏洞：选秀 3.0 + 五连 0.15% + 系统货架每�
     expect(busted).toEqual({ coins: 0, shards: 0, starlight: 0, gold: 0, league: 0, pack: 'basic' })
   })
 
-  it('系统货架每日限手动刷新 5 次，五连精选礼盒 0.15% 黑卡，4313/4314 静态离线兜底', () => {
+  it('系统货架每日限手动刷新 5 次，五连精选礼盒 0.05% 黑卡，4313/4314 静态离线兜底', () => {
     expect(MARKET_DAILY_REFRESH_LIMIT).toBe(5)
     expect(MARKET_DARK_MATTER_RATE).toBe(0.0025)
     expect(MARKET_DARK_PRICE_MIN).toBe(180000)
     expect(MARKET_DARK_PRICE_MAX).toBe(240000)
-    expect(packs.deluxe_box.dark).toBe(0.0015)
-    expect(packPreview('deluxe_box').rates.dark).toBe(0.0015)
+    expect(packs.deluxe_box.dark).toBe(0.0005)
+    expect(packPreview('deluxe_box').rates.dark).toBe(0.0005)
 
     const day = 'Tue Dec 29 2026'
     let c = makeClub({ coins: 10000 })
@@ -322,12 +322,12 @@ describe('V7.1 封堵速刷漏洞：选秀 3.0 + 五连 0.15% + 系统货架每�
     expect(marketApiBase({ hostname: '127.0.0.1', port: '4314', protocol: 'http:' })).toBeNull()
   })
 
-  it('三档本职特工命中（+2%/+5%/+8%）与永恒光环、世界全明星 99.5 夺冠 +4 星辉、第 7 章炼狱 BO5 首通 +32 / 重玩 +2 星辉', () => {
+  it('三档本职特工命中（+2%/+5%/+8%）与永恒光环、世界全明星 98.8 夺冠 +4 星辉、第 7 章炼狱 BO5 首通 +32 / 重玩 +2 星辉', () => {
     expect(agentFitBonusForCard('24首尔ZmjjKK')).toBe(0.02)
     expect(agentFitBonusForCard('巅峰Demon1')).toBe(0.05)
     expect(agentFitBonusForCard('黑卡·ZmjjKK')).toBe(0.05)
     expect(agentFitBonusForCard('彩卡·ZmjjKK')).toBe(0.08)
-    expect(levels.world[2]).toBe(99.5)
+    expect(levels.world[2]).toBe(98.8)
     expect(tours.world.field[2]!.ids.every(id => Boolean(darkMatter(id)))).toBe(true)
 
     // Prismatic Eternal Aura boosts teamAStyleRating by +4 on key rounds
@@ -356,7 +356,10 @@ describe('V7.1 封堵速刷漏洞：选秀 3.0 + 五连 0.15% + 系统货架每�
     expect(frame.playerAgentFitBonus![match.teamA.roster[0]!.id]).toBeCloseTo(0.08)
     expect(frame.playerAgentFitBonus![match.teamB.roster[0]!.id]).toBeCloseTo(0.08)
     expect(frame.teamAStyleRating).toBe(103) // +4 Eternal Aura
-    expect(frame.teamBStyleRating).toBe(110) // +6 world boss + 4 AI Eternal Aura
+    expect(frame.teamBStyleRating).toBe(106) // +2 世界决赛风格与 +4 永恒光环
+    const campaignFrame = { ...frame, teamBStyleRating: 100 }
+    tactics('world', 2, undefined, match, true).contact(campaignFrame, { bestOf: 5, currentMapIndex: 0 } as Parameters<typeof rules.contact>[1])
+    expect(campaignFrame.teamBStyleRating).toBe(110) // 战役首领保留 +6 与 +4 永恒光环
 
     // Chapter 7 replay grants +2 starlight
     const ch7Cleared = makeClub({

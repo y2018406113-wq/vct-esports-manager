@@ -167,7 +167,7 @@ export const packs = {
   duelist_pack:{name:'决斗枪男包', cup:'', info:'决斗位 80% 强加权 · 保底 SSR+', prism:0, dark:0, peak:0.002, s:0.16, gold:0.838, role:'决斗' as keyof typeof roles},
   igl_pack:{name:'顶级指挥战术包', cup:'', info:'高 IGL/控场/先锋 80% 强加权 · 保底 SSR+', prism:0, dark:0, peak:0.002, s:0.16, gold:0.838, iglFocus:true},
   dm_deluxe:{name:'暗物质豪华包', cup:'', info:'保底 SSR+ · 幻彩 0.08% · 黑卡 0.65% · 巅峰 0.8%', prism:0.0008, dark:0.0065, peak:0.008, s:0.34, gold:0.6447},
-  deluxe_box:{name:'五连精选礼盒', cup:'', info:'五连精选折扣 · 15 卡必出 S+ · 黑卡 0.15%', prism:0, dark:0.0015, peak:0.005, s:0.25, gold:0.7435, bundle:5},
+  deluxe_box:{name:'五连精选礼盒', cup:'', info:'五连精选折扣 · 15 卡必出 S+ · 每包黑卡 0.05%', prism:0, dark:0.0005, peak:0.005, s:0.25, gold:0.7445, bundle:5},
 }
 export type Pack = keyof typeof packs
 export const packKeys = Object.keys(packs) as Pack[]

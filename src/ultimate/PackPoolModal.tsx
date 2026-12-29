@@ -63,7 +63,7 @@ export function PackPoolModal({ pack, c, onInspect, onClose }: PackPoolModalProp
           )}
           {preview.rates.dark > 0 && (
             <span className="rate-pill dark">
-              <Sparkles size={12} /> 暗物质黑卡 <b>{pct(preview.rates.dark)}</b>
+              <Sparkles size={12} /> {pack==='deluxe_box'?'每包 ':''}暗物质黑卡 <b>{pct(preview.rates.dark)}</b>
             </span>
           )}
           {preview.rates.peak > 0 && (

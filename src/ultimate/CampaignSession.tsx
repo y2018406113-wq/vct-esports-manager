@@ -73,7 +73,7 @@ export default function CampaignSession({
     const tourTier = stage.chapter <= 1 ? 'tokyo' : stage.chapter === 2 ? 'la' : stage.chapter <= 4 ? 'seoul' : 'world'
     const rules=tactics(tourTier, !draft && stage.chapter < 7 && stage.indexInChapter >= 3 ? 2 : 1, text => {
         pending = text
-      }, match)
+      }, match, true)
     return {
       relay,
       rules:draft?draftRules(club.draft!,rules):rules,

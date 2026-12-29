@@ -77,15 +77,17 @@ describe('version announcement', () => {
     expect(renderToStaticMarkup(<UpdateChangelog ready/>)).not.toContain('<dialog');
   });
 
-  it('announces the v7.0.0 full upgrade to players who already viewed v6.0.0', () => {
-    const localStorage = fakeStorage('v6.0.0');
+  it('announces the v7.1.0 full upgrade to players who already viewed v7.0.0', () => {
+    const localStorage = fakeStorage('v7.0.0');
     vi.stubGlobal('window', { localStorage });
     expect(initialChangelogMode()).toBe('auto');
     const html = renderToStaticMarkup(<UpdateChangelog ready/>);
-    expect(html).toContain('v7.0.0');
-    expect(html).toContain('V7.0 直播间重塑、双路线 BP 与长线生涯跃迁');
-    for (const label of ['直播间与双端交互重塑', 'A · 稳健封锁 vs B · 主动换图', '回看转折', '推进到下一件要我决定的事', '更衣室出场约定', '赛季颁奖荣誉夜']) expect(html).toContain(label);
-    expect(archiveData[0]?.version).toBe('v6.0.0');
+    expect(html).toContain('v7.1.0');
+    expect(html).toContain('V7.1 传奇典藏 · 幻彩永恒与炼狱试炼');
+    for (const label of ['PRISMATIC','OVR 100','幻彩神殿','400 暗物质碎片','0.05%','炼狱试炼']) expect(html).toContain(label);
+    expect(ARCHIVE_COUNT).toBe(54);
+    for (const label of ['直播间与双端交互重塑', 'A · 稳健封锁 vs B · 主动换图', '回看转折', '推进到下一件要我决定的事', '更衣室出场约定', '赛季颁奖荣誉夜']) expect(JSON.stringify(archiveData[0])).toContain(label);
+    expect(archiveData[0]?.version).toBe('v7.0.0');
     nextChangelogMode('auto', 'dismiss');
     expect(initialChangelogMode()).toBeNull();
   });

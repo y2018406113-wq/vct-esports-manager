@@ -18,7 +18,7 @@ export function prepareTeam(home:Team,away:Team,tour:Tour,round:number,homeMaste
   const offset=round===2?0:round+1
   for(const [i,id] of maps.entries()){
     const focus=plan.focus.indexOf(maps[(i+offset)%maps.length]!)
-    away.mapMastery[id]=plan.mastery+(focus===0?5:focus===1?3:0)
+    away.mapMastery[id]=((tour==='world' && round===2)?90:plan.mastery)+(focus===0?5:focus===1?3:0)
     home.mapMastery[id]=mastery[id]
   }
   for(const p of away.roster){
@@ -42,7 +42,7 @@ export function agentFitBonusForCard(cardId:string):number{
   return edition(cardId)?.grade==='S'?.02:0
 }
 
-export function tactics(tour:Tour,round:number,announce?:(text:string)=>void,match?:Cup['match']):MatchRules{
+export function tactics(tour:Tour,round:number,announce?:(text:string)=>void,match?:Cup['match'],campaign=false):MatchRules{
   // 单人杯赛/战役的本职适配只在当前帧叠加。三级分档：S +2% / 巅峰与暗物质 +5%（AI 同步享对称 +5%） / 幻彩永恒 +8%。
   const fitA=match?.teamA.roster
     .map(p=>({id:p.id,agents:p.agentPool,bonus:agentFitBonusForCard(match.versions[p.id]!)}))
@@ -91,7 +91,7 @@ export function tactics(tour:Tour,round:number,announce?:(text:string)=>void,mat
       const prismAuraB=hasPrismB && (keyStage||clutchB)?4:0
       const special=boss && tour==='la' && !frame.firstBloodTaken?8:
         boss && tour==='seoul' && (clutchB||series.currentMapIndex===deciderIdx||(a!==b && Math.max(a,b)>=12))?7:
-        boss && tour==='world'?6:0
+        boss && tour==='world'?(campaign?6:2):0
       const resilience=frame.timeoutBuffTeamB?4:0
       frame.teamBStyleRating=Math.min(114,frame.teamBStyleRating!+special+resilience+prismAuraB)
     },
